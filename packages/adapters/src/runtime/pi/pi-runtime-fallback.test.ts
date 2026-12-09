@@ -14,10 +14,13 @@ import type * as Core from "@rakazo/core";
 import {
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
+  MODEL_REQUIRED_CONTEXT_ERROR,
   normalizeRunError,
+  VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
 } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
+import { getLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const providerState = vi.hoisted(() => ({
@@ -304,8 +307,162 @@ describe("Pi runtime transient model retries", () => {
     expect(providerState.stream).toHaveBeenCalledTimes(3);
   });
 
-  it("retries a malformed tool call reported only by its message once", async () => {
-    const details = "400: Model returned invalid JSON arguments for function: shell";
+  it("uses a larger backup after a native model rejects the context length", async () => {
+    providerState.models.set(`${primary.provider}/${primary.id}`, {
+      ...primary,
+      contextWindow: 8_192,
+    });
+    const input = request([{ provider: backupB.provider, id: backupB.id, apiKey: "fake-key" }]);
+    const details =
+      '400: {"error":{"code":"context_length_exceeded","message":"The context length exceeds this model’s limit."}}';
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        target.provider === primary.provider
+          ? message(target, [], "error", details)
+          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+      ),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      backupB.id,
+    ]);
+  });
+
+  it("caps output at the helper window before preparing its first call", async () => {
+    providerState.models.set(`${primary.provider}/${primary.id}`, {
+      ...primary,
+      contextWindow: 1_000_000,
+      maxTokens: 128_000,
+    });
+    const input = request();
+    input.model.maxTokens = 128_000;
+    input.contextBudgetTokens = 128_000;
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls[0]![2].maxTokens).toBe(32_000);
+  });
+
+  it.each([
+    ['{"error":{"code":"context_length_exceeded","message":"Limit exceeded."}}', "body only"],
+    [
+      '400: {"message":"Provider returned error","metadata":{"raw":"Upstream maximum context length exceeded"}}',
+      "gateway metadata",
+    ],
+    [
+      '400: {"error":{"message":"Provider returned error","metadata":{"raw":{"error":{"code":"context_length_exceeded"}}}}}',
+      "structured gateway metadata",
+    ],
+    [
+      '{"error":{"param":"max_completion_tokens","message":"max_completion_tokens must be at most 512"}}',
+      "output cap",
+    ],
+  ])("tries a backup for a size refusal identified by %s (%s)", async (details) => {
+    const input = request([{ provider: backupB.provider, id: backupB.id, apiKey: "fake-key" }]);
+    providerState.stream.mockImplementation((target, _context, options) => {
+      if (target.provider !== primary.provider)
+        return stream(target, message(target, [{ type: "text", text: "Ready" }], "stop"));
+      const events = new AssistantMessageEventStream();
+      void (async () => {
+        await options.onResponse({ status: 400, headers: {} }, target);
+        const failure = message(target, [], "error", details);
+        events.push({ type: "error", reason: "error", error: failure });
+        events.end(failure);
+      })();
+      return events;
+    });
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      backupB.id,
+    ]);
+  });
+
+  it.each([
+    ["prompt is too long: 210344 tokens > 200000 maximum", "a plain size refusal"],
+    ['{"error":{"status":413,"message":"Request rejected."}}', "a nested HTTP status"],
+  ])("tries a backup for %s with %s and no HTTP status prefix", async (failure) => {
+    const input = request([{ provider: backupB.provider, id: backupB.id, apiKey: "fake-key" }]);
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        target.id === primary.id
+          ? message(target, [], "error", failure)
+          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+      ),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+  });
+
+  it("compacts input before a retry that raises the resolved output limit", async () => {
+    providerState.models.set(`${primary.provider}/${primary.id}`, {
+      ...primary,
+      maxTokens: 8_192,
+    });
+    const input = request();
+    input.history = [{ role: "user", content: "Earlier evidence. ".repeat(4_700) }];
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        providerState.stream.mock.calls.length === 1
+          ? message(target, [], "length")
+          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+      ),
+    );
+
+    await run(input);
+    const [, before, first] = providerState.stream.mock.calls[0]!;
+    const [, after, retry] = providerState.stream.mock.calls[1]!;
+    expect(first.maxTokens).toBe(4_096);
+    expect(retry.maxTokens).toBe(8_192);
+    expect(after.messages.length).toBeLessThan(before.messages.length);
+    expect(estimateModelContextTokens(after) + retry.maxTokens).toBeLessThanOrEqual(
+      primary.contextWindow,
+    );
+  });
+
+  it("switches backups on a size refusal that also mentions malformed arguments", async () => {
+    const input = request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-key" }]);
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        target.provider === primary.provider
+          ? message(
+              target,
+              [],
+              "error",
+              "413: Model returned invalid JSON arguments for function: shell",
+            )
+          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+      ),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      backupA.id,
+    ]);
+  });
+
+  it("retries a malformed tool call whose name mentions the context window once", async () => {
+    const details = "400: Model returned invalid JSON arguments for function: context_window";
     providerState.stream.mockImplementation(() =>
       stream(primary, message(primary, [], "error", details)),
     );
@@ -1541,53 +1698,235 @@ describe("Pi runtime ordered model fallback", () => {
     );
   });
 
-  it("accepts a backup whose image limit fits once accumulated screenshots are pruned", async () => {
-    const input = request([
-      { provider: backupA.provider, id: backupA.id, apiKey: "backup-key", maxImagesPerPrompt: 2 },
-    ]);
-    input.tools = [
-      {
-        name: "computer_observe",
-        description: "Observe the computer",
-        inputSchema: { type: "object", properties: {} },
-      },
-    ];
-    let shots = 0;
-    input.executeTool = vi.fn(async () => {
-      shots += 1;
-      return internalAgentToolResult({
-        kind: "agent_tool_result" as const,
-        content: [{ type: "image" as const, data: "iVBORw0KGgo=", mimeType: "image/png" as const }],
-        details: { frameId: `frame-${shots}` },
-      });
+  it.each([
+    ["tries the backup that can preserve unread tool text first", false],
+    ["uses the shorter result if the backup that fits it whole fails", true],
+  ])("%s", async (_description, wholeBackupFails) => {
+    providerState.models.set(`${backupA.provider}/${backupA.id}`, {
+      ...backupA,
+      contextWindow: 3_072,
     });
-    let primaryCalls = 0;
-    const backupImageCounts: number[] = [];
-    providerState.stream.mockImplementation(
-      (target: Model<"openai-completions">, context: { messages?: unknown[] }) => {
-        if (target.provider === primary.provider) {
-          primaryCalls += 1;
-          if (primaryCalls > 3)
-            return stream(target, message(target, [], "error", "429 rate_limit_error"));
-          const call = {
-            type: "toolCall" as const,
-            id: `observe-${primaryCalls}`,
-            name: "computer_observe",
-            arguments: {},
-          };
-          return stream(target, message(target, [call], "toolUse"));
-        }
-        backupImageCounts.push(countContextImages(context));
-        return stream(target, message(target, [{ type: "text", text: "backup answer" }], "stop"));
-      },
+    const input = request([
+      { provider: backupA.provider, id: backupA.id, apiKey: "fake-key" },
+      { provider: backupB.provider, id: backupB.id, apiKey: "fake-key" },
+    ]);
+    input.contextStrategy = "retrieval";
+    const evidence = "Complete synthetic tool result. ".repeat(350);
+    input.executeTool = vi.fn(async () =>
+      internalAgentToolResult({
+        kind: "agent_tool_result",
+        content: [{ type: "text", text: evidence }],
+        details: {},
+      }),
     );
+    const call = {
+      type: "toolCall" as const,
+      id: "read",
+      name: "write_effect",
+      arguments: { value: "read" },
+    };
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, message(primary, [call], "toolUse")))
+      .mockImplementationOnce(() =>
+        stream(primary, message(primary, [], "error", "413 Request too large")),
+      )
+      .mockImplementation((target) =>
+        stream(
+          target,
+          wholeBackupFails && target.id === backupB.id
+            ? message(target, [], "error", "413 Request too large")
+            : message(target, [{ type: "text", text: "Ready" }], "stop"),
+        ),
+      );
 
-    const events = await run(input);
-
-    expect(shots).toBe(3);
-    expect(events.at(-1)).toEqual({ type: "done", text: "backup answer" });
-    expect(backupImageCounts).toEqual([2]);
+    await run(input);
+    const backups = providerState.stream.mock.calls.slice(2);
+    expect(backups.map(([target]) => target.id)).toEqual(
+      wholeBackupFails ? [backupB.id, backupA.id] : [backupB.id],
+    );
+    const [, context] = backups[0]!;
+    expect(context.messages).toContainEqual(
+      expect.objectContaining({
+        role: "toolResult",
+        content: [{ type: "text", text: evidence }],
+      }),
+    );
   });
+
+  it("resolves each backup only once when the same call needs shortened evidence", async () => {
+    for (const backup of [backupA, backupB])
+      providerState.models.set(`${backup.provider}/${backup.id}`, {
+        ...backup,
+        contextWindow: 3_072,
+      });
+    const input = request([
+      { provider: backupA.provider, id: backupA.id },
+      { provider: backupB.provider, id: backupB.id },
+    ]);
+    const resolve = vi.fn(async (provider, id) => ({ provider, id, apiKey: "fake-key" }));
+    input.resolveFallbackModel = resolve;
+    input.contextStrategy = "retrieval";
+    input.executeTool = vi.fn(async () =>
+      internalAgentToolResult({
+        kind: "agent_tool_result",
+        content: [{ type: "text", text: "Complete synthetic tool result. ".repeat(350) }],
+        details: {},
+      }),
+    );
+    const call = {
+      type: "toolCall" as const,
+      id: "read",
+      name: "write_effect",
+      arguments: { value: "read" },
+    };
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, message(primary, [call], "toolUse")))
+      .mockImplementation((target) =>
+        stream(
+          target,
+          target.id === backupB.id
+            ? message(target, [{ type: "text", text: "Ready" }], "stop")
+            : message(target, [], "error", "413 Request too large"),
+        ),
+      );
+
+    await run(input);
+    expect(resolve.mock.calls.map(([, id]) => id)).toEqual([backupA.id, backupB.id]);
+  });
+
+  it("skips a backup that would discard images from an unread tool batch", async () => {
+    const input = request([
+      { provider: backupA.provider, id: backupA.id, apiKey: "fake-key", maxImagesPerPrompt: 1 },
+      { provider: backupB.provider, id: backupB.id, apiKey: "fake-key", maxImagesPerPrompt: 2 },
+    ]);
+    const screenshot = { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" } as const;
+    input.executeTool = vi.fn(async () =>
+      internalAgentToolResult({
+        kind: "agent_tool_result",
+        content: [screenshot, screenshot],
+        details: { frameId: "fixture-frame" },
+      }),
+    );
+    const call = {
+      type: "toolCall" as const,
+      id: "capture",
+      name: "write_effect",
+      arguments: { value: "capture" },
+    };
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, message(primary, [call], "toolUse")))
+      .mockImplementationOnce(() =>
+        stream(primary, message(primary, [], "error", "503 Service unavailable")),
+      )
+      .mockImplementation((target) =>
+        stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+      );
+
+    await run(input);
+    const [target, context] = providerState.stream.mock.calls[2]!;
+    expect(target.id).toBe(backupB.id);
+    expect(countContextImages(context)).toBe(2);
+  });
+
+  it("rechecks a backup after the primary has read a batch the backup could not fit", async () => {
+    const input = request([
+      { provider: backupA.provider, id: backupA.id, apiKey: "fake-key", maxImagesPerPrompt: 1 },
+    ]);
+    const screenshot = { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" } as const;
+    input.executeTool = vi
+      .fn()
+      .mockResolvedValueOnce(
+        internalAgentToolResult({
+          kind: "agent_tool_result",
+          content: [screenshot, screenshot],
+          details: {},
+        }),
+      )
+      .mockResolvedValue({ ok: true });
+    const toolCall = (id: string) =>
+      message(
+        primary,
+        [{ type: "toolCall", id, name: "write_effect", arguments: { value: id } }],
+        "toolUse",
+      );
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, toolCall("capture")))
+      .mockImplementationOnce(() =>
+        stream(primary, message(primary, [], "error", "503 Service unavailable")),
+      )
+      .mockImplementationOnce(() => stream(primary, toolCall("next")))
+      .mockImplementationOnce(() =>
+        stream(primary, message(primary, [], "error", "413 Request too large")),
+      )
+      .mockImplementation((target) =>
+        stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+      );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      primary.id,
+      primary.id,
+      primary.id,
+      backupA.id,
+    ]);
+  });
+
+  it.each(["retrieval", "current"] as const)(
+    "prunes screenshots for backups under %s",
+    async (strategy) => {
+      const input = request([
+        { provider: backupA.provider, id: backupA.id, apiKey: "backup-key", maxImagesPerPrompt: 2 },
+      ]);
+      input.contextStrategy = strategy;
+      input.tools = [
+        {
+          name: "computer_observe",
+          description: "Observe the computer",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ];
+      let shots = 0;
+      input.executeTool = vi.fn(async () => {
+        shots += 1;
+        return internalAgentToolResult({
+          kind: "agent_tool_result" as const,
+          content: [
+            { type: "image" as const, data: "iVBORw0KGgo=", mimeType: "image/png" as const },
+          ],
+          details: { frameId: `frame-${shots}` },
+        });
+      });
+      let primaryCalls = 0;
+      const backupImageCounts: number[] = [];
+      providerState.stream.mockImplementation(
+        (target: Model<"openai-completions">, context: { messages?: unknown[] }) => {
+          if (target.provider === primary.provider) {
+            primaryCalls += 1;
+            if (primaryCalls > 3)
+              return stream(target, message(target, [], "error", "429 rate_limit_error"));
+            const call = {
+              type: "toolCall" as const,
+              id: `observe-${primaryCalls}`,
+              name: "computer_observe",
+              arguments: {},
+            };
+            return stream(target, message(target, [call], "toolUse"));
+          }
+          backupImageCounts.push(countContextImages(context));
+          return stream(target, message(target, [{ type: "text", text: "backup answer" }], "stop"));
+        },
+      );
+
+      const events = await run(input);
+
+      expect(shots).toBe(3);
+      expect(events.at(-1)).toEqual({ type: "done", text: "backup answer" });
+      expect(backupImageCounts).toEqual([2]);
+    },
+  );
 
   it("prunes later screenshots with the active backup image limit", async () => {
     const input = request([
@@ -1757,7 +2096,7 @@ describe("Pi runtime ordered model fallback", () => {
     providerState.models.set(`${primary.provider}/${primary.id}`, { ...primary, reasoning: true });
     providerState.models.set(`${backupA.provider}/${backupA.id}`, { ...backupA, reasoning: false });
     const input = request([
-      { provider: backupA.provider, id: backupA.id },
+      { provider: backupA.provider, id: backupA.id, thinkingLevel: "low" },
       { provider: backupB.provider, id: backupB.id },
     ]);
     input.resolveFallbackModel = async (provider, id) => {
@@ -1864,6 +2203,52 @@ describe("Pi runtime ordered model fallback", () => {
     });
   });
 
+  it("uses a vision backup when the primary cannot fit the current turn’s images", async () => {
+    const input = request([
+      { provider: backupB.provider, id: backupB.id, apiKey: "fake-key", maxImagesPerPrompt: 2 },
+    ]);
+    input.model = { ...input.model, maxImagesPerPrompt: 1 };
+    input.currentTurnImages = [
+      { name: "first.png", mimeType: "image/png", data: new Uint8Array([1]) },
+      { name: "second.png", mimeType: "image/png", data: new Uint8Array([2]) },
+    ];
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream).toHaveBeenCalledOnce();
+    const [target, context] = providerState.stream.mock.calls[0]!;
+    expect(target.id).toBe(backupB.id);
+    expect(countContextImages(context)).toBe(2);
+  });
+
+  it("uses a backup after a provider returns malformed error metadata", async () => {
+    const input = request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-key" }]);
+    const unavailable = `503: ${JSON.stringify({
+      status: { toString: null },
+      error: { code: { toString: null }, message: "Service unavailable" },
+    })}`;
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        target.provider === primary.provider
+          ? message(target, [], "error", unavailable)
+          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+      ),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      backupA.id,
+    ]);
+  });
+
   it("uses a smaller backup on the context its own policy shortens to fit", async () => {
     const input = request([{ provider: backupA.provider, id: backupA.id }]);
     input.resolveFallbackModel = async (provider, id) => ({
@@ -1889,6 +2274,124 @@ describe("Pi runtime ordered model fallback", () => {
     await run(input);
     expect(sent.map((call) => call.provider)).toEqual([primary.provider, backupA.provider]);
     expect(sent[1]!.messages).toBeLessThan(sent[0]!.messages);
+  });
+
+  it("uses a backup when its context policy fits a turn near the window limit", async () => {
+    const input = request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-key" }]);
+    input.history = [{ id: "older", role: "user", content: "Earlier conversation. ".repeat(870) }];
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        target.provider === primary.provider
+          ? message(target, [], "error", "429 quota exhausted")
+          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+      ),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    const [, backupContext, backupOptions] = providerState.stream.mock.calls[1]!;
+    expect(estimateModelContextTokens(backupContext) + backupOptions.maxTokens).toBeGreaterThan(
+      backupA.contextWindow,
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      backupA.id,
+    ]);
+  });
+
+  it("uses a larger backup when the current request cannot fit before the primary call", async () => {
+    const warn = vi.spyOn(getLogger(), "warn");
+    const smallPrimary = { ...primary, contextWindow: 2_048 };
+    providerState.models.set(
+      `${primary.provider}/${primary.id}`,
+      smallPrimary as unknown as Record<string, unknown>,
+    );
+    const input = request([{ provider: backupB.provider, id: backupB.id }]);
+    input.contextStrategy = "retrieval";
+    input.prompt = "Keep this current request intact. ".repeat(500);
+    input.resolveFallbackModel = async (provider, id) => ({
+      provider,
+      id,
+      apiKey: "fake-large-window-key",
+    });
+    providerState.stream.mockImplementation((target: Model<"openai-completions">) =>
+      stream(target, message(target, [{ type: "text", text: "done" }], "stop")),
+    );
+
+    await run(input);
+
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([backupB.id]);
+    expect(providerState.stream.mock.calls[0]?.[1].messages).toContainEqual(
+      expect.objectContaining({
+        role: "user",
+        content: expect.arrayContaining([
+          expect.objectContaining({ type: "text", text: input.prompt }),
+        ]),
+      }),
+    );
+    expect(warn).toHaveBeenCalledWith("model.context_limit.exceeded", {
+      runId: input.runId,
+      provider: primary.provider,
+      model: primary.id,
+      reason: "protected_turn",
+      contextWindow: 2_048,
+      outputReserve: expect.any(Number),
+      fixedTokens: expect.any(Number),
+      protectedTokens: expect.any(Number),
+      protectedToolStepTokens: 0,
+      protectedToolResults: 0,
+      protectedHistoryResults: 0,
+    });
+  });
+
+  it("skips a text-only backup when the run still requires image input", async () => {
+    providerState.models.set(`${primary.provider}/${primary.id}`, {
+      ...primary,
+      contextWindow: 2_048,
+    });
+    providerState.models.set(`${backupA.provider}/${backupA.id}`, { ...backupA, input: ["text"] });
+    const input = request([
+      { provider: backupA.provider, id: backupA.id, apiKey: "fake-text-key" },
+      { provider: backupB.provider, id: backupB.id, apiKey: "fake-vision-key" },
+    ]);
+    input.currentRunRequiresImageInput = true;
+    input.prompt = "Keep this current request intact. ".repeat(500);
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([backupB.id]);
+  });
+
+  it("reports only the active backup's overflow after it completes a tool step", async () => {
+    const name = "mcp__fixture__read";
+    const input = request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-key" }]);
+    input.tools = [{ ...input.tools[0]!, name, readOnly: true }];
+    input.verbatimMcpServers = { ids: [], slugs: ["fixture"] };
+    input.executeTool = vi.fn(async () => ({ text: "Keep the evidence whole. ".repeat(2_000) }));
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        target.provider === primary.provider
+          ? message(target, [], "error", "429 quota exhausted")
+          : message(
+              target,
+              [{ type: "toolCall", id: "read", name, arguments: { value: "fixture" } }],
+              "toolUse",
+            ),
+      ),
+    );
+
+    await expect(run(input)).rejects.toMatchObject({
+      message: VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
+    });
+    expect(input.executeTool).toHaveBeenCalledOnce();
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
   });
 
   it("still skips a smaller backup when the context strategy keeps the transcript as is", async () => {
@@ -2084,6 +2587,33 @@ describe("Pi runtime ordered model fallback", () => {
       ),
     ).toEqual([primary.provider, backupA.provider]);
     expect(providerState.stream.mock.calls[1]?.[2]).toMatchObject({ reasoning: undefined });
+  });
+
+  it("uses a non-reasoning backup with an inherited thinking default after a local overflow", async () => {
+    providerState.models.set(`${primary.provider}/${primary.id}`, {
+      ...primary,
+      contextWindow: 2_048,
+    });
+    const input = request([{ provider: backupA.provider, id: backupA.id }]);
+    input.contextStrategy = "retrieval";
+    input.prompt = "Keep this entire request. ".repeat(400);
+    input.resolveFallbackModel = async (provider, id) => ({
+      provider,
+      id,
+      apiKey: "fake-backup-key",
+      thinkingLevel: "low",
+    });
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream).toHaveBeenCalledOnce();
+    const [target, , options] = providerState.stream.mock.calls[0]!;
+    expect(target.id).toBe(backupA.id);
+    expect(options.reasoning).toBeUndefined();
   });
 
   it("runs a reasoning backup at its own effort, not the main model's", async () => {
@@ -2713,6 +3243,33 @@ describe("Pi runtime output reservation recovery", () => {
     expect(events).toContainEqual(expect.objectContaining({ type: "done", text: "Ready" }));
   });
 
+  it("keeps the negotiated output reservation on its own connection", async () => {
+    const input = {
+      ...limitedRequest(),
+      fallbackModels: [{ provider: limited.provider, id: limited.id, connectionId: "work" }],
+    } as AgentRunRequest;
+    input.model.connectionId = "personal";
+    input.resolveFallbackModel = async (provider, id, connectionId) => ({
+      provider,
+      id,
+      connectionId,
+      apiKey: "fake-work-key",
+    });
+    providerState.stream
+      .mockImplementationOnce((target) => stream(target, message(target, [], "error", budgetError)))
+      .mockImplementationOnce((target) =>
+        stream(target, message(target, [], "error", "413 Request too large")),
+      )
+      .mockImplementation((target) =>
+        stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+      );
+
+    await run(input);
+    expect(providerState.stream.mock.calls.map(([, , options]) => options.maxTokens)).toEqual([
+      4096, 1024, 4096,
+    ]);
+  });
+
   it("never loops when the reduced request is rejected too", async () => {
     const input = limitedRequest();
     providerState.stream.mockImplementation((target) =>
@@ -2835,46 +3392,52 @@ describe("Pi runtime account request ceilings", () => {
     },
   );
 
-  it("rebuilds a rejected Groq context once without changing saved/requested settings", async () => {
-    const targetModel = model("groq", "fixture-limited", 32_768);
-    providerState.models.set(
-      `${targetModel.provider}/${targetModel.id}`,
-      targetModel as unknown as Record<string, unknown>,
-    );
-    const input = {
-      ...request(),
-      model: { provider: targetModel.provider, id: targetModel.id, apiKey: "fixture-key" },
-      history: [{ role: "user" as const, content: "Synthetic older context. ".repeat(2000) }],
-    };
-    const windows: number[] = [];
-    const caps: number[] = [];
-    providerState.stream.mockImplementation((target, _context, options) => {
-      windows.push(target.contextWindow);
-      caps.push(options.maxTokens);
-      if (windows.length > 1) {
-        expect(estimateModelContextTokens(_context)).toBeLessThan(
-          target.contextWindow - options.maxTokens,
-        );
-      }
-      return stream(
-        target,
-        windows.length === 1
-          ? message(
-              target,
-              [],
-              "error",
-              '413: {"code":"rate_limit_exceeded","type":"tokens","message":"Request too large on tokens per minute (TPM): Limit 6000, Requested 7000, please reduce your message size."}',
-            )
-          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+  it.each(["prefix", "body"] as const)(
+    "rebuilds a rejected Groq context once without changing settings (status in %s)",
+    async (statusLocation) => {
+      const targetModel = model("groq", "fixture-limited", 32_768);
+      providerState.models.set(
+        `${targetModel.provider}/${targetModel.id}`,
+        targetModel as unknown as Record<string, unknown>,
       );
-    });
-    const events = await run(input);
-    expect(windows).toEqual([32768, 5100]);
-    expect(caps).toEqual([4096, 1275]);
-    expect(input.model).not.toHaveProperty("contextWindow");
-    expect(input.executeTool).not.toHaveBeenCalled();
-    expect(events).toContainEqual(expect.objectContaining({ type: "done", text: "Ready" }));
-  });
+      const input = {
+        ...request(),
+        model: { provider: targetModel.provider, id: targetModel.id, apiKey: "fixture-key" },
+        history: [{ role: "user" as const, content: "Synthetic older context. ".repeat(2000) }],
+      };
+      const body = JSON.stringify({
+        ...(statusLocation === "body" ? { status: 413 } : {}),
+        code: "rate_limit_exceeded",
+        type: "tokens",
+        message:
+          "Request too large on tokens per minute (TPM): Limit 6000, Requested 7000, please reduce your message size.",
+      });
+      const rejection = statusLocation === "prefix" ? `Groq API error (413): ${body}` : body;
+      const windows: number[] = [];
+      const caps: number[] = [];
+      providerState.stream.mockImplementation((target, _context, options) => {
+        windows.push(target.contextWindow);
+        caps.push(options.maxTokens);
+        if (windows.length > 1) {
+          expect(estimateModelContextTokens(_context)).toBeLessThan(
+            target.contextWindow - options.maxTokens,
+          );
+        }
+        return stream(
+          target,
+          windows.length === 1
+            ? message(target, [], "error", rejection)
+            : message(target, [{ type: "text", text: "Ready" }], "stop"),
+        );
+      });
+      const events = await run(input);
+      expect(windows).toEqual([32768, 5100]);
+      expect(caps).toEqual([4096, 1275]);
+      expect(input.model).not.toHaveProperty("contextWindow");
+      expect(input.executeTool).not.toHaveBeenCalled();
+      expect(events).toContainEqual(expect.objectContaining({ type: "done", text: "Ready" }));
+    },
+  );
 
   const llamaCppOverflow = (contextSize: number) =>
     `400: ${JSON.stringify({ code: 400, message: `request (19563 tokens) exceeds the available context size (${contextSize} tokens), try increasing it`, type: "exceed_context_size_error", n_prompt_tokens: 19563, n_ctx: contextSize })}`;
@@ -2936,6 +3499,237 @@ describe("Pi runtime account request ceilings", () => {
     expect(providerState.stream).toHaveBeenCalledTimes(2);
     expect(input.executeTool).not.toHaveBeenCalled();
     expect(normalizeRunError((failure as Error).message)).toMatchObject({ kind: "context" });
+  });
+
+  it("preserves the provider rejection when the active turn cannot fit the resized window", async () => {
+    const input = {
+      ...request(),
+      model: compatibleModel(),
+      prompt: "Synthetic required turn. ".repeat(1200),
+    };
+    const rejection = llamaCppOverflow(6000);
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [], "error", rejection)),
+    );
+
+    const failure = await run(input).catch((error: Error) => error);
+    expect(normalizeRunError((failure as Error).message)).toMatchObject({
+      details: rejection,
+      kind: "context",
+      recovery: "model",
+    });
+    expect(providerState.stream).toHaveBeenCalledOnce();
+  });
+
+  it("reports a new local overflow after the resized request was accepted", async () => {
+    const input = {
+      ...request(),
+      model: compatibleModel(),
+      prompt: "Synthetic required turn. ".repeat(2_900),
+    };
+    const rejection = llamaCppOverflow(32_000).replaceAll("19563", "40000");
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        providerState.stream.mock.calls.length === 1
+          ? message(target, [], "error", rejection)
+          : message(target, [], "length"),
+      ),
+    );
+
+    await expect(run(input)).rejects.toMatchObject({
+      name: "ModelAccountError",
+      message: MODEL_REQUIRED_CONTEXT_ERROR,
+    });
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps backup outcomes when the provider mentions a cancelled oversized request", async () => {
+    const input = {
+      ...request([{ provider: backupA.provider, id: backupA.id }]),
+      model: compatibleModel(),
+      prompt: "Synthetic required turn. ".repeat(1200),
+    };
+    const rejection = llamaCppOverflow(6000).replace("try increasing it", "request cancelled");
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [], "error", rejection)),
+    );
+
+    const failure = await run(input).catch((error: Error) => error);
+    expect(JSON.parse((failure as Error).message)).toMatchObject({
+      primaryError: rejection,
+      backups: [expect.objectContaining({ status: "skipped" })],
+    });
+  });
+
+  it.each([false, true])(
+    "reports a size rejection after a transient error and no usable backups (reported ceiling: %s)",
+    async (reportedCeiling) => {
+      const input = {
+        ...request([{ provider: backupA.provider, id: backupA.id }]),
+        model: compatibleModel(),
+        prompt: "Synthetic required turn. ".repeat(1200),
+      };
+      const rejection = reportedCeiling ? llamaCppOverflow(6000) : "413: Request entity too large";
+      providerState.stream.mockImplementation((target) =>
+        stream(
+          target,
+          message(
+            target,
+            [],
+            "error",
+            providerState.stream.mock.calls.length === 1 ? "503 Service unavailable" : rejection,
+          ),
+        ),
+      );
+
+      const failure = await run(input).catch((error: Error) => error);
+      expect(JSON.parse((failure as Error).message)).toMatchObject({ primaryError: rejection });
+      expect(providerState.stream).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("redacts the saved provider rejection before reporting an exhausted backup chain", async () => {
+    const shortBackup = { ...backupA, contextWindow: 2_048 };
+    providerState.models.set(
+      `${backupA.provider}/${backupA.id}`,
+      shortBackup as unknown as Record<string, unknown>,
+    );
+    const input = {
+      ...request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-backup-key" }]),
+      model: compatibleModel(),
+      prompt: "Synthetic required turn. ".repeat(1200),
+    };
+    const rejection = llamaCppOverflow(6000).replace(
+      /}$/,
+      ', "diagnostic":"Authorization: Bearer fixture-credential"}',
+    );
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [], "error", rejection)),
+    );
+
+    const failure = await run(input).catch((error: Error) => error);
+    const stored = JSON.parse((failure as Error).message);
+    expect(stored.primaryError).toContain("Bearer [redacted]");
+    expect(stored.primaryError).toContain("6000");
+    expect(stored.backups).toContainEqual(expect.objectContaining({ status: "skipped" }));
+  });
+
+  it("preserves a size rejection status without a provider error message", async () => {
+    const input = { ...request(), model: compatibleModel() };
+    providerState.stream.mockImplementation((target, _context, options) => {
+      const events = new AssistantMessageEventStream();
+      void (async () => {
+        await options.onResponse({ status: 413, headers: {} }, target);
+        const failure = message(target, [], "error");
+        events.push({ type: "error", reason: "error", error: failure });
+        events.end(failure);
+      })();
+      return events;
+    });
+
+    const failure = await run(input).catch((error: Error) => error);
+    expect(failure).toMatchObject({ name: "ModelAccountError" });
+    expect(normalizeRunError((failure as Error).message)).toMatchObject({
+      status: 413,
+      kind: "context",
+      recovery: "model",
+    });
+  });
+
+  it("keeps the final 5xx after an earlier 409 in the same provider stream", async () => {
+    const input = { ...request(), model: compatibleModel() };
+    const detail = "503: Service unavailable";
+    providerState.stream.mockImplementation((target, _context, options) => {
+      const events = new AssistantMessageEventStream();
+      void (async () => {
+        await options.onResponse({ status: 409, headers: {} }, target);
+        await options.onResponse({ status: 503, headers: {} }, target);
+        const failure = message(target, [], "error", detail);
+        events.push({ type: "error", reason: "error", error: failure });
+        events.end(failure);
+      })();
+      return events;
+    });
+
+    const failure = await run(input).catch((error: Error) => error);
+    expect(normalizeRunError((failure as Error).message)).toMatchObject({
+      details: detail,
+      status: 503,
+    });
+  });
+
+  it("prefers the HTTP status to a numeric error code in the response body", async () => {
+    const input = { ...request(), model: compatibleModel() };
+    const detail = JSON.stringify({ code: 400, message: "The model endpoint is paused." });
+    providerState.stream.mockImplementation((target, _context, options) => {
+      const events = new AssistantMessageEventStream();
+      void (async () => {
+        await options.onResponse({ status: 409, headers: {} }, target);
+        const failure = message(target, [], "error", detail);
+        events.push({ type: "error", reason: "error", error: failure });
+        events.end(failure);
+      })();
+      return events;
+    });
+
+    const failure = await run(input).catch((error: Error) => error);
+    expect(failure).toMatchObject({ name: "ModelAccountError" });
+    expect(normalizeRunError((failure as Error).message)).toMatchObject({
+      details: `409: ${detail}`,
+      status: 409,
+      kind: "model",
+      recovery: "model",
+    });
+  });
+
+  it.each([
+    ["a paused endpoint", "Service unavailable. The model endpoint is paused."],
+    ["a transient conflict", "Service unavailable."],
+  ])("uses a backup after a body-only response for %s", async (_description, diagnostic) => {
+    const input = request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-key" }]);
+    const detail = JSON.stringify({ message: diagnostic });
+    providerState.stream.mockImplementation((target, _context, options) => {
+      if (target.id === backupA.id)
+        return stream(target, message(target, [{ type: "text", text: "Ready" }], "stop"));
+      const events = new AssistantMessageEventStream();
+      void (async () => {
+        await options.onResponse({ status: 409, headers: {} }, target);
+        const failure = message(target, [], "error", detail);
+        events.push({ type: "error", reason: "error", error: failure });
+        events.end(failure);
+      })();
+      return events;
+    });
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      backupA.id,
+    ]);
+  });
+
+  it("preserves HTTP 413 when a reported context ceiling cannot fit the instructions", async () => {
+    const input = {
+      ...request([{ provider: backupA.provider, id: backupA.id }]),
+      model: compatibleModel(),
+      instructions: "Synthetic required instructions. ".repeat(200),
+    };
+    const rejection = llamaCppOverflow(2000).replace("400:", "413:");
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [], "error", rejection)),
+    );
+
+    const failure = await run(input).catch((error: Error) => error);
+    expect(JSON.parse((failure as Error).message)).toMatchObject({ primaryError: rejection });
+    expect(normalizeRunError((failure as Error).message)).toMatchObject({
+      status: 413,
+      kind: "context",
+      recovery: "model",
+    });
+    expect(providerState.stream).toHaveBeenCalledOnce();
   });
 
   it.each([false, true])(

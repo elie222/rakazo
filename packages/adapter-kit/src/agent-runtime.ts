@@ -233,8 +233,8 @@ export interface AgentRunRequest {
   model: AgentRunModel;
   /** Optional explicitly authenticated vision target for same-run computer mode. */
   computerModel?: AgentRunModel;
-  /** Ordered, user-selected models eligible after provider unavailability. */
-  fallbackModels?: Array<Pick<AgentRunModel, "provider" | "id" | "connectionId">>;
+  /** Ordered backups. Thinking effort here is an explicit choice, separate from connection defaults. */
+  fallbackModels?: Array<Pick<AgentRunModel, "provider" | "id" | "connectionId" | "thinkingLevel">>;
   /** Resolve one configured backup lazily so healthy primary turns do no extra auth work. */
   resolveFallbackModel?: (
     provider: string,

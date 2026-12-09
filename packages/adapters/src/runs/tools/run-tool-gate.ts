@@ -246,6 +246,7 @@ export async function gateToolCall(
             (name === "web_fetch" && RAKAZO_DOCS_URLS.includes(fetchUrl)) ||
             (await ctx.trust.loadTrustedSites()).has(fetchSite),
           rules: await ctx.trust.loadApprovalRules(),
+          toolName: name,
         })
       : "allow";
   // A tool watch repeats its read unattended, so it passes the read check that call would now.
@@ -333,6 +334,7 @@ export async function gateToolCall(
           (opensPage && ctx.trust.searchResultUrls.has(pageUrl)) ||
           (await ctx.trust.loadTrustedSites()).has(pageSite),
         rules: await ctx.trust.loadApprovalRules(),
+        toolName: name,
       }) === "allow",
   });
   // A page opened on a new site is judged on its URL alone, as a fetch is, when the URL is short

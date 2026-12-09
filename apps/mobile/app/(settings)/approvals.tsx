@@ -5,10 +5,10 @@ import {
   APPROVAL_RULE_EFFECTS,
   approvalRuleApplies,
   approvalRuleEffectChoices,
-  approvalRuleLabel,
   approvalRulePath,
   withSavedApprovalRule,
 } from "@rakazo/core";
+import { approvalRuleTitle } from "@rakazo/i18n/approval-action";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo } from "react";
@@ -145,7 +145,7 @@ export default function ApprovalRules() {
             {rules
               ?.filter((rule) => rule.effect === effect)
               .map((rule) => {
-                const title = approvalRuleLabel(rule);
+                const title = approvalRuleTitle(rule);
                 const effects = approvalRuleEffectChoices(rule);
                 return (
                   <MenuView

@@ -2,8 +2,13 @@ import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { AskReceipt, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
-import { AGENT_IMPORT_ASK_ACTION_ID, BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
 import {
+  AGENT_IMPORT_ASK_ACTION_ID,
+  ALLOW_ANY_SITE_ANSWER,
+  BOT_INSTRUCTIONS_MAX_LENGTH,
+} from "@rakazo/contracts";
+import {
+  approvalMenuAnswers,
   askOptionLetter,
   inlineCustomAskAnswer,
   isApprovalAskBlock,
@@ -13,7 +18,7 @@ import {
   resolveAskChoice,
   selectedAskActionLabel,
 } from "@rakazo/core";
-import { alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
+import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import {
   Button,
@@ -101,7 +106,7 @@ function formatAnsweredState(
   if (outcome === "created") return t`Created`;
   if (outcome === "cancelled") return t`Cancelled`;
   if (answer === "allow") return allowsSpace(actions) ? t`Allowed in this space` : t`Allowed once`;
-  if (answer === "always") return t`Always allowed`;
+  if (answer === "always" || answer === ALLOW_ANY_SITE_ANSWER) return t`Always allowed`;
   if (answer === "deny") return t`Denied`;
   return t`Answered: ${answer}`;
 }
@@ -129,6 +134,7 @@ function approvalActionLabel(
   if (id === "allow" && fallback === "Apply now") return t`Apply now`;
   if (id === "allow") return t`Allow once`;
   if (id === "always") return alwaysAllowActionLabel(fallback, site);
+  if (id === ALLOW_ANY_SITE_ANSWER) return allowEverySiteLabel();
   if (id === "deny") return t`Deny`;
   return fallback;
 }
@@ -146,6 +152,8 @@ export type AskCardProps = {
   rpc?: RpcClient;
   /** Opens the agent import, for the option a first bot's opening question offers. */
   onOpenAgentImport?: () => void;
+  /** Opens the approval settings, offered in an approval card's menu. */
+  onOpenApprovalSettings?: () => void;
 };
 
 /** A question, approval or protected-input request from the bot. */
@@ -164,6 +172,7 @@ function PromptAskCard({
   onAnswer,
   rpc = selectedSpaceRpc,
   onOpenAgentImport,
+  onOpenApprovalSettings,
 }: AskCardProps) {
   const { t } = useLingui();
   const [editing, setEditing] = useState(false);
@@ -232,10 +241,18 @@ function PromptAskCard({
   }
 
   const { instructionUpdate, settingsUpdate, routineUpdate } = block;
-  const always = routineUpdate && displayActions?.find((action) => action.id === "always");
-  const inlineActions = always
-    ? displayActions?.filter((action) => action !== always)
-    : displayActions;
+  const menuAnswers = approvalMenuAnswers(block);
+  const standing = menuAnswers.map((id) => ({
+    id,
+    label: displayActions?.find((action) => action.id === id)?.label ?? "",
+  }));
+  const openApprovalSettings = approvalActions ? onOpenApprovalSettings : undefined;
+  const inlineActions = displayActions?.filter((action) => !menuAnswers.includes(action.id));
+  const showMenu =
+    canAnswer &&
+    !answered &&
+    Boolean(inlineActions?.length) &&
+    (standing.length > 0 || Boolean(openApprovalSettings));
   const undo = instructionUpdate?.undoVersionId
     ? {
         label: t`Instructions updated`,
@@ -298,23 +315,59 @@ function PromptAskCard({
               : undefined
       }
       className={cn(
-        "w-full min-w-0 px-5 py-4",
+        "@container w-full min-w-0 px-5 py-4",
         routineUpdate ? "max-w-md" : "max-w-xl",
         answeredQuestion && !optionQuestion && "opacity-50 [&_button:disabled]:opacity-100",
       )}
     >
-      <div
-        className={cn(
-          "text-body-lg leading-[1.5] text-foreground",
-          routineUpdate && "font-semibold",
-          optionQuestion && optionsClosed && "text-foreground/55",
-        )}
-      >
-        {block.instructionUpdate ? (
-          <Trans>Update instructions?</Trans>
-        ) : (
-          <ChatMarkdown>{block.text}</ChatMarkdown>
-        )}
+      <div className="flex items-start gap-2">
+        <div
+          className={cn(
+            "min-w-0 flex-1 text-body-lg leading-[1.5] text-foreground",
+            routineUpdate && "font-semibold",
+            optionQuestion && optionsClosed && "text-foreground/55",
+          )}
+        >
+          {block.instructionUpdate ? (
+            <Trans>Update instructions?</Trans>
+          ) : (
+            <ChatMarkdown>{block.text}</ChatMarkdown>
+          )}
+        </div>
+        {showMenu ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={
+                standing.some((action) => action.id === pendingAction)
+                  ? t`Sending…`
+                  : t`More approval options`
+              }
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="-me-2 -mt-0.5 shrink-0"
+                  disabled={submitting}
+                />
+              }
+            >
+              <MoreHorizontal aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {standing.map((action) => (
+                <DropdownMenuItem key={action.id} onClick={() => void submitAnswer(action.id)}>
+                  {(routineUpdate && routineApprovalActionLabel(action.id)) ||
+                    approvalActionLabel(action.id, action.label, undefined, block.site)}
+                </DropdownMenuItem>
+              ))}
+              {openApprovalSettings ? (
+                <DropdownMenuItem onClick={openApprovalSettings}>
+                  <Trans>Approval settings…</Trans>
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
       </div>
       {routineUpdate ? (
         <RoutineApprovalDetail review={routineUpdate} />
@@ -485,7 +538,15 @@ function PromptAskCard({
           <Trans>No longer active</Trans>
         </div>
       ) : inlineActions?.length ? (
-        <div className="mt-3.5 flex flex-wrap gap-2">
+        <div
+          className={cn(
+            "mt-3.5 flex gap-2",
+            // A narrow card stacks an approval's answers at one width rather than wrapping them.
+            approvalActions && !routineUpdate && !block.instructionUpdate
+              ? "flex-col @xs:flex-row @xs:flex-wrap"
+              : "flex-wrap",
+          )}
+        >
           {inlineActions.map((action) => (
             <Button
               key={action.id}
@@ -520,28 +581,6 @@ function PromptAskCard({
               )}
             </Button>
           ))}
-          {always ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                aria-label={pendingAction === "always" ? t`Sending…` : t`More approval options`}
-                render={
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    className="ms-auto"
-                    disabled={submitting}
-                  />
-                }
-              >
-                <MoreHorizontal aria-hidden />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => void submitAnswer(always.id)}>
-                  {routineApprovalActionLabel(always.id)}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
         </div>
       ) : null}
 
