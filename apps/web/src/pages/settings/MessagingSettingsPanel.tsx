@@ -193,7 +193,7 @@ export function MessagingSettingsPanel() {
   );
   const externalConversations = spaces.flatMap((space) => space.externalConversations);
   const installationStatus = installationsQuery.data ?? NO_INSTALLATIONS;
-  // A workspace answers as one of the user's own bots, and connects to that bot's Space.
+  // A workspace answers as one of the user's own bots, from any of their Spaces.
   const workspaceBots = installationStatus.bots ?? [];
   // A failed refresh is shown even over cached settings.
   const loadFailed = [

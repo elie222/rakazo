@@ -55,6 +55,7 @@ export function openAgentImportArchive(
 ): {
   paths: string[];
   read: (path: string) => string;
+  readBytes: (path: string) => Uint8Array;
   size: (path: string) => number | undefined;
 } {
   if (data.length > limits.archiveBytes) throw tooLarge();
@@ -78,18 +79,28 @@ export function openAgentImportArchive(
   const decoder = new TextDecoder("utf-8", { fatal: false });
   // Counted once: toggling API keys rereads the same choice.
   const texts = new Map<string, string>();
+  const bytesCache = new Map<string, Uint8Array>();
+  const readBytes = (path: string): Uint8Array => {
+    const cached = bytesCache.get(path);
+    if (cached !== undefined) return cached;
+    const entry = byVirtual.get(path);
+    if (!entry) throw tooLarge();
+    if (entry.size !== undefined && read + entry.size > limits.readBytes) throw tooLarge();
+    const bytes = entry.data ?? zip?.read(entry.path);
+    if (!bytes) throw tooLarge();
+    read += bytes.length;
+    if (read > limits.readBytes) throw tooLarge();
+    if (keepTexts) bytesCache.set(path, bytes);
+    return bytes;
+  };
   return {
     paths,
     size: (path) => byVirtual.get(path)?.size,
+    readBytes,
     read: (path) => {
       const cached = texts.get(path);
       if (cached !== undefined) return cached;
-      const entry = byVirtual.get(path);
-      const bytes = entry && (entry.data ?? zip?.read(entry.path));
-      if (!bytes) throw tooLarge();
-      read += bytes.length;
-      if (read > limits.readBytes) throw tooLarge();
-      const text = decoder.decode(bytes);
+      const text = decoder.decode(readBytes(path));
       if (keepTexts) texts.set(path, text);
       return text;
     },

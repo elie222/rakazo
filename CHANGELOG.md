@@ -6,6 +6,62 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-08
+
+### Security
+
+- Signing out of the mobile or desktop app no longer signs a different account out of the same browser.
+- MCP tool results are limited to the standard MCP result fields, so a remote MCP server can no longer pass off its output as one of Rakazo's own trusted tool results.
+- Helper scripts that Rakazo runs inside Linux computers start Python in isolated mode (`-I`), so files placed in the computer's workspace cannot take them over. Existing Docker computers get this for the helpers bundled in the computer image once that image is updated.
+- Approval cards for site-sending calls (`paid_request`) show the request headers too, and batch arguments that cannot be parsed are shown as written, with secrets redacted.
+- Text sanitization keeps removing direction-changing characters from name and title fields when another key in the same object needs repair.
+- Bots can no longer edit the memory archive through `remember`.
+
+### Added
+
+- A bot in a shared Space can keep a private chat for each member (**Conversations → Private per member**). Each member gets their own chat, memory and computer with the bot, and can reach it from their own chat apps. An account export includes the member's private chats and memory, and importing it restores them for bots the member created. The bot can suggest team know-how from a private chat, which the bot's creator or a Space owner approves before it reaches every member's chat.
+- Space owners can lock one model for every bot, stop members from creating bots, and limit which apps, MCP servers and capabilities the Space may use.
+- Bots can look up ended memory entries in the memory archive (`read_memory_archive`) when you ask about past arrangements. The archive stays out of the bot's everyday memory.
+- A personal remote MCP server can have several accounts (such as Personal and Work) from its menu (**Add account**).
+- Settings → Usage on web and desktop, and Account on mobile, show the remaining allowance and reset times of connected ChatGPT and Claude subscriptions, with a refresh button per connection.
+- Text a bot over iMessage, RCS, SMS or WhatsApp through Linq, with one-tap links on phones and a QR code on web and desktop for linking. Off until a deployment configures it. See [Linq messaging](docs/linq-messaging.md).
+- Bots' shell commands can go through a credential proxy that adds API keys to HTTPS calls, so keys stay outside Rakazo. OneCLI is the first provider, off unless `CREDENTIAL_PROXY_PROVIDER=onecli` is set. See [credential proxy](docs/self-host-credential-proxy.md).
+- Bot computers can keep their home folder on a remote disk shared across sandbox providers, with Archil as the first provider (`REMOTE_DISK_PROVIDER=archil`). See [storage](docs/self-host-storage.md).
+
+### Changed
+
+- Long runs and helper runs keep only the newest tool results whole and shorten older ones, and a helper works within a fixed context size and number of tool calls, returning what it has found when it runs out. This keeps long runs from re-sending ever-growing context to the model.
+- The next turn after a long tool run keeps the newest tool results instead of the oldest, and tells the model when an earlier result was left out.
+- When a bot attaches a text file, it sees the file's text (up to the first 1,000 characters, with secrets redacted). Attaching any file now counts as reading outside content, so a later action in the same run may ask for approval.
+- Clearer errors when a bot runs a shell command in a folder that does not exist, or attaches a file outside its home.
+- Cloud computers stop sooner after routine runs, background commands and paused Spaces, and stopped computers are no longer woken just to list their folders.
+- Tool-discovery calls, such as searching for available tools, no longer ask for approval.
+- Asking a bot to create several bots at once creates all of them.
+- **Connect** next to Slack in Messaging settings lists your bots from every Space you belong to, each labeled with its Space.
+- Slack channels in Messaging settings show their channel name (such as `#general`) instead of "External conversation".
+
+### Fixed
+
+- Antigravity bots can use Rakazo's tools again with the current Antigravity CLI.
+- Gmail tools act on the right mailbox when two Gmail accounts are connected.
+- On Android, ChatGPT and Claude subscription sign-in opens in a browser tab inside Rakazo, so the ChatGPT app no longer takes over the page.
+- Connecting a Gemini key that Google cannot authenticate explains how to get the full key from Google AI Studio.
+- MCP servers on `http://` loopback addresses receive their OAuth credentials when `MCP_ALLOW_PRIVATE_ENDPOINT=true`.
+- MCP connections no longer drop themselves while refreshing their own OAuth token.
+- A run paused on an approval, secret or question card no longer posts a duplicate card.
+- After you answer a choice card, the bot acts on your choice instead of an older message in the chat.
+- Bots no longer post a literal `NO_RESPONSE` message in chat.
+- Reselecting a bot's current model keeps its chosen connection and thinking level.
+- Bots find editors in long conversations on Windows even when the window search times out.
+- Commands sent while a Boat computer is still starting or restoring wait and retry instead of failing.
+- Desktop setup on a computer that stopped mid-install finishes the interrupted package setup first.
+- Turning a Labs feature on or off no longer resets Labs settings saved from another device, such as an older mobile build.
+
+### Self-host upgrade notes
+
+- The images Compose file (`infra/compose/docker-compose.images.yml`) now reads `RAKAZO_API_MEMORY_LIMIT`, `RAKAZO_WORKER_MEMORY_LIMIT` and `POSTGRES_MEMORY_LIMIT` from `.env`, so an override file is no longer needed to raise them. Application updates don't replace Compose files, so download the new file to use these settings. See [upgrading](docs/self-host-upgrading.md).
+- Private per-member chats rely on database row-level security. If the API and worker connect as the database owner or as a role that bypasses row-level security, they rely on the application's checks alone, and `pnpm db:migrate`, the API and the worker warn about it. To enforce it, set `DATABASE_MIGRATION_URL` to the owner and `DATABASE_URL` to a separate app login. See [database roles](docs/self-host-configuration.md#database-roles).
+
 ## [0.21.0] - 2026-12-08
 
 ### Security

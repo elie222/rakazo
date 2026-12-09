@@ -213,11 +213,20 @@ describePostgres("messaging workspace installation (PostgreSQL)", () => {
         await runAsTenant(memberActor, () => manager.canLinkPersonalMessages(memberActor)),
       ).toBe(true);
       // Neither the owner's workspace nor the owner's bots in the shared space are the member's;
-      // the member's own bot in their other space is still offered.
+      // the member's own bot in their other space is.
       expect(await runAsTenant(memberActor, () => manager.list(memberActor))).toEqual({
         installations: [],
-        bots: [{ id: bots[1], name: expect.any(String) }],
+        bots: [{ id: bots[1]!, name: expect.any(String) }],
       });
+      await expect(
+        runAsTenant(memberActor, () => manager.start(memberActor, bots[0]!)),
+      ).rejects.toThrow("Bot not found");
+      const url = await runAsTenant(memberActor, () => manager.start(memberActor, bots[1]!));
+      const session = await asSystem(prisma).messagingInstallSession.findFirstOrThrow({
+        where: { userId: memberActor.userId, botId: bots[1]! },
+      });
+      expect(session.spaceId).toBe(actors[1]!.spaceId);
+      expect(url).toContain("state=");
       const ownerMembership = await asSystem(prisma).spaceMember.findUniqueOrThrow({
         where: { spaceId_userId: { spaceId: space.id, userId: actors[0]!.userId } },
       });

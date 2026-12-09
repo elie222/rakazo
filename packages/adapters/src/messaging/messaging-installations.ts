@@ -44,12 +44,12 @@ export class MessagingInstallations implements MessagingInstallationStore {
   }
 
   /**
-   * The workspace connects to the chosen bot's space, any the user belongs to. Without a chosen
-   * bot it answers as the user's first bot in the current space.
+   * A workspace answers as any of the user's own bots, in any Space they belong to; without a
+   * choice, as their first bot in the current Space.
    */
   async start(actor: Actor, botId?: string): Promise<string> {
     const bot = botId
-      ? await runAsSystem("find a bot to connect a messaging workspace", () =>
+      ? await runAsSystem("resolve chosen messaging bot", () =>
           this.prisma.bot.findFirst({
             where: { id: botId, ...ownBotsWhere(actor.userId) },
             select: { id: true, spaceId: true },
@@ -105,7 +105,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
         where: { id: session.id, expiresAt: { gt: new Date() } },
       });
       if (claimed.count !== 1) throw new MessagingInstallRefusedError("Authorization expired");
-      // Membership, bot ownership and the space's pause can change while Slack is authorizing.
+      // Membership, bot ownership and the space's pause or deletion can change while Slack is authorizing.
       const bot = await this.prisma.bot.findFirst({
         where: { id: session.botId, spaceId: session.spaceId, ...ownBotsWhere(session.userId) },
       });
@@ -206,8 +206,8 @@ export class MessagingInstallations implements MessagingInstallationStore {
 
   /**
    * A user's workspaces from every space they belong to: the connection is theirs, not the space's.
-   * `bots` are the user's own bots in every space, each named with its space when there are
-   * several; a workspace connects to the space of the one picked. Teammates' bots are never listed.
+   * `bots` are the user's own bots in all those spaces, any of which a new workspace can answer as;
+   * a shared space also lists teammates' bots, which a workspace never answers as.
    */
   async list(
     actor: Actor,
@@ -236,18 +236,22 @@ export class MessagingInstallations implements MessagingInstallationStore {
       });
       const botsIn = (spaceId: string) =>
         bots.filter((bot) => bot.spaceId === spaceId).map(({ id, name }) => ({ id, name }));
-      const severalSpaces = new Set(bots.map((bot) => bot.spaceId)).size > 1;
+      const manySpaces = new Set(bots.map((bot) => bot.spaceId)).size > 1;
+      // The current Space's bots first, the default when connecting without a choice.
+      const current = (bot: { spaceId: string }) => (bot.spaceId === actor.spaceId ? 0 : 1);
       return {
         installations: rows.map(({ bot, spaceId, ...row }) => ({
           ...row,
           botName: bot.name,
           bots: botsIn(spaceId),
         })),
-        bots: bots.map(({ id, name, space }) => ({
-          id,
-          name,
-          ...(severalSpaces ? { spaceName: space.name } : {}),
-        })),
+        bots: bots
+          .toSorted((a, b) => current(a) - current(b) || a.space.name.localeCompare(b.space.name))
+          .map(({ id, name, space }) => ({
+            id,
+            name,
+            ...(manySpaces ? { spaceName: space.name } : {}),
+          })),
       };
     });
   }
