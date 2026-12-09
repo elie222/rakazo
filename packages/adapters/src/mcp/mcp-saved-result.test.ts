@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { redactJsonText } from "../integrations/connector-safety.js";
 import {
   MAX_MCP_SAVED_RESULT_BYTES,
   saveMcpResult,
@@ -6,15 +7,12 @@ import {
   withSaveToArgument,
 } from "./mcp-saved-result.js";
 
+// Writes as the run's writer does: the run's secret ("SECRET") and the server's, in one pass.
 function context(written: string[] = []) {
-  const writeComputerFile = vi.fn(async (text: string) => {
-    written.push(text);
-    return {
-      path: "out.json",
-      bytes: Buffer.byteLength(text),
-      sha256: "hash",
-      text: text.replace("SECRET", "[redacted]"),
-    };
+  const writeComputerFile = vi.fn(async (text: string, secrets: string[] = []) => {
+    const out = redactJsonText(text, ["SECRET", ...secrets]);
+    written.push(out);
+    return { path: "out.json", bytes: Buffer.byteLength(out), sha256: "hash", text: out };
   });
   return { written, writeComputerFile, ctx: writeComputerFile };
 }

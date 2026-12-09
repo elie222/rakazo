@@ -554,8 +554,9 @@ export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
     if (!options?.overwrite && (await mayExist(ctx, computer, resolved))) {
       throw new ComputerFileRefusedError(saveFileMayExist(filePath));
     }
-    return async (text: string) => {
-      const written = redactJsonText(text, ctx.secrets);
+    return async (text: string, secrets: string[] = []) => {
+      // In one pass, so a credential that overlaps a run secret cannot cut it and leave part of it.
+      const written = redactJsonText(text, [...ctx.secrets, ...secrets]);
       const content = new TextEncoder().encode(written);
       // Redaction can lengthen the text, so the limit holds for what is written.
       if (content.byteLength > MAX_MCP_SAVED_RESULT_BYTES) {

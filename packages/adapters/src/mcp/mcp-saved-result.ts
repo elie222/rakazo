@@ -5,7 +5,6 @@ import { redactSecrets } from "@rakazo/core";
 import { collectLogIds } from "../integrations/connector-log-ids.js";
 import {
   redactConnectorPayload,
-  redactJsonText,
   sanitizeConnectorError,
 } from "../integrations/connector-safety.js";
 import { SELECTED_SCHEMA_MAX_BYTES } from "../tools/lazy-tool-catalog.js";
@@ -103,27 +102,20 @@ export async function saveMcpResult(
 ): Promise<{ data: unknown } | { error: string }> {
   // The path is echoed in the receipt and the run's activity.
   if (redactSecrets(saveTo.path, secrets) !== saveTo.path) return { error: SAVE_TO_SECRET_PATH };
-  const redacted = redactConnectorPayload(result, secrets) as CallToolResult;
-  // JSON in a text part is one string to the payload redaction, so each part's decoded values are
-  // checked before parts are joined.
-  if (Array.isArray(redacted.content)) {
-    redacted.content = redacted.content.map((part) =>
-      part.type === "text" ? { ...part, text: redactJsonText(part.text, secrets) } : part,
-    );
-  }
-  const { text, format, skipped } = savedContent(redacted);
+  // The writer removes the server's credentials together with the run's secrets.
+  const { text, format, skipped } = savedContent(result);
   if (!text) return { error: SAVE_TO_NOTHING };
   const size = Buffer.byteLength(text, "utf8");
   if (size > MAX_MCP_SAVED_RESULT_BYTES)
     return { error: saveToTooLarge(size, MAX_MCP_SAVED_RESULT_BYTES) };
   let saved: Awaited<ReturnType<SavedResultWrite>>;
   try {
-    saved = await write(text);
+    saved = await write(text, secrets);
   } catch (error) {
     return { error: sanitizeConnectorError(error, secrets) };
   }
   // The run records the result's log ids as effects, so the receipt keeps a bounded few.
-  const logIds = collectLogIds(redacted)
+  const logIds = collectLogIds(redactConnectorPayload(result, secrets))
     .filter((logId) => logId.length <= MAX_LOG_ID_LENGTH)
     .slice(0, MAX_LOG_IDS);
   return {

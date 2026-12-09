@@ -665,6 +665,14 @@ describe("connectorFileWriter", () => {
     expect(saved.text).toBe('{"token":"[redacted]"}\nDone.');
   });
 
+  it("removes a run secret and a server credential that overlap in one pass", async () => {
+    const { prepare } = writer([], { secrets: ["run-secret-AAA"] });
+    const saved = await (await prepare("a.txt"))("x run-secret-AAA-server-key y", [
+      "AAA-server-key",
+    ]);
+    expect(saved.text).toBe("x [redacted] y");
+  });
+
   it("keeps every value when a redacted key matches another", async () => {
     const { write } = writer([], { secrets: ["SECRET"] });
     const saved = await write("a.json", '{"SECRET":1,"[redacted]":2}');
