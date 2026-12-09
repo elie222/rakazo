@@ -552,8 +552,8 @@ az containerapp create -g "$RG" -n ca-worker --yaml worker.yaml
 
 ### Create the owner account
 
-When the api is ready, run the bootstrap job the same way as the migration. It leaves public
-sign-up closed.
+When the api is ready, run the bootstrap job the same way as the migration. Public sign-up stays
+closed because the api has `SIGNUPS_ENABLED=false`; the job does not change that setting.
 
 ```bash
 EXECUTION="$(az containerapp job start -g "$RG" -n job-bootstrap --query name -o tsv)"
