@@ -740,7 +740,12 @@ export async function gateToolCall(
     batch: connectorTool?.batch,
     // A standing rule from this card would allow attachments without changing screen permissions,
     // or the connector call without its file write.
-    onceOnly: asksEveryTime || explicitApproval || attachesScreenshot || savedFileGated,
+    onceOnly:
+      asksEveryTime ||
+      explicitApproval ||
+      attachesScreenshot ||
+      savedFileGated ||
+      ruledRules === savedFileRules,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
