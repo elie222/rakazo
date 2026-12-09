@@ -79,6 +79,15 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     defaultUrl: "https://mcp.executor.sh/mcp",
     signIn: true,
   },
+  // Model lookups and account checks are free; chat, generation and tool runs bill the account.
+  {
+    id: "aimlapi",
+    name: "AI/ML API",
+    description: "Look up models and run chat, generation, and tools",
+    site: "https://aimlapi.com",
+    url: "https://mcp.aimlapi.com/mcp",
+    signIn: true,
+  },
 ];
 
 /** The presets a deployment at `webOrigin` can connect. */
