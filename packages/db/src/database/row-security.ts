@@ -64,6 +64,9 @@ export function asSystem<T extends object>(client: T, reason = "test fixture"): 
 
 type SqlClient = Pick<PrismaClient, "$queryRaw">;
 
+// Transactions whose connection already has `app.rls_bypass` turned on by an outer call.
+const activeSystemTransactions = new WeakSet<object>();
+
 /**
  * runAsSystem for a step inside an interactive transaction a tenant opened: the
  * transaction's connection keeps the settings it was checked out with, so this
@@ -74,6 +77,9 @@ export async function runAsSystemInTransaction<T>(
   reason: string,
   fn: () => Promise<T>,
 ): Promise<T> {
+  if (activeSystemTransactions.has(tx)) {
+    return within({ kind: "system", reason }, fn);
+  }
   const [previous] = await tx.$queryRaw<
     Array<{ bypass: string | null; key: string | null; login: string }>
   >`SELECT current_setting('app.rls_bypass', true) AS bypass,
@@ -83,14 +89,17 @@ export async function runAsSystemInTransaction<T>(
       set_config('app.rls_bypass_key', ${previous?.key ?? ""}, true)`;
   await tx.$queryRaw`SELECT set_config('app.rls_bypass', 'on', true),
     set_config('app.rls_bypass_key', ${bypassKeys.get(previous?.login ?? "") ?? ""}, true)`;
+  activeSystemTransactions.add(tx);
   let result: T;
   try {
     result = await within({ kind: "system", reason }, fn);
   } catch (error) {
+    activeSystemTransactions.delete(tx);
     // A failed statement aborts the transaction, which drops the local setting anyway.
     await restore().catch(() => undefined);
     throw error;
   }
+  activeSystemTransactions.delete(tx);
   await restore();
   return result;
 }
