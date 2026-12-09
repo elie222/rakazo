@@ -40,7 +40,7 @@ import {
   reportJsonColumnOnce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { scheduleComputerSleep } from "../computers/computer-idle.js";
+import { routineSleepNotAfter, scheduleComputerSleep } from "../computers/computer-idle.js";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
 import { nativeShellCommandArgv } from "../computers/host/native-shell.js";
 import { privateChatComputer } from "../computers/member-computers.js";
@@ -455,7 +455,11 @@ async function readComputer(
     }
     throw new RoutineWatchError(`Could not start the bot's computer: ${errorText(error)}`);
   }
-  scheduleComputerSleep(deps.jobs, bot.computer.id);
+  scheduleComputerSleep(
+    deps.jobs,
+    bot.computer.id,
+    computer.started === true ? routineSleepNotAfter() : undefined,
+  );
   // The check's own time budget starts once the computer is up.
   const botFolder = watchFolder(mode, bot.id);
   const cwd = resolveBotWorkspaceCwd(mode, bot.id, undefined);

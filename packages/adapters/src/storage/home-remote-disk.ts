@@ -12,6 +12,7 @@ import {
 import path from "node:path";
 import type {
   AdapterContext,
+  ComputerFileEntry,
   HomeExportOptions,
   PortableFile,
   RemoteDiskMount,
@@ -428,6 +429,17 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
       if (isMissingFileError(error)) return undefined;
       throw error;
     }
+  }
+
+  /** Lists a folder directly from the remote disk without waking any sandbox. */
+  async listStoppedFiles(
+    homeKey: string,
+    dirPath: string,
+    context: AdapterContext,
+  ): Promise<ComputerFileEntry[] | undefined> {
+    const record = await this.loadDisk(homeKey);
+    if (!record) return undefined;
+    return this.diskProvider.listFiles(record.diskId, dirPath, context);
   }
 
   override async checkout(botId: string, dest: string, context: AdapterContext): Promise<string> {

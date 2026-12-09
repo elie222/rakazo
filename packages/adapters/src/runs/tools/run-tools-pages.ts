@@ -247,6 +247,9 @@ export async function holdSharedPageSave(
     ...(parsedTitle
       ? [`Title: ${redactSecrets(parsedTitle.data, ctx.secrets).slice(0, PAGE_TITLE_MAX_LENGTH)}`]
       : []),
+    ...(typeof args.pin === "boolean"
+      ? [args.pin ? "Sidebar: pin page" : "Sidebar: unpin page"]
+      : []),
     ...changedLines(current, proposed.source),
     ...Object.entries(
       await pageImageSourceLabels(ctx, pageImagesNamedIn(sources, proposed.source)),
@@ -296,6 +299,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   }
   const appIcon = parseAppIcon(args);
   if (typeof appIcon === "string") return { error: appIcon, unchanged: true };
+  const pin = typeof args.pin === "boolean" ? args.pin : undefined;
 
   const page = pageId
     ? await deps.prisma.page.findFirst({
@@ -318,11 +322,58 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
 
-  if (page && !hasSource && !hasEdits && !title && !hasImages && Object.keys(appIcon).length) {
-    await deps.prisma.page.update({ where: { id: page.id }, data: appIcon });
-    if (deps.events?.publishSpaceChange)
-      await bestEffort("signal page icon", signalPage(deps.prisma, deps.events, page.id));
-    return { pageId: page.id, ...appIcon };
+  if (
+    page &&
+    !hasSource &&
+    !hasEdits &&
+    !title &&
+    !hasImages &&
+    (Object.keys(appIcon).length > 0 || pin !== undefined)
+  ) {
+    await deps.prisma.$transaction(async (tx) => {
+      await tx.page.update({
+        where: { id: page.id },
+        data: {
+          ...appIcon,
+          ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
+        },
+      });
+      if (pin === true) {
+        const existingPin = await tx.sidebarPin.findUnique({
+          where: { userId_pageId: { userId: run.userId, pageId: page.id } },
+          select: { id: true },
+        });
+        if (!existingPin) {
+          const last = await tx.sidebarPin.findFirst({
+            where: { spaceId: run.spaceId, userId: run.userId },
+            orderBy: { position: "desc" },
+            select: { position: true },
+          });
+          await tx.sidebarPin.create({
+            data: {
+              spaceId: run.spaceId,
+              userId: run.userId,
+              pageId: page.id,
+              position: (last?.position ?? 0) + 1024,
+            },
+          });
+        }
+      } else if (pin === false) {
+        await tx.sidebarPin.deleteMany({
+          where: { spaceId: run.spaceId, userId: run.userId, pageId: page.id },
+        });
+      }
+    });
+    if (deps.events?.publishSpaceChange) {
+      await bestEffort("signal page update", signalPage(deps.prisma, deps.events, page.id));
+      if (pin !== undefined) {
+        await bestEffort(
+          "signal sidebar pins",
+          deps.events.publishSpaceChange(run.spaceId, "pins"),
+        );
+      }
+    }
+    return { pageId: page.id, ...appIcon, ...(pin === undefined ? {} : { pinned: pin }) };
   }
   if (page && !hasSource && !hasEdits && !title && !hasImages) {
     // The stored source may hold outside text an earlier run put in the page, so reading it
@@ -395,6 +446,34 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   let saved: { pageId: string; version: number; title: string };
   try {
     const { kept: keptFiles, ...committed } = await deps.prisma.$transaction(async (tx) => {
+      const syncPin = async (targetPageId: string) => {
+        if (pin === undefined) return;
+        if (pin) {
+          const existingPin = await tx.sidebarPin.findUnique({
+            where: { userId_pageId: { userId: run.userId, pageId: targetPageId } },
+            select: { id: true },
+          });
+          if (!existingPin) {
+            const last = await tx.sidebarPin.findFirst({
+              where: { spaceId: run.spaceId, userId: run.userId },
+              orderBy: { position: "desc" },
+              select: { position: true },
+            });
+            await tx.sidebarPin.create({
+              data: {
+                spaceId: run.spaceId,
+                userId: run.userId,
+                pageId: targetPageId,
+                position: (last?.position ?? 0) + 1024,
+              },
+            });
+          }
+        } else {
+          await tx.sidebarPin.deleteMany({
+            where: { spaceId: run.spaceId, userId: run.userId, pageId: targetPageId },
+          });
+        }
+      };
       if (!page) {
         const created = await tx.page.create({
           data: {
@@ -405,6 +484,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             memberUserId: ctx.privateMemberUserId,
             title: title!,
             ...appIcon,
+            ...(pin ? { pinnedAt: new Date() } : {}),
             versions: {
               create: {
                 version: 1,
@@ -416,6 +496,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             },
           },
         });
+        await syncPin(created.id);
         const stored = await storePageImages(tx, created, {}, staged, source);
         if (stored.kept.length)
           await tx.pageVersion.updateMany({
@@ -439,9 +520,16 @@ async function savePage(ctx: RunContext, call: ToolCall) {
               ? { visibility: { in: ["private", approvedVisibility] } }
               : {}),
         },
-        data: { currentVersion: version, title, ...appIcon, updatedAt: new Date() },
+        data: {
+          currentVersion: version,
+          title,
+          ...appIcon,
+          ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
+          updatedAt: new Date(),
+        },
       });
       if (moved.count === 0) throw new PageChangedError();
+      await syncPin(page.id);
       let nextTitle =
         title ??
         (await tx.page.findUniqueOrThrow({ where: { id: page.id }, select: { title: true } }))
@@ -486,6 +574,9 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       ? signalPage(deps.prisma, deps.events, page.id)
       : signalPageUsers(deps.events, [run.userId]);
     await bestEffort("signal page save", change);
+    if (pin !== undefined) {
+      await bestEffort("signal sidebar pins", deps.events.publishSpaceChange(run.spaceId, "pins"));
+    }
   }
   const block: MessageBlock = { kind: "page", ...saved };
   const linkText = saved.title.replace(/[\\[\]]/g, "\\$&");

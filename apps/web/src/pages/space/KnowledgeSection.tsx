@@ -43,7 +43,8 @@ import { useOrganizations } from "../../lib/spaces/organizations";
 const NO_DOCS: MemoryDocument[] = [];
 const NO_SKILLS: AgentSkillCatalogEntry[] = [];
 
-const fieldClass = "mt-2 w-full font-mono text-body-sm leading-relaxed";
+const fieldClass =
+  "mt-2 w-full bg-background font-mono text-body-sm leading-relaxed md:text-body-sm";
 
 function rowClass(open: boolean): string {
   return `h-auto w-full justify-start whitespace-normal px-2.5 py-2.5 text-start ${open ? "bg-muted" : ""}`;

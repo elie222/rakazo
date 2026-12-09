@@ -335,7 +335,12 @@ export default function MessagingSettings() {
     <MenuPickerMenu
       key={key}
       label={t`Bot`}
-      choices={workspaceBots.map((bot) => ({ key: bot.id, label: bot.name }))}
+      choices={workspaceBots.map((bot) => ({
+        key: bot.id,
+        label: bot.spaceName
+          ? t`${ph({ bot: bot.name })}, ${ph({ space: bot.spaceName })}`
+          : bot.name,
+      }))}
       value=""
       disabled={busy || issuingLink}
       onChange={installSlack}

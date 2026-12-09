@@ -12,12 +12,16 @@ import { bestEffort } from "@rakazo/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
+import { shownRecalledMemory } from "../../memory/recalled-memory.js";
 import { routineItemsPrompt } from "../../routines/items/routine-items.prompt.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { routineEnded } from "../../routines/routine-end.js";
 import { lateRoutineRunInstruction } from "../../routines/routine-lateness.prompt.js";
 import { routineRunInstruction } from "../../routines/routine-run.prompt.js";
-import { formatCompactedSummary } from "../../runtime/context/history-compaction.prompt.js";
+import {
+  formatCompactedSummary,
+  formatRecalledMemory,
+} from "../../runtime/context/history-compaction.prompt.js";
 import { inferScript } from "../../runtime/scripted-runtime.js";
 import { partitionTools } from "../../tools/builtin-tool-bridge.js";
 import type { FleetRun } from "../../tools/fleet-tools.js";
@@ -312,7 +316,7 @@ export async function buildTurnPrompt(
     currentTurnMessage,
     history,
     historyMessages,
-    recalledMemory,
+    recalledMemories,
     turnBlocks,
   } = parts.turnContext;
   const { resolved, runModelId, runModelProvider } = parts.model;
@@ -496,8 +500,19 @@ export async function buildTurnPrompt(
   }
   // Recall changes with each run's request, so it goes after the kept history: placed before
   // it, the history would no longer be a prefix the provider's prompt cache can reuse.
-  const recalledContext: AgentRunRequest["history"] = recalledMemory
-    ? [{ role: "user", content: redactSecrets(recalledMemory, runSecrets) }]
+  const recalledContext: AgentRunRequest["history"] = recalledMemories.length
+    ? [
+        {
+          role: "user",
+          // Each memory is hidden whole before it is cut; the rest covers ids and entities.
+          content: redactSecrets(
+            formatRecalledMemory(
+              recalledMemories.map((recalled) => shownRecalledMemory(recalled, runSecrets)),
+            ),
+            runSecrets,
+          ),
+        },
+      ]
     : [];
   const resumeHistory = turnCheckpoint
     ? await checkpointAnswerHistory(

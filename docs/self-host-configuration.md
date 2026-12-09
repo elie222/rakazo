@@ -211,7 +211,8 @@ a worker killed sooner leaves a run mid-turn waiting for its lease to expire.
 Chat runs execute in the API container that receives the message, and routines and other
 background runs execute in the worker, so both hold live agent turns. In the production Compose
 file, `RAKAZO_API_MEMORY_LIMIT` and `RAKAZO_WORKER_MEMORY_LIMIT` cap them (Compose sizes such as
-`2g` or `3072m`, default `2g` each); the published images Compose file reads the same variables
+`2g` or `3072m`, default `2g` each); `CADDY_MEMORY_LIMIT` caps the Caddy proxy (default `512m`).
+The published images Compose file reads `RAKAZO_API_MEMORY_LIMIT` and `RAKAZO_WORKER_MEMORY_LIMIT`
 (defaults `1536m` and `2g`). Raise them on a larger host. Deploys briefly run the old and
 new container of each side by side, so leave room for both. The production Compose file disables swap for both containers: a process
 that outgrows its cap restarts instead of stalling every request, so give it room above its
