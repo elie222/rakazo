@@ -302,6 +302,7 @@ export default function Paywall() {
             backgroundColor: tokens.background,
             paddingBottom: contentBottomInset + 16,
           },
+          sideInsets,
         ]}
       >
         <View style={styles.done}>
@@ -340,6 +341,7 @@ export default function Paywall() {
         style={[
           styles.screen,
           { backgroundColor: tokens.background, paddingBottom: contentBottomInset + 16 },
+          sideInsets,
         ]}
       >
         {topBar}

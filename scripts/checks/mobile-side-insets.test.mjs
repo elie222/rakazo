@@ -19,6 +19,8 @@ const sources = {
     "export default function Screen() {\n  return <SafeAreaView><ScrollView /></SafeAreaView>;\n}\n",
   "apps/mobile/app/safe-bottom-only.tsx":
     'export default function Screen() {\n  return <SafeAreaView edges={["bottom"]}><ScrollView /></SafeAreaView>;\n}\n',
+  "apps/mobile/app/non-scrolling-top-only.tsx":
+    "export default function Screen() {\n  const insets = useSafeAreaInsets();\n  return <View style={{ paddingTop: insets.top }} />;\n}\n",
   "apps/mobile/components/sheet-missing.tsx":
     'export function Sheet() {\n  return <Modal presentationStyle="pageSheet"><View /></Modal>;\n}\n',
   "apps/mobile/components/sheet-padded.tsx":
@@ -41,6 +43,7 @@ test("flags mobile routes and sheet modals that omit side safe-area insets", () 
     Object.fromEntries([...found].map(([file, hits]) => [file, hits.map((hit) => hit.line)])),
     {
       "apps/mobile/app/(settings)/missing.tsx": [2],
+      "apps/mobile/app/non-scrolling-top-only.tsx": [2],
       "apps/mobile/app/safe-bottom-only.tsx": [2],
       "apps/mobile/components/sheet-missing.tsx": [2],
     },

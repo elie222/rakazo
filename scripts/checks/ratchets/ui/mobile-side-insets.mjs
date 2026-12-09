@@ -21,6 +21,7 @@ const HANDLES_SIDE_INSETS =
 const FULL_SAFE_AREA = /<SafeAreaView(?![^>]*\bedges\s*=)[^>]*>/;
 
 const SCROLL_CONTAINER = /<(ScrollView|FlatList|SectionList)\b/g;
+const SAFE_AREA_HOOK = /\buseSafeAreaInsets\s*\(/g;
 const SHEET_MODAL =
   /presentationStyle\s*=\s*(?:"(?:pageSheet|formSheet)"|\{[^}]*(?:pageSheet|formSheet)[^}]*\})/g;
 
@@ -49,6 +50,13 @@ export function count(text, file) {
       const line = lineAt(text, match.index);
       hits.push({ line, text: lineText(lines, line) });
       break;
+    }
+    if (hits.length === 0) {
+      for (const match of text.matchAll(SAFE_AREA_HOOK)) {
+        const line = lineAt(text, match.index);
+        hits.push({ line, text: lineText(lines, line) });
+        break;
+      }
     }
   }
 

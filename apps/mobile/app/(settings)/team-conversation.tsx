@@ -93,7 +93,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
 
   if (!loaded) {
     return loadError ? (
-      <View style={styles.content}>
+      <View style={[styles.content, sideInsets]}>
         <LoadFailure
           message={loadError}
           onRetry={() => {

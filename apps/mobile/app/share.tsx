@@ -119,23 +119,23 @@ export default function ShareRoute() {
 
   return (
     <View
-      style={[
-        {
-          flex: 1,
-          backgroundColor: tokens.background,
-          paddingTop: insets.top + 8,
-        },
-        sideInsets,
-      ]}
+      style={{
+        flex: 1,
+        backgroundColor: tokens.background,
+        paddingTop: insets.top + 8,
+      }}
     >
       <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 12,
-          marginHorizontal: 16,
-          marginBottom: 12,
-        }}
+        style={[
+          {
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            marginHorizontal: 16,
+            marginBottom: 12,
+          },
+          sideInsets,
+        ]}
       >
         <GlassIconButton
           testID="share-close"
@@ -155,7 +155,7 @@ export default function ShareRoute() {
         </Text>
       </View>
       {preview ? (
-        <View style={{ marginHorizontal: 20, paddingBottom: 12, gap: 8 }}>
+        <View style={[{ marginHorizontal: 20, paddingBottom: 12, gap: 8 }, sideInsets]}>
           {preview.text ? (
             <Text numberOfLines={2} style={{ fontSize: 15, color: tokens.mutedForeground }}>
               {preview.text}

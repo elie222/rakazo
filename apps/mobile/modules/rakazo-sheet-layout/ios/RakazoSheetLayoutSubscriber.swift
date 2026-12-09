@@ -44,6 +44,9 @@ public final class RakazoSheetLayoutSubscriber: ExpoAppDelegateSubscriber {
   private static func isPresentedInSheet(_ controller: UIViewController) -> Bool {
     var current: UIViewController? = controller
     while let candidate = current {
+      if Self.isSheetStackPresentation(candidate) {
+        return true
+      }
       switch candidate.modalPresentationStyle {
       case .pageSheet, .formSheet:
         return true
@@ -59,5 +62,19 @@ public final class RakazoSheetLayoutSubscriber: ExpoAppDelegateSubscriber {
       current = candidate.parent
     }
     return false
+  }
+
+  /// Checks RNSScreen's configured stackPresentation (Modal = 1, FormSheet = 6,
+  /// PageSheet = 7) directly so early layout passes recognize modal sheets before
+  /// UIKit attaches a presentingViewController or UISheetPresentationController.
+  @MainActor
+  private static func isSheetStackPresentation(_ controller: UIViewController) -> Bool {
+    let screenViewSelector = NSSelectorFromString("screenView")
+    guard controller.responds(to: screenViewSelector),
+      let screenView = controller.perform(screenViewSelector)?.takeUnretainedValue() as? NSObject,
+      screenView.responds(to: NSSelectorFromString("stackPresentation")),
+      let presentation = screenView.value(forKey: "stackPresentation") as? Int
+    else { return false }
+    return presentation == 1 || presentation == 6 || presentation == 7
   }
 }
