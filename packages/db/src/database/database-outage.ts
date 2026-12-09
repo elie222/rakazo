@@ -78,10 +78,9 @@ export class DatabaseOutage {
     this.logged = false;
   }
 
-  /** Records an actual Postgres query completing, refreshing the readiness window. */
+  /** Records an actual Postgres query completing without clearing an active outage streak. */
   querySucceeded(): void {
     this.lastQuerySucceededAt = this.monotonic();
-    this.succeeded();
   }
 
   /** Whether a real query succeeded within `withinMs` and after the latest outage failure. */

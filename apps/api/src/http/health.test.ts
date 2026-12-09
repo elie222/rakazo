@@ -154,10 +154,13 @@ describe("health routes", () => {
     } as unknown as PrismaClient;
     const health = healthRoutes(() => ({}), databaseProbe(prisma, outage));
 
-    // Startup SQL diagnostics before the first /ready poll do not skip the initial live probe.
+    // Startup SQL diagnostics before the first /ready poll do not skip the initial live probe,
+    // and a rejected probe does not trip the shared outage backoff used by background work.
     outage.querySucceeded();
     expect((await health.request("/ready")).status).toBe(503);
     expect($transaction).toHaveBeenCalledTimes(1);
+    expect(outage.unavailable).toBe(false);
+    expect(outage.ready(30_000, 120_000)).toBe(true);
 
     // Once the first live probe succeeds, recent scoped SQL skips redundant pool checkouts.
     expect((await health.request("/ready")).status).toBe(200);

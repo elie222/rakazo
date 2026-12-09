@@ -379,5 +379,15 @@ describe("withAdapterQuerySuccess", () => {
     expect(doc).toEqual({ id: "doc-1", spaceId: "space-1", content: "secret note" });
     expect(outage.unavailable).toBe(true);
     expect(outage.recentlySucceeded(10_000)).toBe(false);
+
+    // A later scoped read while Postgres is still read-only does not clear the active outage or
+    // re-enable the readiness freshness shortcut.
+    monoClock += 100;
+    await runAsTenant({ spaceId: "space-1", userId: "user-1" }, () =>
+      connected.queryRaw({ sql: "SELECT 1", args: [], argTypes: [] }),
+    );
+    expect(outage.unavailable).toBe(true);
+    expect(outage.recentlySucceeded(10_000)).toBe(false);
+    expect(outage.ready(30_000, 120_000)).toBe(false);
   });
 });

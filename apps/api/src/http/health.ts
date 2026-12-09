@@ -100,20 +100,14 @@ async function withinDeadline(
 /** The statement timeout ends a stuck probe on the server too, freeing its connection. */
 export function databaseProbe(
   prisma: PrismaClient,
-  outage: Pick<DatabaseOutage, "recentlySucceeded" | "failed"> = databaseOutage,
+  outage: Pick<DatabaseOutage, "recentlySucceeded"> = databaseOutage,
 ): ReadinessDatabaseCheck {
   return {
     recentlyHealthy: () => outage.recentlySucceeded(DATABASE_RECENT_SUCCESS_MS),
-    check: async () => {
-      try {
-        await prisma.$transaction([
-          prisma.$executeRaw`SET LOCAL statement_timeout = 1500`,
-          prisma.$queryRaw`SELECT 1`,
-        ]);
-      } catch (error) {
-        outage.failed(error, "health.ready", { fromDatabaseConnection: true });
-        throw error;
-      }
-    },
+    check: () =>
+      prisma.$transaction([
+        prisma.$executeRaw`SET LOCAL statement_timeout = 1500`,
+        prisma.$queryRaw`SELECT 1`,
+      ]),
   };
 }
