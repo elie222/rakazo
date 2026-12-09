@@ -43,3 +43,35 @@ it("rechecks the routine and its owner, and rejects delegation without an origin
   findRun.mockResolvedValue({ ...run, sourceMessage: { authorUserId: "other" } });
   expect(await ownerCliRun(db, request, run.userId)).toBe(false);
 });
+
+it("binds compaction and page revisions to the member who requested them", async () => {
+  const thread = vi.fn().mockResolvedValue({ id: request.threadId });
+  const revision = vi.fn().mockResolvedValueOnce({ id: "revision" }).mockResolvedValue(null);
+  const db = {
+    thread: { findFirst: thread },
+    pageRevisionRequest: { findFirst: revision },
+  } as unknown as PrismaClient;
+  const compact = {
+    ...request,
+    auxiliaryResource: {
+      kind: "compaction" as const,
+      requesterId: run.userId,
+      spaceId: run.spaceId,
+    },
+  };
+  expect(await ownerCliRun(db, compact, "other")).toBe(false);
+  expect(thread).not.toHaveBeenCalled();
+  expect(await ownerCliRun(db, compact, run.userId)).toBe(true);
+  expect(thread.mock.calls[0]?.[0].where.space.memberships.some.userId).toBe(run.userId);
+  const page = {
+    ...request,
+    auxiliaryResource: { kind: "pageRevision" as const, requestId: "revision" },
+  };
+  expect(await ownerCliRun(db, page, run.userId)).toBe(true);
+  expect(revision.mock.calls[0]?.[0].where).toMatchObject({
+    id: "revision",
+    requesterId: run.userId,
+    comment: { page: { userId: run.userId, botId: run.botId } },
+  });
+  expect(await ownerCliRun(db, page, "other")).toBe(false);
+});

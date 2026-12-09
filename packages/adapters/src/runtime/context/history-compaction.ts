@@ -424,6 +424,7 @@ export async function compactHistory(
       botId,
       threadId,
       runId: `compact:${threadId}:${fromSeqExclusive}`,
+      auxiliaryResource: { kind: "compaction", requesterId: userId, spaceId },
       usageOperationKind: "compaction",
       onUsage: async (event) => {
         await recordUsage(deps.prisma, event, {
