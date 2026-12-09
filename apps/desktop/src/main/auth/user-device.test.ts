@@ -459,43 +459,41 @@ describe("remote computer access", () => {
     expect(await approval("bot-example", priorHosts, priorProof!)).toBeUndefined();
   });
 
-  it("recovers an activated site list when the desktop loses the save response", async () => {
-    const deviceId = "device-example";
-    await savePairedDevice(
-      userData,
-      origin,
-      { token: "device-token", deviceId, userId: "user-example" },
-      cipher,
-    );
-    const hosts = ["www.example.com"];
-    let proof: BrowserEgressConsentProof | undefined;
-    const requests: string[] = [];
-    const { access } = setup({
-      confirmBrowserEgress: async () => true,
-      fetch: async (url, init) => {
-        if (!url.includes("/browser-egress/bots/")) return new Response(null, { status: 204 });
-        if (init.method === "POST") {
-          requests.push(String(init.body));
-          if (requests.length === 1) {
-            proof = BrowserEgressConsentProof.parse(JSON.parse(String(init.body)));
-            throw new Error("The response was lost");
+  it.each(["user-example", null])(
+    "recovers an activated site list after a lost response with cached user ID %s",
+    async (userId) => {
+      const deviceId = "device-example";
+      await savePairedDevice(userData, origin, { token: "device-token", deviceId, userId }, cipher);
+      const hosts = ["www.example.com"];
+      let proof: BrowserEgressConsentProof | undefined;
+      const requests: string[] = [];
+      const { access } = setup({
+        confirmBrowserEgress: async () => true,
+        fetch: async (url, init) => {
+          if (!url.includes("/browser-egress/bots/")) return new Response(null, { status: 204 });
+          if (init.method === "POST") {
+            requests.push(String(init.body));
+            if (requests.length === 1) {
+              proof = BrowserEgressConsentProof.parse(JSON.parse(String(init.body)));
+              throw new Error("The response was lost");
+            }
+            return new Response(null, { status: 204 });
           }
-          return new Response(null, { status: 204 });
-        }
-        return Response.json({ name: "Test bot", revision: null });
-      },
-    });
-    await access.select(origin);
-    expect(await access.setBrowserEgress(origin, "bot-example", hosts)).toBe(deviceId);
-    expect(requests).toEqual([requests[0], requests[0]]);
-    access.close();
+          return Response.json({ name: "Test bot", revision: null });
+        },
+      });
+      await access.select(origin);
+      expect(await access.setBrowserEgress(origin, "bot-example", hosts)).toBe(deviceId);
+      expect(requests).toEqual([requests[0], requests[0]]);
+      access.close();
 
-    const restarted = setup();
-    await restarted.access.select(origin);
-    const approval = restarted.clients[0]!.browserEgress!;
-    expect((await approval("bot-example", hosts, proof!))?.hosts).toEqual(new Set(hosts));
-    expect(await approval("bot-example", ["other.example.com"], proof!)).toBeUndefined();
-  });
+      const restarted = setup();
+      await restarted.access.select(origin);
+      const approval = restarted.clients[0]!.browserEgress!;
+      expect((await approval("bot-example", hosts, proof!))?.hosts).toEqual(new Set(hosts));
+      expect(await approval("bot-example", ["other.example.com"], proof!)).toBeUndefined();
+    },
+  );
 
   it("pairs with the window session on its own and connects without granting anything", async () => {
     const confirm = vi.fn(async () => true);

@@ -205,7 +205,8 @@ export function createUserDeviceAccess(deps: {
   const egressChanges = new Map<string, number>();
   const egressActivations = new Map<string, AbortController>();
 
-  function egressFile(origin: string, userId: string, deviceId: string, botId: string) {
+  function egressFile(origin: string, userId: string | null, deviceId: string, botId: string) {
+    // The server binds the device ID to its account even when an older pairing lacks a cached user ID.
     const scope = createHash("sha256")
       .update(JSON.stringify([userId, deviceId, botId]))
       .digest("hex");
@@ -279,12 +280,7 @@ export function createUserDeviceAccess(deps: {
       authorize: () => authorize(origin),
       browserEgress: async (botId, approvedHosts, proof) => {
         const device = paired.get(origin);
-        if (
-          !device?.userId ||
-          !device.deviceId ||
-          origin !== current ||
-          consent.get(origin)?.consent === "declined"
-        )
+        if (!device?.deviceId || origin !== current || consent.get(origin)?.consent === "declined")
           return undefined;
         const file = egressFile(origin, device.userId, device.deviceId, botId);
         const consentChange = changes.get(origin);
@@ -619,7 +615,7 @@ export function createUserDeviceAccess(deps: {
   return {
     async setBrowserEgress(origin: string, botId: string, hosts: string[]) {
       const device = paired.get(origin);
-      if (origin !== current || !device?.userId || !device.deviceId) {
+      if (origin !== current || !device?.deviceId) {
         throw new ClientError("BAD_REQUEST", "Pair this computer in Computers settings first.");
       }
       const file = egressFile(origin, device.userId, device.deviceId, botId);
