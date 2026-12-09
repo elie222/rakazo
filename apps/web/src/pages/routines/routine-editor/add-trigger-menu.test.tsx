@@ -17,6 +17,7 @@ it.each([
   ["Slack message", { messageProvider: "slack" }],
   ["Git event", { githubEnabled: true }],
   ["Webhook", { webhookEnabled: true }],
+  ["Bot event", { spaceEvents: [{ botId: "", topic: "", field: "", values: "" }] }],
 ])(
   "turns Use my computer off when %s is added, since the server refuses it then",
   async (label, added) => {
@@ -32,6 +33,7 @@ it.each([
           fieldId="routine"
           messageProviders={["slack"]}
           emailAvailable
+          eventsAvailable
           webhookConfigured
           onEnsureWebhook={async () => undefined}
         />,

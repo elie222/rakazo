@@ -7,6 +7,7 @@ import {
   emptyWatchDraft,
   eventFiltersFromDraft,
   routineDefaults,
+  spaceEventsFromDraft,
   watchFromDraft,
 } from "./routine-draft";
 
@@ -158,5 +159,28 @@ it("keeps a trigger's field conditions with its words, and sends the change when
   expect(read({ webhook: { status: ["open"] } })).toEqual({
     filters: { webhook: { contains: ["invoice"], where: { status: ["open"] } } },
     edited: true,
+  });
+});
+
+describe("spaceEventsFromDraft", () => {
+  const draft = { botId: "bot-2", topic: "beta.disk.measured", field: "", values: "" };
+
+  it("keeps one field condition as a list of values", () => {
+    expect(
+      spaceEventsFromDraft([{ ...draft, field: " status ", values: "full, error ," }]),
+    ).toEqual({
+      spaceEvents: [
+        { botId: "bot-2", topic: "beta.disk.measured", where: { status: ["full", "error"] } },
+      ],
+    });
+    expect(spaceEventsFromDraft([draft])).toEqual({
+      spaceEvents: [{ botId: "bot-2", topic: "beta.disk.measured" }],
+    });
+  });
+
+  it("refuses an unpicked event, half a condition, or the same event twice", () => {
+    expect(spaceEventsFromDraft([{ ...draft, topic: "" }])).toHaveProperty("error");
+    expect(spaceEventsFromDraft([{ ...draft, field: "status" }])).toHaveProperty("error");
+    expect(spaceEventsFromDraft([draft, draft])).toHaveProperty("error");
   });
 });

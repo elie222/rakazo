@@ -21,19 +21,21 @@ import { useId, useState } from "react";
 import { useIdentityConfirmation } from "../../components/account/ConfirmIdentityDialog";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useSpaceQueries } from "../../lib/query/query";
-import type { RoutineDraftState } from "../../lib/routines/routine-draft";
+import type { RoutineDraftState, SpaceEventDraft } from "../../lib/routines/routine-draft";
 import {
   draftEventTriggers,
   routineDraftDirty,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
 } from "../../lib/routines/routine-draft";
+import { useLab } from "../../lib/use-lab";
 import { PanelHeader } from "../shell/panel-header";
 import { RoutineRunHistory } from "./RoutineRunHistory";
 import { RoutineSchedule } from "./RoutineSchedule";
 import { RoutineOwnerNote } from "./routine-editor/access-note";
 import { AddTriggerMenu } from "./routine-editor/add-trigger-menu";
 import { RoutineModelSettings } from "./routine-editor/model-settings";
+import { SpaceEventTriggerCard } from "./routine-editor/space-event-trigger-card";
 import {
   EmailTriggerCard,
   EventContainsField,
@@ -116,6 +118,19 @@ export function RoutineEditor({
   });
   // Null when this server receives no email or the bot is another member's, which hides the trigger.
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
+  // The viewer's bots and their sent topics; none when the bot is another member's.
+  const eventsLab = useLab("events");
+  const eventSources = useQuery({
+    ...queries.routines.spaceEventSources.queryOptions({ input: { botId: bot.id } }),
+    enabled: eventsLab || draft.spaceEvents.length > 0,
+  }).data;
+  const changeSpaceEvent = (index: number, next: SpaceEventDraft | null) =>
+    onChange({
+      ...draft,
+      spaceEvents: next
+        ? draft.spaceEvents.map((trigger, at) => (at === index ? next : trigger))
+        : draft.spaceEvents.filter((_, at) => at !== index),
+    });
   const scheduleDelayed =
     !scheduleStatus.isError &&
     (scheduleStatus.data === undefined
@@ -127,6 +142,7 @@ export function RoutineEditor({
     draft.githubEnabled ||
     Boolean(draft.messageProvider) ||
     Boolean(draft.emailSenders) ||
+    draft.spaceEvents.length > 0 ||
     Boolean(draft.watch);
   const condition = (trigger: RoutineEventTrigger) => {
     const where = draft.eventWhere[trigger] ?? draft.savedEventFilters[trigger]?.where ?? {};
@@ -360,6 +376,17 @@ export function RoutineEditor({
               </EmailTriggerCard>
             ) : null}
 
+            {draft.spaceEvents.map((trigger, index) => (
+              <SpaceEventTriggerCard
+                // Blocks have no id, and keep no state of their own, so a position will do.
+                key={index}
+                trigger={trigger}
+                sources={eventSources}
+                onChange={(next) => changeSpaceEvent(index, next)}
+                onRemove={() => changeSpaceEvent(index, null)}
+              />
+            ))}
+
             {repeats ? (
               <Field>
                 <FieldLabel htmlFor={`${fieldId}-ends`} className="font-normal">
@@ -413,6 +440,7 @@ export function RoutineEditor({
               fieldId={fieldId}
               messageProviders={messageProviders}
               emailAvailable={Boolean(email)}
+              eventsAvailable={eventsLab && Boolean(eventSources?.length)}
               webhookConfigured={webhook.configured}
               onEnsureWebhook={onEnsureWebhook}
             />

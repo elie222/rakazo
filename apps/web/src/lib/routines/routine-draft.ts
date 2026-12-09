@@ -4,6 +4,7 @@ import type {
   RoutineEventFilters,
   RoutineEventTrigger,
   RoutineEventWhere,
+  RoutineSpaceEvent,
   RoutineWatch,
   RoutineWatchInput,
 } from "@rakazo/contracts";
@@ -12,6 +13,7 @@ import {
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_PHRASE_MAX_LENGTH,
   ROUTINE_WATCH_DEFAULT_MINUTES,
+  RoutineSpaceEventsSchema,
   RoutineWatchSchema,
   routineEventTriggers,
 } from "@rakazo/contracts";
@@ -60,11 +62,59 @@ export type RoutineDraftState = RoutineDraft & {
   useComputer: boolean;
   /** Null unless the routine starts when something changes. */
   watch: RoutineWatchDraft | null;
+  /** Agent events that start it, one block per agent and topic. */
+  spaceEvents: SpaceEventDraft[];
 };
 
-/** Whether outside events start it (webhook, Git, chat app or email), so it can't use the computer. */
+/** One agent event trigger as the editor holds it, with at most one field condition. */
+export type SpaceEventDraft = {
+  botId: string;
+  topic: string;
+  field: string;
+  /** Comma-separated values the field must have one of. */
+  values: string;
+};
+
+/**
+ * Whether outside events start it (webhook, Git, chat app, email or an agent's event), so it
+ * can't use the computer.
+ */
 export function routineDraftEventTriggered(draft: RoutineDraftState): boolean {
-  return routineEventTriggered(draft);
+  return routineEventTriggered(draft) || draft.spaceEvents.length > 0;
+}
+
+function spaceEventDrafts(events: readonly RoutineSpaceEvent[] | undefined): SpaceEventDraft[] {
+  return (events ?? []).map(({ botId, topic, where }) => {
+    const [field = "", values = []] = Object.entries(where ?? {})[0] ?? [];
+    return { botId, topic, field, values: values.join(", ") };
+  });
+}
+
+/** The agent event triggers as the api takes them, or the reason they cannot be saved. */
+export function spaceEventsFromDraft(
+  drafts: readonly SpaceEventDraft[],
+): { spaceEvents: RoutineSpaceEvent[] } | { error: string } {
+  if (drafts.some((draft) => !draft.botId || !draft.topic)) {
+    return { error: t`Pick a bot and one of its events` };
+  }
+  const events = drafts.map(({ botId, topic, field, values }) => {
+    const accepted = values
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    return field.trim() && accepted.length
+      ? { botId, topic, where: { [field.trim()]: accepted } }
+      : { botId, topic };
+  });
+  if (drafts.some((draft) => Boolean(draft.field.trim()) !== Boolean(draft.values.trim()))) {
+    return { error: t`Give a field and the values it must have, or neither` };
+  }
+  if (new Set(events.map((event) => `${event.botId} ${event.topic}`)).size < events.length) {
+    return { error: t`Listen for each event once` };
+  }
+  const parsed = RoutineSpaceEventsSchema.safeParse(events);
+  if (!parsed.success) return { error: t`Check the event triggers` };
+  return { spaceEvents: parsed.data };
 }
 
 /** Which of the draft's triggers can carry a condition; a watch needs tracked fields. */
@@ -234,6 +284,7 @@ export function emptyRoutineDraftState(): RoutineDraftState {
     inChat: false,
     useComputer: false,
     watch: null,
+    spaceEvents: [],
   };
 }
 
@@ -255,6 +306,7 @@ export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
     inChat: routine.inChat,
     useComputer: routine.useComputer ?? false,
     watch: watchDraftFromRoutine(routine.watch),
+    spaceEvents: spaceEventDrafts(routine.spaceEvents),
   };
 }
 

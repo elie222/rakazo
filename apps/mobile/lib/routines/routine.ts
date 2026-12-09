@@ -6,7 +6,12 @@ import { routineEventFilterText } from "@rakazo/i18n/routine-event";
 import { dateLocaleForUi, getActiveUiLocale } from "../i18n/i18n";
 
 /** Triggers set up on web. Mobile lists them and can remove them; of these it adds only a webhook. */
-export type RoutineWebTrigger = "webhookEnabled" | "githubEnabled" | "messageProvider" | "watch";
+export type RoutineWebTrigger =
+  | "webhookEnabled"
+  | "githubEnabled"
+  | "messageProvider"
+  | "watch"
+  | "spaceEvents";
 
 /** The routine's web-only triggers with their names, in the order the routine lists them. */
 export function routineWebTriggers(
@@ -23,6 +28,7 @@ export function routineWebTriggers(
     ...(routine.githubEnabled ? [{ key: "githubEnabled" as const, label: t`Git event` }] : []),
     ...(routine.messageProvider ? [{ key: "messageProvider" as const, label: message }] : []),
     ...(routine.watch ? [{ key: "watch" as const, label: t`When something changes` }] : []),
+    ...(routine.spaceEvents?.length ? [{ key: "spaceEvents" as const, label: t`Bot event` }] : []),
   ];
 }
 
@@ -50,7 +56,7 @@ export function routineTriggerNames(routine: Routine): string[] {
   return [
     ...named(["webhookEnabled", "githubEnabled", "messageProvider"]),
     ...(routine.emailSenders ? [narrowed(t`When an email arrives`, "email")] : []),
-    ...named(["watch"]),
+    ...named(["watch", "spaceEvents"]),
   ];
 }
 

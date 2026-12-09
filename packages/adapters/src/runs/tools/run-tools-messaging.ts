@@ -3,6 +3,7 @@ import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import {
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
+  containsSecret,
   isBackgroundRunTrigger,
   redactSecrets,
   resolveBotAddress,
@@ -21,6 +22,7 @@ import {
   resolveBotWorkspacePath,
 } from "../../computers/screens/computer-support.js";
 import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
+import { emitSpaceEvent } from "../../space-events/space-events.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
@@ -463,6 +465,24 @@ export const messagingTools: ToolHandlers = {
     });
     if ("ok" in result && result.ok && thread.groupId) ctx.state.handedOff = true;
     return call.finish(result);
+  },
+  async emit_event(ctx, call) {
+    const { deps, run, bot } = ctx;
+    // Offered only in its owner's own runs (spaceEventsEnabled); checked again where it is sent.
+    if (run.userId !== bot.userId || ctx.privateMemberUserId) {
+      return call.finish({ error: "Only the bot's owner can have it send events." });
+    }
+    // Stored, and read by other runs, so a secret is refused rather than redacted out of shape.
+    if (containsSecret([call.args.topic, call.args.data], ctx.secrets)) {
+      return call.finish({ error: "the event holds a secret. Nothing was sent." });
+    }
+    return call.finish(
+      await emitSpaceEvent(deps, run, {
+        topic: call.args.topic,
+        data: call.args.data,
+        effectKey: call.effectKey,
+      }),
+    );
   },
   async post_to_group(ctx, call) {
     if (ctx.privateMemberUserId) return call.finish({ error: PRIVATE_CHAT_STAYS });

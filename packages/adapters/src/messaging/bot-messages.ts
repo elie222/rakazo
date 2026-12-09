@@ -37,7 +37,8 @@ import { wakeRun } from "../runs/wakeups/wake-run.js";
 
 /**
  * The hop the current run sits at, read back from the message that woke this
- * bot. A run a person started carries no bot message, so it starts at 0.
+ * bot: a bot's message, or an agent's event. A run a person started carries
+ * neither, so it starts at 0.
  */
 export async function currentBotMessageHop(
   prisma: PrismaClient,
@@ -49,7 +50,10 @@ export async function currentBotMessageHop(
     select: { blocks: true },
   });
   const blocks = source ? storedMessageBlocks({ id: sourceMessageId, blocks: source.blocks }) : [];
-  return botMessageContext(blocks)?.hop ?? 0;
+  const delivery = blocks.find(
+    (block): block is Extract<MessageBlock, { kind: "delivery" }> => block.kind === "delivery",
+  );
+  return botMessageContext(blocks)?.hop ?? delivery?.hop ?? 0;
 }
 
 export async function loadBotMessageContext(
@@ -244,7 +248,10 @@ export async function messageBot(
 
   const sourceContext = await loadBotMessageContext(deps.prisma, run.sourceMessageId);
   const intent = input.intent ?? "request";
-  const hop = nextBotMessageHop(sourceContext?.hop);
+  // A run an agent's event started carries its hop on the delivery, so the chain keeps counting.
+  const hop = nextBotMessageHop(
+    sourceContext?.hop ?? (await currentBotMessageHop(deps.prisma, run.sourceMessageId)),
+  );
 
   const candidates = await deps.prisma.bot.findMany({
     where: { spaceId: run.spaceId, archivedAt: null },

@@ -12,11 +12,12 @@ import {
   routineGroupThreadId,
   routineRunModelPin,
 } from "@rakazo/adapters";
-import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
+import type { Actor, CreateRoutineInput, Routine, RoutineSpaceEvent } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
+  RoutineSpaceEventsSchema,
 } from "@rakazo/contracts";
 import {
   ClientError,
@@ -87,6 +88,7 @@ export function routineRowData(
     messageProvider: input.messageProvider,
     emailSenders: input.emailSenders,
     eventFilters: input.eventFilters as Prisma.InputJsonValue,
+    spaceEvents: input.spaceEvents as Prisma.InputJsonValue,
     modelProvider: input.modelProvider,
     modelId: input.modelId,
     thinkingLevel: input.thinkingLevel,
@@ -124,6 +126,7 @@ export function mapRoutine(row: {
   messageProvider: string | null;
   emailSenders: string | null;
   eventFilters: unknown;
+  spaceEvents?: unknown;
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -154,6 +157,12 @@ export function mapRoutine(row: {
       row.eventFilters,
       { table: "routines", column: "eventFilters", id: row.id },
       { fallback: {} },
+    ),
+    spaceEvents: readJsonColumn(
+      RoutineSpaceEventsSchema,
+      row.spaceEvents ?? [],
+      { table: "routines", column: "spaceEvents", id: row.id },
+      { fallback: [] },
     ),
     modelProvider: row.modelProvider ? canonicalPiProviderId(row.modelProvider) : null,
     modelId: row.modelId ?? null,
@@ -462,4 +471,30 @@ export async function createRoutineTestRun(
     },
     select: { ...testRunSelect, status: true },
   });
+}
+
+/**
+ * Agent events reach only routines whose owner owns both the sending agent and the routine's bot
+ * (the delivery runs as the bot's creator), so a routine may listen only to its owner's agents.
+ */
+export async function assertSpaceEventTriggers(
+  prisma: PrismaClient,
+  actor: Actor,
+  bot: { userId: string },
+  spaceEvents: readonly RoutineSpaceEvent[],
+): Promise<void> {
+  if (spaceEvents.length === 0) return;
+  if (actor.userId !== bot.userId) {
+    throw new ClientError(
+      "FORBIDDEN",
+      "Only the bot's creator can add an event trigger to its routines.",
+    );
+  }
+  const botIds = [...new Set(spaceEvents.map((trigger) => trigger.botId))];
+  const owned = await prisma.bot.count({
+    where: { id: { in: botIds }, spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
+  });
+  if (owned !== botIds.length) {
+    throw new ClientError("BAD_REQUEST", "A routine can listen only to your own bots' events.");
+  }
 }

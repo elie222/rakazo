@@ -1337,11 +1337,13 @@ export async function updateScheduleFromTool(
         : otherFilters,
     };
   }
-  if (crons.length === 0 && existing.watch == null && !hasRoutineEvents(events)) {
+  // Agent events are set in the routine's editor and stay as they are.
+  const hasEvents = hasRoutineEvents({ ...events, spaceEvents: existing.spaceEvents });
+  if (crons.length === 0 && existing.watch == null && !hasEvents) {
     return { error: "A routine needs a schedule or an event. Cancel it instead." };
   }
   const endError = routineEndError(
-    { endsAt, crons, watch: existing.watch, nextRunAt, events: hasRoutineEvents(events) },
+    { endsAt, crons, watch: existing.watch, nextRunAt, events: hasEvents },
     {
       end: end.endsAt !== undefined && endChanged,
       nextRun: endChanged || nextRunAt?.getTime() !== existing.nextRunAt?.getTime(),

@@ -123,6 +123,7 @@ function mapBot(
     replyMode?: string;
     disabledBuiltinTools?: string[];
     webhookSecretId?: string | null;
+    eventPrefix?: string | null;
     spawnKey?: string | null;
     conversationMode?: string;
   },
@@ -174,6 +175,7 @@ function mapBot(
     // Stored lists may name a tool that no longer exists; settings resend what they read.
     disabledBuiltinTools: [...disabledBuiltinToolSet(bot.disabledBuiltinTools)],
     webhookConfigured: Boolean(bot.webhookSecretId),
+    eventPrefix: bot.eventPrefix ?? null,
     spawnKey: bot.spawnKey ?? null,
     conversationMode: conversationModeOf(bot),
     incomingCall,

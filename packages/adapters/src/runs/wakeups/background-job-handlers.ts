@@ -67,6 +67,7 @@ import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
 import { compactHistory } from "../../runtime/context/history-compaction.js";
 import { expireRunSecrets } from "../../secrets/run-secrets-expiry.js";
 import { retrySecretCleanup } from "../../secrets/secret-cleanup.js";
+import { deliverSpaceEvent } from "../../space-events/space-events.js";
 import { deliverTaskCallback } from "../../tasks/task-callbacks.js";
 import type { createRunExecutor } from "../executor/executor.js";
 
@@ -160,6 +161,8 @@ export function createBackgroundJobHandlers(deps: {
     deps.prisma.purchase.findUnique({ where: { id: purchaseId }, select: OWNER });
   const messagingIdentity = ({ identityId }: { identityId: string }) =>
     deps.prisma.messagingIdentity.findUnique({ where: { id: identityId }, select: OWNER });
+  const spaceEvent = ({ eventId }: { eventId: string }) =>
+    deps.prisma.spaceEvent.findUnique({ where: { id: eventId }, select: OWNER });
   const mediaJob = async ({ jobId }: { jobId: string }) =>
     (
       await deps.prisma.externalEffect.findUnique({
@@ -491,6 +494,9 @@ export function createBackgroundJobHandlers(deps: {
         },
         payload,
       );
+    }),
+    "space_event.deliver": spaceWork(spaceEvent, async ({ eventId }) => {
+      await deliverSpaceEvent(deps, eventId);
     }),
     "media.poll": spaceWork(mediaJob, async (payload) => {
       await pollMediaVideo(deps, payload);

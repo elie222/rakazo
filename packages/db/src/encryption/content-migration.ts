@@ -27,6 +27,7 @@ interface TableSpec {
     | "phoneCall"
     | "nativeCalendarRequest"
     | "routineItem"
+    | "spaceEvent"
     | "pageReaderState"
     | "collectionRecord"
     | "task";
@@ -58,6 +59,17 @@ const TABLES: TableSpec[] = [
       FROM routine_items WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
     writePlaintext: (id, row) => Prisma.sql`
       UPDATE routine_items SET "itemKey" = ${row.itemKey as string} WHERE id = ${id}`,
+  },
+  {
+    model: "SpaceEvent",
+    delegate: "spaceEvent",
+    columns: ["payload"],
+    json: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array(payload) AS values, "spaceId", "botId" AS owner
+      FROM space_events WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) => Prisma.sql`
+      UPDATE space_events SET payload = ${JSON.stringify(row.payload)}::jsonb WHERE id = ${id}`,
   },
   {
     model: "NativeCalendarRequest",
@@ -534,6 +546,9 @@ export async function contentEncryptionStatus(
       FROM native_calendar_requests
     UNION ALL
     SELECT 'routine_items', count(*), count(*) FILTER (WHERE "itemKey" NOT LIKE 'rkz1:%') FROM routine_items
+    UNION ALL
+    SELECT 'space_events', count(*), count(*) FILTER (WHERE NOT jsonb_exists(payload, '$sealed'))
+      FROM space_events
     UNION ALL
     SELECT 'page_reader_states', count(*), count(*) FILTER (WHERE jsonb_array_length("values") > 0
       AND NOT jsonb_exists("values"->0, '$sealed'))

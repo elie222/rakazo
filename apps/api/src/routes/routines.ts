@@ -48,12 +48,14 @@ import {
   memberVisibleWhere,
   Prisma,
   routineActorVisibleWhere,
+  spaceEventSources,
 } from "@rakazo/db";
 import { assertRoutineModel } from "../bots/model-pins.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
 import { listRoutineRuns } from "../routines/routine-runs.js";
 import {
   assertRoutineSchedule,
+  assertSpaceEventTriggers,
   createRoutineTestRun,
   findRoutineTestRun,
   listRoutinesDto,
@@ -150,7 +152,7 @@ export function routinesRoutes(ctx: RouterContext) {
     if (refused === "event_routines") {
       throw new ClientError(
         "BAD_REQUEST",
-        "A bot with webhook, email, git or chat app triggers can't use your computer.",
+        "A bot with webhook, email, git, chat app or event triggers can't use your computer.",
       );
     }
     if (refused === "text_changed") {
@@ -175,6 +177,12 @@ export function routinesRoutes(ctx: RouterContext) {
         return readMcpEvents(() =>
           mcpEvents.types({ ...context.actor, botId: input.botId }, input.serverId),
         );
+      }),
+      spaceEventSources: authed.routines.spaceEventSources.handler(async ({ context, input }) => {
+        const bot = await repos.getBot(context.actor, input.botId);
+        // Events reach only routines of the person who owns both bots (assertSpaceEventTriggers).
+        if (bot.userId !== context.actor.userId) return [];
+        return spaceEventSources(deps.prisma, context.actor);
       }),
       listForMentions: authed.routines.listForMentions.handler(async ({ context, input }) => {
         const { actor } = context;
@@ -270,6 +278,7 @@ export function routinesRoutes(ctx: RouterContext) {
         if (input.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
+        await assertSpaceEventTriggers(deps.prisma, context.actor, bot, input.spaceEvents);
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
         const data = routineRowData(
           context.actor,
@@ -340,6 +349,11 @@ export function routinesRoutes(ctx: RouterContext) {
         if (input.emailSenders && input.emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
+        const spaceEvents = input.spaceEvents ?? existing.spaceEvents;
+        if (input.spaceEvents) {
+          await assertSpaceEventTriggers(deps.prisma, context.actor, bot, input.spaceEvents);
+        }
+        const listensForEvents = Array.isArray(spaceEvents) && spaceEvents.length > 0;
         const previousWatch = parseRoutineWatch(existing.watch);
         const watch = input.watch === undefined ? previousWatch : input.watch;
         const triggers = {
@@ -408,6 +422,7 @@ export function routinesRoutes(ctx: RouterContext) {
           !githubEnabled &&
           !messageProvider &&
           !emailSenders &&
+          !listensForEvents &&
           !watch &&
           !keepsUnreadableWatch
         ) {
@@ -499,6 +514,7 @@ export function routinesRoutes(ctx: RouterContext) {
               githubEnabled,
               messageProvider,
               emailSenders,
+              spaceEvents,
             }),
           },
           {
@@ -521,7 +537,11 @@ export function routinesRoutes(ctx: RouterContext) {
                   watch,
                   botUserId: bot.userId,
                   eventTriggered: Boolean(
-                    webhookEnabled || githubEnabled || messageProvider || emailSenders,
+                    webhookEnabled ||
+                      githubEnabled ||
+                      messageProvider ||
+                      emailSenders ||
+                      listensForEvents,
                   ),
                 })
               : null;
@@ -570,6 +590,7 @@ export function routinesRoutes(ctx: RouterContext) {
               messageProvider: input.messageProvider,
               emailSenders: input.emailSenders,
               eventFilters: eventFilters as Prisma.InputJsonValue | undefined,
+              spaceEvents: input.spaceEvents as Prisma.InputJsonValue | undefined,
               ...(touchesModel ? { modelProvider, modelId, thinkingLevel } : {}),
               // Changing an MCP watch's interval preserves its subscription cursor.
               ...(input.watch === undefined

@@ -81,10 +81,14 @@ function replacedWatchNarrowed(watch: unknown): boolean {
 const eventFiltersColumn = (id: string) => ({ table: "routines", column: "eventFilters", id });
 
 export function hasRoutineEvents(
-  events: Omit<StoredRoutineEvents, "id" | "eventFilters">,
+  events: Omit<StoredRoutineEvents, "id" | "eventFilters"> & { spaceEvents?: unknown },
 ): boolean {
   return Boolean(
-    events.webhookEnabled || events.githubEnabled || events.messageProvider || events.emailSenders,
+    events.webhookEnabled ||
+      events.githubEnabled ||
+      events.messageProvider ||
+      events.emailSenders ||
+      (Array.isArray(events.spaceEvents) && events.spaceEvents.length > 0),
   );
 }
 

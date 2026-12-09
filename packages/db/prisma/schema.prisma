@@ -996,6 +996,7 @@ model Space {
   tasks                       Task[]
   runs                        Run[]
   routines                    Routine[]
+  spaceEvents                 SpaceEvent[]
   scratchpadItems             ScratchpadItem[]
   botEmailMessages            BotEmailMessage[]
   emailLabels                 EmailLabel[]
@@ -1347,6 +1348,9 @@ model Bot {
   space             Space             @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   userId            String
   name              String
+  /// Starts the full name of every event it sends (`sysadmin` in sysadmin.beta.disk.measured).
+  /// Set from its name on its first event, unique in the Space.
+  eventPrefix       String?
   description       String            @default("")
   instructions      String            @default("")
   instructionHistory Json @default("[]")
@@ -1394,6 +1398,7 @@ model Bot {
   memberMemoryDocuments MemberMemoryDocument[]
   memorySuggestions     MemorySuggestion[]
   routines          Routine[]
+  spaceEvents       SpaceEvent[]
   scratchpadItems   ScratchpadItem[]
   taughtSkills      TaughtSkill[]
   memoryDocuments   MemoryDocument[]
@@ -1422,6 +1427,7 @@ model Bot {
   phoneCalls        PhoneCall[]
 
   @@unique([spaceId, spawnKey])
+  @@unique([spaceId, eventPrefix])
   @@index([spaceId, userId, archivedAt, pinned, updatedAt])
   @@index([sectionId])
   @@index([computerId])
@@ -2022,6 +2028,8 @@ model Routine {
   emailSenders   String?
   /// Conditions by trigger (`RoutineEventFiltersSchema`); a trigger without one starts on every event.
   eventFilters   Json      @default("{}")
+  /// Agent events that start it (`RoutineSpaceEventsSchema`): each an agent, a topic and a condition.
+  spaceEvents    Json      @default("[]")
   modelProvider  String?
   modelId        String?
   thinkingLevel  String?
@@ -2069,6 +2077,37 @@ model RoutineItem {
   @@index([routineId, decidedAt(sort: Desc), id])
   @@index([decidedAt, id])
   @@map("routine_items")
+}
+
+/// A fact an agent sent in its Space (`emit_event`). Only routines its owner owns hear it.
+model SpaceEvent {
+  id        String   @id @default(cuid())
+  spaceId   String
+  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId     String
+  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  /// The sending agent's owner when it was sent.
+  userId    String
+  /// The sender's event prefix when it was sent; the full name is `prefix.topic`.
+  prefix    String
+  /// As the agent sent it, without its prefix. Listeners match the agent and this.
+  topic     String
+  /// What happened, as the agent sent it.
+  payload   Json
+  /// How deep the bot-started chain that sent it is (see nextBotMessageHop).
+  hop       Int
+  /// What sent it: the run, and the routine that run belongs to.
+  runId     String?
+  routineId String?
+  /// The tool call that sent it, so a replayed call never sends it twice.
+  effectKey String?
+  createdAt DateTime @default(now())
+
+  @@unique([botId, effectKey])
+  @@index([spaceId, createdAt])
+  @@index([botId, topic, createdAt])
+  @@index([createdAt, id])
+  @@map("space_events")
 }
 
 /// A bot's inbound email name. The row outlives its bot, so a name is never handed out twice.

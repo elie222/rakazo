@@ -8,6 +8,7 @@ import {
   RoutineHistorySchema,
   RoutineRunCursorSchema,
 } from "../runs/runs.js";
+import { SpaceEventSourceSchema } from "../spaces/space-events.js";
 import {
   CreateRoutineInput,
   ROUTINE_MENTION_BATCH_MAX,
@@ -15,6 +16,7 @@ import {
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
   RoutineSchema,
+  RoutineSpaceEventsSchema,
 } from "./routine.js";
 import { McpRoutineEventTypeSchema, RoutineWatchSchema } from "./routine-watch.js";
 
@@ -24,6 +26,8 @@ export const routinesRpc = {
     mcpEventTypes: oc
       .input(z.object({ botId: Id, serverId: Id }))
       .output(z.array(McpRoutineEventTypeSchema)),
+    /** The viewer's agents in the routine bot's Space and the topics each has sent. */
+    spaceEventSources: oc.input(botId).output(z.array(SpaceEventSourceSchema)),
     listForMentions: oc
       .input(z.object({ botIds: z.array(Id).min(1).max(ROUTINE_MENTION_BATCH_MAX) }))
       .output(z.array(z.object({ botId: Id, routines: z.array(RoutineSchema) }))),
@@ -74,6 +78,8 @@ export const routinesRpc = {
             emailSenders: RoutineEmailSendersSchema.nullable().optional(),
             /** Replaces every trigger's condition; `{}` lets every event start it again. */
             eventFilters: RoutineEventFiltersSchema.optional(),
+            /** Replaces the agent events that start it; `[]` removes them all. */
+            spaceEvents: RoutineSpaceEventsSchema.optional(),
             /** Null clears the routine's own model and runs it on the bot's. */
             modelProvider: z.string().trim().min(1).max(80).nullable().optional(),
             modelId: z.string().trim().min(1).max(200).nullable().optional(),
@@ -92,6 +98,7 @@ export const routinesRpc = {
               value.githubEnabled === false &&
               value.messageProvider === null &&
               value.emailSenders === null &&
+              value.spaceEvents?.length === 0 &&
               value.watch === null
             ) {
               ctx.addIssue({

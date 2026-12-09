@@ -541,6 +541,7 @@ export function BotSettings({
   }, [advancedSnapshot]);
 
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
+  const eventPrefix = bot.eventPrefix;
   const canGenerateAvatar = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
   const askForPictures = () => {
     offerComposerText(
@@ -648,6 +649,11 @@ export function BotSettings({
                 address={email.address}
               />
             </div>
+          ) : null}
+          {eventPrefix ? (
+            <p data-testid="bot-event-prefix" className="mt-2 text-body-sm text-muted-foreground">
+              <Trans>Events: {eventPrefix}.*</Trans>
+            </p>
           ) : null}
         </div>
         <div className="space-y-6">

@@ -84,6 +84,8 @@ export const BotSchema = z.object({
   canChangeConversationMode: z.boolean().optional(),
   disabledBuiltinTools: z.array(z.string()).default([]),
   webhookConfigured: z.boolean(),
+  /** Starts the full name of every event it sends; null until its first. Absent on older servers. */
+  eventPrefix: z.string().nullable().optional(),
   /** Present when created with an idempotency key (e.g. onboarding:first). */
   spawnKey: z.string().nullable(),
   /** The bot is ringing the user right now. */

@@ -204,6 +204,22 @@ describe("selectBuiltinToolsForRun", () => {
     expect(offered(false)).toBe(false);
   });
 
+  it("offers emit_event only to a run with agent events on", () => {
+    const offered = (spaceEventsEnabled: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: true,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        fleetManagement: true,
+        spaceEventsEnabled,
+      }).some((tool) => tool.name === "emit_event");
+
+    expect(offered(true)).toBe(true);
+    expect(offered(false)).toBe(false);
+  });
+
   it("hides bot computer tools when no computer is configured while keeping user computer and non-computer tools", () => {
     const offered = selectBuiltinToolsForRun({
       computerAvailable: false,

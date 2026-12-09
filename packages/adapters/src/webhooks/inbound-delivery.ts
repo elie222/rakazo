@@ -13,7 +13,7 @@ import {
   OwnerChatMovedError,
 } from "../threads/linked-chat-thread.js";
 
-type InboundSource = "webhook" | "github" | "messaging" | "email";
+type InboundSource = "webhook" | "github" | "messaging" | "email" | "event";
 
 /** Idempotency key of a messaging wake: one per provider message. */
 export function messagingWakeIdempotencyKey(provider: string, handle: string): string {
@@ -100,6 +100,8 @@ export async function deliverInboundEvent(
     claim?: SendUserMessageInput["claim"];
     /** The target is the owner's own chat, checked again as the delivery commits. */
     ownerChat?: boolean;
+    /** How deep the bot-started chain is that sent an agent's event (see nextBotMessageHop). */
+    hop?: number;
   },
 ) {
   const owner = { botId: target.bot.id, spaceId: target.bot.spaceId, userId: target.bot.userId };
@@ -121,7 +123,9 @@ export async function deliverInboundEvent(
                 ? "Inbound messaging event:"
                 : input.source === "email"
                   ? "Inbound email:"
-                  : "Inbound webhook payload:",
+                  : input.source === "event"
+                    ? "Inbound agent event:"
+                    : "Inbound webhook payload:",
             input.prompt,
           ].join("\n")
         : input.prompt;
@@ -136,7 +140,7 @@ export async function deliverInboundEvent(
       botId: target.bot.id,
       userId: target.bot.userId,
       blocks: [
-        { kind: "delivery" },
+        { kind: "delivery", ...(input.hop ? { hop: input.hop } : {}) },
         { kind: "text", text: promptText },
         ...(input.attachmentBlocks ?? []),
       ],
