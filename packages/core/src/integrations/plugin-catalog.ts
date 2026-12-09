@@ -454,6 +454,7 @@ export function installedPluginSelection(
     installedSource: install.source,
     name: entry?.displayName ?? install.name,
     description: entry?.description,
+    category: entry?.category ?? null,
     logo: entry?.logo ?? undefined,
     site: entry ? (pluginSite(entry) ?? undefined) : undefined,
     installId: install.id,

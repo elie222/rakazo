@@ -56,7 +56,8 @@ export function capabilitiesRoutes(ctx: RouterContext) {
     mcpOAuth.inspectOAuthRequirements(endpoint, signal);
   const onOrganizationChange = (id: string) =>
     signalOrganizationCapabilities(deps.prisma, deps.events, id);
-  const pluginMarketplace = createPluginMarketplace(deps.pluginMarketplaceRead);
+  const pluginMarketplace =
+    deps.pluginMarketplace ?? createPluginMarketplace(deps.pluginMarketplaceRead);
   /** Removes an install and, for a plugin, the servers, secrets and skills it added. */
   const removeInstall = async (actor: Actor, id: string) => {
     const notify: Array<{ threadId: string; seq: number }> = [];

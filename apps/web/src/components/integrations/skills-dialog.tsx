@@ -47,9 +47,11 @@ export function SkillsDialog({
   const [selection, setSelection] = useState<PluginSelection | null>(null);
   const [importing, setImporting] = useState(false);
   const [gitSource, setGitSource] = useState("");
-  const catalog = useQuery(
-    queries.marketplace.catalog.queryOptions({ input: { query: "" }, staleTime: 60_000 }),
-  );
+  const catalog = useQuery({
+    ...queries.marketplace.catalog.queryOptions({ input: { query: "" } }),
+    staleTime: (query) => (query.state.data?.unavailableRegistries.length ? 0 : 60_000),
+    refetchOnMount: true,
+  });
   const installs = useQuery(queries.capabilities.list.queryOptions());
   const packs = skillPacks(catalog.data?.entries ?? NO_ENTRIES, query);
   const pluginInstalls = (installs.data ?? []).filter((row) => row.kind === "plugin");
@@ -178,7 +180,13 @@ export function SkillsDialog({
                     onClick={() => setSelection(set)}
                     className={`flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2 text-start focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${ROW_HOVER}`}
                   >
-                    <PluginLogo name={set.name} logo={set.logo} site={set.site} />
+                    <PluginLogo
+                      name={set.name}
+                      logo={set.logo}
+                      site={set.site}
+                      category={set.category}
+                      fallbackIcon="skill"
+                    />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-body-lg font-medium">{set.name}</span>
                       {install.organization || count !== null ? (
@@ -236,6 +244,8 @@ export function SkillsDialog({
                   description={entry.description}
                   logo={entry.logo}
                   site={pack.site}
+                  category={entry.category}
+                  fallbackIcon="skill"
                   installed={pluginInstalls.some((row) => row.source === entry.installedSource)}
                   onOpen={() => setSelection(pack)}
                 />
