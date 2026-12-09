@@ -87,6 +87,7 @@ import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/r
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
+import { botDetailsRoutes } from "./bot-details.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
 
@@ -298,10 +299,7 @@ export function botsRoutes(ctx: RouterContext) {
       listArchived: authed.bots.listArchived.handler(async ({ context }) =>
         repos.listBots(context.actor, { archived: true }),
       ),
-      get: authed.bots.get.handler(async ({ context, input }) => {
-        const found = await repos.getBotView(context.actor, input.botId);
-        return { ...found, meetingsEnabled: await deps.meetings?.visible(context.actor, found.id) };
-      }),
+      ...botDetailsRoutes(ctx),
       create: authed.bots.create.handler(async ({ context, input }) => {
         // Older apps always send Original, which would pin every new bot to it.
         const { avatarSet: _ignored, ...request } = input;
@@ -544,11 +542,13 @@ export function botsRoutes(ctx: RouterContext) {
           input.botId,
           input.mode,
         );
-        if (switched)
+        if (switched) {
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "browserRouting");
           deps.analytics?.capture(context.actor.userId, {
             name: "bot_setting_changed",
             setting: "computer",
           });
+        }
         return bot;
       }),
       archive: authed.bots.archive.handler(async ({ context, input }) => {

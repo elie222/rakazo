@@ -72,6 +72,9 @@ export const RU_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Не удалось связаться с сервером обновлений.",
   "Allow local computer access?": "Разрешить доступ к локальному компьютеру?",
   "Allow bots to use this computer?": "Разрешить ботам использовать этот компьютер?",
+  "Let a bot browse through this computer?":
+    "Разрешить боту работать в интернете через этот компьютер?",
+  "Approved sites": "Разрешённые сайты",
   Cancel: "Отменить",
   Allow: "Разрешить",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":

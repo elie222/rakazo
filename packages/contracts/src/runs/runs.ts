@@ -136,6 +136,7 @@ export const RunActivityRowSchema = z.object({
   threadId: Id,
   status: RunStatus,
   trigger: RunTriggerSchema,
+  browserEgressRoute: z.enum(["desktop", "cloud"]).optional(),
   notificationsEnabled: z.boolean(),
   promptSnippet: z.string(),
   agentMessage: z

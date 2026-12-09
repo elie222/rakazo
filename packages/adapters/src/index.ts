@@ -51,6 +51,7 @@ export * from "./cloud-agents/cloud-agent-service.js";
 export * from "./cloud-agents/cloud-agent-tools.js";
 export * from "./cloud-agents/cloud-agent-tools-select.js";
 export * from "./computers/bot-computer-switch.js";
+export * from "./computers/browser-egress-access.js";
 export * from "./computers/computer-disk.js";
 export * from "./computers/computer-idle.js";
 export * from "./computers/computer-lifecycle.js";
@@ -96,6 +97,7 @@ export {
   submitDeviceResult,
 } from "./devices/execution/device-invocations.js";
 export * from "./devices/registry/paired-phones.js";
+export * from "./devices/transport/browser-egress-relay.js";
 export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";
 export * from "./email/inbound-email.js";
