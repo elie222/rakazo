@@ -358,6 +358,32 @@ describe("acpAgentRuntime", () => {
     expect(requests("session/delete")).toHaveLength(1);
   });
 
+  it("tells the chat's session about what a routine wrote before it stopped", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const runId = randomUUID();
+    const executeTool = vi.fn(async () => ({ ok: true }));
+
+    await collect(runtime, request({ threadId, prompt: "hello" }));
+    const stopped = collect(
+      runtime,
+      request({ threadId, runId, prompt: "note", executeTool, recentRoutineHistory: true }),
+    );
+    await vi.waitFor(() => expect(executeTool).toHaveBeenCalled());
+    await runtime.abort(runId);
+    await stopped;
+    await collect(
+      runtime,
+      request({
+        threadId,
+        prompt: "next",
+        history: [{ id: "m9", role: "assistant", content: "Approve sending the note?" }],
+      }),
+    );
+
+    expect(promptText()).toContain("[You]: Approve sending the note?");
+  });
+
   it("keeps the newest message when it alone is longer than a new session's history", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const long = `start ${"x".repeat(40_000)} end`;

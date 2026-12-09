@@ -660,7 +660,10 @@ async function runAcpTurn(
     // A turn that ended before sending its message leaves the note for the next one.
     if (includeOwnReplies && !sentPrompt) noteReplyElsewhere(key);
     // A turn beside the chat's own wrote a reply its session never saw; the next turn sends it.
-    if (replied && (besideChat || (!ownsChatSession && !oneShot))) noteReplyElsewhere(chatKey);
+    // A routine may have written to the chat, an approval card say, even when it never replied.
+    if ((besideChat && sentPrompt) || (replied && !ownsChatSession && !oneShot)) {
+      noteReplyElsewhere(chatKey);
+    }
     if (connection) {
       // Give a cancelled turn a moment to settle so the CLI saves the session cleanly.
       if (inFlight && sessionId) {
