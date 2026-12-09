@@ -1,5 +1,5 @@
 import { i18n } from "@lingui/core";
-import { t as translate } from "@lingui/core/macro";
+import { ph, t as translate } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import { artifactPreviewKind, isAttachmentAudioMimeType } from "@rakazo/contracts";
@@ -565,7 +565,7 @@ function formatSize(bytes: number): string {
   const size = parts.amount;
   switch (parts.unit) {
     case "B":
-      return translate`${size} B`;
+      return translate`${ph({ size })} B`;
     case "KB":
       return translate`${parts.amount} KB`;
     case "MB":
