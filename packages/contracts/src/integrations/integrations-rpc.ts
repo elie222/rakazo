@@ -1,6 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { Id } from "../ids.js";
+import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { settingsScopeInput } from "../settings-scope.js";
 import {
@@ -8,6 +8,7 @@ import {
   ActionAutoReviewSettingsSchema,
   ApprovalModeSchema,
   EffectiveApprovalTargetSchema,
+  parseConnectionToolRuleValue,
 } from "./approvals.js";
 import {
   CATALOG_SEARCH_QUERY_MAX_LENGTH,
@@ -22,7 +23,10 @@ import {
 } from "./integration-settings.js";
 import {
   BotMcpServerSchema,
+  McpDefaultOAuthClientInput,
+  McpDefaultOAuthClientsSchema,
   McpRemoteEndpointSchema,
+  McpServerAccountInput,
   McpServerConfigInput,
   McpServerSchema,
   McpSourcePresetSchema,
@@ -43,6 +47,7 @@ import {
   PluginSubmissionReviewSchema,
   PluginSubmissionSchema,
   PluginSubmissionStatusSchema,
+  SkillDirectoryEntrySchema,
 } from "./plugins.js";
 
 const McpOAuthBeginSchema = z.discriminatedUnion("status", [
@@ -68,9 +73,23 @@ const McpServerAccessInput = z.object({
   botIds: z.array(Id).max(500).default([]),
 });
 
-const approvalRuleWriteInput = settingsScopeInput.extend({
+const McpServerEditInput = z.object({
+  id: Id,
+  config: McpServerConfigInput,
+  expectedRevision: z.number().int().nonnegative().optional(),
+});
+
+const approvalWriteInput = settingsScopeInput.extend({
   /** When supplied, edit only if this copy still applies in the same Space. */
   expectedTarget: EffectiveApprovalTargetSchema.optional(),
+});
+
+const AppPermissionToolSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  /** The provider's own read-only hint; the name decides when it is absent. */
+  readOnly: z.boolean().optional(),
+  approvalKey: z.string().optional(),
 });
 
 const ConnectionBeginInput = z.object({
@@ -88,6 +107,9 @@ export const integrationsRpc = {
     catalog: oc
       .input(z.object({ query: z.string().trim().max(200).default("") }))
       .output(PluginMarketplaceCatalogSchema),
+    skillDirectorySearch: oc
+      .input(z.object({ query: z.string().trim().min(2).max(100) }))
+      .output(z.object({ results: z.array(SkillDirectoryEntrySchema) })),
     /** Admins only. */
     submissions: oc
       .input(z.object({ status: PluginSubmissionStatusSchema.default("pending") }))
@@ -169,25 +191,34 @@ export const integrationsRpc = {
           }),
         )
         .output(z.object({ server: McpServerSchema, signIn: McpOAuthBeginSchema })),
+      /** Adds another account to a personal remote server, with the same bots as it. */
+      addAccount: oc.input(McpServerAccountInput).output(McpServerSchema),
       update: oc
         .input(
-          z.union([
-            z.object({ id: Id, config: McpServerConfigInput }),
-            z.object({ id: Id, secret: z.string().min(1).max(16384) }),
-          ]),
+          z.union([McpServerEditInput, z.object({ id: Id, secret: z.string().min(1).max(16384) })]),
         )
         .output(McpServerSchema),
       /** `update` with which agents can use the server, saved in one transaction. */
       save: oc
-        .input(z.object({ id: Id, config: McpServerConfigInput, access: McpServerAccessInput }))
+        .input(McpServerEditInput.extend({ access: McpServerAccessInput }))
         .output(McpServerSchema),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
       /** Launch the server once (installing a stdio package if needed), list its tools, close it. */
       test: oc.input(z.object({ id: Id })).output(McpServerSchema),
+      /** The server's tools, listed as `test` does, to set each one's approval. */
+      tools: oc.input(z.object({ id: Id })).output(z.array(AppPermissionToolSchema)),
       /** Which agents can use the server: all of them, or only `botIds`. */
       agents: oc
         .input(z.object({ id: Id }).merge(McpServerAccessInput))
         .output(z.object({ server: McpServerSchema, assignments: z.array(BotMcpServerSchema) })),
+    },
+    /** Admin-only: OAuth clients every user's remote servers can sign in with. */
+    defaultClients: {
+      get: oc.output(McpDefaultOAuthClientsSchema),
+      save: oc.input(McpDefaultOAuthClientInput).output(McpDefaultOAuthClientsSchema),
+      remove: oc
+        .input(z.object({ issuer: z.string().min(1).max(2048) }))
+        .output(McpDefaultOAuthClientsSchema),
     },
     assignments: {
       list: oc.input(botId).output(z.array(BotMcpServerSchema)),
@@ -252,30 +283,26 @@ export const integrationsRpc = {
       .output(ConnectionSchema),
     revoke: oc.input(z.object({ connectionId: Id })).output(z.object({ ok: z.literal(true) })),
     /** Tools the connected provider exposes. Read-only; no per-tool allowlist yet. */
-    tools: oc.input(z.object({ connectorId: z.string(), provider: z.string() })).output(
-      z.array(
-        z.object({
-          name: z.string(),
-          description: z.string(),
-          /** The provider's own read-only hint; the name decides when it is absent. */
-          readOnly: z.boolean().optional(),
-          approvalKey: z.string().optional(),
-        }),
-      ),
-    ),
+    tools: oc
+      .input(z.object({ connectorId: z.string(), provider: z.string() }))
+      .output(z.array(AppPermissionToolSchema)),
   },
   /** External messaging surface: link state, group channels, agent connections. */
   messaging: {
     installations: {
       list: oc.output(MessagingInstallationsStatusSchema),
-      /** Without a bot, the workspace answers as the first bot in the user's default space. */
+      /** Connects to the chosen bot's Space; without one, to the first bot in the current Space. */
       start: oc.input(z.object({ botId: Id.optional() })).output(z.object({ url: z.string() })),
       complete: oc
         .input(z.object({ state: z.string().max(64), code: z.string().max(4096) }))
         .output(z.object({ ok: z.literal(true) })),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+      /** Answer in the workspace as another of the owner's bots in its Space. */
+      setBot: oc.input(z.object({ id: Id, botId: Id })).output(z.object({ ok: z.literal(true) })),
     },
-    status: oc.output(MessagingStatusSchema),
+    status: oc
+      .input(z.object({ includeLinkableBots: z.boolean().optional() }).optional())
+      .output(MessagingStatusSchema),
     link: {
       /** Issue a short-lived code the user sends to the line from a chat app. */
       start: oc.input(z.object({ botId: Id })).output(
@@ -321,15 +348,21 @@ export const integrationsRpc = {
     ),
     set: oc
       .input(
-        approvalRuleWriteInput.extend({
-          effect: z.enum(["always_allow", "require_approval", "deny"]),
-          matchKind: z.enum(["tool", "connector", "site"]),
-          matchValue: z.string().trim().min(1),
-        }),
+        approvalWriteInput
+          .extend({
+            effect: z.enum(["always_allow", "require_approval", "deny"]),
+            matchKind: z.enum(["tool", "connector", "site", "connection_tool"]),
+            matchValue: z.string().trim().min(1),
+          })
+          .refine(
+            ({ matchKind, matchValue }) =>
+              matchKind !== "connection_tool" || Boolean(parseConnectionToolRuleValue(matchValue)),
+            { path: ["matchValue"], error: "Invalid connection tool" },
+          ),
       )
       .output(ActionApprovalRuleSchema),
     remove: oc
-      .input(approvalRuleWriteInput.extend({ id: Id }))
+      .input(approvalWriteInput.extend({ id: Id }))
       .output(z.object({ ok: z.literal(true) })),
   },
   /**
@@ -342,14 +375,14 @@ export const integrationsRpc = {
       .input(z.object({ url: z.string().min(1).max(8192) }))
       .output(z.object({ site: z.string() })),
     remove: oc
-      .input(z.object({ site: z.string().min(1).max(253) }))
+      .input(z.object({ site: z.string().min(1).max(253).refine(hasNoNulByte, NO_NUL_MESSAGE) }))
       .output(z.object({ ok: z.literal(true) })),
   },
   autoReview: {
     get: oc.input(settingsScopeInput.optional()).output(ActionAutoReviewSettingsSchema),
     set: oc
       .input(
-        settingsScopeInput.extend({
+        approvalWriteInput.extend({
           mode: ApprovalModeSchema.optional(),
           enabled: z.boolean().optional(),
           skipApprovals: z.boolean().optional(),

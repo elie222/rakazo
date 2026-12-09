@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ThreadMessage } from "@rakazo/contracts";
 import { foldPeerReplies } from "@rakazo/core";
-import type { ComponentProps, ReactNode, RefObject } from "react";
+import type { ComponentProps, RefObject } from "react";
 import { act } from "react";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
@@ -10,19 +10,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
 import { useShellShortcuts } from "../shell-shortcuts";
 import { Transcript } from "./transcript";
-
-const stableT = (strings: TemplateStringsArray, ...values: unknown[]) =>
-  String.raw(strings, ...values);
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({ t: stableT }),
-}));
-
-vi.mock("@lingui/core/macro", () => ({
-  plural: (count: number, forms: { one: string; other: string }) =>
-    (count === 1 ? forms.one : forms.other).replace("#", String(count)),
-}));
 
 vi.mock("../../../lib/query/rpc", () => ({ rpc: {} }));
 
@@ -200,6 +187,21 @@ it("shares the armed quote action with the pill and replaces quotes on new selec
   act(() => document.querySelector<HTMLButtonElement>('[data-testid="quote-selection"]')!.click());
   expect(props.onQuote).toHaveBeenLastCalledWith(expect.objectContaining({ id: "m2" }), "Zakopane");
   expect(props.onQuote).toHaveBeenCalledTimes(3);
+});
+
+it("clears the selection before quoting so the composer keeps its caret", () => {
+  Range.prototype.getBoundingClientRect = () =>
+    ({ top: 100, bottom: 120, left: 100, width: 40 }) as DOMRect;
+  const rangeCounts: number[] = [];
+  const props = baseProps(history());
+  props.onQuote = vi.fn(() => {
+    rangeCounts.push(window.getSelection()?.rangeCount ?? -1);
+  });
+  act(() => root.render(<Transcript {...props} />));
+  selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near");
+  act(() => document.querySelector<HTMLButtonElement>('[data-testid="quote-selection"]')!.click());
+  expect(props.onQuote).toHaveBeenCalledTimes(1);
+  expect(rangeCounts).toEqual([0]);
 });
 
 it("keeps the quote draft for an Escape another handler consumed", () => {

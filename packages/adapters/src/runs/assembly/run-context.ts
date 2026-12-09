@@ -4,6 +4,9 @@ import type {
   BrowserProvider,
   ComputerRef,
   ConnectorTool,
+  CredentialProxyProvider,
+  CredentialProxySession,
+  CredentialProxySignUp,
   MediaGenerationProvider,
   PaidServiceProvider,
   SandboxProvider,
@@ -23,7 +26,16 @@ import {
   isToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
 } from "@rakazo/core/node/approval-effect-key";
-import type { Bot, Computer, effectiveMemoryScope, Run, Task, Thread } from "@rakazo/db";
+import type {
+  Bot,
+  Computer,
+  effectiveMemoryScope,
+  RoutineItemNote,
+  RoutineItemScope,
+  Run,
+  Task,
+  Thread,
+} from "@rakazo/db";
 import { dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
@@ -40,6 +52,7 @@ import type { UnchangedVisualStreak } from "../../computers/screens/computer-too
 import type { selectRunConnections } from "../../integrations/connection-context.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
+import { routineItemNotes } from "../../routines/items/routine-items.tool-definition.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
 import type { VaultItemUse } from "../../secrets/bot-secrets.js";
@@ -55,7 +68,11 @@ import type { ScreenTurn } from "../turn/screen-turn.js";
 import { providerToolCallId, runToolCallIds } from "../turn/tool-call-ids.js";
 import type { LoopGuardStreak } from "../turn/tool-loop.js";
 import type { ToolRefusal } from "../turn/tool-refusal.js";
-import { restoreTurnCheckpoint, unresolvedTurnCheckpointCalls } from "../turn/turn-checkpoint.js";
+import {
+  restoreTurnCheckpoint,
+  resumingTurnCheckpointCalls,
+  unresolvedTurnCheckpointCalls,
+} from "../turn/turn-checkpoint.js";
 import type { ReplySnapshot } from "./reply-snapshot.js";
 import { restoreReply, snapshotReply } from "./reply-snapshot.js";
 import type { lazyRunComputer } from "./run-computer.js";
@@ -192,6 +209,7 @@ export interface ScreenState {
 
 /** What one attempt changes while it runs. Every piece shares these objects by reference. */
 export interface RunState {
+  routineItemNotes?: RoutineItemNote[];
   lease: RunLeaseState;
   computerUse: RunComputerUseState;
   /**
@@ -255,6 +273,15 @@ export interface RunState {
    */
   pageUrlUncertain?: boolean;
   vaultUses: Set<string>;
+  /** What this attempt opened with the credential proxy, made on first use. */
+  credentialProxy?: {
+    /** By credential. A failed one is dropped, so the next command tries again. */
+    sessions: Map<string, Promise<CredentialProxySession>>;
+    /** The setup of each computer this attempt used, by its reference id and credential. */
+    setUp: Map<string, Promise<void>>;
+    /** A sign-up the bot started and has not finished waiting on. */
+    signUp?: CredentialProxySignUp;
+  };
   handedOff: boolean;
   terminalCheckpointComplete: boolean;
 }
@@ -272,6 +299,8 @@ export interface RunComputerContext {
   copyEarlierFiles: (files: Array<Extract<MessageBlock, { kind: "file" | "image" }>>) => void;
   checkpoint: ReturnType<typeof createRunWorkspaceCheckpoint>;
   hostEnvironment: Awaited<ReturnType<NonNullable<SandboxProvider["environment"]>>> | undefined;
+  /** False when the resolved computer provider cannot start a computer (e.g. SANDBOX_PROVIDER=none). */
+  available: boolean;
   graphical: boolean;
   graphicalToolsAllowed: boolean;
   pageBrowserAllowed: boolean;
@@ -302,6 +331,7 @@ export interface RunSource {
 }
 
 export interface RunTools {
+  routineItems?: RoutineItemScope;
   offered: ConnectorTool[];
   builtins: ConnectorTool[];
   connector: Map<string, ConnectorTool>;
@@ -321,6 +351,8 @@ export interface RunProviders {
   /** Where this run's images and videos come from. */
   media: RunMediaSources;
   paidServices: PaidServiceProvider | undefined;
+  /** Adds kept keys to the HTTPS calls of shell commands, for bots whose vault holds a credential. */
+  credentialProxy: CredentialProxyProvider | undefined;
   browser: BrowserProvider;
   cloudAgent: ExecutorDeps["cloudAgent"];
 }
@@ -340,6 +372,8 @@ export interface RunContext {
   attempt: { id: string };
   bot: Bot & { computer: Computer | null };
   thread: Thread;
+  /** The member this chat is private to (a background helper inherits it), or null when shared. */
+  privateMemberUserId: string | null;
   task: Task;
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
@@ -368,6 +402,7 @@ export interface RunContext {
   state: RunState;
   settleRunningHelpers: () => Promise<void>;
   stopHeartbeatAfterCompletion: () => void;
+  pauseComputerLeaseRenewal: () => Promise<void>;
 }
 
 export async function settleRunningHelpers(
@@ -569,6 +604,8 @@ export async function saveTurnCheckpoint(
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
   if (reply) saved.reply = reply;
+  if (ctx.tools.routineItems) saved.routineItemsEnabled = true;
+  if (ctx.state.routineItemNotes) saved.routineItemNotes = ctx.state.routineItemNotes;
   await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, JSON.stringify(saved));
   effects.storedTurnCheckpoint = true;
 }
@@ -586,21 +623,39 @@ export async function persistTurnCheckpoint(ctx: RunContext, executionId?: strin
   }
 }
 
+/** The calls a saved turn runs when it resumes; none when it cannot be read. */
+export function resumingCheckpointCalls(
+  turnCheckpoint: string,
+  model: { provider: string; id: string },
+) {
+  try {
+    return resumingTurnCheckpointCalls(restoreTurnCheckpoint(turnCheckpoint, model));
+  } catch (error) {
+    // Restoring it falls back the same way, so the computer check has nothing to wait for.
+    getLogger().warn("run.turn_checkpoint_unreadable", { error });
+    return [];
+  }
+}
+
 /**
  * Reserve the effect occurrences a saved turn already assigned, so its pending call claims the
  * same effect when it resumes. Returns undefined when the turn cannot resume with this run's
  * tools or transcript format. A pinned computer-mode turn whose pending tool is not offered
  * right now throws PausedTurnToolsUnavailableError instead, so setup retries it quietly.
+ * offlineCalls are pending calls whose device is offline now, which count as not offered.
  */
 export function restoreTurnCheckpointEffects(
   ctx: RunContext,
   turnCheckpoint: string,
   model: { provider: string; id: string },
   computerMode?: "main" | "computer",
+  offlineCalls?: ReadonlySet<string>,
 ): string | undefined {
   const effects = ctx.state.effects;
   try {
     const saved = restoreTurnCheckpoint(turnCheckpoint, model);
+    // An opted-out run starts fresh so a saved turn cannot bring its item context back.
+    if (saved.routineItemsEnabled && !ctx.tools.routineItems) return undefined;
     // The saved turn's tool results are outside content this run already read.
     for (const message of saved.messages)
       if (message.role === "toolResult" && toolResultTaintsRun(message.toolName))
@@ -620,23 +675,13 @@ export function restoreTurnCheckpointEffects(
         return undefined;
       available.add(computerMode === "main" ? "enter_computer_mode" : "leave_computer_mode");
     }
-    const missing = saved.messages.flatMap((message) =>
-      message.role === "assistant"
-        ? message.content.filter(
-            (call) =>
-              call.type === "toolCall" &&
-              unresolved.has(call) &&
-              (saved.executionMode === "sequential" || call.id === saved.pendingToolCallId) &&
-              !available.has(call.name),
-          )
-        : [],
+    const missing = resumingTurnCheckpointCalls(saved).filter(
+      (call) => !available.has(call.name) || offlineCalls?.has(call.id),
     );
     if (missing.length) {
       // A transition for the other mode is an invalid checkpoint, not a tool that went offline.
       const transition = missing.some(
-        (call) =>
-          call.type === "toolCall" &&
-          (call.name === "enter_computer_mode" || call.name === "leave_computer_mode"),
+        (call) => call.name === "enter_computer_mode" || call.name === "leave_computer_mode",
       );
       if (computerMode && !transition) throw new PausedTurnToolsUnavailableError();
       return undefined;
@@ -684,6 +729,9 @@ export function restoreTurnCheckpointEffects(
     // leave it undefined, which refuses own instruction writes in this attempt.
     ctx.state.ownInstructionsBaseline = saved.ownInstructionsBaseline;
     restoreReply(ctx.state.reply, saved.reply, ctx.runId);
+    if (ctx.tools.routineItems) {
+      ctx.state.routineItemNotes = routineItemNotes.safeParse(saved.routineItemNotes).data;
+    }
     return turnCheckpoint;
   } catch (error) {
     if (error instanceof PausedTurnToolsUnavailableError) throw error;
@@ -691,4 +739,29 @@ export function restoreTurnCheckpointEffects(
     // Decryption happens earlier and must still fail closed.
     return undefined;
   }
+}
+
+/** The group of the chat the run works for, which a helper's own thread does not carry. */
+export function conversationGroupId(ctx: Pick<RunContext, "fleetRun" | "thread">): string | null {
+  return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
+}
+
+/**
+ * The pages and files a bot reaches in a chat: its own, and its group's when the chat has one.
+ * One made in a member's private chat is reached only from that private chat.
+ */
+export function chatResourceScope(owner: {
+  spaceId: string;
+  userId: string;
+  botId: string;
+  groupId: string | null;
+  memberUserId: string | null;
+}) {
+  const { spaceId, userId, botId, groupId, memberUserId } = owner;
+  return {
+    spaceId,
+    userId,
+    OR: groupId ? [{ botId }, { groupId }] : [{ botId }],
+    AND: [{ OR: [{ memberUserId: null }, ...(memberUserId ? [{ memberUserId }] : [])] }],
+  };
 }

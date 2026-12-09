@@ -3,7 +3,7 @@ import type { Actor } from "@rakazo/contracts";
 import { attachmentComputerPath } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import { ChatMovedError, IsolationError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
@@ -420,11 +420,16 @@ describe("deleteArtifactFamily", () => {
   });
 });
 
+// A bot with one shared chat, read before an upload's bytes are stored.
+const sharedBotPrisma = {
+  bot: { findFirst: async () => ({ conversationMode: "shared" }) },
+} as unknown as PrismaClient;
+
 describe("configured artifact upload limit", () => {
   it("normalizes uploads before validation/storage", async () => {
     const reachedStorage = new Error("reached storage");
     const put = vi.fn().mockRejectedValue(reachedStorage);
-    const deps = { prisma: {} as PrismaClient, artifacts: { put } as unknown as ArtifactStore };
+    const deps = { prisma: sharedBotPrisma, artifacts: { put } as unknown as ArtifactStore };
     await expect(
       createOwnedArtifact(deps, actor, {
         botId: "bot-1",
@@ -472,7 +477,7 @@ describe("configured artifact upload limit", () => {
     const stored = new Error("reached storage");
     const put = vi.fn().mockRejectedValue(stored);
     const deps = {
-      prisma: {} as PrismaClient,
+      prisma: sharedBotPrisma,
       artifacts: { put } as unknown as ArtifactStore,
       maxUploadSizeBytes: 12 * 1024 * 1024,
     };
@@ -496,7 +501,7 @@ describe("storeInboundAttachment", () => {
     const put = vi.fn().mockRejectedValue(reachedStorage);
     const findFirst = vi.fn(async () => existing);
     const deps = {
-      prisma: { artifact: { findFirst } } as unknown as PrismaClient,
+      prisma: { artifact: { findFirst }, bot: sharedBotPrisma.bot } as unknown as PrismaClient,
       artifacts: { put } as unknown as ArtifactStore,
       maxUploadSizeBytes: 8,
       downloadBudget,
@@ -828,6 +833,7 @@ describe("storeInboundAttachment", () => {
     const deps = {
       prisma: {
         artifact: { findFirst: vi.fn().mockResolvedValue(null) },
+        bot: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
       } as unknown as PrismaClient,
       artifacts: { put: vi.fn().mockResolvedValue({ id: "store-1" }) } as unknown as ArtifactStore,
@@ -868,6 +874,7 @@ describe("storeInboundAttachment", () => {
     const deps = {
       prisma: {
         artifact: { findFirst: vi.fn().mockResolvedValue(null) },
+        bot: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
       } as unknown as PrismaClient,
       artifacts: { put: vi.fn().mockResolvedValue({ id: "store-2" }) } as unknown as ArtifactStore,
@@ -892,18 +899,19 @@ describe("storeInboundAttachment", () => {
       createdAt: new Date(0),
     }));
     const tx = {
-      $queryRaw: vi.fn().mockResolvedValue([]),
+      $queryRaw: vi.fn(async (sql: { strings?: string[] }) =>
+        sql.strings?.join(" ").includes("pg_advisory_xact_lock") ? [{ lock: "1" }] : [existing],
+      ),
       artifact: {
-        // The nonce replay check finds nothing; the version lookup finds the owner's file.
-        findFirst: vi.fn(async ({ where }: { where: { clientNonce?: string } }) =>
-          where.clientNonce ? null : existing,
-        ),
+        // The nonce replay check finds nothing; the version lookup queries via $queryRaw.
+        findFirst: vi.fn().mockResolvedValue(null),
         create,
       },
     };
     const deps = {
       prisma: {
         artifact: { findFirst: vi.fn().mockResolvedValue(null) },
+        bot: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
       } as unknown as PrismaClient,
       artifacts: { put: vi.fn().mockResolvedValue({ id: "store-2" }) } as unknown as ArtifactStore,
@@ -946,7 +954,7 @@ describe("send attachment count", () => {
       const deps = { prisma, maxAttachmentsPerMessage };
       const ids = Array.from({ length: count }, (_, i) => `artifact-${i}`);
       return target === "bot"
-        ? resolveSendAttachments(deps, actor, "bot-1", ids)
+        ? resolveSendAttachments(deps, actor, "bot-1", ids, null)
         : resolveGroupSendAttachments(deps, actor, "group-1", ["bot-1"], ids);
     };
     for (const limit of [undefined, 1, 8, 100]) {
@@ -1014,5 +1022,66 @@ describe("a reply's kept screenshot", () => {
       expect(query.where).toMatchObject({
         mimeType: { notIn: expect.arrayContaining(["image/png;profile=step-screenshot"]) },
       });
+  });
+});
+
+describe("listSpaceArtifacts cursor validation", () => {
+  it.each([
+    ["id", { id: "artifact\u00001", botId: null }],
+    ["botId", { id: "artifact-1", botId: "bot\u00001" }],
+  ])("rejects a cursor whose %s contains a NUL byte", async (_field, fields) => {
+    const queryRaw = vi.fn();
+    const cursor = `v1.${Buffer.from(
+      JSON.stringify({
+        createdAt: new Date(0).toISOString(),
+        asOf: new Date(0).toISOString(),
+        madeByBots: false,
+        ...fields,
+      }),
+      "utf8",
+    ).toString("base64url")}`;
+    await expect(
+      listSpaceArtifacts(
+        { prisma: { artifact: {}, $queryRaw: queryRaw } as unknown as PrismaClient },
+        actor,
+        { cursor },
+      ),
+    ).rejects.toBeInstanceOf(ArtifactListCursorError);
+    expect(queryRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe("createOwnedArtifact replay across conversation mode switches", () => {
+  it("refuses a replayed nonce whose stored file belongs to the bot's other chat mode", async () => {
+    const prisma = {
+      bot: {
+        findFirst: vi.fn(async () => ({ conversationMode: "private" })),
+      },
+      artifact: {
+        findFirst: vi.fn(async () => ({
+          id: "art-shared",
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          botId: "bot-1",
+          groupId: null,
+          memberUserId: null,
+          clientNonce: "upload-nonce-1",
+        })),
+      },
+    } as unknown as PrismaClient;
+
+    await expect(
+      createOwnedArtifact(
+        { prisma, artifacts: { put: vi.fn(), remove: vi.fn() } as unknown as ArtifactStore },
+        actor,
+        {
+          botId: "bot-1",
+          name: "notes.txt",
+          mimeType: "text/plain",
+          contentBase64: Buffer.from("hello").toString("base64"),
+          clientNonce: "upload-nonce-1",
+        },
+      ),
+    ).rejects.toBeInstanceOf(ChatMovedError);
   });
 });

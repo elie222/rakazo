@@ -6,32 +6,22 @@ import type * as Core from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AGENT_DOCUMENT_MAX_BYTES } from "../../../lib/bots/agent-document";
 import { createQueryRoot } from "../../../lib/query/query-root.test-support";
 
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-    Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
-      (value === 1 ? one : other).replace("#", String(value)),
-  };
-});
-
 const importPreview = vi.fn();
 const importCreate = vi.fn();
 const importMany = vi.fn();
+const importGroups = vi.fn();
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
     bots: {
       importPreview: (input: unknown) => importPreview(input),
       importCreate: (input: unknown) => importCreate(input),
       importMany: (input: unknown) => importMany(input),
+      importGroups: (input: unknown) => importGroups(input),
     },
   };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
@@ -89,6 +79,7 @@ beforeEach(() => {
   importPreview.mockReset();
   importCreate.mockReset();
   importMany.mockReset();
+  importGroups.mockReset();
   i18n.load("en", {});
   i18n.activate("en");
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -317,6 +308,7 @@ const plan: AgentImportPlan = {
   routines: [],
   apiKeys: [],
   leftovers: [],
+  workspaceFiles: [],
   skipped: [],
 };
 
@@ -897,11 +889,154 @@ describe("choosing a Rakazo bot's export", () => {
     expect(importPreview).not.toHaveBeenCalled();
   });
 
+  it("lists a single zip too large to read as refused, rather than failing the choice", async () => {
+    await open("Rakazo");
+    const zip = new File(["PK"], "bots.zip", { type: "application/zip", lastModified: 1 });
+    Object.defineProperty(zip, "size", { value: 300 * 1024 * 1024 });
+    await choose(zip);
+    expect(container!.textContent).toContain("bots.zip");
+    expect(container!.textContent).toContain("These files are too large to import.");
+    expect(container!.querySelector('[data-testid="agent-import-error"]')).toBeNull();
+    expect(importPreview).not.toHaveBeenCalled();
+  });
+
   it("asks for fewer files than one import can take, before reading any", async () => {
     await open("Rakazo");
     const many = Array.from({ length: 101 }, (_, index) => exportFile(`bot-${index}.json`));
     await choose(...many);
     expect(container!.textContent).toContain("Choose at most 100 exports at a time.");
     expect(importPreview).not.toHaveBeenCalled();
+  });
+});
+
+describe("Grok Bot mixed multi-bot import with groups and opt-in workspace files", () => {
+  const mixedExport = JSON.stringify({
+    format: "grok-bot-export",
+    version: 1,
+    bots: [
+      {
+        export_id: "ada-1",
+        name: "Ada",
+        instructions: "Lead ops.",
+        workspace_files: [{ path: "docs/runbook.md", content: "# Runbook" }],
+      },
+      { export_id: "ben-2", name: "Ben", instructions: "Design." },
+    ],
+    groups: [{ export_id: "g-ops", name: "Ops Team", members: ["ada-1", "ben-2"] }],
+  });
+
+  const press = async (label: string) => {
+    const button = [...container!.querySelectorAll("button")].find(
+      (item) => item.textContent === label || item.getAttribute("aria-label") === label,
+    )!;
+    await act(async () => button.click());
+  };
+
+  it("reviews one bot with opt-in workspace files, returns to the list, batch-imports the rest, and restores the explicit group", async () => {
+    importPreview.mockResolvedValue({
+      source: "grok_bot",
+      suggestedName: "Ada",
+      suggestedDescription: "",
+      instructions: [
+        {
+          id: "instructions:instructions",
+          title: "Instructions",
+          content: "Lead ops.\n",
+          role: "working",
+          stock: false,
+          mentions: [],
+        },
+      ],
+      memory: [],
+      skills: [],
+      model: null,
+      mcpServers: [],
+      routines: [],
+      apiKeys: [],
+      leftovers: [],
+      workspaceFiles: [
+        {
+          id: "workspace:docs/runbook.md",
+          path: "docs/runbook.md",
+          title: "docs/runbook.md",
+          content: "# Runbook",
+          size: 9,
+        },
+      ],
+      skipped: [],
+    } satisfies AgentImportPlan);
+
+    await open("Grok Bot");
+    const grok = container!.querySelector('[data-testid="agent-import-grok"]')!;
+    const textarea = grok.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        textarea,
+        mixedExport,
+      );
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Continue");
+
+    // Groups section shows explicit group Ops Team with members Ada, Ben.
+    const groupsSection = container!.querySelector('[data-testid="agent-import-grok-groups"]')!;
+    expect(groupsSection).not.toBeNull();
+    expect(groupsSection.textContent).toContain("Ops Team");
+    expect(groupsSection.textContent).toContain("Ada, Ben");
+
+    // Review Ada individually: Workspace files section starts unchecked (0 of 1).
+    await press("Review Ada");
+    const wsSection = container!.querySelector('[data-testid="agent-import-workspace-files"]')!;
+    expect(wsSection).not.toBeNull();
+    expect(wsSection.textContent).toContain("0 of 1");
+    const wsBox = wsSection.querySelector<HTMLElement>('[role="checkbox"]')!;
+    expect(wsBox.getAttribute("aria-checked")).toBe("false");
+
+    // Opt in to the workspace file and create Ada -> returns to the list with Ada marked Imported.
+    await act(async () => wsBox.click());
+    importCreate.mockResolvedValue({ id: "bot-ada", name: "Ada" });
+    await press("Create");
+    expect(importCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        selection: expect.objectContaining({
+          workspaceFiles: ["workspace:docs/runbook.md"],
+        }),
+      }),
+    );
+
+    // Back in the list: Ben and Ops Team remain. Import Ben + restore Ops Team.
+    importMany.mockResolvedValue([{ bot: { id: "bot-ben", name: "Ben" } }]);
+    importGroups.mockResolvedValue([{ group: { id: "group-ops", name: "Ops Team", members: [] } }]);
+    await press("Import 1 Bot");
+
+    expect(importMany).toHaveBeenCalledTimes(1);
+    expect(importGroups).toHaveBeenCalledWith({
+      groups: [{ name: "Ops Team", botIds: ["bot-ada", "bot-ben"] }],
+    });
+  });
+
+  it("disables a group with clear copy when unticking a bot leaves fewer than 2 members", async () => {
+    await open("Grok Bot");
+    const grok = container!.querySelector('[data-testid="agent-import-grok"]')!;
+    const textarea = grok.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        textarea,
+        mixedExport,
+      );
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Continue");
+
+    // Untick the first bot (Ada): Ops Team now has only 1 member selected.
+    const botBoxes = container!.querySelectorAll<HTMLElement>(
+      '[data-testid="agent-import-grok-bots"] > ul [role="checkbox"]',
+    );
+    await act(async () => botBoxes[0]!.click());
+
+    const groupsSection = container!.querySelector('[data-testid="agent-import-grok-groups"]')!;
+    expect(groupsSection.textContent).toContain("Needs at least 2 imported bots.");
+    const groupBox = groupsSection.querySelector<HTMLElement>('[role="checkbox"]')!;
+    expect(groupBox.getAttribute("aria-disabled")).toBe("true");
   });
 });

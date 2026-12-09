@@ -107,7 +107,13 @@ function webhook(body: unknown, headers: Record<string, string> = {}) {
   });
 }
 
-function encryptedWebhook(payload: unknown, validSignature = true, pretty = false) {
+function encryptedWebhook(
+  payload: unknown,
+  validSignature = true,
+  pretty = false,
+  // A fresh timestamp by default, so the signature window accepts the delivery.
+  timestamp = String(Math.floor(Date.now() / 1000)),
+) {
   const iv = Buffer.alloc(16, 1);
   const key = createHash("sha256").update(encryptKey).digest();
   const cipher = createCipheriv("aes-256-cbc", key, iv);
@@ -117,7 +123,6 @@ function encryptedWebhook(payload: unknown, validSignature = true, pretty = fals
     cipher.final(),
   ]).toString("base64");
   const body = pretty ? JSON.stringify({ encrypt }, null, 2) : JSON.stringify({ encrypt });
-  const timestamp = "1700000000";
   const nonce = "test-nonce";
   const signature = createHash("sha256")
     .update(timestamp + nonce + encryptKey + body)
@@ -266,6 +271,17 @@ describe("Lark messaging conformance", () => {
     },
   );
 
+  it("refuses a signed delivery whose timestamp is outside the window", async () => {
+    const { surface, events } = createSurface(true);
+    const hourAgo = String(Math.floor(Date.now() / 1000) - 60 * 60);
+    const response = await surface.handleWebhook(
+      "lark",
+      encryptedWebhook(message(), true, false, hourAgo),
+    );
+    expect(response?.status).toBe(403);
+    expect(events).toEqual([]);
+  });
+
   it("sends with a dedupe id Lark honors, so a repeated send of one message arrives once", async () => {
     const { surface } = createSurface();
     const threadId = await surface.openDirectThread("lark", "ou-test", context);
@@ -412,6 +428,34 @@ describe("Lark messaging conformance", () => {
         },
       }),
     );
+  });
+
+  it("delivers replies to p2p messages even when Lark includes a thread_id", async () => {
+    const { surface, adapter, events } = createSurface();
+    const base = message();
+    const payload = {
+      ...base,
+      event: {
+        ...base.event,
+        message: { ...base.event.message, thread_id: "omt_123" },
+      },
+    };
+    await surface.handleWebhook("lark", webhook(payload));
+    expect(events).toHaveLength(1);
+    const inbound = events[0];
+    if (inbound?.type !== "message") throw new Error("expected message event");
+    const inboundThreadId = inbound.threadId;
+    expect(inboundThreadId).toBe(encodeThreadId({ chatId: "oc-test" }));
+
+    await expect(adapter.postMessage(inboundThreadId, "reply")).resolves.toMatchObject({
+      id: "om-reply",
+      threadId: inboundThreadId,
+    });
+    // Also allow replying to an already-persisted p2p thread ID carrying threadId.
+    const legacyP2pThreadId = encodeThreadId({ chatId: "oc-test", threadId: "omt_123" });
+    await expect(adapter.postMessage(legacyP2pThreadId, "reply")).resolves.toMatchObject({
+      id: "om-reply",
+    });
   });
 
   it("rejects an empty postable before sending a message", async () => {

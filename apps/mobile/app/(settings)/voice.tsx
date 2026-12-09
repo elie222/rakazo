@@ -418,7 +418,7 @@ export default function VoiceSettings() {
   const keyless = Boolean(selected?.keyless);
   const managesConnection = deviceSettings || !credential;
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
-    entry: selected,
+    entry: selected && { ...selected, serverEndpoint: selected.serverEndpoint ?? selfHosted },
     credential,
     apiKey,
     baseUrl,
@@ -628,8 +628,8 @@ export default function VoiceSettings() {
   }
 
   const providerChoices = [
-    ...(deviceSettings ? [{ key: DEVICE_CHOICE, label: t`This device` }] : []),
     ...catalog.map((entry) => ({ key: entry.id, label: entry.name })),
+    ...(deviceSettings ? [{ key: DEVICE_CHOICE, label: t`This device` }] : []),
   ];
   const failure = error ?? loadError;
   const shownError = error ?? (status ? loadError : null);
@@ -667,6 +667,11 @@ export default function VoiceSettings() {
               }}
             />
           </View>
+        ) : null}
+        {deviceVoiceReady && deviceVoice ? (
+          <Text style={styles.note}>
+            {t`System voice quality varies by device. Connect a voice provider for better calls.`}
+          </Text>
         ) : null}
         {/* Connections belong to the account, so a space never removes them. */}
         {hiddenSelfHosted && scope === "account" ? (

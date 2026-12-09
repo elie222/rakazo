@@ -24,6 +24,10 @@ trust; those sites are listed under **Trusted sites**, where you can remove them
 Under **Security** you can **Change password** and **Add passkey** to sign in with your device
 instead of a password. Some actions, such as exporting data, ask you to confirm it's you first.
 
+You can stay signed in to multiple accounts at once (up to 10 on web and desktop) and switch
+between accounts and saved servers from the account menu on web and desktop, or from the inbox
+title menu and Settings on mobile.
+
 ## Credentials
 
 **Settings → Vault** lists the API keys and website logins your bots can use. Protected values
@@ -44,17 +48,21 @@ The owner and admins invite people, change roles and remove members.
 
 ## Usage
 
-On web and desktop, **Settings → Usage** shows runs, tokens and cost by model. On mobile,
-**Settings** shows a **Usage** summary. For a breakdown by model, type `/` at the start of a draft
+On web and desktop, **Settings → Usage** shows runs, tokens and cost by model, along with
+remaining allowance and reset times for connected ChatGPT and Claude subscriptions (with a refresh
+button per connection). On mobile, **Settings** shows a **Usage** summary and subscription
+allowances under **Account**. For a breakdown by model, type `/` at the start of a draft
 in a bot chat and choose **Settings: Usage**.
 
 ## Your data
 
 In **Settings → General**:
 
-- **Export data** downloads a zip of your account: every space's chats, files and bot workspaces.
-- **Import data** loads an export, for example to move between rakazo.com and your own server.
-- **Import an agent** brings in an OpenClaw, Hermes or ChatGPT assistant. See
+- **Export data** downloads a zip of your account: every space's chats, files and bot workspaces,
+  including your private per-member chats and memory in shared spaces.
+- **Import data** loads an export, for example to move between rakazo.com and your own server
+  (private per-member chats are restored for bots you created).
+- **Import an agent** brings in an OpenClaw, Hermes, ChatGPT, Grok Bot or Rakazo `.zip` export. See
   [Import an agent](./import-an-agent.md).
 - **Delete account** emails you a code, then permanently deletes your account and data.
 
@@ -72,9 +80,11 @@ Both plans come in monthly or yearly, and include monthly hours on your bots' co
 **Settings → Billing** shows your plan, when it renews and the computer hours left. Choose
 **Manage** to change it. See [pricing](https://rakazo.com/pricing) for current plans.
 
-Cloud computers start at Standard size. On plans that offer larger sizes, the account owner can
-choose a size for each computer in **Settings → Computers → Cloud computers**. The change applies
-only to that computer the next time it starts. Large uses twice the allowance per hour, and
+Cloud computers start at Standard size. On plans that offer larger sizes, choose **Computer size**
+in **Settings → Computers** to size all your bots' computers, in every Space. A Space's own settings
+page can set a different size for that Space; the organization owner makes that choice. Each
+computer changes size the next time it starts, and never above what its plan allows. Large uses
+twice the allowance per hour, and
 Extra large uses four times as much. Where computer sizes are available, **Billing** shows the
 hours left and usage by computer in Standard hours.
 

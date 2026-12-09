@@ -1,6 +1,7 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { humanizeToolName } from "@rakazo/core";
 import { composioOutgoingDraft, composioSessionToolBatch } from "./composio-batch.js";
+import { returnsToolSchemas, withComputerFileInputs } from "./composio-file-inputs.js";
 
 export function asConnectorTools(input: unknown): ConnectorTool[] {
   const items = Array.isArray(input)
@@ -26,9 +27,10 @@ function mapOneTool(item: unknown): ConnectorTool | undefined {
     return {
       name,
       description: String(fn.description ?? name),
-      inputSchema: asObject(fn.parameters) ?? { type: "object", properties: {} },
+      inputSchema: inputSchema(fn.parameters),
       batch: composioSessionToolBatch(name),
       outgoingDraft: composioOutgoingDraft(name),
+      ...(returnsToolSchemas(name) ? { toolDiscovery: true } : {}),
       ...composioToolLabel(name),
       route: { connectorId: "composio", toolName: name },
     };
@@ -38,11 +40,15 @@ function mapOneTool(item: unknown): ConnectorTool | undefined {
   return {
     name,
     description: String(raw.description ?? name),
-    inputSchema: asObject(raw.inputParameters) ??
-      asObject(raw.inputSchema) ??
-      asObject(raw.parameters) ?? { type: "object", properties: {} },
+    inputSchema: inputSchema(
+      asObject(raw.inputParameters) ??
+        asObject(raw.input_parameters) ??
+        asObject(raw.inputSchema) ??
+        asObject(raw.parameters),
+    ),
     batch: composioSessionToolBatch(name),
     outgoingDraft: composioOutgoingDraft(name),
+    ...(returnsToolSchemas(name) ? { toolDiscovery: true } : {}),
     ...composioToolLabel(name),
     route: { connectorId: "composio", toolName: name },
   };
@@ -64,6 +70,10 @@ function composioToolLabel(name: string): { label?: string } {
   return {
     label: COMPOSIO_TOOL_LABELS[name] ?? humanizeToolName(name.slice(COMPOSIO_TOOL_PREFIX.length)),
   };
+}
+
+function inputSchema(value: unknown): Record<string, unknown> {
+  return asObject(withComputerFileInputs(value)) ?? { type: "object", properties: {} };
 }
 
 function asObject(value: unknown): Record<string, unknown> | undefined {

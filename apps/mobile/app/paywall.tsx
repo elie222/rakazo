@@ -53,6 +53,7 @@ import { endCallBeforeSessionEnd } from "../lib/calls/call-session";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { FORM_COLUMN_WIDTH } from "../lib/layout/adaptive-layout";
 import { useContentBottomInset } from "../lib/layout/content-bottom-inset";
+import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens } from "../lib/native/native";
 import { openExternalUrl } from "../lib/platform/open-url";
 import { formRead, queryClient, rpcQuery, useSave } from "../lib/query/query";
@@ -83,6 +84,7 @@ const CREW = [
  * (`?dismissible=1`) to pick a plan without leaving what was open.
  */
 export default function Paywall() {
+  const sideInsets = useSideInsets();
   const { t } = useLingui();
   const dateLocale = useDateLocale();
   const tokens = useMobileTokens();
@@ -268,7 +270,7 @@ export default function Paywall() {
 
   if (!status) {
     return (
-      <View style={[styles.screen, { backgroundColor: tokens.background }]}>
+      <View style={[styles.screen, { backgroundColor: tokens.background }, sideInsets]}>
         {topBar}
         <View style={[styles.screen, styles.center]}>
           {loadFailed ? (
@@ -300,6 +302,7 @@ export default function Paywall() {
             backgroundColor: tokens.background,
             paddingBottom: contentBottomInset + 16,
           },
+          sideInsets,
         ]}
       >
         <View style={styles.done}>
@@ -338,6 +341,7 @@ export default function Paywall() {
         style={[
           styles.screen,
           { backgroundColor: tokens.background, paddingBottom: contentBottomInset + 16 },
+          sideInsets,
         ]}
       >
         {topBar}
@@ -366,7 +370,6 @@ export default function Paywall() {
   const yearly = interval === "year" && annualCents;
   const usd = (cents: number) => formatBillingAmount(cents, "usd", dateLocale);
   const monthlyPrice = status.byokPriceCents ? usd(status.byokPriceCents) : null;
-  const annualMonthlyPrice = annualCents ? usd(Math.round(annualCents / 12)) : null;
   // What the chosen plan bills each period, as the terms and trial timeline state it.
   const ownKeyPrice = yearly ? usd(yearly) : monthlyPrice;
   const creditPrice = usd(amount);
@@ -410,7 +413,7 @@ export default function Paywall() {
           : null;
 
   return (
-    <View style={[styles.screen, { backgroundColor: tokens.background }]}>
+    <View style={[styles.screen, { backgroundColor: tokens.background }, sideInsets]}>
       {topBar}
       <ScrollView contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="never">
         <View style={styles.hero}>
@@ -443,6 +446,10 @@ export default function Paywall() {
               </Text>
               <LegalLink label={t`Self-hosting guide`} url={SELF_HOST_URL} />
             </>
+          ) : !dismissible && monthlyPrice ? (
+            <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
+              {t`A subscription is required to use Rakazo.`}
+            </Text>
           ) : null}
         </View>
         <View style={styles.features}>
@@ -473,9 +480,11 @@ export default function Paywall() {
             onPress={() => setPlan("byok")}
             title={t`Your subscription or API key`}
             price={
-              monthlyPrice
-                ? t`${ph({ price: yearly && annualMonthlyPrice ? annualMonthlyPrice : monthlyPrice })} / month`
-                : t`Free`
+              yearly
+                ? t`${ph({ price: usd(yearly) })} / year`
+                : monthlyPrice
+                  ? t`${ph({ price: monthlyPrice })} / month`
+                  : t`Free`
             }
             accessory={
               monthlyPrice && annualCents && status.byokPriceCents ? (

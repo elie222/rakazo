@@ -45,9 +45,12 @@ repository Actions variable `PR_SCREENSHOT_AGENT` to `claude` to switch back;
 `PR_SCREENSHOT_MODEL` variable overrides the selected agent's model; leave it
 unset to use Codex's default or the workflow's Claude default.
 
-Both agents use the same prompt, browser allowlist, output contract and publishing
-validation. Codex has shell, local image reading, image generation, web search and
-subagents disabled, a read-only filesystem, and an explicit deny on its login
+Both agents use the same instructions, browser allowlist, output contract and
+publishing validation. Claude runs in restricted mode with built-in tools
+disabled. It receives the instructions as a system prompt and pull request
+context on stdin, with permission to use only the configured browser tools.
+Codex has local image reading, image generation, web search and subagents
+disabled, a read-only shell and filesystem, and an explicit deny on its login
 folder. Codex runs as an unprivileged user with a clean environment, separate
 from both the runner and browser. Its only sudo permission launches a root-owned,
 argument-free wrapper for the isolated browser; it cannot run arbitrary commands

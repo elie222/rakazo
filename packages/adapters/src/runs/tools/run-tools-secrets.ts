@@ -1,6 +1,7 @@
 import { BotSecretName, botSecretSubmissionSchema } from "@rakazo/contracts";
 import { createStreamingRedactor, displayName, redactSecrets } from "@rakazo/core";
 import { runCodeKind, runLoginKind, runSecretKind, spaceIsShared } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import {
   completeExternalEffect,
   replaceCompletedExternalEffectResult,
@@ -8,6 +9,8 @@ import {
   settleUncertainEffect,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
+import { providerLoginSaver } from "../../credential-providers/provider-login-save.js";
+import { refreshProviderLogins } from "../../credential-providers/provider-logins-sync.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import {
   allowPrivateHttpSecretOrigins,
@@ -44,7 +47,7 @@ import {
   persistTurnCheckpoint,
   recordVaultUse,
 } from "../assembly/run-context.js";
-import { recordEffect } from "../lifecycle/run-effects.js";
+import { isSubagentToolExecution, recordEffect } from "../lifecycle/run-effects.js";
 import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
 import { notifyRun, secretAskNotification } from "../lifecycle/run-notifications.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
@@ -53,6 +56,14 @@ import type { ToolHandlers } from "./run-tool-gate.js";
 export const secretTools: ToolHandlers = {
   async list_secrets(ctx) {
     const { deps, run } = ctx;
+    // A provider's new items show as logins without anyone saving them first.
+    await bestEffort(
+      "refresh provider logins",
+      refreshProviderLogins(
+        { prisma: deps.prisma, secretStore: deps.secretStore, events: deps.events },
+        { userId: run.userId, spaceId: run.spaceId },
+      ),
+    );
     return listBotSecrets(deps.prisma, deps.secretStore, run);
   },
   async forget_secret(ctx, call) {
@@ -82,11 +93,21 @@ export const secretTools: ToolHandlers = {
         error: "This run holds a login under this name that wasn't saved. Use another name.",
       });
     }
+    const saveLogin =
+      // A helper can't fill a provider login, so one it makes stays in the vault.
+      call.args.type === "login" && !call.args.command && !isSubagentToolExecution(call.executionId)
+        ? await providerLoginSaver(
+            deps,
+            { id: run.id, userId: run.userId, botId: run.botId },
+            ctx.context.signal,
+          )
+        : undefined;
     const { result, redactions } = await generateBotSecret({
       prisma: deps.prisma,
       secretStore: deps.secretStore,
       scope: run,
       args: call.args,
+      saveLogin,
     });
     if (redactions) addRunSecrets(ctx, redactions);
     return call.finish(result);

@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import { AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
+import { AnalyticsEvent, AnalyticsPersonProperties, AnalyticsVisitorId } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 
 /** Vendor configuration and translation stay here; no SDK ever reads the UI or request context. */
@@ -111,6 +111,21 @@ export function createProductAnalytics(
         properties: { $set: parsed.data, source: "product", $geoip_disable: true },
       });
     },
+    aliasVisitor(userId, visitorId) {
+      const parsed = AnalyticsVisitorId.safeParse(visitorId);
+      if (!parsed.success || typeof userId !== "string" || !userId || pending.length >= 256) return;
+      enqueue({
+        event: "$identify",
+        distinct_id: distinctId(userId),
+        uuid: randomUUID(),
+        timestamp: new Date().toISOString(),
+        properties: {
+          $anon_distinct_id: parsed.data,
+          source: "product",
+          $geoip_disable: true,
+        },
+      });
+    },
     flush,
   };
 }
@@ -127,6 +142,10 @@ function logAnalytics(): ProductAnalytics {
       const parsed = AnalyticsPersonProperties.safeParse(input);
       if (parsed.success)
         getLogger().info("analytics person properties", { "analytics.person": parsed.data });
+    },
+    aliasVisitor(_userId, visitorId) {
+      const parsed = AnalyticsVisitorId.safeParse(visitorId);
+      if (parsed.success) getLogger().info("analytics alias visitor");
     },
     flush: async () => {},
   };

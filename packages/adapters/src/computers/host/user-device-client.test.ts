@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { createServer } from "node:http";
+import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -133,6 +134,64 @@ describe("user device client", () => {
       .map((frame) => frame.frame.value);
     expect(values).toContainEqual({ type: "stdout", data: "hi" });
     expect(values.at(-1)).toMatchObject({ type: "exit", code: 0 });
+  });
+
+  it("checks desktop approval while all browser tunnel slots are occupied", async () => {
+    const release = deferred<undefined>();
+    const grant = {
+      approvedHosts: ["www.example.com"],
+      consent: { expectedRevision: null, nonce: "4e951aa7-1a45-4389-acf7-979ff67be227" },
+    };
+    client = startUserDeviceClient({
+      serverUrl,
+      token,
+      root,
+      onRevoked: revoked,
+      authorize: async () => false,
+      browserEgress: async (botId, hosts) =>
+        botId === "busy-bot"
+          ? release.promise
+          : { hosts: new Set(hosts), signal: new AbortController().signal },
+    });
+    try {
+      const ws = await connection();
+      const received = frames(ws);
+      for (let index = 0; index <= 32; index++) {
+        ws.send(
+          JSON.stringify({
+            type: "request",
+            id: `tunnel-${index}`,
+            request: {
+              ...grant,
+              method: "browserEgress",
+              botId: "busy-bot",
+              host: "www.example.com",
+              ticket: "test-ticket",
+            },
+          }),
+        );
+      }
+      await until(() =>
+        received.some((frame) => frame.id === "tunnel-32" && "error" in frame.frame),
+      );
+      expect(received.find((frame) => frame.id === "tunnel-32")?.frame.error).toBe(
+        "Local computer is busy. Try again shortly.",
+      );
+
+      ws.send(
+        JSON.stringify({
+          type: "request",
+          id: "status",
+          request: { ...grant, method: "browserEgressStatus", botId: "next-bot" },
+        }),
+      );
+      await until(() => received.some((frame) => frame.id === "status"));
+      expect(received.find((frame) => frame.id === "status")?.frame).toEqual({
+        value: grant.approvedHosts,
+      });
+    } finally {
+      release.resolve(undefined);
+    }
   });
 
   it("stops a cancelled command without answering for it, and keeps serving", async () => {
@@ -375,4 +434,38 @@ describe("user device client", () => {
       vi.useRealTimers();
     }
   });
+});
+
+it("authenticates the device WebSocket upgrade through the configured proxy", () => {
+  const stop = new Error("Captured upgrade before connecting");
+  const request = vi.spyOn(https, "request").mockImplementation(() => {
+    throw stop;
+  });
+  const serverUrl = "https://server.example";
+  const serverHeaders = vi.fn(() => ({ "x-access-token": "test-only" }));
+  try {
+    expect(() =>
+      startUserDeviceClient({
+        serverUrl,
+        serverHeaders,
+        token,
+        root: tmpdir(),
+        authorize: async () => false,
+        onRevoked: () => undefined,
+      }),
+    ).toThrow(stop);
+    expect(serverHeaders).toHaveBeenCalledWith(
+      new URL(USER_DEVICE_CONNECT_PATH, "wss://server.example").href,
+    );
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "x-access-token": "test-only",
+          authorization: `Bearer ${token}`,
+        }),
+      }),
+    );
+  } finally {
+    request.mockRestore();
+  }
 });

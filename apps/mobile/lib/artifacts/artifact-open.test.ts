@@ -114,6 +114,21 @@ describe("artifact preview caches", () => {
     );
   });
 
+  it("shares an in-flight download between a video preview and Share", async () => {
+    const api = await load();
+    const download = deferred<{ contentBase64: string }>();
+    state.rpc.mockImplementation((proc: string) =>
+      proc === "me" ? Promise.resolve({ userId: state.userId }) : download.promise,
+    );
+    vi.mocked(Sharing.isAvailableAsync).mockResolvedValueOnce(true);
+    const preview = api.playableArtifactUri(target, "art-1", "video/mp4");
+    await vi.waitFor(() => expect(artifactFetches()).toBe(1));
+    const share = api.openMobileArtifact(target, "art-1", "clip.mp4", "video/mp4");
+    download.resolve({ contentBase64: "aGk=" });
+    await Promise.all([preview, share]);
+    expect(artifactFetches()).toBe(1);
+  });
+
   it("shares concurrent dimensions and downloads and reuses disk after restart", async () => {
     let api = await load();
     const preview = () => api.imageArtifactPreview(target, "art-1", "image/png");

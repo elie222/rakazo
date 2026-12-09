@@ -5,10 +5,12 @@ import {
   meetingMediaSignature,
 } from "@rakazo/adapters/meeting-media";
 import type { Actor } from "@rakazo/contracts";
-import { pollUntil, requestDeadline } from "@rakazo/core";
+import { isAbortError, isTimeoutError, pollUntil, requestDeadline } from "@rakazo/core";
 import { timingSafeStringEqual } from "@rakazo/core/node/secrets-guard";
+import { getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
-import { readBoundedBytes } from "../../http/http-body.js";
+import * as z from "zod";
+import { parseJson, readBoundedBody, readBoundedBytes } from "../../http/http-body.js";
 import { MAX_MEETING_AUDIO_BYTES, meetingAudioWav } from "./meeting-audio.js";
 import { meetingBrand } from "./meeting-brand.js";
 import {
@@ -22,6 +24,10 @@ import { meetingTurnContext } from "./meeting-turn-context.js";
 const CONTEXT_HEADER = "x-meeting-context";
 const SPOKEN_CONTEXT_HEADER = "x-meeting-spoken-context";
 const NO_STORE = { "cache-control": "no-store" };
+const startFailure = z.object({
+  step: z.enum(["microphone", "audio"]),
+  error: z.string().regex(/^\w{1,64}$/),
+});
 
 export interface MeetingMediaSession {
   actor: Actor;
@@ -125,6 +131,19 @@ export function createMeetingMediaBridge(deps: {
         if (voice && !(await authenticate(request))?.voice) return c.body(null, 401, NO_STORE);
         return c.json({ botName: session.botName, voice }, 200, NO_STORE);
       });
+      app.post(`${MEETING_MEDIA_PATH}/status`, async (c) => {
+        const session = await authenticate(c.req.raw);
+        if (!session?.voice) return c.body(null, 401, NO_STORE);
+        const body = await readBoundedBody(c.req.raw, 256);
+        const failure = startFailure.safeParse(body && parseJson(body));
+        if (!failure.success) return c.body(null, 400, NO_STORE);
+        getLogger().warn("Meeting live voice could not start", {
+          "meeting.session_id": session.sessionId,
+          "meeting.start_step": failure.data.step,
+          "meeting.start_error": failure.data.error,
+        });
+        return c.body(null, 204, NO_STORE);
+      });
       app.post(`${MEETING_MEDIA_PATH}/turn`, async (c) => {
         const session = await authenticate(c.req.raw);
         if (!session?.voice) return c.body(null, 401, NO_STORE);
@@ -191,9 +210,7 @@ export function createMeetingMediaBridge(deps: {
         } catch (error) {
           if (
             signal.aborted &&
-            (error === signal.reason ||
-              (error instanceof Error &&
-                (error.name === "AbortError" || error.name === "TimeoutError")))
+            (error === signal.reason || isAbortError(error) || isTimeoutError(error))
           ) {
             return c.body(null, 204, NO_STORE);
           }

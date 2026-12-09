@@ -8,7 +8,6 @@ import https from "node:https";
 import net from "node:net";
 import path from "node:path";
 import type { Duplex } from "node:stream";
-import tls from "node:tls";
 import { wuyingScreenPolicy } from "@rakazo/adapters/wuying-screen-policy";
 import type { DesktopStackProbeResponse } from "@rakazo/contracts";
 import {
@@ -50,6 +49,7 @@ import type { ScreenTargetFailure } from "./screen-proxy.js";
 import {
   checkScreenAuthorization,
   novncRequestPath,
+  openScreenUpstream,
   resolveNovncTarget,
   safeProxyHeaders,
   screenCapabilityExpiry,
@@ -220,7 +220,8 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
       ...(isNovncPage(target.path) ? novncPageRequestHeaders(forwarded) : forwarded),
       host: `${target.hostname.includes(":") ? `[${target.hostname}]` : target.hostname}:${target.port}`,
     };
-    const transport = target.protocol === "https:" ? https : http;
+    // A tunnel carries plain HTTP to the screen; the tunnel itself is the encrypted hop.
+    const transport = target.protocol === "https:" && !target.tunnel ? https : http;
     let upstream: ClientRequest | undefined;
     let retries = 0;
     let retryPending = false;
@@ -271,6 +272,9 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
           path: target.path,
           method: req.method,
           headers,
+          ...(target.tunnel
+            ? { createConnection: () => openScreenUpstream(target) as net.Socket }
+            : {}),
           ...(target.protocol === "https:" ? { servername: target.hostname } : {}),
         },
         (incoming) => {
@@ -402,10 +406,7 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
       socket.destroy();
       return;
     }
-    const upstream =
-      target.protocol === "https:"
-        ? tls.connect({ port: target.port, host: target.hostname, servername: target.hostname })
-        : net.connect(target.port, target.hostname);
+    const upstream = openScreenUpstream(target);
     let upgraded = false;
     let closed = false;
     const logClose = (side: "client" | "upstream") => {
@@ -453,7 +454,7 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
       stopChecking();
       socket.destroy();
     });
-    upstream.once(target.protocol === "https:" ? "secureConnect" : "connect", () => {
+    upstream.once("ready", () => {
       const headerLines = [
         `${req.method ?? "GET"} ${target.path} HTTP/1.1`,
         `Host: ${target.hostname.includes(":") ? `[${target.hostname}]` : target.hostname}:${target.port}`,

@@ -20,6 +20,7 @@ import { createRouter } from "../router.js";
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   planComputerSize: vi.fn(async () => "standard"),
+  planComputerStart: vi.fn(async () => ({ size: "standard", trial: false })),
 }));
 
 describe("Stop during a computer reconnect", () => {
@@ -65,6 +66,7 @@ describe("Stop during a computer reconnect", () => {
       });
       const stop = vi.spyOn(sandbox, "stop");
       const prisma = {
+        space: { findUnique: vi.fn(async () => null) },
         spaceMember: { count: vi.fn(async () => 1) },
         bot: {
           findFirst: vi.fn(async () => ({

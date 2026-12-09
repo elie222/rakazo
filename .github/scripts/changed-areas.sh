@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prints which CI areas a pull request's merge commit can affect, as GitHub step outputs.
-# web: anything beyond the mobile app, the marketing site, docs/ and agent notes. e2e: web, minus the
-# worker, which the E2E server never loads (it imports the server adapters in-process). www: the marketing site, the docs/ it publishes, the workspace packages it imports
+# web: anything beyond the mobile app, the marketing site, docs/ and agent notes. e2e skips
+# Exact, Compose, and the worker, which the E2E harness never launches.
+# www: the marketing site, the docs/ it publishes, the workspace packages it imports
 # (WWW_PACKAGES, kept equal to its dependencies by changed-areas.test.py), root config and CI.
 # native: the desktop app, the computer, screen and sandbox adapters its native tests load, and
 # core's desktop runtime. compose: the Compose files the Postgres upgrade drill copies. CI itself,
@@ -36,7 +37,9 @@ while IFS= read -r file; do
     packages/testkit/src/pin-test-env.ts | packages/testkit/src/lingui-core-macro.ts | \
       packages/testkit/src/lingui-react-macro.ts | \
       packages/chat-ui/src/native-test-stubs.tsx | \
-      packages/chat-ui/src/enriched-markdown-test-stub.tsx) all_packages=true ;;
+      packages/chat-ui/src/enriched-markdown-test-stub.tsx | \
+      packages/testkit/src/expo-secure-store.ts | \
+      apps/mobile/lib/navigation/expo-router-test-stub.tsx) all_packages=true ;;
     apps/www/* | docs/*) unit_site=true ;;
     apps/*/* | packages/*/* | infra/sandboxes/supervisor/* | infra/updater/*) unit_packages=true ;;
     .agents/skills/pr-watch/* | .agents/skills/translate/*) all_packages=true ;;
@@ -91,7 +94,10 @@ while IFS= read -r file; do
       e2e=true
       continue
       ;;
-    apps/worker/*) web=true; continue ;;
+    apps/exact/* | apps/worker/* | infra/compose/* | packages/testkit/src/infra/*.test.ts | scripts/feature-map/*)
+      web=true
+      continue
+      ;;
     packages/adapters/*) web=true; e2e=true; continue ;;
     */*) ;;
     *.md) continue ;;

@@ -5,10 +5,6 @@ import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
-
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import {
   importChunk,

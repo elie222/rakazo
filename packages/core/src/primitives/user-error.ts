@@ -1,4 +1,5 @@
 import { MCP_OAUTH_REDIRECT_MISMATCH } from "@rakazo/contracts";
+import { isAbortError, isTimeoutError } from "./async.js";
 
 /** Only reviewed, public documentation links belong here; never use URLs from an error body. */
 const ERROR_GUIDES: Readonly<Record<string, string>> = {
@@ -48,6 +49,7 @@ const TECHNICAL_MESSAGE = [
   /\d+ bytes\b/,
   /unexpected token|is not a function|cannot read propert|undefined is not|null is not an object|json parse error/i,
   /^input validation failed\b/i, // oRPC's generic schema-rejection banner names no field
+  /^(?:internal server error|bad gateway|service unavailable|gateway timeout)$/i, // bare HTTP reason phrases
 ];
 
 /** True when a thrown value means the server could not be reached at all. */
@@ -66,8 +68,7 @@ export function isNetworkFailure(error: unknown): boolean {
 export function isAbandonedRequest(error: unknown): boolean {
   let current = error;
   for (let depth = 0; typeof current === "object" && current !== null && depth < 4; depth += 1) {
-    const { name } = current as { name?: unknown };
-    if (name === "TimeoutError" || name === "AbortError") return true;
+    if (isTimeoutError(current) || isAbortError(current)) return true;
     current = (current as { cause?: unknown }).cause;
   }
   return false;
@@ -94,7 +95,7 @@ export function isServerUnreachable(error: unknown): boolean {
   if (isNetworkFailure(error)) return true;
   let current = error;
   for (let depth = 0; current instanceof Error && depth < 4; depth += 1) {
-    if (current.name === "TimeoutError") return true;
+    if (isTimeoutError(current)) return true;
     const status = (current as { status?: unknown }).status;
     if (typeof status === "number" && isUnreachableStatus(status)) return true;
     current = current.cause;

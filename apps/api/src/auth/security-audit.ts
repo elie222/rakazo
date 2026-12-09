@@ -48,6 +48,7 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
   "models.finishOAuth": { type: "credential.created", kind: "model" },
   "models.disconnect": { type: "credential.deleted", kind: "model", fields: ["provider"] },
   "mcp.servers.create": { type: "credential.created", kind: "mcp" },
+  "mcp.servers.addAccount": { type: "credential.created", kind: "mcp" },
   "mcp.servers.createForBots": { type: "credential.created", kind: "mcp" },
   "mcp.servers.connect": { type: "credential.created", kind: "mcp", fields: ["botId"] },
   "mcp.servers.update": { type: "credential.changed", kind: "mcp", fields: ["id"] },
@@ -163,15 +164,21 @@ export function paymentWalletConnectedEvent(actor: {
   };
 }
 
-/** The event for a procedure that just succeeded, or undefined when it is not audited. */
+/**
+ * The event for a procedure that just succeeded, or undefined when it is not audited.
+ * A success whose output says nothing was removed is not a deletion, so it records nothing.
+ * Procedures that do not report `removed` keep the event they record today.
+ */
 export function procedureSecurityEvent(
   path: readonly string[],
   input: unknown,
   actor: { userId: string; spaceId: string },
+  output?: unknown,
 ): SecurityEventInput | undefined {
   const procedure = path.join(".");
   const audited = AUDITED_PROCEDURES[procedure];
   if (!audited) return undefined;
+  if (isRecord(output) && output.removed === false) return undefined;
   const fields = isRecord(input) ? input : {};
   const metadata: NonNullable<SecurityEventInput["metadata"]> = { procedure };
   if (audited.kind) metadata.kind = audited.kind;

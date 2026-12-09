@@ -28,7 +28,8 @@ export function snoozedUntilFor(thread: {
 }
 
 /**
- * Marks a chat unread for every member of its Space except whoever wrote the message at `seq`.
+ * Marks a chat unread for every member of its Space except whoever wrote the message at `seq`;
+ * a member's private chat only for that member.
  * Someone with no read state yet had read everything before it.
  */
 export async function markThreadUnreadForMembers(
@@ -43,8 +44,29 @@ export async function markThreadUnreadForMembers(
       INSERT INTO thread_reads ("threadId", "userId", "spaceId", unread, "lastReadSeq")
       SELECT ${input.threadId}, m."userId", m."spaceId", true, ${input.seq - 1}::int
       FROM space_members m
+      LEFT JOIN threads t ON t.id = ${input.threadId}
       WHERE m."spaceId" = ${input.spaceId} AND m."userId" <> ${input.exceptUserId ?? ""}
+        AND (t."memberUserId" IS NULL OR t."memberUserId" = m."userId")
       ON CONFLICT ("threadId", "userId") DO UPDATE SET unread = true`,
+  );
+}
+
+/**
+ * Sending a message counts as reading the chat up to it: moves the writer's read position to
+ * `seq` and clears their unread flag. Someone with no read state is already caught up.
+ */
+export async function markThreadReadForAuthor(
+  tx: Prisma.TransactionClient,
+  input: { threadId: string; userId: string; seq: number },
+): Promise<void> {
+  await runAsSystemInTransaction(
+    tx,
+    "mark a chat read for the person who just wrote in it",
+    () =>
+      tx.$executeRaw`
+      UPDATE thread_reads
+      SET unread = false, "lastReadSeq" = GREATEST("lastReadSeq", ${input.seq}::int)
+      WHERE "threadId" = ${input.threadId} AND "userId" = ${input.userId}`,
   );
 }
 

@@ -36,7 +36,7 @@ import { isSubagentToolExecution } from "../lifecycle/run-effects.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 
 export const SUGGEST_APPROVAL_RULE = "suggest_approval_rule";
-export const APPROVAL_RULE_REASON_MAX_LENGTH = 200;
+const APPROVAL_RULE_REASON_MAX_LENGTH = 200;
 
 const CHANGES = {
   allow: "always_allow",

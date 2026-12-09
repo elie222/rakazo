@@ -7,6 +7,7 @@ import type {
   WebSearchHit,
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
+import { WebProviderBusyError } from "@rakazo/adapter-kit";
 import { isToolImage } from "../../../media/tool-result-image.js";
 import {
   clampMaxChars,
@@ -28,6 +29,7 @@ export {
 } from "../../../web/web-limits.js";
 
 const DEFAULT_SEARCH_ENDPOINT = "https://html.duckduckgo.com/html/";
+const SEARCH_UNAVAILABLE = "The web search service is unavailable. Try again later.";
 
 export type KeylessHtmlSearchBackend = {
   id: string;
@@ -99,7 +101,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     const maxResults = clampMaxResults(request.maxResults);
     const searchUrl = new URL(this.searchBackend.endpoint);
     searchUrl.searchParams.set("q", query);
-    const { body } = await fetchSafeWebText(searchUrl.href, {
+    const { body, status } = await fetchSafeWebText(searchUrl.href, {
       fetch: this.fetchImpl,
       resolveHostname: this.resolveHostname,
       timeoutMs: this.searchTimeoutMs,
@@ -107,6 +109,7 @@ export class KeylessHttpWebProvider implements WebProvider {
       userAgent: this.userAgent,
       signal: request.signal ?? context.signal,
     });
+    if (status !== 200) throw new WebProviderBusyError(SEARCH_UNAVAILABLE);
     return this.searchBackend.parse(body, maxResults);
   }
 
@@ -172,6 +175,12 @@ export async function parseDuckDuckGoResults(
     if (title && url) results.push({ title, url, snippet });
     if (results.length >= maxResults) break;
   }
+  if (
+    results.length === 0 &&
+    document.querySelector('form#challenge-form, form[action*="/anomaly.js"]')
+  ) {
+    throw new WebProviderBusyError(SEARCH_UNAVAILABLE);
+  }
   return results;
 }
 
@@ -221,14 +230,14 @@ async function extractWithReadability(
   }
 }
 
-/** Read visible text before and after removing elements selected by the caller. */
+/** Read text for older message keys, the inbox body, and the delivery prompt. */
 export async function htmlTextWithOmissions(
   html: string,
   omitSelector: string,
-): Promise<{ text: string; filteredText: string }> {
+): Promise<{ originalText: string; text: string; filteredText: string }> {
   const { JSDOM } = await import("jsdom");
   // JSDOM runs no scripts and loads nothing unless asked to.
-  const { document } = new JSDOM(html).window;
+  const { document, HTMLElement, SVGElement } = new JSDOM(html).window;
   for (const element of document.querySelectorAll("head, script, style, template")) {
     element.remove();
   }
@@ -236,11 +245,36 @@ export async function htmlTextWithOmissions(
   for (const element of document.querySelectorAll("p, div, li, tr, h1, h2, h3, h4, h5, h6")) {
     element.append("\n");
   }
+  const originalText = normalizeArticleText(document.body?.textContent ?? "");
+  for (const element of document.querySelectorAll("[hidden], [style]")) {
+    if (!(element instanceof HTMLElement || element instanceof SVGElement)) continue;
+    const { display, visibility, fontSize } = element.style;
+    if (
+      element.hasAttribute("hidden") ||
+      display === "none" ||
+      visibility === "hidden" ||
+      Number.parseFloat(fontSize) === 0
+    ) {
+      element.remove();
+    }
+  }
+  for (const element of document.querySelectorAll("blockquote, hr")) element.append("\n");
+  for (const element of document.querySelectorAll("td, th")) element.append("\t");
+  for (const link of document.querySelectorAll("a[href]")) {
+    const href = link.getAttribute("href")?.trim();
+    if (href && /^https?:\/\//i.test(href) && link.textContent?.trim() !== href) {
+      link.append(` (${href})`);
+    }
+  }
   const text = normalizeArticleText(document.body?.textContent ?? "");
   const omitted = document.querySelectorAll(omitSelector);
-  if (!omitted.length) return { text, filteredText: text };
+  if (!omitted.length) return { originalText, text, filteredText: text };
   for (const element of omitted) element.remove();
-  return { text, filteredText: normalizeArticleText(document.body?.textContent ?? "") };
+  return {
+    originalText,
+    text,
+    filteredText: normalizeArticleText(document.body?.textContent ?? ""),
+  };
 }
 
 // These scans give the same result as the obvious regexes (/<title[^>]*>([\s\S]*?)<\/title>/i,

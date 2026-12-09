@@ -25,6 +25,7 @@ import {
   MODEL_KEY_REJECTED_ERROR,
   parseModelHeaders,
 } from "@rakazo/contracts";
+import { isAbortError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { Agent } from "undici";
@@ -46,6 +47,7 @@ import { releaseTransportWithBody } from "../../../network/local-service-endpoin
 import type { ResolvedAddress, ResolveHostname } from "../../../network/network-address.js";
 import { createAddressCheckedLookup } from "../../../network/network-address.js";
 import {
+  ADDRESS_ATTEMPT_TIMEOUT_MS,
   captureProxySettings,
   createCheckedProxyDispatcher,
 } from "../../../network/proxy-dispatcher.js";
@@ -106,6 +108,12 @@ export function openAiCompatibleModel(
   maxTokens = reasoning ? REASONING_MODEL_MAX_TOKENS : DEFAULT_MODEL_MAX_TOKENS,
   contextWindow = DEFAULT_MODEL_CONTEXT_WINDOW,
   apiProtocol: ModelApiProtocol = "chat-completions",
+  cost: { input: number; output: number; cacheRead: number; cacheWrite: number } = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+  },
 ): Model<"openai-completions" | "openai-responses" | "anthropic-messages"> {
   return {
     id,
@@ -134,7 +142,7 @@ export function openAiCompatibleModel(
           thinkingLevelMap: reasoning ? { ...REASONING_THINKING_LEVELS } : { off: "none" },
         }),
     input: inputModalities(acceptsImages),
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    cost,
     contextWindow,
     maxTokens,
   };
@@ -359,6 +367,7 @@ export function createOpenAiCompatibleFetch(
         connect: {
           timeout: connectTimeout,
           ...tls,
+          autoSelectFamilyAttemptTimeout: ADDRESS_ATTEMPT_TIMEOUT_MS,
           ...(ipVersion(hostname) === 0
             ? { lookup: createOpenAiCompatibleLookup(url, resolve, opts) }
             : {}),
@@ -448,6 +457,7 @@ export function registerOpenAiCompatibleRuntime(
     acceptsImages?: boolean;
     maxTokens?: number;
     contextWindow?: number;
+    cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
     /** Explicit operator authorization for private endpoints. */
     allowPrivate?: boolean;
   },
@@ -466,6 +476,7 @@ export function registerOpenAiCompatibleRuntime(
           opts.maxTokens,
           opts.contextWindow,
           opts.apiProtocol,
+          opts.cost,
         ),
       ],
       { allowPrivate: opts.allowPrivate, headers: opts.headers },
@@ -778,12 +789,7 @@ async function listOpenAiCompatibleModels(
       modelsUrl.searchParams.set("after_id", cursor);
     }
   } catch (error) {
-    const aborted =
-      (error instanceof Error && error.name === "AbortError") ||
-      (typeof DOMException !== "undefined" &&
-        error instanceof DOMException &&
-        error.name === "AbortError");
-    if (aborted) {
+    if (isAbortError(error)) {
       // Caller-cancelled probes keep the original AbortError; the 5s probe budget gets a hint.
       if (signal?.aborted) throw error;
       throw new ConnectionSetupError(

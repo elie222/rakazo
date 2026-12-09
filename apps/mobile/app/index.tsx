@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
+import { enabledWorkspaceApps } from "@rakazo/contracts";
 import { accountDisplay, chatSnoozed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Href } from "expo-router";
@@ -44,18 +45,24 @@ import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-tool
 import { NativeInboxList } from "../components/inbox/native-inbox-list";
 import { OrganizationTitleMenu } from "../components/inbox/organization-menu";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
+import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
 import { ServerTitleMenu } from "../components/inbox/server-menu";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
 import { currentApiBase } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
-import { useRosterSignals } from "../lib/api/roster-signals";
+import { useRosterSignals, useSpaceChanges } from "../lib/api/roster-signals";
 import { savedServers } from "../lib/api/saved-servers";
 import { showsServerTitle } from "../lib/api/server-menu";
 import {
+  currentSessionAccount,
+  parkedAccounts,
+  subscribeParkedAccounts,
+} from "../lib/api/server-sessions";
+import {
   currentReadySessionGeneration,
   currentSessionGeneration,
-  loadSessionToken,
+  settledSessionToken,
   subscribeSessionGeneration,
 } from "../lib/api/session";
 import { errorText } from "../lib/api/user-error";
@@ -260,7 +267,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   }, []);
 
   useEffect(() => {
-    void Promise.all([loadSessionToken(), hasSignedInBefore()]).then(([token, before]) => {
+    void Promise.all([settledSessionToken(), hasSignedInBefore()]).then(([token, before]) => {
       // Sessions saved before this mark existed are recorded on their first open.
       if (token) void rememberSignedIn();
       setHasSession(Boolean(token));
@@ -295,9 +302,11 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   // the chat route owns focus.
   const inboxShown = hasSession && (embedded || isFocused);
   useRosterSignals(loadBots, inboxShown);
+  useSpaceChanges("preferences", loadBots, inboxShown);
   useEffect(() => onInboxChanged(() => void refreshBots().catch(() => undefined)), [refreshBots]);
 
   const archivedCount = useArchivedCount(me?.spaceId, hasSession);
+  const hasPinnedPages = usePinnedPages(hasSession && !onShareSelect).length > 0;
   const {
     unreadOverrides,
     archiving,
@@ -457,10 +466,9 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const windowWidth = useWindowDimensions().width;
   const { inboxWidth } = useSplitView();
   const compactRows = embedded && inboxWidth < COMPACT_LIST_WIDTH;
-  const columnInsets = readableGutters(embedded ? inboxWidth : windowWidth, {
-    left: insets.left,
-    right: embedded ? 0 : insets.right,
-  });
+  const inboxInsets = { left: insets.left, right: embedded ? 0 : insets.right };
+  const inboxLayoutWidth = embedded ? inboxWidth : windowWidth;
+  const columnInsets = readableGutters(inboxLayoutWidth, inboxInsets);
   // Liquid Glass uses the native bar: glass bar items and a native menu.
   // The list beside a chat and the share picker have no navigation bar of their own.
   const nativeHeader = iosAtLeast(26) && !embedded && !onShareSelect;
@@ -671,16 +679,27 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const hasOrganizationMenu = organizationSwitchActions(organizations).length > 0;
   const currentServer = currentApiBase();
   const servers = savedServers();
+  const parked = useSyncExternalStore(subscribeParkedAccounts, parkedAccounts);
+  const account = useSyncExternalStore(subscribeParkedAccounts, () =>
+    currentSessionAccount(currentServer),
+  );
   const hasServerMenu = hasSession && !onShareSelect && showsServerTitle(currentServer, servers);
   const headerTitle = useMemo(() => {
     if (hasServerMenu) {
       return () => (
-        <ServerTitleMenu current={currentServer} servers={servers} organizations={organizations} />
+        <ServerTitleMenu
+          current={currentServer}
+          servers={servers}
+          account={account}
+          parked={parked}
+          organizations={organizations}
+        />
       );
     }
     if (hasOrganizationMenu) return () => <OrganizationTitleMenu list={organizations} />;
-  }, [hasServerMenu, currentServer, servers, hasOrganizationMenu, organizations]);
+  }, [hasServerMenu, currentServer, servers, account, parked, hasOrganizationMenu, organizations]);
 
+  const workspaceApps = useMemo(() => enabledWorkspaceApps(me?.labs), [me?.labs]);
   useInboxHeader({
     nativeHeader,
     ready,
@@ -689,6 +708,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     toggleActivityMode,
     runCreateAction,
     headerTitle,
+    workspaceApps,
   });
 
   const openBot = useCallback(
@@ -797,8 +817,9 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   // Folds are saved per account, so wait for it before offering them.
   const activityView = !onShareSelect && activityMode && Boolean(userId);
   const showActivity = activityView && !showLoadFailure;
+  const showPins = !onShareSelect && !activityView && !showLoadFailure && hasPinnedPages;
   const rows = activityView || showLoadFailure ? [] : listData;
-  const hasListHeader = Boolean(inlineError || spaceRecoveryId || showActivity);
+  const hasListHeader = Boolean(inlineError || spaceRecoveryId || showActivity || showPins);
   const listHeader = (
     <>
       {inlineError ? <Text style={styles.error}>{inlineError}</Text> : null}
@@ -812,6 +833,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
           <Text style={styles.spaceTitle}>{t`Try again.`}</Text>
         </Pressable>
       ) : null}
+      {showPins ? <PinnedPagesSection enabled /> : null}
       {showActivity ? (
         <ActivitySection
           activity={activity}
@@ -859,9 +881,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );
-  const refreshInbox = async () => {
-    await Promise.all([refreshBots(), loadActivity()]);
-  };
+  const refreshInbox = async () => void (await Promise.all([refreshBots(), loadActivity()]));
 
   return (
     <View style={styles.screen}>
@@ -875,6 +895,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
           runCreateAction={runCreateAction}
           columnInsets={columnInsets}
           title={headerTitle?.()}
+          workspaceApps={workspaceApps}
         />
       )}
 
@@ -895,12 +916,8 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
                   header={hasListHeader ? listHeader : null}
                   empty={listEmpty}
                   footer={listFooter}
-                  gutters={{
-                    left: columnInsets.left - insets.left,
-                    right: Math.max(0, columnInsets.right - insets.right),
-                  }}
-                  column={columnInsets}
-                  width={embedded ? inboxWidth : windowWidth}
+                  sideInsets={inboxInsets}
+                  width={inboxLayoutWidth}
                   avatarViewport={avatarViewport}
                   onRefresh={refreshInbox}
                   signals={jumpSignals}

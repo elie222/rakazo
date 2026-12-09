@@ -208,6 +208,14 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     expect(await unread(bea)).toBe(true);
   });
 
+  it("marks a chat read for the member who writes in it, and for nobody else", async () => {
+    // Bea has the chat unread from its first message; writing in it catches her up to her own message.
+    const sent = await post(bea, { role: "user", text: "Saturday works for me." });
+    expect(await stateOf(bea)).toEqual({ unread: false, lastReadSeq: sent.seq });
+    expect(await unread(ada)).toBe(true);
+    await expect(asSystem(prisma).threadRead.count({ where: { userId: otto } })).resolves.toBe(0);
+  });
+
   it("waits for a Mark as Unread from another tab instead of overwriting it", async () => {
     await as(ada, () => markThreadReadFor(prisma, reader(ada)));
     const held = deferred();
@@ -276,7 +284,10 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
   it("deletes a member's read state when they leave, and stops marking chats for them", async () => {
     await post(ada, { role: "bot", text: "Shopping list is ready." });
     expect(await unread(bea)).toBe(true);
-    await leaveSpace(prisma, { spaceId: space, userId: bea });
+    await leaveSpace(
+      { prisma, jobs: { enqueueManyIn: async () => undefined } },
+      { spaceId: space, userId: bea },
+    );
     await expect(asSystem(prisma).threadRead.count({ where: { userId: bea } })).resolves.toBe(0);
     expect(await unread(ada)).toBe(true);
 

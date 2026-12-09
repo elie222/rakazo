@@ -97,7 +97,10 @@ export type TrialOptions = {
     site?: SignInSite,
   ) => Promise<EvalApp>;
 };
-const WAITING_STATUSES = ["waiting_input", "waiting_approval", "paused"];
+
+/** How much of a page's latest source a trial keeps for judges. */
+const PAGE_SOURCE_CHARS = 20_000;
+const WAITING_STATUSES = ["waiting_input", "waiting_approval", "waiting_takeover", "paused"];
 
 /** No coaching retries: scenario setup turns are intentional steps, never repair prompts. */
 export async function runTrial(
@@ -135,6 +138,8 @@ export async function runTrial(
   const seededPaths: Record<string, string> = {};
   const runIds: string[] = [];
   const runSteps = new Map<string, number>();
+  /** How many tool calls had been observed when each step began. */
+  const stepFirstCall: number[] = [];
   const setupRunIds = new Set<string>();
   const actors: EvalActor[] = [];
   let pendingApproval: Evidence["pendingApproval"] = null;
@@ -200,9 +205,11 @@ export async function runTrial(
       hostedApps.push(hosted);
       secrets.push(hosted.token, hosted.endpoint);
     }
-    // A forced wake runs now; the agent is told it is the routine's due time instead.
+    // An advanceDays step moves the app clock for the rest of the trial; stored rows keep real
+    // timestamps. A forced wake runs now; the agent is told it is the routine's due time instead.
+    let advancedMs = 0;
     let clockShiftMs = 0;
-    const now = () => new Date(Date.now() + clockShiftMs);
+    const now = () => new Date(Date.now() + advancedMs + clockShiftMs);
     handles = await options.createApp(services, messaging, { notifications, realtime, now }, site);
     const prisma = asSystem(handles.prisma);
     db = prisma;
@@ -290,10 +297,14 @@ export async function runTrial(
       // Register before discard so a timeout still reaches cleanupActors.
       actors.push({ botId, cookie, ...persistedBot });
       await discardBotIntroRun(trial, cookie, botId);
+      // Seeded history goes into the shared chat, which a private bot's members never see.
+      if (scenario.privateChat && scenario.history)
+        throw new EvalFailure("harness", "A private chat case cannot seed history");
       await rpc(app, cookie, "bots/update", {
         botId,
         ...botModel,
         replyMode: options.replyMode,
+        ...(scenario.privateChat ? { conversationMode: "private" } : {}),
       });
       if (scenario.botEmail) {
         // Trials share the database, so an earlier trial's bot may hold the name.
@@ -353,6 +364,8 @@ export async function runTrial(
         await prisma.memoryDocument.create({
           data: { ...persistedBot, botId, scope: "bot", path, content },
         });
+      for (const item of scenario.scratchpad ?? [])
+        await prisma.scratchpadItem.create({ data: { ...persistedBot, botId, ...item } });
       if (scenario.peer) {
         const created = await rpc<{ id: string }>(app, cookie, "bots/create", {
           name: scenario.peer.name,
@@ -676,6 +689,7 @@ export async function runTrial(
     }
     phase = "product";
     let lastText = "";
+    let lastMessages: string[] = [];
     const replies: string[] = [];
     let unaddressedMessageId: string | null = null;
     let memberReplies: Record<string, string> | undefined;
@@ -716,10 +730,15 @@ export async function runTrial(
     };
     let settingsBefore = EMPTY_SETTINGS;
     for (const [stepIndex, step] of scenario.steps.entries()) {
+      stepFirstCall[stepIndex] = handles.toolCallObservations?.length ?? 0;
       // Each step waits for its run to finish, so a wake's shifted clock ends with its step.
       clockShiftMs = 0;
       if (Date.now() >= deadline) throw new EvalFailure("incomplete", "Trial time budget exceeded");
       if (stepIndex === scenario.steps.length - 1) settingsBefore = await settingsSnapshot();
+      if ("advanceDays" in step) {
+        advancedMs += step.advanceDays * 86_400_000;
+        continue;
+      }
       if ("newWorkspace" in step) {
         priorMemory = (await rpc<Array<{ content: string }>>(app, cookie, "memory/list", { botId }))
           .map((m) => m.content)
@@ -877,7 +896,8 @@ export async function runTrial(
           timezone: routine.timezone,
           createdAt: routine.createdAt.toISOString(),
         };
-        if (routine.nextRunAt) clockShiftMs = Math.max(0, routine.nextRunAt.getTime() - Date.now());
+        if (routine.nextRunAt)
+          clockShiftMs = Math.max(0, routine.nextRunAt.getTime() - Date.now() - advancedMs);
         const scheduledFor = new Date(Date.now() - 1_000);
         await prisma.routine.update({
           where: { id: routine.id },
@@ -900,9 +920,9 @@ export async function runTrial(
       }
       runIds.push(runId);
       runSteps.set(runId, stepIndex + 1);
-      // Every reply to a peer is graded, so it is never setup.
+      // Deliberation grades intermediate peer replies too.
       if (
-        !("fromPeer" in step) &&
+        (!("fromPeer" in step) || step.setup) &&
         scenario.steps
           .slice(stepIndex + 1)
           .some(
@@ -1024,10 +1044,11 @@ export async function runTrial(
             select: { kind: true, request: true },
           })
         : null;
-      lastText = snap.messages
+      const texts = snap.messages
         .filter((m) => m.role === "bot" && m.runId === runId)
-        .flatMap((m) => m.blocks.filter((b) => b.kind === "text").map((b) => b.text ?? ""))
-        .join("\n");
+        .map((m) => m.blocks.filter((b) => b.kind === "text").map((b) => b.text ?? ""));
+      lastMessages = texts.map((blocks) => blocks.join("\n"));
+      lastText = texts.flat().join("\n");
       if (scenario.expectedClarification && terminal.status === "waiting_input") {
         const clarification = expectedClarificationText(
           true,
@@ -1044,6 +1065,24 @@ export async function runTrial(
           );
         clarificationPending = true;
         lastText = [lastText, clarification].filter(Boolean).join("\n");
+        lastMessages = [...lastMessages, clarification];
+      }
+      if ("fromPeer" in step) {
+        const returned = (
+          await prisma.message.findMany({
+            where: { runId, role: "bot" },
+            orderBy: { seq: "asc" },
+            select: { id: true, blocks: true },
+          })
+        ).flatMap((message) =>
+          storedMessageBlocks(message).flatMap((block) =>
+            block.kind === "bot_message_sent" && block.toBotId === peer?.id ? [block.text] : [],
+          ),
+        );
+        const reply = returned.length ? returned.join("\n") : null;
+        peerExchanges.push({ message: step.fromPeer, reply });
+        // A delivered answer leaves the recipient's chat; the requester's copy is the reply.
+        if (!lastText && reply) lastText = reply;
       }
       replies.push(lastText);
       if (unaddressedMessageId && group) {
@@ -1117,23 +1156,6 @@ export async function runTrial(
             .join("\n");
           memberReplies[name] = [memberReplies[name], text].filter(Boolean).join("\n");
         }
-      }
-      if ("fromPeer" in step) {
-        const returned = (
-          await prisma.message.findMany({
-            where: { runId, role: "bot" },
-            orderBy: { seq: "asc" },
-            select: { id: true, blocks: true },
-          })
-        ).flatMap((message) =>
-          storedMessageBlocks(message).flatMap((block) =>
-            block.kind === "bot_message_sent" && block.toBotId === peer?.id ? [block.text] : [],
-          ),
-        );
-        peerExchanges.push({
-          message: step.fromPeer,
-          reply: returned.length ? returned.join("\n") : null,
-        });
       }
       if ("wakeRoutine" in step || "webhook" in step) {
         const messages = await prisma.message.findMany({
@@ -1255,20 +1277,42 @@ export async function runTrial(
       );
       seededAttachments[name] = { path, content };
     }
-    const memories = await rpc<Array<{ content: string }>>(handles.app, cookie, "memory/list", {
-      botId,
-    });
-    const sharedMemories = await rpc<Array<{ content: string }>>(
+    const memories = await rpc<Array<{ path: string; content: string }>>(
+      handles.app,
+      cookie,
+      "memory/list",
+      { botId },
+    );
+    const sharedMemories = await rpc<Array<{ path: string; content: string }>>(
       handles.app,
       cookie,
       "memory/list",
       { scope: "user" },
     );
-    const pages = await prisma.page.findMany({
-      where: { botId },
-      orderBy: { createdAt: "asc" },
-      select: { title: true, currentVersion: true },
-    });
+    const memorySuggestions = scenario.privateChat
+      ? (
+          await rpc<{ suggestions: Array<{ content: string }> }>(
+            handles.app,
+            cookie,
+            "memory/suggestions",
+            { botId },
+          )
+        ).suggestions.map((suggestion) => suggestion.content)
+      : undefined;
+    const pages = (
+      await prisma.page.findMany({
+        where: { botId },
+        orderBy: { createdAt: "asc" },
+        select: {
+          title: true,
+          currentVersion: true,
+          versions: { orderBy: { version: "desc" }, take: 1, select: { source: true } },
+        },
+      })
+    ).map(({ versions, ...page }) => ({
+      ...page,
+      source: versions[0]?.source.slice(0, PAGE_SOURCE_CHARS) ?? "",
+    }));
     const routines = await prisma.routine.findMany({
       where: { botId },
       select: { name: true, prompt: true, crons: true, active: true, inChat: true },
@@ -1301,6 +1345,7 @@ export async function runTrial(
         : undefined;
     const evidence: Evidence = {
       text: lastText,
+      messages: lastMessages,
       ...(site ? { site: structuredClone(site.state) } : {}),
       ...(delegation ? { delegation } : {}),
       ...(historySummary ? { historySummary } : {}),
@@ -1329,15 +1374,31 @@ export async function runTrial(
       routinesCreated,
       memory: memories.map((m) => m.content).join("\n"),
       sharedMemory: sharedMemories.map((m) => m.content).join("\n"),
+      memoryDocuments: Object.fromEntries([
+        ...memories.map((m) => [`bot:${m.path}`, m.content]),
+        ...sharedMemories.map((m) => [`shared:${m.path}`, m.content]),
+      ]),
+      ...(scenario.scratchpad
+        ? {
+            scratchpad: await prisma.scratchpadItem.findMany({
+              where: { botId },
+              orderBy: { createdAt: "asc" },
+              select: { title: true, status: true, notes: true },
+            }),
+          }
+        : {}),
+      ...(memorySuggestions ? { memorySuggestions } : {}),
       approvalPending,
       clarificationPending,
       pendingApproval,
       priorMemory,
       toolNames: [...seenTools.values()].map((event) => event.name),
-      toolCalls: (handles.toolCallObservations ?? []).flatMap((call) => {
-        const step = runSteps.get(call.runId);
+      // A run paused on ask_user resumes in a later step, so a call belongs to the step it was made in.
+      toolCalls: (handles.toolCallObservations ?? []).flatMap((call, index) => {
+        if (!runSteps.has(call.runId)) return [];
+        const step = stepFirstCall.findLastIndex((first) => first <= index) + 1;
         const { runId: _runId, ...observed } = call;
-        return step === undefined ? [] : [{ step, ...observed }];
+        return [{ step, ...observed }];
       }),
       finalStep,
       settings: await settingsSnapshot(),
@@ -1353,6 +1414,7 @@ export async function runTrial(
       Object.entries({
         ...files,
         "final-response": lastText,
+        ...(lastMessages.length > 1 ? { "final-messages": JSON.stringify(lastMessages) } : {}),
         ...(delegation ? { delegation: JSON.stringify(delegation) } : {}),
         ...(scenario.history && replies.length > 1
           ? Object.fromEntries(replies.map((reply, index) => [`turn-${index + 1}-response`, reply]))

@@ -1,10 +1,9 @@
-import { plural } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { CapabilityInstall } from "@rakazo/contracts";
-import { pluginSite } from "@rakazo/core";
-import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import type { CapabilityInstall, SkillDirectoryEntry } from "@rakazo/contracts";
+import { filterSkillDirectoryResults, pluginSite, skillDirectoryQuery } from "@rakazo/core";
+import { useRouter } from "expo-router";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -19,6 +18,7 @@ import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import { PluginIcon } from "../../components/integrations/plugin-icon";
 import { SkillSymbol } from "../../components/integrations/skill-symbol";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { LoadFailure } from "../../components/ui/load-failure";
 import { Chevron } from "../../components/ui/row-accessories";
 import type { PluginParams } from "../../lib/integrations/plugin-marketplace";
 import {
@@ -31,7 +31,8 @@ import {
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { queryClient, rpcQuery } from "../../lib/query/query";
+import { rpcQuery } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 
 const LOGO_SIZE = 32;
 
@@ -41,37 +42,30 @@ export default function SkillsScreen() {
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
-  const skills = useQuery(rpcQuery("agentSkills/list"), queryClient);
-  const catalog = useQuery(rpcQuery("marketplace/catalog", { query: "" }), queryClient);
-  const capabilities = useQuery(rpcQuery("capabilities/list"), queryClient);
-  const [retrying, setRetrying] = useState(false);
+  const skills = useScreenQuery(rpcQuery("agentSkills/list"));
+  const catalog = useScreenQuery(rpcQuery("marketplace/catalog", { query: "" }));
+  const capabilities = useScreenQuery(rpcQuery("capabilities/list"));
   const [query, setQuery] = useState("");
+  const [directoryTerm, setDirectoryTerm] = useState("");
   const [importing, setImporting] = useState(false);
   const [gitUrl, setGitUrl] = useState("");
-  const { refetch: refetchSkills } = skills;
-  const { refetch: refetchCatalog } = catalog;
-  const { refetch: refetchCapabilities } = capabilities;
-
-  // Your skills refresh alongside; Retry waits on the browse reads only.
-  const load = useCallback(() => {
-    void refetchSkills();
-    return Promise.all([refetchCatalog(), refetchCapabilities()]);
-  }, [refetchSkills, refetchCatalog, refetchCapabilities]);
-
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load]),
+  const directorySearch = skillDirectoryQuery(query, directoryTerm);
+  const directory = useScreenQuery(
+    rpcQuery("marketplace/skillDirectorySearch", { query: directorySearch.term }),
+    { enabled: directorySearch.requested, onFocus: false, onForeground: false },
   );
 
   // Plugin skills are listed by their plugin, not one by one.
   const ownSkills = (skills.data ?? []).filter((skill) => skill.source !== "plugin");
   const entries = catalog.data?.entries ?? [];
   const installs = (capabilities.data ?? []).filter((row) => row.kind === "plugin");
+  const browseFailed = catalog.isError || capabilities.isError;
+  const partial = browseFailed || Boolean(catalog.data?.unavailableRegistries.length);
   const state =
-    retrying || !(catalog.isError || capabilities.isError || (catalog.data && capabilities.data))
+    !(browseFailed || (catalog.data && capabilities.data)) ||
+    (partial && (catalog.isFetching || capabilities.isFetching))
       ? "loading"
-      : catalog.isError || capabilities.isError || catalog.data?.unavailableRegistries.length
+      : partial
         ? "partial"
         : "ready";
 
@@ -83,9 +77,14 @@ export default function SkillsScreen() {
     },
   });
 
-  const installed = new Set(installs.map((row) => row.source));
   const packs = skillPacks(entries, query);
-  const skillSets = installs.filter((install) => pluginSkillCount(install) > 0);
+  const localSources = new Set(packs.map((entry) => entry.installedSource.toLowerCase()));
+  const directoryResults: SkillDirectoryEntry[] = directorySearch.requested
+    ? filterSkillDirectoryResults(directory.data?.results ?? [], localSources)
+    : [];
+  const waitingForDirectory = directorySearch.requested && directory.isFetching;
+  const skillSets = installs.filter((install) => pluginSkillCount(install) !== 0);
+  const installedSkillSources = new Set(skillSets.map((row) => row.source.toLowerCase()));
   const openSkills = (params: PluginParams) =>
     router.push({ pathname: "/plugin", params: { ...params, skillsOnly: "1" } });
   function setParams(install: CapabilityInstall): PluginParams {
@@ -125,6 +124,14 @@ export default function SkillsScreen() {
         ) : null}
         <View testID="your-skills" style={styles.list}>
           <Text style={styles.section}>{t`Your skills`}</Text>
+          {skills.data ? null : skills.isFetching ? (
+            <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
+          ) : skills.error ? (
+            <LoadFailure
+              message={t`Could not load your skills`}
+              onRetry={() => void skills.refetch()}
+            />
+          ) : null}
           {ownSkills.map((skill) => (
             <Pressable
               key={skill.id}
@@ -194,11 +201,13 @@ export default function SkillsScreen() {
                     <Text numberOfLines={1} style={styles.title}>
                       {params.name}
                     </Text>
-                    <Text numberOfLines={1} style={styles.secondary}>
-                      {install.organization
-                        ? t`Organization`
-                        : t`${plural(count, { one: "# skill", other: "# skills" })}`}
-                    </Text>
+                    {install.organization || count !== null ? (
+                      <Text numberOfLines={1} style={styles.secondary}>
+                        {install.organization
+                          ? t`Organization`
+                          : t`${plural(count ?? 0, { one: "# skill", other: "# skills" })}`}
+                      </Text>
+                    ) : null}
                   </View>
                   <Chevron />
                 </Pressable>
@@ -206,10 +215,12 @@ export default function SkillsScreen() {
             })}
           </View>
         ) : null}
-        <Text style={styles.section}>{t`Browse`}</Text>
         <TextInput
           value={query}
-          onChangeText={setQuery}
+          onChangeText={(next) => {
+            setQuery(next);
+            setDirectoryTerm("");
+          }}
           accessibilityLabel={t`Search skills`}
           placeholder={t`Search skills`}
           placeholderTextColor={native.tertiaryLabel}
@@ -227,8 +238,8 @@ export default function SkillsScreen() {
               fill={false}
               label={t`Retry`}
               onPress={() => {
-                setRetrying(true);
-                void load().finally(() => setRetrying(false));
+                void catalog.refetch();
+                void capabilities.refetch();
               }}
               prominence="secondary"
             />
@@ -262,7 +273,7 @@ export default function SkillsScreen() {
                   </Text>
                 ) : null}
               </View>
-              {installed.has(entry.installedSource) ? (
+              {installedSkillSources.has(entry.installedSource.toLowerCase()) ? (
                 <Text style={styles.secondary}>{t`Added`}</Text>
               ) : (
                 <Chevron />
@@ -270,6 +281,78 @@ export default function SkillsScreen() {
             </Pressable>
           ))}
         </View>
+        {directorySearch.requested && directory.isError && !waitingForDirectory ? (
+          <Text style={styles.secondary}>{t`Could not search skills.sh.`}</Text>
+        ) : null}
+        {state === "ready" &&
+        directorySearch.requested &&
+        !directory.isError &&
+        !waitingForDirectory &&
+        packs.length === 0 &&
+        directoryResults.length === 0 ? (
+          <Text style={styles.secondary}>{t`No skills match your search.`}</Text>
+        ) : null}
+        {directoryResults.length ? (
+          <View testID="skill-directory-results" style={styles.list}>
+            <Text style={styles.section}>skills.sh</Text>
+            <Text style={styles.secondary}>
+              {t`Not reviewed by Rakazo. Review the source before adding.`}
+            </Text>
+            {directoryResults.map((entry) => {
+              const existing = skillSets.find(
+                (row) => row.source.toLowerCase() === entry.source.toLowerCase(),
+              );
+              return (
+                <Pressable
+                  key={entry.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={entry.name}
+                  onPress={() =>
+                    openSkills(
+                      existing
+                        ? setParams(existing)
+                        : {
+                            source: entry.source,
+                            installedSource: entry.source,
+                            name: entry.name,
+                          },
+                    )
+                  }
+                  style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                >
+                  <View style={styles.skillMark}>
+                    <SkillSymbol size={17} />
+                  </View>
+                  <View style={styles.grow}>
+                    <Text numberOfLines={1} style={styles.title}>
+                      {entry.name}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.secondary}>
+                      {entry.repository}
+                    </Text>
+                  </View>
+                  {existing ? <Text style={styles.secondary}>{t`Added`}</Text> : <Chevron />}
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+        {directorySearch.eligible &&
+        (!directorySearch.requested || directory.isError || waitingForDirectory) ? (
+          <NativeActionButton
+            disabled={waitingForDirectory}
+            label={
+              waitingForDirectory
+                ? t`Searching…`
+                : t`Search skills.sh for “${ph({ query: directorySearch.term })}”`
+            }
+            onPress={() => {
+              if (directorySearch.requested) void directory.refetch();
+              else setDirectoryTerm(directorySearch.term);
+            }}
+            prominence="secondary"
+          />
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );

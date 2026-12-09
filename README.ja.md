@@ -11,7 +11,7 @@
 
 Rakazo は、Grok Bot のオープンソースかつセルフホスト可能な代替ツールです。
 
-メモリ、ルーティン、アプリ、コンピューターを持つ常駐型の AI チームメイト。自分のマシンで、自分のモデルを使って動かせます。
+AI ボットごとに仕事を任せましょう。それぞれがメモリ、ルーティン、アプリ、コンピューターを持ちます。自分のマシンで、好きなモデルを使って動かせます。
 
 [Web](https://app.rakazo.com)、[デスクトップ](https://rakazo.com/download/)、[iPhone](https://apps.apple.com/app/rakazo/id6801531099)、
 [Android](https://play.google.com/store/apps/details?id=com.rakazo.app) で利用できます。
@@ -128,6 +128,12 @@ bash install-images.sh
 
 ## サーバーで動かす
 
+ワンクリックでデプロイするには、次のサービスを使えます。
+
+- [DigitalOcean にデプロイ](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy)（紹介リンク）
+- [Railway にデプロイ](https://railway.com/new/template/rakazo-template)（[セットアップガイド](./infra/railway/README.md)）
+- [Render にデプロイ](https://render.com/deploy?repo=https://github.com/elie222/rakazo)（[セットアップガイド](./infra/render/README.md)）
+
 バックエンドをサーバーで動かすと、ボットは常に稼働し続けます。VPS でも同じインストーラーを使い、
 デスクトップアプリ、モバイルアプリ、またはブラウザーから接続します。
 
@@ -140,8 +146,6 @@ bash install-images.sh
 ポート 5173 の前段に HTTPS を置いてください。Caddy の設定とホストの堅牢化については
 [docs/self-host-production.md](./docs/self-host-production.md#public-single-vm-deployment) で説明しています。デスクトップアプリでは
 **Existing instance**（既存のインスタンス）を選び、`https://` のアドレスを入力します。
-
-または [Railway にデプロイ](https://railway.com/new/template/rakazo-template)することもできます。[Railway セットアップガイド](./infra/railway/README.md)を参照してください。
 
 ## ローカル開発（ソースから実行）
 
@@ -279,8 +283,8 @@ Docker 互換 CLI を試すには、アプリを起動する前に `RAKAZO_DOCKE
 ## UI の言語
 
 Web（および Electron 内）の UI は、**Settings → Language**（設定 → 言語）で English、Deutsch、한국어、Türkçe、हिन्दी、
-Português (Brasil)、简体中文、繁體中文、Español、Русский、Français、עברית、Nederlands、日本語、Polski、ไทยに対応しています。
-Expo アプリでも **Account → Language**（アカウント → 言語）で同じ 16 言語を選べます。
+Português (Brasil)、简体中文、繁體中文、Español、Русский、Français、עברית、Nederlands、日本語、Polski、ไทย、Tiếng Việtに対応しています。
+Expo アプリでも **Account → Language**（アカウント → 言語）で同じ 17 言語を選べます。
 保存された選択がない場合は、デバイスの言語または `EXPO_PUBLIC_DEFAULT_UI_LOCALE` が最初のカタログを決めます。
 Electron ネイティブのセットアップ画面とメニューも Web UI と同じ言語に対応し、アプリで保存した言語（初回起動時はシステムの言語）を使います。
 マーケティング用ホームページ（`apps/www`）は、フッターの言語リンクから 15 言語で表示できます（`/zh/` と `/zh-tw/` を含む）。

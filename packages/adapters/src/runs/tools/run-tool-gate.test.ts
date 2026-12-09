@@ -1,6 +1,7 @@
 import type * as Core from "@rakazo/core";
 import type * as Db from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { approvalPausedToolResult } from "../../approvals/approval-effect.js";
 import { gateToolCall } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 
@@ -317,4 +318,34 @@ describe("MCP resume explicit approval", () => {
       expect(plans).toEqual(["ask"]);
     },
   );
+});
+
+it("pauses a scoped batch when action verification is interrupted", async () => {
+  const controller = new AbortController();
+  const name = "mcp__notes__call";
+  const args = { calls: [{ path: "tools.notes.rename" }] };
+  const request = {
+    name,
+    args,
+    executionId: "call-1",
+    connectorCall: { tool: name, args, executionId: "call-1" },
+    resolvedTool: {
+      batch: {
+        items: "calls",
+        action: "path",
+        approvalScope: {
+          resolve: async () => {
+            controller.abort();
+            return undefined;
+          },
+        },
+      },
+    },
+  } as unknown as ToolRequest;
+  const approval = { pausePending: false };
+  const ctx = { context: { signal: controller.signal }, state: { approval } };
+  await expect(gateToolCall(ctx as never, request, undefined)).resolves.toEqual({
+    result: approvalPausedToolResult(),
+  });
+  expect(approval.pausePending).toBe(true);
 });

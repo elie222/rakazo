@@ -6,14 +6,6 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => `${text}${values[index - 1] ?? ""}${part}`),
-    i18n: { locale: "en" },
-  }),
-}));
-
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({ children, ...props }: React.ComponentProps<"button">) => (
     <button type="button" {...props}>
@@ -36,21 +28,20 @@ vi.mock("@rakazo/ui-web", () => ({
 }));
 
 vi.mock("./AccountSettingsOverlay", () => ({
-  ComputerSettingsPanel: () => null,
+  ComputerSettingsPanel: ({ children }: { children?: ReactNode }) => <>{children}</>,
   GeneralSettingsPanels: () => null,
-  UpdatesSettingsPanel: () => null,
 }));
 
 vi.mock("./UsageSettingsPanel", () => ({ UsageSettingsPanel: () => null }));
-const { memoryConfigs, memoryConfigChange, providerConfig, updaterStatus } = vi.hoisted(() => ({
-  memoryConfigs: [] as unknown[],
-  memoryConfigChange: { current: (_config: unknown) => {} },
-  providerConfig: vi.fn(async (_spaceId: string): Promise<unknown> => null),
+const { providerConfig, updaterStatus } = vi.hoisted(() => ({
+  providerConfig: vi.fn(async (_spaceId: string | null): Promise<unknown> => null),
   updaterStatus: vi.fn(async (): Promise<unknown> => ({ installKind: "compose" })),
 }));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: { updater: { status: updaterStatus } },
-  createSpaceRpc: () => ({ memory: { providerConfig: () => providerConfig("") } }),
+  createSpaceRpc: (spaceId: string | null) => ({
+    memory: { providerConfig: () => providerConfig(spaceId) },
+  }),
   selectedSpaceId: () => null,
   rpcForSpace: (spaceId: string) => ({
     memory: { providerConfig: () => providerConfig(spaceId) },
@@ -58,19 +49,15 @@ vi.mock("../../lib/query/rpc", () => ({
 }));
 vi.mock("./BillingSettingsPanel", () => ({ BillingSettingsPanel: () => null }));
 vi.mock("./PaymentWalletSettingsPanel", () => ({ PaymentWalletSettingsPanel: () => null }));
-vi.mock("./MemorySettingsOverlay", () => ({
-  MemorySettingsOverlay: ({
-    config,
-    onConfigChange,
-  }: {
-    config: unknown;
-    onConfigChange: (config: unknown) => void;
-  }) => {
-    memoryConfigs.push(config);
-    memoryConfigChange.current = onConfigChange;
-    return null;
-  },
-}));
+vi.mock("./MemorySettingsOverlay", async () => {
+  const { useSpaceRpc } = await import("../../lib/query/space-rpc");
+  return {
+    MemorySettingsOverlay: () => {
+      void useSpaceRpc().memory.providerConfig();
+      return null;
+    },
+  };
+});
 vi.mock("../../components/spaces/SpaceMembersSettings", () => ({
   SpaceMembersSettings: ({ space }: { space: { id: string } }) => (
     <div data-testid="space-members">{space.id}</div>
@@ -129,18 +116,24 @@ vi.mock("./OrganizationSettingsPanel", () => ({
     </div>
   ),
 }));
-const { cloudComputerCount } = vi.hoisted(() => ({ cloudComputerCount: { current: 0 } }));
+const { cloudComputerSize, pairedPhones } = vi.hoisted(() => ({
+  cloudComputerSize: { current: false },
+  pairedPhones: { current: [] as { deviceId: string; name: string }[] },
+}));
 vi.mock("../../components/computers/CloudComputerSizes", () => ({
   CloudComputerSizes: () => <div data-testid="cloud-computers" />,
   useCloudComputers: () => ({
-    data: { computers: Array.from({ length: cloudComputerCount.current }) },
+    data: cloudComputerSize.current ? { savedSize: "standard" } : null,
     isError: false,
   }),
 }));
 vi.mock("../../components/computers/ComputerDeviceSettings", () => ({
   ComputerDeviceSettings: () => <div data-testid="computer-devices" />,
   useThisComputer: () => ({ thisComputer: null, plainHttp: false }),
-  userDevicesQuery: () => ({ queryKey: ["user:", "userDevices"], queryFn: async () => [] }),
+  userDevicesQuery: () => ({
+    queryKey: ["user:", "userDevices"],
+    queryFn: async () => ({ devices: [], phones: pairedPhones.current }),
+  }),
 }));
 vi.mock("../../components/computers/ComputersUnavailableHint", () => ({
   computersAreUnavailable: () => false,
@@ -167,9 +160,7 @@ async function render(props: Partial<React.ComponentProps<typeof SettingsOverlay
             onTimezoneChange={async () => undefined}
             labs={[]}
             labsAvailable={["board"]}
-            onLabsChange={async () => undefined}
-            memoryConfig={null}
-            onMemoryConfigChange={() => undefined}
+            onLabToggle={async () => undefined}
             onClose={() => undefined}
             section="general"
             onSectionChange={() => undefined}
@@ -308,28 +299,12 @@ it("edits the account's models, voice, confirmations, and vault", async () => {
   }
 });
 
-it("edits the memory of the space the app is showing, even after another space's page", async () => {
-  memoryConfigs.length = 0;
+it("reads account settings without naming the Space the app is showing", async () => {
   providerConfig.mockReset();
-  const shown = {
-    provider: "mem0",
-    settings: {},
-    defaultMemoryScope: "shared" as const,
-    updatedAt: "2026-01-01T00:00:00.000Z",
-  };
-  const onMemoryConfigChange = vi.fn();
-  const { cleanup } = await render({
-    space: spaces[1],
-    spaces,
-    section: "memory",
-    memoryConfig: shown,
-    onMemoryConfigChange,
-  });
+  const { cleanup } = await render({ space: spaces[1], spaces, section: "memory" });
   try {
-    expect(memoryConfigs.at(-1)).toBe(shown);
-    await act(async () => memoryConfigChange.current(null));
-    expect(onMemoryConfigChange).toHaveBeenCalledWith(null);
-    expect(providerConfig).not.toHaveBeenCalled();
+    expect(providerConfig).toHaveBeenCalledWith(null);
+    expect(providerConfig).not.toHaveBeenCalledWith(spaces[1]!.id);
   } finally {
     await cleanup();
   }
@@ -405,7 +380,7 @@ it("says what a page is for only where its name does not", async () => {
   }
 });
 
-it("offers Computers once the Space has a cloud computer, with its sizes and paired computers", async () => {
+it("offers Computers once the account has a cloud computer, with its size and paired computers", async () => {
   const none = await render({ section: "computer" });
   try {
     expect(none.container.querySelector('[data-testid="settings-nav-computer"]')).toBeNull();
@@ -413,7 +388,7 @@ it("offers Computers once the Space has a cloud computer, with its sizes and pai
   } finally {
     await none.cleanup();
   }
-  cloudComputerCount.current = 1;
+  cloudComputerSize.current = true;
   const some = await render({ section: "computer" });
   try {
     expect(some.container.querySelector('[data-testid="settings-nav-computer"]')?.textContent).toBe(
@@ -422,8 +397,21 @@ it("offers Computers once the Space has a cloud computer, with its sizes and pai
     expect(some.container.querySelector('[data-testid="cloud-computers"]')).not.toBeNull();
     expect(some.container.querySelector('[data-testid="computer-devices"]')).not.toBeNull();
   } finally {
-    cloudComputerCount.current = 0;
+    cloudComputerSize.current = false;
     await some.cleanup();
+  }
+});
+
+it("offers Computers to an account whose only paired device is a phone", async () => {
+  pairedPhones.current = [{ deviceId: "phone-1", name: "Pixel 9" }];
+  const shown = await render({ section: "computer" });
+  try {
+    await vi.waitFor(() =>
+      expect(shown.container.querySelector('[data-testid="computer-devices"]')).not.toBeNull(),
+    );
+  } finally {
+    pairedPhones.current = [];
+    await shown.cleanup();
   }
 });
 

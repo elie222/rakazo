@@ -107,6 +107,19 @@ export function canPublishDurableProgress(reply: ReplyState) {
   );
 }
 
+/**
+ * A scheduled or delivered run has nobody watching its working line, so an update meant for the
+ * person is posted at once, within the run's cap.
+ */
+export function canPostUnwatchedUpdate(ctx: RunContext) {
+  const { trigger } = ctx.run;
+  return (
+    runAllowsSilentEmpty(trigger) &&
+    !isConversationalRun(trigger) &&
+    midTurnProgressBudgetAllows(progressSinceBudgetStart(ctx.state.reply), Infinity)
+  );
+}
+
 const BROWSER_AND_DESKTOP_TOOLS = new Set([
   ...IMAGE_RETURNING_COMPUTER_TOOLS,
   ...PAGE_BROWSER_TOOL_NAMES,
@@ -223,15 +236,20 @@ export function progressHeldForSilence(ctx: RunContext) {
   return !reply.hasStreamedText && mayBeSilentEnding(ctx, reply.pendingProgress);
 }
 
-/** Text that may still become an allowed silent ending. */
+/** Live streamed prefix that may still become a silent sentinel or an allowed group placeholder. */
 export function mayBeSilentEnding(
   ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun">,
   text: string,
 ) {
-  return (
-    ((ctx.groupReplyOptional || ctx.allowSilentEmptyRun) && couldBecomeNoResponse(text)) ||
-    (ctx.groupReplyOptional && isPlaceholderText(text))
-  );
+  return couldBecomeNoResponse(text) || (ctx.groupReplyOptional && isPlaceholderText(text));
+}
+
+/** Finished turn text that is itself a silent sentinel or an allowed group placeholder. */
+export function isSilentEnding(
+  ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun">,
+  text: string,
+) {
+  return isExactNoResponse(text) || (ctx.groupReplyOptional && isPlaceholderText(text));
 }
 
 /** Keep transient activity private for runs whose final reply may be silent. */
@@ -300,6 +318,10 @@ export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard
   reply.pendingProgress = "";
   // Text the redactor still holds back belongs to the text just taken out.
   reply.redactor.skip();
+  if (isSilentEnding(ctx, text)) {
+    recordExplicitNoResponse(reply, text);
+    return undefined;
+  }
   const promotes = runPromotesMidTurnNarration(run.trigger);
   if (
     text.length <= USER_PROGRESS_MESSAGE_MAX_LENGTH &&

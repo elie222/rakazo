@@ -12,9 +12,11 @@ import type {
 import {
   knownPageAbilities,
   PageIconColorSchema,
+  pagePrintUrl,
   pageReviewPath,
   pageShareTokenFromSlug,
   pageShareUrl,
+  pageWebAppUrl,
 } from "@rakazo/contracts";
 import { ClientError, escapeSearchWildcards } from "@rakazo/core";
 import type {
@@ -39,6 +41,7 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { MAX_SIDEBAR_PINS, SidebarPinLimitError } from "./sidebar-pins.js";
 
 const PAGE_SHARE_SECRET_KIND = "page_share";
 const DEFAULT_LIST_LIMIT = 30;
@@ -140,6 +143,7 @@ function decodeCursor(value: string): ListCursor {
     const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as ListCursor;
     const valid =
       typeof parsed.id === "string" &&
+      !parsed.id.includes("\u0000") &&
       !Number.isNaN(Date.parse(parsed.updatedAt)) &&
       (parsed.pinnedAt === null || !Number.isNaN(Date.parse(parsed.pinnedAt)));
     if (valid) return parsed;
@@ -166,12 +170,15 @@ export async function listPages(
   input: { botId?: string; groupId?: string; cursor?: string; limit?: number; query?: string },
 ) {
   const limit = input.limit ?? DEFAULT_LIST_LIMIT;
+  const cursor = input.cursor ? decodeCursor(input.cursor) : undefined;
+  // Postgres stores no NUL byte in text, so a title filter containing one matches no page.
+  if (input.query?.includes("\u0000")) return { items: [], nextCursor: null };
   const where: Prisma.PageWhereInput = {
     spaceId: actor.spaceId,
     userId: actor.userId,
     ...(input.groupId ? { groupId: input.groupId } : {}),
     ...(input.botId ? { botId: input.botId, ...(input.groupId ? {} : { groupId: null }) } : {}),
-    ...(input.cursor ? { AND: [afterCursor(decodeCursor(input.cursor))] } : {}),
+    ...(cursor ? { AND: [afterCursor(cursor)] } : {}),
     ...(input.query
       ? { title: { contains: escapeSearchWildcards(input.query), mode: "insensitive" } }
       : {}),
@@ -243,6 +250,12 @@ export async function getPage(
           return null;
         })
       : null,
+    ...(input.link
+      ? {
+          printUrl: new URL(pagePrintUrl(row.id, actor.spaceId), deps.webOrigin).href,
+          appUrl: new URL(pageWebAppUrl(row.id, actor.spaceId), deps.webOrigin).href,
+        }
+      : {}),
     ...(readerState ? { readerState } : {}),
   };
 }
@@ -268,18 +281,74 @@ export async function renamePage(
   return renamed;
 }
 
-export async function pinPage(prisma: PrismaClient, actor: Actor, pageId: string, pinned: boolean) {
-  const row = await requirePage(prisma, actor, pageId);
-  if ((row.pinnedAt !== null) === pinned) return pageSummary(row);
-  return pageSummary(
-    await stillThere(
-      prisma.page.update({
+export async function pinPage(
+  prisma: PrismaClient,
+  actor: Actor,
+  pageId: string,
+  pinned: boolean,
+  events?: ThreadEvents,
+) {
+  await requirePage(prisma, actor, pageId);
+  const {
+    page: nextPage,
+    pageChanged,
+    pinsChanged,
+  } = await stillThere(
+    prisma.$transaction(async (tx) => {
+      const current = await tx.page.findUniqueOrThrow({
         where: { id: pageId },
-        data: { pinnedAt: pinned ? new Date() : null },
         select: summarySelect,
-      }),
-    ),
+      });
+      const needsPageUpdate = (current.pinnedAt !== null) !== pinned;
+      const savedPage = needsPageUpdate
+        ? await tx.page.update({
+            where: { id: pageId },
+            data: { pinnedAt: pinned ? new Date() : null },
+            select: summarySelect,
+          })
+        : current;
+      let pinMutated = false;
+      if (pinned) {
+        const existing = await tx.sidebarPin.findUnique({
+          where: { userId_pageId: { userId: actor.userId, pageId } },
+          select: { id: true },
+        });
+        if (!existing) {
+          const count = await tx.sidebarPin.count({
+            where: { spaceId: actor.spaceId, userId: actor.userId },
+          });
+          if (count >= MAX_SIDEBAR_PINS) {
+            throw new SidebarPinLimitError();
+          }
+          const last = await tx.sidebarPin.findFirst({
+            where: { spaceId: actor.spaceId, userId: actor.userId },
+            orderBy: { position: "desc" },
+            select: { position: true },
+          });
+          await tx.sidebarPin.create({
+            data: {
+              spaceId: actor.spaceId,
+              userId: actor.userId,
+              pageId,
+              position: (last?.position ?? 0) + 1024,
+            },
+          });
+          pinMutated = true;
+        }
+      } else {
+        const deleted = await tx.sidebarPin.deleteMany({
+          where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
+        });
+        pinMutated = deleted.count > 0;
+      }
+      return { page: savedPage, pageChanged: needsPageUpdate, pinsChanged: pinMutated };
+    }),
   );
+  if (events) {
+    if (pageChanged) await signalPage(prisma, events, pageId);
+    if (pinsChanged) await events.publishSpaceChange?.(actor.spaceId, "pins");
+  }
+  return pageSummary(nextPage);
 }
 
 export class PageShareConflictError extends ClientError {

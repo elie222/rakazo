@@ -21,10 +21,6 @@ const capability = vi.hoisted(() => ({
   authMounts: 0,
   syncCallIdentity: vi.fn(),
 }));
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-}));
 vi.mock("./lib/bootstrap", () => ({
   getLabs: () => (capability.enabled ? ["board"] : []),
   subscribeLabs: () => () => {},
@@ -50,7 +46,10 @@ vi.mock("./lib/preferences/remote-images-preference", () => ({
   remoteImagesPreference: { use: () => false },
 }));
 vi.mock("./lib/platform/performance", () => ({ markOnce: () => {}, markAfterPaint: () => {} }));
-vi.mock("./lib/query/rpc", () => ({ rpc: { analytics: { screen: capability.screen } } }));
+vi.mock("./lib/query/rpc", () => ({
+  rpc: { analytics: { screen: capability.screen } },
+  selectedSpaceId: () => null,
+}));
 vi.mock("./components/billing/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: ReactNode }) => children,
 }));

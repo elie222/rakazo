@@ -5,8 +5,10 @@ import {
   APPROVAL_RULE_EFFECTS,
   approvalRuleApplies,
   approvalRuleEffectChoices,
-  approvalRuleLabel,
+  approvalRulePath,
+  withSavedApprovalRule,
 } from "@rakazo/core";
+import { approvalRuleTitle } from "@rakazo/i18n/approval-action";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo } from "react";
@@ -86,16 +88,7 @@ export default function ApprovalRules() {
         matchKind: rule.matchKind,
         matchValue: rule.matchValue,
       });
-      // Saving replaces every other rule on the same match, whatever its case.
-      const value = rule.matchValue.toLowerCase();
-      setRules((current) =>
-        current.flatMap((entry) => {
-          if (entry.id === rule.id) return [saved];
-          const sameMatch =
-            entry.matchKind === rule.matchKind && entry.matchValue.toLowerCase() === value;
-          return sameMatch ? [] : [entry];
-        }),
-      );
+      setRules((current) => withSavedApprovalRule(current, saved));
     },
   });
   const pending = change.pending;
@@ -152,7 +145,7 @@ export default function ApprovalRules() {
             {rules
               ?.filter((rule) => rule.effect === effect)
               .map((rule) => {
-                const title = approvalRuleLabel(rule);
+                const title = approvalRuleTitle(rule);
                 const effects = approvalRuleEffectChoices(rule);
                 return (
                   <MenuView
@@ -165,7 +158,12 @@ export default function ApprovalRules() {
                           title: group.title,
                           state: rule.effect === group.effect ? ("on" as const) : ("off" as const),
                         })),
-                      { id: "remove", title: t`Remove`, attributes: { destructive: true } },
+                      {
+                        id: "remove",
+                        title: t`Remove`,
+                        image: "trash",
+                        attributes: { destructive: true },
+                      },
                     ]}
                     colorScheme={colorScheme}
                     onPressAction={(event) => {
@@ -179,6 +177,7 @@ export default function ApprovalRules() {
                       accessibilityRole="button"
                       dimmed={pending || !approvalRuleApplies(mode, effect)}
                       title={title}
+                      detail={approvalRulePath(rule)}
                     />
                   </MenuView>
                 );

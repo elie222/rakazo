@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { UsageBreakdown, UsageBreakdownInput, UsageSummary } from "@rakazo/contracts";
@@ -23,9 +23,10 @@ describeBreakdown("usage.breakdown", () => {
   let prisma: PrismaClient;
   let stop: () => Promise<void>;
   const stamp = Date.now();
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-usage-breakdown-"));
+  let dataDir = "";
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-usage-breakdown-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -39,7 +40,11 @@ describeBreakdown("usage.breakdown", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   beforeEach(() => {
@@ -395,6 +400,45 @@ describeBreakdown("usage.breakdown", () => {
     // Deleting a routine keeps its usage, which is then no routine's.
     await rpc(app, cookie, "routines/remove", { routineId: routine.id });
     expect(rows(await get({ range: "30d" }))).toEqual([[null, null, null, 6, 197]]);
+  });
+
+  it("adds up every Space the member belongs to, and narrows to one on request", async () => {
+    const cookie = await signup(app, `usage-spaces-${stamp}@rakazo.test`, "Spaces");
+    const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
+      name: "Home bot",
+      title: "",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const home = await prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
+    const work = await rpc<{ id: string }>(app, cookie, "spaces/create", { name: "Work" });
+    const stranger = await signup(app, `usage-spaces-other-${stamp}@rakazo.test`, "Stranger");
+    const elsewhere = await rpc<{ id: string }>(app, stranger, "spaces/create", { name: "Theirs" });
+    const call = (spaceId: string, userId: string, tokens: number) => ({
+      spaceId,
+      userId,
+      provider: "p",
+      model: "m1",
+      inputTokens: tokens,
+      outputTokens: 0,
+      totalTokens: tokens,
+      costUsd: 0,
+    });
+    await prisma.usageRecord.createMany({
+      data: [
+        { ...call(home.spaceId, home.userId, 10), botId: bot.id },
+        call(work.id, home.userId, 200),
+        // Their own Space, and this member's id on it: still not the member's usage.
+        call(elsewhere.id, home.userId, 3000),
+      ],
+    });
+    const tokens = async (input: Partial<UsageBreakdownInput>) =>
+      (await rpc<UsageBreakdown>(app, cookie, "usage/breakdown", { range: "30d", ...input })).totals
+        .totalTokens;
+    expect(await tokens({})).toBe(210);
+    expect(await tokens({ spaceId: work.id })).toBe(200);
+    expect(await tokens({ spaceId: elsewhere.id })).toBe(0);
   });
 
   it("counts own-key media in cost and models without making token or cost totals unknown", async () => {
