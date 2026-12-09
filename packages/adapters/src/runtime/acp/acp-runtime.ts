@@ -180,8 +180,11 @@ async function runAcpTurn(
 
   // A helper call (a summary, a check, a page revision, a meeting answer) is not a chat turn: it
   // gets a session of its own that is deleted afterwards, and leaves the chat's session alone.
-  // Chat turns are answers or background helper runs, and always have tools.
+  // Chat turns are answers or background helper runs, and always have tools. A routine that runs
+  // beside the chat reads only its recent messages, so it neither needs nor grows the chat's session.
+  const besideChat = request.recentRoutineHistory === true;
   const oneShot =
+    besideChat ||
     request.tools.length === 0 ||
     (request.usageOperationKind !== "answer" && request.usageOperationKind !== "subagent");
   const key = sessionKey(descriptor.id, request.botId, request.threadId);
@@ -634,7 +637,7 @@ async function runAcpTurn(
     // A turn that ended before sending its message leaves the note for the next one.
     if (includeOwnReplies && !sentPrompt) noteReplyElsewhere(key);
     // A turn beside the chat's own wrote a reply its session never saw; the next turn sends it.
-    if (!ownsChatSession && !oneShot && replied) noteReplyElsewhere(key);
+    if (!ownsChatSession && (!oneShot || besideChat) && replied) noteReplyElsewhere(key);
     if (connection) {
       // Give a cancelled turn a moment to settle so the CLI saves the session cleanly.
       if (inFlight && sessionId) {

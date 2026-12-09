@@ -289,6 +289,29 @@ describe("acpAgentRuntime", () => {
     expect(promptText()).toContain("[You]: Reply from the other turn");
   });
 
+  it("runs a routine beside the chat in a session of its own", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+
+    await collect(runtime, request({ threadId, prompt: "hello" }));
+    await collect(runtime, request({ threadId, prompt: "check mail", recentRoutineHistory: true }));
+
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/resume")).toHaveLength(0);
+    expect(requests("session/delete")).toHaveLength(1);
+    // The chat's session continues and learns what the routine replied.
+    await collect(
+      runtime,
+      request({
+        threadId,
+        prompt: "next",
+        history: [{ id: "m9", role: "assistant", content: "Routine reply" }],
+      }),
+    );
+    expect(requests("session/resume")).toHaveLength(1);
+    expect(promptText()).toContain("[You]: Routine reply");
+  });
+
   it("keeps the newest message when it alone is longer than a new session's history", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const long = `start ${"x".repeat(40_000)} end`;
