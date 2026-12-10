@@ -613,8 +613,22 @@ export class ComposioConnector implements ComposioProvider {
     (tool, args, context) => this.prepareFileInputs(tool, args, context),
   );
 
-  resolveCall(call: ConnectorCall, context: AdapterContext) {
-    return this.accountTools.resolveCall(call, context);
+  async resolveCall(call: ConnectorCall, context: AdapterContext) {
+    return (
+      (await this.accountTools.resolveCall(call, context)) ??
+      (await this.resolveAppTool(call, context))
+    );
+  }
+
+  /** A session lists only its search tools, so a named app action is found in its app's catalog. */
+  private async resolveAppTool(call: ConnectorCall, context: AdapterContext) {
+    if (call.route && call.route.toolName !== call.tool) return undefined;
+    const connections = personalSessionConnections(context, call);
+    const toolkits = connections.map(({ externalId }) => externalId);
+    const toolkit = toolkits.find((candidate) => callUsesToolkit(call, candidate, toolkits));
+    if (!toolkit) return undefined;
+    const tool = (await this.listAppTools(context, toolkit)).find(({ name }) => name === call.tool);
+    return tool ? { call: { ...call, route: tool.route }, tool } : undefined;
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {

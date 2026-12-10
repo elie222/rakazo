@@ -143,6 +143,7 @@ vi.mock("@composio/core", () => ({
                 slug:
                   offset + index === 0 ? "GMAIL_FETCH_EMAILS" : `GMAIL_ACTION_${offset + index}`,
                 description: "An action",
+                ...(offset + index === 0 ? { tags: ["readOnlyHint", "openWorldHint"] } : {}),
                 input_parameters: { type: "object", properties: { query: { type: "string" } } },
               })),
               next_cursor: composioSdkState.repeatToolCursor ? "0" : end < 250 ? String(end) : null,
@@ -284,6 +285,40 @@ describe("composio app tools", () => {
     expect(tools).toHaveLength(250);
     expect(tools.at(-1)?.name).toBe("GMAIL_ACTION_249");
     expect(composioSdkState.rawToolQueries.at(-1)?.toolkit_slug.toLowerCase()).toBe("gmail");
+  });
+
+  it("resolves a named app action from its connected app's catalog, with its read-only tag", async () => {
+    const context = {
+      operationId: "composio-app-call",
+      traceId: "composio-app-call",
+      spaceId: "workspace",
+      userId: "user-1",
+      signal: new AbortController().signal,
+      connectedConnections: [
+        { id: "gmail-1", connectorId: "composio", externalId: "gmail", displayName: "Gmail" },
+      ],
+    };
+    const connector = new ComposioConnector();
+    const resolved = await connector.resolveCall(
+      { tool: "GMAIL_FETCH_EMAILS", args: {}, executionId: "e1" },
+      context,
+    );
+    expect(resolved?.tool).toMatchObject({ name: "GMAIL_FETCH_EMAILS", readOnly: true });
+    expect(resolved?.call.route).toEqual({
+      connectorId: "composio",
+      toolName: "GMAIL_FETCH_EMAILS",
+    });
+    const other = await connector.resolveCall(
+      { tool: "GMAIL_ACTION_7", args: {}, executionId: "e2" },
+      context,
+    );
+    expect(other?.tool.readOnly).toBeUndefined();
+    expect(
+      await connector.resolveCall(
+        { tool: "SLACK_LIST_CHANNELS", args: {}, executionId: "e3" },
+        context,
+      ),
+    ).toBeUndefined();
   });
 });
 
