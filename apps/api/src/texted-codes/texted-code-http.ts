@@ -153,7 +153,9 @@ export function mountTextedCodeRoutes(app: Hono, deps: TextedCodeDeps) {
       return null;
     const at = now();
     if (Math.abs(at.getTime() - Number(ts)) > MAX_CLOCK_SKEW_MS) return null;
-    const body = await readBoundedBytes(c.req.raw, MAX_BODY_BYTES);
+    const body = await readBoundedBytes(c.req.raw, MAX_BODY_BYTES, undefined, {
+      preallocateFromContentLength: false,
+    });
     if (!body) return null;
     const relay = await deps.prisma.textedCodeRelay.findUnique({
       where: { id: relayId },
