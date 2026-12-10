@@ -25,7 +25,7 @@ describe("OpenRouter media model catalogs", () => {
       { id: "lab/malformed", name: "Lab: Broken" },
     ]);
     expect(await openRouterMediaModels("images", fetcher)).toEqual([
-      { id: "lab/draw", label: "Lab: Draw" },
+      { id: "lab/draw", label: "Lab: Draw", acceptsImages: true },
     ]);
     expect(fetcher.mock.calls[0]![0]).toBe("https://openrouter.ai/api/v1/images/models");
   });

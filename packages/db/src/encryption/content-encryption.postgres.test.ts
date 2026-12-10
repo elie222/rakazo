@@ -665,6 +665,34 @@ describePostgres("content encryption (PostgreSQL)", () => {
       await migrateContent(prisma, { mode: "encrypt" });
     }));
 
+  it("skips a sealed row whose nullable column is empty when the migration reruns", () =>
+    runAsSystem("test fixture", async () => {
+      await prisma.phoneCall.create({
+        data: {
+          id: `enc-call-${suffix}`,
+          spaceId,
+          userId,
+          botId,
+          threadId,
+          runId: `enc-call-run-${suffix}`,
+          provider: "test",
+          toNumber: "+15550100",
+          toLabel: "Front desk",
+          goal: "Book a table",
+          outcome: null,
+          status: "queued",
+          streamTokenHash: "hash",
+          maxSeconds: 60,
+        },
+      });
+      await migrateContent(prisma, { mode: "encrypt" });
+      const again = await migrateContent(prisma, { mode: "encrypt" });
+      expect(again.filter((progress) => progress.table === "phone_calls")).toEqual([
+        expect.objectContaining({ updated: 0 }),
+        expect.objectContaining({ updated: 0 }),
+      ]);
+    }));
+
   it("re-wraps space keys under a new master key and re-encrypts content", () =>
     runAsSystem("test fixture", async () => {
       const message = await createThreadMessage(prisma, {

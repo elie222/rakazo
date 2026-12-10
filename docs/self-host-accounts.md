@@ -123,6 +123,26 @@ unset OWNER_EMAIL OWNER_PASSWORD
 For a source checkout, use `-f infra/compose/docker-compose.yml` instead. This creates an ordinary verified account and a personal workspace, with no server privileges. For an existing unverified account, its password must match before it can be verified; an existing verified account is left unchanged.
 Keep an installation without email on a trusted local network.
 
+### Reset a password without email
+
+To reset any account's password from the server (including accounts that previously used only SSO or passkeys), run `admin.js account password-reset` in the `api` container with the account's email or user ID:
+
+```bash
+# Interactive hidden prompt
+docker compose --env-file .env -f docker-compose.images.yml exec api \
+  node dist/cli/admin.js account password-reset person@example.com
+
+# Generate a random password and print it once (add --json for scripts)
+docker compose --env-file .env -f docker-compose.images.yml exec api \
+  node dist/cli/admin.js account password-reset person@example.com --generate
+
+# Read the new password from stdin (no echo, nothing in argv or shell history)
+printf '%s\n' "$NEW_PASSWORD" | docker compose --env-file .env -f docker-compose.images.yml exec -T api \
+  node dist/cli/admin.js account password-reset person@example.com --stdin
+```
+
+Resetting a password revokes the account's active sessions, paired devices, and installed page apps, and records an `auth.password.changed` security and audit event with `by: operator`. On standalone or panel installations that use the secret wrapper, prefix the command with `sh /run/rakazo-secrets/start`.
+
 ## Verification and password recovery email
 
 Password changes for signed-in users require no email configuration. Forgotten-password recovery

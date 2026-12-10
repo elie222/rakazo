@@ -98,8 +98,12 @@ export function rpcQuery<P extends RpcPath>(
 }
 
 /** One rpc read of the signed-in user's own data, the same in every space: cached once per session. */
-export function accountRpcQuery<P extends RpcPath>(proc: P, input?: RpcInput<P>) {
-  return scopedRpcQuery(sessionScope, proc, input, null);
+export function accountRpcQuery<P extends RpcPath>(
+  proc: P,
+  input?: RpcInput<P>,
+  options?: { timeoutMs?: number | null },
+) {
+  return scopedRpcQuery(sessionScope, proc, input, null, undefined, options?.timeoutMs);
 }
 
 /**

@@ -88,6 +88,7 @@ import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
+import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import {
@@ -209,12 +210,12 @@ export async function gateToolCall(
   const connectorProviders = ctx.tools.connectedPlugins.map((plugin) => plugin.provider);
   const connectorKind = connectorKindFromToolName(approvalName, connectorProviders);
   const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
-  const httpWatch = watch?.kind === "http";
+  const urlWatch = watch?.kind === "http" || watch?.kind === "restock";
   // paid_request with only a purchase id sends the request its approval already named.
   const sendsToSite =
-    httpWatch || (SITE_SENDING_TOOLS.has(name) && (name === "web_fetch" || args.url !== undefined));
+    urlWatch || (SITE_SENDING_TOOLS.has(name) && (name === "web_fetch" || args.url !== undefined));
   const fetchUrl = sendsToSite
-    ? normalizedHttpUrl(String(httpWatch ? watch.url : (args.url ?? "")))
+    ? normalizedHttpUrl(String(urlWatch ? watch.url : (args.url ?? "")))
     : undefined;
   const fetchSite = fetchUrl ? urlSite(fetchUrl) : undefined;
   if (sendsToSite && !fetchSite)
@@ -228,7 +229,7 @@ export async function gateToolCall(
     };
   // The card, the stored effect and the request all use the URL the gate checked.
   if (fetchUrl) {
-    args = httpWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
+    args = urlWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
   }
   const connectorTrusts = connectorTrustKeys(
@@ -246,6 +247,7 @@ export async function gateToolCall(
             (name === "web_fetch" && RAKAZO_DOCS_URLS.includes(fetchUrl)) ||
             (await ctx.trust.loadTrustedSites()).has(fetchSite),
           rules: await ctx.trust.loadApprovalRules(),
+          toolName: name,
         })
       : "allow";
   // A tool watch repeats its read unattended, so it passes the read check that call would now.
@@ -276,7 +278,7 @@ export async function gateToolCall(
     });
   // Unattended shell execution or repeated HTTP requests need a person's approval once;
   // neither an allow rule nor an automatic reviewer may create them.
-  const unattendedWatch = watch?.kind === "command" || httpWatch;
+  const unattendedWatch = watch?.kind === "command" || urlWatch;
   // A routine's prompt counts as the owner's words when it runs, so the sites it names are
   // ones its runs may fetch. Once outside content entered this run, a routine naming a site this
   // run was not given trusts the site for every later run, so its card offers no Always allow.
@@ -333,6 +335,7 @@ export async function gateToolCall(
           (opensPage && ctx.trust.searchResultUrls.has(pageUrl)) ||
           (await ctx.trust.loadTrustedSites()).has(pageSite),
         rules: await ctx.trust.loadApprovalRules(),
+        toolName: name,
       }) === "allow",
   });
   // A page opened on a new site is judged on its URL alone, as a fetch is, when the URL is short
@@ -444,7 +447,8 @@ export async function gateToolCall(
     ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args, mode)
     : planActionGate({
         resolved: approvalResolved,
-        mode,
+        // A suggested rule changes what the owner approves, so it waits for them even in Never ask.
+        mode: name === SUGGEST_APPROVAL_RULE && mode === "never" ? "ask" : mode,
         mandatory: mandatoryInAnyRun,
         steerable:
           mode === "never" &&

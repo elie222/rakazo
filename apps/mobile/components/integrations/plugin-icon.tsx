@@ -8,7 +8,11 @@ function siteIcon(site: string): Promise<string | null> {
   let icon = favicons.get(site);
   if (!icon) {
     icon = loadLinkFavicon(site)
-      .then((answer) => answer.icon)
+      .then((answer) => {
+        // A busy lookup answers "try again"; keep it out of the cache so a later view asks again.
+        if (answer.retry) favicons.delete(site);
+        return answer.icon;
+      })
       .catch(() => {
         favicons.delete(site);
         return null;

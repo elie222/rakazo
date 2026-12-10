@@ -1,5 +1,4 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ORPCError } from "@orpc/client";
 import type {
   AgentSkill,
   AgentSkillCatalogEntry,
@@ -11,21 +10,22 @@ import {
   isEmptyBotMemory,
   omittedMemoryKilobytes,
 } from "@rakazo/contracts/bot-memory";
-import { activeOrganizationForSpace, canShareWithOrganization } from "@rakazo/core";
-import { fetchFresh, writeSaved } from "@rakazo/core/query";
+import { activeOrganizationForSpace, canShareWithOrganization, sortOwnSkills } from "@rakazo/core";
+import { fetchFresh } from "@rakazo/core/query";
 import {
   Badge,
   Button,
   Checkbox,
   Field,
   FieldLabel,
+  FormActions,
   SectionHeading,
   Skeleton,
   Textarea,
 } from "@rakazo/ui-web";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@rakazo/ui-web/components/ui/tooltip";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Plus } from "lucide-react";
+import { ChevronRight, Download, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -34,15 +34,16 @@ import {
   reachesOtherSpaces,
   useOwnSpaces,
 } from "../../components/integrations/space-availability";
-import { downloadArtifactBytes } from "../../lib/pages/artifact-open";
-import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { SpaceRpcProvider, useSpaceRpc } from "../../lib/query/space-rpc";
+import { useSpaceQueries } from "../../lib/query/query";
+import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { useOrganizations } from "../../lib/spaces/organizations";
+import { memoryDocumentLabel, useMemoryDocumentActions } from "../settings/SharedNotesSettings";
 
 const NO_DOCS: MemoryDocument[] = [];
 const NO_SKILLS: AgentSkillCatalogEntry[] = [];
 
-const fieldClass = "mt-2 w-full font-mono text-body-sm leading-relaxed";
+const fieldClass =
+  "mt-2 w-full bg-background font-mono text-body-sm leading-relaxed md:text-body-sm";
 
 function rowClass(open: boolean): string {
   return `h-auto w-full justify-start whitespace-normal px-2.5 py-2.5 text-start ${open ? "bg-muted" : ""}`;
@@ -84,43 +85,6 @@ export function KnowledgeSection({
   );
 }
 
-/**
- * Each Space's shared memory documents, in Settings › Memory. Notes are Space content, so every
- * Space keeps its own, under its name when there is more than one.
- */
-export function SharedNotesSettings() {
-  const spaces = useOwnSpaces();
-  if (spaces.length === 0) return null;
-  return (
-    <section className="space-y-3" data-testid="space-memory-documents">
-      <div>
-        <SectionHeading variant="heading">
-          <Trans>Shared notes</Trans>
-        </SectionHeading>
-        <p className="mt-1 text-body-sm text-muted-foreground">
-          <Trans>Every bot in a space reads its notes and keeps them up to date.</Trans>
-        </p>
-      </div>
-      {spaces.map((space) => (
-        <SpaceRpcProvider key={space.id} spaceId={space.id}>
-          <div className="space-y-2" data-testid={`space-memory-${space.id}`}>
-            {spaces.length > 1 ? (
-              <SectionHeading variant="label">{space.name}</SectionHeading>
-            ) : null}
-            <MemoryDocumentList input={{ scope: "user" }} testId="space-memory-list" />
-          </div>
-        </SpaceRpcProvider>
-      ))}
-    </section>
-  );
-}
-
-type MemoryChange = { kind: "save" | "remove" | "download"; doc: MemoryDocument };
-
-function isConflict(error: unknown): boolean {
-  return error instanceof ORPCError && error.code === "CONFLICT";
-}
-
 function MemoryDocumentList({
   input,
   testId,
@@ -136,7 +100,6 @@ function MemoryDocumentList({
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
-  const queryClient = useQueryClient();
   const list = queries.memory.list.queryOptions({ input });
   // Bots write memory as they run, so every open refreshes behind the cached list.
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
@@ -161,64 +124,17 @@ function MemoryDocumentList({
   const [loadedRevision, setLoadedRevision] = useState<number | undefined>();
   const [conflicted, setConflicted] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const change = useSave({
-    save: async ({ kind, doc }: MemoryChange, rpc) => {
-      if (kind === "download") {
-        const latest = (await fetchFresh(queryClient, list)).find((entry) => entry.id === doc.id);
-        if (!latest) throw new Error("Document unavailable");
-        downloadArtifactBytes(
-          latest.path.split("/").at(-1) ?? latest.path,
-          "text/markdown",
-          new TextEncoder().encode(latest.content),
-        );
-        return;
-      }
-      if (kind === "remove") {
-        await rpc.memory.remove({ documentId: doc.id });
-        await setDocs((current) => current.filter((entry) => entry.id !== doc.id));
-        return;
-      }
-      const updated = await rpc.memory.update({
-        documentId: doc.id,
-        content: draft,
-        expectedRevision: loadedRevision,
-      });
-      await setDocs((current) =>
-        current.map((entry) => (entry.id === updated.id ? updated : entry)),
-      );
-    },
-    stale: ({ kind }) =>
-      kind === "download"
-        ? []
-        : [list.queryKey, ...(budgetOptions ? [budgetOptions.queryKey] : [])],
+  const { change, busy, actionError } = useMemoryDocumentActions({
+    list,
+    extraStaleKeys: budgetOptions ? [budgetOptions.queryKey] : [],
+    getDraft: () => draft,
+    getExpectedRevision: () => loadedRevision,
     onSaved: (_saved, { kind }) => {
       if (kind !== "download") closeDoc();
     },
-    onFailed: async (failure, { kind }) => {
-      if (kind !== "save" || !isConflict(failure)) return;
-      setConflicted(true);
-      try {
-        await fetchFresh(queryClient, list);
-      } catch {
-        // Keep the draft and conflict state even if refreshing fails.
-      }
-    },
+    onConflict: () => setConflicted(true),
   });
-  const busy = change.pending;
-  const actionError =
-    change.error && !(change.input?.kind === "save" && isConflict(change.error))
-      ? change.input?.kind === "remove"
-        ? t`Could not remove`
-        : change.input?.kind === "save"
-          ? t`Could not save`
-          : t`Could not load`
-      : null;
   const error = actionError ?? (listQuery.isError ? t`Could not load` : null);
-
-  /** What the save confirmed shows at once, even when the list cannot be read again. */
-  function setDocs(update: (current: MemoryDocument[]) => MemoryDocument[]) {
-    return writeSaved(queryClient, list.queryKey, (current) => update(current ?? []));
-  }
 
   function openDoc(doc: MemoryDocument) {
     setLoadedRevision(doc.revision);
@@ -248,119 +164,148 @@ function MemoryDocumentList({
           {label ?? <Trans>Memory</Trans>}
         </SectionHeading>
       ) : null}
-      <div
-        data-testid={testId}
-        className={compact ? "rounded-xl bg-muted/50 p-4" : "rounded-xl bg-muted/50 px-4 py-1.5"}
-      >
-        {error ? <div className="pb-2 text-body-sm text-destructive">{error}</div> : null}
+      <div data-testid={testId} className="overflow-hidden rounded-xl bg-muted/50">
+        {error ? <div className="px-4 pt-3 pb-1 text-body-sm text-destructive">{error}</div> : null}
         {kb > 0 ? (
-          <p className="pb-2 text-body-sm text-muted-foreground" data-testid="memory-budget-note">
+          <p
+            className="px-4 pt-3 pb-1 text-body-sm text-muted-foreground"
+            data-testid="memory-budget-note"
+          >
             {t`About ${kb} KB of memory no longer reaches the bot.`}
           </p>
         ) : null}
         {conflicted ? (
-          <div className="pb-2 text-body-sm text-destructive">
+          <div className="px-4 pt-3 pb-1 text-body-sm text-destructive">
             <Trans>Document changed. Reopen to edit the latest version.</Trans>
           </div>
         ) : null}
-        {loading ? <Skeleton className="h-10 w-full" /> : null}
+        {loading ? (
+          <div className="p-4">
+            <Skeleton className="h-9 w-full" />
+          </div>
+        ) : null}
         {!compact && !loading && docs.length === 0 && !error ? (
-          <div className="py-1 text-body-sm text-muted-foreground">
+          <div className="px-4 py-3 text-body-sm text-muted-foreground">
             <Trans>Nothing remembered yet</Trans>
           </div>
         ) : null}
         <div>
-          {(compact && !showAll ? docs.slice(0, 5) : docs).map((doc) => (
-            <div key={doc.id} className="border-b border-border last:border-0">
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => (openId === doc.id ? closeDoc() : openDoc(doc))}
-                  className="-ms-2 h-auto min-w-0 flex-1 justify-start whitespace-normal px-2 py-2.5 text-start"
-                >
-                  <span
-                    className="min-w-0 truncate text-body font-normal text-foreground"
-                    dir="auto"
-                  >
-                    {doc.path}
-                  </span>
-                </Button>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={<Button variant="ghost" size="icon" />}
-                    aria-label={t`Download`}
+          {(compact && !showAll ? docs.slice(0, 5) : docs).map((doc) => {
+            const isOpen = openId === doc.id;
+            const title = memoryDocumentLabel(
+              doc.path,
+              {
+                main: t`Main memory`,
+                archive: t`Archive`,
+              },
+              docs.map((entry) => entry.path),
+            );
+            return (
+              <div key={doc.id} className="border-b border-border last:border-0">
+                <div className="flex items-center gap-2 pe-2 transition-colors duration-150 hover:bg-accent/50">
+                  <button
+                    type="button"
                     disabled={busy}
-                    onClick={() => change.run({ kind: "download", doc })}
+                    aria-expanded={isOpen}
+                    onClick={() => (isOpen ? closeDoc() : openDoc(doc))}
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-2 py-2.5 ps-4 pe-2 text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
                   >
-                    <Download className="size-4" />
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <Trans>Download</Trans>
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-              {openId === doc.id ? (
-                <div className="pb-2">
-                  <Textarea
-                    aria-label={doc.path}
-                    disabled={busy}
-                    readOnly={readOnly}
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    rows={Math.min(16, Math.max(4, draft.split("\n").length + 1))}
-                    className={fieldClass}
-                    dir="auto"
-                  />
-                  {readOnly ? null : (
-                    <div className="mt-2 flex gap-2">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        type="button"
-                        disabled={busy || conflicted || draft === doc.content}
-                        onClick={() => change.run({ kind: "save", doc })}
+                    <ChevronRight
+                      className={`size-4 shrink-0 text-muted-foreground transition-transform duration-150 rtl:rotate-180 ${isOpen ? "rotate-90 rtl:rotate-90" : ""}`}
+                      aria-hidden
+                    />
+                    <span
+                      className="min-w-0 truncate text-body font-normal text-foreground"
+                      dir="auto"
+                    >
+                      {title}
+                    </span>
+                  </button>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={<Button variant="ghost" size="icon" />}
+                      aria-label={t`Download`}
+                      disabled={busy}
+                      onClick={() => change.run({ kind: "download", doc })}
+                    >
+                      <Download className="size-4" />
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <Trans>Download</Trans>
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
+                {isOpen ? (
+                  <div className="px-4 pb-4 pt-1">
+                    <Textarea
+                      aria-label={title}
+                      disabled={busy}
+                      readOnly={readOnly}
+                      value={draft}
+                      onChange={(event) => setDraft(event.target.value)}
+                      rows={Math.min(16, Math.max(4, draft.split("\n").length + 1))}
+                      className="w-full bg-background font-mono text-body-sm leading-relaxed md:text-body-sm"
+                      dir="auto"
+                    />
+                    {readOnly ? null : (
+                      <FormActions
+                        className="mt-3"
+                        destructive={
+                          isDeletableMemoryDocument(doc.path) ? (
+                            <Button
+                              variant="ghost"
+                              type="button"
+                              disabled={busy}
+                              onClick={() => remove(doc)}
+                              size="sm"
+                              className="text-destructive"
+                            >
+                              {confirmingDelete ? (
+                                <Trans>Confirm delete</Trans>
+                              ) : (
+                                <Trans>Delete</Trans>
+                              )}
+                            </Button>
+                          ) : null
+                        }
                       >
-                        <Trans>Save</Trans>
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        type="button"
-                        disabled={busy}
-                        onClick={closeDoc}
-                        size="sm"
-                      >
-                        <Trans>Cancel</Trans>
-                      </Button>
-                      {isDeletableMemoryDocument(doc.path) ? (
                         <Button
                           variant="ghost"
                           type="button"
                           disabled={busy}
-                          onClick={() => remove(doc)}
+                          onClick={closeDoc}
                           size="sm"
-                          className="ml-auto text-destructive"
                         >
-                          {confirmingDelete ? <Trans>Confirm delete</Trans> : <Trans>Delete</Trans>}
+                          <Trans>Cancel</Trans>
                         </Button>
-                      ) : null}
-                    </div>
-                  )}
-                </div>
-              ) : null}
-            </div>
-          ))}
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          type="button"
+                          disabled={busy || conflicted || draft === doc.content}
+                          onClick={() => change.run({ kind: "save", doc })}
+                        >
+                          <Trans>Save</Trans>
+                        </Button>
+                      </FormActions>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
         {compact && docs.length > 5 && !showAll ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full text-muted-foreground"
-            onClick={() => setShowAll(true)}
-          >
-            <Trans>Show more</Trans>
-          </Button>
+          <div className="px-2 py-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full text-muted-foreground"
+              onClick={() => setShowAll(true)}
+            >
+              <Trans>Show more</Trans>
+            </Button>
+          </div>
         ) : null}
       </div>
     </section>
@@ -388,7 +333,18 @@ Steps the agent should follow.
 `;
 
 /** Your own skills in this space, plus the built-in ones; plugin skills are listed by plugin. */
-export function AgentSkills() {
+export function AgentSkills({
+  onCreateWithChat,
+  hideCreateButton = false,
+  hasExternalSkills = false,
+  createRequest = 0,
+}: {
+  onCreateWithChat?: () => void;
+  hideCreateButton?: boolean;
+  hasExternalSkills?: boolean;
+  /** Incrementing this opens the inline new-skill editor when controlled by a parent menu. */
+  createRequest?: number;
+} = {}) {
   const organizationList = useOrganizations();
   const canShare = canShareWithOrganization(activeOrganizationForSpace(organizationList));
   const organizationScopeId = useId();
@@ -401,7 +357,7 @@ export function AgentSkills() {
   // The same list the composer offers as skill mentions, so a change here shows there at once.
   const list = queries.agentSkills.list.queryOptions();
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
-  const skills = (listQuery.data ?? NO_SKILLS).filter((skill) => skill.source !== "plugin");
+  const skills = sortOwnSkills(listQuery.data ?? NO_SKILLS);
   const loading = listQuery.isPending;
   const [open, setOpen] = useState<AgentSkill | null>(null);
   const [creating, setCreating] = useState(false);
@@ -423,6 +379,24 @@ export function AgentSkills() {
     },
     [],
   );
+
+  const handledCreateRequest = useRef(createRequest);
+  const editorStateRef = useRef({ busy, creating, open: Boolean(open) });
+  editorStateRef.current = { busy, creating, open: Boolean(open) };
+
+  useEffect(() => {
+    if (createRequest <= handledCreateRequest.current) return;
+    handledCreateRequest.current = createRequest;
+    const state = editorStateRef.current;
+    if (state.busy || state.creating || state.open) return;
+    selection.current += 1;
+    setOpen(null);
+    setForOrganization(false);
+    setCreating(true);
+    setConfirmingDelete(false);
+    setDraft(NEW_SKILL_TEMPLATE);
+    setError(null);
+  }, [createRequest]);
 
   async function openSkill(entry: AgentSkillCatalogEntry) {
     if (busy) return;
@@ -502,7 +476,7 @@ export function AgentSkills() {
     <div data-testid="bot-knowledge-skills">
       {error ? <div className="px-2.5 pb-2 text-body-sm text-destructive">{error}</div> : null}
       {loading ? <Skeleton className="h-10 w-full" /> : null}
-      {!loading && skills.length === 0 && !editorOpen && !error ? (
+      {!loading && skills.length === 0 && !hasExternalSkills && !editorOpen && !error ? (
         <div className="px-2.5 py-1 text-body text-muted-foreground">
           <Trans>No skills yet</Trans>
         </div>
@@ -596,20 +570,40 @@ export function AgentSkills() {
             className={fieldClass}
             dir="auto"
           />
-          <div className="mt-2 flex items-center gap-2">
-            {!open?.readOnly ? (
-              <Button
-                variant="ghost"
-                type="button"
-                disabled={busy || !draft.trim() || (!creating && draft === open?.content)}
-                onClick={() => void save()}
-                className="bg-muted px-3 py-1.5 text-body-sm text-foreground disabled:opacity-50"
-              >
-                <Trans>Save</Trans>
-              </Button>
-            ) : null}
+          <FormActions
+            className="mt-3"
+            destructive={
+              open && (!open.readOnly || open.source === "builtin") ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void remove(open)}
+                  className={
+                    confirmingDelete ? "bg-destructive/10 text-destructive" : "text-destructive"
+                  }
+                >
+                  {confirmingDelete ? (
+                    open.source === "builtin" ? (
+                      <Trans>Confirm removal</Trans>
+                    ) : reachesOtherSpaces(open.availability, spaceCount) ? (
+                      <Trans>Remove from every space?</Trans>
+                    ) : (
+                      <Trans>Confirm delete</Trans>
+                    )
+                  ) : open.source === "builtin" ? (
+                    <Trans>Remove</Trans>
+                  ) : (
+                    <Trans>Delete</Trans>
+                  )}
+                </Button>
+              ) : null
+            }
+          >
             <Button
               variant="ghost"
+              size="sm"
               type="button"
               disabled={busy}
               onClick={() => {
@@ -618,39 +612,33 @@ export function AgentSkills() {
                 setCreating(false);
                 setConfirmingDelete(false);
               }}
-              className="px-3 py-1.5 text-body-sm text-muted-foreground"
+              className="text-muted-foreground"
             >
               {open?.readOnly ? <Trans>Close</Trans> : <Trans>Cancel</Trans>}
             </Button>
-            {open && !open.readOnly ? (
+            {!open?.readOnly ? (
               <Button
-                variant="ghost"
+                variant="secondary"
+                size="sm"
                 type="button"
-                disabled={busy}
-                onClick={() => void remove(open)}
-                className={`ms-auto px-3 py-1.5 text-body-sm ${
-                  confirmingDelete ? "bg-destructive/10 text-destructive" : "text-destructive"
-                }`}
+                disabled={busy || !draft.trim() || (!creating && draft === open?.content)}
+                onClick={() => void save()}
               >
-                {confirmingDelete ? (
-                  reachesOtherSpaces(open.availability, spaceCount) ? (
-                    <Trans>Remove from every space?</Trans>
-                  ) : (
-                    <Trans>Confirm delete</Trans>
-                  )
-                ) : (
-                  <Trans>Delete</Trans>
-                )}
+                <Trans>Save</Trans>
               </Button>
             ) : null}
-          </div>
+          </FormActions>
         </div>
-      ) : (
+      ) : hideCreateButton ? null : (
         <Button
           variant="ghost"
           type="button"
           disabled={busy}
           onClick={() => {
+            if (onCreateWithChat) {
+              onCreateWithChat();
+              return;
+            }
             selection.current += 1;
             setOpen(null);
             setForOrganization(false);

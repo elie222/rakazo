@@ -196,6 +196,7 @@ export default function Models() {
       grouped.set(entry.provider, {
         id: entry.provider,
         name: providerDisplayName(localizeModelEntry(entry)),
+        ...(entry.auth ? { auth: entry.auth } : {}),
       });
     }
     const all = [...grouped.values()];

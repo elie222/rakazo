@@ -303,7 +303,12 @@ describe("legacy session probe", () => {
     await expect(pending).resolves.toEqual(isolatedChoice());
     expect(state.partitioned.cookies.get).not.toHaveBeenCalled();
     expect(state.fromPartition).toHaveBeenCalledOnce();
-    expect(state.writeFile).not.toHaveBeenCalled();
+    expect(state.writeFile).toHaveBeenCalledOnce();
+    expect(state.writeFile).toHaveBeenCalledWith(
+      expect.stringContaining("isolated-partition-"),
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      "utf8",
+    );
     expect(probe.webContents.stop).toHaveBeenCalledOnce();
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);

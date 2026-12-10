@@ -13,6 +13,7 @@ import {
 } from "../../lib/calls/call-session";
 import { useEventListener } from "../../lib/use-event-listener";
 import { CallWindow } from "./CallWindow";
+import { SpeechRateButton } from "./SpeechRateButton";
 
 const BARS = [9, 15, 21, 15, 9];
 const TRANSCRIPT_LINES = 4;
@@ -75,6 +76,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
           <ChevronDown />
         </Button>
         <span className="flex-1" />
+        {!ringing && <SpeechRateButton />}
         <Button
           variant="ghost"
           size="icon"

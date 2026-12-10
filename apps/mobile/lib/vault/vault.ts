@@ -62,6 +62,7 @@ export function vaultItemSubtitle(item: BotSecretMetadata): string {
   return sharedSubtitle(item, {
     apiKey: t`API key`,
     expires: (date) => t`Expires ${date}`,
+    expired: (date) => t`Expired ${date}`,
   });
 }
 

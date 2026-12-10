@@ -364,6 +364,7 @@ Chinese guides cover [self-hosting](./docs/zh-CN/self-host.md), [models](./docs/
 - [Sign-in and accounts](./docs/self-host-accounts.md)
 - [Models](./docs/self-host-models.md)
 - [Tools and integrations](./docs/self-host-integrations.md)
+- [Credential proxy for bot shells](./docs/self-host-credential-proxy.md)
 - [Computer providers](./docs/self-host-sandbox-providers.md)
 - [Docker computers](./docs/self-host-docker-computers.md)
 - [Kubernetes / k3s installation](./docs/self-host-kubernetes.md) ([한국어](./docs/ko-KR/self-host-kubernetes.md))

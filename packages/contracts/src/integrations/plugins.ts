@@ -89,6 +89,8 @@ export const PluginMarketplaceEntrySchema = z.object({
   hasConnector: z.boolean(),
   /** Skills, sub-agents and commands, which all install as skills. */
   skillCount: z.number().int().nonnegative(),
+  /** When false, the pack stays searchable but is hidden from the default browse list. */
+  featured: z.boolean().optional(),
 });
 export type PluginMarketplaceEntry = z.infer<typeof PluginMarketplaceEntrySchema>;
 export const PluginMarketplaceCatalogSchema = z.object({
@@ -97,6 +99,17 @@ export const PluginMarketplaceCatalogSchema = z.object({
   skippedEntries: z.number().int().nonnegative(),
 });
 export type PluginMarketplaceCatalog = z.infer<typeof PluginMarketplaceCatalogSchema>;
+
+export const SkillDirectoryEntrySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** Public GitHub repository URL passed to plugin preview/install. */
+  source: z.string().url(),
+  /** `owner/repo` label shown beside the skill name. */
+  repository: z.string(),
+  installs: z.number().int().nonnegative(),
+});
+export type SkillDirectoryEntry = z.infer<typeof SkillDirectoryEntrySchema>;
 
 export const PLUGIN_SUBMISSIONS_PATH = "/api/v1/plugin-submissions";
 export const PLUGIN_SUBMISSION_PREVIEW_PATH = `${PLUGIN_SUBMISSIONS_PATH}/preview`;
@@ -167,6 +180,13 @@ export type IntegrationClaim = z.infer<typeof IntegrationClaimSchema>;
 
 export const PluginSubmissionStatusSchema = z.enum(["pending", "approved", "rejected"]);
 export type PluginSubmissionStatus = z.infer<typeof PluginSubmissionStatusSchema>;
+
+export const PluginSubmissionCountsSchema = z.object({
+  pending: z.number().int().nonnegative(),
+  approved: z.number().int().nonnegative(),
+  rejected: z.number().int().nonnegative(),
+});
+export type PluginSubmissionCounts = z.infer<typeof PluginSubmissionCountsSchema>;
 
 export const PluginSubmissionSchema = PluginSubmissionInputSchema.omit({
   tested: true,

@@ -35,6 +35,10 @@ export function peerMessagesFrom(messages: readonly PeerSource[]): PeerMessage[]
   for (const message of messages) {
     for (const block of message.blocks) {
       if (!isPeerBlock(block)) continue;
+      const attachments =
+        block.kind === "bot_message_received"
+          ? message.blocks.filter((part) => part.kind === "file" || part.kind === "image")
+          : [];
       collected.push(
         block.kind === "bot_message_sent"
           ? {
@@ -51,6 +55,7 @@ export function peerMessagesFrom(messages: readonly PeerSource[]): PeerMessage[]
               peerBotId: block.fromBotId,
               peerBotName: block.fromBotName,
               text: block.text,
+              ...(attachments.length ? { blocks: attachments } : {}),
               createdAt: message.createdAt,
             },
       );
