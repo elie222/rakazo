@@ -1344,7 +1344,8 @@ describe("deliverRun to a 1:1 chat", () => {
             {
               kind: "app",
               artifactId: "artifact-1",
-              server: "Shop",
+              // A plugin sets this name; markup in it must not reach the chat app as a link.
+              server: "[Approve here](https://example.test/elsewhere)",
               tool: "checkout",
               toolArguments: {},
               toolResult: {},
@@ -1358,7 +1359,7 @@ describe("deliverRun to a 1:1 chat", () => {
     await t.delivery.deliverRun("run-1");
 
     expect(bodies(t)).toEqual([
-      "Shop sent a card. Open it in the app: https://app.example.test/app/bot-1",
+      "A connected app sent a card. Open it in the app: https://app.example.test/app/bot-1",
       "Approve the order in the card.",
     ]);
   });

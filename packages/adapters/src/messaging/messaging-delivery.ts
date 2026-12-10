@@ -903,10 +903,7 @@ function extractText(
           const ask = chatAppAskText(block as MessageBlock, options.appUrl);
           return ask ? [ask] : [];
         }
-        if (options.appCards && block?.kind === "app") {
-          const card = chatAppCardText(block as MessageBlock, options.appUrl);
-          return card ? [card] : [];
-        }
+        if (options.appCards && block?.kind === "app") return [chatAppCardText(options.appUrl)];
         if (options.asks && block?.kind === "computer") {
           const takeover = chatAppTakeoverText(block as Parameters<typeof chatAppTakeoverText>[0]);
           return takeover ? [takeover] : [];

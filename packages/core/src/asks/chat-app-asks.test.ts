@@ -4,7 +4,6 @@ import {
   CHAT_APP_ASK_NOTE,
   CHAT_APP_TAKEOVER_NOTE,
   chatAppAskText,
-  chatAppCardText,
   chatAppTakeoverText,
 } from "./chat-app-asks.js";
 
@@ -85,20 +84,5 @@ describe("chatAppTakeoverText", () => {
 
   it("adds nothing once the request is no longer pending", () => {
     expect(chatAppTakeoverText({ kind: "computer", state: "Done", text: "x" })).toBeUndefined();
-  });
-});
-
-describe("chatAppCardText", () => {
-  it("names a connected app's card and says to open it in the app", () => {
-    const card = {
-      kind: "app" as const,
-      artifactId: "artifact-1",
-      server: "  ",
-      tool: "checkout",
-      toolArguments: {},
-      toolResult: {},
-    };
-    expect(chatAppCardText(card)).toBe("A connected app sent a card. (Open it in the app.)");
-    expect(chatAppCardText({ kind: "text", text: "Hello" })).toBeUndefined();
   });
 });
