@@ -375,8 +375,11 @@ export function spacesRoutes(ctx: RouterContext) {
         | null = null;
       if (requested && eagerRequested) {
         const settled = await eagerRequested;
-        if (settled.ok) eagerResult = settled.value;
-        else if (!(settled.error instanceof IsolationError)) throw settled.error;
+        if (settled.ok && settled.value[0].threadId === requested.threadId) {
+          eagerResult = settled.value;
+        } else if (!settled.ok && !(settled.error instanceof IsolationError)) {
+          throw settled.error;
+        }
       }
       const [thread, routines] = eagerResult
         ? eagerResult

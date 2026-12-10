@@ -1,6 +1,6 @@
 import type { Auth } from "@rakazo/auth";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, requireMembershipStatus, SpacePausedError } from "@rakazo/db";
+import { IsolationError, requireMembershipStatus, SpacePausedError, spacePaused } from "@rakazo/db";
 import { enrichLogContext, warnExpectedFailure } from "@rakazo/logging";
 import type { Hono, MiddlewareHandler } from "hono";
 
@@ -85,7 +85,11 @@ export function requestSessions({ auth, prisma }: { auth: Auth; prisma: PrismaCl
     const resolved = await requestSession(request, false, spaceId ?? undefined);
     const actor = resolved?.actor ?? null;
     if (actor) enrichLogContext({ "user.id": actor.userId, "space.id": actor.spaceId });
-    if (actor && resolved?.spacePaused) {
+    if (
+      actor &&
+      (resolved?.spacePaused === true ||
+        (resolved?.spacePaused === undefined && (await spacePaused(prisma, actor.spaceId))))
+    ) {
       const refusal = new SpacePausedError();
       warnExpectedFailure("session refused: space paused", refusal);
       throw refusal;
