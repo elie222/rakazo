@@ -32,6 +32,7 @@ function deps(
     senderRunning?: boolean;
     alreadyDelivered?: unknown;
     replyParentMissing?: boolean;
+    replyParentRunId?: string;
     targetArchived?: boolean;
     requesterArchived?: boolean;
     /** Simulate a unique (threadId, clientNonce) race after both retries miss. */
@@ -53,7 +54,10 @@ function deps(
         where?: { threadId_clientNonce?: unknown; threadId?: string; id?: string };
       }) => {
         if (args.where?.threadId_clientNonce) return options.alreadyDelivered ?? null;
-        if (args.where?.threadId) return options.replyParentMissing ? null : { id: args.where.id };
+        if (args.where?.threadId)
+          return options.replyParentMissing
+            ? null
+            : { id: args.where.id, runId: options.replyParentRunId };
         return {
           blocks: options.hopBlocks ?? [],
           ...(options.replyToBlocks
@@ -783,9 +787,23 @@ describe("messaging another bot", () => {
     expect(harness.tx.run.create).toHaveBeenCalledOnce();
   });
 
+  const originalRequest = {
+    id: "original-request",
+    blocks: [
+      {
+        kind: "bot_message_sent",
+        toBotId: "bot-sender",
+        toBotName: "Researcher",
+        text: "Find the appointment date.",
+        intent: "request",
+      },
+    ],
+  };
+
   it.each(["result", "fyi"] as const)("links a %s to the still-open request", async (intent) => {
     const harness = deps({
       ...updateExchange,
+      replyParentRunId: "peer-run",
       hopBlocks: [
         {
           kind: "bot_message_received",
@@ -797,20 +815,13 @@ describe("messaging another bot", () => {
         },
       ],
     });
-    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
-      {
-        id: "original-request",
-        blocks: [
-          {
-            kind: "bot_message_sent",
-            toBotId: "bot-sender",
-            toBotName: "Researcher",
-            text: "Find the appointment date.",
-            intent: "request",
-          },
-        ],
-      },
-    ] as never);
+    harness.tx.run.findFirst.mockResolvedValueOnce({ id: run.id }).mockResolvedValueOnce({
+      sourceMessage: { replyToMessageId: originalRequest.id },
+    });
+    const newerRequest = { ...originalRequest, id: "unrelated-request" };
+    harness.tx.message.findMany.mockResolvedValue(
+      intent === "fyi" ? [newerRequest, originalRequest] : [originalRequest],
+    );
 
     await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
       bot_id: "bot-target",
@@ -832,6 +843,24 @@ describe("messaging another bot", () => {
     );
   });
 
+  it("keeps an unrelated FYI on its exchange even when the peer has an open request", async () => {
+    const harness = deps(updateExchange);
+    harness.tx.message.findMany.mockImplementation(async ({ where }) =>
+      where.runId === run.id ? [] : [originalRequest],
+    );
+
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "My notes include the report.",
+      intent: "fyi",
+    });
+
+    expect(harness.tx.message.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ replyToMessageId: "incoming-update" }),
+    });
+    expect(harness.tx.run.create).not.toHaveBeenCalled();
+  });
+
   const recentReceipts = Array.from({ length: 101 }, (_, i) => ({
     id: `receipt-${i}`,
     blocks: [
@@ -844,6 +873,47 @@ describe("messaging another bot", () => {
       },
     ],
   }));
+
+  it("marks a returning FYI unread when it wakes a peer and request history is incomplete", async () => {
+    const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
+    harness.tx.run.findFirst.mockResolvedValueOnce({ id: run.id }).mockResolvedValueOnce({
+      sourceMessage: { replyToMessageId: originalRequest.id },
+    });
+    harness.tx.message.findMany.mockResolvedValue(recentReceipts);
+    harness.tx.steeringMessage.count.mockResolvedValue(1);
+
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "My notes include the report.",
+      intent: "fyi",
+    });
+
+    expect(harness.tx.run.create).toHaveBeenCalledOnce();
+    expect(harness.unreadMarks()).toHaveLength(1);
+  });
+
+  it("bounds the delivery activity lookup and wakes the peer if history is incomplete", async () => {
+    const harness = deps(updateExchange);
+    const activity = {
+      id: "tool-work",
+      role: "bot",
+      blocks: [{ kind: "progress", text: "Reading notes", activity: true }],
+    };
+    harness.tx.message.findMany.mockImplementation(async ({ where, take }) =>
+      where.runId === run.id ? Array.from({ length: take ?? 101 }, () => activity) : [],
+    );
+
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "My notes include the report.",
+      intent: "result",
+    });
+
+    expect(harness.tx.message.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ runId: run.id }), take: 101 }),
+    );
+    expect(harness.tx.run.create).toHaveBeenCalledOnce();
+  });
 
   it("keeps an unlinked result visible when older requests cannot be ruled out", async () => {
     const harness = deps();

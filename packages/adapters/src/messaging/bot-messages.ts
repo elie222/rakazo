@@ -88,8 +88,9 @@ export async function loadBotMessageContext(
       // A late result may have no link or reply to an interim update. Keep it visible if
       // it answers a request or when the available receipts cannot rule one out.
       (source !== null &&
-        (await findOpenRequestTo(prisma, source.threadId, context.fromBotId, source.seq)) !==
-          "none"));
+        (await findOpenRequestTo(prisma, source.threadId, context.fromBotId, {
+          beforeSeq: source.seq,
+        })) !== "none"));
   const repliesToRequest = reportUpdate || (context.intent === "fyi" && repliesToOwnRequest);
   return {
     ...context,
@@ -101,6 +102,7 @@ export async function loadBotMessageContext(
 
 /** How many peer receipts to decrypt while holding the thread's delivery lock. */
 const OPEN_REQUEST_LOOKBACK = 100;
+const DELIVERY_ACTIVITY_LOOKBACK = 100;
 type OpenRequest = { id: string } | "none" | "unknown";
 
 /**
@@ -111,7 +113,7 @@ async function findOpenRequestTo(
   prisma: Pick<PrismaClient, "message">,
   threadId: string,
   peerBotId: string,
-  beforeSeq?: number,
+  { beforeSeq, requestId }: { beforeSeq?: number; requestId?: string } = {},
 ): Promise<OpenRequest> {
   const recent = await prisma.message.findMany({
     where: {
@@ -143,11 +145,14 @@ async function findOpenRequestTo(
       } else if (
         block.kind === "bot_message_sent" &&
         block.toBotId === peerBotId &&
-        (block.intent === undefined || block.intent === "request" || block.intent === "question") &&
-        !answered.has(message.id)
+        (block.intent === undefined || block.intent === "request" || block.intent === "question")
       ) {
-        if (unlinkedResults === 0) return { id: message.id };
-        unlinkedResults -= 1;
+        const explicitlyAnswered = answered.has(message.id);
+        const open = !explicitlyAnswered && unlinkedResults === 0;
+        if (message.id === requestId || (requestId === undefined && open)) {
+          return open ? { id: message.id } : "none";
+        }
+        if (!explicitlyAnswered && unlinkedResults > 0) unlinkedResults -= 1;
       }
     }
   }
@@ -400,14 +405,13 @@ export async function messageBot(
           lease: runLeaseFor(deps, run.id),
         });
         // The peer may have cleared its chat since sending the update that woke this run.
-        const replyToPeer = proposedReplyTo
-          ? (
-              await tx.message.findUnique({
-                where: { id: proposedReplyTo, threadId: targetThreadId },
-                select: { id: true },
-              })
-            )?.id
-          : undefined;
+        const peerReply = proposedReplyTo
+          ? await tx.message.findUnique({
+              where: { id: proposedReplyTo, threadId: targetThreadId },
+              select: { id: true, runId: true },
+            })
+          : null;
+        const replyToPeer = peerReply?.id;
         const returningUpdate =
           returnFrom === undefined &&
           sourceContext?.fromBotId === target.id &&
@@ -415,6 +419,22 @@ export async function messageBot(
           isQuietPeerUpdate(sourceContext.intent) &&
           isQuietPeerUpdate(intent) &&
           !hasFiles;
+        const returningFyi = intent === "fyi" && returningUpdate;
+        // An FYI can only answer a request evidenced by the incoming update's own exchange.
+        const peerRun =
+          returningFyi && peerReply?.runId
+            ? await tx.run.findFirst({
+                where: {
+                  id: peerReply.runId,
+                  threadId: targetThreadId,
+                  botId: target.id,
+                  trigger: "bot_message",
+                  sourceMessage: { threadId: targetThreadId },
+                },
+                select: { sourceMessage: { select: { replyToMessageId: true } } },
+              })
+            : null;
+        const requestId = peerRun?.sourceMessage?.replyToMessageId ?? undefined;
         // An interim update's link must not mask the original request the delivery answers.
         const repliesToRequest =
           replyToPeer !== undefined &&
@@ -423,8 +443,8 @@ export async function messageBot(
             sourceContext.intent === "question");
         const openRequest =
           !repliesToRequest &&
-          (intent === "result" || intent === "status" || (intent === "fyi" && returningUpdate))
-            ? await findOpenRequestTo(tx, targetThreadId, sender.id)
+          (intent === "result" || intent === "status" || requestId !== undefined)
+            ? await findOpenRequestTo(tx, targetThreadId, sender.id, { requestId })
             : "none";
         const inferredRequestId = typeof openRequest === "object" ? openRequest.id : undefined;
         const replyToMessageId = inferredRequestId ?? replyToPeer;
@@ -433,8 +453,13 @@ export async function messageBot(
         const stopUpdateLoop =
           returningUpdate &&
           inferredRequestId === undefined &&
-          !(await runTurnedToUser(tx, run, { includeQueuedMessages: false }));
-        const unreadWithoutRun = stopUpdateLoop && openRequest === "unknown";
+          !(await runTurnedToUser(tx, run, {
+            includeQueuedMessages: false,
+            messageLimit: DELIVERY_ACTIVITY_LOOKBACK,
+          }));
+        const markUnread =
+          options?.forceUnread === true ||
+          (openRequest === "unknown" && (stopUpdateLoop || returningFyi));
         const inboundBlock: MessageBlock = {
           kind: "bot_message_received",
           fromBotId: sender.id,
@@ -443,7 +468,7 @@ export async function messageBot(
           hop,
           intent,
           returnToMessageId: outbound.id,
-          ...(options?.forceUnread || unreadWithoutRun ? { markUnread: true } : {}),
+          ...(markUnread ? { markUnread: true } : {}),
         };
         const inbound = await createThreadMessageInTransaction(tx, {
           threadId: targetThreadId,
@@ -451,7 +476,7 @@ export async function messageBot(
           blocks: [inboundBlock, ...files],
           replyToMessageId,
           clientNonce: deliveryKey,
-          markUnread: options?.forceUnread === true || unreadWithoutRun,
+          markUnread,
         });
         let nextRunId: string | undefined;
         if (!stopUpdateLoop) {
@@ -592,7 +617,12 @@ async function runTurnedToUser(
   {
     quietReply,
     includeQueuedMessages = true,
-  }: { quietReply?: { requesterId: string; text: string }; includeQueuedMessages?: boolean } = {},
+    messageLimit,
+  }: {
+    quietReply?: { requesterId: string; text: string };
+    includeQueuedMessages?: boolean;
+    messageLimit?: number;
+  } = {},
 ): Promise<boolean> {
   const steered = await prisma.steeringMessage.count({
     where: { runId: run.id, claimedAt: { not: null } },
@@ -613,7 +643,10 @@ async function runTurnedToUser(
       ],
     },
     select: { id: true, role: true, blocks: true, clientNonce: true },
+    take: messageLimit === undefined ? undefined : messageLimit + 1,
   });
+  // Incomplete history cannot establish that it is safe to skip a wakeup.
+  if (messageLimit !== undefined && posted.length > messageLimit) return true;
   return posted.some((message) => {
     if (message.role === "user") return true;
     const { blocks, intact } = readMessageBlocks(message);
