@@ -37,8 +37,9 @@ const TEAM_SIZE_OPTIONS = SIGNUP_SURVEY_TEAM_SIZES.map((value) => ({
 
 export function SignupSurvey({ onDone }: { onDone: () => void }) {
   const queries = useSpaceQueries();
-  const me = useQuery(queries.me.queryOptions()).data;
-  if (me?.onboardingWalkthrough) return <WalkthroughSignupSurvey onDone={onDone} />;
+  const me = useQuery(queries.me.queryOptions());
+  if (me.isPending) return null;
+  if (me.data?.onboardingWalkthrough) return <WalkthroughSignupSurvey onDone={onDone} />;
   return <ClassicSignupSurvey onDone={onDone} />;
 }
 
@@ -195,6 +196,21 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
     }
     const nextStep = steps[currentIndex + 1];
     if (nextStep) goTo(nextStep);
+  }
+
+  function skip() {
+    if (currentStep === "use") {
+      setUse(null);
+      setTeamSize(null);
+      goTo("source");
+      return;
+    }
+    if (currentStep === "team-size") {
+      setTeamSize(null);
+      goTo("source");
+      return;
+    }
+    next();
   }
 
   const isIntro = currentStep === "team" || currentStep === "routines" || currentStep === "models";
@@ -393,7 +409,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
         ) : (
           <button
             type="button"
-            onClick={next}
+            onClick={skip}
             className="mx-auto block py-2.5 text-body-lg font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             <Trans>Skip</Trans>

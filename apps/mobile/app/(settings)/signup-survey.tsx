@@ -64,6 +64,7 @@ export default function SignupSurvey() {
 function ClassicSignupSurvey() {
   const call = useContext(CallKeyboardContext);
   const sideInsets = useSideInsets();
+  const insets = useSafeAreaInsets();
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const stacked = useStackedSettings();
@@ -93,10 +94,15 @@ function ClassicSignupSurvey() {
     >
       <ScrollView
         style={sideInsets}
-        contentContainerStyle={[styles.classicContent, stacked && styles.compactContent]}
+        contentContainerStyle={[
+          styles.classicContent,
+          stacked && styles.compactContent,
+          { paddingTop: Math.max(insets.top + 16, 24) },
+        ]}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
       >
+        <Text style={styles.questionTitle}>{t`Welcome to Rakazo`}</Text>
         <SettingsGroup>
           <ClassicChoiceRow
             choices={uses}
@@ -243,6 +249,22 @@ function WalkthroughSignupSurvey() {
     }
     const nextStep = steps[currentIndex + 1];
     if (nextStep) goTo(nextStep);
+  }
+
+  function skip() {
+    hapticSelection();
+    if (currentStep === "use") {
+      setUse(undefined);
+      setTeamSize(undefined);
+      goTo("source");
+      return;
+    }
+    if (currentStep === "team-size") {
+      setTeamSize(undefined);
+      goTo("source");
+      return;
+    }
+    next();
   }
 
   function back() {
@@ -478,7 +500,7 @@ function WalkthroughSignupSurvey() {
             </Text>
           </Pressable>
         ) : (
-          <Pressable accessibilityRole="button" onPress={next} style={styles.skipButton}>
+          <Pressable accessibilityRole="button" onPress={skip} style={styles.skipButton}>
             <Text style={styles.skipLabel}>{t`Skip`}</Text>
           </Pressable>
         )}
