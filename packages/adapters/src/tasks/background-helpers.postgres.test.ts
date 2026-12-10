@@ -370,7 +370,6 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     const attempt = await system.attempt.create({
       data: {
         runId: h.run.id,
-        attemptNumber: 1,
         fence: 1,
         status: "running",
       },
