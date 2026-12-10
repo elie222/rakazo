@@ -64,7 +64,12 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
-import { createAccessGrant, listAccessGrants, revokeAccessGrant } from "../auth/access-grants.js";
+import {
+  createAccessGrant,
+  listAccessGrants,
+  listCreditCodes,
+  revokeAccessGrant,
+} from "../auth/access-grants.js";
 import { requireAdmin } from "../auth/admins.js";
 import type { BillingService } from "../billing/billing.js";
 import {
@@ -253,6 +258,10 @@ export function accountRoutes(ctx: RouterContext) {
       list: authed.accessGrants.list.handler(async ({ context }) => {
         await requireGrantAdmin(deps, context.actor);
         return listAccessGrants(deps.prisma);
+      }),
+      codes: authed.accessGrants.codes.handler(async ({ context }) => {
+        await requireGrantAdmin(deps, context.actor);
+        return listCreditCodes(deps.prisma, deps.env.creditCodes, deps.env.webOrigin);
       }),
       create: authed.accessGrants.create.handler(async ({ context, input }) => {
         await requireGrantAdmin(deps, context.actor);

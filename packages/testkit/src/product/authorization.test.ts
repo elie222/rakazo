@@ -850,6 +850,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["billing/claimReferral"],
       ["billing/redeemCreditCode", { code: "NOT-A-REAL-CODE" }],
       ["accessGrants/list"],
+      ["accessGrants/codes"],
       ["accessGrants/create"],
       ["accessGrants/revoke"],
       ["releaseFreshness"],
