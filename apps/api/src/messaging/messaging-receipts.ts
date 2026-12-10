@@ -44,6 +44,8 @@ export function createMessagingReceipts(
     (await messaging.setWorkingStatus?.(threadId, working, context("working-status"))) ?? false;
   const logFailure = (error: unknown) => getLogger().error("messaging receipt error", error);
   const later = (delay: number, run: () => Promise<void>) => {
+    // A check still in flight when the receipts stopped schedules nothing more.
+    if (stopped) return;
     const timer = setTimeout(() => {
       timers.delete(timer);
       run().catch(logFailure);
@@ -90,7 +92,10 @@ export function createMessagingReceipts(
     const until = Date.now() + WORKING_STATUS_MAX_MS;
     const show = async (): Promise<void> => {
       if (stopped) return;
-      if ((await handled()) || Date.now() >= until) return done(true);
+      const answered = (await handled()) || Date.now() >= until;
+      // Receipts stopped while the check ran: Slack drops the status on its own.
+      if (stopped) return;
+      if (answered) return done(true);
       if (!(await update(threadId))) return done(false);
       // A reply that went out while the status was being set would leave it showing.
       if (await handled()) return done(true);

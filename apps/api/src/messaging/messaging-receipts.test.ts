@@ -1,4 +1,5 @@
 import type { AdapterContext, MessagingPlatformDescriptor } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMessagingReceipts } from "./messaging-receipts.js";
@@ -227,6 +228,23 @@ describe("createMessagingReceipts", () => {
     expect(error).toHaveBeenCalledTimes(1);
   });
 
+  it("writes and schedules nothing for a check still in flight when the receipts stop", async () => {
+    const messaging = fakeMessaging({ workingStatus: true });
+    const receipts = createMessagingReceipts(messaging);
+    let hold: Promise<boolean> | undefined;
+    receipts.acknowledge(SLACK_THREAD, SLACK_HANDLE, () => hold ?? unhandled());
+    await vi.advanceTimersByTimeAsync(0);
+    const check = deferred<boolean>();
+    hold = check.promise;
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    receipts.stop();
+    check.resolve(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(workingUpdates(messaging)).toEqual([true]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("sends a thread's status updates in order, each as the thread stands", async () => {
     const messaging = fakeMessaging({ workingStatus: true });
     const receipts = createMessagingReceipts(messaging);
@@ -237,8 +255,9 @@ describe("createMessagingReceipts", () => {
     await vi.advanceTimersByTimeAsync(0);
     const sent: boolean[] = [];
     // The next write is slow, so an unordered one sent after it would land first.
+    const slow = deferred();
     messaging.setWorkingStatus.mockImplementationOnce(async (_thread, working) => {
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await slow.promise;
       sent.push(working);
       return true;
     });
@@ -250,6 +269,8 @@ describe("createMessagingReceipts", () => {
     firstHandled = true;
     secondHandled = true;
     await vi.advanceTimersByTimeAsync(61_000);
+    slow.resolve();
+    await vi.advanceTimersByTimeAsync(0);
     expect(sent.at(-1)).toBe(false);
   });
 

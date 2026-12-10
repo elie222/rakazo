@@ -897,6 +897,9 @@ describe("TeamChatBridge receipts", () => {
       providerHandle: "1700.1",
     });
     await expect(handled()).resolves.toBe(true);
+    // The run deleted that post again.
+    chat.outbound[0]!.providerHandle = "";
+    await expect(handled()).resolves.toBe(false);
     chat.outbound.length = 0;
     chat.change(id, { status: "delivered" });
     // Claimed: marked sent before its handle is known.

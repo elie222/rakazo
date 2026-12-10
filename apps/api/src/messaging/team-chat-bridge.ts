@@ -199,13 +199,13 @@ export class TeamChatBridge {
     if (!row?.runId) return false;
     // A run waiting on its owner is not working on a reply; its question goes to the thread.
     if (row.run?.status === "waiting_input" || row.run?.status === "waiting_takeover") return true;
-    // A run may answer by broadcast before it ends.
+    // A run may answer by broadcast before it ends; a deleted post is left with an empty handle.
     const broadcast = await count({
       idempotencyKey: {
         startsWith: teamChatBroadcastKeyPrefix(row.externalConversationId, row.runId),
       },
       status: "sent",
-      providerHandle: { not: null },
+      AND: [{ providerHandle: { not: null } }, { providerHandle: { not: "" } }],
     });
     return broadcast > 0;
   }
