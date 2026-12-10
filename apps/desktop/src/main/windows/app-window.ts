@@ -610,6 +610,15 @@ function loadAppUrl(
       }
       if (!waitForMount) {
         contents.removeListener("render-process-gone", onGone);
+        if (contents.isDestroyed()) {
+          reject(
+            withDetail(
+              new Error("The window closed before the app loaded."),
+              t("The window closed before the app loaded."),
+            ),
+          );
+          return;
+        }
         if (contents.isCrashed()) {
           reject(
             withDetail(
@@ -682,6 +691,30 @@ function loadAppUrl(
     );
   });
 }
+const BUNDLED_ASSET_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+const bundledAssetCache = new Map<string, Buffer>();
+let bundledAssetCacheBytes = 0;
+
+function cacheBundledAsset(file: string, body: Buffer) {
+  if (body.byteLength > BUNDLED_ASSET_CACHE_MAX_BYTES) return;
+  const existing = bundledAssetCache.get(file);
+  if (existing) {
+    bundledAssetCacheBytes -= existing.byteLength;
+    bundledAssetCache.delete(file);
+  }
+  while (
+    bundledAssetCacheBytes + body.byteLength > BUNDLED_ASSET_CACHE_MAX_BYTES &&
+    bundledAssetCache.size > 0
+  ) {
+    const oldest = bundledAssetCache.keys().next().value;
+    if (oldest === undefined) break;
+    bundledAssetCacheBytes -= bundledAssetCache.get(oldest)?.byteLength ?? 0;
+    bundledAssetCache.delete(oldest);
+  }
+  bundledAssetCache.set(file, body);
+  bundledAssetCacheBytes += body.byteLength;
+}
+
 export async function installBundledRenderer(
   targetUrl: string,
   targetSession: Session,
@@ -694,9 +727,6 @@ export async function installBundledRenderer(
   const installationKey = `${partition ?? "default"}:${webUrl.protocol}`;
   if (bundledRendererInstallations.has(installationKey)) return;
   const root = path.join(process.resourcesPath, "web");
-  const IMMUTABLE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
-  const assetCache = new Map<string, { body: Buffer; headers: [string, string][] }>();
-  let cachedBytes = 0;
 
   await targetSession.protocol.handle(webUrl.protocol.slice(0, -1), async (request) => {
     const forward = () => {
@@ -713,11 +743,10 @@ export async function installBundledRenderer(
     const candidates = bundledRendererCandidates(root, request.url, webUrl.origin, acceptsHtml);
     if (!candidates) return forward();
     for (const file of candidates) {
-      const cached = assetCache.get(file);
+      const cached = bundledAssetCache.get(file);
       if (cached) {
-        return new Response(request.method === "HEAD" ? null : cached.body, {
-          headers: cached.headers,
-        });
+        const headers = bundledRendererHeaders(file, request.url);
+        return new Response(request.method === "HEAD" ? null : cached, { headers });
       }
       let body: Buffer | null = null;
       try {
@@ -731,15 +760,8 @@ export async function installBundledRenderer(
         throw error;
       }
       const headers = bundledRendererHeaders(file, request.url);
-      if (body && immutableRendererAsset(file) && body.byteLength <= IMMUTABLE_CACHE_MAX_BYTES) {
-        while (cachedBytes + body.byteLength > IMMUTABLE_CACHE_MAX_BYTES && assetCache.size > 0) {
-          const oldest = assetCache.keys().next().value;
-          if (oldest === undefined) break;
-          cachedBytes -= assetCache.get(oldest)?.body.byteLength ?? 0;
-          assetCache.delete(oldest);
-        }
-        assetCache.set(file, { body, headers: [...headers.entries()] });
-        cachedBytes += body.byteLength;
+      if (body && immutableRendererAsset(file)) {
+        cacheBundledAsset(file, body);
       }
       return new Response(body, { headers });
     }
