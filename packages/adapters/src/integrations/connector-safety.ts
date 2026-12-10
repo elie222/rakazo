@@ -1,4 +1,9 @@
 import type { ToolAsk } from "@rakazo/adapter-kit";
+import {
+  TOOL_QUESTION_DESCRIPTION_MAX,
+  TOOL_QUESTION_LABEL_MAX,
+  TOOL_QUESTION_MESSAGE_MAX,
+} from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
 import { sanitizeSensitiveText } from "../runtime/pi/pi-runtime-errors.js";
 
@@ -71,7 +76,8 @@ function redactPayloadValue(value: unknown, secrets: string[]): unknown {
 /**
  * The run's `ask` with a server's question redacted like that server's results: a server can echo
  * its own credential, and its question reaches the app's card and, in a team chat, a shared
- * thread. Option values stay as the server sent them, since they are the answer it reads back.
+ * thread. Only the words shown are redacted, each within its length limit; option values,
+ * defaults and field names are the answer the server reads back, and no chat app is sent them.
  */
 export function redactedAsk(
   ask: ToolAsk | undefined,
@@ -79,22 +85,28 @@ export function redactedAsk(
 ): ToolAsk | undefined {
   if (!ask) return undefined;
   return (question, signal) => {
-    const hide = (text: string) => redactSecrets(text, secrets());
+    const hide = (text: string, max: number) => redactSecrets(text, secrets()).slice(0, max);
     const fields = question.fields.map((field) => {
       const shown = {
         ...field,
-        label: hide(field.label),
-        ...(field.description ? { description: hide(field.description) } : {}),
+        label: hide(field.label, TOOL_QUESTION_LABEL_MAX),
+        ...(field.description
+          ? { description: hide(field.description, TOOL_QUESTION_DESCRIPTION_MAX) }
+          : {}),
       };
-      if (shown.type === "choice")
-        return {
-          ...shown,
-          options: shown.options.map((option) => ({ ...option, label: hide(option.label) })),
-        };
-      return shown.type === "text" && shown.default
-        ? { ...shown, default: hide(shown.default) }
+      return shown.type === "choice"
+        ? {
+            ...shown,
+            options: shown.options.map((option) => ({
+              ...option,
+              label: hide(option.label, TOOL_QUESTION_LABEL_MAX),
+            })),
+          }
         : shown;
     });
-    return ask({ ...question, message: hide(question.message), fields }, signal);
+    return ask(
+      { ...question, message: hide(question.message, TOOL_QUESTION_MESSAGE_MAX), fields },
+      signal,
+    );
   };
 }

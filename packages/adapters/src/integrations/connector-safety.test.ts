@@ -1,3 +1,4 @@
+import { TOOL_QUESTION_MESSAGE_MAX } from "@rakazo/contracts";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import {
@@ -127,4 +128,27 @@ it("redacts a server's credential from the question it asks, but not the answers
   const visible = [shown?.message, field?.label, field?.description, option?.label].join(" ");
   expect(visible).not.toContain(secret);
   expect(option?.value).toBe(secret);
+});
+
+it("keeps a redacted question within its limits and leaves a text default as the server sent it", async () => {
+  let shown: Parameters<NonNullable<ReturnType<typeof redactedAsk>>>[0] | undefined;
+  const ask = redactedAsk(
+    async (question) => {
+      shown = question;
+      return { action: "decline" };
+    },
+    () => ["k"],
+  );
+  await ask?.(
+    {
+      source: "Example app",
+      message: "k".repeat(TOOL_QUESTION_MESSAGE_MAX),
+      fields: [
+        { name: "note", label: "Note", required: false, type: "text", maxLength: 50, default: "k" },
+      ],
+    },
+    new AbortController().signal,
+  );
+  expect(shown?.message).toHaveLength(TOOL_QUESTION_MESSAGE_MAX);
+  expect(shown?.fields[0]).toMatchObject({ default: "k" });
 });
