@@ -59,6 +59,11 @@ vi.mock("@rakazo/ui-web", () => {
         {children}
       </div>
     ),
+    SectionHeading: ({
+      as: Tag = "h3",
+      variant: _variant,
+      ...props
+    }: ComponentProps<"h3"> & { as?: "h2" | "h3" | "h4"; variant?: string }) => <Tag {...props} />,
     Spinner: () => <span role="status" />,
     Tabs: Pass,
     TabsList: Pass,

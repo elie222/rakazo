@@ -6,12 +6,16 @@ import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import { Button, FormActions, SectionHeading, Skeleton, Textarea } from "@rakazo/ui-web";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@rakazo/ui-web/components/ui/tooltip";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Download, Trash2 } from "lucide-react";
+import { Download, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useOwnSpaces } from "../../components/integrations/space-availability";
 import { Notice } from "../../components/Notice";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
-import { SettingsCard } from "../../components/settings/SettingsRows";
+import {
+  SettingsCard,
+  SettingsGroup,
+  SettingsListRow,
+} from "../../components/settings/SettingsRows";
 import { downloadArtifactBytes } from "../../lib/pages/artifact-open";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";
@@ -167,7 +171,7 @@ export function SharedNotesSettings({
           )}
         </p>
       </div>
-      <div className="space-y-2">
+      <SettingsGroup>
         {spaces.map((space) => (
           <SpaceRpcProvider key={space.id} spaceId={space.id}>
             <SharedNotesSpaceRow
@@ -179,7 +183,7 @@ export function SharedNotesSettings({
             />
           </SpaceRpcProvider>
         ))}
-      </div>
+      </SettingsGroup>
     </section>
   );
 }
@@ -208,38 +212,35 @@ function SharedNotesSpaceRow({
   }
 
   return (
-    <button
-      type="button"
-      data-testid={`space-memory-${space.id}`}
-      onClick={onOpen}
-      className="flex min-h-14 w-full items-center gap-4 rounded-xl bg-muted/50 px-4 py-3 text-start transition-colors duration-150 hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-    >
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-body font-medium text-foreground" dir="auto">
-          {label}
+    <SettingsListRow
+      label={
+        <div className="min-w-0">
+          <div className="truncate text-body font-medium text-foreground" dir="auto">
+            {label}
+          </div>
+          {listQuery.isPending ? (
+            <Skeleton className="mt-1.5 h-4 w-48" />
+          ) : (
+            <p className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
+              {listQuery.isError && docs.length === 0 ? (
+                <Trans>Could not load</Trans>
+              ) : (
+                (preview ?? <Trans>Nothing remembered yet</Trans>)
+              )}
+            </p>
+          )}
         </div>
-        {listQuery.isPending ? (
-          <Skeleton className="mt-1.5 h-4 w-48" />
-        ) : (
-          <p className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
-            {listQuery.isError && docs.length === 0 ? (
-              <Trans>Could not load</Trans>
-            ) : (
-              (preview ?? <Trans>Nothing remembered yet</Trans>)
-            )}
-          </p>
-        )}
-      </div>
+      }
+      labelTestId={`space-memory-${space.id}`}
+      onClick={onOpen}
+      className="min-h-14 gap-4 px-4 py-3 last:rounded-b-xl"
+    >
       {docs.length > 1 ? (
         <span className="shrink-0 text-body-sm text-muted-foreground">
           <Plural value={docs.length} one="# memory" other="# memories" />
         </span>
       ) : null}
-      <ChevronRight
-        aria-hidden="true"
-        className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
-      />
-    </button>
+    </SettingsListRow>
   );
 }
 
@@ -415,33 +416,29 @@ function SpaceSharedNotesPageContent({
           <Skeleton className="h-24 w-full" />
         </SettingsCard>
       ) : showingList ? (
-        <div className="space-y-2">
+        <SettingsGroup>
           {docs.map((doc) => {
             const preview = memoryPreviewLine(doc.content);
             return (
-              <button
+              <SettingsListRow
                 key={doc.id}
-                type="button"
                 disabled={busy}
                 onClick={() => setSelectedId(doc.id)}
-                className="flex min-h-14 w-full items-center gap-4 rounded-xl bg-muted/50 px-4 py-3 text-start transition-colors duration-150 hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-body font-medium text-foreground" dir="auto">
-                    {memoryDocumentLabel(doc.path, labels, allPaths)}
+                className="min-h-14 gap-4 px-4 py-3 last:rounded-b-xl disabled:pointer-events-none disabled:opacity-50"
+                label={
+                  <div className="min-w-0">
+                    <div className="truncate text-body font-medium text-foreground" dir="auto">
+                      {memoryDocumentLabel(doc.path, labels, allPaths)}
+                    </div>
+                    <p className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
+                      {preview ?? <Trans>Nothing remembered yet</Trans>}
+                    </p>
                   </div>
-                  <p className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
-                    {preview ?? <Trans>Nothing remembered yet</Trans>}
-                  </p>
-                </div>
-                <ChevronRight
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
-                />
-              </button>
+                }
+              />
             );
           })}
-        </div>
+        </SettingsGroup>
       ) : !activeDoc ? (
         error ? null : (
           <SettingsCard>

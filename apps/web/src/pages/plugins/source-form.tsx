@@ -11,7 +11,7 @@ import {
   SectionHeading,
 } from "@rakazo/ui-web";
 import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
-import { ChevronLeft } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { McpRedirectUriField } from "../../components/integrations/McpOAuthClientSetup";
 import { PluginLogo } from "../../components/integrations/plugin-marketplace";
@@ -177,7 +177,7 @@ export function SourceFormView({
               disabled={installing}
               onClick={onBack}
             >
-              <ChevronLeft />
+              <ArrowLeft className="rtl:rotate-180" />
             </Button>
             <PluginLogo
               name={sourcePreset.name}

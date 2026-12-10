@@ -1,26 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import type { LabFeature } from "@rakazo/contracts";
 import { parseLabs, withLab } from "@rakazo/contracts";
-import { Alert, ScrollView } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import {
-  SettingsGroup,
-  SettingsSwitch,
-  useStackedSettings,
-} from "../../components/settings/settings-group";
+import { Alert } from "react-native";
+import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
 import { errorText } from "../../lib/api/user-error";
-import { useSideInsets } from "../../lib/layout/side-insets";
-import { useThemedStyles } from "../../lib/native/native";
 import { accountRpcQuery, queryClient, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
-import { createSettingsPageStyles } from "../../lib/settings/settings-page-styles";
 
 export default function Labs() {
-  const sideInsets = useSideInsets();
   const { t } = useLingui();
-  const styles = useThemedStyles(createSettingsPageStyles);
-  const stacked = useStackedSettings();
   const copy: Record<LabFeature, { title: string; detail: string }> = {
     mail: {
       title: t`Mail`,
@@ -68,27 +58,21 @@ export default function Labs() {
   }
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
-        style={sideInsets}
-        contentContainerStyle={[styles.content, stacked && styles.compactContent]}
-        contentInsetAdjustmentBehavior="automatic"
-      >
-        {labs && available.length > 0 ? (
-          <SettingsGroup>
-            {available.map((feature) => (
-              <SettingsSwitch
-                key={feature}
-                label={copy[feature].title}
-                detail={copy[feature].detail}
-                value={labs.includes(feature)}
-                disabled={change.pending}
-                onChange={(enabled) => toggle(feature, enabled)}
-              />
-            ))}
-          </SettingsGroup>
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
+    <SettingsScreen>
+      {labs && available.length > 0 ? (
+        <SettingsGroup>
+          {available.map((feature) => (
+            <SettingsSwitch
+              key={feature}
+              label={copy[feature].title}
+              detail={copy[feature].detail}
+              value={labs.includes(feature)}
+              disabled={change.pending}
+              onChange={(enabled) => toggle(feature, enabled)}
+            />
+          ))}
+        </SettingsGroup>
+      ) : null}
+    </SettingsScreen>
   );
 }

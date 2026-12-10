@@ -14,12 +14,12 @@ import {
   Input,
   OptionSelect,
 } from "@rakazo/ui-web";
-import { Check } from "lucide-react";
 import { useId, useState } from "react";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
+import { ChatCardStatus } from "./ChatCardStatus";
 
 type ToolQuestionBlock = Extract<ThreadMessage["blocks"][number], { kind: "tool_question" }>;
 
@@ -166,16 +166,15 @@ export function ToolQuestionCard({
             </Button>
           </div>
           {answer.error ? (
-            <p className="text-body-sm text-destructive">
+            <p role="alert" className="text-body-sm text-destructive">
               {errorText(answer.error, t`Could not submit this answer`)}
             </p>
           ) : null}
         </form>
       ) : status === "pending" ? null : (
-        <div className="mt-3.5 flex items-center gap-1.5 text-body font-medium text-muted-foreground">
-          {status === "accepted" ? <Check aria-hidden className="size-4" /> : null}
+        <ChatCardStatus checked={status === "accepted"}>
           {status === "accepted" ? t`Sent` : status === "declined" ? t`Declined` : t`Expired`}
-        </div>
+        </ChatCardStatus>
       )}
     </BuiCard>
   );

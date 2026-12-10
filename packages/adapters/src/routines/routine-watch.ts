@@ -573,9 +573,18 @@ async function readTool(
   const args = resolveWatchArgs(watch.args ?? {}, now, routine.timezone);
   const call = { tool: toolName, args, executionId: ctx.operationId };
   const tool = tools.find((candidate) => candidate.name === toolName);
-  const resolved = tool
-    ? { call: { ...call, route: tool.route }, tool }
-    : await connector.resolveCall?.(call, ctx).catch(() => undefined);
+  let resolved: Awaited<ReturnType<NonNullable<ConnectorProvider["resolveCall"]>>>;
+  try {
+    resolved = tool
+      ? { call: { ...call, route: tool.route }, tool }
+      : await connector.resolveCall?.(call, ctx);
+  } catch (error) {
+    getLogger().warn("routine watch tool lookup failed", {
+      "routine.id": routine.id,
+      reason: error instanceof Error ? error.name : "unknown",
+    });
+    throw new RoutineWatchToolFailure("Could not look up the integration's tool.");
+  }
   // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
@@ -615,12 +624,20 @@ async function readTool(
       failure = toolResultText(result.error ?? data);
   }
   if (failure) throw new RoutineWatchToolFailure(`${toolName} failed: ${clip(failure)}`);
-  if (watch.track) return readItems(data, watch.track);
-  // The fingerprint covers the whole result; only the note the bot reads is unwrapped.
+  // Strip Composio's per-call log references before tracking or fingerprinting; only the note the
+  // bot reads is unwrapped.
+  const compared = resolved.call.route?.connectorId === "composio" ? withoutCallLogs(data) : data;
+  if (watch.track) return readItems(compared, watch.track);
   return {
-    fingerprint: sha256(stableStringify(data ?? null)),
+    fingerprint: sha256(stableStringify(compared ?? null)),
     detail: clip(toolResultText(data)),
   };
+}
+
+function withoutCallLogs(data: unknown): unknown {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+  const { logId: _logId, logIds: _logIds, ...rest } = data as Record<string, unknown>;
+  return rest;
 }
 
 function errorText(error: unknown): string {
@@ -779,7 +796,11 @@ export async function tickRoutineWatch(
         ? routineMcpEventNote(outcome.batch)
         : watch.kind === "restock"
           ? routineRestockNote(watch.variant, outcome.state.detail)
-          : routineWatchNote(describeRoutineWatch(watch), outcome.state.detail),
+          : routineWatchNote(
+              describeRoutineWatch(watch),
+              outcome.state.detail,
+              watch.kind === "tool",
+            ),
     };
   }
   if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };
@@ -864,10 +885,21 @@ export async function validateRoutineWatch(
   const ctx = deps.prisma ? await toolContext(deps.prisma, routine) : context(routine);
   const name = watch.tool ?? "";
   const args = resolveWatchArgs(watch.args ?? {}, new Date());
-  const tool =
-    (await deps.connector.discoverTools(ctx)).find((tool) => tool.name === name) ??
-    (await deps.connector.resolveCall?.({ tool: name, args, executionId: ctx.operationId }, ctx))
-      ?.tool;
+  let tool = (await deps.connector.discoverTools(ctx)).find((item) => item.name === name);
+  if (!tool && deps.connector.resolveCall) {
+    try {
+      tool = (
+        await deps.connector.resolveCall({ tool: name, args, executionId: ctx.operationId }, ctx)
+      )?.tool;
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      getLogger().warn("routine watch tool lookup failed during validation", {
+        tool: name,
+        error: error instanceof Error ? error.name : "Error",
+      });
+      throw new RoutineWatchError("Could not look up the integration's tool.");
+    }
+  }
   if (!tool) throw new RoutineWatchError(`No connected integration has a tool named ${name}.`);
   assertWatchToolReadOnly(name, declaredRead(tool));
 }

@@ -5,7 +5,7 @@ import { Button, Input } from "@rakazo/ui-web";
 import { CornerDownLeft } from "lucide-react";
 import type { FormEvent } from "react";
 import { useEffect, useRef, useState } from "react";
-import { rpc } from "../../lib/query/rpc";
+import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { enqueueTeachComputerInput } from "./teach-computer-input-chain";
 
 export function formatRemaining(expiresAt: string | null, now = Date.now()): string {
@@ -98,6 +98,7 @@ export function TeachRecordingChrome({
 
 function ProtectedTeachInput({ botId, skillId }: { botId: string; skillId: string }) {
   const { t } = useLingui();
+  const rpc = useSpaceRpc();
   const protectedInputRef = useRef<HTMLInputElement>(null);
   const activeSkillIdRef = useRef<string | null>(skillId);
   const pendingRef = useRef(false);

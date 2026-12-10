@@ -5,7 +5,7 @@ import {
   outgoingDraftAnswer,
   outgoingDraftPresentation,
 } from "@rakazo/contracts";
-import { Button, Input, Textarea, toast, writeClipboard } from "@rakazo/ui-web";
+import { Button, FormActions, Input, Textarea, toast, writeClipboard } from "@rakazo/ui-web";
 import { Copy, Globe, Mail, MessageSquare } from "lucide-react";
 import { useId, useState } from "react";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
@@ -148,8 +148,8 @@ export function OutgoingDraftCard({
           </div>
         </fieldset>
       </div>
-      <div
-        className={`flex flex-wrap items-center justify-end gap-2 border-t border-border ${isEmail ? "px-4 py-2.5 sm:px-5" : "bg-muted/30 px-5 py-3 sm:px-6"}`}
+      <FormActions
+        className={`border-t border-border ${isEmail ? "px-4 py-2.5 sm:px-5" : "bg-muted/30 px-5 py-3 sm:px-6"}`}
       >
         {open ? (
           <>
@@ -196,7 +196,7 @@ export function OutgoingDraftCard({
                   : t`No longer active`}
           </div>
         )}
-      </div>
+      </FormActions>
       {answer.error ? (
         <p role="alert" className="px-5 pb-3 text-body-sm text-destructive sm:px-6">
           {errorText(answer.error, t`Couldn’t submit the draft`)}

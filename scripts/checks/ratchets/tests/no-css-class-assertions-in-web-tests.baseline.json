@@ -1,0 +1,19 @@
+{
+  "apps/web/src/components/InfoTooltip.test.tsx": 2,
+  "apps/web/src/components/messages/AskCard.test.tsx": 16,
+  "apps/web/src/components/messages/SubagentCard.test.tsx": 7,
+  "apps/web/src/components/pages/PageView.test.tsx": 7,
+  "apps/web/src/components/pages/PublicPageShell.test.tsx": 4,
+  "apps/web/src/components/teach/TeachRecordingChrome.test.tsx": 1,
+  "apps/web/src/components/vault/VaultSettings.test.tsx": 1,
+  "apps/web/src/pages/auth/Auth.test.tsx": 5,
+  "apps/web/src/pages/settings/UsageSettingsPanel.test.tsx": 3,
+  "apps/web/src/pages/shell/chat/chat-context.test.tsx": 1,
+  "apps/web/src/pages/shell/chat/chat-header.test.tsx": 2,
+  "apps/web/src/pages/shell/chat/message-reaction-chips.test.tsx": 6,
+  "apps/web/src/pages/shell/chat/message-view.test.tsx": 5,
+  "apps/web/src/pages/shell/composer/composer.test.tsx": 11,
+  "apps/web/src/pages/shell/sidebar/sidebar-footer.test.tsx": 1,
+  "apps/web/src/pages/space/Board.test.tsx": 1,
+  "packages/ui-web/src/app-mark-stack.test.tsx": 4
+}
