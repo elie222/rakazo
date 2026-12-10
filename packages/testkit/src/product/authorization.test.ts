@@ -605,6 +605,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
         "threads/callAppTool",
         { botId: "missing-bot", messageId: "missing-message", name: "approve", arguments: {} },
       ],
+      [
+        "threads/updateAppContext",
+        { botId: "missing-bot", messageId: "missing-message", context: "" },
+      ],
       ["threads/markRead", { botId: "missing-bot" }],
       ["threads/markUnread", { botId: "missing-bot" }],
       ["threads/snooze", { botId: "missing-bot", until: null }],
@@ -1120,6 +1124,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       [
         "threads/callAppTool",
         { botId: ownerBot.id, messageId: "missing-message", name: "approve", arguments: {} },
+      ],
+      [
+        "threads/updateAppContext",
+        { botId: ownerBot.id, messageId: "missing-message", context: "" },
       ],
       ["threads/markRead", { botId: ownerBot.id }],
       ["threads/markUnread", { botId: ownerBot.id }],

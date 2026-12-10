@@ -37,6 +37,7 @@ import { checkpointRunComputerWorkspace } from "../../computers/computer-workspa
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { grantedPhones } from "../../devices/registry/paired-phones.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { isAppCardCheckRun } from "../../mcp/mcp-app-follow-up.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import { teamChatRunCapabilities } from "../../messaging/team-chat/team-chat-tools.js";
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
@@ -856,6 +857,7 @@ export async function selectRunTools(
       userComputer: userComputerShell,
       userComputerScreen,
       phoneAppUsage,
+      appCardCheck: isAppCardCheckRun(run),
       emailInbox,
       emailClaimable: Boolean(deps.inboundEmailDomain) && !emailName && run.userId === bot.userId,
       emailSend: Boolean(deps.email),

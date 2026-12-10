@@ -9,7 +9,7 @@ import { FEEDBACK_KINDS } from "../bots/builtin-tools.js";
 import { Id, ThinkingLevelSchema } from "../ids.js";
 import { AgentImportSetupItemSchema } from "../integrations/agent-import-setup.js";
 import { McpTransportSchema } from "../integrations/mcp.js";
-import { McpAppCspSchema } from "../integrations/mcp-app.js";
+import { MCP_APP_CONTEXT_MAX_LENGTH, McpAppCspSchema } from "../integrations/mcp-app.js";
 import { OutgoingDraft } from "../integrations/outgoing-draft.js";
 import { ToolQuestionSchema } from "../integrations/tool-question.js";
 import { PhoneCallEndReason, PhoneCallStatus } from "../phone-calls/phone-calls.js";
@@ -448,6 +448,11 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     prefersBorder: z.boolean().optional(),
     /** The MCP server the card may call tools on (MCP Apps `tools/call`); unset when it may not. */
     serverId: Id.optional(),
+    /**
+     * What the app last told the bot about itself (MCP Apps `ui/update-model-context`), such as
+     * what the person did in it. App text, never instructions: only its follow-up turns read it.
+     */
+    modelContext: z.string().max(MCP_APP_CONTEXT_MAX_LENGTH).optional(),
   }),
   z.object({
     /**

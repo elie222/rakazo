@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { McpConnector } from "@rakazo/adapters";
+import type { McpConnector, startAppCardFollowUp } from "@rakazo/adapters";
 import { McpAppToolRefusedError } from "@rakazo/adapters";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
@@ -9,7 +9,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 
 /** A card's call outlives most approvals a server waits on, and still ends. */
 const APP_TOOL_CALL_TIMEOUT_MS = 5 * 60_000;
@@ -21,6 +21,8 @@ type AppToolCallDeps = {
   mcp?: Pick<McpConnector, "callAppTool">;
   /** The viewer's own approval rules. */
   rules: (viewer: Viewer) => Promise<ActionApprovalRule[]>;
+  /** Starts the bot's follow-up of what the call did; unset where no turn can start. */
+  followUp?: (input: Parameters<typeof startAppCardFollowUp>[1]) => Promise<unknown>;
 };
 
 /**
@@ -28,7 +30,7 @@ type AppToolCallDeps = {
  * the view: the server is the one that showed the app, the bot is the message's, and the caller
  * must be the run's own user (the card shows their call with their connection). The person just
  * clicked in the card, so only their Block rules apply: an Ask rule would ask for the click they
- * just made.
+ * just made. A call that worked and was no read starts the bot's follow-up in the card's chat.
  */
 export async function callAppTool(
   deps: AppToolCallDeps,
@@ -50,7 +52,8 @@ export async function callAppTool(
     select: { userId: true },
   });
   if (run?.userId !== actor.userId) throw new McpAppToolRefusedError();
-  const operationId = `app-tool:${input.messageId}:${randomUUID()}`;
+  const actionId = randomUUID();
+  const operationId = `app-tool:${input.messageId}:${actionId}`;
   const context = {
     operationId,
     traceId: operationId,
@@ -64,10 +67,12 @@ export async function callAppTool(
     "connector.id": card.serverId,
     "space.id": actor.spaceId,
   });
-  return deps.mcp.callAppTool(
+  let toolReadOnly: boolean | undefined;
+  const result = await deps.mcp.callAppTool(
     { serverId: card.serverId, toolName: input.name, args: input.arguments },
     context,
     async (toolName, readOnly) => {
+      toolReadOnly = readOnly;
       const rules = await deps.rules(actor);
       const connectorKind = connectorKindFromToolName(toolName);
       return (
@@ -76,4 +81,18 @@ export async function callAppTool(
       );
     },
   );
+  // The card has its answer either way; a follow-up that fails to start must not undo it.
+  await bestEffort(
+    "start app card follow-up",
+    deps.followUp?.({
+      ...actor,
+      threadId: input.threadId,
+      messageId: input.messageId,
+      actionId,
+      tool: input.name,
+      readOnly: toolReadOnly,
+      result,
+    }),
+  );
+  return result;
 }

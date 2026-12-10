@@ -12,7 +12,13 @@ const CARD = {
   serverId: "server-1",
 };
 
-function setup(options: { runUserId?: string; card?: Record<string, unknown> } = {}) {
+function setup(
+  options: {
+    runUserId?: string;
+    card?: Record<string, unknown>;
+    followUp?: (input: Record<string, unknown>) => Promise<unknown>;
+  } = {},
+) {
   const calls: Array<{ call: unknown; context: { userId: string; botId?: string } }> = [];
   const blockedAnswers: boolean[] = [];
   let rules: ActionApprovalRule[] = [];
@@ -43,6 +49,7 @@ function setup(options: { runUserId?: string; card?: Record<string, unknown> } =
       },
     },
     rules: async () => rules,
+    followUp: options.followUp,
   };
   const call = (name = "approve") =>
     callAppTool(
@@ -80,5 +87,24 @@ describe("app card tool calls", () => {
     const { call, calls } = setup(options);
     await expect(call()).rejects.toMatchObject({ name: "McpAppToolRefusedError" });
     expect(calls).toEqual([]);
+  });
+
+  it("starts the bot's follow-up of the call, and answers even when it cannot start", async () => {
+    const started: Array<Record<string, unknown>> = [];
+    const { call } = setup({ followUp: async (input) => started.push(input) });
+    await call();
+    expect(started[0]).toMatchObject({
+      spaceId: "w1",
+      userId: "u1",
+      threadId: "thread-1",
+      messageId: "message-1",
+      tool: "approve",
+      readOnly: false,
+      result: { content: [{ type: "text", text: "done" }] },
+    });
+    expect(started[0]?.actionId).toEqual(expect.any(String));
+
+    const failing = setup({ followUp: async () => Promise.reject(new Error("db down")) });
+    await expect(failing.call()).resolves.toEqual({ content: [{ type: "text", text: "done" }] });
   });
 });

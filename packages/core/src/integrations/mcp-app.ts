@@ -3,6 +3,7 @@ import {
   ipVersion,
   isCloudMetadataHost,
   isInternalHostname,
+  MCP_APP_CONTEXT_MAX_LENGTH,
   MCP_APP_DOMAINS_MAX,
   MCP_APP_PROTOCOL_VERSION,
 } from "@rakazo/contracts";
@@ -14,7 +15,8 @@ import {
  * The boundary is the same opaque-origin sandbox bot-made HTML runs in: no cookies, storage or
  * app DOM. A view can ask to open a link, to put text in the composer and, where the surface can
  * make the call, to call a tool on its own server, each only right after the person used it. The
- * server decides which tools that may be. Resource reads and model-context updates are refused.
+ * server decides which tools that may be. It can also tell the bot about itself (model context),
+ * which only the bot's later turns read. Resource reads are refused.
  */
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -247,6 +249,8 @@ export interface McpAppHostOptions {
   offerMessage(text: string): void;
   /** Calls a tool on the app's own server and answers its result; unset where none can be made. */
   callTool?(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** Keeps what the view last told the bot about itself; unset where nothing can keep it. */
+  updateModelContext?(context: string): Promise<void>;
   onHeight(height: number): void;
 }
 
@@ -269,6 +273,7 @@ export function createMcpAppHost(options: McpAppHostOptions) {
   let hostContext = options.hostContext;
   let sentContext: Record<string, unknown> | undefined;
   let teardowns = 0;
+  let keptContext: string | undefined;
   const reply = (id: JsonRpcId, result: object) => options.send({ jsonrpc: "2.0", id, result });
   const refuse = (id: JsonRpcId, code: number, message: string) =>
     options.send({ jsonrpc: "2.0", id, error: { code, message } });
@@ -287,6 +292,9 @@ export function createMcpAppHost(options: McpAppHostOptions) {
             message: { text: {} },
             sandbox: { csp: options.csp ?? {} },
             ...(options.callTool ? { serverTools: {} } : {}),
+            ...(options.updateModelContext
+              ? { updateModelContext: { text: {}, structuredContent: {} } }
+              : {}),
           },
           hostContext,
         });
@@ -320,8 +328,23 @@ export function createMcpAppHost(options: McpAppHostOptions) {
         );
         return;
       }
+      case "ui/update-model-context": {
+        // Data for the bot's later turns, never a turn of its own, so it needs no gesture.
+        if (!options.updateModelContext) return refuse(id, METHOD_NOT_FOUND, "Method not found");
+        const context = mcpAppModelContext(params);
+        if (context === null) return refuse(id, DENIED, "Invalid content format");
+        if (context === keptContext) return reply(id, {});
+        void options.updateModelContext(context).then(
+          () => {
+            keptContext = context;
+            reply(id, {});
+          },
+          () => refuse(id, DENIED, "Context update denied"),
+        );
+        return;
+      }
       default:
-        // resources/read, ui/update-model-context, sampling and anything newer.
+        // resources/read, sampling and anything newer.
         return refuse(id, METHOD_NOT_FOUND, "Method not found");
     }
   }
@@ -384,6 +407,33 @@ function mcpAppToolCall(
   if (args === undefined) return { name, arguments: {} };
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
   return { name, arguments: args as Record<string, unknown> };
+}
+
+/**
+ * What a view told the bot about itself, as one text: its text blocks, then its structured
+ * content as JSON. Empty clears it; null when malformed or longer than the card keeps.
+ */
+export function mcpAppModelContext(params: unknown): string | null {
+  if (!params || typeof params !== "object") return null;
+  const { content, structuredContent } = params as {
+    content?: unknown;
+    structuredContent?: unknown;
+  };
+  if (content !== undefined && !Array.isArray(content)) return null;
+  if (
+    structuredContent !== undefined &&
+    (!structuredContent ||
+      typeof structuredContent !== "object" ||
+      Array.isArray(structuredContent))
+  )
+    return null;
+  const texts = (content ?? []).flatMap((block: unknown) => {
+    const { type, text } = (block ?? {}) as { type?: unknown; text?: unknown };
+    return type === "text" && typeof text === "string" && text.trim() ? [text.trim()] : [];
+  });
+  if (structuredContent !== undefined) texts.push(JSON.stringify(structuredContent));
+  const context = texts.join("\n");
+  return context.length <= MCP_APP_CONTEXT_MAX_LENGTH ? context : null;
 }
 
 /** A web or mail link a view asked to open; anything else stays inside the view. */

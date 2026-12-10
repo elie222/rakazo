@@ -17,6 +17,17 @@ import {
 } from "../../credential-proxy/credential-proxy-tools.js";
 import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { scheduleAppCardCheck } from "../../mcp/mcp-app-follow-up.js";
+import {
+  CHECK_BACK_LATER_LAST,
+  CHECK_BACK_LATER_UNAVAILABLE,
+  checkBackLaterScheduled,
+} from "../../mcp/mcp-app-follow-up.prompt.js";
+import {
+  CHECK_BACK_LATER,
+  CHECK_BACK_LATER_ARGS_ERROR,
+  checkBackLaterArgs,
+} from "../../mcp/mcp-app-follow-up.tool-definition.js";
 import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
 import {
   meetingTranscriptArgs,
@@ -122,6 +133,18 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(emailTools),
   ...personalCalendarTools.map(({ name }) => [name, calendarTool] as const),
   [PHONE_APP_USAGE_TOOL, phoneAppUsage],
+  [
+    CHECK_BACK_LATER,
+    async (ctx, call) => {
+      const input = checkBackLaterArgs.safeParse(call.args);
+      if (!input.success) return call.finish({ error: CHECK_BACK_LATER_ARGS_ERROR });
+      const { minutes } = input.data;
+      const scheduled = await scheduleAppCardCheck(ctx.deps, ctx.run, minutes);
+      if (scheduled === "last") return call.finish({ error: CHECK_BACK_LATER_LAST });
+      if (!scheduled) return call.finish({ error: CHECK_BACK_LATER_UNAVAILABLE });
+      return call.finish({ ok: true, note: checkBackLaterScheduled(minutes) });
+    },
+  ],
   [
     READ_USAGE,
     async (ctx, call) => {

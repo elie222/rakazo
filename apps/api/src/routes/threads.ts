@@ -5,7 +5,9 @@ import {
   finishNativeCalendar,
   nativeCalendarDeviceDigest,
   pendingNativeCalendar,
+  saveAppCardContext,
   settleCallRequest,
+  startAppCardFollowUp,
   wakeRun,
 } from "@rakazo/adapters";
 import type { Actor, CardAnswer } from "@rakazo/contracts";
@@ -753,6 +755,15 @@ export function threadsRoutes(ctx: RouterContext) {
         assertShownThread(target, input.expectedThreadId);
         return answerCard(context.actor, target.threadId, input);
       }),
+      updateAppContext: authed.threads.updateAppContext.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        await saveAppCardContext(deps, context.actor, {
+          threadId: target.threadId,
+          messageId: input.messageId,
+          context: input.context,
+        });
+        return { ok: true as const };
+      }),
       answerToolQuestion: authed.threads.answerToolQuestion.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         const committed = await answerToolQuestion(deps.prisma, {
@@ -775,6 +786,7 @@ export function threadsRoutes(ctx: RouterContext) {
             ...deps,
             rules: async (viewer) =>
               (await listApprovalRules(deps.prisma, viewer)) as ActionApprovalRule[],
+            followUp: (followUp) => startAppCardFollowUp(deps, followUp),
           },
           context.actor,
           { ...input, threadId: target.threadId },

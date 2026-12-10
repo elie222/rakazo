@@ -8,6 +8,7 @@ import {
   mcpAppDocument,
   mcpAppDomains,
   mcpAppMessageText,
+  mcpAppModelContext,
   mcpAppShellDocument,
 } from "./mcp-app.js";
 
@@ -325,6 +326,76 @@ describe("MCP app host", () => {
     session.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
     session.teardown();
     expect(sent.at(-1)).toMatchObject({ method: "ui/resource-teardown", params: {} });
+  });
+});
+
+describe("MCP app model context", () => {
+  function host(keep: (context: string) => Promise<void>) {
+    const sent: Array<Record<string, unknown>> = [];
+    const allowAction = vi.fn(() => false);
+    const updateModelContext = vi.fn(keep);
+    const session = createMcpAppHost({
+      input: {},
+      result: {},
+      hostContext: {},
+      send: (message) => sent.push(message as Record<string, unknown>),
+      allowAction,
+      openLink: vi.fn(),
+      offerMessage: vi.fn(),
+      updateModelContext,
+      onHeight: vi.fn(),
+    });
+    return { session, sent, allowAction, updateModelContext };
+  }
+  const update = (id: number, params: unknown) => ({
+    jsonrpc: "2.0",
+    id,
+    method: "ui/update-model-context",
+    params,
+  });
+
+  it("keeps what the view says without a gesture, says so at initialize and skips a repeat", async () => {
+    const { session, sent, allowAction, updateModelContext } = host(async () => undefined);
+    session.receive({ jsonrpc: "2.0", id: 0, method: "ui/initialize", params: {} });
+    expect(sent[0]).toMatchObject({
+      result: { hostCapabilities: { updateModelContext: { text: {}, structuredContent: {} } } },
+    });
+    const params = {
+      content: [{ type: "text", text: " Approved the job. " }],
+      structuredContent: { jobId: "job-7" },
+    };
+    session.receive(update(1, params));
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    session.receive(update(2, params));
+    expect(updateModelContext.mock.calls).toEqual([['Approved the job.\n{"jobId":"job-7"}']]);
+    expect(sent.slice(1)).toEqual([
+      { jsonrpc: "2.0", id: 1, result: {} },
+      { jsonrpc: "2.0", id: 2, result: {} },
+    ]);
+    expect(allowAction).not.toHaveBeenCalled();
+  });
+
+  it("refuses malformed or oversized context, and says when it could not be kept", async () => {
+    const { session, sent, updateModelContext } = host(async () => {
+      throw new Error("offline");
+    });
+    session.receive(update(1, { content: "not blocks" }));
+    session.receive(update(2, { content: [{ type: "text", text: "x".repeat(4_001) }] }));
+    session.receive(update(3, { structuredContent: ["not", "an", "object"] }));
+    expect(updateModelContext).not.toHaveBeenCalled();
+    session.receive(update(4, { content: [{ type: "text", text: "ok" }] }));
+    await vi.waitFor(() => expect(sent).toHaveLength(4));
+    expect(sent.map((message) => (message.error as { message?: string })?.message)).toEqual([
+      "Invalid content format",
+      "Invalid content format",
+      "Invalid content format",
+      "Context update denied",
+    ]);
+  });
+
+  it("clears the context when the view sends nothing", () => {
+    expect(mcpAppModelContext({})).toBe("");
+    expect(mcpAppModelContext({ content: [{ type: "image", data: "abc" }] })).toBe("");
   });
 });
 

@@ -3,7 +3,10 @@ import * as z from "zod";
 import { IncomingBotCallSchema } from "../bots/bot.js";
 import { LOGIN_FIELD_LIMIT, LoginFieldInput } from "../bots/bot-secrets.js";
 import { Id } from "../ids.js";
-import { MCP_APP_ARGUMENTS_MAX_BYTES } from "../integrations/mcp-app.js";
+import {
+  MCP_APP_ARGUMENTS_MAX_BYTES,
+  MCP_APP_CONTEXT_MAX_LENGTH,
+} from "../integrations/mcp-app.js";
 import {
   TOOL_QUESTION_FIELDS_MAX,
   ToolQuestionValueSchema,
@@ -226,6 +229,18 @@ export const threadsRpc = {
           })
           .refine(savesLogin, SAVES_LOGIN)
           .refine(answersOrDismisses, ANSWERS_OR_DISMISSES),
+      )
+      .output(z.object({ ok: z.literal(true) })),
+    /**
+     * What an app card last told the bot about itself (MCP Apps `ui/update-model-context`); empty
+     * clears it. Only the run's own user's card may.
+     */
+    updateAppContext: oc
+      .input(
+        threadTarget.safeExtend({
+          messageId: Id,
+          context: z.string().max(MCP_APP_CONTEXT_MAX_LENGTH),
+        }),
       )
       .output(z.object({ ok: z.literal(true) })),
     /** Answers a tool's question card while its call waits; only the run's own user may. */

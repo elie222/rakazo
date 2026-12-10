@@ -37,7 +37,8 @@ async function fetchAppHtml(target: ArtifactTarget, artifactId: string): Promise
  * opaque origin, no app cookies or storage, and only the domains it declared that this host
  * allows. It gets the call's arguments and result and can ask for three things, each right after
  * the person clicked or typed in it: open a link (through the usual confirm), put text in the
- * composer, and call a tool on its own server, which the server checks.
+ * composer, and call a tool on its own server, which the server checks. It can also tell the bot
+ * about itself at any time, which the bot's follow-up of such a call reads.
  */
 export function McpAppCard({
   block,
@@ -141,6 +142,9 @@ export function McpAppCard({
       callTool: latest.current.serverId
         ? (name, args) => rpc.threads.callAppTool({ ...callTarget.current, name, arguments: args })
         : undefined,
+      updateModelContext: async (context) => {
+        await rpc.threads.updateAppContext({ ...callTarget.current, context });
+      },
       // An app with nothing to show asks for no height: its card folds away but keeps running, in
       // case the app grows again.
       onHeight: (next) => {

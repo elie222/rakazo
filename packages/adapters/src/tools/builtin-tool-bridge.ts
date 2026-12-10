@@ -50,6 +50,7 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "request_takeover",
   "request_secret",
   "connect_app",
+  "check_back_later",
   "run_subagent",
   "message_bot",
   "skill_read",

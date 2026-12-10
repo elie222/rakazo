@@ -90,6 +90,10 @@ Apps run sandboxed. An app sees only that tool call and its result, reaches only
 server declares, and can't call tools or see your account. A link in an app asks before it opens,
 and a message an app suggests goes into the message box for you to send.
 
+When you take an action in an app, such as approving a job, the bot follows it up in the same chat,
+including the chat app thread the request came from: it checks the job with the app's tools, checks
+back later while it runs, and posts the result or says what went wrong.
+
 ## Choose which bots use what
 
 Bots pick the apps they need. To add an MCP server to the bot you're chatting with, open it in
