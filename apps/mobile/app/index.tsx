@@ -288,7 +288,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   // the chat route owns focus.
   const inboxShown = hasSession && (embedded || isFocused);
   useRosterSignals(loadBots, inboxShown);
-  useSpaceChanges("preferences", loadBots, inboxShown);
+  useSpaceChanges("preferences", loadBots, inboxShown, { onForeground: false });
   useEffect(() => onInboxChanged(() => void refreshBots().catch(() => undefined)), [refreshBots]);
 
   const archivedCount = useArchivedCount(me?.spaceId, hasSession);

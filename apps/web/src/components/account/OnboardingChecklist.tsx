@@ -98,7 +98,7 @@ export function OnboardingChecklist({
   return (
     <section
       data-testid="onboarding-checklist"
-      className="mx-3 mb-2 rounded-xl border border-border bg-card px-3 py-2.5 text-card-foreground"
+      className="mx-2.5 rounded-xl border border-border bg-card px-2.5 py-2.5 text-card-foreground"
     >
       <div className="flex items-center gap-1.5">
         <button
@@ -119,7 +119,13 @@ export function OnboardingChecklist({
             <ChevronDown aria-hidden className="ms-auto size-3.5 shrink-0 text-muted-foreground" />
           )}
         </button>
-        <Button variant="ghost" size="icon-xs" aria-label={t`Dismiss`} onClick={dismiss}>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="-me-1"
+          aria-label={t`Dismiss`}
+          onClick={dismiss}
+        >
           <X className="size-3.5" />
         </Button>
       </div>

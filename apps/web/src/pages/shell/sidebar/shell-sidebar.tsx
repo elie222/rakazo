@@ -350,7 +350,7 @@ export function ShellSidebar({
         >
           {archived}
         </div>
-        <div className={mini ? "hidden" : "contents"}>
+        <div className={mini ? "hidden" : "flex flex-col gap-2"}>
           <OnboardingChecklist
             onWriteMessage={() => setMobileOpen(false)}
             onOpenIntegrations={() => {
