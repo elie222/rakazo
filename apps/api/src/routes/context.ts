@@ -69,6 +69,7 @@ import {
   createRepos,
   recordSecurityEvent,
   runAsTenant,
+  SpacePausedError,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { procedureSecurityEvent } from "../auth/security-audit.js";
@@ -117,6 +118,8 @@ export async function asTenant<T extends { output: unknown }>(
 export function createRouterContext(deps: RouterDeps) {
   const os = implement(appContract).$context<{
     actor: Actor | null;
+    /** Whether the actor's space was paused when membership was resolved, avoiding a second read. */
+    spacePaused?: boolean;
     /** The signed-in session, so a push token ends with the session that registered it. */
     sessionId?: string;
     browserSessionCookie?: string;
@@ -685,7 +688,10 @@ export function createRouterContext(deps: RouterDeps) {
     const actor = context.actor;
     if (!actor) throw new ORPCError("UNAUTHORIZED");
     // Listing their Spaces stays open, so a member can switch out of a paused one.
-    if (path.join(".") !== "spaces.list") await assertSpaceNotPaused(deps.prisma, actor.spaceId);
+    if (path.join(".") !== "spaces.list") {
+      if (context.spacePaused === true) throw new SpacePausedError();
+      if (context.spacePaused === undefined) await assertSpaceNotPaused(deps.prisma, actor.spaceId);
+    }
     return asTenant(actor, () => next({ context: { ...context, actor } }));
   });
 
