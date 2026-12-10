@@ -1,5 +1,6 @@
 import type { BotSecretAuthType, BotSecretMetadata, ContactFields } from "../bots/bot-secrets.js";
 import {
+  cardExpired,
   cardExpiry,
   commandVariableName,
   OneTimeCodeTarget,
@@ -73,7 +74,8 @@ function host(origin: string): string {
  */
 export function vaultItemSubtitle(
   item: Pick<BotSecretMetadata, "name" | "origin" | "auth" | "title" | "note" | "preview">,
-  words: { apiKey: string; expires: (date: string) => string },
+  words: { apiKey: string; expires: (date: string) => string; expired: (date: string) => string },
+  now = new Date(),
 ): string {
   if (!item.auth) return "";
   const { preview } = item;
@@ -86,7 +88,11 @@ export function vaultItemSubtitle(
       return line(preview?.username, ownSite);
     case "card":
       return line(
-        preview?.card ? words.expires(cardExpiry(preview.card)) : undefined,
+        preview?.card
+          ? (cardExpired(preview.card, now) ? words.expired : words.expires)(
+              cardExpiry(preview.card),
+            )
+          : undefined,
         item.note || undefined,
       );
     case "contact": {

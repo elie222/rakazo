@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   changeUserTimezone,
   createReleaseFreshness,
@@ -9,6 +10,7 @@ import {
   incomingCallThreadWhere,
   isAutoReviewCheckerConfigured,
   loadUserIncomingCalls,
+  mainProviderReviewModel,
   meetingCalendarScope,
   nativeCalendarScope,
   PushSessionEndedError,
@@ -22,7 +24,7 @@ import type {
   SettingsScope,
   SpaceChangeKind,
 } from "@rakazo/contracts";
-import { LAB_FEATURES, parseLabs, toggleStoredLab } from "@rakazo/contracts";
+import { toggleStoredLab } from "@rakazo/contracts";
 import {
   abortableDelay,
   approvalModeFromPreference,
@@ -274,19 +276,9 @@ export function accountRoutes(ctx: RouterContext) {
               enabled && !deploymentLabs.includes(feature),
             );
           }
-          if (input.labs !== undefined) {
-            // compat-shim(after v0.21.0): older clients send the full labs list; preserve unknown keys.
-            const unknown = currentLabs.filter(
-              (lab) => !(LAB_FEATURES as readonly string[]).includes(lab),
-            );
-            return [
-              ...parseLabs(input.labs).filter((feature) => !deploymentLabs.includes(feature)),
-              ...unknown,
-            ];
-          }
           return undefined;
         };
-        const updatingLabs = input.labToggle !== undefined || input.labs !== undefined;
+        const updatingLabs = input.labToggle !== undefined;
         const baseData = {
           ...(input.locale === undefined ? {} : { locale: input.locale }),
           ...(botAvatarSet === undefined ? {} : { botAvatarSet }),
@@ -894,6 +886,19 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
       ? { provider: deploymentChecker.provider, model: deploymentChecker.modelId }
       : undefined,
   });
+  // Without a member's own reviewer, runs check with the small model of their main provider.
+  const mainProviderReviewerAvailable = async () =>
+    role.primarySource !== "member" &&
+    Boolean(
+      await mainProviderReviewModel(
+        { prisma: deps.prisma, secretStore: deps.secrets },
+        actor,
+        scope === "account" ? "account" : undefined,
+      ).catch((error: unknown) => {
+        if (error instanceof SecretStoreUnavailableError) return null;
+        throw error;
+      }),
+    );
   if (memberChoices.length === 0) {
     // The deployment's checker runs on its own configuration or on the member's key for it.
     const requiredUserProvider =
@@ -906,7 +911,11 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
           select: { id: true },
         })
       : null;
-    return { ...settings, checkerAvailable: environmentAvailable || Boolean(credential) };
+    return {
+      ...settings,
+      checkerAvailable:
+        environmentAvailable || Boolean(credential) || (await mainProviderReviewerAvailable()),
+    };
   }
   const connections = await Promise.all(
     memberChoices.map((choice) =>
@@ -940,7 +949,8 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
           hasHostedModelCredits(deps.prisma, actor, provider),
         ),
       )
-    ).some(Boolean);
+    ).some(Boolean) ||
+    (await mainProviderReviewerAvailable());
   return { ...settings, checkerAvailable };
 }
 

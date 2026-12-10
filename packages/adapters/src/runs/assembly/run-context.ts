@@ -273,6 +273,8 @@ export interface RunState {
    */
   pageUrlUncertain?: boolean;
   vaultUses: Set<string>;
+  /** The run shared its answer to a team chat channel, so it may end without another reply. */
+  teamChatBroadcastSent?: boolean;
   /** What this attempt opened with the credential proxy, made on first use. */
   credentialProxy?: {
     /** By credential. A failed one is dropped, so the next command tries again. */
@@ -402,6 +404,7 @@ export interface RunContext {
   state: RunState;
   settleRunningHelpers: () => Promise<void>;
   stopHeartbeatAfterCompletion: () => void;
+  pauseComputerLeaseRenewal: () => Promise<void>;
 }
 
 export async function settleRunningHelpers(

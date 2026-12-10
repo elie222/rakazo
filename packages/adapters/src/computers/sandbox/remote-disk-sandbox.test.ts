@@ -270,6 +270,25 @@ async function setupStore() {
 }
 
 describe("RemoteDiskSandbox", () => {
+  it("forwards browser routing when the underlying sandbox supports it", async () => {
+    const { home } = await setupStore();
+    const { inner } = makeInnerSandbox({ kind: "boat" });
+    expect(new RemoteDiskSandbox(inner, home).configureBrowserEgress).toBeUndefined();
+
+    const configureBrowserEgress = vi.fn(async () => true);
+    const wrapped = new RemoteDiskSandbox({ ...inner, configureBrowserEgress }, home);
+    const computer = { id: "c1", botId: "home-1", kind: "boat", providerRef: "sbx-boat" };
+    const route = {
+      relay: "https://relay.example",
+      ticket: "test-ticket",
+      hosts: ["site.example"],
+    };
+    const context = ctx();
+
+    expect(await wrapped.configureBrowserEgress?.(computer, route, context)).toBe(true);
+    expect(configureBrowserEgress).toHaveBeenCalledWith(computer, route, context);
+  });
+
   it("mounts on prepare, skips tar restore/checkpoint, and switches cleanly from Boat to Daytona", async () => {
     const { disk, records, home } = await setupStore();
 

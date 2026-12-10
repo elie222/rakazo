@@ -108,6 +108,8 @@ export const UsageBreakdownSchema = z.object({
     runs: z.number(),
     /** The token total adds up only the calls that reported a count; some did not. */
     tokensPartial: z.boolean().optional(),
+    /** Calls with no recorded price, whose spend no cost here includes. */
+    unpricedCalls: z.number().optional(),
   }),
   models: z.array(UsageBreakdownModelSchema),
   /** The selection split by the routine that started each run, largest first. */

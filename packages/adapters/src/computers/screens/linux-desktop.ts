@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import type {
   AdapterContext,
+  BrowserEgressRoute,
   CommandRequest,
   ComputerAction,
   ComputerActionRequest,
@@ -19,9 +20,11 @@ import type {
 import type { DesktopEnvironment } from "@rakazo/core/node/desktop-runtime";
 import {
   BROWSER_APPLICATIONS,
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
   BROWSER_STILL_RUNNING_EXIT,
   browserLauncherPath,
   browserProfilePathForScreen,
+  configureBrowserEgressCommand,
   desktopControlCommand,
   desktopTerminalCommand,
   desktopUrl,
@@ -339,16 +342,42 @@ export class LinuxDesktop {
     await this.run(computer, stopAllDesktopBrowsersCommand(env), context);
   }
 
+  async configureBrowserEgress(
+    computer: ComputerRef,
+    route: BrowserEgressRoute,
+    context: AdapterContext,
+  ) {
+    if (!context.screenLeaseId || !this.host.runWithInput) return false;
+    const env = await this.host.environment(computer, context);
+    const key = screenSessionKey(context);
+    const result = await this.host.runWithInput(
+      computer,
+      configureBrowserEgressCommand(key, context.screenLeaseId, env),
+      JSON.stringify({ ...route, lease: context.screenLeaseId }),
+      60_000,
+      context,
+    );
+    if (result.code === 78) return false;
+    if (result.code === BROWSER_EGRESS_PROXY_CONFIGURED_EXIT) {
+      getLogger().warn("computer.browser_routing_operator_proxy", { kind: computer.kind });
+      return false;
+    }
+    if (result.code !== 0)
+      throw new Error("Could not confirm the desktop browser route was installed.");
+    return true;
+  }
+
   async releaseScreen(computer: ComputerRef, context: AdapterContext) {
     const env = await this.host.environment(computer, context);
     const key = screenSessionKey(context);
     if (context.keepScreenWarm && !context.cancelRunWork && !context.signal.aborted) {
-      // Revoke the run's control and keep the display and browser for this bot's next run.
+      // Keep the display. A routed browser must stop before the next run can reuse its profile.
       // A stale fence (75) is already someone else's screen. If revocation is uncertain,
       // fall through to full teardown rather than retaining control.
-      const control = await this.host
-        .run(computer, desktopControlCommand(key, context.screenLeaseId, env, false), context)
-        .catch(() => undefined);
+      const command = context.browserEgressActive
+        ? releaseDesktopCommand(key, context.screenLeaseId, env, { keepView: true })
+        : desktopControlCommand(key, context.screenLeaseId, env, false);
+      const control = await this.host.run(computer, command, context).catch(() => undefined);
       if (control?.code === 0 || control?.code === 75) return;
     }
     // A stale release is a successful no-op. A failed stop must retain the slot
@@ -379,6 +408,14 @@ export function observationSnapshot(observation: ComputerObservation): SnapshotR
  */
 export abstract class LinuxDesktopSandbox {
   protected abstract readonly desktops: LinuxDesktop;
+
+  configureBrowserEgress(
+    computer: ComputerRef,
+    route: BrowserEgressRoute,
+    context: AdapterContext,
+  ) {
+    return this.desktops.configureBrowserEgress(computer, route, context);
+  }
 
   async connectScreen(
     computer: ComputerRef,

@@ -182,7 +182,7 @@ name: Settings
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 14-bot-profile-menu
-- tapOn: "Delete…"
+- tapOn: "Delete"
 - extendedWaitUntil:
     visible: ".*will be deleted too.*"
     timeout: 15000

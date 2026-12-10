@@ -80,3 +80,21 @@ it("prices only measured buckets with nonzero customer rates", () => {
   ).toMatchObject({ costUsd: 5 });
   expect(offeringUsage(entry, usage)).toMatchObject({ costUsd: null });
 });
+it("accepts an offering without price and passes through provider-reported cost", () => {
+  const { price: _price, ...unpriced } = entry;
+  expect(
+    modelCreditOfferings({
+      MODEL_CREDIT_OFFERINGS: JSON.stringify({
+        defaultOfferingId: unpriced.id,
+        offerings: [unpriced],
+      }),
+    }),
+  ).toEqual({ defaultOfferingId: unpriced.id, offerings: [unpriced] });
+  const reported = {
+    inputTokens: 100,
+    outputTokens: 20,
+    costUsd: 0.0005,
+    costSource: "provider-reported",
+  };
+  expect(offeringUsage(unpriced, reported)).toBe(reported);
+});

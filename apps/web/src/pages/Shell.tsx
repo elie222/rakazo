@@ -1,5 +1,5 @@
 import type { Bot } from "@rakazo/contracts";
-import { chatWoke } from "@rakazo/core";
+import { chatWoke, shownBotThreadId } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
@@ -175,6 +175,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     refreshAgentSkills,
     messagingEnabled: messagingSurfaceEnabled,
     messagingProviders,
+    chatConnections,
     voiceStatus,
   } = useShellStatus(queries, Boolean(session.data?.user));
   const { call, callBot, openCall } = useBotCall({
@@ -313,7 +314,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     refreshThread,
     openGroup: (id) => navigate(`/app/g/${id}`),
     setPanel,
-    messageProviders: messagingProviders,
+    chatConnections,
+    messagingProviders,
   });
   // Until this visit's read lands, a bot shows the skills it had last time.
   const activeTaughtSkills = !active
@@ -368,9 +370,11 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     settingsSpace,
     openSettings,
     openSpaceSettings,
+    openApprovalSettings,
     openImportSetup,
     openAgentImport,
   } = useShellSettings({
+    approvalOverrides: () => queryClient.fetchQuery(queries.spaceSettings.overrides.queryOptions()),
     overlay,
     setOverlay,
     searchParams,
@@ -834,6 +838,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             onReleaseComputer={computerControls.onReleaseComputer}
             onOpenImportSetup={openImportSetup}
             onOpenAgentImport={openAgentImport}
+            onOpenApprovalSettings={openApprovalSettings}
             rpc={rpc}
           />
         )}
@@ -912,6 +917,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           overlay={overlay}
           setOverlay={setOverlay}
           activeBotId={activeBotId.current}
+          activeBot={active}
+          activeGroupId={inGroup ? groupId : undefined}
+          activeThreadId={shownBotThreadId(active?.id, activeSnapshot, active?.threadId)}
           stdioEnabled={bootstrapMe?.mcpStdioEnabled === true}
           messagingEnabled={messagingSurfaceEnabled}
           onConnectedAppsChange={setFooterLogos}

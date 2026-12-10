@@ -12,6 +12,7 @@ import {
   ROUTINE_CHAT_TRIGGER_NOTE,
   ROUTINE_WEBHOOK_SETUP_NOTE,
 } from "../routines/routine-triggers.prompt.js";
+import { commandRedactionForms } from "../secrets/vault/vault-redaction.js";
 import type { FleetDeps, FleetPrepareDeps, FleetRun } from "./fleet-tools.js";
 import {
   createChildRoutine,
@@ -1610,6 +1611,29 @@ describe("prepareFleetRequest set_child_instructions", () => {
         "set_child_instructions",
         { ...edit, instructions: "Call the API with sk-test-not-a-real-key." },
         ["sk-test-not-a-real-key"],
+      ),
+    ).toEqual({ ok: false, error: "instructions cannot contain credentials." });
+  });
+
+  it("accepts instructions that only contain a short command variable value", async () => {
+    const { deps } = fakeFleet({ bots });
+    const secrets = ["dev", "1"].flatMap(commandRedactionForms);
+    expect(
+      await prepareFleetRequest(
+        deps,
+        run,
+        "set_child_instructions",
+        { ...edit, instructions: "Deploy to the dev server once and report back." },
+        secrets,
+      ),
+    ).toMatchObject({ ok: true });
+    expect(
+      await prepareFleetRequest(
+        deps,
+        run,
+        "set_child_instructions",
+        { ...edit, instructions: "Use the token ZmFrZS10b2tlbi12YWx1ZQ== for the dev API." },
+        [...secrets, ...commandRedactionForms("fake-token-value")],
       ),
     ).toEqual({ ok: false, error: "instructions cannot contain credentials." });
   });

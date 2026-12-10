@@ -25,6 +25,18 @@ describe("parseAdminArgs", () => {
     });
   });
 
+  it("reads account password-reset with email or userId and optional mode flags", () => {
+    expect(parseAdminArgs(["account", "password-reset", "person@example.test"])).toMatchObject({
+      json: false,
+    });
+    expect(parseAdminArgs(["account", "password-reset", "user_1", "--stdin"])).toMatchObject({
+      json: false,
+    });
+    expect(
+      parseAdminArgs(["account", "password-reset", "user_1", "--generate", "--json"]),
+    ).toMatchObject({ json: true });
+  });
+
   it("previews a refund without naming the invoice", () => {
     expect(parseAdminArgs(["billing", "refund", "person@example.test"])).toMatchObject({
       json: false,
@@ -41,6 +53,11 @@ describe("parseAdminArgs", () => {
     [["bot", "webhook-key", "bot_1", "--rotate=yes"]],
     [["bots", "webhook-key", "bot_1"]],
     [["account", "delete", "bad-email", "--confirm"]],
+    [["account", "password-reset"]],
+    [["account", "password-reset", "bad@email"]],
+    [["account", "password-reset", "user 1"]],
+    [["account", "password-reset", "user_1", "extra"]],
+    [["account", "password-reset", "user_1", "--stdin", "--generate"]],
     [["billing", "cancel", "person@example.test", "a", "b", "--confirm"]],
     [["billing", "refund", "person@example.test", "--confirm"]],
     [["billing", "analytics-backfill", "org_1"]],
@@ -52,6 +69,7 @@ describe("parseAdminArgs", () => {
 
   it("lists every command in the usage text", () => {
     expect(ADMIN_USAGE).toContain("bot webhook-key <bot-id> [--rotate]");
+    expect(ADMIN_USAGE).toContain("account password-reset <email|userId> [--stdin | --generate]");
   });
 });
 

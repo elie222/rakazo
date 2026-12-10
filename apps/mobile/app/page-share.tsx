@@ -22,6 +22,7 @@ import {
   SettingsRow,
 } from "../components/settings/settings-group";
 import { errorText } from "../lib/api/user-error";
+import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
@@ -35,6 +36,7 @@ type ShareAction =
   | { kind: "add" | "revoke"; value: string };
 
 export default function PageShareScreen() {
+  const sideInsets = useSideInsets();
   const { pageId } = useLocalSearchParams<{ pageId: string }>();
   const { t } = useLingui();
   const tokens = useMobileTokens();
@@ -116,7 +118,11 @@ export default function PageShareScreen() {
     },
   ] as const;
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <ScrollView
+      style={sideInsets}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.content}
+    >
       <SettingsGroup>
         <SettingsRow title={owner.label} value={t`Owner`} />
       </SettingsGroup>

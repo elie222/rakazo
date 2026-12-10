@@ -111,16 +111,21 @@ describePostgres("BotMailProvider & mail schema (PostgreSQL)", () => {
       where: { id: owner.spaceId },
       select: { organizationId: true },
     });
-    await system.spaceMember.create({
+    // Joining the organization also adds the peer to its default Space (the owner's) as a member.
+    await system.member.create({
       data: {
-        id: `sm-peer-${suffix}`,
-        spaceId: owner.spaceId,
+        id: `m-peer-${suffix}`,
         organizationId: space.organizationId,
         userId: peer.userId,
         role: "member",
         createdAt: new Date(),
       },
     });
+    const peerMembership = await system.spaceMember.findUniqueOrThrow({
+      where: { spaceId_userId: { spaceId: owner.spaceId, userId: peer.userId } },
+      select: { role: true },
+    });
+    expect(peerMembership.role).toBe("member");
     const { bot } = await createBotWithEmail(owner, "PrivateBot");
     const provider = new BotMailProvider({ prisma, inboundEmailDomain: DOMAIN });
 

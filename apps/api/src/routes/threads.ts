@@ -9,13 +9,14 @@ import {
   wakeRun,
 } from "@rakazo/adapters";
 import type { Actor, CardAnswer } from "@rakazo/contracts";
-import { sendHasContent } from "@rakazo/contracts";
+import { FIRST_BOT_SPAWN_KEY, sendHasContent } from "@rakazo/contracts";
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
   callClientNonce,
   expandSkillReferencesInPrompt,
   QUEUE_HOLDING_RUN_STATUSES,
+  resolveAskChoice,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -28,10 +29,12 @@ import {
   isUniqueViolation,
   loadMessageAuthor,
   lockSpaceGroup,
+  storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
   withTransactionRetry,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed, teachingHoldsChat } from "../bots/taught-skills.js";
 import {
@@ -111,13 +114,75 @@ export function threadsRoutes(ctx: RouterContext) {
             select: { botId: true },
           })
         )?.botId ?? target.memberBotIds[0]!);
-  const send = (
+  const send = async (
     actor: Actor,
     input: UserSendInput,
     startRoutines?: Parameters<typeof sendAsUser>[3],
     nativeSessionId?: string,
-  ) => sendAsUser({ ...deps, codexCatalog }, actor, input, startRoutines, nativeSessionId);
+  ) => {
+    const trimmedText = "text" in input ? input.text?.trim().toLowerCase() : undefined;
+    const waitingIntroRun =
+      deps.analytics && "botId" in input && input.botId && trimmedText !== "stop"
+        ? await bestEffort(
+            "check first-bot intro run before send",
+            deps.prisma.run.findFirst({
+              where: {
+                spaceId: actor.spaceId,
+                botId: input.botId,
+                userId: actor.userId,
+                trigger: "created",
+                status: "waiting_input",
+                bot: { spawnKey: FIRST_BOT_SPAWN_KEY },
+              },
+              select: { id: true },
+            }),
+          )
+        : null;
+    const result = await sendAsUser(
+      { ...deps, codexCatalog },
+      actor,
+      input,
+      startRoutines,
+      nativeSessionId,
+    );
+    if (waitingIntroRun) {
+      deps.analytics?.capture(actor.userId, {
+        name: "onboarding_opener_answered",
+        opener: "intro_ask",
+        method: "freeform",
+      });
+    }
+    return result;
+  };
   const answerCard = async (actor: Actor, threadId: string, input: CardAnswer) => {
+    const firstBotIntroMethod = deps.analytics
+      ? await bestEffort(
+          "classify first-bot intro card answer",
+          (async () => {
+            const introRun = await deps.prisma.run.findFirst({
+              where: {
+                id: input.runId,
+                spaceId: actor.spaceId,
+                trigger: "created",
+                bot: { spawnKey: FIRST_BOT_SPAWN_KEY },
+              },
+              select: { id: true },
+            });
+            if (!introRun) return null;
+            if (input.dismiss) return "dismissed" as const;
+            const message = await deps.prisma.message.findFirst({
+              where: { id: input.messageId, threadId },
+              select: { id: true, blocks: true },
+            });
+            const ask = message
+              ? storedMessageBlocks(message).find((block) => block.kind === "ask")
+              : undefined;
+            return ask?.kind === "ask" && resolveAskChoice(input.answer, ask.actions)
+              ? ("option" as const)
+              : ("freeform" as const);
+          })(),
+        )
+      : null;
     const answered = await deps.events
       .answerRunInput({
         spaceId: actor.spaceId,
@@ -140,6 +205,13 @@ export function threadsRoutes(ctx: RouterContext) {
     if (!answered) {
       throw new ORPCError("CONFLICT", {
         message: "This prompt is no longer awaiting an answer",
+      });
+    }
+    if (firstBotIntroMethod) {
+      deps.analytics?.capture(actor.userId, {
+        name: "onboarding_opener_answered",
+        opener: "intro_ask",
+        method: firstBotIntroMethod,
       });
     }
     await wakeRun(deps.jobs, input.runId);

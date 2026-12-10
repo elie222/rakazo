@@ -177,27 +177,11 @@ it("reports a feature the deployment turns on as on and not switchable", async (
   });
 });
 
-it("saves the account's labs once each and reports them back", async () => {
-  const { client, update } = meDeps([]);
-  await expect(client.preferences.update({ labs: ["board", "board"] })).resolves.toMatchObject({
-    labs: ["board"],
-    ticketBoardEnabled: true,
-  });
-  expect(update).toHaveBeenCalledWith({
-    where: { id: actor.userId },
-    data: { labs: ["board"] },
-  });
-  await expect(client.preferences.update({ labs: [] })).resolves.toMatchObject({
-    labs: [],
-    ticketBoardEnabled: false,
-  });
-});
-
 it("does not save a feature the deployment turns on as the account's choice", async () => {
   const { client, update } = meDeps([], ["board"]);
-  await expect(client.preferences.update({ labs: ["board"] })).resolves.toMatchObject({
-    labs: ["board"],
-  });
+  await expect(
+    client.preferences.update({ labToggle: { feature: "board", enabled: true } }),
+  ).resolves.toMatchObject({ labs: ["board"] });
   expect(update).toHaveBeenCalledWith({ where: { id: actor.userId }, data: { labs: [] } });
 });
 
@@ -223,17 +207,5 @@ it("labToggle updates one feature while preserving other and unknown stored lab 
   expect(update).toHaveBeenLastCalledWith({
     where: { id: actor.userId },
     data: { labs: ["future_mail", "brief_updates"] },
-  });
-});
-
-it("compat-shim labs array update preserves unknown future lab keys", async () => {
-  const { client, update } = meDeps(["future_calendar", "board"]);
-  await expect(client.preferences.update({ labs: ["brief_updates"] })).resolves.toMatchObject({
-    labs: ["brief_updates"],
-    ticketBoardEnabled: false,
-  });
-  expect(update).toHaveBeenCalledWith({
-    where: { id: actor.userId },
-    data: { labs: ["brief_updates", "future_calendar"] },
   });
 });

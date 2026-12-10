@@ -29,6 +29,7 @@ import { builtinAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { buildApprovalContinuation } from "../lifecycle/run-effects.js";
 import { createReplyState } from "../lifecycle/run-progress.js";
+import { approvalRuleCallArgs, SUGGEST_APPROVAL_RULE } from "../tools/run-tools-approval-rules.js";
 import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
 import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
 import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
@@ -88,6 +89,7 @@ export async function createRunContext(
     runningHelpers,
     settleHelpers,
     stopHeartbeatAfterCompletion,
+    pauseComputerLeaseRenewal,
     secrets: runSecrets,
   } = hold;
   const { heldForTakeover, takeoverResume } = hold.takeover;
@@ -276,6 +278,7 @@ export async function createRunContext(
     state,
     settleRunningHelpers: settleHelpers,
     stopHeartbeatAfterCompletion,
+    pauseComputerLeaseRenewal,
   };
   return ctx;
 }
@@ -392,7 +395,11 @@ export async function buildTurnPrompt(
   const approvalContinuation = turnCheckpoint
     ? undefined
     : buildApprovalContinuation(
-        approvedEffects,
+        approvedEffects.map((effect) =>
+          effect.kind === SUGGEST_APPROVAL_RULE
+            ? { ...effect, request: approvalRuleCallArgs(effect.request) }
+            : effect,
+        ),
         (request) => redactSecrets(JSON.stringify(request), runSecrets),
         { exposedToolNames: new Set(partitionTools(tools).listed.map((tool) => tool.name)) },
       );

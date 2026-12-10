@@ -171,6 +171,12 @@ export function parseMcpOAuthAuthorizationParams(value: string): Record<string, 
 export const McpSourcePresetSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** Short plain-language summary shown on the preset row and connect view. */
+  description: z.string().optional(),
+  /** Bundled icon (e.g. inline SVG data URI) so built-in presets need no external fetch. */
+  logo: z.string().optional(),
+  /** Official product site used as fallback to resolve the preset's icon. */
+  site: z.string().url().optional(),
   /** Fixed endpoint; omitted when the person enters their own. */
   url: z.string().url().optional(),
   /** Endpoint filled in for the person to keep or change, when `url` is not fixed. */
@@ -179,6 +185,8 @@ export const McpSourcePresetSchema = z.object({
   /** The server signs the person in itself (OAuth), so no token is asked for. Otherwise
    * the preset connects with a bearer token. */
   signIn: z.boolean().optional(),
+  /** A public server that takes no credential. */
+  noAuth: z.boolean().optional(),
   featured: z.boolean().optional(),
   credentialHelpUrl: z.url({ protocol: /^https$/ }).optional(),
 });
