@@ -7,17 +7,17 @@ import WidgetKit
 /// widget extension, so a Darwin notification wakes a running app to look
 /// (ios-intents/RakazoControlIntents.swift writes them).
 public class RakazoVoiceChatModule: Module {
-  private static let callKey = "rakazo.pending_voice_chat"
-  private static let hangUpKey = "rakazo.voice_chat_hang_up"
-  private static let callPosted = "com.rakazo.voice-chat.call"
-  private static let hangUpPosted = "com.rakazo.voice-chat.hang-up"
+  private static let callKey = VoiceChatControlConstants.callKey
+  private static let hangUpKey = VoiceChatControlConstants.hangUpKey
+  private static let callPosted = VoiceChatControlConstants.callPosted
+  private static let hangUpPosted = VoiceChatControlConstants.hangUpPosted
   /// A request older than this was not meant for the call now on screen.
   private static let maxAge: TimeInterval = 30
   /// Until when the control offers Hang Up; renewed while the call lasts, so it lapses after a crash.
-  private static let activeKey = "rakazo.voice_chat_until"
+  private static let activeKey = VoiceChatControlConstants.activeKey
   private static let activeFor: TimeInterval = 120
   private static let renewEvery: TimeInterval = 60
-  private static let controlKind = "com.rakazo.control.talk-to-bot"
+  private static let controlKind = VoiceChatControlConstants.talkToBotKind
 
   /// Written into Info.plist by plugins/with-app-intents.js, which owns the name.
   private static var shared: UserDefaults? {

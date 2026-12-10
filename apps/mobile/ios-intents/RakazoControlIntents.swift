@@ -5,7 +5,7 @@ import WidgetKit
 /// Whether a voice chat is on, as the app last said in the App Group (modules/rakazo-voice-chat).
 /// The app renews the mark while the call lasts, so one a crash left behind lapses by itself.
 enum VoiceChatFlag {
-  static let key = "rakazo.voice_chat_until"
+  static let key = VoiceChatControlConstants.activeKey
 
   static var active: Bool {
     (AppGroup.defaults?.double(forKey: key) ?? 0) > Date().timeIntervalSince1970
@@ -17,10 +17,10 @@ enum VoiceChatFlag {
 /// Rakazo can write, so a link can open a chat but never its microphone; a Darwin notification
 /// only wakes a running app to look (modules/rakazo-voice-chat reads both).
 enum VoiceChatRequest {
-  static let callKey = "rakazo.pending_voice_chat"
-  static let hangUpKey = "rakazo.voice_chat_hang_up"
-  static let callPosted = "com.rakazo.voice-chat.call"
-  static let hangUpPosted = "com.rakazo.voice-chat.hang-up"
+  static let callKey = VoiceChatControlConstants.callKey
+  static let hangUpKey = VoiceChatControlConstants.hangUpKey
+  static let callPosted = VoiceChatControlConstants.callPosted
+  static let hangUpPosted = VoiceChatControlConstants.hangUpPosted
 
   /// Asks the app to call the bot once its chat opens, and answers the chat's link.
   static func call(botId: String, spaceId: String?) -> URL? {
@@ -38,7 +38,7 @@ enum VoiceChatRequest {
     if #available(iOS 18.0, *) { ControlCenter.shared.reloadControls(ofKind: talkToBotKind) }
   }
 
-  static let talkToBotKind = "com.rakazo.control.talk-to-bot"
+  static let talkToBotKind = VoiceChatControlConstants.talkToBotKind
 
   private static func post(_ name: String) {
     CFNotificationCenterPostNotification(
@@ -57,15 +57,41 @@ struct TalkToBotConfiguration: ControlConfigurationIntent {
   var bot: WidgetBotEntity?
 }
 
+/// Opens the app to start a voice chat from the Talk to Bot control. Running in the app target
+/// (`openAppWhenRun = true`) lets it verify the signed-in account, resolve an unset control's
+/// last-opened chat from the keychain, and open the chat link directly.
+@available(iOS 18.2, *)
+struct OpenControlVoiceChatIntent: AppIntent {
+  static let title: LocalizedStringResource = "Talk to Bot"
+  static let isDiscoverable = false
+  static let openAppWhenRun = true
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+  @Parameter(title: "Bot")
+  var bot: WidgetBotEntity?
+
+  init() {}
+
+  init(bot: WidgetBotEntity?) {
+    self.bot = bot
+  }
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    try await openControlVoiceChat(bot)
+    return .result()
+  }
+}
+
 /// The "Talk to Bot" control's toggle, for Control Center, the Lock Screen and the Action button:
-/// on opens the bot's chat and starts a voice chat, off hangs up without opening the app. It runs
-/// in the app or in the widget extension; only finding the last chat for an unset control
-/// differs (`controlVoiceChatTarget`, in RakazoIntents.swift and RakazoControls.swift).
+/// on opens the app via `OpenControlVoiceChatIntent` to start a voice chat, off hangs up without
+/// opening the app.
 @available(iOS 18.2, *)
 struct TalkToBotControlIntent: SetValueIntent {
   static let title: LocalizedStringResource = "Talk to Bot"
   static let description = IntentDescription("Start a voice chat with a bot, or hang up.")
   static let isDiscoverable = false
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
   @Parameter(title: "Talking")
   var value: Bool
@@ -81,21 +107,17 @@ struct TalkToBotControlIntent: SetValueIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult {
-    // A press during a call ends it, whichever state the control last showed.
+    // A press during a call ends it without opening the app, whichever state the control last showed.
     if !value || VoiceChatFlag.active {
       VoiceChatRequest.hangUp()
       return .result()
     }
-    let target = try await controlVoiceChatTarget(bot)
-    guard let link = VoiceChatRequest.call(botId: target.botId, spaceId: target.spaceId) else {
-      throw ControlVoiceChatError.unavailable
-    }
-    return .result(opensIntent: OpenURLIntent(link))
+    return .result(opensIntent: OpenControlVoiceChatIntent(bot: bot))
   }
 }
 
 enum ControlVoiceChatError: Error, CustomLocalizedStringResourceConvertible {
-  /// The widget extension cannot read the chat opened last, which the app keeps in its keychain.
+  /// The configured bot no longer belongs to the signed-in account or server.
   case chooseBot
   case unavailable
 

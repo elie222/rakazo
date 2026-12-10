@@ -532,6 +532,7 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
       {
         id: "bot-2",
         spaceId: "ws-2",
+        threadId: "thread-2",
         name: "Support",
         title: "",
         color: "#123456",
@@ -563,6 +564,57 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
     expect(query.select).not.toHaveProperty("description");
     expect(query.select).not.toHaveProperty("instructions");
     expect(query.select).not.toHaveProperty("computer");
+  });
+
+  it("hides delegated peer-run chatter from other-space previews", async () => {
+    const findMany = vi.fn(async () => [
+      {
+        id: "bot-2",
+        spaceId: "ws-2",
+        name: "Support",
+        color: "#123456",
+        avatarSet: "organic",
+        notifyOnFinish: false,
+        pinned: false,
+        sectionId: null,
+        updatedAt: new Date("2026-08-20T00:00:00.000Z"),
+        parentBotId: null,
+        thread: { id: "thread-2", reads: [] },
+        runs: [],
+      },
+    ]);
+    const runFindMany = vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]);
+    const repos = createRepos({
+      bot: { findMany },
+      run: { findMany: runFindMany },
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          {
+            id: "message-peer",
+            threadId: "thread-2",
+            seq: 5,
+            role: "bot",
+            blocks: [{ kind: "text", text: "Internal peer chatter" }],
+            botId: "bot-2",
+            replyToMessageId: null,
+            replyQuote: null,
+            runId: "run-peer",
+            clientNonce: null,
+            createdAt: new Date("2026-08-19T12:00:00.000Z"),
+          },
+        ]),
+    } as unknown as PrismaClient);
+
+    const [listed] = await repos.listSpaceBotsForSpaces(["ws-2"], "user-1");
+    expect(listed).toMatchObject({
+      id: "bot-2",
+      threadId: "thread-2",
+      preview: "",
+      previewFromBot: false,
+    });
+    expect(runFindMany).toHaveBeenCalledTimes(1);
   });
 });
 

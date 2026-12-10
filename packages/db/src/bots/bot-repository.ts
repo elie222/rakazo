@@ -16,7 +16,15 @@ import {
   initialBotMemory,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
-import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
+import {
+  BACKGROUND_RUN_TRIGGERS,
+  ClientError,
+  displayName,
+  isBackgroundRunTrigger,
+  phoneCallSettings,
+  ringingCall,
+  userVisibleMessages,
+} from "@rakazo/core";
 import type { ComputerMode } from "../computers/computers.js";
 import {
   ensureComputerRecord,
@@ -37,6 +45,7 @@ import {
   readSpacePolicy,
 } from "../spaces/space-policy.js";
 import { lockSpaceForContentCreation } from "../spaces/spaces.js";
+import { storedMessageBlocks } from "../threads/message-blocks.js";
 import { createThreadMessageInTransaction } from "../threads/messages.js";
 import { withNewestThreadMessages } from "../threads/preview-messages.js";
 import {
@@ -300,12 +309,56 @@ export function createRepos(
       });
     const rows = (await readWithViewerThreads(prisma, where, userId, read)).map(withViewerThread);
     const bots = await withNewestThreadMessages(prisma, await withLatestBotRuns(prisma, rows), 1);
+    const runIds = [
+      ...new Set(
+        bots.flatMap((bot) => {
+          const runId = bot.thread?.messages[0]?.runId;
+          return runId ? [runId] : [];
+        }),
+      ),
+    ];
+    const hiddenRuns =
+      runIds.length > 0
+        ? await prisma.run.findMany({
+            where: {
+              id: { in: runIds },
+              trigger: { in: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] },
+            },
+            select: { id: true, trigger: true },
+          })
+        : [];
+    const peerRunIds = new Set<string>();
+    const backgroundRunIds = new Set<string>();
+    for (const run of hiddenRuns) {
+      if (isBackgroundRunTrigger(run.trigger)) backgroundRunIds.add(run.id);
+      else peerRunIds.add(run.id);
+    }
     return bots.map((bot) => {
       if (!bot.thread) throw new IsolationError("Bot is missing its thread");
       const activeRun = primaryActiveRun(bot.runs);
+      const newest = bot.thread.messages[0];
+      const visible = newest
+        ? userVisibleMessages(
+            [
+              {
+                id: newest.id,
+                role: newest.role,
+                runId: newest.runId ?? undefined,
+                replyToMessageId: newest.replyToMessageId,
+                blocks: storedMessageBlocks(newest),
+              },
+            ],
+            {
+              knownPeerRunIds: peerRunIds,
+              backgroundRunIds,
+              includeDelegatedReplyText: false,
+            },
+          )[0]
+        : undefined;
       return {
         id: bot.id,
         spaceId: bot.spaceId,
+        threadId: bot.thread.id,
         name: bot.name,
         title: "",
         color: bot.color,
@@ -316,12 +369,12 @@ export function createRepos(
         unread: unreadFor(bot.thread),
         snoozedUntil: snoozedUntilFor(bot.thread),
         parentBotId: bot.parentBotId,
-        preview: previewFromBlocks(bot.thread.messages[0]?.blocks),
-        previewFromBot: bot.thread.messages[0]?.role === "bot",
+        preview: visible ? previewFromBlocks(visible.blocks) : "",
+        previewFromBot: visible?.role === "bot",
         status: activeRun?.status ?? "idle",
         threadStatus: threadRunStatus(bot.runs, bot.thread.id),
         runErrorId: rosterRunErrorId(bot.thread.runs[0], activeRun),
-        updatedAt: rosterUpdatedAt(bot.thread.messages[0], bot.updatedAt).toISOString(),
+        updatedAt: rosterUpdatedAt(newest, bot.updatedAt).toISOString(),
         conversationMode: conversationModeOf(bot),
       };
     });

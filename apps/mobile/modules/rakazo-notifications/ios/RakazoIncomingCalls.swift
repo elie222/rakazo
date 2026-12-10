@@ -271,8 +271,8 @@ public class RakazoNotificationsModule: Module {
         name: Notification.Name("RakazoWatchChatChanged"), object: kind,
         userInfo: spaceId.map { ["spaceId": $0] })
     }
-    Function("writeWidgetSnapshot") { (json: String?, images: [String: String]) in
-      WidgetSnapshotStore.write(json, images: images)
+    Function("writeWidgetSnapshot") { (json: String?, images: [String: String], startedAt: Double?) in
+      WidgetSnapshotStore.write(json, images: images, startedAt: startedAt ?? 0)
     }
     Function("widgetSnapshotPatchedAt") { () -> Double in WidgetSnapshotStore.patchedAt() }
     Function("widgetChoices") { (maxAge: Double) -> [String: Double] in

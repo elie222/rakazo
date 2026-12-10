@@ -7,6 +7,7 @@ describe("toSpaceBot", () => {
     const bot: SpaceBot = {
       id: "bot-1",
       spaceId: "space-2",
+      threadId: "thread-1",
       name: "Planner",
       title: "",
       color: "#FF9F0A",

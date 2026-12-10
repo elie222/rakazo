@@ -30,9 +30,15 @@ enum WidgetSnapshotStore {
   /// Saves the snapshot, or clears it and every photo on sign-out. `images` holds the photos
   /// the app has not handed over since it started, by file name, as data URLs; a photo no bot
   /// names any more is deleted.
-  static func write(_ json: String?, images: [String: String]) {
+  static func write(_ json: String?, images: [String: String], startedAt: Double = 0) {
     queue.async {
       if let json {
+        // Re-check freshness on the queue so a push that landed after JS checked never gets overwritten.
+        if startedAt > 0, let patchedAt = defaults?.double(forKey: patchedAtKey),
+          startedAt < patchedAt
+        {
+          return
+        }
         writeImages(images, keeping: fileNames(in: json))
         defaults?.set(json, forKey: key)
       } else {

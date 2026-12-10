@@ -62,9 +62,14 @@ describe("widget avatar", () => {
     if (result.kind !== "image") throw new Error("not a photo");
     expect(result.file).toMatch(nativeName);
     expect(images).toEqual(new Map([[result.file, photo]]));
-    // A new picture is a new file, so the widget never shows the old one.
+    // A new picture (even of the same length) is a new file, so the widget never shows the old one.
     const replaced = avatar({ color: `${photo}AA` }).result;
     expect(replaced.kind === "image" && replaced.file).not.toBe(result.file);
+    const sameLength = avatar({
+      color: `data:image/png;base64,${Buffer.from("b photo").toString("base64")}`,
+    }).result;
+    expect(sameLength.kind === "image" && sameLength.file).toMatch(nativeName);
+    expect(sameLength.kind === "image" && sameLength.file).not.toBe(result.file);
   });
 
   it("draws a plain circle for a photo it cannot or may not write", () => {

@@ -119,15 +119,31 @@ struct StartVoiceChatIntent: AppIntent {
   }
 }
 
-/// The bot the Talk to Bot control calls when it runs in the app: the chosen one, or the chat
-/// opened last, as Start Voice Chat finds it.
+/// Starts a voice chat from the Talk to Bot control inside the app process: verifies that a
+/// configured bot belongs to the signed-in account and server, or resolves the last-opened chat.
 @MainActor
-func controlVoiceChatTarget(_ bot: WidgetBotEntity?) async throws -> (
-  botId: String, spaceId: String?
-) {
-  let chosen = bot.map { BotEntity(botId: $0.botId, spaceId: $0.spaceId, name: $0.name) }
-  guard let target = try await target(chosen) else { throw MessageBotError.noBot }
-  return target
+func openControlVoiceChat(_ bot: WidgetBotEntity?) async throws {
+  let resolved: (botId: String, spaceId: String?)
+  if let bot {
+    let session = try RakazoSession.load()
+    guard !bot.userId.isEmpty, bot.apiBase == session.apiBase else {
+      throw ControlVoiceChatError.chooseBot
+    }
+    let userId = try await session.currentUserId()
+    guard userId == bot.userId else { throw ControlVoiceChatError.chooseBot }
+    let current = try RakazoSession.load()
+    guard current.token == session.token, current.apiBase == session.apiBase else {
+      throw ControlVoiceChatError.chooseBot
+    }
+    resolved = (bot.botId, bot.spaceId)
+  } else {
+    guard let last = try await target(nil) else { throw MessageBotError.noBot }
+    resolved = last
+  }
+  guard let link = VoiceChatRequest.call(botId: resolved.botId, spaceId: resolved.spaceId) else {
+    throw ControlVoiceChatError.unavailable
+  }
+  await UIApplication.shared.open(link)
 }
 
 @MainActor

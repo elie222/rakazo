@@ -113,10 +113,12 @@ describe("withAppIntents prebuild", () => {
       "Rakazo/VoiceMessageActivity.swift",
       "Rakazo/RakazoControlIntents.swift",
       "Rakazo/BotsSnapshot.swift",
+      "Rakazo/VoiceChatControlConstants.swift",
       "RakazoWidgets.swift",
       "WorkLiveActivity.swift",
       "VoiceMessageActivity.swift",
       "WorkActivityAttributes.swift",
+      "VoiceChatControlConstants.swift",
       "BotsSnapshot.swift",
       "BotAvatar.swift",
       "BotsWidget.swift",
@@ -124,15 +126,16 @@ describe("withAppIntents prebuild", () => {
       "RakazoControlIntents.swift",
     ]);
     // An existing widget target still gets every source, in its own group and build phase.
-    expect(added.slice(5).every((input) => input.targetUuid === "widget-target")).toBe(true);
-    expect(added.slice(5).every((input) => input.groupName === "RakazoWidgets")).toBe(true);
+    expect(added.slice(6).every((input) => input.targetUuid === "widget-target")).toBe(true);
+    expect(added.slice(6).every((input) => input.groupName === "RakazoWidgets")).toBe(true);
     // The widget sources exist on disk to be copied, and the control's button reaches both targets.
-    for (const input of added.slice(5)) {
+    for (const input of added.slice(6)) {
       const file = input.filepath;
       const source = [
         WIDGETS,
         join(mobile, "ios-intents"),
         join(mobile, "modules/rakazo-notifications/ios"),
+        join(mobile, "modules/rakazo-voice-chat/ios"),
       ];
       expect(
         source.some((dir) => existsSync(join(dir, file))),
@@ -146,6 +149,14 @@ describe("withAppIntents prebuild", () => {
     expect(copied).toContainEqual([
       join(mobile, "ios-intents/BotsSnapshot.swift"),
       "/project/ios/RakazoWidgets/BotsSnapshot.swift",
+    ]);
+    expect(copied).toContainEqual([
+      join(mobile, "modules/rakazo-voice-chat/ios/VoiceChatControlConstants.swift"),
+      "/project/ios/Rakazo/VoiceChatControlConstants.swift",
+    ]);
+    expect(copied).toContainEqual([
+      join(mobile, "modules/rakazo-voice-chat/ios/VoiceChatControlConstants.swift"),
+      "/project/ios/RakazoWidgets/VoiceChatControlConstants.swift",
     ]);
     // The app and the widget are signed into one App Group, and each reads its name from its
     // Info.plist: the app's directly, the widget's through its build setting.

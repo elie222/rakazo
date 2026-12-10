@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from "expo-modules-core";
 import {
   currentReadySessionGeneration,
+  currentSessionAccountGeneration,
   currentSessionGeneration,
   snapshotSessionToken,
   subscribeSessionGeneration,
@@ -11,7 +12,11 @@ import { CHOICE_LIFETIME_MS, chosenWidgetBots, createWidgetWriter } from "./widg
 
 // Only the iOS build of the module has these, so elsewhere every call does nothing.
 const native = requireOptionalNativeModule<{
-  writeWidgetSnapshot?(json: string | null, images: Record<string, string>): void;
+  writeWidgetSnapshot?(
+    json: string | null,
+    images: Record<string, string>,
+    startedAt?: number,
+  ): void;
   widgetSnapshotPatchedAt?(): number;
   widgetChoices?(maxAge: number): Record<string, number>;
 }>("RakazoNotifications");
@@ -19,17 +24,23 @@ const native = requireOptionalNativeModule<{
 const writer = native?.writeWidgetSnapshot
   ? createWidgetWriter(
       {
-        write: (json, images) => native.writeWidgetSnapshot?.(json, images),
+        write: (json, images, startedAt) => native.writeWidgetSnapshot?.(json, images, startedAt),
         patchedAt: () => native.widgetSnapshotPatchedAt?.() ?? 0,
       },
       {
         generation: currentSessionGeneration,
+        accountGeneration: currentSessionAccountGeneration,
         readyGeneration: currentReadySessionGeneration,
         token: () => snapshotSessionToken(),
         subscribe: subscribeSessionGeneration,
       },
     )
   : null;
+
+/** True when this build writes Home Screen / Lock Screen widget snapshots. */
+export function widgetSyncSupported(): boolean {
+  return writer !== null;
+}
 
 /** Hands the App Group the bots the widgets draw, from an inbox read the session still owns. */
 export function syncWidgetSnapshot(

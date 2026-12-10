@@ -162,6 +162,21 @@ describe("widget snapshot", () => {
     expect(snapshot.bots[0]?.threadId).toBe("thread-a");
   });
 
+  it("marks bots that cannot enter waiting so background pushes match the inbox", () => {
+    const { snapshot } = buildWidgetSnapshot({
+      apiBase: "https://api.example.test",
+      userId: "user-1",
+      now,
+      previews: "always",
+      labels: { working: "Working…", waiting: "Needs attention" },
+      spaces: [{ id: "space-1", bots: [bot("logo"), bot("photo")] }],
+      needsYou: () => false,
+      canWait: (entry) => entry.id === "logo",
+    });
+    expect(snapshot.bots.find((entry) => entry.id === "logo")?.canWait).toBeUndefined();
+    expect(snapshot.bots.find((entry) => entry.id === "photo")?.canWait).toBe(false);
+  });
+
   it("caps the photos it writes and draws the rest as colours", () => {
     const bots = Array.from({ length: MAX_WIDGET_IMAGES + 2 }, (_, index) =>
       bot(`b${index}`, {

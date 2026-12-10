@@ -1,4 +1,4 @@
-import { avatarEyeRects, avatarIdentitySeed, botPortrait } from "@rakazo/core";
+import { avatarEyeRects, botPortrait, textHash } from "@rakazo/core";
 import type { PathCommand } from "./unit-path";
 import { absolutePath, ellipsePath, roundedRectPath, unitPath } from "./unit-path";
 
@@ -15,19 +15,68 @@ export type WidgetAvatar =
 /** Only a photo the app already holds becomes a file; a server file URL would need the network. */
 const DATA_IMAGE = /^data:image\/(?:png|jpeg|webp|gif);base64,/;
 
+type CachedPortrait =
+  | { kind: "image"; color: string; imageUrl: string }
+  | {
+      kind: "art";
+      color: string;
+      fill: string;
+      body: string;
+      eyes: string;
+      eyeInk: string;
+    }
+  | { kind: "plain"; color: string };
+
 const imageFiles = new Map<string, string>();
-// The inbox rebuilds the snapshot on each render; a bot's drawing changes only with its avatar.
+const portraits = new Map<string, CachedPortrait>();
 const drawings = new Map<string, { body: string; eyes: string } | null>();
 
 /** A name that changes with the picture, so a replaced photo is a new file. */
 function imageFile(dataUrl: string): string {
   let file = imageFiles.get(dataUrl);
   if (!file) {
-    file = `${avatarIdentitySeed(dataUrl).toString(36)}-${dataUrl.length.toString(36)}.jpg`;
+    // Two independent 53-bit hashes plus length avoid collisions across replaced bot photos.
+    file = `${textHash(dataUrl).toString(36)}-${textHash(`2:${dataUrl}`).toString(36)}-${dataUrl.length.toString(36)}.jpg`;
     if (imageFiles.size > 64) imageFiles.clear();
     imageFiles.set(dataUrl, file);
   }
   return file;
+}
+
+function resolvePortrait(bot: {
+  id: string;
+  color: string;
+  avatarSet?: string | null;
+}): CachedPortrait {
+  const portraitKey = `${bot.id}\0${bot.color}\0${bot.avatarSet ?? ""}`;
+  const cached = portraits.get(portraitKey);
+  if (cached) return cached;
+  const portrait = botPortrait(bot);
+  let resolved: CachedPortrait;
+  if (portrait.kind === "image") {
+    resolved = { kind: "image", color: portrait.color, imageUrl: portrait.imageUrl };
+  } else {
+    const drawingKey = `${portrait.kind} ${portrait.eyeTilt} ${portrait.body}`;
+    let drawing = drawings.get(drawingKey);
+    if (drawing === undefined) {
+      drawing = drawPortrait(portrait);
+      if (drawings.size > 128) drawings.clear();
+      drawings.set(drawingKey, drawing);
+    }
+    resolved = drawing
+      ? {
+          kind: "art",
+          color: portrait.color,
+          fill: portrait.fill,
+          body: drawing.body,
+          eyes: drawing.eyes,
+          eyeInk: portrait.eyeInk,
+        }
+      : { kind: "plain", color: portrait.color };
+  }
+  if (portraits.size > 128) portraits.clear();
+  portraits.set(portraitKey, resolved);
+  return resolved;
 }
 
 /**
@@ -40,35 +89,28 @@ export function widgetAvatar(
   images: Map<string, string>,
   allowImage: boolean,
 ): WidgetAvatar {
-  const portrait = botPortrait(bot);
-  if (portrait.kind === "image") {
-    if (!allowImage || !DATA_IMAGE.test(portrait.imageUrl)) {
-      return { kind: "plain", color: portrait.color };
+  const resolved = resolvePortrait(bot);
+  if (resolved.kind === "image") {
+    if (!allowImage || !DATA_IMAGE.test(resolved.imageUrl)) {
+      return { kind: "plain", color: resolved.color };
     }
-    const file = imageFile(portrait.imageUrl);
-    images.set(file, portrait.imageUrl);
-    return { kind: "image", color: portrait.color, file };
+    const file = imageFile(resolved.imageUrl);
+    images.set(file, resolved.imageUrl);
+    return { kind: "image", color: resolved.color, file };
   }
-  const drawingKey = `${portrait.kind} ${portrait.eyeTilt} ${portrait.body}`;
-  let drawing = drawings.get(drawingKey);
-  if (drawing === undefined) {
-    drawing = drawPortrait(portrait);
-    if (drawings.size > 128) drawings.clear();
-    drawings.set(drawingKey, drawing);
-  }
-  if (!drawing) return { kind: "plain", color: portrait.color };
-  let key = [...paths].find(([, path]) => path === drawing.body)?.[0];
+  if (resolved.kind === "plain") return resolved;
+  let key = [...paths].find(([, path]) => path === resolved.body)?.[0];
   if (!key) {
     key = `p${paths.size}`;
-    paths.set(key, drawing.body);
+    paths.set(key, resolved.body);
   }
   return {
     kind: "art",
-    color: portrait.color,
-    fill: portrait.fill,
+    color: resolved.color,
+    fill: resolved.fill,
     body: key,
-    eyes: drawing.eyes,
-    eyeInk: portrait.eyeInk,
+    eyes: resolved.eyes,
+    eyeInk: resolved.eyeInk,
   };
 }
 

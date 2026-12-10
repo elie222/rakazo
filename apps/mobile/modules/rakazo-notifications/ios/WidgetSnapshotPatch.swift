@@ -21,14 +21,15 @@ enum WidgetSnapshotPatch {
       })
     else { return nil }
     var bot = bots[index]
-    // The row opens one of the bot's chats; a push from another one is not its news.
-    if let shown = bot["threadId"] as? String, let pushed = data["threadId"] as? String,
-      shown != pushed
-    {
+    // The row opens one of the bot's chats; fail closed if the push names a chat this row does not match.
+    if let pushed = data["threadId"] as? String, bot["threadId"] as? String != pushed {
       return nil
     }
     let was = bot["state"] as? String
-    let state = (data["runId"] != nil ? states["\(kind):run"] : nil) ?? states[kind] ?? was
+    var state = (data["runId"] != nil ? states["\(kind):run"] : nil) ?? states[kind] ?? was
+    if state == "waiting", bot["canWait"] as? Bool == false {
+      state = was
+    }
     if state == was && bot["unread"] as? Bool == true { return nil }
     bot["unread"] = true
     if let state, state != was {

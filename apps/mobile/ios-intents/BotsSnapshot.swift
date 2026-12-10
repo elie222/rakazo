@@ -116,54 +116,71 @@ extension BotsSnapshot {
   /// Tells the app which bots a widget or the control is set to, so it keeps them in the snapshot
   /// whatever their place in the list. The app drops marks no widget has renewed.
   static func remember(_ chosen: [WidgetBotEntity]?) {
-    guard let chosen, !chosen.isEmpty, let defaults else { return }
+    guard let chosen, !chosen.isEmpty, let defaults, let snapshot = load() else { return }
+    let matching = chosen.filter { $0.apiBase == snapshot.apiBase && $0.userId == snapshot.userId }
+    guard !matching.isEmpty else { return }
     var seen = defaults.dictionary(forKey: choicesKey) as? [String: Double] ?? [:]
     let now = Date().timeIntervalSince1970 * 1000
-    for entity in chosen { seen[entity.botId] = now }
+    for entity in matching { seen[entity.botId] = now }
     defaults.set(seen, forKey: choicesKey)
   }
 
-  /// The chosen bots that still exist, in the order chosen; with none chosen, the first `count`
-  /// in the snapshot's own order (needs you first, then working, then newest).
+  /// The chosen bots that still exist for this account and server, in the order chosen; with none
+  /// chosen, the first `count` in the snapshot's own order (needs you first, then working, then newest).
   func bots(_ chosen: [WidgetBotEntity]?, count: Int) -> [Bot] {
     guard let chosen, !chosen.isEmpty else { return Array(bots.prefix(count)) }
-    return Array(chosen.compactMap { entity in bots.first { $0.id == entity.botId } }.prefix(count))
+    return Array(
+      chosen.compactMap { entity in
+        guard entity.apiBase == apiBase, entity.userId == userId else { return nil }
+        return bots.first { $0.id == entity.botId && $0.spaceId == entity.spaceId }
+      }.prefix(count))
   }
 }
 
 /// A bot as the widgets and the Talk to Bot control offer it, from the bots the app last saved:
-/// the widget extension cannot reach the app's session or the network.
+/// the widget extension cannot reach the app's session or the network. Scoped by server and
+/// account so a control or widget configured before an account switch cannot match another account.
 struct WidgetBotEntity: AppEntity {
   static let typeDisplayRepresentation: TypeDisplayRepresentation = "Bot"
   static let defaultQuery = WidgetBotQuery()
 
-  var id: String { "\(spaceId)/\(botId)" }
+  var id: String { "\(apiBase)|\(userId)|\(spaceId)/\(botId)" }
+  let apiBase: String
+  let userId: String
   let botId: String
   let spaceId: String
   let name: String
 
   var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
 
-  init(botId: String, spaceId: String, name: String) {
+  init(apiBase: String, userId: String, botId: String, spaceId: String, name: String) {
+    self.apiBase = apiBase
+    self.userId = userId
     self.botId = botId
     self.spaceId = spaceId
     self.name = name
   }
 
-  init(_ bot: BotsSnapshot.Bot) {
-    self.init(botId: bot.id, spaceId: bot.spaceId, name: bot.name)
+  init(_ bot: BotsSnapshot.Bot, apiBase: String, userId: String) {
+    self.init(
+      apiBase: apiBase, userId: userId, botId: bot.id, spaceId: bot.spaceId, name: bot.name)
   }
 }
 
 struct WidgetBotQuery: EntityQuery {
   func entities(for identifiers: [String]) async throws -> [WidgetBotEntity] {
-    let bots = BotsSnapshot.load()?.bots ?? []
+    guard let snapshot = BotsSnapshot.load() else { return [] }
     return identifiers.compactMap { id in
-      bots.first { "\($0.spaceId)/\($0.id)" == id }.map(WidgetBotEntity.init)
+      snapshot.bots
+        .first { "\(snapshot.apiBase)|\(snapshot.userId)|\($0.spaceId)/\($0.id)" == id }
+        .map { WidgetBotEntity($0, apiBase: snapshot.apiBase, userId: snapshot.userId) }
     }
   }
 
   func suggestedEntities() async throws -> [WidgetBotEntity] {
-    (BotsSnapshot.load()?.bots ?? []).map(WidgetBotEntity.init)
+    guard let snapshot = BotsSnapshot.load() else { return [] }
+    return snapshot.bots.map {
+      WidgetBotEntity($0, apiBase: snapshot.apiBase, userId: snapshot.userId)
+    }
   }
 }

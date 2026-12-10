@@ -15,11 +15,14 @@ const APP_FILES = [
 ];
 const WIDGET_TARGET = "RakazoWidgets";
 const NOTIFICATIONS = path.join(__dirname, "..", "modules", "rakazo-notifications", "ios");
+const VOICE_CHAT = path.join(__dirname, "..", "modules", "rakazo-voice-chat", "ios");
+const VOICE_CHAT_CONSTANTS = "VoiceChatControlConstants.swift";
 const WIDGET_FILES = [
   "RakazoWidgets.swift",
   "WorkLiveActivity.swift",
   "VoiceMessageActivity.swift",
   "WorkActivityAttributes.swift",
+  VOICE_CHAT_CONSTANTS,
   "BotsSnapshot.swift",
   "BotAvatar.swift",
   "BotsWidget.swift",
@@ -64,6 +67,19 @@ function withAppIntents(config) {
         IOSConfig.XcodeUtils.addBuildSourceFileToGroup({ filepath, groupName: name, project });
       }
     }
+    // Shared Talk to Bot control kind and App Group / Darwin handoff keys.
+    fs.copyFileSync(
+      path.join(VOICE_CHAT, VOICE_CHAT_CONSTANTS),
+      path.join(root, name, VOICE_CHAT_CONSTANTS),
+    );
+    const voiceChatConstantsPath = `${name}/${VOICE_CHAT_CONSTANTS}`;
+    if (!project.hasFile(voiceChatConstantsPath)) {
+      IOSConfig.XcodeUtils.addBuildSourceFileToGroup({
+        filepath: voiceChatConstantsPath,
+        groupName: name,
+        project,
+      });
+    }
 
     const widgetDir = path.join(root, WIDGET_TARGET);
     fs.cpSync(WIDGETS, widgetDir, { recursive: true });
@@ -78,6 +94,10 @@ function withAppIntents(config) {
     fs.copyFileSync(
       path.join(NOTIFICATIONS, "WorkActivityAttributes.swift"),
       path.join(widgetDir, "WorkActivityAttributes.swift"),
+    );
+    fs.copyFileSync(
+      path.join(VOICE_CHAT, VOICE_CHAT_CONSTANTS),
+      path.join(widgetDir, VOICE_CHAT_CONSTANTS),
     );
     if (!project.pbxTargetByName(WIDGET_TARGET)) addWidgetTarget(config, project);
     // Also on an existing project, so a source added since its prebuild joins the widget.

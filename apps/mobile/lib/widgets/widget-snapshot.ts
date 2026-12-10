@@ -50,6 +50,8 @@ type WidgetBot = {
   threadId?: string;
   name: string;
   state: WidgetBotState;
+  /** False when the inbox never flags this bot as waiting (non-logo avatars). */
+  canWait?: boolean;
   unread: boolean;
   /** What the bot is doing, as the inbox row says it. */
   activity?: string;
@@ -126,6 +128,8 @@ export function buildWidgetSnapshot<B extends SnapshotBot>(input: {
   spaces: readonly { id: string; bots: readonly B[] }[];
   /** The inbox's own test for a bot waiting on the user, such as for an approval. */
   needsYou: (bot: B) => boolean;
+  /** Whether a push may promote this bot to waiting, matching the inbox's attention rules. */
+  canWait?: (bot: B) => boolean;
   chosen?: ReadonlySet<string>;
 }): { snapshot: WidgetSnapshot; images: Map<string, string> } {
   const labels = {
@@ -161,12 +165,14 @@ export function buildWidgetSnapshot<B extends SnapshotBot>(input: {
   const bots = shown.map(({ bot, spaceId, state }): WidgetBot => {
     const activity = state === "idle" ? undefined : labels[state];
     const preview = input.previews === "never" ? undefined : widgetPreview(bot);
+    const allowWaiting = input.canWait ? input.canWait(bot) : true;
     return {
       id: bot.id,
       spaceId,
       ...(bot.threadId ? { threadId: bot.threadId } : {}),
       name: widgetText(bot.name, MAX_NAME_LENGTH),
       state,
+      ...(allowWaiting ? {} : { canWait: false }),
       unread: bot.unread === true,
       ...(activity ? { activity } : {}),
       ...(preview ? { preview } : {}),

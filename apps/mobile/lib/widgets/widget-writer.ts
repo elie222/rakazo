@@ -3,14 +3,19 @@ import { widgetSnapshotContent } from "./widget-snapshot";
 
 /** The App Group side of the widgets, in modules/rakazo-notifications (RakazoWidgetSnapshot.swift). */
 type WidgetStore = {
-  /** Saves the snapshot, or clears it with every photo; writes `images` and deletes unnamed photos. */
-  write(json: string | null, images: Record<string, string>): void;
+  /**
+   * Saves the snapshot, or clears it with every photo; writes `images` and deletes unnamed photos.
+   * When `startedAt` is passed, native drops the write if a push landed after it on its queue.
+   */
+  write(json: string | null, images: Record<string, string>, startedAt?: number): void;
   /** When a push last marked a bot in the saved snapshot, in milliseconds; 0 when none has. */
   patchedAt(): number;
 };
 
 type WidgetSession = {
   generation(): number;
+  /** Changes on every sign-out, account switch, or server switch; survives same-account rotation. */
+  accountGeneration(): number;
   /** The generation whose change finished; a keychain read during a change says nothing. */
   readyGeneration(): number;
   token(): Promise<{ ok: true; value: string } | { ok: false }>;
@@ -48,37 +53,51 @@ export function createWidgetWriter(
 ) {
   let written: { content: string; at: number } | null = null;
   let held = new Set<string>();
-  // A snapshot built before the last sign-out must not bring the old account back.
-  let clearedAt = -1;
+  let seenPatchedAt = 0;
+  let lastAccount = session.accountGeneration();
+  // A snapshot built during a signed-out generation must not bring the old account back.
+  let signedOutAt = -1;
 
   function write(snapshot: WidgetSnapshot, images: ReadonlyMap<string, string>, read: InboxRead) {
     const generation = session.generation();
-    if (read.generation !== generation || generation === clearedAt) return;
+    if (read.generation !== generation || generation === signedOutAt) return;
     const patchedAt = store.patchedAt();
     if (read.startedAt < patchedAt) return;
+    if (patchedAt > seenPatchedAt) {
+      // A push landed since our last write; a queued write before it may have been dropped on
+      // native's queue, so hand over every photo again on this fresh write.
+      held = new Set();
+      seenPatchedAt = patchedAt;
+    }
     const content = widgetSnapshotContent(snapshot);
     if (written?.content === content && written.at > patchedAt) return;
     const fresh: Record<string, string> = {};
     for (const [file, dataUrl] of images) if (!held.has(file)) fresh[file] = dataUrl;
-    store.write(JSON.stringify(snapshot), fresh);
+    store.write(JSON.stringify(snapshot), fresh, read.startedAt);
     held = new Set(images.keys());
     written = { content, at: now() };
   }
 
-  function clear() {
-    clearedAt = session.generation();
+  function wipe(blockCurrentGeneration: boolean) {
+    if (blockCurrentGeneration) signedOutAt = session.generation();
     written = null;
     held = new Set();
+    seenPatchedAt = 0;
     store.write(null, {});
   }
 
-  /** Clears the widgets once the session is known to have none. */
+  /** Clears the widgets on every account/server switch, or once signed out. */
   function reconcile() {
+    const account = session.accountGeneration();
+    if (account !== lastAccount) {
+      lastAccount = account;
+      wipe(false);
+    }
     const generation = session.generation();
     if (session.readyGeneration() !== generation) return;
     void session.token().then((token) => {
       if (generation !== session.generation()) return;
-      if (token.ok && !token.value) clear();
+      if (token.ok && !token.value) wipe(true);
     });
   }
 

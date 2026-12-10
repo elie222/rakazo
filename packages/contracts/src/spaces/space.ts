@@ -31,6 +31,9 @@ const SpaceBotSchema = ListedBotSchema.pick({
   runErrorId: true,
   updatedAt: true,
   conversationMode: true,
+}).extend({
+  // compat-shim(after v0.24.0): pick from ListedBotSchema once servers before this field are gone.
+  threadId: Id.optional(),
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 

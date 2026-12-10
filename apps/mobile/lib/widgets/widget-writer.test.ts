@@ -29,10 +29,10 @@ function setup() {
   const files = new Set<string>();
   const store = {
     json: null as string | null,
-    writes: [] as { json: string | null; images: Record<string, string> }[],
+    writes: [] as { json: string | null; images: Record<string, string>; startedAt?: number }[],
     patched: 0,
-    write(json: string | null, images: Record<string, string>) {
-      store.writes.push({ json, images });
+    write(json: string | null, images: Record<string, string>, startedAt?: number) {
+      store.writes.push(startedAt === undefined ? { json, images } : { json, images, startedAt });
       store.json = json;
       // Native keeps only the photos the snapshot names and writes the ones it is handed.
       const named = new Set(
@@ -54,8 +54,10 @@ function setup() {
   const listeners = new Set<() => void>();
   const session = {
     current: 1,
+    account: 1,
     ready: 1,
     generation: () => session.current,
+    accountGeneration: () => session.account,
     readyGeneration: () => session.ready,
     token: async () => ({ ok: true as const, value: session.tokenValue }),
     tokenValue: "token",
@@ -63,8 +65,9 @@ function setup() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    change(token: string, ready = true) {
+    change(token: string, ready = true, sameAccount = false) {
       session.current += 1;
+      if (!sameAccount) session.account = session.current;
       if (ready) session.ready = session.current;
       session.tokenValue = token;
       for (const listener of listeners) listener();
@@ -138,14 +141,49 @@ describe("widget writer", () => {
     stop();
   });
 
-  it("leaves the widgets alone while signed in or while the session is changing", async () => {
+  it("leaves the widgets alone during a verified same-account token rotation", async () => {
     const { store, session, writer } = setup();
     const stop = writer.start();
-    // Mid-change the keychain may read empty although the next session is on its way.
-    session.change("", false);
+    // Same-account rotation does not change accountGeneration; mid-write keychain may read empty.
+    session.change("", false, true);
     await flush();
     expect(store.writes).toEqual([]);
     stop();
+  });
+
+  it("clears the previous account immediately on a direct account switch, then accepts the new one", async () => {
+    const { store, session, writer, read } = setup();
+    const stop = writer.start();
+    await flush();
+    const oldRead = read();
+    writer.write(build([bot("a")]).snapshot, new Map(), oldRead);
+    expect(store.json).not.toBeNull();
+    // Direct non-empty to non-empty switch: token never reads empty, but accountGeneration advances.
+    session.change("other-account-token");
+    await flush();
+    expect(store.json).toBeNull();
+    // A late read from the previous account cannot bring it back.
+    writer.write(build([bot("old")]).snapshot, new Map(), oldRead);
+    expect(store.json).toBeNull();
+    // A fresh read owned by the new account writes cleanly.
+    const next = build([bot("b")]).snapshot;
+    writer.write(next, new Map(), read());
+    expect(store.json).toBe(JSON.stringify(next));
+    stop();
+  });
+
+  it("passes read.startedAt to native and re-sends photos after a push advances patchedAt", () => {
+    const { store, writer, read } = setup();
+    const withPhoto = build([bot("a", photo("a"))]);
+    const [file] = [...withPhoto.images.keys()];
+    const first = read();
+    writer.write(withPhoto.snapshot, withPhoto.images, first);
+    expect(store.writes.at(-1)?.startedAt).toBe(first.startedAt);
+    store.push();
+    const afterPush = read();
+    writer.write(withPhoto.snapshot, withPhoto.images, afterPush);
+    expect(store.writes.at(-1)?.startedAt).toBe(afterPush.startedAt);
+    expect(Object.keys(store.writes.at(-1)?.images ?? {})).toEqual([file]);
   });
 });
 

@@ -2,14 +2,10 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-/// The bot a press calls, when the control runs here. The chat opened last is in the app's
-/// keychain, which this extension cannot read, so an unset control says to choose a bot.
+/// OpenControlVoiceChatIntent sets `openAppWhenRun = true`, so iOS runs it in the app target.
 @MainActor
-func controlVoiceChatTarget(_ bot: WidgetBotEntity?) async throws -> (
-  botId: String, spaceId: String?
-) {
-  guard let bot else { throw ControlVoiceChatError.chooseBot }
-  return (bot.botId, bot.spaceId)
+func openControlVoiceChat(_ bot: WidgetBotEntity?) async throws {
+  throw ControlVoiceChatError.unavailable
 }
 
 /// A voice chat with a bot, one press from Control Center, the Lock Screen or the Action button;
