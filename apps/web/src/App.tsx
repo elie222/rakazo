@@ -53,14 +53,10 @@ import { remoteImagesPreference } from "./lib/preferences/remote-images-preferen
 import { QueryUserProvider, setQueryUser } from "./lib/query/query";
 import { rpc } from "./lib/query/rpc";
 import { useWorkspaceApps } from "./lib/use-lab";
+import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
 import { ShellPage } from "./pages/Shell";
 import { AppRailLayout } from "./pages/shell/app-rail";
 
-const IntegrationCallbackPage = lazyComponent(() =>
-  import("./pages/integrations/IntegrationCallback").then(
-    (module) => module.IntegrationCallbackPage,
-  ),
-);
 const IntegrationSetupPage = lazyComponent(() =>
   import("./pages/integrations/IntegrationSetup").then((module) => module.IntegrationSetupPage),
 );
