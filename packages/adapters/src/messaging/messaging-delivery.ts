@@ -5,7 +5,9 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
+  chatAppApprovalText,
   chatAppAskText,
+  chatAppButtonApproval,
   chatAppTakeoverText,
   nextBotMessageHop,
   pageLink,
@@ -41,6 +43,7 @@ import {
   linkedChatThread,
   OwnerChatMovedError,
 } from "../threads/linked-chat-thread.js";
+import { APPROVAL_ROW_SUFFIX, messageButtonApproval } from "./approval-buttons.js";
 import { loadBotMessageContext } from "./bot-messages.js";
 import type { OutboundLane, OutboundRow } from "./messaging-outbound-queue.js";
 import { lockLane, MessagingOutboundQueue } from "./messaging-outbound-queue.js";
@@ -273,15 +276,19 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     // A run that ended, such as one cancelled or expired while it waited, leaves its question
     // pending with nothing to resume, so the chat app is not asked it.
     const asks = !TERMINAL_RUN.includes(run.status);
+    const buttons = asks && platform?.capabilities.buttons === true;
+    const appUrl =
+      this.deps.webOrigin &&
+      new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href;
     const rowsByMessage = messages.map((message) => {
       const body = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
         asks,
+        buttons,
         pageLink: this.pageLink(run.spaceId, platform),
-        appUrl:
-          this.deps.webOrigin &&
-          new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href,
+        appUrl,
       });
       const parts = body ? splitOutboundBody(platform?.outbound, body) : [];
+      const approval = buttons ? messageButtonApproval(message) : undefined;
       return {
         parts: parts.map((part, index) => ({
           idempotencyKey: index === 0 ? `msg:${message.id}` : `msg:${message.id}:${index + 1}`,
@@ -290,16 +297,30 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           body: part,
           sourceMessageId: message.id,
         })),
-        files: (platform?.capabilities.files && !onlyAsks
-          ? extractArtifactIds(message.blocks)
-          : []
-        ).map((artifactId) => ({
-          idempotencyKey: `msg:${message.id}:file:${artifactId}`,
-          kind: "dm",
-          identityId: identity.id,
-          body: "",
-          sourceMessageId: message.id,
-        })),
+        // An approval answered by its buttons goes as its own row, after the reply's text.
+        files: [
+          ...(approval
+            ? [
+                {
+                  idempotencyKey: `msg:${message.id}${APPROVAL_ROW_SUFFIX}`,
+                  kind: "dm",
+                  identityId: identity.id,
+                  body: chatAppApprovalText(approval, appUrl),
+                  sourceMessageId: message.id,
+                },
+              ]
+            : []),
+          ...(platform?.capabilities.files && !onlyAsks
+            ? extractArtifactIds(message.blocks)
+            : []
+          ).map((artifactId) => ({
+            idempotencyKey: `msg:${message.id}:file:${artifactId}`,
+            kind: "dm",
+            identityId: identity.id,
+            body: "",
+            sourceMessageId: message.id,
+          })),
+        ],
       };
     });
     const sends = (reply: ReplyRows) => reply.parts.length + reply.files.length > 0;
@@ -654,7 +675,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
   }): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
     const conversation = message.externalConversation;
-    const outbound = this.platformFor(conversation.provider)?.outbound;
+    const platform = this.platformFor(conversation.provider);
+    const outbound = platform?.outbound;
+    const buttons = platform?.capabilities.buttons === true;
     const threadId = resolveMessagingThreadId(conversation.conversationId, message.replyThreadId);
     const appUrl =
       this.deps.webOrigin &&
@@ -666,15 +689,23 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     });
     const rows = waiting.flatMap((reply) => {
       const asks = storedMessageBlocks(reply).filter((block) => block.kind === "ask");
-      const body = extractText(asks, new Set(), { asks: true, appUrl });
+      const body = extractText(asks, new Set(), { asks: true, appUrl, buttons });
       const key = `external-message:${message.id}:ask:${reply.id}`;
-      return (body ? splitOutboundBody(outbound, body) : []).map((part, index) => ({
-        idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
-        kind: "team",
-        threadId,
-        body: part,
-        sourceMessageId: reply.id,
-      }));
+      const approval = buttons ? messageButtonApproval(reply) : undefined;
+      return [
+        ...(body ? splitOutboundBody(outbound, body) : []).map((part, index) => ({
+          idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
+          body: part,
+        })),
+        ...(approval
+          ? [
+              {
+                idempotencyKey: `${key}${APPROVAL_ROW_SUFFIX}`,
+                body: chatAppApprovalText(approval, appUrl),
+              },
+            ]
+          : []),
+      ].map((row) => ({ ...row, kind: "team", threadId, sourceMessageId: reply.id }));
     });
     if (rows.length === 0) return undefined;
     const lane = { identityId: null, threadId };
@@ -884,6 +915,8 @@ function extractText(
   linkedPages: ReadonlySet<string>,
   options: {
     asks?: boolean;
+    /** Leaves out approvals that go as their own row with buttons. */
+    buttons?: boolean;
     appUrl?: string | undefined;
     pageLink?: PageLinker | undefined;
   } = {},
@@ -896,6 +929,7 @@ function extractText(
           return [pageLinksAsTitles(block.text, options.pageLink)];
         if (block?.kind === "products") return productTextLines(block);
         if (options.asks && block?.kind === "ask") {
+          if (options.buttons && chatAppButtonApproval(block as MessageBlock)) return [];
           const ask = chatAppAskText(block as MessageBlock, options.appUrl);
           return ask ? [ask] : [];
         }

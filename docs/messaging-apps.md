@@ -63,8 +63,9 @@ pick its **Bot**. **Change bot** moves only the channels answering as the worksp
 
 The bot uses its memory and notes only for your own messages: the Slack account that connected the
 workspace or linked its DMs. It answers anyone else in the workspace, including guests and other
-apps, the way it answers a group chat. When a bot answering in a Slack channel needs approval, it
-posts a link in the thread where its owner can approve or decline.
+apps, the way it answers a group chat. When a bot needs approval, in a Slack channel or your DMs,
+it posts the request with buttons and a link to its details; only you can answer it. A draft to
+review, and any other request, links to the app instead.
 
 A [routine](./routines.md) can also start from a **Slack message**.
 

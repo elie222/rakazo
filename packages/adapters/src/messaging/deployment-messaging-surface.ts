@@ -1,5 +1,6 @@
 import type {
   AdapterContext,
+  MessagingInboundAction,
   MessagingInboundEvent,
   MessagingPlatformDescriptor,
   MessagingSendRequest,
@@ -180,6 +181,16 @@ export class DeploymentMessagingSurface implements MessagingSurface {
     if (!this.fallback)
       throw new Error(`No messaging provider mounted for thread ${request.threadId}`);
     return this.fallback.sendToThread(request, context);
+  }
+
+  async answerAction(
+    action: MessagingInboundAction,
+    reply: { body: string; replace: boolean },
+    context: AdapterContext,
+  ) {
+    const resolved = await this.resolveProviderSurface(action.provider);
+    if (resolved.kind === "managed") return resolved.surface.answerAction?.(action, reply, context);
+    if (resolved.kind === "fallback") return this.fallback?.answerAction?.(action, reply, context);
   }
 
   async openDirectThread(provider: string, address: string, context: AdapterContext) {

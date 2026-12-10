@@ -1,5 +1,6 @@
 import type {
   AdapterContext,
+  MessagingInboundAction,
   MessagingInboundEvent,
   MessagingInboundMessage,
   MessagingInstallation,
@@ -210,6 +211,28 @@ export class InstalledMessagingSurface implements MessagingSurface {
     );
   }
 
+  async answerAction(
+    action: MessagingInboundAction,
+    reply: { body: string; replace: boolean },
+    context: AdapterContext,
+  ) {
+    const scoped = await this.resolve(action.threadId, context);
+    if (!scoped) return this.fallback?.answerAction?.(action, reply, context);
+    const { installation } = scoped;
+    return this.withSurface(installation, async (surface) =>
+      surface.answerAction?.(
+        {
+          ...action,
+          threadId: scoped.threadId,
+          handle: unScopeHandle(installation, action.handle),
+          from: unScopeHandle(installation, action.from),
+        },
+        reply,
+        context,
+      ),
+    );
+  }
+
   private async resolve(threadId: string, context: AdapterContext) {
     const prefix = `${this.provider.provider}~`;
     if (!threadId.startsWith(prefix)) {
@@ -266,6 +289,7 @@ export class InstalledMessagingSurface implements MessagingSurface {
       };
       surface.onInbound(async (event) => {
         if (event.type === "message") await this.sink?.(scopeMessage(created.installation, event));
+        if (event.type === "action") await this.sink?.(scopeAction(created.installation, event));
       });
       entry = created;
       if (this.surfaces.size >= MAX_CACHED_SURFACES) {
@@ -323,6 +347,20 @@ function resolveInstallationHandle(installation: MessagingInstallation, handle: 
 /** A workspace user's address as inbound messages from that workspace carry it. */
 export function installationSenderAddress(workspaceId: string, userId: string): string {
   return `${workspaceId}:${userId}`;
+}
+function scopeAction(
+  installation: MessagingInstallation,
+  event: MessagingInboundAction,
+): MessagingInboundAction {
+  return {
+    ...event,
+    provider: installation.provider,
+    workspaceId: installation.workspaceId,
+    installationId: installation.id,
+    handle: `${installation.workspaceId}:${event.handle}`,
+    from: installationSenderAddress(installation.workspaceId, event.from),
+    threadId: scopeThread(installation, event.threadId),
+  };
 }
 function scopeMessage(
   installation: MessagingInstallation,

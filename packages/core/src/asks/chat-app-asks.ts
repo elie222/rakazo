@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { isApprovalAskBlock } from "../runs/action-approval.js";
 import { TAKEOVER_COMPUTER_PENDING_STATE } from "../threads/thread-message-updates.js";
 import { isQuestionAskBlock } from "./ask-replies.js";
 
@@ -22,6 +23,29 @@ export function chatAppAskText(block: MessageBlock, appUrl?: string): string | u
     : [];
   const note = appUrl ? `Answer in the app: ${appUrl}` : CHAT_APP_ASK_NOTE;
   return [block.text.trim(), ...lines, note].filter(Boolean).join("\n");
+}
+
+type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
+
+/**
+ * A pending approval a chat app with buttons can answer in the chat, since each of its actions is
+ * a whole answer. A draft to review is edited on its card, so it stays in the app.
+ */
+export function chatAppButtonApproval(block: MessageBlock): AskBlock | undefined {
+  return block.kind === "ask" &&
+    block.status !== "answered" &&
+    !block.outgoingDraft &&
+    isApprovalAskBlock(block)
+    ? block
+    : undefined;
+}
+
+/**
+ * The approval as a chat app with buttons posts it: its title, and where to see its detail, which
+ * can hold a command, a diff or tool input.
+ */
+export function chatAppApprovalText(block: AskBlock, appUrl?: string): string {
+  return [block.text.trim(), appUrl && `Details: ${appUrl}`].filter(Boolean).join("\n");
 }
 
 /** What a chat app adds to a request to take over the bot's computer screen. */

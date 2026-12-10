@@ -3,6 +3,7 @@ import { createMemoryState } from "@chat-adapter/state-memory";
 import type {
   AdapterContext,
   AdapterDescriptor,
+  MessagingInboundAction,
   MessagingInboundAttachment,
   MessagingInboundEvent,
   MessagingInboundMessage,
@@ -22,6 +23,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } from "chat";
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
 import { getLarkTextParts } from "../providers/messaging/lark/text-parts.js";
+import { buttonCard } from "./button-card.js";
 
 /** Link destinations, omitting platforms that cannot currently verify one. */
 export function messagingAddresses(
@@ -103,6 +105,11 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    * vendor's retry is processed instead of acknowledged and dropped.
    */
   redeliveryKeys?: (payload: unknown) => string[];
+  /**
+   * Webhooks answered before their work finishes, because the vendor allows only seconds and
+   * never retries them (Slack button clicks). Their failures are logged, not returned.
+   */
+  answerFirst?: (request: Request, body: string) => boolean;
   /** Send errors that retrying cannot fix (unknown channel, blocked bot, revoked token). */
   isPermanentSendError?: (error: unknown) => boolean;
   /**
@@ -277,6 +284,18 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       chat.onNewMention(deliver);
       chat.onSubscribedMessage(deliver);
       chat.onNewMessage(/(?:)/, deliver);
+      chat.onAction(async (event) => {
+        if (!platform.capabilities.buttons || !event.threadId || event.value === undefined) return;
+        await this.sink?.({
+          type: "action",
+          provider: platform.provider,
+          threadId: toProviderThreadId(mounted, event.threadId),
+          handle: event.messageId,
+          from: event.user.userId,
+          actionId: event.actionId,
+          value: event.value,
+        });
+      });
     }
   }
 
@@ -370,22 +389,49 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         throw permanentSendError("Platform does not support broadcasting thread replies");
     }
     const text = outbound?.markdown ? { markdown: request.body } : request.body;
+    const buttons = mounted.platform.capabilities.buttons ? request.buttons : undefined;
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
       const postOnce = mounted.platform.postOnce;
       const sent = request.broadcastToChannel
         ? await postBroadcast!(threadId, text)
-        : postOnce && request.idempotencyKey && !attachment
-          ? await postOnce(threadId, text, request.idempotencyKey)
-          : await mounted.chat
-              .thread(threadId)
-              .post(
-                attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
-              );
+        : buttons?.length && !attachment
+          ? await mounted.chat.thread(threadId).post(buttonCard(request.body, buttons))
+          : postOnce && request.idempotencyKey && !attachment
+            ? await postOnce(threadId, text, request.idempotencyKey)
+            : await mounted.chat
+                .thread(threadId)
+                .post(
+                  attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
+                );
       const handle = "id" in sent && typeof sent.id === "string" ? sent.id : "";
       const transport =
         "transport" in sent && typeof sent.transport === "string" ? sent.transport : undefined;
       return { handle, ...(transport ? { transport } : {}) };
+    } catch (error) {
+      throw sendError(mounted.platform, error);
+    }
+  }
+
+  async answerAction(
+    action: MessagingInboundAction,
+    reply: { body: string; replace: boolean },
+    context: AdapterContext,
+  ): Promise<void> {
+    const mounted = this.mountedForThread(action.threadId);
+    const { adapter } = mounted.platform;
+    await this.ensureInitialized();
+    context.signal.throwIfAborted();
+    const threadId = toAdapterThreadId(mounted, action.threadId);
+    // A card with no buttons: an edit without blocks would keep the old ones.
+    const card = buttonCard(reply.body, []);
+    try {
+      await raceWithSignal(
+        reply.replace
+          ? adapter.editMessage(threadId, action.handle, card)
+          : (adapter.postEphemeral?.(threadId, action.from, card) ?? Promise.resolve(null)),
+        context.signal,
+      );
     } catch (error) {
       throw sendError(mounted.platform, error);
     }
@@ -590,13 +636,17 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       failedKeys: [] as string[],
       markdownChars: 0,
     };
+    const answerFirst = hasBody && platform.answerFirst?.(request, body) === true;
     const response = await webhookDrain.run(drain, async () => {
       const adapterResponse = await chat.webhooks[adapterName]!(forwarded, {
         waitUntil: (task) => {
           drain.pending.push(task);
         },
       });
-      await Promise.all(drain.pending);
+      const done = Promise.all(drain.pending);
+      if (answerFirst)
+        void done.catch((error: unknown) => getLogger().error("messaging webhook failed", error));
+      else await done;
       return adapterResponse;
     });
     const payload = parseJson(body);

@@ -23,6 +23,7 @@ import type { AppEnv } from "../env.js";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import { createDownloadBudget } from "./intake/download-budget.js";
 import { DOWNLOAD_BUDGET_FILES } from "./intake/limits.js";
+import { answerApprovalButton } from "./messaging-approval-buttons.js";
 import { createMessagingInboundHandler } from "./messaging-inbound.js";
 import { createMessagingReceipts } from "./messaging-receipts.js";
 import { mountMessagingWebhookRoutes } from "./messaging-webhook.js";
@@ -181,6 +182,10 @@ export async function startMessagingRuntime({
     return bridge;
   };
   const handleInbound = async (event: MessagingInboundEvent) => {
+    if (event.type === "action") {
+      await answerApprovalButton({ prisma, events, jobs, messaging }, event);
+      return;
+    }
     if (event.type !== "message") {
       await applyMessagingOutboundStatus(prisma, event);
       return;
