@@ -30,14 +30,14 @@ async function reviewPlugin(
   context: AdminContext,
   input: PluginSubmissionReview,
 ): Promise<AdminResult> {
+  const email = configuredEmailProvider(context.env);
   try {
     const reviewed = await reviewPluginSubmission(
       {
         prisma: context.prisma,
         pluginRepoFetcher: withListedServers(context.prisma, fetchGitHubRepo),
         env: routerEnv(context.env),
-        // The decision email goes out in the background; the process stays up until it is sent.
-        email: configuredEmailProvider(context.env),
+        email,
         onEmailError: (error) => {
           process.stderr.write(`Decision email to the submitter failed: ${String(error)}\n`);
           process.exitCode = 1;
@@ -46,6 +46,7 @@ async function reviewPlugin(
       input,
       context.signal,
     );
+    await email?.drain?.();
     return {
       text: `${reviewed.id}: ${reviewed.status}`,
       json: { id: reviewed.id, status: reviewed.status },

@@ -705,7 +705,14 @@ export async function reviewPluginSubmission(
     where: { id: row.id },
     include: { integrationClaim: submissionRelations.integrationClaim },
   });
-  sendLater(deps, decisionEmail(deps, reviewed));
+  if (deps.email) {
+    try {
+      const built = await decisionEmail(deps, reviewed);
+      void deps.email.send(built).catch((e) => deps.onEmailError?.(e));
+    } catch (error) {
+      deps.onEmailError?.(error);
+    }
+  }
   return pluginSubmissionDto(reviewed);
 }
 

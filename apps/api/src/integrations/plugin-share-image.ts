@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deadlineSignal } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import * as z from "zod";
 
 const Pixels = z.number().int().nonnegative();
+const MAX_RENDERED_CARDS = 200;
 
 /** A deployment's congratulations cards and site badges, from `PLUGIN_SHARE_CARDS_URL`. */
 const ShareCardsSchema = z.object({
@@ -39,14 +41,27 @@ async function download(url: string): Promise<Buffer> {
 
 async function load(url: string): Promise<LoadedCards> {
   const cards = ShareCardsSchema.parse(JSON.parse((await download(url)).toString("utf8")));
+  const [fontBytes, ...backgrounds] = await Promise.all([
+    download(cards.font),
+    ...cards.cards.map((card) => download(card.background)),
+  ]);
   // The text renderer reads its font from a file.
-  const fontFile = join(await mkdtemp(join(tmpdir(), "plugin-share-")), "font");
-  await writeFile(fontFile, await download(cards.font));
-  const backgrounds = await Promise.all(cards.cards.map((card) => download(card.background)));
+  const dir = await mkdtemp(join(tmpdir(), "plugin-share-"));
+  const fontFile = join(dir, "font");
+  try {
+    await writeFile(fontFile, fontBytes);
+  } catch (error) {
+    await bestEffort(
+      "remove plugin share font temp dir",
+      rm(dir, { recursive: true, force: true }),
+    );
+    throw error;
+  }
   return { ...cards, fontFile, backgrounds };
 }
 
 const loaded = new Map<string, Promise<LoadedCards>>();
+const rendered = new Map<string, Promise<Buffer>>();
 
 /** Reads the cards once per process; a failed read is tried again on the next request. */
 function shareCards(url: string): Promise<LoadedCards> {
@@ -68,12 +83,7 @@ export async function pluginShareBadges(url: string): Promise<ShareCards["badges
 const escapeMarkup = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** The congratulations card an approved plugin's makers can share, with the plugin's name on it. */
-export async function renderPluginShareImage(
-  url: string,
-  id: string,
-  name: string,
-): Promise<Buffer> {
+async function renderCard(url: string, id: string, name: string): Promise<Buffer> {
   const [cards, { default: sharp }] = await Promise.all([shareCards(url), import("sharp")]);
   // A plugin always gets the same card, so an image someone shared never changes.
   const index = createHash("sha256").update(id).digest()[0]! % cards.cards.length;
@@ -102,4 +112,21 @@ export async function renderPluginShareImage(
     ])
     .jpeg({ quality: 88, mozjpeg: true })
     .toBuffer();
+}
+
+/** The congratulations card an approved plugin's makers can share, with the plugin's name on it. */
+export function renderPluginShareImage(url: string, id: string, name: string): Promise<Buffer> {
+  const key = `${url}\0${id}\0${name}`;
+  const cached = rendered.get(key);
+  if (cached) return cached;
+  const image = renderCard(url, id, name).catch((error: unknown) => {
+    rendered.delete(key);
+    throw error;
+  });
+  if (rendered.size >= MAX_RENDERED_CARDS) {
+    const oldest = rendered.keys().next().value;
+    if (oldest !== undefined) rendered.delete(oldest);
+  }
+  rendered.set(key, image);
+  return image;
 }
