@@ -119,7 +119,8 @@ async function savedCredentialState(
     throw error;
   }
   addRunSecrets(ctx, commandRedactionForms(credential));
-  // The value goes to the proxy to check its session: a use the owner sees in the Vault.
+  // The vault gives the bot's connect call this value, to check its session with the proxy: a use
+  // the owner sees in the Vault, as a command variable is, whether or not the proxy takes it.
   await recordVaultUse(ctx, CONNECT_CREDENTIAL_PROXY, {
     id: row.id,
     name: row.name,

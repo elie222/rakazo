@@ -280,11 +280,8 @@ export interface RunState {
       string,
       { read: Promise<CredentialProxySession>; until: number; end: number | undefined }
     >;
-    /**
-     * The setup of each computer this attempt used, by its reference id and credential. It answers
-     * the proxy's settings the computer's own environment has.
-     */
-    setUp: Map<string, Promise<string[]>>;
+    /** The setup of each computer this attempt used, by its reference id and credential. */
+    setUp: Map<string, Promise<void>>;
     /** Connect calls run one at a time, each after this one. */
     connecting: Promise<unknown>;
     /** Connect calls let through to wait, by execution id, and the sign-up each was let through for. */

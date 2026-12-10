@@ -20,9 +20,6 @@ function setup(
     expiresAt?: Date;
     defaultEnv?: Record<string, string>;
     defaultEnvPrefix?: string;
-    setupCommand?: string;
-    /** Runs the setup in a real shell with this as the computer's own environment. */
-    computerEnv?: Record<string, string>;
   } = {},
 ) {
   const session = vi.fn(async () => {
@@ -31,7 +28,7 @@ function setup(
       env: PROXY_ENV,
       defaultEnv: answers.defaultEnv,
       defaultEnvPrefix: answers.defaultEnvPrefix,
-      setupCommand: answers.setupCommand ?? "fake-setup",
+      setupCommand: "fake-setup",
       expiresAt: answers.expiresAt ?? null,
     };
   });
@@ -52,16 +49,6 @@ function setup(
       sandbox: {
         async *execute(_computer: ComputerRef, request: CommandRequest) {
           setups.push(request);
-          if (answers.computerEnv) {
-            const [shell = "sh", ...args] = request.argv;
-            const ran = spawnSync(shell, args, {
-              env: { PATH: process.env.PATH, ...answers.computerEnv, ...request.env },
-              encoding: "utf8",
-            });
-            yield { type: "stdout", data: ran.stdout } satisfies ProcessEvent;
-            yield { type: "exit", code: ran.status ?? 1 } satisfies ProcessEvent;
-            return;
-          }
           yield { type: "exit", code: answers.setupExit ?? 0 } satisfies ProcessEvent;
         },
       },
@@ -72,6 +59,30 @@ function setup(
 
 const computer = (id: string) => ({ id }) as ComputerRef;
 const withCredential = { OTHER: "kept", FAKE_PROXY_CREDENTIAL: CREDENTIAL };
+
+/**
+ * The variables a command sees in its own bash, as the computer starts it: with the computer's own
+ * environment, then `startup` as its login files would run, then the prelude.
+ */
+function commandSees(
+  proxied: { env: Record<string, string>; prelude?: string },
+  {
+    computerEnv = {},
+    startup = "",
+  }: { computerEnv?: Record<string, string>; startup?: string } = {},
+): Record<string, string> {
+  const print = `"${process.execPath}" -e 'process.stdout.write(JSON.stringify(process.env))'`;
+  const ran = spawnSync("bash", ["-c", [startup, proxied.prelude ?? "", print].join("\n")], {
+    env: { PATH: process.env.PATH, ...computerEnv, ...proxied.env },
+    encoding: "utf8",
+  });
+  const seen: Record<string, string> = JSON.parse(ran.stdout);
+  return Object.fromEntries(
+    Object.entries(seen).filter(([name]) =>
+      /^(FAKE_|ONECLI_|RAKAZO_|OTHER|HTTPS_PROXY$)/.test(name),
+    ),
+  );
+}
 
 afterEach(() => {
   vi.useRealTimers();
@@ -194,10 +205,9 @@ describe("shell commands through the credential proxy", () => {
   it("adds none of the proxy's own settings once the vault gives one of them", async () => {
     const defaultEnv = { ONECLI_AGENT_TOKEN: CREDENTIAL, ONECLI_API_HOST: "https://api" };
     const { ctx, setups } = setup({ defaultEnv });
-    // Without one, the commands get them all.
-    expect(await credentialProxyEnvironment(ctx, computer("a"), withCredential)).toEqual({
-      env: { ...withCredential, ...defaultEnv, ...PROXY_ENV },
-    });
+    // Without one, the commands get them all, and nothing that carried them there.
+    const proxied = await credentialProxyEnvironment(ctx, computer("a"), withCredential);
+    expect(commandSees(proxied)).toEqual({ ...withCredential, ...defaultEnv, ...PROXY_ENV });
     // An owner's own address never gets the proxy's credential with it, nor the other way round.
     const owners: Record<string, string>[] = [
       { ONECLI_API_HOST: "https://fake-owner-host" },
@@ -213,6 +223,16 @@ describe("shell commands through the credential proxy", () => {
     expect(
       await credentialProxyEnvironment(ctx, computer("a"), withCredential, ["ONECLI_API_HOST"]),
     ).toEqual({ env: { ...withCredential, ...PROXY_ENV } });
+    // So is one the computer or a login file exports: the owner's own address stays alone.
+    const owner = { ONECLI_API_HOST: "https://fake-owner-host" };
+    expect(commandSees(proxied, { computerEnv: owner })).toEqual({
+      ...withCredential,
+      ...PROXY_ENV,
+      ...owner,
+    });
+    expect(
+      commandSees(proxied, { startup: "export ONECLI_API_HOST=https://fake-owner-host" }),
+    ).toEqual({ ...withCredential, ...PROXY_ENV, ...owner });
     // The setup reads the proxy's own settings, whatever the vault holds.
     expect(setups[0]?.env).toEqual({
       ...PROXY_ENV,
@@ -225,9 +245,8 @@ describe("shell commands through the credential proxy", () => {
     // The test proxy's credential, FAKE_PROXY_CREDENTIAL, has the prefix too, and is no setting.
     const defaultEnv = { FAKE_TOKEN: CREDENTIAL, FAKE_HOST: "https://api" };
     const { ctx } = setup({ defaultEnv, defaultEnvPrefix: "FAKE_" });
-    expect(await credentialProxyEnvironment(ctx, computer("a"), withCredential)).toEqual({
-      env: { ...withCredential, ...defaultEnv, ...PROXY_ENV },
-    });
+    const proxied = await credentialProxyEnvironment(ctx, computer("a"), withCredential);
+    expect(commandSees(proxied)).toEqual({ ...withCredential, ...defaultEnv, ...PROXY_ENV });
     // An owner's own key, which the proxy's tools would send to the proxy's host.
     const owners: [Record<string, string>, string[]][] = [
       [{ ...withCredential, FAKE_OWNER_KEY: "fake-owner-key" }, []],
@@ -240,31 +259,32 @@ describe("shell commands through the credential proxy", () => {
     }
   });
 
-  it("adds none of the proxy's own settings once the computer's own environment has another", async () => {
+  it("adds none of the proxy's own settings once the command's shell has another", async () => {
     const defaultEnv = { FAKE_TOKEN: CREDENTIAL, FAKE_HOST: "https://api" };
-    const run = async (computerEnv: Record<string, string>) => {
-      const { ctx } = setup({
-        defaultEnv,
-        defaultEnvPrefix: "FAKE_",
-        // What a setup prints is not read as the computer's settings.
-        setupCommand: "echo FAKE_PRINTED=1; echo credential-proxy-inherited",
-        computerEnv,
-      });
-      return credentialProxyEnvironment(ctx, computer("a"), withCredential);
-    };
-    // A key of the owner's own, which the proxy's tools would mix with its credential and address.
-    expect(await run({ FAKE_OWNER_KEY: "fake-owner-key" })).toEqual({
-      env: { ...withCredential, ...PROXY_ENV },
+    const { ctx } = setup({ defaultEnv, defaultEnvPrefix: "FAKE_" });
+    const proxied = await credentialProxyEnvironment(ctx, computer("a"), withCredential);
+    const alone = { ...withCredential, ...PROXY_ENV };
+    // A key of the owner's own, which the proxy's tools would mix with its credential and address,
+    // from the computer or a login file run before the command.
+    const key = { FAKE_OWNER_KEY: "fake-owner-key" };
+    expect(commandSees(proxied, { computerEnv: key })).toEqual({ ...alone, ...key });
+    expect(commandSees(proxied, { startup: "export FAKE_OWNER_KEY=fake-owner-key" })).toEqual({
+      ...alone,
+      ...key,
     });
-    // The computer's own copies of the settings the proxy gives, and of the credential, are
-    // replaced instead, as other names are kept.
+    // Names are read, never values: one that only looks like a setting is none.
+    const lookalike = { OTHER_LINES: "first\nFAKE_OWNER_KEY=fake-owner-key" };
+    expect(commandSees(proxied, { computerEnv: lookalike })).toEqual({
+      ...alone,
+      ...defaultEnv,
+      ...lookalike,
+    });
+    // The computer's own credential is the vault's in the command, so it is no setting either.
     expect(
-      await run({
-        FAKE_HOST: "https://fake-owner-host",
-        FAKE_PROXY_CREDENTIAL: "fake-owner-credential",
-        OTHER_FAKE_KEY: "fake-other",
-      }),
-    ).toEqual({ env: { ...withCredential, ...defaultEnv, ...PROXY_ENV } });
+      commandSees(proxied, { computerEnv: { FAKE_PROXY_CREDENTIAL: "fake-owner-credential" } }),
+    ).toEqual({ ...alone, ...defaultEnv });
+    // A shell that cannot list its names gets none of them.
+    expect(commandSees(proxied, { startup: "compgen() { return 1; }" })).toEqual(alone);
   });
 
   it("reads a pause again at the session's known end, so one that ended says so", async () => {

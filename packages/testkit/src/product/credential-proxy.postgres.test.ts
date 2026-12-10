@@ -173,11 +173,8 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
       expect(instructions[1]).toContain("Your shell's HTTPS calls go through OneCLI");
       const requests = execute.mock.calls.map(([, request]) => request);
       const setups = requests.filter((request) => request.argv[0] === "sh");
-      // Names the computer's own OneCLI settings first, then sets it up once.
       expect(setups).toEqual([
-        expect.objectContaining({
-          argv: ["sh", "-c", expect.stringMatching(/^env \| sed .*\ntest -s /)],
-        }),
+        expect.objectContaining({ argv: ["sh", "-c", expect.stringMatching(/^test -s /)] }),
       ]);
       const commands = requests.filter((request) =>
         request.argv.includes("rakazo-background-launch"),
@@ -187,7 +184,10 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
         expect(command.env).toMatchObject({
           ONECLI_AGENT_CREDENTIAL: CREDENTIAL,
           HTTPS_PROXY: `https://x:${CREDENTIAL}@${GATEWAY}`,
+          RAKAZO_PROXY_DEFAULT_ONECLI_AGENT_TOKEN: CREDENTIAL,
         });
+        // OneCLI's own settings are exported by the command's login shell, just before it.
+        expect(command.argv.at(-1)).toMatch(/compgen -e[\s\S]*\necho (one|two)$/);
       }
       expect(calls.filter((call) => call === "POST /v2/agent-session-requests")).toHaveLength(1);
       // One read when connecting finds it saved, which the two commands then share.
