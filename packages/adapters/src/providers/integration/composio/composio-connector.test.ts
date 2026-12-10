@@ -89,6 +89,7 @@ const composioSdkState = vi.hoisted(() => ({
   failTools: null as null | string[],
   repeatToolCursor: false,
   rawToolQueries: [] as Array<{ toolkit_slug: string; limit: number; cursor?: string }>,
+  retrievedTools: [] as string[],
   logIds: null as null | string[],
   connectedAccounts: {
     list: async (_query?: Record<string, unknown>) => ({ items: [] as Array<{ id: string }> }),
@@ -143,10 +144,18 @@ vi.mock("@composio/core", () => ({
                 slug:
                   offset + index === 0 ? "GMAIL_FETCH_EMAILS" : `GMAIL_ACTION_${offset + index}`,
                 description: "An action",
-                ...(offset + index === 0 ? { tags: ["readOnlyHint", "openWorldHint"] } : {}),
                 input_parameters: { type: "object", properties: { query: { type: "string" } } },
               })),
               next_cursor: composioSdkState.repeatToolCursor ? "0" : end < 250 ? String(end) : null,
+            };
+          },
+          retrieve: async (slug: string) => {
+            composioSdkState.retrievedTools.push(slug);
+            if (!slug.startsWith("GMAIL_")) throw new Error("Tool not found");
+            return {
+              slug,
+              description: "An action",
+              ...(slug === "GMAIL_FETCH_EMAILS" ? { tags: ["readOnlyHint", "openWorldHint"] } : {}),
             };
           },
         },
@@ -287,38 +296,65 @@ describe("composio app tools", () => {
     expect(composioSdkState.rawToolQueries.at(-1)?.toolkit_slug.toLowerCase()).toBe("gmail");
   });
 
-  it("resolves a named app action from its connected app's catalog, with its read-only tag", async () => {
-    const context = {
+  it("resolves a bare action of an app with one personal account, with its read-only tag", async () => {
+    const gmail = {
+      id: "gmail-1",
+      connectorId: "composio",
+      externalId: "gmail",
+      displayName: "Gmail",
+    };
+    const context = (connectedConnections: (typeof gmail)[]) => ({
       operationId: "composio-app-call",
       traceId: "composio-app-call",
       spaceId: "workspace",
       userId: "user-1",
       signal: new AbortController().signal,
-      connectedConnections: [
-        { id: "gmail-1", connectorId: "composio", externalId: "gmail", displayName: "Gmail" },
-      ],
-    };
+      connectedConnections,
+    });
     const connector = new ComposioConnector();
-    const resolved = await connector.resolveCall(
-      { tool: "GMAIL_FETCH_EMAILS", args: {}, executionId: "e1" },
-      context,
-    );
+    const call = (tool: string) => ({ tool, args: {}, executionId: tool });
+
+    const resolved = await connector.resolveCall(call("GMAIL_FETCH_EMAILS"), context([gmail]));
     expect(resolved?.tool).toMatchObject({ name: "GMAIL_FETCH_EMAILS", readOnly: true });
     expect(resolved?.call.route).toEqual({
       connectorId: "composio",
       toolName: "GMAIL_FETCH_EMAILS",
     });
-    const other = await connector.resolveCall(
-      { tool: "GMAIL_ACTION_7", args: {}, executionId: "e2" },
-      context,
-    );
-    expect(other?.tool.readOnly).toBeUndefined();
+    expect(
+      (await connector.resolveCall(call("GMAIL_SEND_EMAIL"), context([gmail])))?.tool.readOnly,
+    ).toBeUndefined();
+
+    const before = composioSdkState.retrievedTools.length;
+    // An app that isn't connected, a routed or account-bound call, and an app with two accounts.
+    expect(
+      await connector.resolveCall(call("SLACK_LIST_CHANNELS"), context([gmail])),
+    ).toBeUndefined();
     expect(
       await connector.resolveCall(
-        { tool: "SLACK_LIST_CHANNELS", args: {}, executionId: "e3" },
-        context,
+        {
+          ...call("GMAIL_FETCH_EMAILS"),
+          route: {
+            connectorId: "composio",
+            toolName: "GMAIL_FETCH_EMAILS",
+            connectionId: "gmail-1",
+          },
+        },
+        context([gmail]),
       ),
     ).toBeUndefined();
+    expect(
+      await connector.resolveCall(
+        { ...call("GMAIL_FETCH_EMAILS"), connectionId: "gmail-1" },
+        context([gmail]),
+      ),
+    ).toBeUndefined();
+    expect(
+      await connector.resolveCall(
+        call("GMAIL_FETCH_EMAILS"),
+        context([gmail, { ...gmail, id: "gmail-2", providerRef: "ca_second" }]),
+      ),
+    ).toBeUndefined();
+    expect(composioSdkState.retrievedTools).toHaveLength(before);
   });
 });
 

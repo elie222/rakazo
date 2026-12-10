@@ -620,15 +620,23 @@ export class ComposioConnector implements ComposioProvider {
     );
   }
 
-  /** A session lists only its search tools, so a named app action is found in its app's catalog. */
+  /**
+   * A session lists only its search tools, so a bare app action is looked up by name. Only an app
+   * with a single personal account qualifies: a routed call keeps its account, and an app with
+   * several accounts is advertised per account, so a bare name there resolves to nothing.
+   */
   private async resolveAppTool(call: ConnectorCall, context: AdapterContext) {
-    if (call.route && call.route.toolName !== call.tool) return undefined;
-    const connections = personalSessionConnections(context, call);
-    const toolkits = connections.map(({ externalId }) => externalId);
-    const toolkit = toolkits.find((candidate) => callUsesToolkit(call, candidate, toolkits));
-    if (!toolkit) return undefined;
-    const tool = (await this.listAppTools(context, toolkit)).find(({ name }) => name === call.tool);
-    return tool ? { call: { ...call, route: tool.route }, tool } : undefined;
+    if (call.route || call.connectionId) return undefined;
+    const toolkits = personalSessionConnections(context).map(({ externalId }) => externalId);
+    if (!toolkits.some((toolkit) => callUsesToolkit(call, toolkit, toolkits))) return undefined;
+    context.signal.throwIfAborted();
+    const composio = await this.sdk();
+    const item = await bestEffort(
+      "look up a Composio app action",
+      composio.getClient().tools.retrieve(call.tool, {}, { signal: context.signal }),
+    );
+    const [tool] = asConnectorTools(item ? [item] : []);
+    return tool?.name === call.tool ? { call: { ...call, route: tool.route }, tool } : undefined;
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
