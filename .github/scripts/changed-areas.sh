@@ -87,6 +87,7 @@ while IFS= read -r file; do
       packages/adapters/src/computers/* | \
       packages/adapters/src/providers/computer/desktop/* | \
       packages/adapters/src/providers/computer/local-vm/* | \
+      packages/adapters/src/providers/computer/wuying/wuying-screen-policy.ts | \
       packages/adapters/src/storage/home* | \
       packages/adapters/src/browser/page-browser* | packages/adapters/src/storage/file-handle-path* | \
       packages/adapters/src/storage/workspace-save-*)

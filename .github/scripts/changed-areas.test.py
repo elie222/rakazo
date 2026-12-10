@@ -93,6 +93,10 @@ class ChangedAreasTests(unittest.TestCase):
             ("packages/adapters/src/computers/computer-workspace.ts", expect("web", "e2e", "native")),
             ("packages/adapters/src/providers/computer/e2b/e2b-sandbox.ts", expect("web", "e2e")),
             ("packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts", expect("web", "e2e", "native")),
+            (
+                "packages/adapters/src/providers/computer/wuying/wuying-screen-policy.ts",
+                expect("web", "e2e", "native"),
+            ),
             ("packages/adapters/src/storage/file-handle-path.ts", expect("web", "e2e", "native")),
             ("packages/adapters/src/storage/workspace-save-policy.ts", expect("web", "e2e", "native")),
             ("packages/core/src/node/desktop-runtime.ts", expect(*EVERY_BROWSER_AREA, "native")),

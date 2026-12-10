@@ -13,7 +13,7 @@ export function capturePnpm(args: string[], env: NodeJS.ProcessEnv): Promise<str
         resolve(output);
         return;
       }
-      const detail = output.trim().slice(0, 4000);
+      const detail = output.trim().slice(-4000);
       reject(
         new Error(
           detail
