@@ -224,6 +224,7 @@ export interface RouterDeps {
     sandboxProvider: string;
     gitSha?: string;
     integrationsCatalogUrl?: string;
+    pluginShareCardsUrl?: string;
     mcpAllowPrivateEndpoint?: boolean;
     desktopHostChoiceEnabled?: boolean;
     computerSettingsEnabled?: boolean;
@@ -309,6 +310,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     sandboxProvider: env.sandboxProvider,
     gitSha: env.gitSha,
     integrationsCatalogUrl: env.integrationsCatalogUrl,
+    pluginShareCardsUrl: env.pluginShareCardsUrl,
     mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
     desktopHostChoiceEnabled: Boolean(env.desktopStackToken),
     computerSettingsEnabled: env.computerSettingsEnabled,

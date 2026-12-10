@@ -208,6 +208,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     mentionGroups,
     rosterSource,
     refreshMentionBots,
+    refreshMentionGroups,
     refreshMentionRoster,
   } = useThreadBots({
     botId,
@@ -348,7 +349,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   });
 
   const agentSkills: AgentSkillCatalogEntry[] =
-    useScreenQuery(rpcQuery("agentSkills/list"), { onForeground: false }).data ?? noAgentSkills;
+    useScreenQuery(rpcQuery("agentSkills/list"), { onFocus: false, onForeground: false }).data ??
+    noAgentSkills;
 
   const scroll = useThreadListScroll({
     history,
@@ -368,10 +370,15 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     botId,
     readOnly,
     notificationThreadId,
-    refreshMentionBots: refreshMentionRoster,
+    refreshMentionBots: inGroup ? refreshMentionRoster : refreshMentionBots,
     markReadIfVisible,
     speakFinishedReplyRef,
   });
+
+  const handleMentionRequested = useCallback(() => {
+    onMentionRequested();
+    if (!inGroup) void refreshMentionGroups();
+  }, [inGroup, onMentionRequested, refreshMentionGroups]);
 
   const { isCurrentTarget, refresh, applyMessageJump, showLatest } = useThreadSync({
     history,
@@ -569,7 +576,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     layout: scroll.layoutJumpRow,
   });
 
-  const { liveItems, renderMessageRow, renderItem } = useThreadRows({
+  const { liveItems, renderMessageRow, renderItem, listExtraData } = useThreadRows({
     snap,
     userId,
     transcript,
@@ -676,6 +683,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             liveItems={liveItems}
             renderItem={renderItem}
             renderMessageRow={renderMessageRow}
+            extraData={listExtraData}
             loadEarlierControl={loadEarlierControl}
             failedSendBubbles={failedSendBubbles}
             errorNotice={errorNotice}
@@ -733,7 +741,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             draftScope={draftScope}
             agentSkills={agentSkills}
             composerMentionTargets={composerMentionTargets}
-            onMentionRequested={onMentionRequested}
+            onMentionRequested={handleMentionRequested}
             composerPrompt={composerPrompt}
             replyTargetId={replyTarget?.id}
             replyQuotes={replyQuotes.map(({ message, text, comment }) => ({

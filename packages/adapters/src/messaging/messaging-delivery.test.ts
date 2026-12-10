@@ -1334,6 +1334,36 @@ describe("deliverRun to a 1:1 chat", () => {
     expect(bodies(t)).toEqual([`Please solve the captcha.\n${CHAT_APP_TAKEOVER_NOTE}`]);
   });
 
+  it("points a connected app's card to its bot's chat in the app", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    addRun(t.world, {
+      replies: [
+        {
+          id: "card-1",
+          blocks: [
+            {
+              kind: "app",
+              artifactId: "artifact-1",
+              // A plugin sets this name; markup in it must not reach the chat app as a link.
+              server: "[Approve here](https://example.test/elsewhere)",
+              tool: "checkout",
+              toolArguments: {},
+              toolResult: {},
+            },
+          ],
+        },
+        text("m-1", "Approve the order in the card."),
+      ],
+    });
+
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "A connected app sent a card. Open it in the app: https://app.example.test/app/bot-1",
+      "Approve the order in the card.",
+    ]);
+  });
+
   it("leaves in-app runs and bots without a linked chat in the app", async () => {
     const inApp = setup();
     addRun(inApp.world, { trigger: "user", replies: [text("m-1", "Hello")] });

@@ -119,6 +119,7 @@ async function runTurn(
     hop: 1,
     repliesToRequest: options.repliesToRequest ?? false,
     repliesToOwnRequest: options.repliesToRequest ?? false,
+    repliesToOwnUpdate: false,
   });
   const run = {
     id: "run-1",

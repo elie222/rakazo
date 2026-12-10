@@ -320,7 +320,7 @@ function ConnectionCard({
             ) : null}
             <DropdownMenuItem
               data-testid="credential-provider-disconnect"
-              className="text-destructive"
+              variant="destructive"
               onClick={onDisconnect}
             >
               <Trans>Disconnect</Trans>

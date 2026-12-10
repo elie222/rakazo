@@ -8,7 +8,7 @@ import {
   refreshSandboxFromServer,
   sandboxCheckFailureMessage,
 } from "../../lib/computers/computer-sandbox";
-import { SuccessPop } from "../ai/primitives";
+import { Notice } from "../Notice";
 
 export { computersAreUnavailable } from "../../lib/computers/computer-sandbox";
 
@@ -92,7 +92,9 @@ export function ComputersUnavailableHint({
       ) : null}
 
       {phase === "recovered" ? (
-        <SuccessPop label={t`Computers are available. Reload or open a bot to continue.`} />
+        <Notice tone="success">
+          <Trans>Computers are available. Reload or open a bot to continue.</Trans>
+        </Notice>
       ) : null}
 
       {showUnavailableCopy ? (

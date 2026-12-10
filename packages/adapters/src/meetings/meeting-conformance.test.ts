@@ -1,6 +1,6 @@
 import type { MeetingJoinRequest, MeetingProvider } from "@rakazo/adapter-kit";
 import { serializeError } from "@rakazo/logging";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MeetingEmulator } from "../providers/meeting/emulator/meeting-emulator.js";
 import { RecallMeetingProvider } from "../providers/meeting/recall/recall-meeting.js";
 import {
@@ -59,6 +59,19 @@ describe.each<{ name: string; create(): MeetingProvider }>([
     });
     await provider.leave(joined.externalId, signal);
   });
+
+  it("names who attended, someone who never spoke included, and leaves out the bot", async () => {
+    const provider = create();
+    expect(provider.describe().capabilities.attendees).toBe(true);
+    const { attendees, complete } = (await provider.downloadAttendees!(RECORDING_ID, signal, {
+      selfName: input.botName,
+    }))!;
+    expect(complete).toBe(true);
+    expect(attendees.map(({ name }) => name)).toEqual(["Alex Rivera", "Sam Chen", "Jordan Lee"]);
+    expect(attendees.find(({ name }) => name === "Jordan Lee")?.intervals).toEqual([
+      { joinedMs: 312_000, leftMs: 1_140_000 },
+    ]);
+  });
 });
 
 describe("Recall transcripts and delivery over the wire emulator", () => {
@@ -92,6 +105,54 @@ describe("Recall transcripts and delivery over the wire emulator", () => {
         ({ method, path }) => method === "POST" && path.includes("create_transcript"),
       ),
     ).toHaveLength(1);
+  });
+
+  it("keeps a rejoin as two stays and reads only what attendance needs", async () => {
+    const emulator = new RecallMeetingEmulator();
+    const { attendees } = (await real(emulator).downloadAttendees(RECORDING_ID, signal, {
+      selfName: input.botName,
+    }))!;
+    expect(attendees.slice(0, 2)).toEqual([
+      { name: "Alex Rivera", host: true, intervals: [{ joinedMs: 0 }] },
+      {
+        name: "Sam Chen",
+        intervals: [{ joinedMs: 400, leftMs: 600_000 }, { joinedMs: 640_250 }],
+      },
+    ]);
+  });
+
+  it("reports a partial list rather than inventing a name", async () => {
+    const emulator = new RecallMeetingEmulator();
+    emulator.participants.push({ id: 104, name: null, is_host: false });
+    expect(await real(emulator).downloadAttendees(RECORDING_ID, signal)).toMatchObject({
+      complete: false,
+    });
+  });
+
+  describe("while the provider is still preparing attendance", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("waits for it, since the recording is deleted right after", async () => {
+      vi.useFakeTimers();
+      const emulator = new RecallMeetingEmulator();
+      emulator.participantEventsStatus = "processing";
+      const read = real(emulator).downloadAttendees(RECORDING_ID, signal);
+      await vi.advanceTimersByTimeAsync(2_000);
+      emulator.participantEventsStatus = "done";
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect((await read)?.attendees.map(({ name }) => name)).toContain("Jordan Lee");
+    });
+
+    it("gives up as unknown rather than as nobody attending", async () => {
+      vi.useFakeTimers();
+      const emulator = new RecallMeetingEmulator();
+      emulator.participantEventsStatus = "processing";
+      const read = real(emulator).downloadAttendees(RECORDING_ID, signal);
+      await vi.advanceTimersByTimeAsync(32_000);
+      await expect(read).resolves.toBeNull();
+    });
   });
 
   it.each(["webhook", "svix"] as const)(

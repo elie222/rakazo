@@ -13,7 +13,7 @@ import {
   resolveGrokBotGroups,
   restoreGrokBotGroups,
 } from "@rakazo/core";
-import { Button, Checkbox, FieldError, Label, SectionHeading } from "@rakazo/ui-web";
+import { Button, Checkbox, DialogFooter, FieldError, Label, SectionHeading } from "@rakazo/ui-web";
 import { Check, ChevronRight } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useMemo } from "react";
@@ -365,7 +365,7 @@ export function BotExportPicker({
         </p>
       ) : null}
       {importable.length === 0 ? null : (
-        <div className="mt-4 flex justify-end gap-2">
+        <DialogFooter className="mt-4">
           {first && (rakazo || (!canImport && picked.length === 0)) ? (
             <Button
               variant={canImport ? "outline" : "default"}
@@ -396,7 +396,7 @@ export function BotExportPicker({
               )}
             </Button>
           ) : null}
-        </div>
+        </DialogFooter>
       )}
     </section>
   );

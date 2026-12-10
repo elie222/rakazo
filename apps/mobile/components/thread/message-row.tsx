@@ -262,7 +262,11 @@ export const MessageRow = memo(function MessageRow({
     const react = (reaction: MessageReaction) => actions.react(message, reaction);
     const markUnread = () => actions.markUnread(message);
     // VoiceOver reads the bubble as one element and can't reach a code block's copy button.
-    const codeBlocks = message.role === "user" ? [] : markdownCodeBlocks(blockText(message));
+    // Skip JS markdown parsing on streaming progress messages to keep token updates off the JS thread.
+    const codeBlocks =
+      message.role === "user" || message.id.startsWith("progress:")
+        ? []
+        : markdownCodeBlocks(blockText(message));
     const copyCode = () => {
       if (codeBlocks[0]) void Clipboard.setStringAsync(codeBlocks[0]).catch(() => undefined);
     };

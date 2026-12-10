@@ -4,23 +4,14 @@ import type { Bot, BotTemplateListing, ConnectionCatalogItem } from "@rakazo/con
 import { isBotTemplateChanged } from "@rakazo/contracts";
 import { botTemplateApps, formatCron } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
-import {
-  Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  SectionHeading,
-  Spinner,
-} from "@rakazo/ui-web";
+import { Button, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import {
+  ArrowLeft,
   Bot as BotIcon,
   Check,
   ChevronDown,
-  ChevronLeft,
   Clock,
   GitPullRequest,
   Inbox,
@@ -28,13 +19,13 @@ import {
   ScrollText,
   Sun,
   Telescope,
-  X,
 } from "lucide-react";
 import { useId, useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorDetails } from "../../lib/query/user-error";
 import { ErrorNotice } from "../ErrorNotice";
 import { PluginLogo, ROW_HOVER } from "../integrations/plugin-marketplace";
+import { OverlayDialog } from "../OverlayDialog";
 import { useBotTemplateCopy } from "./bot-template-copy";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -152,31 +143,16 @@ export function BotTemplatesDialog({
   }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
+    <OverlayDialog
+      onClose={onClose}
+      size="lg"
+      testId="bot-templates-dialog"
+      title={<Trans>Bot templates</Trans>}
+      closeLabel={t`Close bot templates`}
+      bodyClassName="pt-5 pb-8"
     >
-      <DialogContent
-        showCloseButton={false}
-        data-testid="bot-templates-dialog"
-        size="lg"
-        className="bg-card"
-      >
-        <DialogHeader className="flex-row items-start justify-between px-8 pt-7">
-          <DialogTitle className="text-heading2 text-foreground">
-            <Trans>Bot templates</Trans>
-          </DialogTitle>
-          <DialogClose
-            render={<Button variant="ghost" size="icon-sm" aria-label={t`Close bot templates`} />}
-          >
-            <X />
-          </DialogClose>
-        </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-8 pt-5 pb-8">{content()}</div>
-      </DialogContent>
-    </Dialog>
+      {content()}
+    </OverlayDialog>
   );
 }
 
@@ -267,11 +243,13 @@ function TemplateDetail({
           disabled={pending}
           onClick={onBack}
         >
-          <ChevronLeft />
+          <ArrowLeft className="rtl:rotate-180" />
         </Button>
         <TemplateIcon id={template.id} large />
         <div className="min-w-0 flex-1 pt-1">
-          <h2 className="truncate text-heading2 font-semibold text-foreground">{name}</h2>
+          <SectionHeading as="h2" variant="heading" className="truncate">
+            {name}
+          </SectionHeading>
           <p className="truncate text-body text-muted-foreground">{summary}</p>
         </div>
         <div className="shrink-0 pt-2">

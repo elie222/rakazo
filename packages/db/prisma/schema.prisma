@@ -79,6 +79,7 @@ model User {
   /// emails then follow the language of the browser that asked for them.
   locale                      String?
   labs                        String[]                     @default([])
+  hiddenBuiltinSkills         String[]                     @default([])
   marketingEmailOptOutAt      DateTime?
   modelConnectStarts          Int                          @default(0)
   pendingCreditsConnect       Int?
@@ -3990,6 +3991,8 @@ model MeetingSession {
   recordingId  String?
   transcriptId String?
   transcript   String?   @db.Text
+  /// Who the provider saw in the call (MeetingAttendance JSON), kept and deleted with the transcript.
+  attendees    String?   @db.Text
   shareTranscript Boolean @default(false)
   sharedArtifact Artifact?
   error        String?

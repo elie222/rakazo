@@ -2,7 +2,11 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { AnalyticsAppVersion, AnalyticsSurface } from "../account/analytics.js";
 import { Id } from "../ids.js";
-import { AccessGrantInputSchema, AccessGrantSchema } from "./access-grants.js";
+import {
+  AccessGrantInputSchema,
+  AccessGrantSchema,
+  CreditCodeSummarySchema,
+} from "./access-grants.js";
 import {
   BillingClientSchema,
   BillingStatusSchema,
@@ -10,7 +14,7 @@ import {
   ByokPlanQuoteSchema,
   ByokTierSchema,
   HeldCreditAmountSchema,
-  ModelCreditAmountSchema,
+  ModelCreditRequestAmountSchema,
 } from "./billing.js";
 import {
   PaymentWalletStatusSchema,
@@ -66,7 +70,7 @@ export const billingRpc = {
     purchaseCredits: oc
       .input(
         z.object({
-          amountCents: ModelCreditAmountSchema,
+          amountCents: ModelCreditRequestAmountSchema,
           monthly: z.boolean(),
           client: BillingClientSchema,
         }),
@@ -75,7 +79,7 @@ export const billingRpc = {
     setMonthlyCredits: oc
       .input(
         z.object({
-          amountCents: ModelCreditAmountSchema,
+          amountCents: ModelCreditRequestAmountSchema,
           expectedAmountCents: HeldCreditAmountSchema.optional(),
         }),
       )
@@ -127,6 +131,7 @@ export const billingRpc = {
   /** Admins only, on deployments that sell model credits. */
   accessGrants: {
     list: oc.output(z.array(AccessGrantSchema)),
+    codes: oc.output(z.array(CreditCodeSummarySchema)),
     create: oc.input(AccessGrantInputSchema).output(AccessGrantSchema),
     revoke: oc.input(z.object({ id: Id })).output(AccessGrantSchema),
   },

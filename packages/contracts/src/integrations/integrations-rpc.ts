@@ -44,6 +44,7 @@ import {
   PluginMarketplaceCatalogSchema,
   PluginPartSchema,
   PluginPreviewSchema,
+  PluginSubmissionCountsSchema,
   PluginSubmissionReviewSchema,
   PluginSubmissionSchema,
   PluginSubmissionStatusSchema,
@@ -114,6 +115,8 @@ export const integrationsRpc = {
     submissions: oc
       .input(z.object({ status: PluginSubmissionStatusSchema.default("pending") }))
       .output(z.array(PluginSubmissionSchema)),
+    /** Admins only. */
+    submissionCounts: oc.output(PluginSubmissionCountsSchema),
     /** Admins only. */
     review: oc.input(PluginSubmissionReviewSchema).output(PluginSubmissionSchema),
   },
