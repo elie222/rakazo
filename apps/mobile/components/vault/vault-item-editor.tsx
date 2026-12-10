@@ -13,11 +13,10 @@ import { secretAnswerErrorText, vaultPolicyLabels } from "@rakazo/i18n/vault";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import type { TextInputInstance, TextInputProps } from "react-native";
-import { Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, StyleSheet, Text, TextInput, View } from "react-native";
 import type { MobileBot } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import { useSheetPadding } from "../../lib/layout/side-insets";
 import { useThemedStyles } from "../../lib/native/native";
 import { useSecretSheetClose } from "../../lib/vault/secret-sheet-close";
 import type {
@@ -36,10 +35,10 @@ import {
   variableProblem,
   vaultKindLabel,
 } from "../../lib/vault/vault";
+import { FormModalSheet } from "../native/form-modal-sheet";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSegmentedControl } from "../native/native-segmented-control";
 import { NativeSymbol } from "../native/native-symbol";
-import { SheetBar, SheetBarClose, SheetBarConfirm } from "../native/sheet-bar";
 import { SettingsRow } from "../settings/settings-group";
 import { MenuPicker } from "../ui/menu-picker";
 import type { LoginFieldRow } from "./login-fields-editor";
@@ -93,7 +92,6 @@ export function VaultItemEditor({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const sheetPadding = useSheetPadding();
   const inputs = useRef<(TextInputInstance | null)[]>([]);
   const [draft, setDraft] = useState<VaultDraft>(() => {
     const fields: LoginFieldRow[] = [
@@ -279,371 +277,351 @@ export function VaultItemEditor({
   const heading = title ?? item?.title ?? vaultKindLabel(kind);
 
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={cancel}>
-      <View accessibilityViewIsModal style={[styles.sheet, sheetPadding]}>
-        <SheetBar
-          leading={<SheetBarClose label={t`Cancel`} disabled={submitting} onPress={cancel} />}
-          trailing={
-            <SheetBarConfirm
-              disabled={!save}
-              busy={submitting}
-              label={t`Save`}
-              onPress={() => void submit()}
-            />
-          }
-        />
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets
-        >
-          <Text accessibilityRole="header" style={styles.title} numberOfLines={2}>
-            {heading}
-          </Text>
-
-          {kind === "login" ? (
-            <>
-              {item ? null : (
-                <View style={styles.group}>
-                  {field(t`Site`, draft.origin, (origin) => update({ origin }), {
-                    placeholder: "https://example.com",
-                    keyboardType: "url",
-                    autoCapitalize: "none",
-                    textContentType: "URL",
-                  })}
-                </View>
-              )}
-              <LoginFieldsEditor
-                fields={draft.fields as LoginFieldRow[]}
-                onChange={(change) =>
-                  setDraft((prev) => ({ ...prev, fields: change(prev.fields as LoginFieldRow[]) }))
-                }
-                editable={editable}
-                inputs={inputs}
-                onEndEditing={endEditing}
-                onSubmit={() => void submit()}
-              />
-              {ask || !(otpShown || alsoOnShown) ? null : (
-                <View style={styles.group}>
-                  {otpShown
-                    ? field(t`Authenticator key`, otp, setOtp, {
-                        // After the login's fields, so closing the sheet empties it with them.
-                        slot: draft.fields.length,
-                        secureTextEntry: true,
-                        autoCapitalize: "none",
-                        autoComplete: "off",
-                        textContentType: "none",
-                      })
-                    : null}
-                  {otpShown && alsoOnShown ? <View style={styles.separator} /> : null}
-                  {alsoOnShown
-                    ? field(t`Also on`, alsoOn, setAlsoOn, {
-                        placeholder: "https://login.example.com",
-                        keyboardType: "url",
-                        autoCapitalize: "none",
-                      })
-                    : null}
-                </View>
-              )}
-              {keyUnreadable ? (
-                <Text accessibilityLiveRegion="polite" style={styles.error}>
-                  {t`This authenticator key can't be read.`}
-                </Text>
-              ) : null}
-              {login && typedSites === "invalid" ? (
-                <Text
-                  accessibilityLiveRegion="polite"
-                  style={styles.error}
-                >{t`Enter each site as an HTTPS address a login can be saved for.`}</Text>
-              ) : login && typedSites === "too_many" ? (
-                <Text accessibilityLiveRegion="polite" style={styles.error}>
-                  {t`Up to ${ph({ limit: VAULT_ALSO_ON_LIMIT })} sites.`}
-                </Text>
-              ) : null}
-              {ask || otpShown ? null : (
-                <NativeActionButton
-                  label={t`Add an authenticator key`}
-                  onPress={() => setOtpShown(true)}
-                  prominence="plain"
-                />
-              )}
-              {ask || alsoOnShown ? null : (
-                <NativeActionButton
-                  label={t`Add other sites`}
-                  onPress={() => setAlsoOnShown(true)}
-                  prominence="plain"
-                />
-              )}
-            </>
-          ) : null}
-
-          {kind === "card" ? (
+    <FormModalSheet
+      title={heading}
+      confirmLabel={t`Save`}
+      canConfirm={Boolean(save)}
+      busy={submitting}
+      onClose={cancel}
+      onConfirm={() => void submit()}
+      automaticallyAdjustKeyboardInsets
+      sheetStyle={styles.sheet}
+      contentContainerStyle={styles.content}
+    >
+      {kind === "login" ? (
+        <>
+          {item ? null : (
             <View style={styles.group}>
-              {field(t`Card number`, draft.number, (number) => update({ number }), {
-                slot: 0,
-                placeholder: item?.preview?.card ? `•••• ${item.preview.card.last4}` : undefined,
-                keyboardType: "number-pad",
-                textContentType: "creditCardNumber",
-                autoComplete: "cc-number",
-                importantForAutofill: "yes",
-              })}
-              {brand ? <Text style={styles.brand}>{brand}</Text> : null}
-              <View style={styles.separator} />
-              {pair(
-                field(t`Expiry`, draft.expiry, (expiry) => update({ expiry }), {
-                  placeholder: "MM/YY",
-                  keyboardType: "numbers-and-punctuation",
-                  textContentType: "creditCardExpiration",
-                  autoComplete: "cc-exp",
-                  importantForAutofill: "yes",
-                }),
-                field(t`Security code`, draft.cvc, (cvc) => update({ cvc }), {
-                  slot: 1,
-                  secureTextEntry: true,
-                  keyboardType: "number-pad",
-                  autoComplete: "cc-csc",
-                  textContentType: "creditCardSecurityCode",
-                  importantForAutofill: "yes",
-                }),
-              )}
-              <View style={styles.separator} />
-              {field(t`Name on card`, draft.cardName, (cardName) => update({ cardName }), {
-                autoCapitalize: "words",
-                // Android has no card-name hint and turns autofill off for one it doesn't know.
-                autoComplete: Platform.OS === "android" ? "name" : "cc-name",
-                textContentType: "creditCardName",
-                importantForAutofill: "yes",
-              })}
-              {contacts.length ? (
-                <>
-                  <View style={styles.separator} />
-                  <MenuPicker
-                    label={t`Billing address`}
-                    choices={[{ key: "", label: t`None` }, ...contacts]}
-                    value={draft.billing}
-                    onChange={(billing) => update({ billing })}
-                  />
-                </>
-              ) : null}
-            </View>
-          ) : null}
-
-          {kind === "contact" ? (
-            <View style={styles.group}>
-              {contactField("name", t`Full name`, {
-                textContentType: "name",
-                autoComplete: "name",
-              })}
-              <View style={styles.separator} />
-              {contactField("line1", t`Address`, {
-                textContentType: "streetAddressLine1",
-                autoComplete: "address-line1",
-              })}
-              <View style={styles.separator} />
-              {contactField("line2", t`Address line 2`, {
-                textContentType: "streetAddressLine2",
-                autoComplete: "address-line2",
-              })}
-              <View style={styles.separator} />
-              {pair(
-                contactField("city", t`City`, { textContentType: "addressCity" }),
-                contactField("region", t`State or region`, { textContentType: "addressState" }),
-              )}
-              <View style={styles.separator} />
-              {pair(
-                contactField("postalCode", t`ZIP or postal code`, {
-                  textContentType: "postalCode",
-                  autoComplete: "postal-code",
-                  autoCapitalize: "characters",
-                }),
-                contactField("country", t`Country`, { textContentType: "countryName" }),
-              )}
-              <View style={styles.separator} />
-              {contactField("phone", t`Phone`, {
-                keyboardType: "phone-pad",
-                textContentType: "telephoneNumber",
-                autoComplete: "tel",
-              })}
-              <View style={styles.separator} />
-              {contactField("email", t`Email`, {
-                keyboardType: "email-address",
-                textContentType: "emailAddress",
-                autoComplete: "email",
+              {field(t`Site`, draft.origin, (origin) => update({ origin }), {
+                placeholder: "https://example.com",
+                keyboardType: "url",
                 autoCapitalize: "none",
-              })}
-            </View>
-          ) : null}
-
-          {kind === "api_key" ? (
-            <View style={styles.group}>
-              {item ? null : (
-                <>
-                  {field(t`Site`, draft.origin, (origin) => update({ origin }), {
-                    placeholder: "https://api.example.com",
-                    keyboardType: "url",
-                    autoCapitalize: "none",
-                    textContentType: "URL",
-                  })}
-                  <View style={styles.separator} />
-                  <MenuPicker
-                    label={t`Type`}
-                    choices={apiTypes}
-                    value={draft.apiAuth}
-                    onChange={(key) => update({ apiAuth: key as ApiAuthType })}
-                  />
-                  {draft.apiAuth === "header" ? (
-                    <>
-                      <View style={styles.separator} />
-                      {field(
-                        t`Header name`,
-                        draft.headerName,
-                        (headerName) => update({ headerName }),
-                        {
-                          placeholder: "X-Api-Key",
-                          autoCapitalize: "none",
-                        },
-                      )}
-                    </>
-                  ) : null}
-                  {draft.apiAuth === "basic" ? (
-                    <>
-                      <View style={styles.separator} />
-                      {field(
-                        t`Username`,
-                        draft.basicUsername,
-                        (basicUsername) => update({ basicUsername }),
-                        {
-                          autoCapitalize: "none",
-                        },
-                      )}
-                    </>
-                  ) : null}
-                  <View style={styles.separator} />
-                </>
-              )}
-              {secretValueField()}
-            </View>
-          ) : null}
-
-          {kind === "variable" ? (
-            <View style={styles.group}>
-              {item
-                ? null
-                : field(
-                    t`Name`,
-                    draft.variable,
-                    (variable) => update({ variable: variable.toUpperCase() }),
-                    {
-                      placeholder: "DEPLOY_TOKEN",
-                      autoCapitalize: "characters",
-                    },
-                  )}
-              {item ? null : <View style={styles.separator} />}
-              {secretValueField()}
-            </View>
-          ) : null}
-          {problem ? (
-            <Text style={styles.error}>
-              {problem === "reserved"
-                ? t`${ph({ variable: `$${commandVariableName(variableName(draft))}` })} is reserved. Choose another name.`
-                : t`Use letters, numbers and _, starting with a letter.`}
-            </Text>
-          ) : null}
-
-          {ask ? null : (
-            <View style={styles.group}>
-              {field(
-                kind === "contact" ? t`Label` : t`Title`,
-                draft.title,
-                (text) => update({ title: text }),
-                {
-                  placeholder: kind === "contact" ? t`Home` : item?.title,
-                  autoCapitalize: "sentences",
-                  ...noAutofill,
-                  // The longest title the server accepts; a longer one fails the whole save.
-                  maxLength: VaultItemTitle.maxLength ?? undefined,
-                },
-              )}
-              <View style={styles.separator} />
-              {field(t`When to use`, draft.note, (note) => update({ note }), {
-                autoCapitalize: "sentences",
-                ...noAutofill,
-                // The longest note the server accepts; a longer one fails the whole save.
-                maxLength: VaultItemNote.maxLength ?? undefined,
+                textContentType: "URL",
               })}
             </View>
           )}
-          {controls.policies.length || controls.picker || controls.note ? (
+          <LoginFieldsEditor
+            fields={draft.fields as LoginFieldRow[]}
+            onChange={(change) =>
+              setDraft((prev) => ({ ...prev, fields: change(prev.fields as LoginFieldRow[]) }))
+            }
+            editable={editable}
+            inputs={inputs}
+            onEndEditing={endEditing}
+            onSubmit={() => void submit()}
+          />
+          {ask || !(otpShown || alsoOnShown) ? null : (
             <View style={styles.group}>
-              {controls.policies.length ? (
-                <View style={styles.row}>
-                  <Text style={styles.label}>{t`Bots`}</Text>
-                  <NativeSegmentedControl
-                    accessibilityLabel={t`Bots`}
-                    disabled={!editable}
-                    value={policy}
-                    onChange={setPolicy}
-                    options={controls.policies.map((option) => ({
-                      value: option,
-                      label: policyLabels[option],
-                    }))}
-                  />
-                </View>
-              ) : null}
-              {controls.picker ? (
-                <View style={styles.row}>
-                  {controls.policies.length ? null : <Text style={styles.label}>{t`Bots`}</Text>}
-                  <NativeSegmentedControl
-                    accessibilityLabel={t`Bots`}
-                    disabled={!editable}
-                    value={access.allBots ? "all" : "chosen"}
-                    onChange={(value) =>
-                      setAccess((prev) => ({ ...prev, allBots: value === "all" }))
-                    }
-                    options={[
-                      { value: "all", label: t`All bots` },
-                      { value: "chosen", label: t`Chosen bots` },
-                    ]}
-                  />
-                </View>
-              ) : null}
-              {controls.picker && !access.allBots
-                ? (bots ?? []).map((bot) => (
-                    <SettingsRow
-                      key={bot.id}
-                      title={bot.name}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: access.botIds.includes(bot.id) }}
-                      disabled={!editable}
-                      onPress={() => toggleBot(bot.id)}
-                      trailing={
-                        access.botIds.includes(bot.id) ? (
-                          <NativeSymbol ios="checkmark" android="checkmark" size={16} />
-                        ) : null
-                      }
-                    />
-                  ))
+              {otpShown
+                ? field(t`Authenticator key`, otp, setOtp, {
+                    // After the login's fields, so closing the sheet empties it with them.
+                    slot: draft.fields.length,
+                    secureTextEntry: true,
+                    autoCapitalize: "none",
+                    autoComplete: "off",
+                    textContentType: "none",
+                  })
                 : null}
-              {controls.note ? <Text style={styles.label}>{controls.note}</Text> : null}
+              {otpShown && alsoOnShown ? <View style={styles.separator} /> : null}
+              {alsoOnShown
+                ? field(t`Also on`, alsoOn, setAlsoOn, {
+                    placeholder: "https://login.example.com",
+                    keyboardType: "url",
+                    autoCapitalize: "none",
+                  })
+                : null}
             </View>
-          ) : null}
-          {error ? (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {error}
+          )}
+          {keyUnreadable ? (
+            <Text accessibilityLiveRegion="polite" style={styles.error}>
+              {t`This authenticator key can't be read.`}
             </Text>
           ) : null}
-          {onDismiss ? (
-            <NativeActionButton
-              label={t`Dismiss request`}
-              disabled={submitting || closing}
-              fill={false}
-              prominence="plain"
-              onPress={() => void dismiss()}
-            />
+          {login && typedSites === "invalid" ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={styles.error}
+            >{t`Enter each site as an HTTPS address a login can be saved for.`}</Text>
+          ) : login && typedSites === "too_many" ? (
+            <Text accessibilityLiveRegion="polite" style={styles.error}>
+              {t`Up to ${ph({ limit: VAULT_ALSO_ON_LIMIT })} sites.`}
+            </Text>
           ) : null}
-        </ScrollView>
-      </View>
-    </Modal>
+          {ask || otpShown ? null : (
+            <NativeActionButton
+              label={t`Add an authenticator key`}
+              onPress={() => setOtpShown(true)}
+              prominence="plain"
+            />
+          )}
+          {ask || alsoOnShown ? null : (
+            <NativeActionButton
+              label={t`Add other sites`}
+              onPress={() => setAlsoOnShown(true)}
+              prominence="plain"
+            />
+          )}
+        </>
+      ) : null}
+
+      {kind === "card" ? (
+        <View style={styles.group}>
+          {field(t`Card number`, draft.number, (number) => update({ number }), {
+            slot: 0,
+            placeholder: item?.preview?.card ? `•••• ${item.preview.card.last4}` : undefined,
+            keyboardType: "number-pad",
+            textContentType: "creditCardNumber",
+            autoComplete: "cc-number",
+            importantForAutofill: "yes",
+          })}
+          {brand ? <Text style={styles.brand}>{brand}</Text> : null}
+          <View style={styles.separator} />
+          {pair(
+            field(t`Expiry`, draft.expiry, (expiry) => update({ expiry }), {
+              placeholder: "MM/YY",
+              keyboardType: "numbers-and-punctuation",
+              textContentType: "creditCardExpiration",
+              autoComplete: "cc-exp",
+              importantForAutofill: "yes",
+            }),
+            field(t`Security code`, draft.cvc, (cvc) => update({ cvc }), {
+              slot: 1,
+              secureTextEntry: true,
+              keyboardType: "number-pad",
+              autoComplete: "cc-csc",
+              textContentType: "creditCardSecurityCode",
+              importantForAutofill: "yes",
+            }),
+          )}
+          <View style={styles.separator} />
+          {field(t`Name on card`, draft.cardName, (cardName) => update({ cardName }), {
+            autoCapitalize: "words",
+            // Android has no card-name hint and turns autofill off for one it doesn't know.
+            autoComplete: Platform.OS === "android" ? "name" : "cc-name",
+            textContentType: "creditCardName",
+            importantForAutofill: "yes",
+          })}
+          {contacts.length ? (
+            <>
+              <View style={styles.separator} />
+              <MenuPicker
+                label={t`Billing address`}
+                choices={[{ key: "", label: t`None` }, ...contacts]}
+                value={draft.billing}
+                onChange={(billing) => update({ billing })}
+              />
+            </>
+          ) : null}
+        </View>
+      ) : null}
+
+      {kind === "contact" ? (
+        <View style={styles.group}>
+          {contactField("name", t`Full name`, {
+            textContentType: "name",
+            autoComplete: "name",
+          })}
+          <View style={styles.separator} />
+          {contactField("line1", t`Address`, {
+            textContentType: "streetAddressLine1",
+            autoComplete: "address-line1",
+          })}
+          <View style={styles.separator} />
+          {contactField("line2", t`Address line 2`, {
+            textContentType: "streetAddressLine2",
+            autoComplete: "address-line2",
+          })}
+          <View style={styles.separator} />
+          {pair(
+            contactField("city", t`City`, { textContentType: "addressCity" }),
+            contactField("region", t`State or region`, { textContentType: "addressState" }),
+          )}
+          <View style={styles.separator} />
+          {pair(
+            contactField("postalCode", t`ZIP or postal code`, {
+              textContentType: "postalCode",
+              autoComplete: "postal-code",
+              autoCapitalize: "characters",
+            }),
+            contactField("country", t`Country`, { textContentType: "countryName" }),
+          )}
+          <View style={styles.separator} />
+          {contactField("phone", t`Phone`, {
+            keyboardType: "phone-pad",
+            textContentType: "telephoneNumber",
+            autoComplete: "tel",
+          })}
+          <View style={styles.separator} />
+          {contactField("email", t`Email`, {
+            keyboardType: "email-address",
+            textContentType: "emailAddress",
+            autoComplete: "email",
+            autoCapitalize: "none",
+          })}
+        </View>
+      ) : null}
+
+      {kind === "api_key" ? (
+        <View style={styles.group}>
+          {item ? null : (
+            <>
+              {field(t`Site`, draft.origin, (origin) => update({ origin }), {
+                placeholder: "https://api.example.com",
+                keyboardType: "url",
+                autoCapitalize: "none",
+                textContentType: "URL",
+              })}
+              <View style={styles.separator} />
+              <MenuPicker
+                label={t`Type`}
+                choices={apiTypes}
+                value={draft.apiAuth}
+                onChange={(key) => update({ apiAuth: key as ApiAuthType })}
+              />
+              {draft.apiAuth === "header" ? (
+                <>
+                  <View style={styles.separator} />
+                  {field(t`Header name`, draft.headerName, (headerName) => update({ headerName }), {
+                    placeholder: "X-Api-Key",
+                    autoCapitalize: "none",
+                  })}
+                </>
+              ) : null}
+              {draft.apiAuth === "basic" ? (
+                <>
+                  <View style={styles.separator} />
+                  {field(
+                    t`Username`,
+                    draft.basicUsername,
+                    (basicUsername) => update({ basicUsername }),
+                    {
+                      autoCapitalize: "none",
+                    },
+                  )}
+                </>
+              ) : null}
+              <View style={styles.separator} />
+            </>
+          )}
+          {secretValueField()}
+        </View>
+      ) : null}
+
+      {kind === "variable" ? (
+        <View style={styles.group}>
+          {item
+            ? null
+            : field(
+                t`Name`,
+                draft.variable,
+                (variable) => update({ variable: variable.toUpperCase() }),
+                {
+                  placeholder: "DEPLOY_TOKEN",
+                  autoCapitalize: "characters",
+                },
+              )}
+          {item ? null : <View style={styles.separator} />}
+          {secretValueField()}
+        </View>
+      ) : null}
+      {problem ? (
+        <Text style={styles.error}>
+          {problem === "reserved"
+            ? t`${ph({ variable: `$${commandVariableName(variableName(draft))}` })} is reserved. Choose another name.`
+            : t`Use letters, numbers and _, starting with a letter.`}
+        </Text>
+      ) : null}
+
+      {ask ? null : (
+        <View style={styles.group}>
+          {field(
+            kind === "contact" ? t`Label` : t`Title`,
+            draft.title,
+            (text) => update({ title: text }),
+            {
+              placeholder: kind === "contact" ? t`Home` : item?.title,
+              autoCapitalize: "sentences",
+              ...noAutofill,
+              // The longest title the server accepts; a longer one fails the whole save.
+              maxLength: VaultItemTitle.maxLength ?? undefined,
+            },
+          )}
+          <View style={styles.separator} />
+          {field(t`When to use`, draft.note, (note) => update({ note }), {
+            autoCapitalize: "sentences",
+            ...noAutofill,
+            // The longest note the server accepts; a longer one fails the whole save.
+            maxLength: VaultItemNote.maxLength ?? undefined,
+          })}
+        </View>
+      )}
+      {controls.policies.length || controls.picker || controls.note ? (
+        <View style={styles.group}>
+          {controls.policies.length ? (
+            <View style={styles.row}>
+              <Text style={styles.label}>{t`Bots`}</Text>
+              <NativeSegmentedControl
+                accessibilityLabel={t`Bots`}
+                disabled={!editable}
+                value={policy}
+                onChange={setPolicy}
+                options={controls.policies.map((option) => ({
+                  value: option,
+                  label: policyLabels[option],
+                }))}
+              />
+            </View>
+          ) : null}
+          {controls.picker ? (
+            <View style={styles.row}>
+              {controls.policies.length ? null : <Text style={styles.label}>{t`Bots`}</Text>}
+              <NativeSegmentedControl
+                accessibilityLabel={t`Bots`}
+                disabled={!editable}
+                value={access.allBots ? "all" : "chosen"}
+                onChange={(value) => setAccess((prev) => ({ ...prev, allBots: value === "all" }))}
+                options={[
+                  { value: "all", label: t`All bots` },
+                  { value: "chosen", label: t`Chosen bots` },
+                ]}
+              />
+            </View>
+          ) : null}
+          {controls.picker && !access.allBots
+            ? (bots ?? []).map((bot) => (
+                <SettingsRow
+                  key={bot.id}
+                  title={bot.name}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: access.botIds.includes(bot.id) }}
+                  disabled={!editable}
+                  onPress={() => toggleBot(bot.id)}
+                  trailing={
+                    access.botIds.includes(bot.id) ? (
+                      <NativeSymbol ios="checkmark" android="checkmark" size={16} />
+                    ) : null
+                  }
+                />
+              ))
+            : null}
+          {controls.note ? <Text style={styles.label}>{controls.note}</Text> : null}
+        </View>
+      ) : null}
+      {error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+      {onDismiss ? (
+        <NativeActionButton
+          label={t`Dismiss request`}
+          disabled={submitting || closing}
+          fill={false}
+          prominence="plain"
+          onPress={() => void dismiss()}
+        />
+      ) : null}
+    </FormModalSheet>
   );
 
   function secretValueField() {
@@ -663,9 +641,8 @@ export function VaultItemEditor({
 function createStyles() {
   const tokens = mobileTokens();
   return StyleSheet.create({
-    sheet: { flex: 1, backgroundColor: tokens.background },
+    sheet: { backgroundColor: tokens.background },
     content: { paddingHorizontal: 20, paddingBottom: 40, gap: 16 },
-    title: { color: tokens.foreground, fontSize: 20, fontWeight: "600" },
     group: { backgroundColor: tokens.muted, borderRadius: 13, overflow: "hidden" },
     row: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8, gap: 2 },
     label: { color: tokens.mutedForeground, fontSize: 13 },

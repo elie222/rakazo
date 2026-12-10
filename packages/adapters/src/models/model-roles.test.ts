@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentModelDefaults, MemberMainModel } from "./model-roles.js";
 import {
   deploymentModelRole,
+  effectiveApprovalModel,
   effectiveModelRole,
   resolveMemberMainModel,
   selectConfiguredModel,
@@ -247,6 +248,62 @@ describe("model roles", () => {
       backups: [],
       primarySource: null,
     });
+  });
+
+  it("checks actions with the main provider's small model only when the deployment's reviewer cannot run", async () => {
+    const client = (connected: string[], backups: RoleRow[] = []) =>
+      ({
+        ...roleClient([
+          {
+            role: "main",
+            position: 0,
+            provider: "openai-codex",
+            modelId: "gpt-6.2-sol",
+            thinkingLevel: "high",
+          },
+          ...backups,
+        ]),
+        spaceMember: { findUnique: vi.fn(async () => null) },
+        userModelPreference: { findMany: vi.fn(async () => []) },
+        userModelCredential: {
+          findMany: vi.fn(async ({ where }: { where: { provider?: string } }) =>
+            connected
+              .filter((provider) => !where.provider || where.provider === provider)
+              .map((provider) => credential(provider, null)),
+          ),
+        },
+      }) as unknown as PrismaClient;
+    const deps = (connected: string[], backups?: RoleRow[]) => ({
+      prisma: client(connected, backups),
+      secretStore: { load: async () => "" },
+    });
+    await expect(
+      effectiveApprovalModel(deps(["openai-codex"]), scope, { env: {} }),
+    ).resolves.toEqual({
+      primary: {
+        provider: "openai-codex",
+        modelId: "gpt-6-luna",
+        credentialId: "credential-openai-codex",
+      },
+      backups: [],
+      primarySource: "member",
+    });
+    // The member's own fallbacks stay behind it.
+    const backup = { provider: "b", modelId: "n", thinkingLevel: null };
+    await expect(
+      effectiveApprovalModel(
+        deps(["openai-codex"], [{ role: "approval", position: 1, ...backup }]),
+        scope,
+        { env: {} },
+      ),
+    ).resolves.toMatchObject({
+      primary: { modelId: "gpt-6-luna" },
+      backups: [{ provider: "b", modelId: "n" }],
+    });
+    // The member's own key runs the deployment's reviewer.
+    await expect(
+      effectiveApprovalModel(deps(["openai-codex", "openrouter"]), scope, { env: {} }),
+    ).resolves.toMatchObject({ primary: { provider: "openrouter" }, primarySource: "deployment" });
   });
 
   it("uses the member's own ordered list, with their effort", async () => {

@@ -70,12 +70,14 @@ export const HI_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "अपडेट सर्वर तक नहीं पहुँच सके।",
   "Allow local computer access?": "लोकल कंप्यूटर एक्सेस की अनुमति दें?",
   "Allow bots to use this computer?": "बॉट को इस कंप्यूटर का इस्तेमाल करने दें?",
+  "Let a bot browse through this computer?": "क्या बॉट को इस कंप्यूटर के ज़रिए वेब ब्राउज़ करने दें?",
+  "Approved sites": "अनुमत साइटें",
   Cancel: "रद्द करें",
   Allow: "अनुमति दें",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "{host} के बॉट आपके खाते की अनुमतियों से कमांड चला सकते हैं, फ़ाइलें पढ़ और बदल सकते हैं, और ऐप खोल सकते हैं। आप सेटिंग्स में एक्सेस वापस ले सकते हैं।",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "इस लोकल इंस्टेंस के बॉट आपके खाते की अनुमतियों से कमांड चला सकते हैं, फ़ाइलें पढ़ और बदल सकते हैं, और ऐप खोल सकते हैं। आप ऐप मेन्यू से एक्सेस वापस ले सकते हैं।",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "इस लोकल इंस्टेंस के बॉट आपके खाते की अनुमतियों से कमांड चला सकते हैं, फ़ाइलें पढ़ और बदल सकते हैं, और ऐप खोल सकते हैं। आप इसे सेटिंग्स में बंद कर सकते हैं।",
   "Local computer access requires an app-managed local instance.":
     "लोकल कंप्यूटर एक्सेस के लिए ऐप से मैनेज होने वाला लोकल इंस्टेंस ज़रूरी है।",
   "Local server is unavailable": "लोकल सर्वर उपलब्ध नहीं है",

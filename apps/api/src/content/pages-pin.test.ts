@@ -24,10 +24,23 @@ describe("pinPage realtime signal", () => {
       createdAt: new Date(0),
       updatedAt: new Date(0),
     };
+    const tx = {
+      page: {
+        findUniqueOrThrow: vi.fn(async () => row),
+        update: vi.fn(async () => ({ ...row, pinnedAt: new Date(1000) })),
+      },
+      sidebarPin: {
+        findUnique: vi.fn(async () => null),
+        count: vi.fn(async () => 0),
+        findFirst: vi.fn(async () => null),
+        create: vi.fn(async () => ({ id: "pin-1" })),
+        deleteMany: vi.fn(async () => ({ count: 0 })),
+      },
+    };
     const prisma = {
+      $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
       page: {
         findFirst: vi.fn(async () => row),
-        update: vi.fn(async () => ({ ...row, pinnedAt: new Date(1000) })),
         findUnique: vi.fn(async () => ({
           userId: actor.userId,
           grants: [],
@@ -41,9 +54,8 @@ describe("pinPage realtime signal", () => {
     } as never);
 
     expect(result.pinned).toBe(true);
-    expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith(
-      pageChangesScope(actor.userId),
-      "pages",
-    );
+    expect(tx.sidebarPin.create).toHaveBeenCalledOnce();
+    expect(publishSpaceChange).toHaveBeenCalledWith(pageChangesScope(actor.userId), "pages");
+    expect(publishSpaceChange).toHaveBeenCalledWith(actor.spaceId, "pins");
   });
 });

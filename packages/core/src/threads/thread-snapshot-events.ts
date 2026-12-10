@@ -105,9 +105,15 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   // The replay cursor follows every applied event, including ones that change nothing visible.
   const cursor = event.seq ?? prev.cursor;
   const advanced = () => (cursor === prev.cursor ? prev : { ...prev, cursor });
+  const savedPeerUpdate =
+    event.type === "thread.message.created" &&
+    !event.runId &&
+    !payload.author &&
+    Array.isArray(payload.blocks) &&
+    payload.blocks.some((block) => block?.kind === "bot_message_received");
   if (
     prev.run?.retryable &&
-    ((event.type === "thread.message.created" && payload.role === "user") ||
+    ((event.type === "thread.message.created" && payload.role === "user" && !savedPeerUpdate) ||
       (event.type === "run.started" && event.botId === prev.run.botId))
   ) {
     // Group chats can retain the failure banner after the conversation has moved on.

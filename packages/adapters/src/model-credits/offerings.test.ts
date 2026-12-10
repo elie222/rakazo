@@ -33,6 +33,14 @@ describe("deployment model credit offerings", () => {
       modelCreditOfferings({ MODEL_CREDIT_OFFERINGS: '{"defaultOfferingId":null,"offerings":[]}' }),
     ).toEqual({ defaultOfferingId: null, offerings: [] });
   });
+  it("keeps an offering's display name", () => {
+    const pinned = { ...entry, modelId: "host-a/model-a", label: "Model A" };
+    const raw = (offering: object) =>
+      JSON.stringify({ defaultOfferingId: entry.id, offerings: [offering] });
+    expect(modelCreditOfferings({ MODEL_CREDIT_OFFERINGS: raw(pinned) })?.offerings).toEqual([
+      pinned,
+    ]);
+  });
   it("requires an exact approved provider/model pair", () => {
     vi.stubEnv("MODEL_CREDIT_OFFERINGS", JSON.stringify(configuration));
     expect(approvedModelCreditOffering("provider-a", "model-a")).toEqual(entry);
@@ -79,4 +87,22 @@ it("prices only measured buckets with nonzero customer rates", () => {
     offeringUsage({ ...entry, price: { ...entry.price, cacheRead: 0, cacheWrite: 0 } }, usage),
   ).toMatchObject({ costUsd: 5 });
   expect(offeringUsage(entry, usage)).toMatchObject({ costUsd: null });
+});
+it("accepts an offering without price and passes through provider-reported cost", () => {
+  const { price: _price, ...unpriced } = entry;
+  expect(
+    modelCreditOfferings({
+      MODEL_CREDIT_OFFERINGS: JSON.stringify({
+        defaultOfferingId: unpriced.id,
+        offerings: [unpriced],
+      }),
+    }),
+  ).toEqual({ defaultOfferingId: unpriced.id, offerings: [unpriced] });
+  const reported = {
+    inputTokens: 100,
+    outputTokens: 20,
+    costUsd: 0.0005,
+    costSource: "provider-reported",
+  };
+  expect(offeringUsage(unpriced, reported)).toBe(reported);
 });

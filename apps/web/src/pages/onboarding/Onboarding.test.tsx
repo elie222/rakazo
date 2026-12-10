@@ -160,8 +160,9 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
       apiProtocol: "chat-completions",
     }),
   );
+  // Nothing is chosen until the user picks a model.
   await act(async () =>
-    document.querySelector<HTMLElement>('[aria-label="Models from server"]')!.click(),
+    document.querySelector<HTMLElement>('[aria-label="Choose a model"]')!.click(),
   );
   await change("Search models", "found-10");
   expect([...document.querySelectorAll("[cmdk-item]")].map((row) => row.textContent)).toEqual([
@@ -172,7 +173,7 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
   expect(document.querySelector('[aria-label="Models from server"]')?.textContent).toBe("found-10");
 });
 
-it("offers the plans when Rakazo credits are chosen with no credits on the account", async () => {
+it("offers the plans when included AI is chosen with no credits on the account", async () => {
   const assign = vi.fn();
   vi.stubGlobal("location", { ...window.location, assign });
   const root = mountRoot();
@@ -191,7 +192,7 @@ it("offers the plans when Rakazo credits are chosen with no credits on the accou
   await act(async () => document.querySelector<HTMLElement>('[aria-label="Provider"]')!.click());
   await act(async () =>
     [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-      .find((option) => option.textContent === "Rakazo credits")!
+      .find((option) => option.textContent === "AI included with Rakazo")!
       .click(),
   );
   await act(async () =>

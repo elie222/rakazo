@@ -5,6 +5,7 @@ import {
   Field,
   FieldGroup,
   FieldLabel,
+  FormActions,
   Input,
   OptionSelect,
   SectionHeading,
@@ -148,11 +149,11 @@ export function DeploymentModelSettings() {
             ) : null}
           </FieldGroup>
         </fieldset>
-        <div className="flex items-center gap-3">
+        <FormActions>
           <Button type="submit" size="sm" disabled={save.pending || (!edited && !setAside)}>
             <Trans>Save</Trans>
           </Button>
-        </div>
+        </FormActions>
       </form>
     </section>
   );

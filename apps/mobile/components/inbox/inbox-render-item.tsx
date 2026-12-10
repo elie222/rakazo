@@ -306,10 +306,13 @@ export function useInboxRenderItem({
   const styles = useThemedStyles(createInboxStyles);
   const { t } = useLingui();
   const router = useRouter();
+  const sectionsOf = useCallback(
+    (chatSpaceId: string | undefined) =>
+      spaces.find((space) => space.id === (chatSpaceId ?? spaceId))?.botSections ?? NO_SECTIONS,
+    [spaces, spaceId],
+  );
   return useCallback(
     ({ item }: { item: InboxItem }) => {
-      const sectionsOf = (chatSpaceId: string | undefined) =>
-        spaces.find((space) => space.id === (chatSpaceId ?? spaceId))?.botSections ?? NO_SECTIONS;
       return item.type === "pinned" ? (
         // The pinned tiles' avatars freeze with their row when it scrolls away.
         <AvatarRow id={inboxItemKey(item)}>
@@ -448,6 +451,7 @@ export function useInboxRenderItem({
       organizeFromMenu,
       organizeGroup,
       router,
+      sectionsOf,
       sharing,
       snoozeChat,
       spaces,

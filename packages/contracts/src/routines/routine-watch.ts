@@ -1,6 +1,9 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
 
+/** The longest variant a restock watch takes, and keeps from what a check saw. */
+export const RESTOCK_VARIANT_MAX = 200;
+
 /**
  * A routine that starts "when something changes". A checker, not a model,
  * takes a fingerprint of the watched thing on an interval; the routine only
@@ -17,12 +20,17 @@ import { Id } from "../ids.js";
  * - `http`: a public HTTPS endpoint, checked with GET without a computer.
  *   No custom headers, credentials, request body, or redirects are supported.
  *
+ * - `restock`: a public HTTPS product page, read like `http`. Its structured
+ *   product data (JSON-LD, Open Graph, microdata or a JSON product) is checked,
+ *   and the routine runs only when an item, or the `variant` asked for, goes
+ *   from out of stock to available.
+ *
  * `track` (tool, command, and http) narrows a JSON result to its items: objects that
  * carry the first field are compared by the listed fields only, so a fetch
  * time or a snippet does not count as a change, and the note can say which
  * items are new, updated or gone.
  */
-export const ROUTINE_WATCH_KINDS = ["files", "command", "tool", "http", "mcp"] as const;
+export const ROUTINE_WATCH_KINDS = ["files", "command", "tool", "http", "mcp", "restock"] as const;
 export const ROUTINE_WATCH_DEFAULT_MINUTES = 15;
 /** Keep unattended checks from hammering computers or connected services. */
 export const ROUTINE_WATCH_MIN_MINUTES = 5;
@@ -83,6 +91,16 @@ export const McpRoutineEventTypeSchema = z.object({
   argumentFields: z.array(McpEventArgumentFieldSchema).optional(),
 });
 
+/** An address an HTTPS or restock watch may check: HTTPS, with no credentials, port or fragment. */
+export function isRoutineWatchHttpsUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.hash && !url.port;
+  } catch {
+    return false;
+  }
+}
+
 export const RoutineWatchSchema = z
   .object({
     kind: z.enum(ROUTINE_WATCH_KINDS),
@@ -93,6 +111,8 @@ export const RoutineWatchSchema = z
     args: z.record(z.string(), z.unknown()).optional(),
     mcpEvent: McpRoutineEventSchema.optional(),
     track: z.array(z.string().trim().min(1).max(100)).min(1).max(5).optional(),
+    /** restock: the option or size to watch, such as "Blue / M". */
+    variant: z.string().trim().min(1).max(RESTOCK_VARIANT_MAX).optional(),
     everyMinutes: z
       .number()
       .int()
@@ -112,7 +132,7 @@ export const RoutineWatchSchema = z
     if (value.kind === "command" && !value.command) {
       ctx.addIssue({ code: "custom", message: "Add a command to run", path: ["command"] });
     }
-    if (value.kind === "files" && value.track) {
+    if ((value.kind === "files" || value.kind === "restock") && value.track) {
       ctx.addIssue({
         code: "custom",
         message: "Tracked fields apply to a command, tool, or HTTP endpoint",
@@ -124,22 +144,37 @@ export const RoutineWatchSchema = z
         ctx.addIssue({ code: "custom", message: "Pick a tool to check", path: ["tool"] });
       }
     }
-    if (value.kind === "http") {
-      let valid = false;
-      try {
-        const url = new URL(value.url ?? "");
-        valid =
-          url.protocol === "https:" && !url.username && !url.password && !url.hash && !url.port;
-      } catch {
-        // Invalid URLs are reported with the same field error as other unsupported destinations.
-      }
-      if (!valid) {
+    if (value.kind !== "restock" && value.variant) {
+      ctx.addIssue({
+        code: "custom",
+        message: "A variant applies to a product restock",
+        path: ["variant"],
+      });
+    }
+    if (value.kind === "http" || value.kind === "restock") {
+      if (!isRoutineWatchHttpsUrl(value.url ?? "")) {
         ctx.addIssue({ code: "custom", message: "Enter an HTTPS URL", path: ["url"] });
       }
     }
   });
 export type RoutineWatch = z.infer<typeof RoutineWatchSchema>;
 export type RoutineWatchInput = z.input<typeof RoutineWatchSchema>;
+
+const RESTOCK_AVAILABILITY = ["available", "unavailable", "unknown"] as const;
+
+/** What a restock check read from the product page. Page data, never instructions. */
+export const RestockObservationSchema = z.object({
+  availability: z.enum(RESTOCK_AVAILABILITY),
+  /** The last definite answer, kept across checks that could not tell. */
+  lastKnownAvailability: z.enum(["available", "unavailable"]).optional(),
+  /** Checks in a row that could not read the stock, while no check ever could. */
+  unknownChecks: z.number().int().nonnegative().max(100).optional(),
+  productName: z.string().max(200).optional(),
+  variant: z.string().max(RESTOCK_VARIANT_MAX).optional(),
+  price: z.string().max(80).optional(),
+  seller: z.string().max(120).optional(),
+});
+export type RestockObservation = z.infer<typeof RestockObservationSchema>;
 
 export const ROUTINE_WATCH_OUTCOMES = ["baseline", "unchanged", "changed", "failed"] as const;
 
@@ -157,6 +192,7 @@ const RoutineWatchStateBase = z.object({
   entries: z.record(z.string(), z.string()).optional(),
   /** What changed, or why the check failed, in a sentence or a short list. */
   detail: z.string().nullable(),
+  restock: RestockObservationSchema.optional(),
 });
 // The cursor and event ids are internal protocol state and are omitted from routine views.
 export const RoutineWatchStateSchema = RoutineWatchStateBase;

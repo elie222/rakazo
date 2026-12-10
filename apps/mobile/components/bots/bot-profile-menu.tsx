@@ -1,9 +1,8 @@
-import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { NativeStackNavigationOptions } from "expo-router";
 import { useNavigation, useRouter } from "expo-router";
 import { useRef } from "react";
-import { Alert, View } from "react-native";
+import { Alert } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import {
   archiveBot,
@@ -12,7 +11,6 @@ import {
 } from "../../lib/bots/bot-lifecycle";
 import { notifyArchivedChatsChanged } from "../../lib/inbox/archived/archived-chats";
 import { notifyInboxChanged, openChatFromInbox } from "../../lib/inbox/inbox-changes";
-import { useResolvedAppearance } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
 import { useConfirmationGuard } from "../../lib/native/use-confirmation-guard";
 import { useSave } from "../../lib/query/query";
@@ -20,14 +18,8 @@ import type { SearchInboxSession } from "../../lib/search/search-inbox";
 import { addToSearchInbox, searchInboxSession } from "../../lib/search/search-inbox";
 import { useChatExport } from "../../lib/thread/chat-export";
 import { useLeaveDeletedChat } from "../../lib/thread/use-leave-deleted-chat";
-import { NativeSymbol } from "../native/native-symbol";
-
-export type BotProfileAction = {
-  id: string;
-  text: string;
-  destructive?: boolean;
-  onPress: () => void;
-};
+import type { BotProfileAction } from "./bot-actions-menu";
+import { BotProfileMenu, botActionsMenuItem } from "./bot-actions-menu";
 
 /** The bot's less common actions, in its profile's "…" menu. */
 export function useBotProfileActions(botId: string, name: string): BotProfileAction[] {
@@ -65,28 +57,33 @@ export function useBotProfileActions(botId: string, name: string): BotProfileAct
     {
       id: "duplicate",
       text: t`Duplicate`,
+      icon: "plus.square.on.square",
       onPress: () => {
         if (!leaving.current) duplicate.run({ askedIn: searchInboxSession() });
       },
     },
-    { id: "export", text: exportChat.label, onPress: exportChat.run },
-    {
-      id: "clear",
-      text: t`Clear conversation`,
-      destructive: true,
-      onPress: () => confirmClearConversation(botId),
-    },
+    { id: "export", text: exportChat.label, icon: "square.and.arrow.up", onPress: exportChat.run },
     {
       id: "archive",
       text: t`Archive`,
+      icon: "archivebox",
       onPress: () =>
         void archiveBot(botId)
           .then(leave)
           .catch((error) => Alert.alert(t`Could not archive bot`, errorText(error, t`Try again.`))),
     },
+    // Destructive actions sit together at the end.
+    {
+      id: "clear",
+      text: t`Clear conversation`,
+      icon: "eraser",
+      destructive: true,
+      onPress: () => confirmClearConversation(botId),
+    },
     {
       id: "delete",
-      text: t`Delete…`,
+      text: t`Delete`,
+      icon: "trash",
       destructive: true,
       onPress: () => {
         const confirmation = beginDelete();
@@ -114,60 +111,8 @@ export function botProfileMenuOptions(
 ): NativeStackNavigationOptions {
   // Native header items exist from iOS 26; older iOS uses the same menu button as Android.
   if (iosAtLeast(26))
-    return {
-      unstable_headerRightItems: () => [
-        {
-          type: "menu" as const,
-          label,
-          accessibilityLabel: label,
-          icon: { type: "sfSymbol" as const, name: "ellipsis" },
-          menu: {
-            items: actions.map((action) => ({
-              type: "action" as const,
-              label: action.text,
-              destructive: action.destructive,
-              onPress: action.onPress,
-            })),
-          },
-        },
-      ],
-    };
+    return { unstable_headerRightItems: () => [botActionsMenuItem(actions, label)] };
   return {
     headerRight: () => <BotProfileMenu actions={actions} label={label} color={color} />,
   };
-}
-
-function BotProfileMenu({
-  actions,
-  label,
-  color,
-}: {
-  actions: readonly BotProfileAction[];
-  label: string;
-  color: string;
-}) {
-  const colorScheme = useResolvedAppearance();
-  return (
-    <MenuView
-      actions={actions.map((action) => ({
-        id: action.id,
-        title: action.text,
-        ...(action.destructive ? { attributes: { destructive: true } } : {}),
-      }))}
-      colorScheme={colorScheme}
-      onPressAction={({ nativeEvent }) =>
-        actions.find((action) => action.id === nativeEvent.event)?.onPress()
-      }
-    >
-      {/* A sized trigger: an unsized one can collapse to zero width on some Android builds. */}
-      <View
-        accessible
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-      >
-        <NativeSymbol ios="ellipsis" android="ellipsis-horizontal" size={21} color={color} />
-      </View>
-    </MenuView>
-  );
 }

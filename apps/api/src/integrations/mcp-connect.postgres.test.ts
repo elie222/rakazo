@@ -132,6 +132,22 @@ describe.skipIf(!enabled)("MCP catalog connect (PostgreSQL, offline providers)",
   );
 
   it(
+    "never connects a bot to another account of a disabled server at that address",
+    asActor(async () => {
+      vi.spyOn(mcpOAuth, "begin").mockResolvedValue({ status: "authorization_not_requested" });
+      const rpc = client();
+      const endpoint = "https://mcp.tracker.example.test/mcp";
+      const { server } = await rpc.mcp.servers.connect({ name: "Tracker", endpoint });
+      const team = await rpc.mcp.servers.addAccount({ id: server.id, name: "Team" });
+      await prisma.mcpServer.update({ where: { id: server.id }, data: { enabled: false } });
+
+      const again = await rpc.mcp.servers.connect({ name: "Tracker", endpoint });
+
+      expect(again.server.id).not.toBe(team.id);
+    }),
+  );
+
+  it(
     "connects past a saved server whose address no longer parses",
     asActor(async () => {
       vi.spyOn(mcpOAuth, "begin").mockResolvedValue({ status: "authorization_not_requested" });

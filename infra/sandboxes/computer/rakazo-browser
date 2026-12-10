@@ -67,6 +67,14 @@ for arg in "$@"; do
   esac
 done
 
+# The default URL handler uses the same launcher as the screen. That launcher passes an
+# explicit profile, so its call back into this wrapper does not redispatch.
+SCREEN_LAUNCHER="/tmp/rakazo/browser-launch-$DISPLAY_NUM"
+if [ "$USER_DATA_DIR_SET" -eq 0 ] && [ -z "${RAKAZO_BROWSER_PROFILE:-}" ] \
+  && [ -s "/tmp/rakazo/browser-profile-$DISPLAY_NUM" ] && [ -x "$SCREEN_LAUNCHER" ]; then
+  exec "$SCREEN_LAUNCHER" "$@"
+fi
+
 clear_crash_state() {
   f="$1"
   [ -f "$f" ] || return 0

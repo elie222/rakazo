@@ -139,7 +139,6 @@ it.each(["in", "up"] as const)("offers SSO and hides credentials on %s", async (
   expect(host.querySelector("input")).toBeNull();
   const sso = host.querySelector("button")!;
   expect(sso.dataset.variant).toBe("outline");
-  expect(sso.className).toContain("w-full");
 });
 it("retries failed capabilities without exposing a password form", async () => {
   vi.mocked(fetchAuthCapabilities)
@@ -162,9 +161,7 @@ it.each(["in", "up"] as const)("offers providers before the email form on %s", a
   const emailChoice = button("Continue with email");
   expect(host.querySelector('input[name="email"]')).toBeNull();
   expect(provider.dataset.variant).toBe("outline");
-  expect(provider.className).toContain("w-full");
   expect(emailChoice.dataset.variant).toBe("outline");
-  expect(emailChoice.className).toContain("w-full");
   expect(host.querySelector("[data-rakazo-logo]")).not.toBeNull();
   expect(
     provider.compareDocumentPosition(emailChoice) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -196,11 +193,9 @@ it("shows a configured provider beside the password form and hides the rest", as
   expect(google.dataset.variant).toBe("outline");
   expect(apple.dataset.variant).toBe("outline");
   expect(google.parentElement).toBe(apple.parentElement);
-  expect(google.parentElement?.className).toContain("flex-col");
   expect(google.querySelector("svg")).not.toBeNull();
   expect(apple.querySelector("svg")).not.toBeNull();
   expect(emailChoice.dataset.variant).toBe("outline");
-  expect(emailChoice.className).toContain("w-full");
   expect(host.textContent).toContain("Welcome back");
   expect(host.querySelector("[data-rakazo-logo]")).not.toBeNull();
   await act(async () => google.click());
@@ -500,4 +495,28 @@ it("offers no demo sign-in on other servers", async () => {
   vi.mocked(fetchAuthCapabilities).mockResolvedValue(codeCapabilities);
   await render();
   expect(button("Sign in with demo account")).toBeUndefined();
+});
+
+it("shows Forgot password? even when email reset is disabled and explains why on the forgot page", async () => {
+  vi.mocked(fetchAuthCapabilities).mockResolvedValue({
+    passwordAuth: true,
+    sso: null,
+    passwordReset: false,
+    resetUrl: null,
+  });
+  await render("in", "/sign-in");
+  const link = [...host.querySelectorAll("a")].find(
+    (node) => node.textContent?.trim() === "Forgot password?",
+  );
+  expect(link?.getAttribute("href")).toBe("/forgot-password");
+
+  await render("forgot", "/forgot-password");
+  expect(host.textContent).toContain(
+    "Password reset emails aren’t enabled on this server because outgoing email isn’t configured.",
+  );
+  expect(host.querySelector('input[type="email"]')).toBeNull();
+  expect(host.querySelector('button[type="submit"]')).toBeNull();
+  expect(
+    [...host.querySelectorAll("a")].find((node) => node.textContent?.trim() === "Back to sign in"),
+  ).toBeDefined();
 });

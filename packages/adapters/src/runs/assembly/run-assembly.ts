@@ -39,24 +39,19 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     computer,
   });
   const meetingChat = isMeetingChat(hold.run, records.thread, capabilities.sourceMessage);
-  const meetings = meetingChat
-    ? ((await bestEffort(
-        "load recent meetings for direct chat",
-        recentChatMeetings(hold.deps.prisma, hold.run),
-      )) ?? [])
-    : [];
-  const media = hold.deps.artifacts
-    ? await resolveRunMediaSources(
-        {
-          ...hold.deps,
-          mediaGeneration: await hostedMediaWithinAllowance(
-            hold.deps.prisma,
-            services.mediaGeneration,
-          ),
-        },
-        hold.run,
-      )
-    : {};
+  const [meetings, media] = await Promise.all([
+    meetingChat
+      ? bestEffort(
+          "load recent meetings for direct chat",
+          recentChatMeetings(hold.deps.prisma, hold.run),
+        ).then((rows) => rows ?? [])
+      : Promise.resolve([]),
+    hold.deps.artifacts
+      ? hostedMediaWithinAllowance(hold.deps.prisma, services.mediaGeneration).then(
+          (mediaGeneration) => resolveRunMediaSources({ ...hold.deps, mediaGeneration }, hold.run),
+        )
+      : Promise.resolve({}),
+  ]);
   const tools = await selectRunTools(services, hold, {
     media,
     saved,

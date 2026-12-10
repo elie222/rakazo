@@ -77,6 +77,7 @@ describe("media generation connection", () => {
       images: true,
       video: false,
       offline: false,
+      imageEdits: true,
     });
     expect(createMediaGenerationProvider({ ...env, MEDIA_GENERATION_BASE_URL: "" })?.id).toBe(
       "openai",
@@ -102,7 +103,7 @@ describe("media generation connection", () => {
         MEDIA_GENERATION_API_KEY: "fake-key",
         MEDIA_GENERATION_VIDEO_MODEL: "video/model",
       })?.capabilities,
-    ).toEqual({ images: false, video: true, offline: false });
+    ).toEqual({ images: false, video: true, offline: false, imageEdits: false });
   });
   it("has an offline image and async video implementation", async () => {
     const provider = new FakeMediaGenerationProvider();
