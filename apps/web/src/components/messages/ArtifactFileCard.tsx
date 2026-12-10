@@ -105,7 +105,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
           <button
             type="button"
             onClick={() => void startDownload()}
-            className="w-full px-4 py-3 text-start text-body text-foreground hover:bg-accent"
+            className="w-full px-4 py-3 text-start text-body text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
           >
             <div className="font-medium">{props.name}</div>
             <div className="mt-1 flex gap-2 text-muted-foreground">
