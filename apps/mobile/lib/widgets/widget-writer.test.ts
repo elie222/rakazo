@@ -1,3 +1,4 @@
+import { flush } from "@rakazo/core/test-async";
 import { describe, expect, it } from "vitest";
 import { buildWidgetSnapshot } from "./widget-snapshot";
 import { chosenWidgetBots, createWidgetWriter } from "./widget-writer";
@@ -74,8 +75,6 @@ function setup() {
   return { store, files, session, writer, read };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 describe("widget writer", () => {
   it("writes only what changed, and nothing from a session that has ended", () => {
     const { store, session, writer, read } = setup();
@@ -125,13 +124,13 @@ describe("widget writer", () => {
     // The app quit after the sign-out removed the token, before it cleared the widgets.
     session.tokenValue = "";
     const stop = writer.start();
-    await settle();
+    await flush();
     expect(store.writes).toEqual([{ json: null, images: {} }]);
     session.change("token");
     const inbox = read();
     writer.write(build([bot("a")]).snapshot, new Map(), inbox);
     session.change("");
-    await settle();
+    await flush();
     expect(store.writes.at(-1)).toEqual({ json: null, images: {} });
     // A snapshot built before the sign-out never brings the account back.
     writer.write(build([bot("late")]).snapshot, new Map(), inbox);
@@ -144,7 +143,7 @@ describe("widget writer", () => {
     const stop = writer.start();
     // Mid-change the keychain may read empty although the next session is on its way.
     session.change("", false);
-    await settle();
+    await flush();
     expect(store.writes).toEqual([]);
     stop();
   });

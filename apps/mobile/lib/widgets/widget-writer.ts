@@ -2,7 +2,7 @@ import type { WidgetSnapshot } from "./widget-snapshot";
 import { widgetSnapshotContent } from "./widget-snapshot";
 
 /** The App Group side of the widgets, in modules/rakazo-notifications (RakazoWidgetSnapshot.swift). */
-export type WidgetStore = {
+type WidgetStore = {
   /** Saves the snapshot, or clears it with every photo; writes `images` and deletes unnamed photos. */
   write(json: string | null, images: Record<string, string>): void;
   /** When a push last marked a bot in the saved snapshot, in milliseconds; 0 when none has. */
