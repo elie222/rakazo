@@ -61,6 +61,15 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
       : null;
   const readable = cursor == null ? messages : messages.filter((message) => message.seq > cursor);
   const boundedReplay = historyReach === "recent";
+  const requestSeq = await teamChatRequestSeq(deps.prisma, run, thread, messages);
+  // In a team-chat conversation every request gets a run of its own, so a run reads the
+  // conversation as it stood at its request, plus its own messages. What came later is another
+  // run's to answer, even when this one resumes after a wait.
+  const laterTurn = (message: { seq: number; runId: string | null }) =>
+    requestSeq !== null && message.seq > requestSeq && message.runId !== run.id;
+  // A summary written past the request would bring those later turns back in.
+  const summaryReadable =
+    requestSeq === null || (thread.historyCompactedUpToSeq ?? 0) <= requestSeq;
   // Group threads and spaces several people share: who wrote each message, so the model can
   // tell the bots and the people apart. A personal space's direct chat stays plain turns.
   const people = await loadSpacePeople(
@@ -128,7 +137,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
             | "assistant"
             | "system",
           ...(speaker ? { speaker } : {}),
-          waiting: m.steeringMessages.length > 0,
+          waiting: m.steeringMessages.length > 0 || laterTurn(m),
           content: boundedReplay ? clipRoutineReplay(content) : content,
           ...(segments
             ? { segments: partial ? [...segments, { text: PARTIAL_REPLY_NOTE }] : segments }
@@ -136,8 +145,8 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
           ...(transcript ? { transcript } : {}),
         };
       }),
-      summary: thread.historyCompactionSummary,
-      historyCompactedUpToSeq: thread.historyCompactedUpToSeq,
+      summary: summaryReadable ? thread.historyCompactionSummary : null,
+      historyCompactedUpToSeq: summaryReadable ? thread.historyCompactedUpToSeq : null,
     },
     nonOwnerChatRun,
     run.sourceMessageId,
@@ -169,6 +178,23 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
 }
 
 export type ThreadHistory = Awaited<ReturnType<typeof readThreadHistory>>;
+
+/** Where a run in a team-chat conversation's thread asked: the seq of its source message. */
+async function teamChatRequestSeq(
+  prisma: RunHold["deps"]["prisma"],
+  run: { sourceMessageId: string | null },
+  thread: { id: string; externalConversationId: string | null },
+  messages: ReadonlyArray<{ id: string; seq: number }>,
+): Promise<number | null> {
+  if (!thread.externalConversationId || !run.sourceMessageId) return null;
+  const loaded = messages.find((message) => message.id === run.sourceMessageId);
+  if (loaded) return loaded.seq;
+  const source = await prisma.message.findUnique({
+    where: { id: run.sourceMessageId, threadId: thread.id },
+    select: { seq: true },
+  });
+  return source?.seq ?? null;
+}
 
 export async function loadTurnContext(
   hold: RunHold,
