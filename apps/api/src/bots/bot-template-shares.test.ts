@@ -173,6 +173,7 @@ it("lets an admin take a listed request off the list, and not turn down one alre
       $transaction: async (work: (client: unknown) => Promise<unknown>) =>
         work({
           $executeRaw: async () => 0,
+          $queryRaw: async () => [{ userId: actor.userId }],
           botTemplateShare: { findUnique: async () => row(status), update },
         }),
     } as unknown as PrismaClient;
@@ -406,4 +407,28 @@ it("drops characters that reorder text, so an admin reads what is shared in its 
       }),
     }),
   );
+});
+
+it("refuses to approve what a bot's former owner sent once the bot changed hands", async () => {
+  const share = {
+    id: "share-1",
+    botId: "bot-1",
+    userId: "former-owner",
+    templateId: "shared-1",
+    status: "pending",
+  };
+  const update = vi.fn();
+  const db = {
+    $transaction: async (work: (client: unknown) => Promise<unknown>) =>
+      work({
+        $executeRaw: async () => 0,
+        $queryRaw: async () => [{ userId: actor.userId }],
+        botTemplateShare: { findUnique: async () => share, update },
+      }),
+  } as unknown as PrismaClient;
+
+  await expect(
+    reviewBotTemplateShare(db, { id: "share-1", decision: "approve" }),
+  ).rejects.toMatchObject({ kind: "CONFLICT" });
+  expect(update).not.toHaveBeenCalled();
 });

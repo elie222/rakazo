@@ -100,7 +100,14 @@ export async function botTemplateDraft(
 ): Promise<ShareDraft> {
   const bot = await ownBot(prisma, actor, botId, options);
   const routineRows = await prisma.routine.findMany({
-    where: { botId: bot.id, userId: actor.userId },
+    where: {
+      botId: bot.id,
+      userId: actor.userId,
+      webhookEnabled: false,
+      githubEnabled: false,
+      messageProvider: null,
+      emailSenders: null,
+    },
     select: { name: true, prompt: true, crons: true, endsAt: true },
     orderBy: { createdAt: "asc" },
   });
@@ -394,7 +401,8 @@ export async function reviewBotTemplateShare(
         select: { botId: true },
       });
       if (!named) throw new ClientError("NOT_FOUND", "That request was withdrawn.");
-      await tx.$executeRaw`SELECT id FROM bots WHERE id = ${named.botId} FOR UPDATE`;
+      const [owner] = await tx.$queryRaw<{ userId: string }[]>`
+        SELECT "userId" FROM bots WHERE id = ${named.botId} FOR UPDATE`;
       // Held until the decision commits, so a second review or a new request waits for it.
       await tx.$executeRaw`SELECT id FROM bot_template_shares WHERE id = ${input.id} FOR UPDATE`;
       const share = await tx.botTemplateShare.findUnique({ where: { id: input.id } });
@@ -405,6 +413,10 @@ export async function reviewBotTemplateShare(
         (input.decision === "approve" && share.status !== "pending")
       ) {
         throw new ClientError("CONFLICT", "That request was already reviewed.");
+      }
+      // A bot handed to someone else never lists what its former owner sent.
+      if (input.decision === "approve" && owner?.userId !== share.userId) {
+        throw new ClientError("CONFLICT", "This bot changed hands since it was sent.");
       }
       if (input.decision === "reject") {
         return tx.botTemplateShare.update({

@@ -18,8 +18,8 @@ const SHAPES: { pattern: RegExp; random?: boolean }[] = [
   { pattern: /(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{22,}/g },
   { pattern: /(?<![A-Za-z0-9])xox[abposr]-[A-Za-z0-9-]{10,}/g },
   // AWS access key ids, long-term (AKIA) and temporary (ASIA).
-  { pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
-  { pattern: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g },
+  { pattern: /(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])/g },
+  { pattern: /(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g },
   { pattern: /(?<![A-Za-z0-9])glpat-[A-Za-z0-9_-]{20,}/g },
   { pattern: /(?<![A-Za-z0-9])hf_[A-Za-z0-9]{30,}/g },
   // Stripe live secret and restricted keys.
@@ -58,7 +58,7 @@ export function looksLikeCredential(text: string): boolean {
 }
 
 const BARE_TOKEN =
-  /(?<![\w+/.=-])(?=[\w-]*[a-z])(?=[\w-]*[A-Z])(?=[\w-]*\d)[A-Za-z0-9_-]{32,}(?![\w+/.=-])/g;
+  /(?<![\w+/.-])(?=[\w-]*[a-z])(?=[\w-]*[A-Z])(?=[\w-]*\d)[A-Za-z0-9_-]{32,}(?![\w+.=-])/g;
 
 /**
  * A whole word that is a long random token with no known prefix, such as the key a bot webhook

@@ -75,10 +75,17 @@ describe("credential shapes", () => {
   });
 });
 
+it("finds AWS and Google keys next to an underscore", () => {
+  expect(looksLikeCredential("_AKIAABCDEFGHIJKLMNOP_")).toBe(true);
+  expect(looksLikeCredential(`KEY_AIza${"a1B2".repeat(8)}abc`)).toBe(true);
+});
+
 describe("bare random tokens", () => {
   it("finds the key a bot webhook mints, alone or inside text", () => {
     expect(containsRandomToken(body(43))).toBe(true);
     expect(containsRandomToken(`Post to it with ${body(43)} in the header.`)).toBe(true);
+    expect(containsRandomToken(`https://example.com/hook?key=${body(43)}`)).toBe(true);
+    expect(containsRandomToken(`WEBHOOK_KEY=${body(43)}`)).toBe(true);
   });
 
   it.each([
