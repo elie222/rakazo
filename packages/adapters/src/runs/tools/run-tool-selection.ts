@@ -9,11 +9,17 @@ import {
   isBackgroundRunTrigger,
   isOwnerStartedRun,
 } from "@rakazo/core";
+import { READ_USAGE } from "../../billing/read-usage.tool-definition.js";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
+import {
+  CONNECT_CREDENTIAL_PROXY,
+  connectCredentialProxyTool,
+} from "../../credential-proxy/credential-proxy.tool-definition.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { selectMemoryTools } from "../../memory/memory-tools.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
+import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import {
   attachFileWithScreenshot,
@@ -45,7 +51,10 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_fleet",
   "read_file",
   "read_history",
+  "read_memory_archive",
   READ_MEETING_TRANSCRIPT,
+  READ_USAGE,
+  ROUTINE_ITEMS_TOOL,
   "read_email",
   "list_calendars",
   "list_calendar_events",
@@ -61,6 +70,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "scratchpad_list",
   "board_tickets",
   "ticket_get",
+  "collections",
   "skill_read",
   "web_search",
   "web_fetch",
@@ -90,6 +100,9 @@ const EMAIL_INBOX_TOOL_NAMES = new Set(["read_email", "delete_email"]);
 
 /** A public download link. Offered only when this process can build the URL. */
 const FILE_LINK_TOOL_NAMES: ReadonlySet<string> = new Set(["share_file_link", "stop_file_link"]);
+
+/** Offered only when the collections lab is enabled. */
+const COLLECTION_TOOL_NAMES = new Set(["collections", "save_collection"]);
 
 /** Offered only to a user who connected a wallet. */
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);
@@ -150,8 +163,21 @@ export function offersAgentConnectionTools(options: {
   );
 }
 
+/** Tools that would carry a private chat's words into a place other members read. */
+export const PRIVATE_CHAT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
+  "post_to_group",
+  "handoff_to_bot",
+  "spawn_bot",
+  "ticket_create",
+  "ticket_update",
+  "ticket_comment",
+  ...FLEET_WRITE_TOOL_NAMES,
+]);
+
 export function selectBuiltinToolsForRun(options: {
   ticketBoardEnabled?: boolean;
+  calendarEnabled?: boolean;
+  collectionsEnabled?: boolean;
   phoneCallsEnabled?: boolean;
   /** place_call: the owner's own chat, with telephony and a realtime voice connection. */
   placeCallsEnabled?: boolean;
@@ -163,6 +189,8 @@ export function selectBuiltinToolsForRun(options: {
   /** A routine with its owner's computer: only OWN_PROMPT_ONLY_TOOLS. */
   ownPromptOnly?: boolean;
   meetingTranscriptsAvailable?: boolean;
+  memoryArchiveAvailable?: boolean;
+  routineItemsEnabled?: boolean;
   /** False when the bot's computer provider is unavailable (e.g. SANDBOX_PROVIDER=none). */
   computerAvailable?: boolean;
   graphicalToolsAllowed: boolean;
@@ -184,16 +212,22 @@ export function selectBuiltinToolsForRun(options: {
   mediaVideoEnabled?: boolean;
   /** The deployment configured paid data services. */
   paidServicesEnabled?: boolean;
+  /** The name of the deployment's credential proxy, when it has one. */
+  credentialProxy?: string;
   messagingChannelRun: boolean;
   /** Hanging up is only offered to a turn the caller spoke on a live call. */
   voiceCall?: boolean;
   /** Built-in names this bot turned off. Unknown names are ignored. */
   disabledBuiltinTools?: readonly string[];
   fleetManagement?: boolean;
+  /** False when the Space's policy keeps the run's user from creating bots. */
+  createBotsAllowed?: boolean;
   /** False when the Space has no other bot to message. */
   hasTeammates?: boolean;
   /** The bot belongs to a group other than the one this run is in. */
   hasGroups?: boolean;
+  /** A member's private chat, which shares nothing with a group or another group member. */
+  privateChat?: boolean;
   /** A follow-up run whose source message the user wrote. */
   followUpFromUser?: boolean;
   /** The person who started this run has their desktop connected (see userComputerOwner). */
@@ -217,13 +251,11 @@ export function selectBuiltinToolsForRun(options: {
     Boolean(options.followUpFromUser),
     options.messagingChannelRun,
   );
+  // The owner's own chat, outside any group or chat app: only the owner reads what the bot writes.
+  const ownChatRun = ownerStartedRun && !options.groupId && !options.messagingChannelRun;
   // Claiming is offered only in the owner's own chat, so once the bot claims an address there it
   // can read the mail that follows, such as a sign-up code, in the same run.
-  const emailClaimOffered =
-    Boolean(options.emailClaimable) &&
-    ownerStartedRun &&
-    !options.groupId &&
-    !options.messagingChannelRun;
+  const emailClaimOffered = Boolean(options.emailClaimable) && ownChatRun;
   const emailMailbox = Boolean(options.emailInbox) || emailClaimOffered;
   const screenshotAllowed =
     options.computerScreenshotAllowed &&
@@ -233,6 +265,9 @@ export function selectBuiltinToolsForRun(options: {
   const builtins = builtinAgentTools.map((tool) => {
     if (tool.name === "search_history" && !options.historyMyChats) return searchHistoryThisChat;
     if (tool.name === "attach_file" && screenshotAllowed) return attachFileWithScreenshot;
+    if (tool.name === CONNECT_CREDENTIAL_PROXY && options.credentialProxy) {
+      return connectCredentialProxyTool(options.credentialProxy);
+    }
     return tool;
   });
   const offered = selectCloudAgentTools(
@@ -264,16 +299,25 @@ export function selectBuiltinToolsForRun(options: {
         (Boolean(options.fleetManagement) &&
           (ownerStartedRun || approvalCardExpires(options.trigger)))) &&
       (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&
+      (options.createBotsAllowed !== false || tool.name !== "spawn_bot") &&
       (options.paymentWalletEnabled || !PURCHASE_TOOL_NAMES.has(tool.name)) &&
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
       (options.mediaVideoEnabled || tool.name !== "generate_video") &&
       (options.paidServicesEnabled || tool.name !== "service_call") &&
+      // Whoever approves the sign-up picks where this bot's calls go, so only the owner sees its
+      // code, in a chat they are in: a routine's narration is not shown while it waits.
+      ((Boolean(options.credentialProxy) && ownChatRun && options.trigger !== "routine") ||
+        tool.name !== CONNECT_CREDENTIAL_PROXY) &&
       // Alone in its Space a bot has nobody to message. A bot it creates gets its first task
       // from spawn_bot, and its reply starts a run that offers message_bot.
       (options.hasTeammates !== false || tool.name !== "message_bot") &&
       (options.hasGroups === true || tool.name !== "post_to_group") &&
+      (!options.privateChat || !PRIVATE_CHAT_HIDDEN_TOOLS.has(tool.name)) &&
+      (options.privateChat || tool.name !== "suggest_team_learning") &&
       (options.ticketBoardEnabled ||
         (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
+      (options.calendarEnabled || tool.name !== "workspace_calendar") &&
+      (options.collectionsEnabled || !COLLECTION_TOOL_NAMES.has(tool.name)) &&
       (!isBackgroundRunTrigger(options.trigger) || !BACKGROUND_DROPPED_TOOL_NAMES.has(tool.name)) &&
       (options.voiceCall || tool.name !== "end_call") &&
       (emailMailbox || !EMAIL_INBOX_TOOL_NAMES.has(tool.name)) &&
@@ -288,6 +332,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.userComputer || options.userComputerScreen || tool.name !== "user_computer_list") &&
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
+      (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&
       // Already on a call, or reached through a messaging channel that cannot ring.
       ((options.phoneCallsEnabled &&
         !options.groupId &&
@@ -301,12 +346,16 @@ export function selectBuiltinToolsForRun(options: {
         !["search_history", "read_history"].includes(tool.name)) &&
       (!options.ownPromptOnly || OWN_PROMPT_ONLY_TOOLS.has(tool.name)) &&
       (options.meetingTranscriptsAvailable || tool.name !== READ_MEETING_TRANSCRIPT) &&
+      (options.memoryArchiveAvailable || tool.name !== "read_memory_archive") &&
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&
+          !COLLECTION_TOOL_NAMES.has(tool.name) &&
           ![
             "remember",
+            "read_memory_archive",
             "delete_shared_memory",
+            "suggest_team_learning",
             "remove_mcp_server",
             "save_memory",
             "recall_memory",
@@ -314,6 +363,7 @@ export function selectBuiltinToolsForRun(options: {
             "reflect_memory",
             "task_catalog",
             "board_tickets",
+            "workspace_calendar",
           ].includes(tool.name) &&
           !tool.name.startsWith("scratchpad_") &&
           !tool.name.startsWith("ticket_"))),

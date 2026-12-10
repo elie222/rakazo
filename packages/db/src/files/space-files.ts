@@ -3,7 +3,7 @@ import { HIDDEN_ARTIFACT_MIME_TYPES } from "../artifacts/artifact-versions.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 
-export type SpaceFileRow = {
+type SpaceFileRow = {
   /** The newest version's own id; `familyId` is the file's stable one. */
   id: string;
   familyId: string;
@@ -28,6 +28,8 @@ export async function querySpaceFiles(
   db: Pick<PrismaClient, "$queryRaw">,
   input: {
     spaceId: string;
+    /** Shared files, plus this member's private ones. */
+    viewerUserId: string;
     botId?: string | null;
     madeByBots?: boolean;
     /** Names containing this text, case-insensitively. */
@@ -52,6 +54,7 @@ export async function querySpaceFiles(
     WITH scoped AS (
       SELECT * FROM "artifacts"
       WHERE "spaceId" = ${input.spaceId} ${botFilter}
+        AND ("memberUserId" IS NULL OR "memberUserId" = ${input.viewerUserId})
         AND "createdAt" <= ${input.asOf} AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
     ),
     latest AS (

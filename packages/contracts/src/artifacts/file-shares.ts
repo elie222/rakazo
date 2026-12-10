@@ -8,7 +8,6 @@ export const FILE_SHARE_PATH_PREFIX = "/api/v1/files/shared/";
 
 /** The link a file's "Anyone with the link" switch makes, or null while it is off. */
 export const FileShareSchema = z.strictObject({ shareUrl: z.string().nullable() });
-export type FileShare = z.infer<typeof FileShareSchema>;
 
 function trimEdgeSeparators(value: string): string {
   let start = 0;

@@ -69,12 +69,14 @@ export const HE_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "לא ניתן היה להתחבר לשרת העדכונים.",
   "Allow local computer access?": "לאפשר גישה למחשב המקומי?",
   "Allow bots to use this computer?": "לאפשר לבוטים להשתמש במחשב הזה?",
+  "Let a bot browse through this computer?": "לאפשר לבוט לגלוש באינטרנט דרך המחשב הזה?",
+  "Approved sites": "אתרים מורשים",
   Cancel: "ביטול",
   Allow: "אישור",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "בוטים ב-{host} יכולים להריץ פקודות, לקרוא ולשנות קבצים ולפתוח אפליקציות עם ההרשאות של החשבון שלך. אפשר לבטל את הגישה בהגדרות.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "בוטים במופע המקומי הזה יכולים להריץ פקודות, לקרוא ולשנות קבצים ולפתוח אפליקציות עם ההרשאות של החשבון שלך. אפשר לבטל את הגישה מתפריט האפליקציה.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "בוטים במופע המקומי הזה יכולים להריץ פקודות, לקרוא ולשנות קבצים ולפתוח אפליקציות עם ההרשאות של החשבון שלך. אפשר לכבות אותה בהגדרות.",
   "Local computer access requires an app-managed local instance.":
     "גישה למחשב המקומי דורשת מופע מקומי שהאפליקציה מנהלת.",
   "Local server is unavailable": "השרת המקומי לא זמין",

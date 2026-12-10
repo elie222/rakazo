@@ -10,6 +10,7 @@ import { githubEventMetadataPrompt } from "../messaging/inbound-delivery.prompt.
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
   deliverWebhookEvent,
+  inboundRoutineOwnerWhere,
   loadWebhookTarget,
   parseWebhookPayload,
   WEBHOOK_MAX_BODY_BYTES,
@@ -266,7 +267,7 @@ export function mountGithubWebhookRoute(
         botId: target.bot.id,
         spaceId: target.bot.spaceId,
         // The delivery runs as the bot's creator, so only their own routines may ride on it.
-        userId: target.bot.userId,
+        ...inboundRoutineOwnerWhere(target.bot.userId, target.threadId),
         active: true,
         githubEnabled: true,
       },
@@ -278,6 +279,7 @@ export function mountGithubWebhookRoute(
         modelId: true,
         thinkingLevel: true,
         eventFilters: true,
+        memberUserId: true,
       },
       orderBy: { updatedAt: "desc" },
     });
@@ -316,6 +318,7 @@ export function mountGithubWebhookRoute(
         source: "github",
         // The signature covers only the body, so key on it: a replay with a fresh delivery id still dedupes.
         idempotencyKey: text,
+        ownerChat: true,
       }),
     );
   });

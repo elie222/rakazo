@@ -10,6 +10,7 @@ import {
   RemoteImagesContext,
 } from "@rakazo/chat-ui/native";
 import { analyticsScreen } from "@rakazo/core";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   DarkTheme,
   Stack,
@@ -26,8 +27,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { I18nManager, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
+import type { SharedValue } from "react-native-reanimated";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BotDeletionProgress } from "../components/bots/bot-deletion-progress";
 import { CallCard } from "../components/calls/CallCard";
 import { CallKeyboardFrame } from "../components/calls/call-keyboard-frame";
 import { IncomingCall } from "../components/calls/IncomingCall";
@@ -74,6 +77,7 @@ import { useDeviceRuntime } from "../lib/devices/device-runtime";
 import { bootstrapI18n, refreshDeviceDateFormat } from "../lib/i18n/i18n";
 import { clearLastBot } from "../lib/inbox/last-bot";
 import { clearSavedChats } from "../lib/inbox/saved-chats";
+import { ThreadDockHeightContext } from "../lib/layout/content-bottom-inset";
 import { InboxBesideContext } from "../lib/layout/side-insets";
 import {
   chooseInboxWidth,
@@ -136,7 +140,14 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 const DIVIDER_GRAB_WIDTH = 24;
 // Screens that take the whole window even when it is wide enough for the chat list beside them.
-const FULL_WINDOW_ROUTES = new Set(["/sign-in", "/server", "/image", "/computer", "/share"]);
+const FULL_WINDOW_ROUTES = new Set([
+  "/sign-in",
+  "/server",
+  "/pair",
+  "/image",
+  "/computer",
+  "/share",
+]);
 
 /** On a wide window the chat list stays on the left and the stack shows the open chat beside it. */
 function SplitFrame({ children }: { children: ReactNode }) {
@@ -237,9 +248,11 @@ function LinkGlobe() {
 
 function ChatContentProviders({
   loadRemoteImages,
+  threadDockHeight,
   children,
 }: {
   loadRemoteImages: boolean;
+  threadDockHeight: SharedValue<number>;
   children: ReactNode;
 }) {
   const { t } = useLingui();
@@ -274,7 +287,9 @@ function ChatContentProviders({
         <LinkFaviconsContext.Provider value={linkFavicons}>
           <MermaidDiagramContext.Provider value={MermaidDiagram}>
             <CodeCopyButtonContext.Provider value={CodeCopyButton}>
-              <OpenPageContext.Provider value={openPage}>{children}</OpenPageContext.Provider>
+              <ThreadDockHeightContext.Provider value={threadDockHeight}>
+                <OpenPageContext.Provider value={openPage}>{children}</OpenPageContext.Provider>
+              </ThreadDockHeightContext.Provider>
             </CodeCopyButtonContext.Provider>
           </MermaidDiagramContext.Provider>
         </LinkFaviconsContext.Provider>
@@ -286,6 +301,8 @@ function ChatContentProviders({
 export const unstable_settings = { anchor: "index" };
 
 function LayoutContent() {
+  const bottomControlsHeight = useSharedValue(0);
+  const threadDockHeight = useSharedValue(0);
   const call = useCallActive();
   const { t } = useLingui();
   const insets = useSafeAreaInsets();
@@ -439,7 +456,10 @@ function LayoutContent() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardProvider>
         {ready ? (
-          <ChatContentProviders loadRemoteImages={loadRemoteImages}>
+          <ChatContentProviders
+            loadRemoteImages={loadRemoteImages}
+            threadDockHeight={threadDockHeight}
+          >
             <ThemeProvider value={navigationTheme}>
               <StatusBar style={resolved === "light" ? "dark" : "light"} />
               <CallKeyboardContext.Provider value={call}>
@@ -513,6 +533,15 @@ function LayoutContent() {
                         options={{
                           title: t`Server`,
                           // Android formSheet hides the header Save action.
+                          presentation: Platform.OS === "ios" ? "formSheet" : "card",
+                          sheetAllowedDetents: [0.6, 1],
+                          sheetGrabberVisible: true,
+                        }}
+                      />
+                      <Stack.Screen
+                        name="pair"
+                        options={{
+                          title: t`Pair with computer`,
                           presentation: Platform.OS === "ios" ? "formSheet" : "card",
                           sheetAllowedDetents: [0.6, 1],
                           sheetGrabberVisible: true,
@@ -668,7 +697,13 @@ function LayoutContent() {
                         name="routine-runs"
                         options={glassHeaderOptions(t`Run history`)}
                       />
+                      <Stack.Screen name="mail/index" options={glassHeaderOptions(t`Mail`)} />
+                      <Stack.Screen
+                        name="calendar/index"
+                        options={glassHeaderOptions(t`Calendar`)}
+                      />
                       <Stack.Screen name="board" options={glassHeaderOptions(t`Board`)} />
+                      <Stack.Screen name="collections/index" options={glassHeaderOptions(t`CRM`)} />
                       <Stack.Screen name="computer" options={{ title: t`Computer` }} />
                       <Stack.Screen
                         name="image"
@@ -683,6 +718,9 @@ function LayoutContent() {
                   </SplitFrame>
                   <ScrollView
                     keyboardShouldPersistTaps="handled"
+                    onLayout={({ nativeEvent }) => {
+                      bottomControlsHeight.value = nativeEvent.layout.height;
+                    }}
                     style={{ flexGrow: 0, flexShrink: 1, maxHeight: "50%" }}
                   >
                     <CallCard />
@@ -690,6 +728,7 @@ function LayoutContent() {
                   </ScrollView>
                 </CallKeyboardFrame>
               </CallKeyboardContext.Provider>
+              <BotDeletionProgress bottomControlsHeight={bottomControlsHeight} />
               <ComputerUpdateProgress />
               <MessageMenuHost />
               <MessageActionSheetHost />
@@ -708,7 +747,9 @@ export default function Layout() {
   return (
     <I18nProvider i18n={i18n}>
       <AppErrorBoundary>
-        <LayoutContent />
+        <QueryClientProvider client={queryClient}>
+          <LayoutContent />
+        </QueryClientProvider>
       </AppErrorBoundary>
     </I18nProvider>
   );

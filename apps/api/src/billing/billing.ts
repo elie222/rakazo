@@ -10,11 +10,7 @@ import type {
   RealtimeFanout,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import {
-  BillingCheckoutCompletedError,
-  BillingCustomerNotFoundError,
-  BillingPaymentNotCompletedError,
-} from "@rakazo/adapter-kit";
+import { BillingCheckoutCompletedError, BillingCustomerNotFoundError } from "@rakazo/adapter-kit";
 import {
   holdsBillingSubscription,
   mediaBalance,
@@ -671,16 +667,10 @@ export function createBillingService(deps: {
 
     async setMonthlyCredits(actor, amountCents, expectedAmountCents) {
       if (!modelCredits) throw new ORPCError("NOT_FOUND");
-      try {
-        await changeMonthlyCreditAmount({ prisma, provider, managedOrganization, sync }, actor, {
-          amountCents,
-          expectedAmountCents,
-        });
-      } catch (error) {
-        if (error instanceof BillingPaymentNotCompletedError)
-          throw new ORPCError("PAYMENT_REQUIRED", { status: 402, message: error.message });
-        throw error;
-      }
+      await changeMonthlyCreditAmount({ prisma, provider, managedOrganization, sync }, actor, {
+        amountCents,
+        expectedAmountCents,
+      });
       return { ok: true };
     },
 
@@ -887,16 +877,12 @@ export function createBillingService(deps: {
     },
 
     async endTrial(actor) {
-      if (!provider.endTrial) throw new ORPCError("NOT_FOUND");
+      const endTrial = provider.endTrial?.bind(provider);
+      if (!endTrial) throw new ORPCError("NOT_FOUND");
       const { organizationId } = await managedOrganization(actor);
       const account = await billingAccountForOrganization(prisma, organizationId);
       if (!account) throw new ORPCError("NOT_FOUND", { message: "No billing account" });
-      try {
-        await provider.endTrial(account.customerId);
-      } catch (error) {
-        if (!(error instanceof BillingPaymentNotCompletedError)) throw error;
-        throw new ORPCError("PAYMENT_REQUIRED", { status: 402, message: error.message });
-      }
+      await endTrial(account.customerId);
       await sync(account.customerId);
     },
 

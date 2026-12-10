@@ -319,7 +319,13 @@ describePostgres("file download links (PostgreSQL)", () => {
       },
     });
     const rows = await runAsTenant(actor, () =>
-      querySpaceFiles(prisma, { spaceId, nameContains: "seen", asOf: new Date(), take: 10 }),
+      querySpaceFiles(prisma, {
+        spaceId,
+        viewerUserId: userId,
+        nameContains: "seen",
+        asOf: new Date(),
+        take: 10,
+      }),
     );
     expect(rows.map((row) => row.name)).toEqual(["seen.txt"]);
   });

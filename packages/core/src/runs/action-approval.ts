@@ -1,8 +1,13 @@
 import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/contracts";
-import { parseConnectionToolRuleValue } from "@rakazo/contracts";
+import {
+  ALLOW_ANY_SITE_ANSWER,
+  ANY_SITE_RULE_VALUE,
+  parseConnectionToolRuleValue,
+} from "@rakazo/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
+import { urlSite } from "../primitives/egress.js";
 import { isRecord } from "../primitives/records.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 import { HTTP_LINK, productLinks } from "./show-products-links.js";
@@ -17,12 +22,14 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "user_computer_list",
   "read_file",
   "read_history",
+  "read_memory_archive",
   "search_history",
   "write_file",
   "shell",
   "open_path",
   "launch_app",
   "remember",
+  "suggest_team_learning",
   "request_takeover",
   "request_secret",
   "generate_secret",
@@ -58,6 +65,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "read_email",
   "read_file",
   "read_history",
+  "read_memory_archive",
   "recall_memory",
   "reflect_memory",
   "request_takeover",
@@ -316,7 +324,6 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "share_file_link",
   "stop_file_link",
   "connect_app",
-  "attach_file",
   // Only confirms the bot's own address.
   "claim_email_address",
   "delete_email",
@@ -338,6 +345,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "save_memory",
   "save_page",
   "delete_shared_memory",
+  "suggest_team_learning",
   "schedule_cancel",
   "schedule_create",
   "schedule_list",
@@ -374,7 +382,7 @@ export function connectorReadRequiresApproval(input: {
   return input.tainted && !input.connectorTrusted;
 }
 
-const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory"]);
+const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory", "suggest_team_learning"]);
 const SKILL_WRITE_TOOLS = new Set(["skill_create", "skill_update"]);
 
 /**
@@ -512,8 +520,11 @@ export function outboundSiteGate(input: {
   site: string;
   trusted: boolean;
   rules: ActionApprovalRule[];
+  toolName: string;
 }): "allow" | "new" {
-  return input.trusted || siteAlwaysAllowed(input.rules, input.site) ? "allow" : "new";
+  return input.trusted || siteAlwaysAllowed(input.rules, input.site, input.toolName)
+    ? "allow"
+    : "new";
 }
 
 /**
@@ -522,12 +533,45 @@ export function outboundSiteGate(input: {
  */
 export const SITE_SENDING_TOOLS: ReadonlySet<string> = new Set(["web_fetch", "paid_request"]);
 
-export function siteAlwaysAllowed(rules: ActionApprovalRule[], site: string): boolean {
+/**
+ * The site an Always allow answer saves a rule for: the one the request goes to, or every site when
+ * the owner allowed them all from a fetch's card.
+ */
+export function standingApprovalSite(
+  effect: { kind: string; request: unknown },
+  answer: string,
+): string | undefined {
+  if (!SITE_SENDING_TOOLS.has(effect.kind)) return undefined;
+  if (answer === ALLOW_ANY_SITE_ANSWER)
+    return effect.kind === "web_fetch" ? ANY_SITE_RULE_VALUE : undefined;
+  const request = effect.request as { url?: unknown } | null;
+  return typeof request?.url === "string" ? urlSite(request.url) : undefined;
+}
+
+/**
+ * An every-site allow covers only fetches: other tools send the run's data to the site, which an
+ * approval for reading pages does not cover. Blocking or asking about every site covers them all.
+ */
+function siteRuleCovers(
+  rule: ActionApprovalRule,
+  site: string,
+  toolName: string | undefined,
+): boolean {
+  const value = rule.matchValue.toLowerCase();
+  if (value !== ANY_SITE_RULE_VALUE) return value === site;
+  return rule.effect !== "always_allow" || toolName === "web_fetch";
+}
+
+export function siteAlwaysAllowed(
+  rules: ActionApprovalRule[],
+  site: string,
+  toolName?: string,
+): boolean {
   return rules.some(
     (rule) =>
       rule.effect === "always_allow" &&
       rule.matchKind === "site" &&
-      rule.matchValue.toLowerCase() === site,
+      siteRuleCovers(rule, site, toolName),
   );
 }
 
@@ -573,7 +617,7 @@ function ruleMatches(
   const value = rule.matchValue.toLowerCase();
   switch (rule.matchKind) {
     case "site":
-      return site === value;
+      return site !== undefined && siteRuleCovers(rule, site, toolName.toLowerCase());
     case "tool":
       return toolName.toLowerCase() === value;
     case "connector":
@@ -588,7 +632,8 @@ function ruleMatches(
 function ruleSpecificity(rule: ActionApprovalRule): number {
   switch (rule.matchKind) {
     case "site":
-      return 4;
+      // Every site is as broad as a rule for the tool, so asking about the tool still asks.
+      return rule.matchValue === ANY_SITE_RULE_VALUE ? 3 : 4;
     case "connection_tool":
       return 4;
     case "tool":
@@ -876,6 +921,22 @@ export function applyJudgeDecision(input: {
  * expression character class. Web renders the title as Markdown; plain-text surfaces unescape them.
  */
 export const CARD_TITLE_ESCAPED_CHARACTERS = "[\\\\`*_[\\]<>~|]";
+
+/**
+ * The answers an approval card offers in the menu beside its title rather than as buttons: a
+ * routine's Always allow, and every site on a fetch.
+ */
+export function approvalMenuAnswers(block: {
+  routineUpdate?: unknown;
+  anySite?: boolean;
+  actions?: Array<{ id: string }>;
+}): string[] {
+  if (!block.actions?.some((action) => action.id === "always")) return [];
+  return [
+    ...(block.routineUpdate ? ["always"] : []),
+    ...(block.anySite ? [ALLOW_ANY_SITE_ANSWER] : []),
+  ];
+}
 
 export function isApprovalAskBlock(block: {
   kind: string;

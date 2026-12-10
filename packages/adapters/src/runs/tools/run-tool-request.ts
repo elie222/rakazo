@@ -141,13 +141,8 @@ async function ownerDeviceRefusal(
   return `${joined} joined this run, so the user's ${device} is off until the run ends.`;
 }
 
-/** A prepare-step refusal: a plain error, or a result that ends the turn on a repeat. */
 type PrepareRefusal = ToolError | TerminatingToolResult;
 
-/**
- * Resolve catalog and bound connector routes, and line the call up with the next approved
- * effect this attempt must replay.
- */
 export async function resolveToolRequest(
   ctx: RunContext,
   name: string,
@@ -529,6 +524,11 @@ export async function prepareToolRequest(
     args = rest;
   }
   const managedRoutines = reachesManagedRoutines(name, args);
+  if (
+    ctx.privateMemberUserId &&
+    (managedRoutines || (name === "update_bot" && argumentGiven(args.bot_id)))
+  )
+    return refusal("private_chat_other_bot", "A private chat reaches only this bot.");
   const fleetWrite =
     FLEET_WRITE_TOOL_NAMES_SET.has(name) ||
     name === "archive_bot" ||

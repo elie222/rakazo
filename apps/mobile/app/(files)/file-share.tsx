@@ -17,6 +17,7 @@ import {
 import { NativeSymbol } from "../../components/native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { errorText } from "../../lib/api/user-error";
+import { useSideInsets } from "../../lib/layout/side-insets";
 import { useMobileTokens } from "../../lib/native/native";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -31,6 +32,7 @@ export default function FileShareScreen() {
     name?: string;
   }>();
   const { t } = useLingui();
+  const sideInsets = useSideInsets();
   const tokens = useMobileTokens();
   const [copied, setCopied] = useState(false);
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
@@ -43,7 +45,7 @@ export default function FileShareScreen() {
 
   if (!share.data) {
     return (
-      <View style={styles.center}>
+      <View style={[styles.center, sideInsets]}>
         {share.error ? (
           <Text style={[styles.error, { color: tokens.destructive }]}>
             {errorText(share.error, t`Could not load this file.`)}
@@ -73,7 +75,11 @@ export default function FileShareScreen() {
       <NativeSymbol ios="checkmark" android="checkmark" size={16} color={tokens.foreground} />
     ) : null;
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <ScrollView
+      style={sideInsets}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.content}
+    >
       <Text numberOfLines={1} style={[styles.heading, { color: tokens.foreground }]}>
         {t`Share “${ph({ name })}”`}
       </Text>

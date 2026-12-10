@@ -10,7 +10,12 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MeetingJoinRejected } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
-import { MeetingPlatformSchema, MeetingStatusSchema } from "@rakazo/contracts";
+import {
+  hasLeftMeeting,
+  MEETING_LEFT_STATUSES,
+  MeetingPlatformSchema,
+  MeetingStatusSchema,
+} from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -196,7 +201,7 @@ export class MeetingService {
 
   async leave(actor: Actor, sessionId: string) {
     const row = await this.session(actor, sessionId);
-    if (row.closedAt || ["ready", "ended", "processing"].includes(row.status)) return;
+    if (row.closedAt || hasLeftMeeting(row.status)) return;
     if (row.provider !== this.providerId) {
       throw new ClientError("SERVICE_UNAVAILABLE", "Remove the bot from the meeting directly.");
     }
@@ -205,7 +210,7 @@ export class MeetingService {
         where: {
           id: sessionId,
           closedAt: null,
-          status: { notIn: ["ready", "ended", "processing"] },
+          status: { notIn: [...MEETING_LEFT_STATUSES] },
         },
         data: { status: "leaving" },
       });
@@ -538,7 +543,7 @@ export class MeetingService {
       where: {
         id: row.id,
         closedAt: null,
-        status: { notIn: ["failed", "ready", "ended", "processing"] },
+        status: { notIn: ["failed", ...MEETING_LEFT_STATUSES] },
       },
       data: { status: "leaving" },
     });

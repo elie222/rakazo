@@ -40,6 +40,7 @@ export function SignupSurvey({ onDone }: { onDone: () => void }) {
   const survey = useSave<SignupSurveyAnswers>({
     save: (answers, rpc) => bestEffort("save signup survey", rpc.onboarding.signupSurvey(answers)),
     stale: [queries.me.queryKey(), queries.bootstrap.queryKey({ input: {} })],
+    onSaved: () => onDone(),
   });
 
   return (
@@ -54,7 +55,6 @@ export function SignupSurvey({ onDone }: { onDone: () => void }) {
             : undefined,
           source: source.trim() || undefined,
         });
-        onDone();
       }}
     >
       <h1 className="text-display font-medium text-foreground">

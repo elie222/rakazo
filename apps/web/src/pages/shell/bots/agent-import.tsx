@@ -237,6 +237,7 @@ export function AgentImportForm({
     previewDocument,
     pickDocument,
     grokBots,
+    grokGroups,
     previewGrokReply,
     previewExport,
     pickGrokFiles,
@@ -258,7 +259,13 @@ export function AgentImportForm({
     () =>
       grokBots.map((bot) => {
         const content = grokBotExportJson(bot);
-        return { id: content, name: bot.name, content };
+        return {
+          id: content,
+          exportId: bot.exportId,
+          name: bot.name,
+          content,
+          workspaceFileCount: bot.workspaceFiles?.length ?? 0,
+        };
       }),
     [grokBots],
   );
@@ -295,14 +302,16 @@ export function AgentImportForm({
         computerMode: "team",
         selection: agentImportSelection(plan, { unchecked, destinations, modelUsable }),
       });
-      // Keep the list visible while it has any outstanding imports or refusals.
-      const left = rakazoBots.some(({ id }) => id !== reviewed && !exportBatch.created.has(id));
-      if (
-        origin === "rakazo" &&
-        reviewed &&
-        left &&
-        rakazoBots.some((row) => row.id === reviewed)
-      ) {
+      // Keep the list visible while it has any outstanding imports, groups, or refusals.
+      const batchRows = origin === "rakazo" ? rakazoBots : origin === "grok_bot" ? grokRows : [];
+      const leftBots = batchRows.some(({ id }) => id !== reviewed && !exportBatch.created.has(id));
+      const leftGroups =
+        origin === "grok_bot" && grokGroups.length > exportBatch.createdGroups.size;
+      const keepOpen =
+        origin === "rakazo"
+          ? leftBots
+          : origin === "grok_bot" && grokGroups.length > 0 && (leftBots || leftGroups);
+      if (keepOpen && reviewed && batchRows.some((row) => row.id === reviewed)) {
         setExportBatch((current) => {
           // Created now, so whatever kept it out of the batch no longer holds.
           const reasons = new Map(current.reasons);
@@ -480,15 +489,19 @@ export function AgentImportForm({
         onFiles={(list) => void pickGrokFiles(list)}
         onCancelRead={stopReading}
       >
-        {grokBots.length > 1 ? (
+        {grokBots.length > 1 || (grokBots.length === 1 && grokGroups.length > 0) ? (
           <BotExportPicker
             bots={grokRows}
+            groups={grokGroups}
             path={GROK_BOT_EXPORT_PATH}
             batch={exportBatch}
             setBatch={setExportBatch}
             keys={exportKeys}
             busy={busy}
-            onReview={(bot) => void previewExport(bot, GROK_BOT_EXPORT_PATH)}
+            onReview={(bot) => {
+              setReviewed(bot.id);
+              void previewExport(bot, GROK_BOT_EXPORT_PATH);
+            }}
             onCreatingChange={setCreating}
             onImported={onCreated}
             onError={(err) => failure(err, t`Could not create bots`)}

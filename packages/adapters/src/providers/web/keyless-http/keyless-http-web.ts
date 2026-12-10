@@ -7,6 +7,7 @@ import type {
   WebSearchHit,
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
+import { WebProviderBusyError } from "@rakazo/adapter-kit";
 import { isToolImage } from "../../../media/tool-result-image.js";
 import {
   clampMaxChars,
@@ -28,6 +29,7 @@ export {
 } from "../../../web/web-limits.js";
 
 const DEFAULT_SEARCH_ENDPOINT = "https://html.duckduckgo.com/html/";
+const SEARCH_UNAVAILABLE = "The web search service is unavailable. Try again later.";
 
 export type KeylessHtmlSearchBackend = {
   id: string;
@@ -99,7 +101,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     const maxResults = clampMaxResults(request.maxResults);
     const searchUrl = new URL(this.searchBackend.endpoint);
     searchUrl.searchParams.set("q", query);
-    const { body } = await fetchSafeWebText(searchUrl.href, {
+    const { body, status } = await fetchSafeWebText(searchUrl.href, {
       fetch: this.fetchImpl,
       resolveHostname: this.resolveHostname,
       timeoutMs: this.searchTimeoutMs,
@@ -107,6 +109,7 @@ export class KeylessHttpWebProvider implements WebProvider {
       userAgent: this.userAgent,
       signal: request.signal ?? context.signal,
     });
+    if (status !== 200) throw new WebProviderBusyError(SEARCH_UNAVAILABLE);
     return this.searchBackend.parse(body, maxResults);
   }
 
@@ -171,6 +174,12 @@ export async function parseDuckDuckGoResults(
     const snippet = normalizeWhitespace(node.querySelector(".result__snippet")?.textContent ?? "");
     if (title && url) results.push({ title, url, snippet });
     if (results.length >= maxResults) break;
+  }
+  if (
+    results.length === 0 &&
+    document.querySelector('form#challenge-form, form[action*="/anomaly.js"]')
+  ) {
+    throw new WebProviderBusyError(SEARCH_UNAVAILABLE);
   }
   return results;
 }

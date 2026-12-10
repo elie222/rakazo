@@ -13,6 +13,7 @@ import {
   ApprovalRulesRow,
 } from "../../components/settings/approval-settings-rows";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { SpacePolicyGroup } from "../../components/settings/space-policy-group";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -185,6 +186,7 @@ export default function SpaceSettings() {
             ) : null}
           </SettingsGroup>
         ) : null}
+        {space ? <SpacePolicyGroup spaceId={space} target={target} /> : null}
       </ScrollView>
     </SafeAreaView>
   );

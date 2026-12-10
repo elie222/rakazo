@@ -9,6 +9,7 @@ import {
   isOwnerRole,
   isUniqueViolation,
   LISTED_ARTIFACT,
+  memberVisibleWhere,
   runAsSystem,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -19,7 +20,7 @@ const FILE_SHARE_SECRET_KIND = "file_share";
 export type FileShareDeps = { prisma: PrismaClient; secrets: SecretStore; webOrigin: string };
 type Scope = { spaceId: string; userId: string };
 
-export class FileShareConflictError extends ClientError {
+class FileShareConflictError extends ClientError {
   constructor() {
     super("CONFLICT", "The file's sharing changed at the same time; try again");
   }
@@ -47,15 +48,21 @@ export async function findSpaceFileFamily(
   prisma: Pick<PrismaClient, "artifact">,
   spaceId: string,
   id: string,
+  viewerUserId: string,
 ) {
+  const visible = memberVisibleWhere(viewerUserId);
   const anchor = await prisma.artifact.findFirst({
-    where: { id, spaceId, ...LISTED_ARTIFACT },
+    where: { id, spaceId, ...LISTED_ARTIFACT, ...visible },
     select: { id: true, rootArtifactId: true },
   });
   if (!anchor) return null;
   const rootId = anchor.rootArtifactId ?? anchor.id;
   const latest = await prisma.artifact.findFirst({
-    where: { spaceId, OR: [{ id: rootId }, { rootArtifactId: rootId }], ...LISTED_ARTIFACT },
+    where: {
+      spaceId,
+      AND: [{ OR: [{ id: rootId }, { rootArtifactId: rootId }] }, visible],
+      ...LISTED_ARTIFACT,
+    },
     orderBy: { version: "desc" },
     select: {
       id: true,
@@ -104,7 +111,7 @@ export async function requireFileShareAccess(
   scope: Scope,
   id: string,
 ): Promise<{ rootId: string; name: string }> {
-  const file = await findSpaceFileFamily(prisma, scope.spaceId, id);
+  const file = await findSpaceFileFamily(prisma, scope.spaceId, id, scope.userId);
   if (!file) throw new IsolationError();
   const rootUserId =
     file.id === file.rootId
@@ -284,7 +291,7 @@ async function takeDeadShare(
 }
 
 /** What the public download needs of a shared file's newest version. */
-export type SharedFile = {
+type SharedFile = {
   id: string;
   spaceId: string;
   userId: string;

@@ -102,6 +102,7 @@ export const spaceFileTools: ToolHandlers = {
     const botId = typeof call.args.bot_id === "string" ? call.args.bot_id.trim() : "";
     const rows = await querySpaceFiles(deps.prisma, {
       spaceId: run.spaceId,
+      viewerUserId: run.userId,
       botId: botId || null,
       nameContains: query || undefined,
       asOf: new Date(),
@@ -137,6 +138,7 @@ export const spaceFileTools: ToolHandlers = {
       deps.prisma,
       ctx.run.spaceId,
       String(call.args.artifact_id ?? ""),
+      ctx.run.userId,
     );
     if (!file) return { error: SPACE_FILE_NOT_FOUND };
     const limit = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;

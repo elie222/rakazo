@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { McpSourcePreset } from "@rakazo/contracts";
 import type { CatalogMcpServer } from "@rakazo/core";
-import { customMcpServerInput } from "@rakazo/core";
+import { addMenuPresets, customMcpServerInput, presetAuth } from "@rakazo/core";
 import type { QueryKey } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { errorText } from "../../lib/api/user-error";
@@ -120,7 +120,7 @@ export function useCustomSourceForm({
     { id: "mcp", label: t`MCP server`, kind: "mcp" },
     { id: "api", label: "OpenAPI", kind: "api" },
     { id: "graphql", label: "GraphQL", kind: "graphql" },
-    ...sourcePresets.map((preset) => ({
+    ...addMenuPresets(sourcePresets).map((preset) => ({
       id: `preset:${preset.id}`,
       label: preset.name,
       kind: "mcp" as const,
@@ -147,7 +147,7 @@ export function useCustomSourceForm({
     setName(preset?.name ?? "");
     setUrl(preset?.url ?? preset?.defaultUrl ?? "");
     setCredential("");
-    setSourceAuth(preset?.signIn ? "oauth" : preset ? "bearer" : "none");
+    setSourceAuth(presetAuth(preset));
     setAuthHeader("x-api-key");
     setOwner("me");
   }
