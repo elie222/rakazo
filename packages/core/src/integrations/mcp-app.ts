@@ -396,8 +396,10 @@ export function createMcpAppHost(options: McpAppHostOptions) {
     },
     /** Tells the view it is going away; nothing waits for its answer. */
     teardown() {
-      closed = true;
+      // Before initialize nothing has been asked: React's strict mode tears a new host down and
+      // keeps using it.
       if (!initialized) return;
+      closed = true;
       teardowns += 1;
       options.send({
         jsonrpc: "2.0",
