@@ -11,8 +11,8 @@ import type { PrismaClient } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 
-/** A card's call outlives most approvals a server waits on, and still ends. */
-const APP_TOOL_CALL_TIMEOUT_MS = 5 * 60_000;
+/** A card's tool answers about as fast as the bot's own call to it would. */
+const APP_TOOL_CALL_TIMEOUT_MS = 60_000;
 
 type Viewer = { spaceId: string; userId: string };
 
@@ -27,15 +27,23 @@ type AppToolCallDeps = {
 
 /**
  * A tool call an app card made on its own server. Everything is read from the stored card, never
- * the view: the server is the one that showed the app, the bot is the message's, and the caller
- * must be the run's own user (the card shows their call with their connection). The person just
- * clicked in the card, so only their Block rules apply: an Ask rule would ask for the click they
- * just made. A call that worked and was no read starts the bot's follow-up in the card's chat.
+ * the view: the server is the one that showed that card, the bot is the message's, and the caller
+ * must be the run's own user (the card shows their call with their connection). A tool that can
+ * change things runs only after a click in the card, so only their Block rules apply: an Ask rule
+ * would ask for the click they just made. A call that worked and was no read starts the bot's
+ * follow-up in the card's chat.
  */
 export async function callAppTool(
   deps: AppToolCallDeps,
   actor: Viewer,
-  input: { threadId: string; messageId: string; name: string; arguments: Record<string, unknown> },
+  input: {
+    threadId: string;
+    messageId: string;
+    artifactId: string;
+    name: string;
+    arguments: Record<string, unknown>;
+    gesture: boolean;
+  },
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   if (!deps.mcp) throw new McpAppToolRefusedError();
@@ -44,7 +52,9 @@ export async function callAppTool(
     select: { id: true, blocks: true, botId: true, runId: true },
   });
   const card = message
-    ? storedMessageBlocks(message).find((block) => block.kind === "app" && block.serverId)
+    ? storedMessageBlocks(message).find(
+        (block) => block.kind === "app" && block.artifactId === input.artifactId,
+      )
     : undefined;
   if (!message?.botId || card?.kind !== "app" || !card.serverId) throw new McpAppToolRefusedError();
   const run = await deps.prisma.run.findFirst({
@@ -66,10 +76,16 @@ export async function callAppTool(
     "tool.name": input.name,
     "connector.id": card.serverId,
     "space.id": actor.spaceId,
+    gesture: input.gesture,
   });
   let toolReadOnly: boolean | undefined;
   const result = await deps.mcp.callAppTool(
-    { serverId: card.serverId, toolName: input.name, args: input.arguments },
+    {
+      serverId: card.serverId,
+      toolName: input.name,
+      args: input.arguments,
+      gesture: input.gesture,
+    },
     context,
     async (toolName, readOnly) => {
       toolReadOnly = readOnly;
@@ -88,6 +104,7 @@ export async function callAppTool(
       ...actor,
       threadId: input.threadId,
       messageId: input.messageId,
+      artifactId: input.artifactId,
       actionId,
       tool: input.name,
       readOnly: toolReadOnly,

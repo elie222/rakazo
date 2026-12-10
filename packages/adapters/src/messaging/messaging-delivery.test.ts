@@ -1536,13 +1536,13 @@ describe("app card follow-up delivery", () => {
     await startAppCardFollowUp(
       {
         prisma: { $transaction: async (work: (client: typeof tx) => unknown) => work(tx) },
-        events: { notify: vi.fn() },
       } as never,
       {
         spaceId: "ws-1",
         userId: "user-1",
         threadId: "thread-1",
         messageId: "card",
+        artifactId: "html",
         actionId: "click-1",
         tool: "approve_video",
         readOnly: false,

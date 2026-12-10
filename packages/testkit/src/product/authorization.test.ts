@@ -603,11 +603,23 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ],
       [
         "threads/callAppTool",
-        { botId: "missing-bot", messageId: "missing-message", name: "approve", arguments: {} },
+        {
+          botId: "missing-bot",
+          messageId: "missing-message",
+          artifactId: "missing-artifact",
+          name: "approve",
+          arguments: {},
+          gesture: false,
+        },
       ],
       [
         "threads/updateAppContext",
-        { botId: "missing-bot", messageId: "missing-message", context: "" },
+        {
+          botId: "missing-bot",
+          messageId: "missing-message",
+          artifactId: "missing-artifact",
+          context: "",
+        },
       ],
       ["threads/markRead", { botId: "missing-bot" }],
       ["threads/markUnread", { botId: "missing-bot" }],
@@ -1123,11 +1135,23 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ],
       [
         "threads/callAppTool",
-        { botId: ownerBot.id, messageId: "missing-message", name: "approve", arguments: {} },
+        {
+          botId: ownerBot.id,
+          messageId: "missing-message",
+          artifactId: "missing-artifact",
+          name: "approve",
+          arguments: {},
+          gesture: false,
+        },
       ],
       [
         "threads/updateAppContext",
-        { botId: ownerBot.id, messageId: "missing-message", context: "" },
+        {
+          botId: ownerBot.id,
+          messageId: "missing-message",
+          artifactId: "missing-artifact",
+          context: "",
+        },
       ],
       ["threads/markRead", { botId: ownerBot.id }],
       ["threads/markUnread", { botId: ownerBot.id }],

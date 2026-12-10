@@ -190,5 +190,7 @@ test("the app runs sandboxed: no tools, no app access, no undeclared network", a
     expect.stringContaining("outside.example"),
   );
   expect(outside).toEqual([]);
-  expect(kept).toEqual([expect.objectContaining({ messageId: "bot-app", context: "" })]);
+  expect(kept).toEqual([
+    expect.objectContaining({ messageId: "bot-app", artifactId: "app-forecast", context: "" }),
+  ]);
 });

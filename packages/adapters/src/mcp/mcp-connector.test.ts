@@ -5267,7 +5267,22 @@ describe("MCP app card tool calls", () => {
     // Visible to both; not on the allowlist.
     { name: "delete", inputSchema: { type: "object" } },
     { name: "approve", inputSchema: { type: "object" }, _meta: { ui: { visibility: ["app"] } } },
+    {
+      name: "status",
+      inputSchema: { type: "object" },
+      annotations: { readOnlyHint: true },
+      _meta: { ui: { visibility: ["app"] } },
+    },
     { name: "plan", inputSchema: { type: "object" }, _meta: { ui: { visibility: ["model"] } } },
+    // A continuation, which confirms a different action each time.
+    {
+      name: "resume",
+      inputSchema: { type: "object" },
+      annotations: { readOnlyHint: true },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    // A batch tool, whose rules apply per action.
+    { name: "COMPOSIO_MULTI_EXECUTE_TOOL", inputSchema: { type: "object" } },
   ];
 
   function setup() {
@@ -5281,7 +5296,11 @@ describe("MCP app card tool calls", () => {
       }),
     };
     vi.stubGlobal("fetch", mcpFetch(state as never));
-    const assignment = { ...ASSIGNMENT, allowAllTools: false, allowedTools: ["echo", "plan"] };
+    const assignment = {
+      ...ASSIGNMENT,
+      allowAllTools: false,
+      allowedTools: ["echo", "plan", "COMPOSIO_MULTI_EXECUTE_TOOL"],
+    };
     const prisma = {
       mcpServer: NO_SHARED_SERVERS,
       spacePolicy: { findUnique: async () => null },
@@ -5304,26 +5323,33 @@ describe("MCP app card tool calls", () => {
     return { connector, context, calls: state.calls };
   }
 
-  it("calls an app-only tool and a shared one on the card's own server", async () => {
+  it("calls app-only and shared tools on the card's own server, reads without a click", async () => {
     const { connector, context, calls } = setup();
     const blocked = vi.fn(async () => false);
     try {
       await expect(
         connector.callAppTool(
-          { serverId: SERVER.id, toolName: "approve", args: { token: "t" } },
+          { serverId: SERVER.id, toolName: "approve", args: { token: "t" }, gesture: true },
           context(),
           blocked,
         ),
       ).resolves.toEqual({ content: [{ type: "text", text: 'approve {"token":"t"}' }] });
       await expect(
         connector.callAppTool(
-          { serverId: SERVER.id, toolName: "echo", args: {} },
+          { serverId: SERVER.id, toolName: "echo", args: {}, gesture: true },
           context(),
           blocked,
         ),
       ).resolves.toMatchObject({ content: [{ text: "echo {}" }] });
+      await expect(
+        connector.callAppTool(
+          { serverId: SERVER.id, toolName: "status", args: {}, gesture: false },
+          context(),
+          blocked,
+        ),
+      ).resolves.toMatchObject({ content: [{ text: "status {}" }] });
       expect(blocked).toHaveBeenCalledWith("mcp__demo__approve", undefined);
-      expect(calls).toEqual(["approve", "echo"]);
+      expect(calls).toEqual(["approve", "echo", "status"]);
     } finally {
       await connector.close();
     }
@@ -5336,12 +5362,16 @@ describe("MCP app card tool calls", () => {
     ["a tool the bot may not use", { toolName: "delete" }],
     ["a tool the server does not have", { toolName: "missing" }],
     ["a blocked tool", { blocked: true }],
+    ["a tool that may change things, without a click", { gesture: false }],
+    ["a batch tool", { toolName: "COMPOSIO_MULTI_EXECUTE_TOOL" }],
+    ["a continuation marked read-only, without a click", { toolName: "resume", gesture: false }],
   ] as const)("refuses %s without calling it", async (_case, change) => {
     const { connector, context, calls } = setup();
     const input = {
       serverId: "serverId" in change ? change.serverId : SERVER.id,
       toolName: "toolName" in change ? change.toolName : "approve",
       args: {},
+      gesture: !("gesture" in change),
     };
     try {
       await expect(

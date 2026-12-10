@@ -174,6 +174,7 @@ export async function listMcpTools(
   const appTools: Tool[] = [];
   let ttlMs: number | undefined;
   let cursor: string | undefined;
+  // A full model list ends the listing; app-only tools after it are dropped with the rest.
   for (let page = 0; page < maxPages && tools.length < maxTools; page += 1) {
     const params = { ...(cursor ? { cursor } : {}), ...(meta ? { _meta: meta } : {}) };
     const result = await client.listTools(

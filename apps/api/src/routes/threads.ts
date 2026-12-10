@@ -760,6 +760,7 @@ export function threadsRoutes(ctx: RouterContext) {
         await saveAppCardContext(deps, context.actor, {
           threadId: target.threadId,
           messageId: input.messageId,
+          artifactId: input.artifactId,
           context: input.context,
         });
         return { ok: true as const };

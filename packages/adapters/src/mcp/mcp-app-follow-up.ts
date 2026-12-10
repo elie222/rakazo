@@ -33,17 +33,21 @@ type Deps = {
   jobs?: Pick<JobPublisher, "enqueue">;
 };
 
-function checkNonce(messageId: string, actionId: string, attempt: number) {
-  return `${NONCE_PREFIX}${messageId}:${actionId}:${attempt}`;
+type CardRef = { messageId: string; artifactId: string };
+
+function checkNonce(card: CardRef, actionId: string, attempt: number) {
+  return `${NONCE_PREFIX}${card.messageId}:${card.artifactId}:${actionId}:${attempt}`;
 }
 
 /** The card and action a follow-up turn checks on, from its nonce; null for any other run. */
 function parseCheckNonce(clientNonce: string | null) {
   if (!clientNonce?.startsWith(NONCE_PREFIX)) return null;
-  const [messageId, actionId, attempt] = clientNonce.slice(NONCE_PREFIX.length).split(":");
+  const [messageId, artifactId, actionId, attempt] = clientNonce
+    .slice(NONCE_PREFIX.length)
+    .split(":");
   const count = Number(attempt);
-  if (!messageId || !actionId || !Number.isInteger(count) || count < 0) return null;
-  return { messageId, actionId, attempt: count };
+  if (!messageId || !artifactId || !actionId || !Number.isInteger(count) || count < 0) return null;
+  return { messageId, artifactId, actionId, attempt: count };
 }
 
 /** A turn an app card's action started, which may ask for another check. */
@@ -57,7 +61,7 @@ export function isAppCardCheckRun(run: { trigger: string; clientNonce: string | 
  */
 async function lockedCard(
   tx: Prisma.TransactionClient,
-  card: { spaceId: string; userId: string; threadId: string; messageId: string },
+  card: { spaceId: string; userId: string; threadId: string } & CardRef,
 ) {
   // Same lock order as clearing chat and returning a helper's result: thread first.
   await tx.$queryRaw`SELECT id FROM threads WHERE id = ${card.threadId} FOR UPDATE`;
@@ -66,7 +70,9 @@ async function lockedCard(
     select: { id: true, blocks: true, botId: true, runId: true },
   });
   const app = message
-    ? storedMessageBlocks(message).find((block): block is AppBlock => block.kind === "app")
+    ? storedMessageBlocks(message).find(
+        (block): block is AppBlock => block.kind === "app" && block.artifactId === card.artifactId,
+      )
     : undefined;
   if (!message?.botId || !message.runId || !app) return null;
   const run = await tx.run.findFirst({
@@ -83,7 +89,7 @@ async function lockedCard(
 export async function saveAppCardContext(
   deps: Pick<Deps, "prisma">,
   actor: { spaceId: string; userId: string },
-  input: { threadId: string; messageId: string; context: string },
+  input: { threadId: string; context: string } & CardRef,
 ): Promise<void> {
   await deps.prisma.$transaction(async (tx) => {
     const card = await lockedCard(tx, { ...actor, ...input });
@@ -105,7 +111,7 @@ export async function saveAppCardContext(
  */
 async function recordFollowUp(
   deps: Deps,
-  card: { spaceId: string; userId: string; threadId: string; messageId: string },
+  card: { spaceId: string; userId: string; threadId: string } & CardRef,
   nonce: string,
   prompt: (app: AppBlock) => string,
   wakeAt?: Date,
@@ -191,6 +197,7 @@ export async function startAppCardFollowUp(
     userId: string;
     threadId: string;
     messageId: string;
+    artifactId: string;
     /** One per call the card made: a retry of the same call passes the same id. */
     actionId: string;
     tool: string;
@@ -200,7 +207,7 @@ export async function startAppCardFollowUp(
 ): Promise<string | null> {
   if (input.readOnly === true || input.result.isError === true) return null;
   const result = truncatePlainText(JSON.stringify(input.result), RESULT_MAX_CHARS);
-  return recordFollowUp(deps, input, checkNonce(input.messageId, input.actionId, 0), (app) =>
+  return recordFollowUp(deps, input, checkNonce(input, input.actionId, 0), (app) =>
     appCardActionPrompt({
       server: app.server,
       tool: input.tool,
@@ -225,8 +232,8 @@ export async function scheduleAppCardCheck(
   if (attempt >= APP_CARD_CHECKS_MAX) return "last";
   const recorded = await recordFollowUp(
     deps,
-    { ...run, messageId: current.messageId },
-    checkNonce(current.messageId, current.actionId, attempt),
+    { ...run, messageId: current.messageId, artifactId: current.artifactId },
+    checkNonce(current, current.actionId, attempt),
     (app) =>
       appCardCheckPrompt({
         server: app.server,

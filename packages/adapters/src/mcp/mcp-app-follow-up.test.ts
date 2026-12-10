@@ -23,6 +23,7 @@ function world(
     cardRun?: { trigger: string; delegatedFromRunId: string | null } | null;
     existingRun?: boolean;
     botArchived?: boolean;
+    otherCard?: Record<string, unknown>;
   } = {},
 ) {
   const created: Array<Record<string, unknown>> = [];
@@ -36,6 +37,7 @@ function world(
         runId: "card-run",
         blocks: [
           { kind: "text", text: "Here is the price." },
+          ...(overrides.otherCard ? [overrides.otherCard] : []),
           { ...CARD, ...overrides.card },
         ],
       })),
@@ -80,6 +82,7 @@ const ACTION = {
   userId: "owner",
   threadId: "slack-conversation",
   messageId: "card-message",
+  artifactId: "html-1",
   actionId: "action-1",
   tool: "approve_video",
   readOnly: false,
@@ -97,7 +100,7 @@ describe("following up a person's action in an app card", () => {
         status: "queued",
         trigger: "helper_result",
         delegatedFromRunId: "card-run",
-        clientNonce: "app-check:card-message:action-1:0",
+        clientNonce: "app-check:card-message:html-1:action-1:0",
         taskId: "task",
       }),
     ]);
@@ -107,7 +110,7 @@ describe("following up a person's action in an app card", () => {
     expect(w.raw.jobs.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ name: "run.continue", payload: { runId: "follow-up" } }),
     );
-    expect(isAppCardCheckRun({ trigger: "helper_result", clientNonce: "app-check:m:a:0" })).toBe(
+    expect(isAppCardCheckRun({ trigger: "helper_result", clientNonce: "app-check:m:h:a:0" })).toBe(
       true,
     );
     expect(isAppCardCheckRun({ trigger: "helper_result", clientNonce: "helper-result:x" })).toBe(
@@ -165,7 +168,7 @@ describe("checking back on an app card's work", () => {
     spaceId: "space",
     userId: "owner",
     threadId: "slack-conversation",
-    clientNonce: "app-check:card-message:action-1:0",
+    clientNonce: "app-check:card-message:html-1:action-1:0",
   };
 
   const CHECK = { minutes: 5, about: "the video job job-7" };
@@ -176,7 +179,7 @@ describe("checking back on an app card's work", () => {
     expect(await scheduleAppCardCheck(w.deps, followUp, CHECK)).toBe("scheduled");
     const wakeAt = w.created[0]?.wakeAt as Date;
     expect(w.created[0]).toMatchObject({
-      clientNonce: "app-check:card-message:action-1:1",
+      clientNonce: "app-check:card-message:html-1:action-1:1",
       trigger: "helper_result",
       delegatedFromRunId: "card-run",
     });
@@ -193,14 +196,14 @@ describe("checking back on an app card's work", () => {
     const last = APP_CARD_CHECKS_MAX - 1;
     await scheduleAppCardCheck(
       w.deps,
-      { ...followUp, clientNonce: `app-check:card-message:action-1:${last - 1}` },
+      { ...followUp, clientNonce: `app-check:card-message:html-1:action-1:${last - 1}` },
       CHECK,
     );
     expect(w.tasks[0]?.prompt).toContain("This is the last check");
     expect(
       await scheduleAppCardCheck(
         w.deps,
-        { ...followUp, clientNonce: `app-check:card-message:action-1:${last}` },
+        { ...followUp, clientNonce: `app-check:card-message:html-1:action-1:${last}` },
         CHECK,
       ),
     ).toBe("last");
@@ -218,7 +221,7 @@ describe("checking back on an app card's work", () => {
 
 describe("an app card's model context", () => {
   const actor = { spaceId: "space", userId: "owner" };
-  const input = { threadId: "slack-conversation", messageId: "card-message" };
+  const input = { threadId: "slack-conversation", messageId: "card-message", artifactId: "html-1" };
 
   it("keeps it on the card, and writes nothing when it did not change", async () => {
     const w = world();
@@ -236,6 +239,22 @@ describe("an app card's model context", () => {
     const same = world({ card: { modelContext: "Approved job job-7." } });
     await saveAppCardContext(same.deps, actor, { ...input, context: "Approved job job-7." });
     expect(same.tx.message.update).not.toHaveBeenCalled();
+  });
+
+  it("keeps it on the card that sent it when the message has another", async () => {
+    const other = { ...CARD, artifactId: "html-0", server: "Maps" };
+    const w = world({ otherCard: other });
+    await saveAppCardContext(w.deps, actor, { ...input, context: "Approved job job-7." });
+    expect(w.tx.message.update).toHaveBeenCalledWith({
+      where: { id: "card-message" },
+      data: {
+        blocks: [
+          { kind: "text", text: "Here is the price." },
+          other,
+          { ...CARD, modelContext: "Approved job job-7." },
+        ],
+      },
+    });
   });
 
   it("refuses a card another person's run showed", async () => {

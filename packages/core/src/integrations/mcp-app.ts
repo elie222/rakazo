@@ -13,10 +13,11 @@ import {
  * sandbox shows, and the view-to-host protocol. Web, Electron and the native apps share it.
  *
  * The boundary is the same opaque-origin sandbox bot-made HTML runs in: no cookies, storage or
- * app DOM. A view can ask to open a link, to put text in the composer and, where the surface can
- * make the call, to call a tool on its own server, each only right after the person used it. The
- * server decides which tools that may be. It can also tell the bot about itself (model context),
- * which only the bot's later turns read. Resource reads are refused.
+ * app DOM. A view can ask to open a link or put text in the composer only right after the person
+ * used it. Where the surface can make the call, it can also call a tool on its own server: one that
+ * changes things only after a gesture, a read-only one (a status check) without, within a limit.
+ * The server decides which tools those are. A view can also tell the bot about itself (model
+ * context), which only the bot's later turns read. Resource reads are refused.
  */
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -232,7 +233,7 @@ export const MCP_APP_MESSAGE_MAX_LENGTH = 2_000;
 type JsonRpcId = string | number;
 type ViewMessage = { id?: JsonRpcId; method?: string; params?: unknown };
 
-/** Where a view's own requests land; each runs only when `allowAction` vouches for a gesture. */
+/** Where a view's own requests land; links and messages only when `allowAction` vouches for a gesture. */
 export interface McpAppHostOptions {
   input: Record<string, unknown>;
   result: Record<string, unknown>;
@@ -247,8 +248,16 @@ export interface McpAppHostOptions {
   openLink(url: string): void;
   /** Puts text in the composer; the person still sends it. */
   offerMessage(text: string): void;
-  /** Calls a tool on the app's own server and answers its result; unset where none can be made. */
-  callTool?(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /**
+   * Calls a tool on the app's own server and answers its result; unset where none can be made.
+   * `gesture` says whether a fresh gesture covers the call: without one the server runs only a
+   * tool it marks read-only, so a card can check a status on load.
+   */
+  callTool?(
+    name: string,
+    args: Record<string, unknown>,
+    gesture: boolean,
+  ): Promise<Record<string, unknown>>;
   /** Keeps what the view last told the bot about itself; unset where nothing can keep it. */
   updateModelContext?(context: string): Promise<void>;
   onHeight(height: number): void;
@@ -258,6 +267,10 @@ const DENIED = -32000;
 const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
 const MAX_VIEW_MESSAGE_LENGTH = 64_000;
+/** Calls a view makes without a gesture, such as status checks: how many at once, and how often. */
+const UNPROMPTED_CALLS_AT_ONCE = 2;
+const UNPROMPTED_CALLS_PER_WINDOW = 10;
+const UNPROMPTED_CALL_WINDOW_MS = 10_000;
 
 /** The height a card gives an app that reported one: null folds the card away, else clamped. */
 export function mcpAppCardHeight(reported: number, min: number, max: number) {
@@ -273,6 +286,8 @@ export function createMcpAppHost(options: McpAppHostOptions) {
   let hostContext = options.hostContext;
   let sentContext: Record<string, unknown> | undefined;
   let teardowns = 0;
+  let unpromptedRunning = 0;
+  let unpromptedStarts: number[] = [];
   let keptContext: string | undefined;
   /**
    * One context save at a time: the newest update waits for it, and one it replaces is answered
@@ -326,12 +341,28 @@ export function createMcpAppHost(options: McpAppHostOptions) {
         if (!options.callTool) return refuse(id, METHOD_NOT_FOUND, "Method not found");
         const call = mcpAppToolCall(params);
         if (!call) return refuse(id, INVALID_PARAMS, "Invalid tool call");
-        if (!options.allowAction()) return refuse(id, DENIED, "Tool call denied");
-        void options.callTool(call.name, call.arguments).then(
-          (result) => reply(id, result),
-          (error: unknown) =>
-            refuse(id, DENIED, error instanceof Error ? error.message : "Tool call failed"),
-        );
+        const gesture = options.allowAction();
+        if (!gesture) {
+          const now = Date.now();
+          unpromptedStarts = unpromptedStarts.filter((at) => now - at < UNPROMPTED_CALL_WINDOW_MS);
+          if (
+            unpromptedRunning >= UNPROMPTED_CALLS_AT_ONCE ||
+            unpromptedStarts.length >= UNPROMPTED_CALLS_PER_WINDOW
+          )
+            return refuse(id, DENIED, "Too many tool calls");
+          unpromptedRunning += 1;
+          unpromptedStarts.push(now);
+        }
+        void options
+          .callTool(call.name, call.arguments, gesture)
+          .then(
+            (result) => reply(id, result),
+            (error: unknown) =>
+              refuse(id, DENIED, error instanceof Error ? error.message : "Tool call failed"),
+          )
+          .finally(() => {
+            if (!gesture) unpromptedRunning -= 1;
+          });
         return;
       }
       case "ui/update-model-context": {

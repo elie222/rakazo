@@ -239,6 +239,7 @@ export const threadsRpc = {
       .input(
         threadTarget.safeExtend({
           messageId: Id,
+          artifactId: Id,
           context: z.string().max(MCP_APP_CONTEXT_MAX_LENGTH),
         }),
       )
@@ -264,6 +265,8 @@ export const threadsRpc = {
       .input(
         threadTarget.safeExtend({
           messageId: Id,
+          /** The card making the call, as its block names its document. */
+          artifactId: Id,
           name: z.string().min(1).max(200),
           arguments: z
             .record(z.string(), z.unknown())
@@ -273,6 +276,8 @@ export const threadsRpc = {
                 MCP_APP_ARGUMENTS_MAX_BYTES,
               "The tool's arguments are too large",
             ),
+          /** Whether a fresh click or tap in the card covers the call. */
+          gesture: z.boolean(),
         }),
       )
       .output(z.record(z.string(), z.unknown())),

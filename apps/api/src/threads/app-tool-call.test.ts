@@ -11,6 +11,8 @@ const CARD = {
   toolResult: { content: [] },
   serverId: "server-1",
 };
+/** Another card in the same message, from another server. */
+const OTHER_CARD = { ...CARD, artifactId: "artifact-0", serverId: "server-0" };
 
 function setup(
   options: {
@@ -29,7 +31,7 @@ function setup(
           where.id === "message-1" && where.threadId === "thread-1"
             ? {
                 id: "message-1",
-                blocks: [options.card ?? CARD],
+                blocks: [OTHER_CARD, options.card ?? CARD],
                 botId: "bot-1",
                 runId: "run-1",
               }
@@ -55,7 +57,14 @@ function setup(
     callAppTool(
       deps as never,
       { spaceId: "w1", userId: "u1" },
-      { threadId: "thread-1", messageId: "message-1", name, arguments: { token: "t" } },
+      {
+        threadId: "thread-1",
+        messageId: "message-1",
+        artifactId: "artifact-1",
+        name,
+        arguments: { token: "t" },
+        gesture: false,
+      },
     );
   return {
     call,
@@ -68,11 +77,11 @@ function setup(
 }
 
 describe("app card tool calls", () => {
-  it("calls the card's own server as the run's user, with their Block rules", async () => {
+  it("calls the calling card's own server as the run's user, with their Block rules", async () => {
     const { call, calls, blockedAnswers, setRules } = setup();
     await expect(call()).resolves.toEqual({ content: [{ type: "text", text: "done" }] });
     expect(calls[0]).toMatchObject({
-      call: { serverId: "server-1", toolName: "approve", args: { token: "t" } },
+      call: { serverId: "server-1", toolName: "approve", args: { token: "t" }, gesture: false },
       context: { userId: "u1", botId: "bot-1", spaceId: "w1" },
     });
     setRules([{ effect: "deny", matchKind: "tool", matchValue: "mcp__demo__approve" }]);
@@ -98,6 +107,7 @@ describe("app card tool calls", () => {
       userId: "u1",
       threadId: "thread-1",
       messageId: "message-1",
+      artifactId: "artifact-1",
       tool: "approve",
       readOnly: false,
       result: { content: [{ type: "text", text: "done" }] },

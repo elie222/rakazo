@@ -132,9 +132,11 @@ describe("MCP app resource", () => {
     };
     expect(mcpAppViewResult(big)).toEqual({ content: [], structuredContent: { a: 1 } });
     expect(mcpAppViewResult({ content: "y".repeat(300_000) })).toEqual({ content: [] });
-    expect(
-      mcpAppViewResult({ content: [{ type: "text", text: "x".repeat(300_000) }], isError: true }),
-    ).toEqual({ content: [], isError: true });
+    expect(mcpAppViewResult({ ...big, isError: true })).toEqual({
+      content: [],
+      structuredContent: { a: 1 },
+      isError: true,
+    });
   });
 });
 

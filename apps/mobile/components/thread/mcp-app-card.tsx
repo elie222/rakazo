@@ -27,12 +27,13 @@ const MIN_HEIGHT = 80;
 const MAX_HEIGHT = 560;
 /** An app that has not started by then is not shown; the bot's reply stands without it. */
 const START_TIMEOUT_MS = 15_000;
-/** Past the server's own bound on a card's tool call, which can wait on an approval. */
-const CALL_TIMEOUT_MS = 6 * 60_000;
+/** Past the server's own bound on a card's tool call. */
+const CALL_TIMEOUT_MS = 70_000;
 
 type ToolCall = {
   name: string;
   args: Record<string, unknown>;
+  gesture: boolean;
   settle: (result: Promise<Record<string, unknown>>) => void;
 };
 
@@ -47,8 +48,9 @@ function apiHost(): string[] {
 /**
  * An MCP server's app for one tool call, as on the web: the shared shell runs it in an
  * opaque-origin frame inside a WebView with no cookies, storage or navigation, reaching only the
- * domains it declared that this app allows. A link, a message for the composer or a tool call on
- * its own server needs a tap on the card first, which the page inside cannot fake.
+ * domains it declared that this app allows. A link, a message for the composer or a tool call that
+ * changes things on its own server needs a tap on the card first, which the page inside cannot
+ * fake.
  */
 export function McpAppCard({
   block,
@@ -72,18 +74,33 @@ export function McpAppCard({
   const tappedAt = useRef<number | null>(null);
   const answer = useRef<((message: object) => void) | null>(null);
   const threadKey = "botId" in target ? target.botId : target.groupId;
-  const call = useSave<ToolCall, Record<string, unknown>>({
-    save: ({ name, args }, send) =>
-      send(
-        "threads/callAppTool",
-        { ...target, messageId, name, arguments: args },
-        { timeoutMs: CALL_TIMEOUT_MS },
-      ),
-    onSaved: (result, { settle }) => settle(Promise.resolve(result)),
-    onFailed: (error, { settle }) => settle(Promise.reject(error)),
+  // The card's calls go one after another: a status check and a tap can overlap. One save drains
+  // the queue, and a call queued while it runs is picked up before it ends.
+  const queued = useRef<ToolCall[]>([]);
+  const calls = useSave({
+    save: async (_none, send) => {
+      for (let next = queued.current.shift(); next; next = queued.current.shift()) {
+        const { name, args, gesture, settle } = next;
+        const result = send(
+          "threads/callAppTool",
+          { ...target, messageId, artifactId: block.artifactId, name, arguments: args, gesture },
+          { timeoutMs: CALL_TIMEOUT_MS },
+        );
+        settle(result);
+        await Promise.allSettled([result]);
+      }
+    },
   });
-  const callRef = useRef(call);
-  callRef.current = call;
+  const callsRef = useRef(calls);
+  callsRef.current = calls;
+  // A card that has gone starts nothing it queued; a call already sent still finishes.
+  useEffect(
+    () => () => {
+      for (const { settle } of queued.current.splice(0))
+        settle(Promise.reject(new Error("The card was closed")));
+    },
+    [],
+  );
 
   useEffect(() => {
     let active = true;
@@ -133,12 +150,12 @@ export function McpAppCard({
         },
         openLink,
         offerMessage: (text) => offerComposerText(threadKey, text),
-        // One call at a time: a tap while one runs is turned down.
         callTool: latest.current.serverId
-          ? (name, args) =>
-              callRef.current.pending
-                ? Promise.reject(new Error("Another tool call is still running"))
-                : new Promise((resolve) => callRef.current.run({ name, args, settle: resolve }))
+          ? (name, args, gesture) =>
+              new Promise((resolve) => {
+                queued.current.push({ name, args, gesture, settle: resolve });
+                callsRef.current.run();
+              })
           : undefined,
         // An app with nothing to show asks for no height: its card folds away but keeps running,
         // in case the app grows again.
