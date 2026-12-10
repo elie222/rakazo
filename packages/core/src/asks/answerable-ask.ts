@@ -1,10 +1,18 @@
+import { plainTextFromMarkdown } from "../messages/markdown-plain.js";
 import { isSecretAskBlock } from "../runs/action-approval.js";
 
 type AskSnapshot = {
   messages: readonly {
     id: string;
     runId?: string | null;
-    blocks: readonly { kind: string; status?: string; input?: string; approvalEffectId?: string }[];
+    blocks: readonly {
+      kind: string;
+      status?: string;
+      input?: string;
+      approvalEffectId?: string;
+      text?: string;
+      question?: string | { message: string };
+    }[];
   }[];
   run?: { id: string; status: string; userId?: string } | null;
   activeRuns?: readonly { id: string; status: string; userId?: string }[];
@@ -37,6 +45,30 @@ export function answerableAskMessageIds(
     }
   }
   return answerable;
+}
+
+/**
+ * The requests this person can answer, oldest first, each with its card's question as one plain
+ * line. The composer lists them so a card that scrolled away is still easy to find.
+ */
+export function pendingAskRequests(
+  snapshot: AskSnapshot | null,
+  userId?: string,
+): { messageId: string; text: string }[] {
+  const answerable = answerableAskMessageIds(snapshot, userId);
+  if (!snapshot || answerable.size === 0) return [];
+  return snapshot.messages.flatMap((message) => {
+    if (!answerable.has(message.id)) return [];
+    const block = message.blocks.find(
+      (candidate) =>
+        (candidate.kind === "ask" && candidate.status !== "answered") ||
+        (candidate.kind === "tool_question" && candidate.status === "pending"),
+    );
+    const question = block?.question;
+    const text =
+      block?.kind === "ask" ? block.text : typeof question === "object" ? question.message : "";
+    return [{ messageId: message.id, text: plainTextFromMarkdown(text ?? "") }];
+  });
 }
 
 /** Secret requests can only be dismissed by the user of their run. */
