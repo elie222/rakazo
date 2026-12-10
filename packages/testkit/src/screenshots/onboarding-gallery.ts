@@ -455,7 +455,7 @@ async function captureIosOnboarding(input: {
     id,
     title: "iOS Mobile — full onboarding",
     subtitle: "Fresh signup (billing enabled, needsModel=true, real model catalog)",
-    video: existsSync(videoPath) ? `${id}/flow.mp4` : undefined,
+    video: existsSync(videoFile) ? `${id}/flow.mp4` : undefined,
     shots,
     error: errorMessage,
   };
