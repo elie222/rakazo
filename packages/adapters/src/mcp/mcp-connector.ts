@@ -862,18 +862,19 @@ export class McpConnector implements ConnectorProvider {
     const { server } = assignment;
     let listed: Awaited<ReturnType<McpSession["listTools"]>>;
     let peer: string | undefined;
-    let secrets: string[] = [];
+    let entry: SessionEntry | undefined;
     try {
       listed = await this.withSession(server, context, (session) => {
-        const entry = this.sessions.get(this.sessionKey(server, context));
-        secrets = [
-          ...(entry?.material ? this.oauthSecrets(entry.material) : []),
-          ...(entry?.launchSecrets ?? []),
-        ];
+        entry = this.sessions.get(this.sessionKey(server, context));
         peer = session.client.getServerVersion()?.name;
         return session.listTools({ signal: context.signal });
       });
     } catch (error) {
+      // Read the material now, so redaction also covers a token renewed during the listing.
+      const secrets = [
+        ...(entry?.material ? this.oauthSecrets(entry.material) : []),
+        ...(entry?.launchSecrets ?? []),
+      ];
       return mcpAppToolError(sanitizeConnectorError(error, secrets));
     }
     const modelTool = listed.tools.find((tool) => tool.name === call.toolName);
