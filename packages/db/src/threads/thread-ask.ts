@@ -54,8 +54,6 @@ import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
 import { changeMessageBlocks, readMessageBlocks } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
-import type { RetiredCardMessage } from "./retire-run.js";
-import { retireWaitingRunInTransaction } from "./retire-run.js";
 import {
   SUPERSEDED_APPROVAL_RESULT,
   SUPERSEDED_SECRET_PROMPT,
@@ -679,64 +677,6 @@ export async function answerRunInput(
   await notifyRealtime(realtime, committed.threadId, committed.seq);
   await publishSpaceChange(realtime, input.spaceId, "runs");
   return true;
-}
-
-/** The caller holds the thread row lock acquired while accepting the new user message. */
-export async function retireWaitingQuestionInTransaction(
-  tx: Prisma.TransactionClient,
-  input: {
-    spaceId: string;
-    threadId: string;
-    botId: string;
-    runId: string;
-    answer: string;
-    answerMessageId: string;
-  },
-): Promise<boolean> {
-  const answer = input.answer.trim();
-  if (!answer) return false;
-  const where = {
-    id: input.runId,
-    spaceId: input.spaceId,
-    threadId: input.threadId,
-    botId: input.botId,
-    status: "waiting_input",
-  };
-  const run = await tx.run.findFirst({ where, select: { taskId: true, userId: true } });
-  if (!run) return false;
-  const messages = await tx.message.findMany({
-    where: { threadId: input.threadId, runId: input.runId, role: "bot" },
-    select: { id: true, blocks: true },
-  });
-  const questions: RetiredCardMessage[] = [];
-  for (const message of messages) {
-    const { blocks } = readMessageBlocks(message);
-    const pending = blocks.filter((block) => block.kind === "ask" && block.status !== "answered");
-    // Typed text never answers a secret request or an approval, even on a mixed card. A new
-    // message closes those unanswered instead (superseded-card.ts), never authorizing anything.
-    if (
-      pending.some(
-        (block) => block.kind === "ask" && (block.input === "secret" || block.approvalEffectId),
-      )
-    )
-      return false;
-    if (!pending.length) continue;
-    // Answer only these blocks and keep every sibling exactly as the row stores it.
-    const edited = changeMessageBlocks(message, (block) =>
-      block.kind === "ask" && block.status !== "answered"
-        ? {
-            ...block,
-            status: "answered" as const,
-            answer,
-            answerMessageId: input.answerMessageId,
-          }
-        : block,
-    );
-    if (!edited) continue;
-    questions.push({ id: message.id, stored: edited.stored, blocks: edited.blocks });
-  }
-  if (!questions.length) return false;
-  return retireWaitingRunInTransaction(tx, input, run, questions);
 }
 
 /**
