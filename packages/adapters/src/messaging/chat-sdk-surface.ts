@@ -207,6 +207,8 @@ interface MountedPlatform {
  */
 export class ChatSdkMessagingSurface implements MessagingSurface {
   private readonly byProvider = new Map<string, MountedPlatform>();
+  /** Webhooks answered before their work finished, which shutdown still waits for. */
+  private readonly answeredEarly = new Set<Promise<unknown>>();
   private sink: ((event: MessagingInboundEvent) => Promise<void>) | undefined;
   private initialized: Promise<void> | undefined;
   private receiving = true;
@@ -559,6 +561,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
    * adapter.disconnect(), which Telegram does not implement.
    */
   async shutdown(): Promise<void> {
+    await Promise.allSettled([...this.answeredEarly]);
     const pending = this.initialized;
     this.initialized = undefined;
     if (pending) await pending.catch(() => undefined);
@@ -644,9 +647,13 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         },
       });
       const done = Promise.all(drain.pending);
-      if (answerFirst)
-        void done.catch((error: unknown) => getLogger().error("messaging webhook failed", error));
-      else await done;
+      if (answerFirst) {
+        const work = done.catch((error: unknown) =>
+          getLogger().error("messaging webhook failed", error),
+        );
+        this.answeredEarly.add(work);
+        void work.finally(() => this.answeredEarly.delete(work));
+      } else await done;
       return adapterResponse;
     });
     const payload = parseJson(body);

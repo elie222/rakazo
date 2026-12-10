@@ -1,4 +1,5 @@
 import type { MessagingInboundAction } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { answerApprovalButton } from "./messaging-approval-buttons.js";
@@ -10,24 +11,31 @@ const pending = {
   status: "pending",
   actions: [
     { id: "allow", label: "Allow once" },
+    { id: "always", label: "Always allow" },
     { id: "deny", label: "Deny" },
   ],
 };
 
 function setup(ask: Record<string, unknown> = pending) {
+  let blocks = [ask];
+  const stored = (where: { id: string }) =>
+    where.id === "message-1"
+      ? {
+          id: "message-1",
+          blocks,
+          threadId: "thread-1",
+          runId: "run-1",
+          thread: { spaceId: "space-1" },
+        }
+      : null;
+  // Saves an answer as the app does, which may differ from the one clicked.
+  const save = (answer: string) => {
+    blocks = [{ ...ask, status: "answered", answer }];
+  };
   const prisma = {
     message: {
-      findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
-        where.id === "message-1"
-          ? {
-              id: "message-1",
-              blocks: [ask],
-              threadId: "thread-1",
-              runId: "run-1",
-              thread: { spaceId: "space-1" },
-            }
-          : null,
-      ),
+      findFirst: vi.fn(async ({ where }: { where: { id: string } }) => stored(where)),
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => stored(where)),
     },
     run: { findUnique: vi.fn(async () => ({ userId: "user-1", botId: "bot-1" })) },
     // The person who installed the workspace for the bot, and a Slack user who linked their DMs.
@@ -50,7 +58,12 @@ function setup(ask: Record<string, unknown> = pending) {
   };
   const deps = {
     prisma: prisma as unknown as PrismaClient,
-    events: { answerRunInput: vi.fn(async () => true) },
+    events: {
+      answerRunInput: vi.fn(async ({ answer }: { answer: string }): Promise<boolean> => {
+        save(answer);
+        return true;
+      }),
+    },
     jobs: { enqueue: vi.fn(async () => undefined) },
     messaging: { answerAction: vi.fn(async () => undefined) },
   };
@@ -67,7 +80,7 @@ function setup(ask: Record<string, unknown> = pending) {
   });
   const replies = () =>
     deps.messaging.answerAction.mock.calls.map((call) => (call as unknown[])[1]);
-  return { deps, click, replies };
+  return { deps, click, replies, save };
 }
 
 describe("approval buttons in a chat app", () => {
@@ -107,6 +120,26 @@ describe("approval buttons in a chat app", () => {
     await answerApprovalButton(deps, click("T1:ULINKED"));
 
     expect(deps.events.answerRunInput).not.toHaveBeenCalled();
+    expect(replies()).toEqual([{ body: "Run this command?\nAnswered: Deny", replace: true }]);
+  });
+
+  it("leaves Always allow to the app, whose card shows what the rule covers", async () => {
+    const { deps, click, replies } = setup();
+    await answerApprovalButton(deps, click("T1:ULINKED", "always"));
+
+    expect(deps.events.answerRunInput).not.toHaveBeenCalled();
+    expect(replies()).toEqual([{ body: "Answer this request in the app.", replace: false }]);
+  });
+
+  it("shows the answer that came first when another click wins the race", async () => {
+    const { deps, click, replies, save } = setup();
+    deps.events.answerRunInput.mockImplementationOnce(async () => {
+      save("deny");
+      throw new ClientError("CONFLICT", "This request was already answered.");
+    });
+    await answerApprovalButton(deps, click("T1:ULINKED", "allow"));
+
+    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
     expect(replies()).toEqual([{ body: "Run this command?\nAnswered: Deny", replace: true }]);
   });
 

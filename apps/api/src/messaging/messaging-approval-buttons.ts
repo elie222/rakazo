@@ -1,6 +1,11 @@
 import type { JobPublisher, MessagingInboundAction, MessagingSurface } from "@rakazo/adapter-kit";
 import { wakeRun } from "@rakazo/adapters";
-import { deadlineSignal, isApprovalAskBlock } from "@rakazo/core";
+import {
+  CHAT_APP_APPROVAL_ANSWERS,
+  ClientError,
+  deadlineSignal,
+  isApprovalAskBlock,
+} from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { accountDeactivated, ownerSenderAddresses, storedMessageBlocks } from "@rakazo/db";
 
@@ -65,25 +70,41 @@ export async function answerApprovalButton(
     await reply("Only the bot's owner can answer this request.", false);
     return;
   }
-  const ask = storedMessageBlocks(message).find(
-    (block) => block.kind === "ask" && isApprovalAskBlock(block),
-  );
+  const approval = (stored: { id: string; blocks: unknown }) =>
+    storedMessageBlocks(stored).find((block) => block.kind === "ask" && isApprovalAskBlock(block));
+  const ask = approval(message);
   if (ask?.kind !== "ask") return;
-  const label = (answer: string | undefined) =>
-    ask.actions?.find((choice) => choice.id === answer)?.label;
-  const answered =
-    ask.status !== "answered" &&
-    label(action.actionId) !== undefined &&
-    (await deps.events.answerRunInput({
-      spaceId: message.thread.spaceId,
-      threadId: message.threadId,
-      runId: message.runId!,
-      messageId: message.id,
-      answeredByUserId: run.userId,
-      answer: action.actionId,
-    }));
+  if (!CHAT_APP_APPROVAL_ANSWERS.includes(action.actionId)) {
+    await reply("Answer this request in the app.", false);
+    return;
+  }
+  let answered = false;
+  if (ask.status !== "answered" && ask.actions?.some((choice) => choice.id === action.actionId)) {
+    try {
+      answered = await deps.events.answerRunInput({
+        spaceId: message.thread.spaceId,
+        threadId: message.threadId,
+        runId: message.runId!,
+        messageId: message.id,
+        answeredByUserId: run.userId,
+        answer: action.actionId,
+      });
+    } catch (error) {
+      // Another answer won the race; the card below shows that one.
+      if (!(error instanceof ClientError)) throw error;
+    }
+  }
   if (answered) await wakeRun(deps.jobs, message.runId!);
-  const shown = answered ? label(action.actionId) : ask.status === "answered" && label(ask.answer);
+  // The answer as saved, since an answer elsewhere may have come first.
+  const saved = await deps.prisma.message.findUnique({
+    where: { id: message.id },
+    select: { id: true, blocks: true },
+  });
+  const current = saved ? approval(saved) : undefined;
+  const shown =
+    current?.kind === "ask" && current.status === "answered"
+      ? current.actions?.find((choice) => choice.id === current.answer)?.label
+      : undefined;
   await reply(
     [
       ask.text.trim(),

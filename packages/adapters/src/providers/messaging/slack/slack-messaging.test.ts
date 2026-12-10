@@ -6,7 +6,7 @@ import type {
   MessagingInboundMessage,
 } from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
@@ -611,6 +611,15 @@ describe("Slack approval buttons", () => {
         actionId: "allow",
         value: "message-1",
       });
+      // A deploy still finishes the click, since Slack never sends it again.
+      let stopped = false;
+      const stopping = surface.shutdown().then(() => {
+        stopped = true;
+      });
+      await flush();
+      expect(stopped).toBe(false);
+      handled.resolve();
+      await stopping;
     } finally {
       handled.resolve();
       await surface.shutdown();

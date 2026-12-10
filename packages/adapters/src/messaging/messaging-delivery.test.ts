@@ -636,7 +636,7 @@ const PLATFORMS: MessagingPlatformDescriptor[] = [
   },
 ];
 
-/** A pending approval whose every action is a whole answer. */
+/** A pending approval; its Always allow stays in the app. */
 const approvalAsk = (text: string) => ({
   kind: "ask",
   text,
@@ -652,7 +652,6 @@ const approvalAsk = (text: string) => ({
 
 const approvalButtons = (messageId: string) => [
   { id: "allow", label: "Allow once", value: messageId, style: "primary" },
-  { id: "always", label: "Always allow this tool", value: messageId },
   { id: "deny", label: "Deny", value: messageId, style: "danger" },
 ];
 

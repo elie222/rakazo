@@ -28,13 +28,24 @@ export function chatAppAskText(block: MessageBlock, appUrl?: string): string | u
 type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
 
 /**
- * A pending approval a chat app with buttons can answer in the chat, since each of its actions is
- * a whole answer. A draft to review is edited on its card, so it stays in the app.
+ * The answers a chat app's buttons give. Always allow stays in the app, whose card shows which
+ * connector and actions the standing rule covers.
+ */
+export const CHAT_APP_APPROVAL_ANSWERS: readonly string[] = ["allow", "deny"];
+
+/**
+ * A pending approval a chat app with buttons can answer in the chat, since Allow once and Deny are
+ * each a whole answer. A card whose content is the decision (a draft to edit, a receipt, an
+ * instruction, settings or routine change) stays in the app, where that content is shown.
  */
 export function chatAppButtonApproval(block: MessageBlock): AskBlock | undefined {
   return block.kind === "ask" &&
     block.status !== "answered" &&
     !block.outgoingDraft &&
+    !block.receipt &&
+    !block.instructionUpdate &&
+    !block.settingsUpdate &&
+    !block.routineUpdate &&
     isApprovalAskBlock(block)
     ? block
     : undefined;
