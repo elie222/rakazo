@@ -3,7 +3,6 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deadlineSignal } from "@rakazo/core";
-import sharp from "sharp";
 import * as z from "zod";
 
 const Pixels = z.number().int().nonnegative();
@@ -75,7 +74,7 @@ export async function renderPluginShareImage(
   id: string,
   name: string,
 ): Promise<Buffer> {
-  const cards = await shareCards(url);
+  const [cards, { default: sharp }] = await Promise.all([shareCards(url), import("sharp")]);
   // A plugin always gets the same card, so an image someone shared never changes.
   const index = createHash("sha256").update(id).digest()[0]! % cards.cards.length;
   const card = cards.cards[index]!;
