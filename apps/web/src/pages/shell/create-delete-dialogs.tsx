@@ -1,5 +1,5 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { AccountItem, Bot, BotSection } from "@rakazo/contracts";
+import type { AccountItem, AvailabilityKind, Bot, BotSection } from "@rakazo/contracts";
 import { botRemovalWarning } from "@rakazo/i18n/bot-removal";
 import {
   Button,
@@ -13,6 +13,7 @@ import {
   Input,
   RadioGroup,
   RadioGroupItem,
+  SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
@@ -51,6 +52,11 @@ export function NewSpaceDialog({
   const [created, setCreated] = useState<{ id: string; items: AccountItem[] } | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const key = (item: AccountItem) => `${item.kind}:${item.id}`;
+  const itemGroups: { kind: AvailabilityKind; title: string }[] = [
+    { kind: "skill", title: t`Skills` },
+    { kind: "install", title: t`Plugins` },
+    { kind: "mcpServer", title: t`MCP servers` },
+  ];
   // Both steps end by leaving the name step, so a success keeps it held.
   const creation = useSave({
     save: async (trimmed: string, client) => {
@@ -96,29 +102,43 @@ export function NewSpaceDialog({
               <Trans>What can this space use?</Trans>
             </DialogTitle>
           </DialogHeader>
-          <div data-testid="new-space-items" className="max-h-80 space-y-1 overflow-y-auto">
-            {created.items.map((item) => (
-              <div
-                key={key(item)}
-                className="flex items-center gap-3 rounded-lg px-1 py-1.5 text-body text-foreground"
-              >
-                <Checkbox
-                  id={`new-space-item-${key(item)}`}
-                  checked={chosen.has(key(item))}
-                  onCheckedChange={(checked) =>
-                    setChosen((current) => {
-                      const next = new Set(current);
-                      if (checked) next.add(key(item));
-                      else next.delete(key(item));
-                      return next;
-                    })
-                  }
-                />
-                <label htmlFor={`new-space-item-${key(item)}`} className="min-w-0 flex-1 truncate">
-                  {item.name}
-                </label>
-              </div>
-            ))}
+          <div data-testid="new-space-items" className="max-h-80 space-y-4 overflow-y-auto">
+            {itemGroups.map(({ kind, title }) => {
+              const items = created.items.filter((item) => item.kind === kind);
+              if (!items.length) return null;
+              return (
+                <section key={kind} aria-label={title} className="space-y-1">
+                  <SectionHeading variant="label" className="px-1">
+                    {title}
+                  </SectionHeading>
+                  {items.map((item) => (
+                    <div
+                      key={key(item)}
+                      className="flex items-center gap-3 rounded-lg px-1 py-1.5 text-body text-foreground"
+                    >
+                      <Checkbox
+                        id={`new-space-item-${key(item)}`}
+                        checked={chosen.has(key(item))}
+                        onCheckedChange={(checked) =>
+                          setChosen((current) => {
+                            const next = new Set(current);
+                            if (checked) next.add(key(item));
+                            else next.delete(key(item));
+                            return next;
+                          })
+                        }
+                      />
+                      <label
+                        htmlFor={`new-space-item-${key(item)}`}
+                        className="min-w-0 flex-1 truncate"
+                      >
+                        {item.name}
+                      </label>
+                    </div>
+                  ))}
+                </section>
+              );
+            })}
           </div>
           {error ? (
             <p role="alert" className="text-body text-destructive">
