@@ -3,6 +3,7 @@ import { hasLab, resolveLabs } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { FILL_TO_CODE_CARD_MS } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { MAX_ACTIONS_PER_CALL } from "../runs/turn/tool-loop.js";
 
 /**
  * What a texted code may follow, recorded only while the run's user has a texted-code relay paired
@@ -170,7 +171,10 @@ async function recordAct(
     select: { id: true },
   });
   if (!live) return;
-  const actions = Array.isArray(call.actions) ? call.actions : [];
+  // A longer call ran nothing; one step over the limit is still more than a code may follow.
+  const actions = Array.isArray(call.actions)
+    ? call.actions.slice(0, MAX_ACTIONS_PER_CALL + 1)
+    : [];
   await prisma.runBrowserAct.create({
     data: {
       runId: run.id,

@@ -133,4 +133,28 @@ describe("recordLoginFills", () => {
     ]);
     expect(JSON.stringify(acts)).not.toContain("an amount");
   });
+
+  it("keeps one step more than a call may hold of a call the browser refused as too long", async () => {
+    const { db, acts } = tables({ revokedAt: null });
+    await recordLoginFills(
+      db,
+      RUN,
+      {
+        actions: [{ kind: "fill_secret", target: "username" }],
+        executionId: "exec-1",
+        filledAt: new Date(),
+      },
+      [step(0, "Username"), step(1, "Password")],
+      { completed: 1 },
+    );
+    const clicks = Array.from({ length: 500 }, () => ({ kind: "click", target: "button" }));
+    await recordLoginFills(
+      db,
+      RUN,
+      { actions: clicks, executionId: "exec-2", filledAt: new Date() },
+      [],
+      { completed: 0 },
+    );
+    expect(acts.at(-1)?.kinds).toHaveLength(25);
+  });
 });
