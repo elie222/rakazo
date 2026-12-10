@@ -928,7 +928,7 @@ describe("messaging another bot", () => {
   it.each([
     { status: "completed", wakeups: 0 },
     { status: "failed", wakeups: 1 },
-  ])("handles quiet FYI after $status with $wakeups wakeups", async ({ status, wakeups }) => {
+  ])("handles a repeated FYI after $status with $wakeups wakeups", async ({ status, wakeups }) => {
     const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
     harness.tx.run.findFirst
       .mockResolvedValueOnce({ id: run.id })
@@ -944,7 +944,7 @@ describe("messaging another bot", () => {
 
     await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
       bot_id: "bot-target",
-      message: "I noted the update.",
+      message: statusReceipt.text,
       intent: "fyi",
     });
 
@@ -952,7 +952,7 @@ describe("messaging another bot", () => {
     expect(harness.tx.run.create).toHaveBeenCalledTimes(wakeups);
   });
 
-  it("keeps a returning FYI quiet when an older relay completed before a file relay failed", async () => {
+  it("keeps a repeated FYI quiet when an older relay completed before a file relay failed", async () => {
     const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
     const fileFyi = { ...previousFyi, id: "file-fyi", blocks: [...previousFyi.blocks, reportFile] };
     const priorRelays = [
@@ -975,11 +975,34 @@ describe("messaging another bot", () => {
 
     await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
       bot_id: "bot-target",
-      message: "I noted the update.",
+      message: statusReceipt.text,
       intent: "fyi",
     });
 
     expect(harness.tx.run.create).not.toHaveBeenCalled();
+  });
+
+  it("relays a new answer after a progress FYI was relayed for the same request", async () => {
+    const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
+    harness.tx.run.findFirst
+      .mockResolvedValueOnce({ id: run.id })
+      .mockResolvedValueOnce({ sourceMessage: { replyToMessageId: originalRequest.id } })
+      .mockResolvedValueOnce({ id: "completed-progress-relay" });
+    harness.tx.message.findMany.mockImplementation(async ({ where }) =>
+      where.runId === run.id ? [] : [previousFyi, originalRequest],
+    );
+
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "The appointment is on Friday.",
+      intent: "fyi",
+    });
+
+    expect(harness.tx.task.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        prompt: expect.stringContaining("Relay it to the user now"),
+      }),
+    });
   });
 
   it("marks a returning FYI unread when it wakes a peer and request history is incomplete", async () => {

@@ -117,8 +117,8 @@ async function findOpenRequestTo(
   {
     beforeSeq,
     requestId,
-    skipRepeatedFyi = false,
-  }: { beforeSeq?: number; requestId?: string; skipRepeatedFyi?: boolean } = {},
+    returningFyiText,
+  }: { beforeSeq?: number; requestId?: string; returningFyiText?: string } = {},
 ): Promise<OpenRequest> {
   const recent = await prisma.message.findMany({
     where: {
@@ -143,8 +143,9 @@ async function findOpenRequestTo(
     for (const block of blocks) {
       if (block.kind === "bot_message_received" && block.fromBotId === peerBotId) {
         if (
-          skipRepeatedFyi &&
+          returningFyiText !== undefined &&
           block.intent === "fyi" &&
+          block.text === returningFyiText &&
           requestId !== undefined &&
           message.replyToMessageId === requestId
         ) {
@@ -521,7 +522,7 @@ export async function messageBot(
           (intent === "result" || intent === "status" || requestId !== undefined)
             ? await findOpenRequestTo(tx, targetThreadId, sender.id, {
                 requestId,
-                skipRepeatedFyi: returningFyi && !hasFiles,
+                returningFyiText: returningFyi && !hasFiles ? message : undefined,
               })
             : "none";
         const inferredRequestId = typeof openRequest === "object" ? openRequest.id : undefined;
