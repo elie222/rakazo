@@ -441,6 +441,14 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     signIn: true,
     signInOrigins: ["https://app.rakazo.com"],
   },
+  {
+    id: "postzen",
+    name: "PostZen",
+    description: "Schedule social posts, answer comments, and read analytics",
+    site: "https://www.postzen.dev",
+    url: "https://mcp.postzen.dev/mcp",
+    signIn: true,
+  },
   // A self-hosted Executor serves the same endpoint at its own origin, so the URL stays editable.
   {
     id: "executor",
