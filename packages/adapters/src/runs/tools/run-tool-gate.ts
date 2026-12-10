@@ -211,12 +211,12 @@ export async function gateToolCall(
   const connectorProviders = ctx.tools.connectedPlugins.map((plugin) => plugin.provider);
   const connectorKind = connectorKindFromToolName(approvalName, connectorProviders);
   const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
-  const httpWatch = watch?.kind === "http";
+  const urlWatch = watch?.kind === "http" || watch?.kind === "restock";
   // paid_request with only a purchase id sends the request its approval already named.
   const sendsToSite =
-    httpWatch || (SITE_SENDING_TOOLS.has(name) && (name === "web_fetch" || args.url !== undefined));
+    urlWatch || (SITE_SENDING_TOOLS.has(name) && (name === "web_fetch" || args.url !== undefined));
   const fetchUrl = sendsToSite
-    ? normalizedHttpUrl(String(httpWatch ? watch.url : (args.url ?? "")))
+    ? normalizedHttpUrl(String(urlWatch ? watch.url : (args.url ?? "")))
     : undefined;
   const fetchSite = fetchUrl ? urlSite(fetchUrl) : undefined;
   if (sendsToSite && !fetchSite)
@@ -230,7 +230,7 @@ export async function gateToolCall(
     };
   // The card, the stored effect and the request all use the URL the gate checked.
   if (fetchUrl) {
-    args = httpWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
+    args = urlWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
   }
   const connectorTrusts = connectorTrustKeys(
@@ -279,7 +279,7 @@ export async function gateToolCall(
     });
   // Unattended shell execution or repeated HTTP requests need a person's approval once;
   // neither an allow rule nor an automatic reviewer may create them.
-  const unattendedWatch = watch?.kind === "command" || httpWatch;
+  const unattendedWatch = watch?.kind === "command" || urlWatch;
   // A routine's prompt counts as the owner's words when it runs, so the sites it names are
   // ones its runs may fetch. Once outside content entered this run, a routine naming a site this
   // run was not given trusts the site for every later run, so its card offers no Always allow.

@@ -39,6 +39,7 @@ import { routineComputerFingerprint } from "../../routines/routine-owner-compute
 import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
+  routineRestockNote,
 } from "../../routines/routine-watch.prompt.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
@@ -3532,6 +3533,33 @@ describe("HTTP watch creation approval", () => {
       expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
     },
   );
+  it("asks a person before a restock watch fetches a page, despite allow rules", async () => {
+    const f = fixture({
+      name: "schedule_create",
+      builtin: true,
+      autoReview: true,
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "schedule_create" }],
+    });
+    f.setCalls([
+      {
+        args: {
+          name: "Restock",
+          prompt: "Tell me",
+          watch: { kind: "restock", url: "https://Shop.Example.test/item", variant: "42" },
+        },
+        executionId: "call-1",
+      },
+    ]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
+    // The card and the stored effect name the address the gate checked.
+    expect(f.effects[0]?.request).toMatchObject({
+      watch: { kind: "restock", url: "https://shop.example.test/item", variant: "42" },
+    });
+  });
+
   it("asks a person about a new HTTP-watch destination in a webhook run", async () => {
     const f = fixture({
       name: "schedule_create",
@@ -3936,6 +3964,18 @@ describe("outbound destinations", () => {
     expect(pausedCard(f)).toMatchObject({
       actions: expect.arrayContaining([{ id: "always", label: "Always allow this tool" }]),
     });
+  });
+
+  it("treats a connector read like a write in a run a restock started", async () => {
+    reviewMock.mockReset();
+    reviewMock.mockResolvedValue({ decision: "ask", reason: "Unexpected lookup", model: "mock" });
+    const note = routineRestockNote("Blue", '"Look up item-1" is back in stock.');
+    const f = fixture({ autoReview: true, trigger: "routine", prompt: `Tell me.${note}` });
+    f.setCalls([{ args: { id: "item-1" }, executionId: "call-1" }]);
+    await f.run();
+    expect(reviewMock).toHaveBeenCalledTimes(1);
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
   });
 
   it.each([true, false])(

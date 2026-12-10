@@ -285,10 +285,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
     "MCP server",
     "OpenAPI",
     "GraphQL",
-    "GitHub",
-    "Linear",
-    "Notion",
-    "Postiz",
+    // The managed catalog already offers the featured apps, so only the editable-URL preset stays.
     "Executor",
     "Browse MCP servers",
     "Search by domain",
