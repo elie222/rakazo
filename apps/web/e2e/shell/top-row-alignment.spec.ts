@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { activeBotId, completeOnboarding, rpc, signup } from "../helpers/helpers";
@@ -45,7 +46,8 @@ async function expectFocusBelowHeader(page: Page, close: Locator) {
       if (!button.closest(".rk-scroll")?.contains(focused) || header.contains(focused)) return 0;
       return focused.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
     });
-    expect(gap).toBeGreaterThanOrEqual(0);
+    // Chromium rounds the scroll offset even when the focused control has a fractional position.
+    expect(gap).toBeGreaterThanOrEqual(-0.5);
   }
 }
 
@@ -71,7 +73,7 @@ async function setUp(page: Page, shell: boolean) {
       });
     });
   }
-  await signup(page, `top-row-${Date.now()}@rakazo.test`, "password12", "Sample");
+  await signup(page, `top-row-${randomUUID()}@rakazo.test`, "password12", "Sample");
   await completeOnboarding(page);
   const botId = activeBotId(page);
   await rpc(page, "onboarding/dismissFocus", { botId });
