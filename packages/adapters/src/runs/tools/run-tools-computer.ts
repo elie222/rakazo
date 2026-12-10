@@ -487,7 +487,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
       const { executionId } = call;
       await recordLoginFills(
         deps.prisma,
-        run,
+        { ...run, computerId: ctx.computer.stored.id },
         { actions: args.actions, executionId, filledAt },
         loginFills,
         result,

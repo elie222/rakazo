@@ -183,7 +183,7 @@ export async function checkCard(
   // computer until the code is typed.
   const adjacency = await loginAdjacent(
     db,
-    { ...fill, runId: run.id, botId: run.botId },
+    { ...fill, runId: run.id, botId: run.botId, userId: run.userId },
     { messageId: message.id, threadId: message.threadId, createdAt: message.createdAt },
     now,
   );

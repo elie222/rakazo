@@ -16,17 +16,16 @@ type Fill = {
 type Act = { executionId: string; kinds: string[] };
 
 const ORIGIN = "https://login.finch.example.test";
-const RUN = { id: "run-1", userId: "user-1", spaceId: "space-1", botId: "bot-1" };
+const RUN = { id: "run-1", userId: "user-1", spaceId: "space-1", computerId: "computer-1" };
 const LABELS = ["Username", "Password"];
 
-/** The four tables the recorder touches, kept in memory. */
+/** The tables the recorder touches, kept in memory. */
 function tables(relay: { revokedAt: Date | null } | null, labs: string[] = ["texted_codes"]) {
   const fills: Fill[] = [];
   const acts: Act[] = [];
   const db = {
     textedCodeRelay: { findUnique: async () => relay },
     user: { findUnique: async () => ({ labs }) },
-    bot: { findUnique: async () => ({ computerId: "computer-1" }) },
     runLoginFill: {
       deleteMany: async () => ({ count: 0 }),
       findMany: async ({ where }: { where: { filledAt: { gte: Date; lt: Date } } }) =>

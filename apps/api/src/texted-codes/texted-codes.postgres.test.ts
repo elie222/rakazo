@@ -18,6 +18,7 @@ import {
   deleteRunSecretsInTransaction,
   holdComputerForCodeCard,
   installSecurityEventStore,
+  memberComputerScopeKey,
   pauseRunForInput,
   runAsSystem,
   runAsTenant,
@@ -1491,6 +1492,50 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
           reason: "computer_busy",
         });
       }
+  });
+
+  it("judges a private chat's run on its member's own computer for the bot", async () => {
+    /** A card whose run signed in on its member's own computer, while another bot works on the bot's. */
+    const privateCard = async (owner: Person) => {
+      const card = await codeCard(owner);
+      await codeCard(owner, {
+        computerId: card.computerId,
+        fill: false,
+        cardAgoMs: 0,
+        status: "running",
+      });
+      const own = await system.computer.create({
+        data: {
+          spaceId: owner.spaceId,
+          userId: owner.userId,
+          scopeKey: memberComputerScopeKey(card.bot.id, owner.userId),
+          homeKey: `tcr-${randomUUID()}`,
+          kind: "docker",
+          scope: "member",
+        },
+      });
+      // As the recorder writes it: the computer the calls ran on.
+      const where = { runId: card.run.id };
+      await system.runLoginFill.updateMany({ where, data: { computerId: own.id } });
+      await system.runBrowserAct.updateMany({ where, data: { computerId: own.id } });
+      return card;
+    };
+    const ada = await person("ada");
+    const relay = await pair(ada);
+    expect(await post(relay, await privateCard(ada))).toMatchObject({ status: "offered" });
+    // Another run of the same bot, working now, may be on that computer.
+    const bea = await person("bea");
+    const beaRelay = await pair(bea);
+    const card = await privateCard(bea);
+    const other = await codeCard(bea, { fill: false, cardAgoMs: 0 });
+    await system.run.update({
+      where: { id: other.run.id },
+      data: { botId: card.bot.id, status: "running" },
+    });
+    expect(await post(beaRelay, card)).toMatchObject({
+      status: "refused",
+      reason: "computer_busy",
+    });
   });
 
   it("says on the card when another run keeps the computer busy", async () => {

@@ -35,10 +35,7 @@ export type ResolvedLoginStep = {
   filled?: { label: string; labels: string[] };
 };
 
-type RecordDb = Pick<
-  PrismaClient,
-  "textedCodeRelay" | "user" | "runLoginFill" | "runBrowserAct" | "bot"
->;
+type RecordDb = Pick<PrismaClient, "textedCodeRelay" | "user" | "runLoginFill" | "runBrowserAct">;
 
 /**
  * After one browser_act call: records each saved login whose steps the page completed, and
@@ -48,7 +45,8 @@ type RecordDb = Pick<
  */
 export async function recordLoginFills(
   prisma: RecordDb,
-  run: { id: string; userId: string; spaceId: string; botId: string },
+  /** `computerId`: the computer the call ran on, its bot's or in a private chat the member's own. */
+  run: { id: string; userId: string; spaceId: string; computerId: string },
   call: { actions: unknown; executionId: string; filledAt: Date },
   steps: readonly ResolvedLoginStep[],
   result: unknown,
@@ -68,18 +66,13 @@ export async function recordLoginFills(
         select: { labs: true },
       });
       if (!hasLab(resolveLabs(user?.labs, deploymentLabs), "texted_codes")) return;
-      const bot = await prisma.bot.findUnique({
-        where: { id: run.botId },
-        select: { computerId: true },
-      });
-      const computerId = bot?.computerId ?? null;
       const before = new Date(call.filledAt.getTime() - LOGIN_RECORD_RETENTION_MS);
       await prisma.runLoginFill.deleteMany({
         where: { userId: run.userId, filledAt: { lt: before } },
       });
       await prisma.runBrowserAct.deleteMany({ where: { userId: run.userId, at: { lt: before } } });
-      await recordFills(prisma, run, call, computerId, steps, result);
-      await recordAct(prisma, run, call, computerId);
+      await recordFills(prisma, run, call, run.computerId, steps, result);
+      await recordAct(prisma, run, call, run.computerId);
     })(),
   );
 }
@@ -88,7 +81,7 @@ async function recordFills(
   prisma: RecordDb,
   run: { id: string; userId: string; spaceId: string },
   call: { executionId: string; filledAt: Date },
-  computerId: string | null,
+  computerId: string,
   steps: readonly ResolvedLoginStep[],
   result: unknown,
 ) {
@@ -160,7 +153,7 @@ async function recordAct(
   prisma: RecordDb,
   run: { id: string; userId: string; spaceId: string },
   call: { actions: unknown; executionId: string; filledAt: Date },
-  computerId: string | null,
+  computerId: string,
 ) {
   const live = await prisma.runLoginFill.findFirst({
     where: {

@@ -1,6 +1,6 @@
 import { WORKING_RUN_STATUSES } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { FILL_TO_CODE_CARD_MS, readJsonColumn } from "@rakazo/db";
+import { FILL_TO_CODE_CARD_MS, memberComputerScopeKey, readJsonColumn } from "@rakazo/db";
 import { z } from "zod";
 
 const ToolCallPayload = z.object({ name: z.string(), executionId: z.string() });
@@ -51,7 +51,7 @@ const BUSY_RUN_STATUSES = [
 
 type Db = Pick<
   Prisma.TransactionClient,
-  "event" | "runBrowserAct" | "runLoginFill" | "bot" | "run" | "computerExecutionLease"
+  "event" | "runBrowserAct" | "runLoginFill" | "bot" | "run" | "computerExecutionLease" | "computer"
 >;
 
 export async function loginAdjacent(
@@ -59,13 +59,15 @@ export async function loginAdjacent(
   fill: {
     runId: string;
     botId: string;
+    /** The run's user. */
+    userId: string;
     executionId: string;
     /** The saved login typed. */
     vaultCredentialId: string;
     filledAt: Date;
     /** The calls of earlier fills this one completes, for a login typed over several calls. */
     combinedFrom: string[];
-    /** The computer the bot was on when the login was typed. */
+    /** The computer the login was typed on. */
     computerId: string | null;
   },
   card: { messageId: string; threadId: string; createdAt: Date },
@@ -203,17 +205,23 @@ async function sameSignIn(
  * or that called a tool or acted on the page since the login's first call started, counts; one only
  * waiting on the person's answer to a card does not. One that did so just before (OTHER_RUN_SLACK_MS) counts too, unless it
  * had already finished by then (Run.completedAt, which every path that ends a run sets). A fill with
- * no recorded computer, or a bot that has since moved to another computer, cannot be judged.
+ * no recorded computer, or a bot that has since moved to another computer, cannot be judged. A
+ * private chat's run works on its member's own computer for that bot, which only the bot's runs use.
  */
 async function otherRunOnComputer(
   db: Db,
-  fill: { runId: string; botId: string; computerId: string | null },
+  fill: { runId: string; botId: string; userId: string; computerId: string | null },
   from: Date,
   to: Date,
 ): Promise<boolean | "unknown"> {
-  if (!fill.computerId) return "unknown";
-  const bot = await db.bot.findUnique({ where: { id: fill.botId }, select: { computerId: true } });
-  if (bot?.computerId !== fill.computerId) return "unknown";
+  const { computerId } = fill;
+  if (!computerId) return "unknown";
+  const [bot, computer] = await Promise.all([
+    db.bot.findUnique({ where: { id: fill.botId }, select: { computerId: true } }),
+    db.computer.findUnique({ where: { id: computerId }, select: { scopeKey: true } }),
+  ]);
+  const memberOwn = computer?.scopeKey === memberComputerScopeKey(fill.botId, fill.userId);
+  if (!memberOwn && bot?.computerId !== computerId) return "unknown";
   // While the card's run still holds its bot's lease on the computer (a code card keeps it, see
   // holdComputerForCodeCard), and took it before the login started, none of the bot's other runs
   // can have used the computer since the login, whatever their state, and a call they recorded was
@@ -223,7 +231,7 @@ async function otherRunOnComputer(
   const [lease, run] = await Promise.all([
     db.computerExecutionLease.findFirst({
       where: {
-        computerId: fill.computerId,
+        computerId,
         botId: fill.botId,
         runId: fill.runId,
         expiresAt: { gt: to },
@@ -233,12 +241,16 @@ async function otherRunOnComputer(
     db.run.findUnique({ where: { id: fill.runId }, select: { computerUseStartedAt: true } }),
   ]);
   const held = Boolean(lease && run?.computerUseStartedAt && run.computerUseStartedAt <= from);
-  const sharing = (
-    await db.bot.findMany({
-      where: { computerId: fill.computerId, ...(held ? { id: { not: fill.botId } } : {}) },
-      select: { id: true },
-    })
-  ).map((entry) => entry.id);
+  const sharing = memberOwn
+    ? held
+      ? []
+      : [fill.botId]
+    : (
+        await db.bot.findMany({
+          where: { computerId, ...(held ? { id: { not: fill.botId } } : {}) },
+          select: { id: true },
+        })
+      ).map((entry) => entry.id);
   const active = await db.run.findFirst({
     where: {
       botId: { in: sharing },
@@ -265,7 +277,7 @@ async function otherRunOnComputer(
       // A browser act recorded on this computer by any other run, whichever bot it was then.
       db.runBrowserAct.findMany({
         where: {
-          computerId: fill.computerId,
+          computerId,
           runId: { not: fill.runId },
           at: { gte, lt, lte },
         },

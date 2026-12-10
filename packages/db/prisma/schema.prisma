@@ -3449,7 +3449,7 @@ model RunLoginFill {
   executionId       String
   /// The calls of this run's earlier fills this one completes, in order.
   combinedFrom      String[]  @default([])
-  /// The computer the run's bot was on when the login was typed.
+  /// The computer the login was typed on: the bot's, or in a private chat the member's own.
   computerId        String?
 
   @@index([userId, filledAt])

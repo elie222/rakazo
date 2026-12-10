@@ -75,7 +75,8 @@ describePostgres("recordLoginFills (PostgreSQL)", () => {
     const labels = ["Username", "Password"];
     await recordLoginFills(
       prisma,
-      { id: run.id, userId, spaceId, botId: bot.id },
+      // The computer the call ran on, which in a private chat is not the bot's own.
+      { id: run.id, userId, spaceId, computerId: "computer-member" },
       { actions: [], executionId: "exec-1", filledAt: new Date() },
       labels.map((label, index) => ({
         origin: ORIGIN,
@@ -88,9 +89,9 @@ describePostgres("recordLoginFills (PostgreSQL)", () => {
     expect(
       await prisma.runLoginFill.findMany({
         where: { runId: run.id },
-        select: { origin: true, complete: true },
+        select: { origin: true, complete: true, computerId: true },
       }),
-    ).toEqual([{ origin: ORIGIN, complete: true }]);
+    ).toEqual([{ origin: ORIGIN, complete: true, computerId: "computer-member" }]);
     expect(await prisma.runBrowserAct.count({ where: { runId: run.id, at: old } })).toBe(0);
   });
 });
