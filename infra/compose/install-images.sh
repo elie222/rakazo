@@ -275,6 +275,20 @@ create_env() {
       "SANDBOX_SUPERVISOR_TOKEN="|"RAKAZO_UPDATER_TOKEN=")
         printf '%s=%s\n' "${line%%=*}" "$(openssl rand -hex 32)"
         ;;
+      "# COMPOSE_PROFILES=updater")
+        if [[ "$(uname -s)" == Linux ]]; then
+          printf 'COMPOSE_PROFILES=updater\n'
+        else
+          printf '%s\n' "$line"
+        fi
+        ;;
+      "# RAKAZO_DEPLOY_DIR=/srv/rakazo")
+        if [[ "$(uname -s)" == Linux ]]; then
+          printf 'RAKAZO_DEPLOY_DIR=%s\n' "$PWD"
+        else
+          printf '%s\n' "$line"
+        fi
+        ;;
       *)
         printf '%s\n' "$line"
         ;;
