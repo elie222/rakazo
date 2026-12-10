@@ -182,7 +182,10 @@ export async function resolveSessionForTarget(targetUrl: string) {
     }
     if (cookiesChecked) {
       try {
-        await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
+        const postProbeCookies = await session.defaultSession.cookies.get({ url: origin });
+        if (postProbeCookies.length === 0) {
+          await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
+        }
       } catch {
         // Best-effort cache; the next launch can re-check if writing fails.
       }
@@ -234,6 +237,8 @@ async function defaultSessionHasOriginData(
   try {
     await withAbort(probe.loadURL(origin), deadline.signal);
     if (probe.isDestroyed()) return "unknown";
+    const loadedUrl = probe.webContents.getURL?.();
+    if (loadedUrl && safeOrigin(loadedUrl) !== origin) return "unknown";
     const hasData = await withAbort(
       probe.webContents.executeJavaScript(`(async () => {
       if (localStorage.length > 0 || sessionStorage.length > 0) return true;
