@@ -62,6 +62,10 @@ export function buildStandalone() {
       service.networks = service.networks.filter((network) => network !== "control");
     }
   }
+  if (services.api?.environment) {
+    services.api.environment.RAKAZO_UPDATER_URL = "";
+    services.api.environment.RAKAZO_UPDATER_TOKEN = "";
+  }
   merged.networks = networks;
   merged.volumes = { ...base.volumes, ...overlay.volumes };
 

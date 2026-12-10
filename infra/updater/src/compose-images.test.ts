@@ -121,9 +121,12 @@ describe("the images compose file", () => {
       `${interpolated("RAKAZO_DEPLOY_DIR", "/srv/rakazo")}:${interpolated("RAKAZO_DEPLOY_DIR", "/srv/rakazo")}`,
     );
     expect(compose.services.api?.networks).toContain("control");
+    expect(compose.services.api?.environment?.RAKAZO_UPDATER_URL).toBe(
+      interpolated("RAKAZO_UPDATER_URL", "http://updater:7092"),
+    );
     expect(compose.services.api?.environment?.RAKAZO_UPDATER_TOKEN).toBe(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: this is the literal Compose expression
-      "${RAKAZO_UPDATER_URL:+${RAKAZO_UPDATER_TOKEN:-}}",
+      "${RAKAZO_UPDATER_TOKEN:-}",
     );
     expect(compose.services.worker?.environment?.RAKAZO_UPDATER_TOKEN).toBeUndefined();
   });
