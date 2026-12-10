@@ -3,6 +3,7 @@ import {
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
+  botMessageDeliveryNote,
   botMessageFailureAfterResult,
   botMessageHopExhausted,
   botMessageWaitingText,
@@ -237,6 +238,8 @@ export async function messageBot(
     deliveryKey?: string;
     /** Attachments filed under the recipient's chat, shown there and copied to its computer. */
     files?: Array<Extract<MessageBlock, { kind: "image" | "file" }>>;
+    /** Validated shared-computer paths listed in the message rather than attached as blocks. */
+    hasSharedFiles?: boolean;
   },
   /** An automatic return to the requester, with the sender's expected run status. */
   options?: { returnFrom?: "running" | "ended" | "waiting"; forceUnread?: boolean },
@@ -421,7 +424,8 @@ export async function messageBot(
           sourceContext.repliesToOwnUpdate &&
           isQuietPeerUpdate(sourceContext.intent) &&
           isQuietPeerUpdate(intent, Boolean(inferredRequestId)) &&
-          files.length === 0;
+          files.length === 0 &&
+          !input.hasSharedFiles;
         const inbound = await createThreadMessageInTransaction(tx, {
           threadId: targetThreadId,
           role: "user",
@@ -515,9 +519,7 @@ export async function messageBot(
     botId: target.id,
     name: target.name,
     delivered: message,
-    note: committed.runId
-      ? `Sent to ${target.name}. Delivery is async; a reply wakes you later as a new message. Continue independent work; send another update later only if it adds something new.`
-      : `Saved in ${target.name}'s chat without starting another run.`,
+    note: botMessageDeliveryNote(target.name, committed.runId !== undefined),
   };
 }
 

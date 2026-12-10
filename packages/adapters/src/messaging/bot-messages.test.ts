@@ -690,6 +690,18 @@ describe("messaging another bot", () => {
     expect(harness.tx.run.create).toHaveBeenCalledOnce();
   });
 
+  it("wakes the peer for a shared-computer file during an update exchange", async () => {
+    const harness = deps(updateExchange);
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "Updated the report.\n\nFiles on our shared computer:\n- report.md",
+      intent: "result",
+      hasSharedFiles: true,
+    });
+
+    expect(harness.tx.run.create).toHaveBeenCalledOnce();
+  });
+
   it("links a result sent in reply to an update to the still-open request", async () => {
     const harness = deps({
       ...updateExchange,
