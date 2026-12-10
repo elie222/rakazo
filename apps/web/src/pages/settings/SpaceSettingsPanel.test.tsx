@@ -8,16 +8,6 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-    Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
-      (value === 1 ? one : other).replace("#", String(value)),
-  };
-});
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -56,8 +46,12 @@ vi.mock("./SpaceSettingOverrides", () => ({
 vi.mock("../../components/spaces/SpaceMembersSettings", () => ({
   SpaceMembersSettings: () => <div data-testid="space-members-settings" />,
 }));
+vi.mock("./SpacePolicySettings", () => ({ SpacePolicySettings: () => null }));
 
-const client = vi.hoisted(() => ({ spaces: {} }));
+const client = vi.hoisted(() => ({
+  spaces: {},
+  bots: { list: async (): Promise<{ id: string; name: string }[]> => [] },
+}));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: client,
   rpcForSpace: () => client,
@@ -245,6 +239,21 @@ describe("SpaceSettingsPanel", () => {
     expect(container.querySelector("h2")?.textContent).toBe("Delete Support and its 2 bots?");
     await click("Delete");
     expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers to export only when the space has an active bot, not just archived ones", async () => {
+    // The server counts archived bots too, since deleting the space removes them.
+    const space = { id: "space-a", name: "Support", canRename: true, canDelete: true, botCount: 2 };
+    client.bots.list = async () => [];
+    await render({ space });
+    await act(async () => Promise.resolve());
+    expect(button("Export bots")).toBeUndefined();
+
+    client.bots.list = async () => [{ id: "bot-a", name: "Juniper" }];
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render({ space });
+    await vi.waitFor(() => expect(button("Export bots")).toBeDefined());
   });
 
   it("asks plainly when the space has no bots", async () => {

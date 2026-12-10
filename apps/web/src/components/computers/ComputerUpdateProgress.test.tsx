@@ -8,13 +8,6 @@ import { computerUpdates } from "../../lib/computers/computer-updates";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { ComputerUpdateProgress } from "./ComputerUpdateProgress";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => `${text}${part}${values[index] ?? ""}`, ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => ({
   Button: (props: ComponentProps<"button">) => <button {...props} />,
   Dialog: ({
@@ -39,6 +32,7 @@ vi.mock("@rakazo/ui-web", () => ({
   DialogContent: ({ children, ...props }: ComponentProps<"div">) => (
     <div {...props}>{children}</div>
   ),
+  DialogFooter: ({ children, ...props }: ComponentProps<"div">) => <div {...props}>{children}</div>,
   DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
   Spinner: () => <span />,
   cn: (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" "),
@@ -109,14 +103,14 @@ const openFailed = async () => {
 it("shows the failed recovery's error after its Recover press is refused", async () => {
   computer.recover.mockRejectedValueOnce(new Error("refused"));
   await openFailed();
-  await click("Recover computer");
+  await click("Restore last save");
   expect(failureShown()).toBe(true);
 });
 
 it("starts a recovery opened from bot settings without the earlier failure's error", async () => {
   computer.recover.mockRejectedValueOnce(new Error("refused"));
   await openFailed();
-  await click("Recover computer");
+  await click("Restore last save");
   expect(failureShown()).toBe(true);
 
   await closeDialog();
@@ -145,7 +139,7 @@ it("does not show a failed dismiss on a different update opened after it", async
 it("opens a failed update again without its earlier error", async () => {
   computer.recover.mockRejectedValueOnce(new Error("refused"));
   await openFailed();
-  await click("Recover computer");
+  await click("Restore last save");
   expect(failureShown()).toBe(true);
 
   await closeDialog();

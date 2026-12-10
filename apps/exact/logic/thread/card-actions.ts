@@ -9,7 +9,8 @@ import {
   takeoverComputerSettledState,
 } from "@rakazo/core/thread-cards";
 import type { Store } from "../../app.contract.d.ts";
-import { ApiError, Refusal, rethrowBake, rpc } from "../api/client.ts";
+import { ApiError, KEPT, Refusal, rethrowBake, rpc } from "../api/client.ts";
+import { mcpSignInRequest, mcpSignInUrl } from "../apps/mcp-sign-in.ts";
 import {
   APPROVE,
   CLOSE_CHOICE,
@@ -35,20 +36,24 @@ type Card = {
   threadId: string;
 };
 
-/** The draft as the card's fields hold it: to, then subject (an email's), then the message. */
+/** The draft as the card's fields hold it: to (not a post's), then subject (an email's), then the message. */
 function editedDraft(block: Extract<MessageBlock, { kind: "ask" }>, values: readonly string[]) {
   const kind = block.outgoingDraft?.values.kind;
   const [to = "", ...rest] = values.map((value) => value.trim());
   const parsed = OutgoingDraftValues.safeParse(
     kind === "email"
       ? { kind, to, subject: rest[0] ?? "", body: values[2] ?? "" }
-      : { kind: "message", to, body: values[1] ?? "" },
+      : kind === "post"
+        ? { kind, body: values[0] ?? "" }
+        : { kind: "message", to, body: values[1] ?? "" },
   );
   if (!parsed.success)
     throw new Refusal(
       kind === "email"
         ? "Add a valid address and a subject or message."
-        : "Add a recipient and a message.",
+        : kind === "post"
+          ? "Add a message."
+          : "Add a recipient and a message.",
     );
   return parsed.data;
 }
@@ -123,8 +128,9 @@ export async function answerCard(card: Card, optionId: string, values: readonly 
       threadId: card.threadId,
       messageId: message.id,
     };
-    if (optionId === APPROVE) await rpc(store, "mcp/assignments/approve", decision);
-    else await rpc(store, "mcp/assignments/dismiss", decision);
+    const options = { space: thread.snapshot?.spaceId };
+    if (optionId === APPROVE) await rpc(store, "mcp/assignments/approve", decision, options);
+    else await rpc(store, "mcp/assignments/dismiss", decision, options);
     thread.settled.set(rowId, optionId === APPROVE ? "connected" : "dismissed");
     return true;
   }
@@ -140,7 +146,10 @@ export async function answerCard(card: Card, optionId: string, values: readonly 
  * Starts the sign-in an app or server card asks for. "" for `url` when none is needed: an app
  * connected at once, or a server approved.
  */
-export async function beginCardSignIn(card: Card): Promise<{ url: string; connectionId: string }> {
+export async function beginCardSignIn(
+  card: Card,
+  native: boolean,
+): Promise<{ url: string; connectionId: string }> {
   const { store, message, block } = card;
   if (block.kind === "app_connect") {
     const request = appConnectRequest(block);
@@ -154,12 +163,27 @@ export async function beginCardSignIn(card: Card): Promise<{ url: string; connec
   }
   if (block.kind === "mcp_approval") {
     const botId = message.botId ?? (card.kind === "bot" ? card.id : "");
-    const begun = await rpc(store, "mcp/oauth/begin", {
-      serverId: block.serverId,
-      ...(botId ? { card: { botId, threadId: card.threadId, messageId: message.id } } : {}),
-    });
-    if (begun.status === "authorization_required")
-      return { url: begun.authorizationUrl, connectionId: block.serverId };
+    if (!botId) throw new Refusal("This server cannot be assigned without a bot.");
+    const approval = { botId, threadId: card.threadId, messageId: message.id };
+    const space = card.thread.snapshot?.spaceId ?? store.get(KEPT.space) ?? "";
+    const request = mcpSignInRequest(store, space);
+    const begun = await rpc(
+      store,
+      "mcp/oauth/begin",
+      {
+        serverId: block.serverId,
+        card: approval,
+        ...(native ? { client: "exact" } : {}),
+      },
+      request,
+    );
+    if (begun.status === "authorization_required") {
+      const url = await mcpSignInUrl(store, request, block.serverId, begun, native, {
+        kind: card.kind,
+        id: card.id,
+      });
+      return { url, connectionId: native ? "" : block.serverId };
+    }
     await answerCard(card, APPROVE, []);
     return { url: "", connectionId: block.serverId };
   }

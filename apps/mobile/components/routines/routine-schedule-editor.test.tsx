@@ -4,9 +4,6 @@ import { expect, it, vi } from "vitest";
 import { RoutineScheduleEditor } from "./routine-schedule-editor";
 
 vi.mock("../../lib/i18n/i18n", () => ({ useUiLocale: () => "en" }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-}));
 vi.mock("../ui/menu-picker", () => ({ MenuPicker: () => null }));
 vi.mock("../settings/settings-group", () => ({
   SettingsGroup: () => null,

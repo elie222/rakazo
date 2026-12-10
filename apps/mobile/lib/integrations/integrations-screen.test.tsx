@@ -68,6 +68,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ destructive: "red", success: "green", warning: "orange" }),
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
@@ -223,6 +224,10 @@ vi.mock("react-native", () => {
     useWindowDimensions: () => ({ width: 390 }),
     Alert: { alert: vi.fn() },
     Linking: { openURL: vi.fn() },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
   };
 });
 
@@ -716,11 +721,11 @@ it("keeps loaded plugins showing while the screen reads them again", async () =>
 });
 
 it("waits for the new Space's plugins after a switch with a cached empty catalog", async () => {
-  const guidance = "Managed apps haven’t been enabled on this server.";
   await render();
   await act(async () => catalog.resolve([]));
   await settle();
-  expect(container.textContent).toContain(guidance);
+  await searchFor("missing");
+  expect(container.textContent).toContain("No apps match your search.");
   state.focused = false;
   await render();
   state.space = "space-b";
@@ -731,12 +736,12 @@ it("waits for the new Space's plugins after a switch with a cached empty catalog
   state.focused = true;
   await render();
   expect(container.querySelector('[data-testid="integrations-loading"]')).toBeNull();
-  expect(container.textContent).not.toContain(guidance);
+  expect(container.textContent).not.toContain("No apps match your search.");
   await act(async () =>
     finishPlugins.resolve({ entries: [], unavailableRegistries: [], skippedEntries: 0 }),
   );
   await settle();
-  expect(container.textContent).toContain(guidance);
+  expect(container.textContent).toContain("No apps match your search.");
 });
 
 it.each(["rename", "revoke", "uninstall", "connect"])(

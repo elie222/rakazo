@@ -2,6 +2,7 @@ import type { UsageBreakdownInput, UsageDateRange } from "@rakazo/contracts";
 import {
   usageBotLabel,
   usageFormatters,
+  usageHistoryBars,
   usageModelCatalog,
   usageModelKey,
   usageModelLabels,
@@ -116,12 +117,16 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport" | "usageAl
               cost: cost(row.costUsd),
             }))
           : [],
-        history: report.overTime.map((point) => ({
-          key: point.date,
-          label: date(point.date),
-          detail: "",
-          count: `${count(point.totalTokens)} tokens`,
-          cost: cost(point.costUsd),
+        history: usageHistoryBars(report.overTime).map((point) => ({
+          line: {
+            key: point.date,
+            label: date(point.date),
+            detail: "",
+            count: `${count(point.totalTokens)} tokens`,
+            cost: cost(point.costUsd),
+          },
+          height: point.barHeight,
+          unknown: point.unknownTokens,
         })),
       };
     } catch (error) {

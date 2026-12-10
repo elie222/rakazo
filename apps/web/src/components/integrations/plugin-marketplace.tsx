@@ -7,25 +7,51 @@ import type {
   PluginPart,
   PluginPreview,
 } from "@rakazo/contracts";
-import { mcpServerConnection, mcpServerNeedsSignIn, PluginPreviewSchema } from "@rakazo/contracts";
+import {
+  MCP_OAUTH_CLIENT_REQUIRED,
+  mcpServerConnection,
+  mcpServerNeedsSignIn,
+  PluginPreviewSchema,
+} from "@rakazo/contracts";
 import {
   activeOrganizationForSpace,
   canShareWithOrganization,
   installedPluginParts,
+  organizationOfSpace,
   pluginInstallIsReadOnly,
   pluginInstallScope,
   pluginSite,
   selectPluginInstall,
 } from "@rakazo/core";
-import { Button, Checkbox, Field, FieldLabel, Spinner } from "@rakazo/ui-web";
-import { ArrowUpRight, Check, ChevronLeft, FileText, Plug } from "lucide-react";
+import { Button, Checkbox, Field, FieldLabel, SectionHeading, Spinner } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Check,
+  CheckSquare,
+  Code2,
+  Database,
+  FileText,
+  Megaphone,
+  MessageSquare,
+  Palette,
+  Plug,
+  Server,
+  Sparkles,
+  TrendingUp,
+  Users,
+  Wallet,
+} from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";
-import { rpc } from "../../lib/query/rpc";
+import { useSpaceQueries } from "../../lib/query/query";
+import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import type { ErrorDetails } from "../../lib/query/user-error";
-import { errorDetails } from "../../lib/query/user-error";
+import { errorCode, errorDetails } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { ErrorNotice } from "../ErrorNotice";
+import { McpOAuthClientSetup } from "./McpOAuthClientSetup";
 import { AvailabilityControl, reachesOtherSpaces, useOwnSpaces } from "./space-availability";
 import { useCatalogIconVisibility } from "./use-catalog-icon-visibility";
 
@@ -36,6 +62,7 @@ export type PluginSelection = {
   organization?: boolean;
   name: string;
   description?: string;
+  category?: string | null;
   logo?: string | null;
   site?: string | null;
 };
@@ -46,21 +73,39 @@ export function pluginSelection(entry: PluginMarketplaceEntry): PluginSelection 
     installedSource: entry.installedSource,
     name: entry.displayName,
     description: entry.description,
+    category: entry.category,
     logo: entry.logo,
     site: pluginSite(entry),
   };
 }
 
+const SKILL_CATEGORY_ICONS = {
+  code: Code2,
+  communication: MessageSquare,
+  data: Database,
+  design: Palette,
+  finance: Wallet,
+  marketing: Megaphone,
+  ops: Server,
+  people: Users,
+  productivity: CheckSquare,
+  sales: TrendingUp,
+} as const;
+
 export function PluginLogo({
   name,
   logo,
   site,
+  category,
+  fallbackIcon,
   large = false,
   defer = false,
 }: {
   name: string;
   logo?: string | null;
   site?: string | null;
+  category?: string | null;
+  fallbackIcon?: "skill";
   large?: boolean;
   defer?: boolean;
 }) {
@@ -70,6 +115,12 @@ export function PluginLogo({
   const favicon = useLinkFavicon(ready && !useLogo ? (site ?? "") : "");
   const src = ready ? (useLogo ? logo : favicon.icon) : null;
   const box = large ? "h-14 w-14 rounded-2xl text-heading2" : "h-10 w-10 rounded-xl text-body";
+  const CategoryIcon =
+    fallbackIcon === "skill"
+      ? category && category in SKILL_CATEGORY_ICONS
+        ? SKILL_CATEGORY_ICONS[category as keyof typeof SKILL_CATEGORY_ICONS]
+        : Sparkles
+      : null;
   return src ? (
     <img
       src={src}
@@ -85,7 +136,11 @@ export function PluginLogo({
       aria-hidden="true"
       className={`${box} grid shrink-0 place-items-center bg-accent font-semibold text-foreground`}
     >
-      {Array.from(name)[0]?.toUpperCase()}
+      {CategoryIcon ? (
+        <CategoryIcon size={large ? 24 : 18} className="text-muted-foreground" />
+      ) : (
+        Array.from(name)[0]?.toUpperCase()
+      )}
     </div>
   );
 }
@@ -105,6 +160,8 @@ export function PluginRow({
   description,
   logo,
   site,
+  category,
+  fallbackIcon,
   installed,
   onOpen,
 }: {
@@ -112,6 +169,8 @@ export function PluginRow({
   description: string;
   logo?: string | null;
   site?: string | null;
+  category?: string | null;
+  fallbackIcon?: "skill";
   installed: boolean;
   onOpen: () => void;
 }) {
@@ -119,7 +178,14 @@ export function PluginRow({
   return (
     <div data-testid="plugin-row" className={`${ROW_SHELL} ${ROW_HOVER}`}>
       <button type="button" onClick={onOpen} className={ROW_BUTTON}>
-        <PluginLogo name={name} logo={logo} site={site} defer />
+        <PluginLogo
+          name={name}
+          logo={logo}
+          site={site}
+          category={category}
+          fallbackIcon={fallbackIcon}
+          defer
+        />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body-lg font-medium text-foreground">{name}</span>
           {description ? (
@@ -180,8 +246,19 @@ export function PluginDetail({
   onChanged: () => Promise<unknown>;
 }) {
   const { t } = useLingui();
+  const client = useSpaceRpc();
+  const boundSpaceId = useBoundSpaceId();
+  const queries = useSpaceQueries();
   const organizationList = useOrganizations();
-  const canShare = canShareWithOrganization(activeOrganizationForSpace(organizationList));
+  const me = useQuery({
+    ...queries.me.queryOptions(),
+    enabled: boundSpaceId === null,
+  }).data;
+  const organization =
+    boundSpaceId === undefined
+      ? activeOrganizationForSpace(organizationList)
+      : organizationOfSpace(organizationList.organizations, boundSpaceId ?? me?.spaceId);
+  const canShare = canShareWithOrganization(organization);
   const organizationScopeId = useId();
   const [forOrganization, setForOrganization] = useState(false);
   const organizationScope = pluginInstallScope(selection.organization, canShare, forOrganization);
@@ -193,6 +270,7 @@ export function PluginDetail({
   const [recipe, setRecipe] = useState<{ name: string; content: string | null } | null>(null);
   const [allSkills, setAllSkills] = useState(false);
   const [noAuth, setNoAuth] = useState(new Set<string>());
+  const [editingOAuthId, setEditingOAuthId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const live = useRef(true);
   const spaceCount = useOwnSpaces().length;
@@ -226,7 +304,7 @@ export function PluginDetail({
     setPreview(null);
     setError(null);
     setPreviewLoading(true);
-    rpc.capabilities
+    client.capabilities
       .pluginPreview({ source: selection.source })
       .then((result) => {
         if (!cancelled) setPreview(result);
@@ -240,7 +318,7 @@ export function PluginDetail({
     return () => {
       cancelled = true;
     };
-  }, [selection.source, installed, attempt]);
+  }, [client, selection.source, installed, attempt]);
 
   async function run(key: string, action: () => Promise<unknown>, failure: string) {
     setPending(key);
@@ -259,9 +337,9 @@ export function PluginDetail({
     run(
       key,
       async () => {
-        if (install) await rpc.capabilities.pluginParts({ id: install.id, parts: next });
+        if (install) await client.capabilities.pluginParts({ id: install.id, parts: next });
         else if (preview)
-          await rpc.capabilities.install({
+          await client.capabilities.install({
             kind: "plugin",
             name: preview.name,
             source: preview.pinnedSource ?? selection.source,
@@ -284,12 +362,21 @@ export function PluginDetail({
     run(
       server.id,
       async () => {
-        const result = await connectMcpOauth(server.id);
-        if (!live.current) return;
-        if (result === "authorization_not_requested")
-          setNoAuth((current) => new Set([...current, server.id]));
-        if (result === "cancelled") setError(errorDetails(t`Sign-in cancelled. Try again.`));
-        await onChanged();
+        try {
+          const result = await connectMcpOauth(server.id, boundSpaceId);
+          if (!live.current) return;
+          if (result === "authorization_not_requested")
+            setNoAuth((current) => new Set([...current, server.id]));
+          if (result === "cancelled") setError(errorDetails(t`Sign-in cancelled. Try again.`));
+          await onChanged();
+        } catch (err) {
+          if (errorCode(err) === MCP_OAUTH_CLIENT_REQUIRED && server.manageable !== false) {
+            if (live.current) setEditingOAuthId(server.id);
+            await onChanged();
+            return;
+          }
+          throw err;
+        }
       },
       t`Could not sign in`,
     );
@@ -299,7 +386,7 @@ export function PluginDetail({
     run(
       server.id,
       async () => {
-        await rpc.mcp.assignments.approve({ botId: activeBotId, serverId: server.id });
+        await client.mcp.assignments.approve({ botId: activeBotId, serverId: server.id });
         await onChanged();
       },
       t`Could not enable tools`,
@@ -312,14 +399,14 @@ export function PluginDetail({
     if (recipe?.name === name) return setRecipe(null);
     setRecipe({ name, content: null });
     try {
-      const entry = (await rpc.agentSkills.list()).find(
+      const entry = (await client.agentSkills.list()).find(
         (row) =>
           row.source === "plugin" &&
           row.installId === install?.id &&
           row.name.toLowerCase() === name.toLowerCase(),
       );
       if (!entry) throw new Error(t`Could not load skill`);
-      const skill = await rpc.agentSkills.get({ skillId: entry.id });
+      const skill = await client.agentSkills.get({ skillId: entry.id });
       if (live.current)
         setRecipe((open) => (open?.name === name ? { name, content: skill.content } : open));
     } catch (err) {
@@ -335,7 +422,7 @@ export function PluginDetail({
   const notAdded = [
     ...(detail?.skipped ?? [])
       .filter((entry) => entry.kind !== "unsupported_field")
-      .map((entry) => entry.name),
+      .map((entry) => (entry.reason ? `${entry.name} (${entry.reason})` : entry.name)),
     ...(detail?.builtinNames ?? []).map((name) => t`${name} (same name as a built-in skill)`),
   ];
   const prefix = `${detail?.name ?? ""}: `;
@@ -400,7 +487,7 @@ export function PluginDetail({
       <Button
         size="lg"
         className="px-5"
-        disabled={busy || !ready}
+        disabled={busy || !ready || (skillPack && skills.length === 0)}
         onClick={() =>
           void setParts("header", toggle(headerPart, true), t`Could not install plugin`)
         }
@@ -432,18 +519,20 @@ export function PluginDetail({
           disabled={busy}
           onClick={onBack}
         >
-          <ChevronLeft />
+          <ArrowLeft className="rtl:rotate-180" />
         </Button>
         <PluginLogo
           name={selection.name}
           logo={managed?.logo ?? selection.logo}
           site={selection.site}
+          category={selection.category}
+          fallbackIcon={skillsOnly ? "skill" : undefined}
           large
         />
         <div className="min-w-0 flex-1 pt-1">
-          <h2 className="truncate text-heading2 font-semibold text-foreground">
+          <SectionHeading as="h2" variant="heading" className="truncate">
             {managed?.name ?? selection.name}
-          </h2>
+          </SectionHeading>
           <a
             href={sourceHref(selection.installedSource, detail?.resolvedSha)}
             target="_blank"
@@ -509,10 +598,10 @@ export function PluginDetail({
 
       {!skillsOnly && (managed || connectorCount) ? (
         <section>
-          <h3 className="mb-2 flex gap-2 px-1 text-body font-medium text-foreground">
+          <SectionHeading variant="title" className="mb-2 flex gap-2 px-1">
             <Trans>Apps</Trans>
             <span className="text-muted-foreground">{managed ? 1 : connectorCount}</span>
-          </h3>
+          </SectionHeading>
           <ul className="divide-y divide-border/60 rounded-xl border border-border/70">
             {managed ? (
               <li className="flex items-center gap-3 px-4 py-3">
@@ -528,61 +617,98 @@ export function PluginDetail({
                 ) : null}
               </li>
             ) : servers.length ? (
-              servers.map((server) => (
-                <li
-                  key={server.id}
-                  aria-label={server.name}
-                  className="flex items-center gap-3 px-4 py-3"
-                >
-                  <Plug size={16} className="shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body-lg font-medium">
-                      {server.name.startsWith(prefix)
-                        ? server.name.slice(prefix.length)
-                        : server.name}
-                    </span>
-                    <span className="block truncate text-body-sm text-muted-foreground">
-                      {server.endpoint}
-                    </span>
-                  </span>
-                  {mcpServerConnection(server) === "connected" ? (
-                    <Check role="img" aria-label={t`Connected`} className="size-4 text-success" />
-                  ) : server.manageable === false ||
-                    noAuth.has(server.id) ||
-                    !mcpServerNeedsSignIn(server) ? null : (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => void signIn(server)}
-                    >
-                      {pending === server.id ? (
-                        <Trans>Connecting…</Trans>
-                      ) : server.oauthStatus === "reconnect" ? (
-                        <Trans>Reconnect</Trans>
-                      ) : (
-                        <Trans>Sign in</Trans>
-                      )}
-                    </Button>
-                  )}
-                  {activeBotId && !server.organization ? (
-                    assigned.has(server.id) ? (
-                      <span className="text-body-sm text-muted-foreground">
-                        <Trans>In this bot</Trans>
+              servers.map((server) => {
+                const state = mcpServerConnection(server);
+                const manageable = server.manageable !== false;
+                const needsClient = state === "needs_client";
+                const showSetup = manageable && (needsClient || editingOAuthId === server.id);
+                const authorizationServer =
+                  server.oauthAuthorizationServer ??
+                  detail?.mcpServers.find((entry) => entry.endpoint === server.endpoint)
+                    ?.oauthAuthorizationServer ??
+                  null;
+                return (
+                  <li key={server.id} aria-label={server.name} className="px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <Plug size={16} className="shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-body-lg font-medium">
+                          {server.name.startsWith(prefix)
+                            ? server.name.slice(prefix.length)
+                            : server.name}
+                        </span>
+                        <span className="block truncate text-body-sm text-muted-foreground">
+                          {server.endpoint}
+                        </span>
                       </span>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => void enable(server)}
-                      >
-                        <Trans>Use in this bot</Trans>
-                      </Button>
-                    )
-                  ) : null}
-                </li>
-              ))
+                      {state === "connected" ? (
+                        <Check
+                          role="img"
+                          aria-label={t`Connected`}
+                          className="size-4 text-success"
+                        />
+                      ) : !manageable ||
+                        needsClient ||
+                        noAuth.has(server.id) ||
+                        !mcpServerNeedsSignIn(server) ? null : (
+                        <>
+                          {server.oauthClientId && !showSetup ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() => setEditingOAuthId(server.id)}
+                            >
+                              <Trans>Edit OAuth client</Trans>
+                            </Button>
+                          ) : null}
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() => void signIn(server)}
+                          >
+                            {pending === server.id ? (
+                              <Trans>Connecting…</Trans>
+                            ) : server.oauthStatus === "reconnect" ? (
+                              <Trans>Reconnect</Trans>
+                            ) : (
+                              <Trans>Sign in</Trans>
+                            )}
+                          </Button>
+                        </>
+                      )}
+                      {activeBotId && !server.organization ? (
+                        assigned.has(server.id) ? (
+                          <span className="text-body-sm text-muted-foreground">
+                            <Trans>In this bot</Trans>
+                          </span>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() => void enable(server)}
+                          >
+                            <Trans>Use in this bot</Trans>
+                          </Button>
+                        )
+                      ) : null}
+                    </div>
+                    {showSetup ? (
+                      <McpOAuthClientSetup
+                        server={server}
+                        authorizationServer={authorizationServer}
+                        onSaved={async () => {
+                          if (live.current) setEditingOAuthId(null);
+                          await onChanged();
+                        }}
+                        onCancel={needsClient ? undefined : () => setEditingOAuthId(null)}
+                      />
+                    ) : null}
+                  </li>
+                );
+              })
             ) : (
               detail?.mcpServers.map((server) => (
                 <li key={server.name} className="flex items-center gap-3 px-4 py-3">
@@ -603,10 +729,10 @@ export function PluginDetail({
       {skills.length ? (
         <section data-testid="plugin-skills">
           <div className="mb-2 flex items-center justify-between gap-3 px-1">
-            <h3 className="flex gap-2 text-body font-medium text-foreground">
+            <SectionHeading variant="title" className="flex gap-2">
               <Trans>Skills</Trans>
               <span className="text-muted-foreground">{skills.length}</span>
-            </h3>
+            </SectionHeading>
             {skillPack || readOnly ? null : (
               <Button
                 variant="secondary"

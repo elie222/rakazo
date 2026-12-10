@@ -13,6 +13,7 @@ import type { SavedChatsScope } from "../inbox/saved-chats";
 import {
   currentSavedChatsScope,
   liveSavedChatsScope,
+  matchesSavedChat,
   readSavedThread,
   savedChatsScope,
   savedChatTarget,
@@ -39,6 +40,7 @@ export function useThreadSync({
   history,
   scroll,
   botId,
+  chatThreadId,
   groupId,
   messageId,
   readOnly,
@@ -58,6 +60,8 @@ export function useThreadSync({
   history: ThreadHistory;
   scroll: ThreadListScroll;
   botId?: string;
+  /** The bot's chat for this person, which changes when the bot switches to private chats. */
+  chatThreadId?: string;
   groupId?: string;
   /** A search hit to open the chat around. */
   messageId?: string;
@@ -99,17 +103,17 @@ export function useThreadSync({
   }
 
   /** Shows the chat's saved copy until live data for it arrives; never under a search jump. */
-  function showSavedThread(signal: AbortSignal) {
+  function showSavedThread(signal: AbortSignal): Promise<void> {
     const target = savedChatTarget({ botId, groupId });
     // Another chat's messages must never stay on screen under this chat's name.
-    if (snapRef.current && savedChatTarget(snapRef.current) !== target) {
+    if (snapRef.current && !matchesSavedChat(snapRef.current, target, chatThreadId)) {
       commitSnap(null);
       setShowingSaved(false);
     }
     const show = (scope: SavedChatsScope) => {
       const onScreen = snapRef.current;
       if (messageId || (onScreen && savedChatTarget(onScreen) === target)) return;
-      const saved = readSavedThread(scope, target);
+      const saved = readSavedThread(scope, target, chatThreadId);
       if (!saved) return;
       snapshotOrigin.current = scope;
       commitSnap(saved);
@@ -120,9 +124,9 @@ export function useThreadSync({
     const known = currentSavedChatsScope();
     if (known) {
       show(known);
-      return;
+      return Promise.resolve();
     }
-    void savedChatsScope().then((scope) => {
+    return savedChatsScope().then((scope) => {
       if (!signal.aborted && scope) show(scope);
     });
   }
@@ -205,6 +209,7 @@ export function useThreadSync({
 
   const liveSubscribed = useThreadLiveSubscription({
     botId,
+    chatThreadId,
     groupId,
     foreground,
     focused,
@@ -270,10 +275,13 @@ export function useThreadSync({
     if (!origin) return;
     const write = () => writeSavedThread(origin, target, latest);
     pendingSave.current = write;
+    // Use a longer debounce while a reply is actively streaming so synchronous disk writes
+    // do not stutter the JS thread on every pause, while still checkpointing durable messages.
+    const delayMs = latest.run?.status === "running" ? 2_500 : 600;
     const timer = setTimeout(() => {
       pendingSave.current?.();
       pendingSave.current = null;
-    }, 600);
+    }, delayMs);
     return () => clearTimeout(timer);
   }, [snap, showingSaved, botId, groupId]);
 

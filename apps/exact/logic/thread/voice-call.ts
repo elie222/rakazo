@@ -1,11 +1,15 @@
+import type { ThreadSnapshot } from "@rakazo/contracts";
 import { AppLocaleSchema } from "@rakazo/contracts";
 import {
   callClientNonce,
   callIsRinging,
+  callRunStatus,
   callTurn,
   createCallSendTracker,
+  isRunWorking,
   latestSpokenCallReply,
   newClientId,
+  nextWaitUnit,
   respondToIncomingCall,
 } from "@rakazo/core/call-client";
 import { displayName } from "@rakazo/core/display-name";
@@ -30,6 +34,7 @@ type Call = CallRecord & {
   token: string;
   language?: string;
   opening?: string;
+  waiting?: { replyId: string; runId?: string; previousMessageId: string; snapshotRequest: number };
   closedAt?: number;
   closing?: Promise<void>;
 };
@@ -39,9 +44,27 @@ let active: Call | undefined;
 
 function callPreferences(store: Store) {
   return {
+    sounds: store.get(KEPT.callSounds) !== "0",
+    waitingSound: store.get(KEPT.callWaitingSound) !== "0",
     greeting: store.get(KEPT.callGreeting) !== "0",
     autoLanguage: callAutoLanguagePreference.parse(store.get(KEPT.callAutoLanguage) ?? null),
   };
+}
+
+function spokenReply(snapshot: ThreadSnapshot, callId: string) {
+  return latestSpokenCallReply(
+    snapshot.messages.filter(
+      (message) =>
+        !message.id.startsWith("progress:") && message.blocks[0]?.kind !== "call_request",
+    ),
+    callId,
+  );
+}
+
+function lastCallUserMessage(snapshot: ThreadSnapshot, callId: string) {
+  return snapshot.messages.findLast(
+    (message) => message.role === "user" && message.callId === callId,
+  );
 }
 
 /** The pinned Exact host supports this lease but omits it from its generated Store type. */
@@ -210,6 +233,9 @@ export async function forgetVoiceCall(
 export const voiceCallSources: Pick<
   Sources,
   | "callPreferences"
+  | "saveCallSounds"
+  | "saveCallWaitingSound"
+  | "nextCallWaitingClip"
   | "saveCallGreeting"
   | "saveCallAutoLanguage"
   | "startVoiceCall"
@@ -221,6 +247,20 @@ export const voiceCallSources: Pick<
   | "recoverVoiceCalls"
 > = {
   callPreferences: (_args, store) => callPreferences(store),
+  saveCallSounds: ([enabled], store) =>
+    reply(async () => {
+      if (enabled) store.forget(KEPT.callSounds);
+      else store.set(KEPT.callSounds, "0");
+    }),
+  saveCallWaitingSound: ([enabled], store) =>
+    reply(async () => {
+      if (enabled) store.forget(KEPT.callWaitingSound);
+      else store.set(KEPT.callWaitingSound, "0");
+    }),
+  nextCallWaitingClip: ([last]) => {
+    const { pattern, tone } = nextWaitUnit(last);
+    return { pattern, src: `assets/calls/wait-${tone}-${String(pattern).padStart(2, "0")}.wav` };
+  },
   saveCallGreeting: ([enabled], store) =>
     reply(async () => {
       if (enabled) store.forget(KEPT.callGreeting);
@@ -235,6 +275,7 @@ export const voiceCallSources: Pick<
 
   startVoiceCall: async ([space, botId, botName, incomingId, expiresAt], store, storage) => {
     let id = "";
+    let sounds = false;
     let greeting = "";
     let settings = "";
     let settled = false;
@@ -362,12 +403,13 @@ export const voiceCallSources: Pick<
       }
       active = call;
       id = call.id;
+      sounds = preferences.sounds;
       if (!incomingId && preferences.greeting && botName.trim()) {
         const caller = displayName(profile.name, "").split(/\s+/u)[0];
         greeting = `Hello${caller ? ` ${caller}` : ""}, ${botName.trim()} here.`;
       }
     });
-    return { id, settings, error, settled, greeting };
+    return { id, settings, error, settled, greeting, sounds };
   },
 
   declineVoiceCall: async ([callId, expiresAt], store) => {
@@ -387,8 +429,16 @@ export const voiceCallSources: Pick<
     return { error, settled };
   },
 
-  readVoiceCall: async ([callId], store, storage) => {
-    const empty = { canSpeak: false, blocked: false, replyId: "", speech: "", ended: false };
+  readVoiceCall: async ([callId, turnRevision], store, storage) => {
+    const empty = {
+      canSpeak: false,
+      blocked: false,
+      replyId: "",
+      speech: "",
+      ended: false,
+      waiting: false,
+      turnRevision,
+    };
     const call = active;
     if (!call || call.id !== callId || call.closing) return empty;
     if (!(await readCallRecord(storage, callId))) return { ...empty, ended: true };
@@ -407,23 +457,46 @@ export const voiceCallSources: Pick<
     const thread = openThread("bot", call.botId);
     const snapshot = thread.snapshot;
     if (!snapshot) return empty;
-    const lastReply = latestSpokenCallReply(
-      snapshot.messages.filter(
-        (message) =>
-          !message.id.startsWith("progress:") && message.blocks[0]?.kind !== "call_request",
-      ),
-      callId,
-    );
+    const lastReply = spokenReply(snapshot, callId);
     const ended = snapshot.messages.some((message) =>
       message.blocks.some((block) => block.kind === "voice_call" && block.callId === callId),
     );
     const blocked = callPromptRefusal(callTurn(snapshot, "").kind) !== "";
+    const waiting = call.waiting;
+    if (waiting && (ended || blocked || (lastReply && lastReply.id !== waiting.replyId)))
+      call.waiting = undefined;
+    if (call.waiting && !call.waiting.runId) {
+      const sent = lastCallUserMessage(snapshot, callId);
+      // A new live message has its id and run before the saved snapshot supplies its sequence.
+      if (sent && sent.id !== call.waiting.previousMessageId) call.waiting.runId = sent.runId;
+    }
+    const runId = call.waiting?.runId;
+    const status = runId ? callRunStatus(snapshot, runId) : undefined;
+    // A snapshot requested after the receipt has had a chance to see that run, even if
+    // reconnecting skipped its terminal event. Live events alone can arrive before the run does.
+    if (
+      runId &&
+      (thread.terminalRuns.has(runId) ||
+        (call.waiting &&
+          thread.snapshotResponse > call.waiting.snapshotRequest &&
+          status === undefined))
+    ) {
+      call.waiting = undefined;
+    }
     return {
       canSpeak: thread.connected && !thread.stale && !blocked,
       blocked,
       replyId: lastReply?.id ?? (call.opening ? `opening:${call.id}` : ""),
       speech: lastReply ? speechFromBlocks(lastReply.blocks) : (call.opening ?? ""),
       ended,
+      waiting: Boolean(
+        call.waiting &&
+          store.get(KEPT.callWaitingSound) !== "0" &&
+          thread.connected &&
+          !thread.stale &&
+          (status === undefined || isRunWorking(status)),
+      ),
+      turnRevision,
     };
   },
 
@@ -440,6 +513,10 @@ export const voiceCallSources: Pick<
       const turn = callTurn(thread.snapshot, speech.trim());
       const refusal = callPromptRefusal(turn.kind);
       if (refusal) throw new Refusal(refusal);
+      const waiting = {
+        replyId: spokenReply(thread.snapshot, callId)?.id ?? "",
+        previousMessageId: lastCallUserMessage(thread.snapshot, callId)?.id ?? "",
+      };
       const clientNonce = callClientNonce(callId);
       const input = { botId, clientNonce };
       const sent =
@@ -455,7 +532,15 @@ export const voiceCallSources: Pick<
             : rpc(store, "threads/send", { ...input, text: speech.trim() }, call);
       const release = sends.track(callId, sent);
       try {
-        await sent;
+        const receipt = await sent;
+        const runId =
+          turn.kind === "answer" ? turn.runId : "runId" in receipt ? receipt.runId : undefined;
+        if (active === call && !call.closing && (runId || turn.kind === "follow_up"))
+          call.waiting = {
+            ...waiting,
+            runId: runId ?? undefined,
+            snapshotRequest: thread.snapshotRequest,
+          };
       } finally {
         release();
       }

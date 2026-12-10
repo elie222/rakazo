@@ -33,6 +33,13 @@ export class BoatApiError extends Error implements ResponseError {
   }
 }
 
+/** Boat refused a command because its working directory does not exist. */
+export function boatCwdMissing(error: unknown): boolean {
+  return (
+    error instanceof BoatApiError && /\bcwd must be an existing directory\b/i.test(error.message)
+  );
+}
+
 export function boatResumeInProgress(error: unknown): boolean {
   return (
     error instanceof BoatApiError &&
@@ -48,6 +55,15 @@ export function boatRetryableRefusal(error: unknown): boolean {
   const refusal = error instanceof SandboxUnresponsiveError ? error.cause : error;
   return refusal instanceof BoatApiError && refusal.retryable;
 }
+
+/** How long Boat asked to wait before resending a refused request, when it named one. */
+export function boatRetryAfterMs(error: unknown): number | undefined {
+  const refusal = error instanceof SandboxUnresponsiveError ? error.cause : error;
+  return refusal instanceof BoatApiError ? refusal.retryAfterMs : undefined;
+}
+
+// Boat refuses commands without running them while a sandbox finishes booting or restoring its disk.
+const BOAT_RETRYABLE_CONFLICT_CODES = new Set(["sandbox_restoring", "sandbox_starting"]);
 
 /** Boat's limit on API requests per minute from one IP address, across every endpoint. */
 const BOAT_IP_RATE_LIMIT = "IP_RATE_LIMIT_EXCEEDED";
@@ -254,15 +270,18 @@ export async function boatResponseError(
   const code = safeIdentifier(body?.code);
   const requestId = safeIdentifier(body?.requestId);
   const prefix = `Boat API request failed (HTTP ${response.status}${code ? `, ${code}` : ""})`;
-  const detail =
+  const fullMessage =
     typeof body?.message === "string"
       ? redactSecrets(body.message, secrets)
           .replace(/https?:\/\/[^\s<>"']+/gi, "[redacted URL]")
           .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]")
           .replace(/\s+/g, " ")
           .trim()
-          .slice(0, 512)
       : "";
+  const detail = fullMessage.slice(0, 512);
+  const retryable =
+    body?.retryable === true ||
+    (response.status === 409 && code !== undefined && BOAT_RETRYABLE_CONFLICT_CODES.has(code));
   return new BoatApiError(
     response,
     redactSecrets(
@@ -270,26 +289,33 @@ export async function boatResponseError(
       secrets,
     ),
     code,
-    response.status === 429 ? retryAfterMs(response, body) : undefined,
+    response.status === 429 || retryable ? retryAfterMs(response, body, fullMessage) : undefined,
     safeIdentifier(body?.window),
-    body?.retryable === true,
+    retryable,
   );
 }
 
 /**
- * The wait a 429 names: `retryAfter` seconds in the body or the `Retry-After` header on the
- * per-IP limit, or a start limit's `window` when that is the minute. Hour and day windows only
- * clear by starting less, so they name no wait.
+ * The wait a 429 or retryable 409 names: `retryAfter` seconds in the body, the `Retry-After`
+ * header, a `"Try again in N s"` hint on a conflict refusal, or a start limit's `window` when
+ * that is the minute. Hour and day windows only clear by starting less, so they name no wait.
  */
 function retryAfterMs(
   response: Response,
   body: Record<string, unknown> | undefined,
+  detail: string,
 ): number | undefined {
-  const ms =
-    typeof body?.retryAfter === "number"
+  const bodyMs =
+    typeof body?.retryAfter === "number" && Number.isFinite(body.retryAfter) && body.retryAfter > 0
       ? Math.ceil(body.retryAfter * 1_000)
-      : (parseRetryAfter(response.headers.get("Retry-After")) ?? 0);
+      : 0;
+  const headerMs = Math.max(parseRetryAfter(response.headers.get("Retry-After")) ?? 0, 0);
+  const detailMatch =
+    response.status === 409 ? /\btry again in (\d+(?:\.\d+)?)\s*s\b/i.exec(detail) : null;
+  const detailMs = detailMatch ? Math.max(Math.ceil(Number(detailMatch[1]) * 1_000), 0) : 0;
+  const ms = bodyMs || headerMs || detailMs;
   if (ms > 0 && Number.isFinite(ms)) return Math.min(ms, BOAT_MAX_RETRY_AFTER_MS);
+  if (response.status !== 429) return undefined;
   return body?.code === BOAT_IP_RATE_LIMIT || body?.window === "minute"
     ? BOAT_RATE_WINDOW_MS
     : undefined;

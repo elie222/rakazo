@@ -12,6 +12,8 @@ import { credentialDigest } from "../secrets/credential-digest.js";
 import { MessagingSendError, messagingAddresses } from "./chat-sdk-surface.js";
 
 type CachedSurface = {
+  /** As last loaded: inbound messages go to the bot it names now. */
+  installation: MessagingInstallation;
   workspaceId: string;
   digest: string;
   surface: MessagingSurface;
@@ -44,6 +46,27 @@ export class InstalledMessagingSurface implements MessagingSurface {
       ...(this.fallback?.platforms().filter((p) => p.provider !== provider) ?? []),
       { provider, capabilities, ...(outbound ? { outbound } : {}) },
     ];
+  }
+  async resolvePlatforms() {
+    const { provider, capabilities, outbound } = this.provider;
+    const base = (await this.fallback?.resolvePlatforms?.()) ?? this.fallback?.platforms() ?? [];
+    return [
+      ...base.filter((p) => p.provider !== provider),
+      { provider, capabilities, ...(outbound ? { outbound } : {}) },
+    ];
+  }
+  async describePlatform(provider: string) {
+    if (provider === this.provider.provider) {
+      const { capabilities, outbound } = this.provider;
+      return { provider, capabilities, ...(outbound ? { outbound } : {}) };
+    }
+    if (this.fallback?.describePlatform) return await this.fallback.describePlatform(provider);
+    const base = (await this.fallback?.resolvePlatforms?.()) ?? this.fallback?.platforms() ?? [];
+    return base.find((p) => p.provider === provider);
+  }
+  canSendDirect(provider: string, target: { address: string; lastInboundAt: Date | null }) {
+    if (provider === this.provider.provider) return true;
+    return this.fallback?.canSendDirect?.(provider, target) ?? true;
   }
   async resolveAddresses(signal?: AbortSignal): Promise<Record<string, string>> {
     const addresses =
@@ -159,6 +182,34 @@ export class InstalledMessagingSurface implements MessagingSurface {
     );
   }
 
+  async getMessageLink(threadId: string, handle: string, context: AdapterContext) {
+    const scoped = await this.resolve(threadId, context);
+    if (!scoped) return (await this.fallback?.getMessageLink?.(threadId, handle, context)) ?? null;
+    return this.withSurface(
+      scoped.installation,
+      async (surface) =>
+        (await surface.getMessageLink?.(
+          scoped.threadId,
+          resolveInstallationHandle(scoped.installation, handle),
+          context,
+        )) ?? null,
+    );
+  }
+
+  async deleteMessage(threadId: string, handle: string, context: AdapterContext) {
+    const scoped = await this.resolve(threadId, context);
+    if (!scoped) return (await this.fallback?.deleteMessage?.(threadId, handle, context)) ?? false;
+    return this.withSurface(
+      scoped.installation,
+      async (surface) =>
+        (await surface.deleteMessage?.(
+          scoped.threadId,
+          resolveInstallationHandle(scoped.installation, handle),
+          context,
+        )) ?? false,
+    );
+  }
+
   private async resolve(threadId: string, context: AdapterContext) {
     const prefix = `${this.provider.provider}~`;
     if (!threadId.startsWith(prefix)) {
@@ -205,10 +256,18 @@ export class InstalledMessagingSurface implements MessagingSurface {
     }
     if (!entry) {
       const surface = this.provider.surface(installation.credential);
+      const created: CachedSurface = {
+        installation,
+        workspaceId: installation.workspaceId,
+        digest,
+        surface,
+        users: 0,
+        retired: false,
+      };
       surface.onInbound(async (event) => {
-        if (event.type === "message") await this.sink?.(scopeMessage(installation, event));
+        if (event.type === "message") await this.sink?.(scopeMessage(created.installation, event));
       });
-      entry = { workspaceId: installation.workspaceId, digest, surface, users: 0, retired: false };
+      entry = created;
       if (this.surfaces.size >= MAX_CACHED_SURFACES) {
         const idle = [...this.surfaces].find(([, value]) => value.users === 0);
         if (idle) {
@@ -219,6 +278,7 @@ export class InstalledMessagingSurface implements MessagingSurface {
       if (this.surfaces.size < MAX_CACHED_SURFACES) this.surfaces.set(installation.id, entry);
       else entry.retired = true;
     }
+    entry.installation = installation;
     // Publish and reserve the entry before awaiting cleanup, so concurrent callers share it.
     entry.users++;
     try {
@@ -252,6 +312,13 @@ function unScopeHandle(installation: MessagingInstallation, handle: string): str
   const prefix = `${installation.workspaceId}:`;
   if (!handle.startsWith(prefix)) throw new Error("Messaging handle belongs to another workspace");
   return handle.slice(prefix.length);
+}
+/**
+ * A handle the caller stored: an inbound one carries its workspace, while a send returns the
+ * provider's own handle, which never holds a colon.
+ */
+function resolveInstallationHandle(installation: MessagingInstallation, handle: string): string {
+  return handle.includes(":") ? unScopeHandle(installation, handle) : handle;
 }
 /** A workspace user's address as inbound messages from that workspace carry it. */
 export function installationSenderAddress(workspaceId: string, userId: string): string {

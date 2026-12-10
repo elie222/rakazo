@@ -26,6 +26,7 @@ import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPickerMenu } from "../../components/ui/menu-picker";
 import { errorText } from "../../lib/api/user-error";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
+import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
@@ -38,6 +39,7 @@ export default function TeamConversationSettings() {
 }
 
 function RoomSettings({ conversationId }: { conversationId: string }) {
+  const sideInsets = useSideInsets();
   const rootAvoidsKeyboard = useContext(CallKeyboardContext);
   const { t } = useLingui();
   const router = useRouter();
@@ -45,17 +47,28 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
   const styles = useThemedStyles(createStyles);
   const spacesQuery = useQuery(formRead(rpcQuery("spaces/list")), queryClient);
   const botsQuery = useQuery(formRead(rpcQuery("bots/list")), queryClient);
+  const choicesQuery = useQuery(
+    formRead(
+      rpcQuery("externalConversations/botChoices", { externalConversationId: conversationId }),
+    ),
+    queryClient,
+  );
+  const reads = [spacesQuery, botsQuery, choicesQuery];
   const room = spacesQuery.data?.current.externalConversations.find(
     (candidate) => candidate.id === conversationId,
   );
   const roomBot = botsQuery.data?.find((candidate) => candidate.id === room?.botId);
   // A copy read for the room shown before this one is not what Save may start from.
-  const fresh = spacesQuery.isFetchedAfterMount && botsQuery.isFetchedAfterMount;
-  const loaded = fresh && room && roomBot ? { conversation: room, bot: roomBot } : null;
+  const fresh = reads.every((read) => read.isFetchedAfterMount);
+  const loaded =
+    fresh && room && roomBot && choicesQuery.data
+      ? { conversation: room, roomBot, botChoices: choicesQuery.data }
+      : null;
   const ready = Boolean(loaded);
-  const failedRead = [spacesQuery, botsQuery].find((read) => read.isError && !read.isFetching);
+  const failedRead = reads.find((read) => read.isError && !read.isFetching);
   const loadError = failedRead ? errorText(failedRead.error) : null;
   // Each stays unset until edited, so what is shown and saved for the rest is what was read.
+  const [botEdit, setBot] = useState<string>();
   const [modeEdit, setMode] = useState<ListenMode>();
   const [rulesEdit, setRules] = useState<string | null>();
   const [policiesEdit, setPolicies] = useState<AutomatedSenderPolicies>();
@@ -80,17 +93,18 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
 
   if (!loaded) {
     return loadError ? (
-      <View style={styles.content}>
+      <View style={[styles.content, sideInsets]}>
         <LoadFailure
           message={loadError}
           onRetry={() => {
-            for (const read of [spacesQuery, botsQuery]) if (read.isError) void read.refetch();
+            for (const read of reads) if (read.isError) void read.refetch();
           }}
         />
       </View>
     ) : null;
   }
-  const { conversation, bot } = loaded;
+  const { conversation, roomBot: currentBot, botChoices } = loaded;
+  const bot = botsQuery.data?.find((candidate) => candidate.id === botEdit) ?? currentBot;
   const mode = modeEdit ?? listenMode(conversation.teamChatAmbientEnabled);
   const rules = rulesEdit === undefined ? conversation.teamChatRules || null : rulesEdit;
   const policies = policiesEdit ?? conversation.automatedSenderPolicies;
@@ -110,6 +124,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
   saveRef.current = () =>
     change.run({
       externalConversationId: conversation.id,
+      ...(bot.id !== conversation.botId && { botId: bot.id }),
       teamChatAmbientEnabled: ambientValue(mode),
       teamChatRules: rules,
       automatedSenderPolicies: senders.reduce(
@@ -123,6 +138,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
 
   return (
     <ScrollView
+      style={sideInsets}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}
       automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
@@ -130,6 +146,32 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
       keyboardDismissMode="on-drag"
     >
       <SettingsGroup>
+        {botChoices.length > 1 ? (
+          <MenuPickerMenu
+            label={t`Bot`}
+            choices={botChoices.map((choice) => ({ key: choice.id, label: choice.name }))}
+            value={bot.id}
+            onChange={setBot}
+          >
+            <View>
+              <SettingsRow
+                accessibilityLabel={t`Bot`}
+                accessibilityRole="button"
+                accessible
+                title={t`Bot`}
+                value={bot.name}
+                trailing={
+                  <NativeSymbol
+                    android="chevron-expand"
+                    color={native.tertiaryLabel}
+                    ios="chevron.up.chevron.down"
+                    size={13}
+                  />
+                }
+              />
+            </View>
+          </MenuPickerMenu>
+        ) : null}
         <MenuPickerMenu
           label={t`Replies to`}
           choices={[

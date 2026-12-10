@@ -1,5 +1,6 @@
 import { Readable } from "node:stream";
 import { resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
+import { deferred, flush } from "@rakazo/core/test-async";
 import {
   createLogger,
   createTestSink,
@@ -141,4 +142,74 @@ describe("failed computer requests", () => {
 
     expect(sink.events[0]?.error?.message).toBe(`${message.slice(0, 500)}…`);
   });
+});
+
+function execRequest() {
+  return supervisorApp.request("/computers/computer/exec", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ argv: ["test"], timeoutMs: 1000 }),
+  });
+}
+
+it("pauses Docker reads while an NDJSON line waits for the response reader", async () => {
+  mock.inspect.mockResolvedValue(managed);
+  const firstRead = deferred();
+  const thirdRead = vi.fn();
+  mock.exec.mockResolvedValue({
+    start: async () =>
+      Readable.from(
+        (function* () {
+          firstRead.resolve();
+          yield stderrFrame("first");
+          yield stderrFrame("second");
+          thirdRead();
+          yield stderrFrame("third");
+        })(),
+      ),
+    inspect: async () => ({ ExitCode: 0 }),
+  });
+
+  const response = await execRequest();
+  const reader = response.body!.getReader();
+  try {
+    await firstRead.promise;
+    await flush();
+    // Node prefetches one object, but can't consume the rest until the first line is read.
+    expect(thirdRead).not.toHaveBeenCalled();
+    const first = await reader.read();
+    expect(new TextDecoder().decode(first.value)).toBe('{"type":"stderr","data":"first"}\n');
+    await vi.waitFor(() => expect(thirdRead).toHaveBeenCalledOnce());
+    const decoder = new TextDecoder();
+    let remaining = "";
+    for (let next = await reader.read(); !next.done; next = await reader.read()) {
+      remaining += decoder.decode(next.value);
+    }
+    expect(remaining).toBe(
+      '{"type":"stderr","data":"second"}\n{"type":"stderr","data":"third"}\n{"type":"exit","code":0}\n',
+    );
+  } finally {
+    await reader.cancel();
+  }
+});
+
+it("streams only the timeout suffix after stderr exceeds the capture limit", async () => {
+  mock.inspect.mockResolvedValue(managed);
+  mock.stats.mockResolvedValue({});
+  const stderr = "stderr without a final newline".repeat(50_000);
+  mock.exec
+    .mockResolvedValueOnce({
+      start: async () => Readable.from([stderrFrame(stderr)]),
+      inspect: async () => ({ ExitCode: 124 }),
+    })
+    .mockResolvedValueOnce({
+      start: async () => Readable.from([]),
+      inspect: async () => ({ ExitCode: 1 }),
+    });
+  const lines = (await (await execRequest()).text()).trimEnd().split("\n");
+  expect(lines).toEqual([
+    JSON.stringify({ type: "stderr", data: stderr }),
+    JSON.stringify({ type: "stderr", data: "\ncommand timed out after 1000 ms\n" }),
+    JSON.stringify({ type: "exit", code: 124 }),
+  ]);
 });

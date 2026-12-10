@@ -47,6 +47,13 @@ export function savedChatTarget(target: { botId?: string; groupId?: string }): s
   return target.groupId ? `group:${target.groupId}` : `bot:${target.botId}`;
 }
 
+export function matchesSavedChat(snapshot: MobileSnapshot, target: string, threadId?: string) {
+  return (
+    savedChatTarget(snapshot) === target &&
+    (threadId === undefined || snapshot.threadId === threadId)
+  );
+}
+
 function spaceFile(scope: SavedChatsScope, name: string): File {
   clearLegacySavedChats();
   const root = new Directory(
@@ -247,7 +254,10 @@ export function saveInbox(
 
 export function savedThreadSnapshot(snapshot: MobileSnapshot): MobileSnapshot {
   snapshot = identitySource(snapshot);
-  const { cursor: _cursor, activeRuns: _activeRuns, computer: _computer, ...rest } = snapshot;
+  // Keep the event `cursor` so a reopening that cannot reach threads/get can resume the
+  // subscription from the saved watermark instead of replaying events from -1 (#8448). Replay
+  // from a slightly old cursor is idempotent; runs/computer are live-only and stay stripped.
+  const { activeRuns: _activeRuns, computer: _computer, ...rest } = snapshot;
   return {
     ...rest,
     messages: snapshot.messages.slice(-SAVED_CHAT_MESSAGES).map((message) => ({
@@ -265,14 +275,18 @@ export function savedThreadSnapshot(snapshot: MobileSnapshot): MobileSnapshot {
   };
 }
 
-export function readSavedThread(scope: SavedChatsScope, target: string): MobileSnapshot | null {
+export function readSavedThread(
+  scope: SavedChatsScope,
+  target: string,
+  threadId?: string,
+): MobileSnapshot | null {
   if (!isVerifiedScopeCurrent(scope)) return null;
   try {
     const data = readJson(spaceFile(scope, target), scopeKey(scope, target));
     const snapshot = data?.snapshot as MobileSnapshot | undefined;
     if (
       !snapshot ||
-      savedChatTarget(snapshot) !== target ||
+      !matchesSavedChat(snapshot, target, threadId) ||
       typeof snapshot.threadId !== "string" ||
       !isRows(snapshot.messages) ||
       !snapshot.messages.every(

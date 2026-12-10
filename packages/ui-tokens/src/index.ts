@@ -279,6 +279,9 @@ export const tokens = darkTokens;
 
 export const RADIUS = "0.75rem";
 
+/** Mobile corner radii shared across inputs, grouped lists, thread cards, and pills. */
+export const mobileRadius = { input: 12, group: 16, card: 18, pill: 999 } as const;
+
 export const fontWeight = { regular: "400", medium: "500", semibold: "600" } as const;
 
 /**

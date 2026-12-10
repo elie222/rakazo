@@ -50,9 +50,9 @@ export async function hostedModelCreditObserver(
       );
       if (configuration && !offering)
         throw new HostedModelCreditsRequiredError("This model requires a personal connection");
-      if (offering && call.maxOutputTokens === null && offering.price.output > 0)
+      if (offering?.price && call.maxOutputTokens === null && offering.price.output > 0)
         throw new HostedModelCreditsRequiredError("This protocol requires a zero output tariff");
-      const maximum = offering
+      const maximum = offering?.price
         ? maximumModelCallCost(
             offering.price,
             call.inputTokensEstimate,
@@ -71,7 +71,7 @@ export async function hostedModelCreditObserver(
           runId: call.runId,
           provider: call.provider,
           model: call.modelId,
-          ...(offering
+          ...(offering?.price
             ? {
                 usage: offeringUsage(offering, {
                   inputTokens: null,
@@ -83,7 +83,7 @@ export async function hostedModelCreditObserver(
             : {}),
         },
       );
-      if (offering) snapshots.set(reservation, offering);
+      if (offering?.price) snapshots.set(reservation, offering);
       return reservation;
     },
     afterCall: async (reservationId, usage) => {
@@ -94,7 +94,7 @@ export async function hostedModelCreditObserver(
         costUsd: 0,
         usageSource: "not-started",
       };
-      const priced = offering ? offeringUsage(offering, receipt) : receipt;
+      const priced = offering?.price ? offeringUsage(offering, receipt) : receipt;
       await recordModelCreditReceipt(prisma, reservationId, priced);
       if (offering) snapshots.delete(reservationId);
       if (grantUnspent && (priced?.costUsd ?? 0) > 0) {

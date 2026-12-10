@@ -12,6 +12,9 @@ const host = vi.hoisted(() => ({
   copied: [] as string[],
   opened: [] as string[],
   asked: [] as string[],
+  sourced: [] as unknown[],
+  pushSource: undefined as ((reading: object) => void) | undefined,
+  sourceSignal: undefined as AbortSignal | undefined,
   t: (text: string) => text,
   routes: [] as { name: string; params?: object }[],
   went: [] as unknown[],
@@ -158,6 +161,24 @@ vi.mock("./page-ask", () => ({
     return "Step two";
   },
 }));
+vi.mock("./page-source", () => ({
+  createPageSourceReader: (_page: unknown, signal: AbortSignal) => {
+    // Like the real reader, a source keeps the first `push` it was given.
+    const followed = new Set<string>();
+    return async (id: string, push?: (reading: object) => void) => {
+      host.sourced.push(id);
+      if (push && !followed.has(id)) {
+        followed.add(id);
+        host.pushSource = push;
+      }
+      host.sourceSignal = signal;
+      if (signal.aborted) return { error: "failed" };
+      return id === "mine"
+        ? { value: [1], asOf: "2026-01-01T00:00:00.000Z" }
+        : { error: "not_connected" };
+    };
+  },
+}));
 vi.mock("../native/native", () => ({
   useMobileTokens: () => ({}),
   useResolvedAppearance: () => host.theme,
@@ -280,6 +301,103 @@ it("asks the page's bot once per tap and answers every question the page waits o
   await act(async () => root.unmount());
 });
 
+it("answers a page's live source reads with only the source id it named, no tap needed", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(PageScreen)));
+  expect(host.html).toContain('"live":true');
+  const answers: object[] = [];
+  const fetch = (data: object) =>
+    act(async () => {
+      host.message?.(JSON.stringify(data), (answer) => answers.push(answer));
+      await flush();
+    });
+  await fetch({
+    type: "rakazo-page:source-fetch",
+    id: "mine",
+    tool: "gmail_delete",
+    args: { x: 1 },
+  });
+  await fetch({ type: "rakazo-page:source-fetch", id: "other" });
+  await fetch({ type: "rakazo-page:source-fetch", id: "" });
+  expect(host.sourced).toEqual(["mine", "other"]);
+  expect(answers).toEqual([
+    {
+      type: "rakazo-page:source",
+      id: "mine",
+      ok: true,
+      value: [1],
+      asOf: "2026-01-01T00:00:00.000Z",
+    },
+    { type: "rakazo-page:source", id: "other", ok: false, error: "not_connected" },
+  ]);
+  await act(async () => root.unmount());
+});
+
+it("passes a reading made on the server's signal to the page that asked, and ends the source with the screen", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(PageScreen)));
+  const answers: object[] = [];
+  await act(async () => {
+    host.message?.(JSON.stringify({ type: "rakazo-page:source-fetch", id: "mine" }), (answer) =>
+      answers.push(answer),
+    );
+    await flush();
+  });
+  answers.length = 0;
+  host.pushSource?.({ value: [2], asOf: "2026-01-02T00:00:00.000Z" });
+  expect(answers).toEqual([
+    {
+      type: "rakazo-page:source",
+      id: "mine",
+      ok: true,
+      value: [2],
+      asOf: "2026-01-02T00:00:00.000Z",
+    },
+  ]);
+  expect(host.sourceSignal?.aborted).toBe(false);
+  await act(async () => root.unmount());
+  expect(host.sourceSignal?.aborted).toBe(true);
+});
+
+it("pushes a live reading into the page's new view after a theme change reloads it", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(PageScreen)));
+  const request = JSON.stringify({ type: "rakazo-page:source-fetch", id: "mine" });
+  const first: object[] = [];
+  await act(async () => {
+    host.message?.(request, (answer) => first.push(answer));
+    await flush();
+  });
+  const firstSignal = host.sourceSignal;
+  // The theme changes: the WebView unmounts and the page loads again in a new one.
+  host.theme = "dark";
+  await act(async () => root.render(createElement(PageScreen)));
+  expect(firstSignal?.aborted).toBe(true);
+  const second: object[] = [];
+  await act(async () => {
+    host.message?.(request, (answer) => second.push(answer));
+    await flush();
+  });
+  second.length = 0;
+  first.length = 0;
+  host.pushSource?.({ value: [3], asOf: "2026-01-03T00:00:00.000Z" });
+  expect(first).toEqual([]);
+  expect(second).toEqual([
+    {
+      type: "rakazo-page:source",
+      id: "mine",
+      ok: true,
+      value: [3],
+      asOf: "2026-01-03T00:00:00.000Z",
+    },
+  ]);
+  host.theme = "light";
+  await act(async () => root.unmount());
+});
+
 it("does not let a page that reloads right after a tap act on that tap", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(Date, "now").mockReturnValue(3_000_000);
@@ -328,7 +446,7 @@ it("puts a tapped reply in the page's own chat unsent, closing the page or openi
   // Opened from its chat: the reply goes back there.
   host.routes = [{ name: "thread", params: { botId: "bot-1" } }];
   let root = await show();
-  expect(host.html).toContain('{"reply":true,"ask":true}');
+  expect(host.html).toContain('{"reply":true,"ask":true,"live":true}');
   await act(async () =>
     host.message?.(JSON.stringify({ type: "rakazo-page:reply", text: "B" }), () => {}),
   );
@@ -361,7 +479,7 @@ it("puts a tapped reply in the page's own chat unsent, closing the page or openi
   host.went = [];
   host.page = { ...host.page, botId: null, groupId: null };
   root = await show();
-  expect(host.html).toContain('{"reply":false,"ask":false}');
+  expect(host.html).toContain('{"reply":false,"ask":false,"live":true}');
   await tapThenReply("Orphan");
   expect(host.went).toEqual([]);
   host.page = { ...host.page, botId: "bot-1" };

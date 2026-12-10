@@ -285,4 +285,39 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
       expect(await statuses([chat.cardId, own.id])).toEqual(["pending", "dismissed"]);
     },
   );
+  it("connects a card in a member's own chat with a private bot", async () => {
+    const chat = await runAsSystem("mcp approval fixture", async () => {
+      const bot = await prisma.bot.create({
+        data: {
+          spaceId,
+          userId: askerId,
+          name: "Private",
+          color: "ink",
+          conversationMode: "private",
+        },
+      });
+      await prisma.thread.create({ data: { spaceId, botId: bot.id, userId: askerId } });
+      const server = await prisma.mcpServer.create({
+        data: {
+          organizationId,
+          slug: `tracker-${bot.id}`,
+          name: "Tracker",
+          transport: "streamable_http",
+          endpoint: "https://mcp.tracker.example.test/mcp",
+        },
+      });
+      const thread = await prisma.thread.create({
+        data: { spaceId, memberBotId: bot.id, memberUserId: otherId, userId: otherId },
+      });
+      return { botId: bot.id, serverId: server.id, threadId: thread.id };
+    });
+    const card = await cardFrom(chat, otherId, "pending");
+    const other = member(otherId);
+    const enqueue = vi.fn(async () => undefined);
+    await runAsTenant(other, () =>
+      client(other, { enqueue }).mcp.assignments.approve({ ...chat, messageId: card.id }),
+    );
+    expect(await statuses([card.id])).toEqual(["connected"]);
+    expect(enqueue).toHaveBeenCalled();
+  });
 });

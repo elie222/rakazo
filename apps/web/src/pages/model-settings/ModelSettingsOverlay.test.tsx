@@ -32,6 +32,7 @@ const models = vi.hoisted(() => ({
   saveModelSettings: vi.fn(),
   setDefault: vi.fn(),
   probeOpenAiCompatible: vi.fn(),
+  probeCli: vi.fn(),
   beginOAuth: vi.fn(),
   cancelOAuth: vi.fn(),
   completeOAuth: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock("../../lib/query/rpc", () => {
   const rpc = {
     models,
     autoReview,
+    usage: { limits: vi.fn(async () => []) },
     bots: { list: vi.fn(async () => []), update: vi.fn() },
     me: vi.fn(),
     spaceSettings: { overrides: vi.fn(async () => []) },
@@ -60,19 +62,6 @@ vi.mock("../../lib/models/localized-provider-hint", () => ({
   localizedProviderHint: () => "API key",
   providerRowHint: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce(
-      (text, part, index) => `${text}${index > 0 ? String(values[index - 1]) : ""}${part}`,
-      "",
-    );
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children?: ReactNode }) => children,
-    Plural: ({ one, other, value }: { one: string; other: string; value: number }) =>
-      (value === 1 ? one : other).replace("#", String(value)),
-  };
-});
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
   const actual = await importOriginal<UiWebModule>();
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -1489,6 +1478,10 @@ it("opens the Ollama preset with a required key and saves a compatible connectio
     expect(models.probeOpenAiCompatible).toHaveBeenCalledWith(
       expect.objectContaining({ baseUrl: "https://ollama.com/v1", apiKey: "fake-fixture-key" }),
     );
+    // Nothing is chosen for the user: Save waits for a model.
+    expect(buttons(view.container, "Save")[0]!.disabled).toBe(true);
+    await click(view.container.querySelector('[role="combobox"][aria-label="Models from server"]'));
+    await choose("fixture-model");
     await click(buttons(view.container, "Save")[0]);
     expect(models.connect).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2097,6 +2090,83 @@ it("shows localized errorText guidance instead of raw error.message when saving 
     await act(flush);
 
     expect(vi.mocked(toast.error)).toHaveBeenCalledWith("Could not reach the server");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("probes, verifies, and connects a personal local CLI provider without asking for an API key", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "antigravity-cli",
+      providerName: "Gemini (Antigravity CLI)",
+      id: "antigravity-cli",
+      label: "Gemini (Antigravity CLI)",
+      billing: "Uses your local Antigravity CLI sign-in and Google plan. Rakazo does not pay.",
+      auth: "cli",
+      authHint: "Gemini plan (local CLI)",
+      subscription: true,
+      placeholder: true,
+      images: true,
+      cliSetup: {
+        signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+      },
+    },
+  ]);
+  models.credentials.mockResolvedValue([]);
+  models.probeCli
+    .mockRejectedValueOnce(new Error("Antigravity is not signed in."))
+    .mockResolvedValueOnce({
+      models: [
+        { id: "gemini-3-pro", label: "Gemini 3 Pro" },
+        { id: "gemini-3-flash", label: "Gemini 3 Flash" },
+      ],
+      defaultModelId: "gemini-3-pro",
+    });
+  models.connect.mockResolvedValue({
+    id: "cred-agy-1",
+    provider: "antigravity-cli",
+    label: "Gemini (Antigravity CLI)",
+    hasKey: false,
+    isDefault: true,
+    authKind: "cli",
+    modelId: "gemini-3-pro",
+    enabledModelIds: ["gemini-3-pro", "gemini-3-flash"],
+  });
+
+  const view = await renderSettings();
+  try {
+    await click(buttons(view.container, "Add provider")[0]);
+    await choose("Gemini (Antigravity CLI)");
+    await act(flush);
+
+    expect(models.probeCli).toHaveBeenCalledWith(
+      { provider: "antigravity-cli" },
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(view.container.textContent).toContain("Antigravity is not signed in.");
+    expect(view.container.textContent).toContain(
+      'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+    );
+    expect(view.container.querySelector("#model-api-key")).toBeNull();
+
+    await click(buttons(view.container, "Verify")[0]);
+    await act(flush);
+
+    expect(models.probeCli).toHaveBeenCalledTimes(2);
+    expect(view.container.textContent).toContain("Gemini 3 Pro");
+
+    await click(buttons(view.container, "Connect")[0]);
+    await act(flush);
+
+    expect(models.connect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "antigravity-cli",
+        cli: true,
+        modelId: "gemini-3-pro",
+        enabledModelIds: ["gemini-3-pro", "gemini-3-flash"],
+      }),
+    );
   } finally {
     await view.unmount();
   }

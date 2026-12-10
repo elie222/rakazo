@@ -69,6 +69,7 @@ test(
     const planner = page.getByRole("option", { name: "Planner", exact: true });
     await expect(planner).toHaveCount(1);
     await planner.click();
+    await captureScreenshot(page, testInfo, "board-ticket-new");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
 
     await expect(dialog).toBeHidden();
@@ -174,7 +175,7 @@ test("board hides finished work and can archive and restore a ticket", async ({
   await captureScreenshot(page, testInfo, "board-open-tickets");
 
   await filter.click();
-  await page.getByRole("option", { name: "All on board", exact: true }).click();
+  await page.getByRole("option", { name: "All tickets", exact: true }).click();
   await expect(card).toBeVisible();
   const ref = "RAK-1";
   await expect(card).toContainText(ref);
@@ -193,7 +194,7 @@ test("board hides finished work and can archive and restore a ticket", async ({
   await expect(row).toHaveCount(0);
 
   await filter.click();
-  await page.getByRole("option", { name: "All on board", exact: true }).click();
+  await page.getByRole("option", { name: "All tickets", exact: true }).click();
   await expect(done.locator("[data-testid^='board-card-']")).toContainText(title);
   await expect(card).toContainText(ref);
 });

@@ -157,6 +157,33 @@ it("reads a request and a stored card that name no connector as the server's def
   });
 });
 
+it("marks an mcp_preset card connected only once the preset endpoint is connected", async () => {
+  const { deps, actor, tx } = fixture([]);
+  const installs: { source: string }[] = [];
+  Object.assign(deps.prisma, {
+    capabilityInstall: { findMany: vi.fn(async () => installs) },
+    mcpServer: { findMany: vi.fn(async () => []) },
+  });
+  const card = {
+    kind: "app_connect",
+    connectorId: "mcp_preset",
+    provider: "github",
+    name: "GitHub",
+    status: "pending",
+  };
+  tx.message.findMany = vi.fn(async () => [{ id: "cards", blocks: [card] }]) as never;
+
+  await markAppConnected(deps, actor, "bot", "github", "mcp_preset");
+  expect(tx.message.update).not.toHaveBeenCalled();
+
+  installs.push({ source: "https://api.githubcopilot.com/mcp/readonly" });
+  await markAppConnected(deps, actor, "bot", "github", "mcp_preset");
+  expect(tx.message.update).toHaveBeenCalledWith({
+    where: { id: "cards" },
+    data: { blocks: [{ ...card, status: "connected" }] },
+  });
+});
+
 it("completes only the matching shared card when the personal account is also connected", async () => {
   const { deps, actor, tx } = fixture([
     { connectorId: "fixture", slug: "slack", name: "Slack", connected: true },
@@ -386,6 +413,49 @@ it("starts one follow-up for the same user and chat when a bot's card connects",
   });
   expect(deps.jobs.enqueue).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ name: "run.continue", payload: { runId: "follow-up-run" } }),
+  );
+});
+
+it("completes a card in the member's own chat with a private bot and follows up there", async () => {
+  const { deps, tx, actor, card } = botConnectionFixture();
+  const memberThread = { id: "member-thread", memberBotId: "bot", memberUserId: actor.userId };
+  // The bot's shared chat is hidden from members while it is private.
+  Object.assign(deps.prisma, {
+    bot: {
+      findFirst: vi.fn(async () => ({ id: "bot", conversationMode: "private", thread: null })),
+    },
+    thread: {
+      findMany: vi.fn(async () => [memberThread]),
+      createMany: vi.fn(),
+      findUnique: vi.fn(async () => memberThread),
+    },
+  });
+  tx.run.findMany.mockResolvedValue([
+    {
+      id: "origin-run",
+      botId: "bot",
+      status: "running",
+      trigger: "user",
+      sourceMessage: {
+        id: "request",
+        threadId: "member-thread",
+        role: "user",
+        authorUserId: actor.userId,
+      },
+    },
+  ]);
+
+  for (const threadId of ["member-thread", undefined])
+    await markAppConnected(deps, actor, "bot", "calendar", "fixture", threadId, card.id);
+
+  expect(tx.message.update).toHaveBeenCalled();
+  expect(tx.message.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { threadId: "member-thread" } }),
+  );
+  expect(tx.run.create).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ threadId: "member-thread", sourceMessageId: "request" }),
+    }),
   );
 });
 

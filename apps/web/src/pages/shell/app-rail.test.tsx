@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import type { ReactNode } from "react";
+import type { RakazoDesktop, WorkspaceAppDescriptor } from "@rakazo/contracts";
+import { WORKSPACE_APPS } from "@rakazo/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Organization } from "../../lib/spaces/organizations";
 import { AppRailLayout } from "./app-rail";
+import { SidebarHeader } from "./sidebar/sidebar-header";
 
 const organizations = vi.hoisted(() => ({
   list: [] as Organization[],
@@ -22,14 +24,6 @@ vi.mock("../../lib/spaces/organizations", () => ({
 }));
 vi.mock("../../lib/query/query", () => ({ useQueryUserId: () => "user-1" }));
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
-
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
@@ -43,17 +37,42 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  delete window.rakazoDesktop;
 });
 
-async function render(path: string, boardEnabled: boolean) {
+const noop = () => undefined;
+const collapsedSidebarHeader = (
+  <SidebarHeader
+    mini
+    createMenuOpen={false}
+    setCreateMenuOpen={noop}
+    activityMode={false}
+    toggleActivityMode={noop}
+    setBotsSidebarCollapsedPref={noop}
+    bots={[]}
+    setMobileSidebarOpen={noop}
+    setPanel={noop}
+    navigate={noop}
+    setNewSpaceOpen={noop}
+    openAgentImport={noop}
+    setCreateBotOpen={noop}
+  />
+);
+
+async function render(path: string, apps: readonly WorkspaceAppDescriptor[]) {
   await act(async () =>
     root.render(
       <I18nProvider i18n={i18n}>
         <MemoryRouter key={path} initialEntries={[path]}>
           <Routes>
-            <Route element={<AppRailLayout boardEnabled={boardEnabled} />}>
+            <Route element={<AppRailLayout apps={apps} />}>
               <Route path="/app" element={<p>chats</p>} />
+              <Route path="/app/collapsed" element={collapsedSidebarHeader} />
+              <Route path="/app/mail" element={<p>mail</p>} />
+              <Route path="/app/calendar" element={<p>calendar</p>} />
               <Route path="/app/board" element={<p>board</p>} />
+              <Route path="/app/collections" element={<p>collections</p>} />
+              <Route path="/app/collections/:id" element={<p>collection</p>} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -69,18 +88,27 @@ function current() {
 }
 
 it("marks the section on screen", async () => {
-  await render("/app", true);
+  await render("/app", WORKSPACE_APPS);
   expect(host.textContent).toContain("chats");
   expect(current()).toBe("Chats");
-  await render("/app/board", true);
+  await render("/app/board", WORKSPACE_APPS);
   expect(host.textContent).toContain("board");
   expect(current()).toBe("Board");
-  await render("/app/board/", true);
+  await render("/app/board/", WORKSPACE_APPS);
   expect(current()).toBe("Board");
+  await render("/app/mail", WORKSPACE_APPS);
+  expect(host.textContent).toContain("mail");
+  expect(current()).toBe("Mail");
+  await render("/app/calendar", WORKSPACE_APPS);
+  expect(host.textContent).toContain("calendar");
+  expect(current()).toBe("Calendar");
+  await render("/app/collections/col-1", WORKSPACE_APPS);
+  expect(host.textContent).toContain("collection");
+  expect(current()).toBe("CRM");
 });
 
-it("leaves the page alone when the board is off", async () => {
-  await render("/app", false);
+it("leaves the page alone when no workspace app is enabled", async () => {
+  await render("/app", []);
   expect(host.textContent).toContain("chats");
   expect(host.querySelector('[data-testid="app-rail"]')).toBeNull();
 });
@@ -100,7 +128,7 @@ function organization(id: string, name: string, hasUnread: boolean): Organizatio
 
 it("switches between organizations, marking unread chats in the others", async () => {
   organizations.list = [organization("home", "Home", true), organization("work", "Work", true)];
-  await render("/app", false);
+  await render("/app", []);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
   expect(rail.textContent).not.toContain("Chats");
   const [home, work] = [...rail.querySelectorAll("button")];
@@ -113,4 +141,36 @@ it("switches between organizations, marking unread chats in the others", async (
     organizations.list[1],
     undefined,
   );
+});
+
+it.each([
+  ["in a browser", undefined],
+  ["with a native Windows frame", { platform: "win32", nativeWindowFrame: true } as RakazoDesktop],
+] as const)("aligns the top of the rail with the sidebar %s", async (_surface, desktop) => {
+  window.rakazoDesktop = desktop;
+  await render("/app", WORKSPACE_APPS);
+  const rail = host.querySelector('[data-testid="app-rail"]')!;
+  expect(rail.classList).toContain("pt-0.5");
+  expect(rail.classList).not.toContain("pt-5");
+  const chats = rail.querySelector('a[aria-label="Chats"]')!;
+  expect(chats.classList).toContain("size-12");
+  expect(chats.classList).toContain("rounded-xl");
+  expect(chats.classList).not.toContain("size-9");
+});
+
+it("clears the macOS window controls at the top of the rail", async () => {
+  window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
+  await render("/app", WORKSPACE_APPS);
+  const rail = host.querySelector('[data-testid="app-rail"]')!;
+  expect(rail.classList).toContain("pt-5");
+  expect(rail.querySelector('div.app-drag[aria-hidden="true"]')).not.toBeNull();
+});
+
+it("starts the collapsed bots sidebar level with the rail's first tile below the macOS window controls", async () => {
+  window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
+  await render("/app/collapsed", WORKSPACE_APPS);
+  const header = host
+    .querySelector('[data-testid="restore-bots-sidebar"]')!
+    .closest("div.app-drag")!;
+  expect(header.classList).toContain("pt-10");
 });

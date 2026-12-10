@@ -30,6 +30,8 @@ export const OrganizationMembersSchema = z.object({
   invitations: z.array(OrganizationInvitationSchema),
   /** True for the owner and admins: they invite, change roles and remove people. */
   canManage: z.boolean(),
+  /** Email domains new members must be on; empty lets anyone in. */
+  allowedDomains: z.array(z.string()),
 });
 export type OrganizationMembers = z.infer<typeof OrganizationMembersSchema>;
 

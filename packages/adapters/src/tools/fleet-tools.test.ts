@@ -5,12 +5,14 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { ModelLockedError } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { updateChildBot } from "../bots/child-bot-settings.js";
 import {
   ROUTINE_CHAT_TRIGGER_NOTE,
   ROUTINE_WEBHOOK_SETUP_NOTE,
 } from "../routines/routine-triggers.prompt.js";
+import { commandRedactionForms } from "../secrets/vault/vault-redaction.js";
 import type { FleetDeps, FleetPrepareDeps, FleetRun } from "./fleet-tools.js";
 import {
   createChildRoutine,
@@ -41,6 +43,7 @@ type FakeBot = {
   dailyCheckIns?: boolean;
   autoSpeak?: boolean;
   replyMode?: string;
+  conversationMode?: string;
 };
 type FakeGroup = {
   id: string;
@@ -83,6 +86,7 @@ function fakeFleet(input: {
   effects?: Array<{ request: unknown; result: unknown }>;
   routines?: Array<Record<string, unknown>>;
   timezone?: string;
+  lockedModel?: { provider: string; modelId: string };
 }) {
   const bots = (input.bots ?? []).map((bot) => ({
     spaceId: "space-1",
@@ -101,6 +105,19 @@ function fakeFleet(input: {
   }));
   const groups = input.groups ?? [];
   const prisma = {
+    spacePolicy: {
+      findUnique: vi.fn(async () =>
+        input.lockedModel
+          ? {
+              modelProvider: input.lockedModel.provider,
+              modelId: input.lockedModel.modelId,
+              membersCreateBots: true,
+              restrictTools: false,
+              allowedTools: [],
+            }
+          : null,
+      ),
+    },
     bot: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
         bots.filter((bot) =>
@@ -190,6 +207,15 @@ function writeDeps(prisma: ReturnType<typeof fakeFleet>["prisma"], runSecrets: s
     append,
     enqueue,
   };
+}
+
+/** The rows a bot write locks: its chat threads, then the bot it checks the actor against. */
+function lockRows() {
+  return vi.fn(async (sql: TemplateStringsArray) =>
+    sql.join("?").includes('"conversationMode"')
+      ? [{ userId: "user-1", conversationMode: "shared" }]
+      : [],
+  );
 }
 
 const updateChild = (
@@ -551,6 +577,33 @@ describe("prepareFleetRequest set_child_bot_model", () => {
         clear: true,
       }),
     ).toEqual({ ok: false, error: "That bot already uses this model." });
+  });
+
+  it("checks a thinking level against the Space's locked model, and refuses another model", async () => {
+    const { deps } = fakeFleet({
+      ...fleet,
+      lockedModel: { provider: "xiaomi-token-plan-sgp", modelId: "mimo-v2.6-pro" },
+    });
+    const level = (thinking_level: string) =>
+      prepareFleetRequest(deps, run, "set_child_bot_model", {
+        bot_id: "bot-scout",
+        clear: true,
+        thinking_level,
+      });
+    expect(await level("low")).toEqual({
+      ok: false,
+      error: "Thinking level must be one of: off, high",
+    });
+    expect(await level("high")).toMatchObject({
+      ok: true,
+      canonical: { provider: null, model: null, thinkingLevel: "high" },
+    });
+    expect(
+      await prepareFleetRequest(deps, run, "set_child_bot_model", {
+        bot_id: "bot-scout",
+        model: "claude-old",
+      }),
+    ).toMatchObject({ ok: false });
   });
 
   it("refuses a thinking level outside the shared levels even without catalog levels", async () => {
@@ -1356,7 +1409,7 @@ describe("updateChildBot", () => {
     Object.assign(prisma, { artifact: { findFirst } });
     const update = vi.fn().mockRejectedValue(new Error("write reached"));
     prisma.$transaction.mockImplementation(async (write) =>
-      write({ $queryRaw: vi.fn(), bot: { update } }),
+      write({ $queryRaw: lockRows(), bot: { update } }),
     );
     const artifacts = { get: vi.fn(async () => PNG_1X1) };
     await expect(
@@ -1419,7 +1472,7 @@ describe("updateChildBot", () => {
     async (field) => {
       const { prisma } = fakeFleet({ bots });
       const tx = {
-        $queryRaw: vi.fn(),
+        $queryRaw: lockRows(),
         bot: {
           update: vi.fn().mockResolvedValue({
             id: "bot-child",
@@ -1449,7 +1502,7 @@ describe("updateChildBot", () => {
     const update = vi.fn().mockRejectedValue(new Error("write reached"));
     prisma.$transaction.mockImplementation(async (write) =>
       write({
-        $queryRaw: vi.fn(),
+        $queryRaw: lockRows(),
         bot: { update },
       }),
     );
@@ -1558,6 +1611,29 @@ describe("prepareFleetRequest set_child_instructions", () => {
         "set_child_instructions",
         { ...edit, instructions: "Call the API with sk-test-not-a-real-key." },
         ["sk-test-not-a-real-key"],
+      ),
+    ).toEqual({ ok: false, error: "instructions cannot contain credentials." });
+  });
+
+  it("accepts instructions that only contain a short command variable value", async () => {
+    const { deps } = fakeFleet({ bots });
+    const secrets = ["dev", "1"].flatMap(commandRedactionForms);
+    expect(
+      await prepareFleetRequest(
+        deps,
+        run,
+        "set_child_instructions",
+        { ...edit, instructions: "Deploy to the dev server once and report back." },
+        secrets,
+      ),
+    ).toMatchObject({ ok: true });
+    expect(
+      await prepareFleetRequest(
+        deps,
+        run,
+        "set_child_instructions",
+        { ...edit, instructions: "Use the token ZmFrZS10b2tlbi12YWx1ZQ== for the dev API." },
+        [...secrets, ...commandRedactionForms("fake-token-value")],
       ),
     ).toEqual({ ok: false, error: "instructions cannot contain credentials." });
   });
@@ -1694,7 +1770,7 @@ describe("setChildBotModel", () => {
   it("requires all three original model values in the atomic write", async () => {
     const { deps, prisma } = fakeFleet(fleet);
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: lockRows(),
       bot: { update: vi.fn().mockRejectedValue({ code: "P2025" }) },
     };
     prisma.$transaction.mockImplementation(async (write) => write(tx));
@@ -1712,6 +1788,23 @@ describe("setChildBotModel", () => {
         },
       }),
     );
+  });
+
+  it("checks the level against a model the Space locked while the card waited", async () => {
+    const { deps, prisma } = fakeFleet({
+      ...fleet,
+      lockedModel: { provider: "xiaomi-token-plan-sgp", modelId: "mimo-v2.6-pro" },
+    });
+    const write = (change: Record<string, unknown>) =>
+      setChildBotModel({ ...deps, events: writeDeps(prisma).events }, run, {
+        ...canonical,
+        ...change,
+      });
+    expect(await write({ provider: null, model: null, thinkingLevel: "low" })).toEqual({
+      error: "Thinking level must be one of: off, high",
+    });
+    expect(await write({})).toEqual({ error: new ModelLockedError().message });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it("validates the model again against the bot's current model", async () => {
@@ -2097,4 +2190,73 @@ describe("space bot management", () => {
       expect(prisma.bot.update).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("a private bot's instructions and model", () => {
+  const FORBIDDEN = "Only this bot's creator or a Space owner can change this bot's settings.";
+
+  function privateFleet(role: string) {
+    const { deps, prisma } = fakeFleet({
+      bots: [
+        { id: "bot-self", name: "Designer" },
+        {
+          id: "bot-private",
+          name: "Private",
+          userId: "creator-1",
+          conversationMode: "private",
+          modelProvider: "anthropic",
+          modelId: "claude-old",
+          instructions: "Research venues.",
+          instructionHistory: [{ id: "version-2" }],
+        },
+      ],
+    });
+    Object.assign(prisma, { spaceMember: { findUnique: vi.fn(async () => ({ role })) } });
+    return { deps, prisma };
+  }
+
+  it("refuses new instructions from a member who is neither creator nor Space owner", async () => {
+    const { prisma } = privateFleet("member");
+    expect(
+      await setChildInstructions(writeDeps(prisma), run, {
+        botId: "bot-private",
+        instructions: "Plan the offsite.",
+        expectedVersion: "version-2",
+      }),
+    ).toEqual({ error: FORBIDDEN });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a new model from a member who is neither creator nor Space owner", async () => {
+    const { deps, prisma } = privateFleet("member");
+    expect(
+      await setChildBotModel({ ...deps, events: writeDeps(prisma).events }, run, {
+        botId: "bot-private",
+        previous: { provider: "anthropic", model: "claude-old", thinkingLevel: null },
+        provider: "custom",
+        model: "my-model",
+      }),
+    ).toEqual({ error: FORBIDDEN });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("lets a Space owner past the check to the write", async () => {
+    const { prisma } = privateFleet("owner");
+    const update = vi.fn().mockRejectedValue(new Error("write reached"));
+    prisma.$transaction.mockImplementation(async (write) =>
+      write({
+        $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+          sql.join("?").includes('"conversationMode"')
+            ? [{ userId: "creator-1", conversationMode: "private" }]
+            : [],
+        ),
+        spaceMember: { findUnique: vi.fn(async () => ({ role: "owner" })) },
+        bot: { update },
+      }),
+    );
+    await expect(
+      updateChild(writeDeps(prisma), run, { bot_id: "bot-private", name: "Renamed" }),
+    ).rejects.toThrow("write reached");
+    expect(update).toHaveBeenCalled();
+  });
 });
