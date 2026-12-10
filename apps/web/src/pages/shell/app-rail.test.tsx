@@ -9,6 +9,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Organization } from "../../lib/spaces/organizations";
 import { AppRailLayout } from "./app-rail";
+import { SidebarHeader } from "./sidebar/sidebar-header";
 
 const organizations = vi.hoisted(() => ({
   list: [] as Organization[],
@@ -39,6 +40,26 @@ afterEach(async () => {
   delete window.rakazoDesktop;
 });
 
+const noop = () => undefined;
+const collapsedSidebarHeader = (
+  <SidebarHeader
+    mini
+    createMenuOpen={false}
+    setCreateMenuOpen={noop}
+    activityMode={false}
+    toggleActivityMode={noop}
+    setBotsSidebarCollapsedPref={noop}
+    bots={[]}
+    setMobileSidebarOpen={noop}
+    setPanel={noop}
+    navigate={noop}
+    openNewSection={noop}
+    setNewSpaceOpen={noop}
+    openAgentImport={noop}
+    setCreateBotOpen={noop}
+  />
+);
+
 async function render(path: string, apps: readonly WorkspaceAppDescriptor[]) {
   await act(async () =>
     root.render(
@@ -47,6 +68,7 @@ async function render(path: string, apps: readonly WorkspaceAppDescriptor[]) {
           <Routes>
             <Route element={<AppRailLayout apps={apps} />}>
               <Route path="/app" element={<p>chats</p>} />
+              <Route path="/app/collapsed" element={collapsedSidebarHeader} />
               <Route path="/app/mail" element={<p>mail</p>} />
               <Route path="/app/calendar" element={<p>calendar</p>} />
               <Route path="/app/board" element={<p>board</p>} />
@@ -143,4 +165,13 @@ it("clears the macOS window controls at the top of the rail", async () => {
   const rail = host.querySelector('[data-testid="app-rail"]')!;
   expect(rail.classList).toContain("pt-5");
   expect(rail.querySelector('div.app-drag[aria-hidden="true"]')).not.toBeNull();
+});
+
+it("starts the collapsed bots sidebar level with the rail's first tile below the macOS window controls", async () => {
+  window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
+  await render("/app/collapsed", WORKSPACE_APPS);
+  const header = host
+    .querySelector('[data-testid="restore-bots-sidebar"]')!
+    .closest("div.app-drag")!;
+  expect(header.classList).toContain("pt-10");
 });

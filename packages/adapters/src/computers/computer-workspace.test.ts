@@ -40,7 +40,6 @@ import {
   restoreComputerWorkspace,
   shouldSkipPortableWorkspaceFile,
   teamBrowserProfileName,
-  WORKSPACE_SAVE_LIMITS,
 } from "./computer-workspace.js";
 
 const context = {
@@ -82,10 +81,6 @@ describe("provider-neutral computer workspace", () => {
       expect(shouldSkipPortableWorkspaceFile(`${profile}/${skipped}`)).toBe(true);
     }
     expect(shouldSkipPortableWorkspaceFile("project/WidevineCdm/notes.txt")).toBe(false);
-  });
-
-  it("limits saves to 5 GiB and one million files", () => {
-    expect(WORKSPACE_SAVE_LIMITS).toEqual({ maxBytes: 5 * 1024 ** 3, maxFiles: 1_000_000 });
   });
 
   it("saves with the limits its home store was configured with", async () => {

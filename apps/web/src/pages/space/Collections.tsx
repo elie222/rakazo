@@ -13,6 +13,7 @@ import {
   buttonVariants,
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Empty,
@@ -475,14 +476,14 @@ function CreateCollectionDialog({
               </FieldLabel>
               <Switch id="col-new-status" checked={withStatus} onCheckedChange={setWithStatus} />
             </Field>
-            <div className="flex justify-end gap-2 pt-2">
+            <DialogFooter>
               <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
                 <Trans>Cancel</Trans>
               </Button>
               <Button type="submit" disabled={create.pending || !name.trim()}>
                 <Trans>Create</Trans>
               </Button>
-            </div>
+            </DialogFooter>
           </FieldGroup>
         </form>
       </DialogContent>
@@ -545,14 +546,14 @@ function CreateRecordDialog({
                 onChange={(val) => setValues((prev) => ({ ...prev, [field.id]: val }))}
               />
             ))}
-            <div className="flex justify-end gap-2 pt-2">
+            <DialogFooter>
               <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
                 <Trans>Cancel</Trans>
               </Button>
               <Button type="submit" disabled={save.pending}>
                 <Trans>Save</Trans>
               </Button>
-            </div>
+            </DialogFooter>
           </FieldGroup>
         </form>
       </DialogContent>

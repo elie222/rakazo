@@ -141,7 +141,10 @@ export function buildApprovalAskBlock(
               // button names the action instead of a generic allow.
               {
                 id: "allow",
-                label: toolName === "set_child_instructions" ? "Apply now" : "Allow once",
+                label:
+                  toolName === "set_child_instructions" || toolName === "suggest_approval_rule"
+                    ? "Apply now"
+                    : "Allow once",
               },
               { id: "deny", label: "Deny" },
             ]

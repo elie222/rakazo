@@ -1,9 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { isRetryableError, reportUiLocale } from "@rakazo/core";
+import { createRefreshCoalescer, isRetryableError, reportUiLocale } from "@rakazo/core";
 import { needsFirstBot } from "@rakazo/core/first-bot";
 import { useRouter } from "expo-router";
 import type { RefObject } from "react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { currentApiBase, rpc, selectedSpaceId } from "../api/api";
 import { selectInitialSpace } from "../api/api-server";
 import type {
@@ -21,6 +21,7 @@ import { forgetReferrals, rememberReferral } from "../billing/referral";
 import { checkDeviceTimezone } from "../i18n/device-timezone";
 import { getActiveUiLocale } from "../i18n/i18n";
 import { appBadgeGeneration } from "../notifications/app-badge";
+import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
 import { ensureOrganizations } from "../spaces/organizations";
 import { askFirstBot } from "./first-bot";
 import { retainInboxValue } from "./inbox-retention";
@@ -55,8 +56,11 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
   const [badgeLoad, setBadgeLoad] = useState<{ generation: number } | null>(null);
   const inboxRequestId = useRef(0);
   const inboxLoaded = useRef(false);
+  const lastLoadResult = useRef<boolean | undefined>(undefined);
+  const coalescerRef = useRef<ReturnType<typeof createRefreshCoalescer> | null>(null);
+  const fetchBotsRef = useRef<() => Promise<boolean | undefined>>(async () => undefined);
 
-  const loadBots = useCallback(async () => {
+  const fetchBots = useCallback(async () => {
     const badgeGeneration = appBadgeGeneration();
     if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
     const requestId = ++inboxRequestId.current;
@@ -104,6 +108,11 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
       setGroups((current) => retainInboxValue(current, navigation.current.groups));
       setSpaces((current) => retainInboxValue(current, navigation.spaces));
       setMe((current) => retainInboxValue(current, nextMe));
+      // Seed shared React Query caches so opening chats or settings avoids redundant fetches.
+      queryClient.setQueryData(rpcQuery("me").queryKey, nextMe);
+      queryClient.setQueryData(accountRpcQuery("me").queryKey, nextMe);
+      queryClient.setQueryData(rpcQuery("bots/list").queryKey, navigation.current.bots);
+      queryClient.setQueryData(rpcQuery("groups/list").queryKey, navigation.current.groups);
       // Emails follow the app's language, so the account keeps the one this app runs in. Once
       // per account and launch: polls must not undo a language picked on another device since.
       // A server that predates it leaves `locale` out.
@@ -131,7 +140,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
         )
           .then(async (botId) => {
             if (botId && generation === currentSessionGeneration() && apiBase === currentApiBase())
-              await loadBots();
+              await fetchBotsRef.current();
           })
           .finally(() => setCreatingFirstBot(false));
       }
@@ -163,6 +172,25 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     } finally {
       if (requestId === inboxRequestId.current) setInboxLoading(false);
     }
+  }, []);
+
+  fetchBotsRef.current = fetchBots;
+
+  useEffect(() => {
+    return () => {
+      coalescerRef.current?.dispose();
+      coalescerRef.current = null;
+    };
+  }, []);
+
+  const loadBots = useCallback(async () => {
+    if (!coalescerRef.current) {
+      coalescerRef.current = createRefreshCoalescer(async () => {
+        lastLoadResult.current = await fetchBotsRef.current();
+      });
+    }
+    await coalescerRef.current.invalidate();
+    return lastLoadResult.current;
   }, []);
 
   const refreshBots = useCallback(async () => {

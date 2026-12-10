@@ -101,8 +101,7 @@ export function OrganizationMembersSettings({
 
   const members: OrganizationMembers | undefined = query.data;
   const canManage = members?.canManage === true;
-  // compat-shim(after v0.23.0): an older server sends no allowed domains and cannot edit them.
-  const allowedDomains = members?.allowedDomains;
+  const allowedDomains = members?.allowedDomains ?? [];
   const removingName = removing ? accountDisplay(removing, removing.email).label : "";
 
   return (

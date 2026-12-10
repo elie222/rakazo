@@ -138,9 +138,8 @@ export function McpDefaultClientsSettings() {
                 <Pencil />
               </Button>
               <Button
-                variant="ghost"
+                variant="destructive-ghost"
                 size="icon-sm"
-                className="text-muted-foreground hover:text-destructive"
                 aria-label={t`Remove client for ${host(client.issuer)}`}
                 disabled={remove.pending}
                 onClick={() => remove.run(client.issuer)}

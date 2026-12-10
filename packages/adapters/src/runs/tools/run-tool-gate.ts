@@ -88,6 +88,7 @@ import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
+import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import {
@@ -446,7 +447,8 @@ export async function gateToolCall(
     ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args, mode)
     : planActionGate({
         resolved: approvalResolved,
-        mode,
+        // A suggested rule changes what the owner approves, so it waits for them even in Never ask.
+        mode: name === SUGGEST_APPROVAL_RULE && mode === "never" ? "ask" : mode,
         mandatory: mandatoryInAnyRun,
         steerable:
           mode === "never" &&

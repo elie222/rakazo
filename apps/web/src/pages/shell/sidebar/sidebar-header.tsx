@@ -29,6 +29,7 @@ export function SidebarHeader({
   setMobileSidebarOpen,
   setPanel,
   navigate,
+  openNewSection,
   setNewSpaceOpen,
   openAgentImport,
   setCreateBotOpen,
@@ -45,6 +46,7 @@ export function SidebarHeader({
   setMobileSidebarOpen: (open: boolean) => void;
   setPanel: (panel: Panel) => void;
   navigate: (path: string) => void;
+  openNewSection: () => void;
   setNewSpaceOpen: (open: boolean) => void;
   openAgentImport: () => void;
   setCreateBotOpen: (open: boolean) => void;
@@ -62,6 +64,8 @@ export function SidebarHeader({
   const railTile = mini ? "size-12 rounded-xl text-muted-foreground" : "";
   // Beside the macOS traffic lights the toggle keeps the spot it has in the open sidebar.
   const pinnedToggle = chromeKind === "darwin" && !rail;
+  // Beside the rail, the first tile lines up with the rail's, below the window controls.
+  const miniPadding = hasWindowChrome ? (rail ? "pt-10 pb-3" : "pt-5 pb-3") : "pt-0.5 pb-4.5";
   const toggle = (
     <IconTooltip label={toggleLabel} side={labelSide}>
       <Button
@@ -82,7 +86,7 @@ export function SidebarHeader({
   );
   return (
     <div
-      className={`app-drag flex items-center ${mini ? `flex-col gap-1 px-0 ${hasWindowChrome && !rail ? "pt-5 pb-3" : "pt-0.5 pb-4.5"}` : "justify-between px-3 pt-2 pb-2.5"}`}
+      className={`app-drag flex items-center ${mini ? `flex-col gap-1 px-0 ${miniPadding}` : "justify-between px-3 pt-2 pb-2.5"}`}
     >
       <div className={`flex items-center ${mini ? "flex-col gap-2" : "gap-2"}`}>
         {hasWindowChrome ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
@@ -169,6 +173,11 @@ export function SidebarHeader({
                   setCreateMenuOpen(false);
                   setMobileSidebarOpen(false);
                   setPanel("create-group");
+                }}
+                onCreateSection={() => {
+                  setCreateMenuOpen(false);
+                  setMobileSidebarOpen(false);
+                  openNewSection();
                 }}
                 onCreateSpace={() => {
                   setCreateMenuOpen(false);

@@ -379,6 +379,7 @@ export const messagingTools: ToolHandlers = {
         intent: args.intent as "request" | "result" | "question" | "status" | "fyi" | undefined,
         deliveryKey: effectKey,
         files: stored.files,
+        hasSharedFiles: stored.sharedPaths.length > 0,
       },
     );
     if (!sent.ok) return call.finish({ error: sent.error });

@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
     mailboxes: vi.fn(),
     threads: vi.fn(),
     thread: vi.fn(),
+    setThreadState: vi.fn(),
     labels: { list: vi.fn(), setOnThread: vi.fn() },
   },
 }));
@@ -123,6 +124,7 @@ beforeEach(() => {
       opened(threadId === first.id ? first : second, []),
     );
   api.mail.labels.setOnThread.mockReset();
+  api.mail.setThreadState.mockReset().mockResolvedValue(undefined);
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -261,4 +263,74 @@ it("keeps a saved label change with the conversation it was made on", async () =
   await click(() => container.querySelector('button[aria-label="Back"]'));
   await openConversation(first.subject);
   expect(container.querySelector("main")?.textContent).toContain("Alpha");
+});
+
+/** Holds every conversation state change until the test lets it through. */
+function stateChangesWaitFor(saving: Deferred<void>) {
+  api.mail.setThreadState.mockImplementation(() => saving.promise);
+}
+
+const stateChangesSent = () => api.mail.setThreadState.mock.calls.map(([input]) => input);
+
+function rowButton(subject: string, label: string) {
+  return Array.from(container.querySelectorAll("li"))
+    .find((row) => row.textContent?.includes(subject))
+    ?.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+}
+
+async function press(key: string) {
+  await act(async () => {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+}
+
+/** Opens an unread conversation, whose read receipt then stays saving. */
+async function openUnread() {
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  stateChangesWaitFor(deferred<void>());
+  await renderMail();
+  await openConversation(first.subject);
+}
+
+const readThenArchived = (threadId: string) => [
+  expect.objectContaining({ threadId: first.id, read: true }),
+  expect.objectContaining({ threadId, archived: true }),
+];
+
+it("archives an open conversation with e while its read receipt is still saving", async () => {
+  await openUnread();
+
+  await press("e");
+
+  expect(stateChangesSent()).toEqual(readThenArchived(first.id));
+});
+
+it("archives an open conversation from its header while its read receipt is still saving", async () => {
+  await openUnread();
+
+  await click(() => container.querySelector('main button[aria-label="Archive"]'));
+
+  expect(stateChangesSent()).toEqual(readThenArchived(first.id));
+});
+
+it("archives another conversation from the list while a read receipt is still saving", async () => {
+  await openUnread();
+  await click(() => container.querySelector('button[aria-label="Back"]'));
+  await onScreen(() => container.querySelector("li"));
+
+  await click(() => rowButton(second.subject, "Archive"));
+
+  expect(stateChangesSent()).toEqual(readThenArchived(second.id));
+});
+
+it("stays on a conversation when e is pressed while its archive is still saving", async () => {
+  stateChangesWaitFor(deferred<void>());
+  await renderMail();
+  await openConversation(second.subject);
+  await click(() => container.querySelector('main button[aria-label="Archive"]'));
+
+  await press("e");
+
+  expect(api.mail.setThreadState).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('button[aria-label="Back"]')).not.toBeNull();
 });

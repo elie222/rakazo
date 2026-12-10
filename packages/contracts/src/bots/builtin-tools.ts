@@ -128,6 +128,7 @@ export const BUILTIN_TOOL_NAMES = [
   "handoff_to_bot",
   "post_to_group",
   "update_preferences",
+  "suggest_approval_rule",
   "feedback",
   "connect_agent",
   "respond_agent_connection",

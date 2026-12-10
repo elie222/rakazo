@@ -47,6 +47,7 @@ import { useConnectionActions } from "../../components/integrations/use-connecti
 import { useCustomSourceForm } from "../../components/integrations/use-custom-source-form";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeMenuPicker } from "../../components/native/native-menu-picker";
+import { LoadFailure } from "../../components/ui/load-failure";
 import { Chevron } from "../../components/ui/row-accessories";
 import { selectedSpaceId } from "../../lib/api/api";
 import { useLiveStream } from "../../lib/api/roster-signals";
@@ -529,17 +530,7 @@ export default function Integrations() {
               </View>
             ) : null}
 
-            {catalogError ? (
-              <View style={styles.catalogStack}>
-                <Text style={styles.error}>{catalogError}</Text>
-                <NativeActionButton
-                  label={t`Retry`}
-                  fill={false}
-                  onPress={retry}
-                  prominence="secondary"
-                />
-              </View>
-            ) : null}
+            {catalogError ? <LoadFailure message={catalogError} onRetry={retry} /> : null}
 
             {detailItem ? (
               <IntegrationDetail

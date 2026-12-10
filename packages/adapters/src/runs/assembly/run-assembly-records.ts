@@ -401,9 +401,9 @@ export async function loadRunRecords(
       }
     : ownChoice;
   const hasModelOverride = Boolean(modelChoice.modelProvider && modelChoice.modelId);
-  const overrideCredential =
+  const [overrideCredential, privateMemberUserId] = await Promise.all([
     !pinnedTurnModels && hasModelOverride && modelChoice.modelProvider
-      ? await findConnectedModelCredential(
+      ? findConnectedModelCredential(
           deps.prisma,
           deps.secretStore,
           run,
@@ -411,8 +411,9 @@ export async function loadRunRecords(
           modelChoice.modelId,
           { preferredCredentialId: modelChoice.modelCredentialId },
         )
-      : null;
-  const privateMemberUserId = await privateMemberOfRun(deps.prisma, run, thread);
+      : Promise.resolve(null),
+    privateMemberOfRun(deps.prisma, run, thread),
+  ]);
   const memberComputer = privateMemberUserId
     ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
     : undefined;

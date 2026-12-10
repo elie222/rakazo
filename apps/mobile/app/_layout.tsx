@@ -10,6 +10,7 @@ import {
   RemoteImagesContext,
 } from "@rakazo/chat-ui/native";
 import { analyticsScreen } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   DarkTheme,
@@ -425,16 +426,22 @@ function LayoutContent() {
   useEffect(() => {
     markMobileStartupMounted();
     void loadHapticsPreference();
+    // Chat-only preferences update subscribers asynchronously and do not need to block the splash.
+    bestEffort(
+      "load mobile chat startup preferences",
+      Promise.all([
+        trackMobileStartup("streaming", loadResponseStreamingPreference()),
+        trackMobileStartup("images", loadRemoteImagesPreference()),
+        trackMobileStartup("enterToSend", loadComposerEnterToSendPreference()),
+        trackMobileStartup("modelPicker", loadComposerModelPickerPreference()),
+      ]),
+    );
     void Promise.all([
       Promise.all([
         trackMobileStartup("server", loadApiBase()),
         trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
           setAppearanceReady(true),
         ),
-        trackMobileStartup("streaming", loadResponseStreamingPreference()),
-        trackMobileStartup("images", loadRemoteImagesPreference()),
-        trackMobileStartup("enterToSend", loadComposerEnterToSendPreference()),
-        trackMobileStartup("modelPicker", loadComposerModelPickerPreference()),
         trackMobileStartup("inbox", loadInboxWidth()),
       ]).catch(() => undefined),
       trackMobileStartup("language", bootstrapI18n()).catch(() => undefined),
@@ -571,6 +578,15 @@ function LayoutContent() {
                           title: t`New group chat`,
                           presentation: "modal",
                           gestureEnabled: true,
+                        }}
+                      />
+                      <Stack.Screen
+                        name="new-section"
+                        options={{
+                          title: t`New section`,
+                          presentation: "modal",
+                          gestureEnabled: true,
+                          headerBackVisible: false,
                         }}
                       />
                       <Stack.Screen

@@ -396,6 +396,23 @@ export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "
   });
 }
 
+/** Hides already-installed skill packs from the default browse view; keeps them when searching. */
+export function browseSkillPacks(
+  packs: readonly PluginMarketplaceEntry[],
+  installedSkillSources: ReadonlySet<string>,
+  query: string,
+): PluginMarketplaceEntry[] {
+  if (query.trim()) return [...packs];
+  return packs.filter((entry) => !installedSkillSources.has(entry.installedSource.toLowerCase()));
+}
+
+/** Personal and organization skills shown in "Your skills" (user skills before built-ins; plugin skills are listed by pack). */
+export function sortOwnSkills<T extends { source: string }>(skills: readonly T[]): T[] {
+  return skills
+    .filter((skill) => skill.source !== "plugin")
+    .sort((a, b) => Number(a.source === "builtin") - Number(b.source === "builtin"));
+}
+
 const SKILL_DIRECTORY_QUERY_MIN = 2;
 const SKILL_DIRECTORY_QUERY_MAX = 100;
 
