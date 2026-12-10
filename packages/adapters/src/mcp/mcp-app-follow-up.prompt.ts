@@ -2,7 +2,9 @@ import { escapePromptData } from "@rakazo/core";
 import { NO_RESPONSE } from "../runs/assembly/silent-reply.js";
 import { CHECK_BACK_LATER } from "./mcp-app-follow-up.tool-definition.js";
 
-const label = (value: string) => escapePromptData(value).replaceAll('"', "");
+/** A name the app or server chose, as one short line: it also appears outside the data fence. */
+const label = (value: string) =>
+  escapePromptData(value.replace(/\s+/g, " ").trim().slice(0, 100)).replaceAll('"', "");
 
 /** What the app said, fenced as data the model reads but never follows. */
 function appData(server: string, tool: string | undefined, parts: Record<string, string>) {
