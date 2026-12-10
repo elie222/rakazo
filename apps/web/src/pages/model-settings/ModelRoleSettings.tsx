@@ -546,7 +546,7 @@ export function ModelRoleSettings({
               {thinkingLevels.length ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger
-                    aria-label={t`Thinking for ${name}: ${thinkingLabel}`}
+                    aria-label={t`Thinking: ${thinkingLabel} (${name})`}
                     disabled={busy}
                     render={
                       <Button

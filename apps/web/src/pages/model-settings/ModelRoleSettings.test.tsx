@@ -110,7 +110,11 @@ async function menu(name: string, item: string) {
   await click(found);
 }
 async function pickThinking(name: string, level: string) {
-  await click(container.querySelector<HTMLElement>(`button[aria-label^="Thinking for ${name}:"]`));
+  await click(
+    container.querySelector<HTMLElement>(
+      `button[aria-label^="Thinking: "][aria-label$=" (${name})"]`,
+    ),
+  );
   await click(
     [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
       (entry) => entry.textContent === level,
@@ -456,7 +460,9 @@ describe("shared role editor", () => {
     expect(container.textContent).toContain("Thinking: High");
     await menu("Chat", "Manage provider");
     expect(onManage).toHaveBeenCalledWith("openrouter", "key");
-    expect(container.querySelector('button[aria-label^="Thinking for Jev 1.14"]')).toBeNull();
+    expect(
+      container.querySelector('button[aria-label^="Thinking: "][aria-label$=" (Jev 1.14)"]'),
+    ).toBeNull();
   });
   it("saves the main model's thinking with its list", async () => {
     api.forRole.mockResolvedValue(
