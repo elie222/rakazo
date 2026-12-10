@@ -100,6 +100,21 @@ describe("unreadDividerMessageId", () => {
     expect(unreadDividerMessageId(latestPage, 2, null)).toBeNull();
   });
 
+  it("marks a saved unread update after quiet traffic pushed the read position off the page", () => {
+    const receipt = {
+      kind: "bot_message_received",
+      fromBotId: "bot-reviewer",
+      fromBotName: "Reviewer",
+      text: "The review is finished.",
+    };
+    const latestPage = [
+      { id: "quiet", role: "user", seq: 80, blocks: [receipt] },
+      { id: "unread", role: "user", seq: 81, blocks: [{ ...receipt, markUnread: true }] },
+    ];
+
+    expect(unreadDividerMessageId(latestPage, 1, 80)).toBe("unread");
+  });
+
   it("doesn't wait when the loaded page starts with a hidden message right after the cursor", () => {
     // The page starts at seq 50, a hidden tool message; only the reply at 51 is visible.
     expect(unreadDividerMessageId([{ id: "m51", role: "bot", seq: 51 }], 49, 50)).toBe("m51");

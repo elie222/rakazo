@@ -1,4 +1,5 @@
 import type { MessageAuthor } from "@rakazo/contracts";
+import { peerReceiptMarksUnread } from "@rakazo/contracts";
 import { messageUnreadFor } from "./message-replies.js";
 
 type DividerCandidate = {
@@ -14,8 +15,9 @@ type DividerCandidate = {
  * up to when the chat opened that is new to them, a bot's or another member's. Their own
  * messages never start it, and it never sits above the start of the chat, where there is
  * nothing read to divide from. `olderCursor` is the seq the loaded page starts at, hidden
- * messages included (null once nothing older is left); while the first unread seq is older
- * than that, it waits. `messages` are in reading order.
+ * messages included (null once nothing older is left). While the read position is outside
+ * the loaded page, only a receipt explicitly saved unread can start the divider.
+ * `messages` are in reading order.
  */
 export function unreadDividerMessageId(
   messages: readonly DividerCandidate[],
@@ -24,10 +26,14 @@ export function unreadDividerMessageId(
   meId?: string,
 ): string | null {
   if (readUpToSeq === null) return null;
-  if (olderCursor !== null && olderCursor > readUpToSeq + 1) return null;
+  const missingReadPosition = olderCursor !== null && olderCursor > readUpToSeq + 1;
   const index = messages.findIndex(
     (message) =>
-      messageUnreadFor(message, meId) && message.seq !== undefined && message.seq > readUpToSeq,
+      message.seq !== undefined &&
+      message.seq > readUpToSeq &&
+      (missingReadPosition
+        ? peerReceiptMarksUnread(message.blocks)
+        : messageUnreadFor(message, meId)),
   );
   if (index === -1 || (index === 0 && olderCursor === null)) return null;
   return messages[index]?.id ?? null;
