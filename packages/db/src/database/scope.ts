@@ -35,7 +35,7 @@ export async function requireMembershipStatus(
   user: { id: string; email: string },
   requestedSpaceId?: string | null,
   session?: MembershipSession,
-): Promise<{ actor: Actor; spacePaused: boolean }> {
+): Promise<{ actor: Actor; spacePaused?: boolean }> {
   const membership = requestedSpaceId
     ? await prisma.spaceMember.findFirst({
         where: { userId: user.id, spaceId: requestedSpaceId },
@@ -52,7 +52,7 @@ export async function requireMembershipStatus(
       email: user.email,
       isDeploymentOwner: false,
     },
-    spacePaused: Boolean(membership.space.pausedAt),
+    spacePaused: membership.space ? Boolean(membership.space.pausedAt) : undefined,
   };
 }
 

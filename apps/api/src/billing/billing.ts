@@ -697,7 +697,11 @@ export function createBillingService(deps: {
       if (!modelCredits) {
         return { creditsAvailable: false, creditPurchasesEnabled: false };
       }
-      const { organizationId } = await organization(actor);
+      const { organizationId, isOwner } = await organization(actor);
+      if (isOwner)
+        await applyAccessGrants(prisma, { ...actor, organizationId }).catch((error) =>
+          getLogger().error("access grant failed", error),
+        );
       const credits = await unexpiredCreditAccount(prisma, organizationId);
       const funding =
         credits.mode === "byok"

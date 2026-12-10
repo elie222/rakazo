@@ -41,10 +41,8 @@ export function mountRpcRoute(
     }),
   );
   const limitRpcBody = rpcBodyLimit(env.maxUploadSizeBytes);
-  // Coalesce concurrent SSE stream auth rechecks for the same session+space within a short window
-  // (shorter than SESSION_RECHECK_MS) so 2-3 open streams per client share one DB round-trip.
-  const AUTH_RECHECK_CACHE_MS = 5_000;
-  const authRecheckCache = new Map<string, { ok: boolean; expiresAt: number }>();
+  // Coalesce simultaneous in-flight SSE auth rechecks for the same session and space selector
+  // without caching past completion, so revocations are never delayed.
   const authRecheckInFlight = new Map<string, Promise<boolean>>();
   app.use("/rpc/*", async (c, next) => {
     if (crossSiteCookieRequest(c.req.raw, env)) {
@@ -57,8 +55,11 @@ export function mountRpcRoute(
     if (actor) {
       enrichLogContext({ "user.id": actor.userId, "space.id": actor.spaceId });
     }
+    const requestedSpaceHeader = c.req.header("x-rakazo-space-id") ?? "";
     const recheckKey =
-      actor && session?.sessionId ? `${session.sessionId}:${actor.spaceId}` : undefined;
+      actor && session?.sessionId
+        ? `${session.sessionId}:${requestedSpaceHeader}:${actor.spaceId}`
+        : undefined;
     const { matched, response } = await rpc.handle(c.req.raw, {
       prefix: "/rpc",
       context: {
@@ -76,30 +77,22 @@ export function mountRpcRoute(
         // A database failure rejects this check; only a missing membership is unauthorized.
         stillAuthorized: async () => {
           if (!actor) return false;
-          const now = Date.now();
           if (recheckKey) {
-            const cached = authRecheckCache.get(recheckKey);
-            if (cached && cached.expiresAt > now) return cached.ok;
             const inFlight = authRecheckInFlight.get(recheckKey);
             if (inFlight) return inFlight;
           }
           const check = (async () => {
             const current = (await requestSession(c.req.raw, true))?.actor;
-            const ok = Boolean(
-              current?.userId === actor.userId && current.spaceId === actor.spaceId,
-            );
-            if (recheckKey) {
-              if (authRecheckCache.size > 10_000) authRecheckCache.clear();
-              authRecheckCache.set(recheckKey, {
-                ok,
-                expiresAt: Date.now() + AUTH_RECHECK_CACHE_MS,
-              });
-            }
-            return ok;
+            return Boolean(current?.userId === actor.userId && current.spaceId === actor.spaceId);
           })();
           if (recheckKey) {
             authRecheckInFlight.set(recheckKey, check);
-            void check.finally(() => authRecheckInFlight.delete(recheckKey));
+            const clear = () => {
+              if (authRecheckInFlight.get(recheckKey) === check) {
+                authRecheckInFlight.delete(recheckKey);
+              }
+            };
+            check.then(clear, clear);
           }
           return check;
         },
