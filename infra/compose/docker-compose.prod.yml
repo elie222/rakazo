@@ -197,6 +197,8 @@ x-app-environment: &app-environment # Runtime
   PAID_SERVICES_PROVIDER:
   PAID_SERVICES_API_KEY:
   PAID_SERVICES_BASE_URL:
+  CREDENTIAL_PROXY_PROVIDER:
+  CREDENTIAL_PROXY_BASE_URL:
   # Provider keys Pi reads itself when a model has no stored credential
   AI_GATEWAY_API_KEY:
   ANTHROPIC_AUTH_TOKEN:
@@ -266,9 +268,11 @@ x-app-environment: &app-environment # Runtime
   SANDBOX_HOST_TOKEN:
   SANDBOX_COMMAND_TIMEOUT_MS:
   SANDBOX_IDLE_MS:
+  ROUTINE_SANDBOX_IDLE_MS:
   SANDBOX_MAX_COMPUTERS_PER_USER:
   COMPUTER_DEFAULT_MODE:
   COMPUTER_MAX_ACTIVE_MS:
+  COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS:
   COMPUTER_MAX_ACTIVE_UNBILLED_MS:
   BROWSER_PROVIDER:
   NOVITA_API_KEY:
@@ -619,6 +623,7 @@ services:
       SIGNUP_ALLOWLIST:
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:?Set SCREEN_PROXY_SECRET in .env}
       RAKAZO_DESKTOP_STACK_TOKEN:
+      RAKAZO_DESKTOP_PHONE_PAIRING:
       RAKAZO_GIT_SHA:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
@@ -629,6 +634,7 @@ services:
       DUB_API_KEY:
       CRISP_WEBSITE_ID:
       INTEGRATIONS_CATALOG_URL:
+      PLUGIN_SHARE_CARDS_URL:
       TEAM_CHAT_BOT_ID:
       SLACK_RAKAZO_BOT_ID:
       SPACE_TEARDOWN_TIMEOUT_MS:
@@ -885,7 +891,7 @@ services:
     cap_add:
       - NET_BIND_SERVICE
     pids_limit: 128
-    mem_limit: 256m
+    mem_limit: ${CADDY_MEMORY_LIMIT:-512m}
     environment:
       RAKAZO_HOST: ${RAKAZO_HOST:-app.example.com}
       # Go listens with multipath TCP by default, which widens the kernel attack surface.

@@ -1,0 +1,271 @@
+import { createHash } from "node:crypto";
+import os from "node:os";
+import path from "node:path";
+import type { DesktopPhoneAccessConfig, DesktopPhoneAccessState } from "@rakazo/contracts";
+import { normalizeHttpsOrigin } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging";
+import { desktop } from "../desktop-state.js";
+import { handleIpc } from "../ipc/ipc.js";
+import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
+import { isManagedComputerRequest } from "./computer-access.js";
+
+const STACK_PHONE_ACCESS_FILE = ".desktop-phone-access.json";
+const MAX_PHONE_ACCESS_BYTES = 1024;
+
+export const DEFAULT_PHONE_ACCESS: DesktopPhoneAccessConfig = { mode: "off" };
+
+interface PhoneAccessStackEnv {
+  webBind: "127.0.0.1" | "0.0.0.0";
+  extraAuthOrigins: string[];
+  allowedHosts: string[];
+  pairingEnabled: boolean;
+}
+
+export function parsePhoneAccessConfig(value: unknown): DesktopPhoneAccessConfig | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { mode, origin } = value as Record<string, unknown>;
+  if (mode === "off") return { mode: "off" };
+  if (mode === "lan") return { mode: "lan" };
+  if (mode === "https" && typeof origin === "string") {
+    const normalized = normalizeHttpsOrigin(origin);
+    if (normalized) return { mode: "https", origin: normalized };
+  }
+  return null;
+}
+
+export async function readPhoneAccessConfig(stackDir: string): Promise<DesktopPhoneAccessConfig> {
+  const raw = await readPrivateFile(
+    path.join(stackDir, STACK_PHONE_ACCESS_FILE),
+    MAX_PHONE_ACCESS_BYTES,
+  );
+  if (!raw) return DEFAULT_PHONE_ACCESS;
+  try {
+    return parsePhoneAccessConfig(JSON.parse(raw)) ?? DEFAULT_PHONE_ACCESS;
+  } catch {
+    return DEFAULT_PHONE_ACCESS;
+  }
+}
+
+export async function writePhoneAccessConfig(
+  stackDir: string,
+  config: DesktopPhoneAccessConfig,
+): Promise<DesktopPhoneAccessConfig> {
+  const parsed = parsePhoneAccessConfig(config);
+  if (!parsed) throw new Error("Invalid phone access configuration");
+  await writePrivateFile(
+    path.join(stackDir, STACK_PHONE_ACCESS_FILE),
+    `${JSON.stringify(parsed)}\n`,
+  );
+  return parsed;
+}
+
+function isRfc1918Ipv4(address: string): boolean {
+  const parts = address.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return false;
+  }
+  const [a, b] = parts as [number, number, number, number];
+  return a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+}
+
+const VIRTUAL_INTERFACE =
+  /^(?:docker|br-|veth|virbr|vboxnet|vmnet|utun|tun|tap|wg|tailscale|bridge|awdl|llw|anpi|lo)/i;
+const PREFERRED_LAN_INTERFACE = /^(?:en\d|eth\d|wlan\d|wl[a-z0-9]|wi-fi|ethernet)/i;
+
+/**
+ * Picks the host's private LAN IPv4 address (RFC1918), skipping loopback, link-local,
+ * Tailscale CGNAT, and virtual/container bridges (Docker, VMware, utun, etc.), and preferring
+ * primary Wi-Fi/Ethernet interfaces.
+ */
+export function detectLanIpv4(
+  interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces(),
+): string | null {
+  let fallback: string | null = null;
+  for (const [name, entries] of Object.entries(interfaces)) {
+    if (!entries || VIRTUAL_INTERFACE.test(name)) continue;
+    for (const entry of entries) {
+      if (entry.internal) continue;
+      if (entry.family !== "IPv4") continue;
+      if (!isRfc1918Ipv4(entry.address)) continue;
+      if (PREFERRED_LAN_INTERFACE.test(name)) return entry.address;
+      fallback ??= entry.address;
+    }
+  }
+  return fallback;
+}
+
+function portOf(localWebUrl: string): number {
+  const url = new URL(localWebUrl);
+  if (url.port) return Number(url.port);
+  return url.protocol === "https:" ? 443 : 80;
+}
+
+/**
+ * Translates the explicit phone-access setting into stack bind & origin environment values.
+ * Default (`off`) and `https` both keep the local web server strictly on `127.0.0.1`; only `lan`
+ * binds the web proxy to `0.0.0.0`. API, Postgres, Docker, and host-computer services stay loopback.
+ */
+export function phoneAccessStackEnv(
+  config: DesktopPhoneAccessConfig,
+  localWebUrl: string,
+  lanIp: string | null,
+): PhoneAccessStackEnv {
+  if (config.mode === "lan" && lanIp) {
+    const port = portOf(localWebUrl);
+    return {
+      webBind: "0.0.0.0",
+      extraAuthOrigins: [`http://${lanIp}:${port}`],
+      allowedHosts: [],
+      pairingEnabled: true,
+    };
+  }
+  if (config.mode === "https") {
+    const host = new URL(config.origin).hostname;
+    return {
+      webBind: "127.0.0.1",
+      extraAuthOrigins: [config.origin],
+      allowedHosts: [host],
+      pairingEnabled: true,
+    };
+  }
+  return {
+    webBind: "127.0.0.1",
+    extraAuthOrigins: [],
+    allowedHosts: [],
+    pairingEnabled: false,
+  };
+}
+
+export function buildPhoneAccessState(input: {
+  config: DesktopPhoneAccessConfig;
+  localWebUrl: string;
+  lanIp: string | null;
+}): DesktopPhoneAccessState {
+  const localPort = portOf(input.localWebUrl);
+  const lanOrigin = input.lanIp ? `http://${input.lanIp}:${localPort}` : null;
+  const httpsOrigin = input.config.mode === "https" ? input.config.origin : null;
+  const reachableOrigin =
+    input.config.mode === "lan" ? lanOrigin : input.config.mode === "https" ? httpsOrigin : null;
+  return {
+    mode: input.config.mode,
+    reachableOrigin,
+    lanOrigin,
+    httpsOrigin,
+    localPort,
+  };
+}
+
+const appliedLanBind = new Map<string, boolean>();
+
+export function recordAppliedLanBind(stackDir: string, bound: boolean) {
+  appliedLanBind.set(stackDir, bound);
+}
+
+export function phoneAccessStackIdentity(config: DesktopPhoneAccessConfig): string {
+  // Hash only the saved mode and HTTPS origin so transient Wi-Fi/DHCP changes never mark a
+  // healthy running stack as foreign.
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        mode: config.mode,
+        origin: config.mode === "https" ? config.origin : null,
+      }),
+    )
+    .digest("hex");
+}
+
+export function mergeCommaList(existing: string | undefined, additions: readonly string[]): string {
+  const values = [
+    ...(existing ?? "")
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean),
+    ...additions,
+  ];
+  return [...new Set(values)].join(",");
+}
+
+export async function resolveNativePhoneAccessEnv(
+  deps: { stackDir: string; detectLanIp?: () => string | null },
+  localWebUrl: string,
+  stackEnv: Map<string, string>,
+): Promise<{ apiEnv: Record<string, string>; webEnv: Record<string, string>; identity: string }> {
+  const config = await readPhoneAccessConfig(deps.stackDir);
+  const lanIp = (deps.detectLanIp ?? detectLanIpv4)();
+  const phoneNet = phoneAccessStackEnv(config, localWebUrl, lanIp);
+  const extraAuthOrigins = mergeCommaList(
+    stackEnv.get("RAKAZO_EXTRA_AUTH_ORIGINS"),
+    phoneNet.extraAuthOrigins,
+  );
+  const allowedHosts = mergeCommaList(stackEnv.get("RAKAZO_ALLOWED_HOSTS"), phoneNet.allowedHosts);
+  recordAppliedLanBind(deps.stackDir, phoneNet.webBind === "0.0.0.0");
+  return {
+    apiEnv: {
+      RAKAZO_DESKTOP_PHONE_PAIRING: phoneNet.pairingEnabled ? "true" : "false",
+      ...(extraAuthOrigins ? { RAKAZO_EXTRA_AUTH_ORIGINS: extraAuthOrigins } : {}),
+    },
+    webEnv: {
+      WEB_HOST: phoneNet.webBind,
+      ...(allowedHosts ? { RAKAZO_ALLOWED_HOSTS: allowedHosts } : {}),
+    },
+    identity: phoneAccessStackIdentity(config),
+  };
+}
+
+export async function nativePhoneAccessMatches(
+  deps: { stackDir: string },
+  appliedIdentity: string | null,
+): Promise<boolean> {
+  if (appliedIdentity === null) return false;
+  return appliedIdentity === phoneAccessStackIdentity(await readPhoneAccessConfig(deps.stackDir));
+}
+
+export function registerPhoneAccessIpc(stackDir: string) {
+  let pendingUpdate: Promise<unknown> = Promise.resolve();
+  const readState = async () => {
+    const config = await readPhoneAccessConfig(stackDir);
+    const lanIp = detectLanIpv4();
+    const state = buildPhoneAccessState({
+      config,
+      localWebUrl: desktop.localStack.webUrl(),
+      lanIp,
+    });
+    // If LAN mode started before a Wi-Fi/Ethernet IP existed, the listener is still loopback-only.
+    if (config.mode === "lan" && state.lanOrigin && appliedLanBind.get(stackDir) === false) {
+      return { ...state, reachableOrigin: null };
+    }
+    return state;
+  };
+  const applyStart = async () => {
+    let started = await desktop.localStack.start();
+    // If start() joined an earlier attempt that read the previous config, start once more.
+    if (started.phase === "ready" && !(await desktop.localStack.matchesDesiredStack())) {
+      started = await desktop.localStack.start();
+    }
+    return started;
+  };
+  handleIpc("desktop.phoneAccess.state", async (event) =>
+    isManagedComputerRequest(event) ? readState() : null,
+  );
+  handleIpc("desktop.phoneAccess.update", (event, rawConfig) => {
+    if (!isManagedComputerRequest(event)) return Promise.resolve(null);
+    const runUpdate = async () => {
+      const parsed = parsePhoneAccessConfig(rawConfig);
+      if (!parsed) throw new Error("Invalid phone access settings.");
+      const previous = await readPhoneAccessConfig(stackDir);
+      await writePhoneAccessConfig(stackDir, parsed);
+      const started = await applyStart();
+      if (started.phase !== "ready") {
+        await bestEffort(
+          "restore previous phone access config",
+          writePhoneAccessConfig(stackDir, previous).then(() => applyStart()),
+        );
+        throw new Error(started.message ?? "Could not restart the local server.");
+      }
+      return readState();
+    };
+    const run = pendingUpdate.then(runUpdate, runUpdate);
+    pendingUpdate = run;
+    return run;
+  });
+}

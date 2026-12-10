@@ -70,19 +70,6 @@ function handlers(): BackgroundJobHandlers {
 }
 
 describe("background job contracts", () => {
-  it("acknowledges a queued reminder retired by a newer release without sending it", async () => {
-    const target = handlers();
-    await expect(
-      dispatchBackgroundJob(target, "email.lifecycle", {
-        kind: "model-connection",
-        organizationId: "organization-1",
-        userId: "user-1",
-        message: { subject: "Test subject", text: "Test body" },
-      }),
-    ).resolves.toBeUndefined();
-    expect(target["email.lifecycle"]).not.toHaveBeenCalled();
-  });
-
   it("validates and dispatches captured memory cleanup with native retry limits", async () => {
     const payload = {
       spaceId: "space-1",

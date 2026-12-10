@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { createPageSession } from "./pages";
+import { describe, expect, it, vi } from "vitest";
+import { createPageSession, readPageSource } from "./pages";
 
 const card = {
   id: "m1",
@@ -43,5 +43,40 @@ describe("page replies", () => {
     stop();
     session.offerReply("after unsubscribe");
     expect(received).toEqual(["Watch the shirt", "x".repeat(300)]);
+  });
+});
+
+describe("reading a live page source", () => {
+  it("asks only for the page, its version and the source id, and keeps the answer to itself", async () => {
+    const read = vi.fn(async () => ({ value: [1], asOf: "2026-10-31T12:00:00.000Z" }));
+    const answer = await readPageSource(
+      { pages: { readSource: read } } as never,
+      { id: "p1", version: 3 },
+      "sales",
+    );
+    expect(read).toHaveBeenCalledWith(
+      { pageId: "p1", version: 3, sourceId: "sales" },
+      { signal: undefined },
+    );
+    expect(answer).toEqual({ value: [1], asOf: "2026-10-31T12:00:00.000Z" });
+  });
+
+  it("reduces a failure to a code, whatever the server's message held", async () => {
+    const failing = (code: string) =>
+      ({
+        pages: {
+          readSource: async () => {
+            throw Object.assign(new Error("acct_9 belongs to Alice"), { code });
+          },
+        },
+      }) as never;
+    const page = { id: "p1", version: 3 };
+    expect(await readPageSource(failing("PAGE_SOURCE_NOT_CONNECTED"), page, "a")).toEqual({
+      error: "not_connected",
+    });
+    expect(await readPageSource(failing("PAGE_SOURCE_RATE_LIMITED"), page, "a")).toEqual({
+      error: "rate_limited",
+    });
+    expect(await readPageSource(failing("SOMETHING_ELSE"), page, "a")).toEqual({ error: "failed" });
   });
 });

@@ -217,6 +217,14 @@ export async function refreshComputerProvider(sandbox: SandboxProvider) {
 /** Resolve settings per operation; retain only the adapter for each current ciphertext. */
 export class ConfiguredSandbox implements SandboxProvider {
   readonly pageBrowser?: SandboxProvider["pageBrowser"];
+  readonly configureBrowserEgress: NonNullable<SandboxProvider["configureBrowserEgress"]> = async (
+    computer,
+    route,
+    context,
+  ) => {
+    const provider = await this.route(computer);
+    return (await provider.configureBrowserEgress?.(computer, route, context)) ?? false;
+  };
   private selection: ComputerProviderSelection = { provider: "default", settings: null };
   private selectionLoadedAt = 0;
   private selected?: SandboxProvider;
@@ -557,6 +565,10 @@ export class ConfiguredSandbox implements SandboxProvider {
 
   async listFiles(computer: ComputerRef, path: string, context: AdapterContext) {
     return (await this.route(computer)).listFiles(computer, path, context);
+  }
+
+  async listStoppedFiles(...args: Parameters<NonNullable<SandboxProvider["listStoppedFiles"]>>) {
+    return (await this.route(args[0])).listStoppedFiles?.(...args);
   }
 
   async readFile(

@@ -24,7 +24,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   const writerId = await createBot(page, "Research Writer");
 
   await openNewGroup(page);
-  await page.locator("label:has-text('Name') input").fill("Draft team");
+  await page.getByLabel("Name").fill("Draft team");
   const panel = page.getByTestId("side-panel");
   await panel.getByRole("checkbox", { name: "Add Researcher to the group" }).click();
   await panel.getByRole("checkbox", { name: "Add Research Writer to the group" }).click();

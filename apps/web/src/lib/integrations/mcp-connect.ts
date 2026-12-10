@@ -64,15 +64,18 @@ export async function connectMcpEndpoint(input: {
   name: string;
   endpoint: string;
   botId?: string;
+  spaceId?: string | null;
 }): Promise<McpOauthResult> {
-  const { server, signIn } = await rpc.mcp.servers.connect({
-    ...input,
+  const { spaceId, ...rest } = input;
+  const client = spaceId === undefined ? rpc : createSpaceRpc(spaceId);
+  const { server, signIn } = await client.mcp.servers.connect({
+    ...rest,
     redirectUri: mcpOAuthRedirectUri(),
     capturesLoopback: capturesLoopback(),
   });
   if (signIn.status !== "authorization_required") return signIn.status;
   // The popup opens only now: on desktop its name carries the server id.
-  return await signInInPopup(server.id, signIn);
+  return await signInInPopup(server.id, signIn, client, spaceId ?? selectedSpaceId());
 }
 
 async function signInInPopup(

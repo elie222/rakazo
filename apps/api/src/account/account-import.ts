@@ -730,11 +730,13 @@ class AccountImporter implements ArchiveSink {
         await writeLine(space.messages, `${JSON.stringify(record)}\n`);
         return;
       }
-      case "page":
+      case "page": {
         space.pageVersions.set(record.id, 0);
+        const pageId = newId();
+        const pinnedAt = date(record.pinnedAt);
         await prisma.page.create({
           data: {
-            id: newId(),
+            id: pageId,
             spaceId,
             userId,
             botId: space.optional(record.botId),
@@ -742,13 +744,30 @@ class AccountImporter implements ArchiveSink {
             title: record.title,
             icon: isPageIcon(record.icon) ? record.icon : null,
             iconColor: record.iconColor ?? null,
-            pinnedAt: date(record.pinnedAt),
+            pinnedAt,
             currentVersion: record.currentVersion,
             createdAt: new Date(record.createdAt),
             updatedAt: new Date(record.updatedAt),
           },
         });
+        if (pinnedAt) {
+          const last = await prisma.sidebarPin.findFirst({
+            where: { spaceId, userId },
+            orderBy: { position: "desc" },
+            select: { position: true },
+          });
+          await prisma.sidebarPin.create({
+            data: {
+              spaceId,
+              userId,
+              pageId,
+              position: (last?.position ?? 0) + 1024,
+              createdAt: pinnedAt,
+            },
+          });
+        }
         return;
+      }
       case "page_version": {
         const newest = space.pageVersions.get(record.pageId);
         if (newest === undefined) throw missingRecord();

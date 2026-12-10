@@ -111,6 +111,35 @@ describe("createDb", () => {
     }
   });
 
+  it("retries 53300 connect errors on the key pool", async () => {
+    let attempts = 0;
+    vi.spyOn(Client.prototype, "connect").mockImplementation(function (this: Client, callback) {
+      attempts += 1;
+      const done = callback as (error: Error | null, client: Client) => void;
+      if (attempts === 1) {
+        done(Object.assign(new Error("sorry, too many clients already"), { code: "53300" }), this);
+        return;
+      }
+      done(null, this);
+    });
+    vi.spyOn(Client.prototype, "query").mockImplementation(((...args: unknown[]) => {
+      const callback = args.at(-1);
+      if (typeof callback === "function") return callback(null, { rows: [] });
+      return Promise.resolve({ rows: [] });
+    }) as Client["query"]);
+    vi.spyOn(Client.prototype, "end").mockImplementation((callback) => (callback as () => void)());
+    const { contentKeys, pool } = createDb("postgres://rakazo:rakazo@127.0.0.1:9/rakazo", {
+      applicationName: "rakazo-api",
+    });
+    try {
+      await expect(contentKeys.all("retry-space")).resolves.toEqual([]);
+      expect(attempts).toBe(2);
+    } finally {
+      await pool.end();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("lets a transaction wait for a busy pool past Prisma's 2s default", async () => {
     const { prisma, pool } = createDb("postgres://rakazo:rakazo@127.0.0.1:9/rakazo");
     pools.push(pool);

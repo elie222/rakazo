@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { organizationInvitationEmail } from "@rakazo/auth";
 import {
   acceptOrganizationInvitation,
+  addOrganizationAllowedDomain,
   cancelOrganizationInvitation,
   createOrganizationForUser,
   createOrganizationInvitation,
@@ -14,6 +15,8 @@ import {
   listOrganizationMembers,
   previewOrganizationInvitation,
   recordAuditEvent,
+  recordAuditEventInTransaction,
+  removeOrganizationAllowedDomain,
   renameOrganization,
   revokeOrganizationMember,
   runAsSystem,
@@ -33,6 +36,26 @@ function invitationUrl(deps: RouterDeps, invitationId: string): string {
 
 export function organizationsRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
+
+  /** Adds or removes one allowed email domain, and signals a real change. */
+  function changeAllowedDomain(
+    operation: "add" | "remove",
+    userId: string,
+    input: { organizationId: string; domain: string },
+  ) {
+    const change =
+      operation === "add" ? addOrganizationAllowedDomain : removeOrganizationAllowedDomain;
+    return runAsSystem("change an organization's allowed email domains", async () => {
+      const saved = await change(deps.prisma, {
+        ...input,
+        userId,
+        recordAudit: recordAuditEventInTransaction,
+      });
+      if (saved.changed) void deps.events?.publishOrganizationChange?.(input.organizationId);
+      return { allowedDomains: saved.allowedDomains };
+    });
+  }
+
   return {
     organizations: {
       vault: organizationVaultRoutes(ctx),
@@ -119,6 +142,12 @@ export function organizationsRoutes(ctx: RouterContext) {
             void deps.events?.publishOrganizationChange?.(input.organizationId);
             return { ok: true as const };
           }),
+        ),
+        addAllowedDomain: authed.organizations.members.addAllowedDomain.handler(
+          ({ context, input }) => changeAllowedDomain("add", context.actor.userId, input),
+        ),
+        removeAllowedDomain: authed.organizations.members.removeAllowedDomain.handler(
+          ({ context, input }) => changeAllowedDomain("remove", context.actor.userId, input),
         ),
         remove: authed.organizations.members.remove.handler(({ context, input }) =>
           runAsSystem("remove someone from an organization", async () => {

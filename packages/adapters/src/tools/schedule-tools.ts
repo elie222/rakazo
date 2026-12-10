@@ -33,6 +33,7 @@ import {
   routineEdited,
   routineNoticeTarget,
 } from "../routines/routine-notice.js";
+import { modelSafeWatchState } from "../routines/routine-restock-watch.js";
 import type { RoutineEvents } from "../routines/routine-triggers.js";
 import {
   hasRoutineEvents,
@@ -452,6 +453,7 @@ export async function changeUserTimezone(
     labs?: string[];
     marketingEmailOptOutAt?: Date | null;
   },
+  resolveLabs?: (currentLabs: readonly string[]) => string[] | undefined,
 ): Promise<void> {
   const woken: { id: string; nextRunAt: Date }[] = [];
   const movedSpaces = new Set<string>();
@@ -462,9 +464,16 @@ export async function changeUserTimezone(
       // The lock serializes overlapping zone saves: each reads the previous zone only
       // after the last save committed, so no routine keeps an intermediate zone.
       await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${userId} FOR UPDATE`;
-      const user = await tx.user.findUnique({ where: { id: userId }, select: { timezone: true } });
-      if (!user || (user.timezone === timezone && !other)) return;
-      await tx.user.update({ where: { id: userId }, data: { timezone, ...other } });
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { timezone: true, labs: true },
+      });
+      const nextLabs = user && resolveLabs ? resolveLabs(user.labs) : undefined;
+      if (!user || (user.timezone === timezone && !other && nextLabs === undefined)) return;
+      await tx.user.update({
+        where: { id: userId },
+        data: { timezone, ...other, ...(nextLabs === undefined ? {} : { labs: nextLabs }) },
+      });
       if (user.timezone === timezone || !timezone || !user.timezone) return;
       // Lock the rows about to move, so a run firing meanwhile cannot advance one between
       // the read and the write: its claim lands after the commit and re-derives from the
@@ -1041,7 +1050,9 @@ export async function listSchedulesFromTool(
         : {}),
       ...describeRoutineTiming(row),
       ...routineTriggerListView(row),
-      ...(row.watch ? { lastCheck: parseRoutineWatchState(row.watchState) } : {}),
+      ...(row.watch
+        ? { lastCheck: modelSafeWatchState(parseRoutineWatchState(row.watchState)) }
+        : {}),
       ...(input.groupThreadId ? { inThisChat: row.threadId === input.groupThreadId } : {}),
     })),
   };

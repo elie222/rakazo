@@ -301,12 +301,14 @@ export function spacesRoutes(ctx: RouterContext) {
           previewSpaceInvite(deps.prisma, {
             token: input.token,
             userId: context.actor.userId,
+            requireVerifiedEmail: Boolean(deps.email),
           }),
         ),
         accept: authed.spaces.invites.accept.handler(async ({ context, input }) => {
           const accepted = await acceptSpaceInvite(deps.prisma, {
             token: input.token,
             userId: context.actor.userId,
+            requireVerifiedEmail: Boolean(deps.email),
           });
           if (accepted.joined) {
             await recordAuditEvent({
@@ -335,9 +337,22 @@ export function spacesRoutes(ctx: RouterContext) {
     },
     bootstrap: authed.bootstrap.handler(async ({ context, input }) => {
       const actor = context.actor;
+      // When the caller already names a bot, load its thread and routines concurrently with
+      // roster/me instead of waiting for the full space navigation waterfall first.
+      const eagerRequested = input.botId
+        ? Promise.all([
+            resolveThreadTarget(deps.prisma, actor, { botId: input.botId }).then((target) =>
+              threadSnapshot(deps, target, actor.userId),
+            ),
+            listRoutinesDto(deps, actor, input.botId),
+          ]).then(
+            (value) => ({ ok: true as const, value }),
+            (error: unknown) => ({ ok: false as const, error }),
+          )
+        : null;
       const [me, navigation, archivedBots, archivedGroups] = await Promise.all([
         meDto(deps, actor),
-        spaceNavigationDto(deps, actor, repos, groupRepos),
+        spaceNavigationDto(deps, actor, repos, groupRepos, true),
         repos.listBots(actor, { archived: true }),
         groupRepos.listGroups(actor, { archived: true }),
       ]);
@@ -352,21 +367,51 @@ export function spacesRoutes(ctx: RouterContext) {
           ? await otherSpaceOfGroup(deps.prisma, actor, input.groupId)
           : undefined;
       const active = requested ?? bots[0];
-      const [thread, routines] = active
-        ? await Promise.all([
-            resolveThreadTarget(deps.prisma, actor, { botId: active.id }).then((target) =>
-              threadSnapshot(deps, target, actor.userId),
-            ),
-            listRoutinesDto(deps, actor, active.id),
-          ])
-        : [null, []];
+      let eagerResult:
+        | readonly [
+            Awaited<ReturnType<typeof threadSnapshot>>,
+            Awaited<ReturnType<typeof listRoutinesDto>>,
+          ]
+        | null = null;
+      if (requested && eagerRequested) {
+        const settled = await eagerRequested;
+        if (settled.ok && settled.value[0].threadId === requested.threadId) {
+          eagerResult = settled.value;
+        } else if (!settled.ok && !(settled.error instanceof IsolationError)) {
+          throw settled.error;
+        }
+      }
+      const [thread, routines] = eagerResult
+        ? eagerResult
+        : active
+          ? await Promise.all([
+              resolveThreadTarget(deps.prisma, actor, { botId: active.id }).then((target) =>
+                threadSnapshot(deps, target, actor.userId),
+              ),
+              listRoutinesDto(deps, actor, active.id),
+            ])
+          : [null, []];
+      const rewriteArchived = !context.spacePaused;
       return {
         me,
         bots,
         groups,
         botSections,
-        archivedBots,
-        archivedGroups,
+        archivedBots: rewriteArchived
+          ? archivedBots.map((bot) => ({
+              ...bot,
+              color: rosterAvatarFile(actor.spaceId, bot.id, bot.color),
+            }))
+          : archivedBots,
+        archivedGroups: rewriteArchived
+          ? archivedGroups.map((group) => ({
+              ...group,
+              members: group.members.map((member) => ({
+                ...member,
+                color: rosterAvatarFile(actor.spaceId, member.botId, member.color),
+              })),
+            }))
+          : archivedGroups,
         thread,
         routines,
         spaces: navigation.spaces,

@@ -64,6 +64,12 @@ vi.mock("@rakazo/ui-web", () => {
     SectionHeading: (props: ComponentProps<"h3">) => <h3 {...props} />,
     FieldGroup: Box,
     FieldError: Box,
+    FormActions: ({ destructive, children }: { destructive?: ReactNode; children?: ReactNode }) => (
+      <div>
+        {destructive}
+        {children}
+      </div>
+    ),
     FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor}>{children}</label>
     ),

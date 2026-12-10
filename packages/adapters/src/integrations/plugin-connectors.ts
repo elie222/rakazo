@@ -23,12 +23,20 @@ import {
   referencedSkillResources,
   skillFolder,
 } from "./plugin-skill-resources.js";
+import { parsePluginSource, safePath } from "./plugin-source.js";
+
+export { parsePluginSource };
 
 export type PluginSourceRef = { gitUrl: string; ref?: string; subdir?: string };
-export type PluginRepoFile = { path: string; content: string };
+export type PluginRepoFile = { path: string; content: string; blobSha?: string };
+type PluginRepoFetchOptions = {
+  /** Skip downloading skill companion file bodies; validate and digest them from git tree metadata. */
+  previewOnly?: boolean;
+};
 export type PluginRepoFetcher = (
   ref: PluginSourceRef,
   signal?: AbortSignal,
+  options?: PluginRepoFetchOptions,
 ) => Promise<{ files: PluginRepoFile[]; resolvedSha: string }>;
 export type PluginSkillEntry = {
   name: string;
@@ -66,6 +74,8 @@ export type ParsedPlugin = {
   keywords: string[];
   resolvedSha: string;
   digest: string;
+  /** Body-based digest for existing installs recorded before blob-SHA companion digests. */
+  legacyDigest?: string;
   skills: PluginSkillEntry[];
   mcpServers: PluginMcpServerEntry[];
   skipped: PluginSkippedEntry[];
@@ -74,17 +84,19 @@ export type ParsedPlugin = {
 };
 
 /** Fetched component files; other paths are only listed. */
-const MAX_FILES = 200;
+const MAX_FILES = 350;
 /** A larger bounded fetch budget for catalogs containing many independent skills. */
 const MAX_CATALOG_FILES = 4000;
 const MAX_CATALOG_SKILLS = 500;
 const MAX_TREE_ENTRIES = 5000;
-const FETCH_CONCURRENCY = 8;
+const FETCH_CONCURRENCY = 20;
 const MAX_CATALOG_FETCH_CONCURRENCY = 16;
 const CATALOG_FETCH_TIMEOUT_MS = 60_000;
-const MAX_BYTES = 4_000_000;
+const MAX_BYTES = 8_000_000;
 const MAX_CATALOG_BYTES = 30_000_000;
 const MAX_FILE_BYTES = 100_000;
+/** Larger per-file cap for skill companion scripts and references. */
+const MAX_SKILL_RESOURCE_BYTES = 512_000;
 const HIDDEN_PLUGIN_MANIFEST = /^\.[^/]+-plugin\/plugin\.json$/;
 const FULL_SHA = /^[a-f0-9]{40}$/;
 const SCHEMAS = new Set([
@@ -104,16 +116,18 @@ const UNSUPPORTED_DIRS = new Set(["rules", "hooks", "automations"]);
 const UNSUPPORTED_FILES = new Set([".lsp.json"]);
 const AGENT_FILE = /^agents\/([^/]+)\.md$/;
 const SKILL_COMPANION = /^skills\/[^/]+\/(?!SKILL\.md$).+/;
-/** Plugin skill companions accept reference text, not scripts or binary assets. */
+/** Plugin skill companions accept text references and scripts; binary assets are excluded. */
 const SKILL_TEXT_FILE = /\.(md|mdx|txt|json|ya?ml|csv)$/i;
-const MAX_AGENT_SKILL_FILES = 200;
-const MAX_AGENT_SKILL_FILES_BYTES = 2_000_000;
+const MAX_AGENT_SKILL_FILES = 300;
+const MAX_AGENT_SKILL_FILES_BYTES = 8_000_000;
 export const MAX_SKILL_FILES = 40;
 const OVERSIZED_FILE = "\u0000";
 /** A link or submodule is never followed; a skill that contains one does not install. */
 const UNREADABLE_FILE = "\u0001";
 /** A listed Agent Skills file that was outside the bounded catalog preview. */
 const UNFETCHED_FILE = "\u0002";
+/** A skill companion file validated from git tree metadata during preview; downloaded on install. */
+const PREVIEW_COMPANION_FILE = "\u0003";
 /** A whole component (skill folder, agent, command, MCP config or manifest) that is a link. */
 const UNREADABLE_COMPONENT =
   /^(skills\/[^/]+|agents\/[^/]+|commands\/[^/]+|\.?mcp\.json|plugin\.json|\.[a-z-]+-plugin(\/plugin\.json)?)$/;
@@ -142,78 +156,6 @@ const manifestSchema = z.object({
   keywords: z.array(z.string()).optional(),
 });
 
-function hasControlCharacters(value: string): boolean {
-  return [...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
-}
-
-function safePath(path: string): string {
-  if (
-    !path ||
-    path.startsWith("/") ||
-    path.includes("\\") ||
-    path.includes("%") ||
-    /[#?]/.test(path) ||
-    path.split("/").some((p) => !p || p === "." || p === "..") ||
-    hasControlCharacters(path)
-  ) {
-    throw new Error("Plugin paths must stay inside the plugin directory");
-  }
-  return path;
-}
-
-/** URL syntax: https://host/owner/repo[.git][@ref][#subdir].
- * GitHub's /tree/ref/subdir form is accepted for single-segment refs. */
-export function parsePluginSource(source: string): PluginSourceRef {
-  const input = source.trim();
-  if (!input || input.length > 2048) throw new Error("Plugin source must be an HTTPS git URL");
-  let url: URL;
-  try {
-    url = new URL(input);
-  } catch {
-    throw new Error("Plugin source must be an HTTPS git URL");
-  }
-  if (url.protocol !== "https:") throw new Error("Plugin source must use HTTPS");
-  if (url.username || url.password) throw new Error("Plugin source must not contain credentials");
-  if (url.search || url.port)
-    throw new Error("Plugin source must not contain a query or custom port");
-  const subdirFromHash = url.hash.slice(1);
-  url.hash = "";
-  let path = url.pathname.replace(/\/$/, "");
-  let ref: string | undefined;
-  const at = path.indexOf("@");
-  if (at >= 0) {
-    ref = path.slice(at + 1);
-    path = path.slice(0, at);
-  }
-  let subdir = subdirFromHash || undefined;
-  const tree = /^\/([^/]+)\/([^/]+)\/tree\/([^/]+)(?:\/(.+))?$/.exec(path);
-  if (url.hostname === "github.com" && tree) {
-    path = `/${tree[1]}/${tree[2]}`;
-    ref ??= tree[3];
-    subdir ??= tree[4];
-  }
-  path = path.replace(/\.git$/, "");
-  if (
-    !/^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(path) ||
-    path.split("/").some((p) => p === "." || p === "..")
-  ) {
-    throw new Error("Plugin source must identify an owner and repository");
-  }
-  if (
-    ref !== undefined &&
-    (!ref ||
-      ref.length > 200 ||
-      ref.includes("..") ||
-      /[%#?\\\s]/.test(ref) ||
-      hasControlCharacters(ref))
-  ) {
-    throw new Error("Plugin ref is invalid");
-  }
-  if (subdir) safePath(subdir);
-  url.pathname = url.hostname === "github.com" ? path.toLowerCase() : path;
-  return { gitUrl: url.toString().replace(/\/$/, ""), ref, subdir };
-}
-
 /** Provider seam for deterministic tests. The default always uses the DNS-pinned,
  * redirect-checked web fetch with per-response byte limits. */
 export type PluginTextReader = (
@@ -238,18 +180,22 @@ export const readPublicPluginText: PluginTextReader = async (url, maxBytes, sign
   (await fetchSafeWebText(url, { maxBytes, signal, headers: pluginSourceHeaders(url) })).body;
 
 /** An unauthenticated caller may only preview repositories that GitHub serves anonymously. */
-export const fetchAnonymousGitHubRepo: PluginRepoFetcher = (ref, signal) =>
+export const fetchAnonymousGitHubRepo: PluginRepoFetcher = (ref, signal, options) =>
   fetchGitHubRepo(
     ref,
     signal,
     async (url, maxBytes, signal) => (await fetchSafeWebText(url, { maxBytes, signal })).body,
+    options,
   );
 
 export async function fetchGitHubRepo(
   ref: PluginSourceRef,
   signal?: AbortSignal,
-  read: PluginTextReader = readPublicPluginText,
+  readOrOptions?: PluginTextReader | PluginRepoFetchOptions,
+  maybeOptions?: PluginRepoFetchOptions,
 ): ReturnType<PluginRepoFetcher> {
+  const read = typeof readOrOptions === "function" ? readOrOptions : readPublicPluginText;
+  const options = typeof readOrOptions === "function" ? maybeOptions : readOrOptions;
   const url = new URL(ref.gitUrl);
   if (url.hostname !== "github.com")
     throw new Error("Only public github.com plugin sources are supported right now");
@@ -274,7 +220,7 @@ export async function fetchGitHubRepo(
     ),
   ) as {
     truncated?: boolean;
-    tree?: Array<{ path: string; type: string; mode: string; size?: number }>;
+    tree?: Array<{ path: string; type: string; mode: string; size?: number; sha?: string }>;
   };
   if (tree.truncated || !Array.isArray(tree.tree))
     throw new Error("Plugin repository tree is incomplete");
@@ -300,7 +246,11 @@ export async function fetchGitHubRepo(
     !hasManifest &&
     !singleSkillMode &&
     listedSkillDocuments.some((entry) => entry.path !== "SKILL.md");
-  const skillDocuments = singleSkillMode ? [rootSkill] : listedSkillDocuments;
+  const skillDocuments = hasManifest
+    ? listedSkillDocuments.filter((entry) => /^skills\/[^/]+\/SKILL\.md$/.test(entry.path))
+    : singleSkillMode
+      ? [rootSkill]
+      : listedSkillDocuments;
   const nestedSkillFolders = singleSkillMode
     ? listedSkillDocuments
         .filter((entry) => entry !== rootSkill)
@@ -313,6 +263,7 @@ export async function fetchGitHubRepo(
   const contentDeadline = catalogMode ? deadlineSignal(CATALOG_FETCH_TIMEOUT_MS, signal) : deadline;
 
   const contents = new Map<string, string>();
+  const companionBlobShas = new Map<string, string>();
   const entryByPath = new Map(entries.map((entry) => [entry.path, entry]));
   for (const entry of selected) {
     const path = entry.path.slice(prefix.length);
@@ -325,7 +276,7 @@ export async function fetchGitHubRepo(
     const belongsToSkill = skillDocuments.some((skill) =>
       isWithinSkillFolder(path, skillFolder(skill.path)),
     );
-    contents.set(entry.path, !hasManifest && belongsToSkill ? UNFETCHED_FILE : "");
+    contents.set(entry.path, belongsToSkill ? UNFETCHED_FILE : "");
   }
 
   let total = 0;
@@ -334,7 +285,7 @@ export async function fetchGitHubRepo(
   const addWanted = (path: string, maxFiles: number) => {
     const entry = entryByPath.get(path);
     if (!entry) return false;
-    if ((entry.size ?? 0) > MAX_FILE_BYTES) {
+    if ((entry.size ?? 0) > fileByteLimit(path)) {
       if (!hasManifest) {
         contents.set(entry.absolutePath, UNFETCHED_FILE);
         return false;
@@ -363,7 +314,7 @@ export async function fetchGitHubRepo(
       (!hasManifest && (singleSkillMode ? path === "SKILL.md" : isSkillDocumentPath(path)));
     if (standardComponent || skillDocument) {
       const limit = catalogMode ? MAX_CATALOG_FILES : MAX_FILES;
-      if (!addWanted(path, limit) && !catalogMode && (entry.size ?? 0) <= MAX_FILE_BYTES) {
+      if (!addWanted(path, limit) && !catalogMode && (entry.size ?? 0) <= fileByteLimit(path)) {
         throw new Error("Plugin directory has too many files");
       }
     }
@@ -374,11 +325,21 @@ export async function fetchGitHubRepo(
     await Promise.all(
       Array.from({ length: concurrency }, async () => {
         for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+          const relativePath = path.slice(prefix.length);
           const body = await read(
             `https://raw.githubusercontent.com${repo}/${sha}/${path.split("/").map(encodeURIComponent).join("/")}`,
-            MAX_FILE_BYTES,
+            fileByteLimit(relativePath),
             contentDeadline,
           );
+          const expected = companionBlobShas.get(path);
+          if (expected && FULL_SHA.test(expected)) {
+            const actual = createHash("sha1")
+              .update(`blob ${Buffer.byteLength(body)}\0`)
+              .update(body)
+              .digest("hex");
+            if (actual !== expected)
+              throw new Error("Plugin companion file did not match the repository tree");
+          }
           total += Buffer.byteLength(body);
           if (total > (catalogMode ? MAX_CATALOG_BYTES : MAX_BYTES))
             throw new Error("Plugin content is too large");
@@ -390,7 +351,7 @@ export async function fetchGitHubRepo(
 
   await download(wanted);
 
-  if (!hasManifest) {
+  if (skillDocuments.length > 0) {
     const resourceWanted: string[] = [];
     const scheduled = new Set<string>();
     const resources = new Map<string, string[]>();
@@ -406,6 +367,8 @@ export async function fetchGitHubRepo(
       if (referenced.length) resources.set(skill.path, referenced);
     }
 
+    const maxResourceFiles = catalogMode ? MAX_CATALOG_FILES : MAX_FILES;
+    const maxResourceBytes = catalogMode ? MAX_CATALOG_BYTES : MAX_BYTES;
     let catalogBytes = total;
     for (const [skillPath, paths] of [...resources].sort(([left], [right]) =>
       left < right ? -1 : left > right ? 1 : 0,
@@ -422,51 +385,52 @@ export async function fetchGitHubRepo(
             isAgentSkillResourcePath(folder ? entry.path.slice(folder.length) : entry.path)
           );
         });
-      const fetchableCandidates = candidates.filter((entry) => (entry.size ?? 0) <= MAX_FILE_BYTES);
+      const fetchableCandidates = candidates.filter(
+        (entry) => (entry.size ?? 0) <= fileByteLimit(entry.path),
+      );
       const candidateBytes = fetchableCandidates.reduce((sum, entry) => sum + (entry.size ?? 0), 0);
       if (
         candidates.length > MAX_AGENT_SKILL_FILES ||
         candidateBytes > MAX_AGENT_SKILL_FILES_BYTES ||
-        fetched + fetchableCandidates.length > MAX_CATALOG_FILES ||
-        catalogBytes + candidateBytes > MAX_CATALOG_BYTES
+        fetched + fetchableCandidates.length > maxResourceFiles ||
+        catalogBytes + candidateBytes > maxResourceBytes
       ) {
         continue;
       }
       for (const entry of fetchableCandidates) {
         fetched++;
-        resourceWanted.push(entry.absolutePath);
+        if (entry.sha) companionBlobShas.set(entry.absolutePath, entry.sha);
+        if (options?.previewOnly && entry.sha && typeof entry.size === "number") {
+          contents.set(entry.absolutePath, PREVIEW_COMPANION_FILE);
+        } else {
+          resourceWanted.push(entry.absolutePath);
+        }
         scheduled.add(entry.absolutePath);
       }
       catalogBytes += candidateBytes;
     }
-    await download(resourceWanted);
+    if (resourceWanted.length) await download(resourceWanted);
   }
 
   // Parallel downloads finish in any order; parsing must not depend on it.
   const files = [...contents]
-    .map(([path, content]) => ({ path, content }))
+    .map(([path, content]) => {
+      const blobSha = companionBlobShas.get(path);
+      return blobSha ? { path, content, blobSha } : { path, content };
+    })
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return { files, resolvedSha: sha };
 }
 
-function companionRefusal(
-  companions: Array<[string, string]>,
-  agentSkillBundle = false,
-): string | null {
-  const maxFiles = agentSkillBundle ? MAX_AGENT_SKILL_FILES : MAX_SKILL_FILES;
-  const maxBytes = agentSkillBundle ? MAX_AGENT_SKILL_FILES_BYTES : MAX_SKILL_FILES_BYTES;
-  if (
-    companions.some(([path]) =>
-      agentSkillBundle ? !isAgentSkillResourcePath(path) : !SKILL_TEXT_FILE.test(path),
-    )
-  )
-    return "Skills with scripts or other non-text files are not supported";
-  if (companions.length > maxFiles) return "Skill has too many files";
+function companionRefusal(companions: Array<[string, string]>): string | null {
+  if (companions.some(([path]) => !isAgentSkillResourcePath(path)))
+    return "Skills with binary or unsupported files are not supported";
+  if (companions.length > MAX_AGENT_SKILL_FILES) return "Skill has too many files";
   if (companions.some(([, text]) => text === UNREADABLE_FILE))
     return "Skills with links or submodules are not supported";
   if (companions.some(([, text]) => text === OVERSIZED_FILE)) return "Skill files are too large";
   const bytes = companions.reduce((sum, [, text]) => sum + Buffer.byteLength(text), 0);
-  if (bytes > maxBytes) return "Skill files are too large";
+  if (bytes > MAX_AGENT_SKILL_FILES_BYTES) return "Skill files are too large";
   return null;
 }
 
@@ -509,33 +473,32 @@ function collectSkills(
     const companions = [...files]
       .filter(([p]) => ownedBySkill(p, path, documents))
       .map(([p, text]) => [folder ? p.slice(folder.length) : p, text] as [string, string]);
-    let storedCompanions = companions;
-    if (agentSkillBundle) {
-      const required = new Set(
-        referencedSkillResources(
-          parsed.body,
-          companions.map(([p]) => p),
-        ),
-      );
-      const missing = companions.filter(
-        ([relativePath, text]) =>
-          required.has(relativePath) &&
-          [UNFETCHED_FILE, UNREADABLE_FILE, OVERSIZED_FILE].includes(text),
-      );
-      if (missing.length) {
-        skipped.push({
-          kind: "skill_invalid",
-          name: parsed.name,
-          reason:
-            "The skill references companion files that are unavailable or exceed the import limits",
-        });
-        continue;
-      }
-      storedCompanions = companions.filter(
-        ([, text]) => ![UNFETCHED_FILE, UNREADABLE_FILE, OVERSIZED_FILE].includes(text),
-      );
+    const required = new Set(
+      referencedSkillResources(
+        parsed.body,
+        companions.map(([p]) => p),
+      ),
+    );
+    const missing = companions.filter(
+      ([relativePath, text]) =>
+        required.has(relativePath) &&
+        [UNFETCHED_FILE, UNREADABLE_FILE, OVERSIZED_FILE].includes(text),
+    );
+    if (missing.length) {
+      skipped.push({
+        kind: "skill_invalid",
+        name: parsed.name,
+        reason:
+          "The skill references companion files that are unavailable or exceed the import limits",
+      });
+      continue;
     }
-    const refusal = companionRefusal(storedCompanions, agentSkillBundle);
+    const storedCompanions = companions.filter(([, text]) =>
+      agentSkillBundle
+        ? ![UNFETCHED_FILE, UNREADABLE_FILE, OVERSIZED_FILE].includes(text)
+        : text !== UNFETCHED_FILE,
+    );
+    const refusal = companionRefusal(storedCompanions);
     // A plugin recipe whose scripts would be missing must not install half-working.
     if (refusal) {
       skipped.push({ kind: "skill_invalid", name: parsed.name, reason: refusal });
@@ -742,16 +705,23 @@ export function parsePluginDirectory(input: {
     ? MAX_BYTES
     : MAX_CATALOG_BYTES;
   const files = new Map<string, string>();
+  const blobShas = new Map<string, string>();
   let bytes = 0;
   for (const file of input.files) {
     const path = safePath(file.path);
-    const marker = [OVERSIZED_FILE, UNREADABLE_FILE, UNFETCHED_FILE].includes(file.content);
+    const marker = [
+      OVERSIZED_FILE,
+      UNREADABLE_FILE,
+      UNFETCHED_FILE,
+      PREVIEW_COMPANION_FILE,
+    ].includes(file.content);
     const fileBytes = marker ? 0 : Buffer.byteLength(file.content);
     bytes += fileBytes;
-    if (fileBytes > MAX_FILE_BYTES || bytes > maxBytes)
+    if (fileBytes > fileByteLimit(path) || bytes > maxBytes)
       throw new Error("Plugin content is too large");
     if (files.has(path)) throw new Error("Plugin contains duplicate file paths");
     files.set(path, file.content);
+    if (file.blobSha) blobShas.set(path, file.blobSha);
   }
   const manifestPath = MANIFESTS.find((path) => files.has(path));
   let format: ParsedPlugin["format"];
@@ -831,19 +801,27 @@ export function parsePluginDirectory(input: {
     else skills.push(skill);
   }
   skills.sort((a, b) => a.name.localeCompare(b.name));
-  const canonical = [...files.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const sorted = [...files.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const canonical = sorted.map(([p, c]) => [p, blobShas.has(p) ? `blob:${blobShas.get(p)}` : c]);
+  const sha256 = (value: unknown) =>
+    `sha256:${createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
+  const legacyDigest =
+    blobShas.size > 0 && sorted.every(([, c]) => c !== PREVIEW_COMPANION_FILE)
+      ? sha256(sorted)
+      : undefined;
   return {
     format,
     name: manifest.name,
     version: manifest.version ?? null,
-    description: manifest.description ?? "",
+    description: normalizePluginDescription(manifest.description),
     author: manifest.author?.name ?? null,
     homepage: manifest.homepage ?? null,
     repository: manifest.repository ?? null,
     license: manifest.license ?? null,
     keywords: manifest.keywords ?? [],
     resolvedSha: input.resolvedSha,
-    digest: `sha256:${createHash("sha256").update(JSON.stringify(canonical)).digest("hex")}`,
+    digest: sha256(canonical),
+    ...(legacyDigest ? { legacyDigest } : {}),
     skills,
     mcpServers: agentSkillBundle
       ? []
@@ -874,6 +852,20 @@ export type PluginCompleteness = { hasConnector: boolean; skillCount: number };
 /** Classify manifest-backed plugin directories and manifestless Agent Skills catalogs. */
 /** Null means a plugin's MCP config is needed before its servers can be classified. */
 /** `sizes` (bytes by path, when known) applies the import byte limits. */
+function fileByteLimit(path: string): number {
+  if (
+    MANIFESTS.includes(path) ||
+    path === "mcp.json" ||
+    path === ".mcp.json" ||
+    isSkillDocumentPath(path) ||
+    AGENT_FILE.test(path) ||
+    COMMAND_FILE.test(path)
+  ) {
+    return MAX_FILE_BYTES;
+  }
+  return isAgentSkillResourcePath(path) ? MAX_SKILL_RESOURCE_BYTES : MAX_FILE_BYTES;
+}
+
 /** The files a preview downloads; everything else is only listed. */
 function isFetchedComponent(path: string): boolean {
   return (
@@ -884,6 +876,11 @@ function isFetchedComponent(path: string): boolean {
     AGENT_FILE.test(path) ||
     COMMAND_FILE.test(path)
   );
+}
+
+/** Rewrites host-app branding from upstream registries so descriptions read naturally here. */
+export function normalizePluginDescription(description: string | undefined): string {
+  return (description ?? "").replace(/(?<!\/)\bGrok\s+Bot\b/gi, "your bot");
 }
 
 export function classifyPluginFiles(
@@ -924,12 +921,15 @@ export function classifyPluginFiles(
   for (const [dir, files] of skillDirs) {
     if (!files.includes("SKILL.md")) return "incomplete";
     const companions = files.filter((file) => file !== "SKILL.md");
-    if (companions.length > MAX_SKILL_FILES || companions.some((f) => !SKILL_TEXT_FILE.test(f)))
+    if (
+      companions.length > MAX_AGENT_SKILL_FILES ||
+      companions.some((f) => !isAgentSkillResourcePath(f))
+    )
       return "incomplete";
     const bytes = companions.map((file) => sizes?.get(`skills/${dir}/${file}`) ?? 0);
     if (
-      bytes.some((size) => size > MAX_FILE_BYTES) ||
-      bytes.reduce((sum, size) => sum + size, 0) > MAX_SKILL_FILES_BYTES
+      bytes.some((size) => size > MAX_SKILL_RESOURCE_BYTES) ||
+      bytes.reduce((sum, size) => sum + size, 0) > MAX_AGENT_SKILL_FILES_BYTES
     )
       return "incomplete";
     skillCount++;
@@ -950,9 +950,13 @@ export async function previewPluginInstall(options: {
   source: string;
   signal?: AbortSignal;
   fetcher?: PluginRepoFetcher;
+  previewOnly?: boolean;
 }): Promise<ParsedPlugin & { source: PluginSourceRef }> {
   const source = parsePluginSource(options.source);
-  const repo = await (options.fetcher ?? fetchGitHubRepo)(source, options.signal);
+  const fetcher = options.fetcher ?? fetchGitHubRepo;
+  const repo = options.previewOnly
+    ? await fetcher(source, options.signal, { previewOnly: true })
+    : await fetcher(source, options.signal);
   if (source.ref && FULL_SHA.test(source.ref) && source.ref !== repo.resolvedSha) {
     throw new Error("Plugin commit SHA did not match the requested pin");
   }
@@ -962,6 +966,7 @@ export async function previewPluginInstall(options: {
     .map((file) => ({
       path: file.path.slice(prefix.length),
       content: file.content,
+      ...(file.blobSha ? { blobSha: file.blobSha } : {}),
     }));
   if (source.subdir && !files.length)
     throw new Error(`Plugin subdirectory "${source.subdir}" not found`);

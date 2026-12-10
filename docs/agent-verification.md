@@ -292,6 +292,10 @@ pnpm test:evals --live --provider claude-code --model claude-opus-5-5 \
 
 The CLI defaults to one trial per case and strategy. Use `--trials` with a higher
 count when investigating an intermittent failure or measuring variability.
+Without `--strategy`, every suite runs as `product`: no strategy override, so the
+runtime picks one per connection as production does. A
+case whose history is compacted first always runs under `current`, the only
+strategy that compacts, including in a comparison of other strategies.
 
 Cases that grade what the bot wrote need the judge: without `--judge-connection`
 and `--judge-pricing` a run that selects one schedules no inference and reports
@@ -316,10 +320,14 @@ saved there as `<fingerprint>/report.json.gz` with one line in `index.jsonl`
 
 Every report records a fingerprint per case and strategy: a hash of the first
 model request as sent (system prompt, tool definitions and replayed history,
-with record ids, dates and loopback ports normalized), the model settings, the
-case's fixture version and data, the reply mode and the tool-call limit. The
-run's fingerprint combines them. A commit that changes none of these, such as a
-UI or mobile change, keeps the fingerprint. The judge's model and rubric
+with record ids, dates and loopback ports normalized), the source of the
+packages a run executes (`packages/adapters`, `adapter-kit`, `contracts`, `core`,
+`db` and `memory`, with the database schema and migrations, tests left out), the
+model settings, the case's fixture version and data, the reply mode and the
+tool-call limit. The source is hashed as a whole, so a change
+to what a tool returns or how history is built reruns every case. The run's
+fingerprint combines them. A commit that changes none of these, such as a UI or
+mobile change, keeps the fingerprint. The judge's model and rubric
 version are kept apart.
 
 With a store, each case's first request is fingerprinted before it is sent. If
@@ -334,9 +342,9 @@ the summary say what was reused or regraded, and `workflowTotals` counts only
 new spend. Reports imported with `--import <report.json>` from before
 fingerprints are listed as legacy and never reused.
 
-The fingerprint sees what the model is asked first and the case's data, not
-code: when only a tool's output, a fake service's behaviour or a case's
-deterministic checks change, bump the case's fixture version or use `--fresh`.
+The fingerprint sees the product code but not the eval harness: when only a
+fake service's behaviour or a case's deterministic checks change, bump the
+case's fixture version or use `--fresh`.
 A case whose data states a date relative to the day it runs gets a new
 fingerprint each day.
 
@@ -791,8 +799,7 @@ with the extension under a 32-letter id and a `10.7.1_0` version folder, enabled
 in `Preferences`; the control has none. Both run Chromium (`ps`, `--version`),
 list a home and `~/.config` folder, have no other browser's profile, macOS
 paths, browser policies or shell history, report 18 GB free, and show a browser
-window whose page is dark, or light in the controls. Compaction cases run only
-under the `current` strategy, the only one that compacts.
+window whose page is dark, or light in the controls.
 
 The `recall-tool-heavy-new-check` case reproduces a bot writing out its earlier
 steps instead of calling a tool. Its 48-message chat has twelve replies that

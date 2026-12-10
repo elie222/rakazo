@@ -15,8 +15,7 @@ import {
   redactSecrets,
   withoutLastToolStepNotes,
 } from "@rakazo/core";
-import { bestEffort, getLogger } from "@rakazo/logging";
-import { renewComputerExecutionLease } from "../../computers/computer-lifecycle.js";
+import { getLogger } from "@rakazo/logging";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import {
   answeredSteeringMessageIds,
@@ -27,6 +26,7 @@ import {
   returnBotMessageOutcome,
   returnDelegatedReplyQuietly,
 } from "../../messaging/bot-messages.js";
+import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
@@ -51,7 +51,6 @@ import {
   stripNoResponseReply,
 } from "../assembly/silent-reply.js";
 import { keptTurnTranscript, saveLatestStepScreenshot } from "../turn/tool-step-calls.js";
-import { RUN_HEARTBEAT_MS } from "./run-attempt.js";
 import { enqueueSteeringContinuation, renewRunLease } from "./run-lifecycle.js";
 import {
   completionMarksUnread,
@@ -132,6 +131,9 @@ export async function completeRun(ctx: RunContext) {
   await flushProgress(ctx);
 
   await applyScriptedTurns(ctx);
+
+  await ctx.computer.checkpoint.flush();
+  ctx.state.terminalCheckpointComplete = true;
 
   const { blocks: replyBlocks, text, groupSilentEnd } = await finalReply(ctx);
   if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) return;
@@ -249,27 +251,6 @@ export async function completeRun(ctx: RunContext) {
   }
   await enqueueConversationRetention(ctx, answeredMessageIds);
   await enqueueHistoryCompaction(ctx);
-  // Checkpoint after the reply is published so large workspaces do not stall delivery.
-  // The run is already finalized, so any flush error or abort here must not fail it.
-  // Keep renewing the computer execution lease while a slow checkpoint runs.
-  ctx.state.terminalCheckpointComplete = true;
-  const computerLease = ctx.computer.lease;
-  const leaseRenewal = computerLease
-    ? setInterval(() => {
-        void bestEffort(
-          "renew computer execution lease",
-          renewComputerExecutionLease(deps.prisma, computerLease),
-        );
-      }, RUN_HEARTBEAT_MS)
-    : undefined;
-  leaseRenewal?.unref?.();
-  try {
-    await ctx.computer.checkpoint.flush();
-  } catch {
-    // Non-fatal: the computer stays warm and idle sleep checkpoints it again before stopping.
-  } finally {
-    if (leaseRenewal) clearInterval(leaseRenewal);
-  }
 }
 
 /**
@@ -407,6 +388,13 @@ async function finalReply(ctx: RunContext) {
     !reply.publishedTerminalSubagent &&
     reply.messageSegments.every((block) => block.kind === "text") &&
     (await groupSilenceStillAllowed(ctx));
+  const answeredByBroadcast =
+    Boolean(ctx.state.teamChatBroadcastSent) ||
+    (!ctx.allowSilentEmptyRun &&
+      !ctx.groupReplyOptional &&
+      run.trigger === "messaging" &&
+      isNoResponseReply(reply.assembled, reply.messageSegments) &&
+      (await broadcastSentEarlier(ctx)));
   const peerNeedsAnswer =
     !ctx.allowSilentEmptyRun &&
     !ctx.groupReplyOptional &&
@@ -424,10 +412,14 @@ async function finalReply(ctx: RunContext) {
     // "…" fallback so we do not add a junk final bubble.
     completionBlocks = completionMessageSegments(completionBlocks, {
       allowSilentEmpty:
-        ctx.allowSilentEmptyRun || reply.publishedMidTurnUserMessage || groupSilentEnd,
+        ctx.allowSilentEmptyRun ||
+        reply.publishedMidTurnUserMessage ||
+        groupSilentEnd ||
+        answeredByBroadcast,
       emptyResponseText: ctx.emptyResponseText,
       suppressOutput: ctx.state.handedOff || isBackgroundRunTrigger(run.trigger),
-      skipEmptyFallback: reply.publishedTerminalSubagent || reply.publishedMidTurnUserMessage,
+      skipEmptyFallback:
+        reply.publishedTerminalSubagent || reply.publishedMidTurnUserMessage || answeredByBroadcast,
     });
   }
   const blocks = ctx.state.handedOff
@@ -482,4 +474,17 @@ async function enqueueHistoryCompaction(ctx: RunContext) {
   } catch (error) {
     getLogger().error("history.compact enqueue failed", error);
   }
+}
+
+/** An earlier attempt of this run, before a restart, shared its answer to the channel. */
+async function broadcastSentEarlier(ctx: RunContext): Promise<boolean> {
+  const sent = await ctx.deps.prisma.externalEffect.count({
+    where: {
+      runId: ctx.runId,
+      kind: BROADCAST_TEAM_CHAT_REPLY,
+      status: "completed",
+      result: { path: ["ok"], equals: true },
+    },
+  });
+  return sent > 0;
 }

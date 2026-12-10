@@ -46,8 +46,13 @@ export async function priceMediaGeneration(
   spaceId: string,
   kind: "image" | "video",
   heldBy?: HeldImage,
+  inputImages = 0,
 ): Promise<{ charge: MediaCharge | null } | { error: string }> {
-  const micros = kind === "video" ? provider.prices.videoMicros : provider.prices.imageMicros;
+  // Each picture sent in is priced at most as high as one made, which bounds an edit's cost.
+  const micros =
+    kind === "video"
+      ? provider.prices.videoMicros
+      : provider.prices.imageMicros * (1 + inputImages);
   if (micros <= 0) return { charge: null };
   const space = await prisma.space.findUnique({
     where: { id: spaceId },
@@ -74,8 +79,8 @@ export function hostedMediaPrice(
   spaceId: string,
 ) {
   if (source.record.kind !== "hosted") return undefined;
-  return (kind: "image" | "video", heldBy?: HeldImage) =>
-    priceMediaGeneration(prisma, source.provider, spaceId, kind, heldBy);
+  return (kind: "image" | "video", heldBy?: HeldImage, inputImages?: number) =>
+    priceMediaGeneration(prisma, source.provider, spaceId, kind, heldBy, inputImages);
 }
 
 /** Which media the provider offers at a price one monthly balance can pay at least once. */

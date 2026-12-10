@@ -2474,6 +2474,30 @@ describe("thread event reduction from sparse live events", () => {
     expect(next?.run).toMatchObject({ id: run.id, status: "failed", retryable: true });
   });
 
+  it("keeps retry eligibility when a peer update arrives without starting a run", () => {
+    const run = { id: "run-a", botId: "bot-a", status: "failed", retryable: true };
+    const next = reduceThreadSnapshot(
+      { ...liveSnapshot([]), run },
+      {
+        type: "thread.message.created",
+        seq: 11,
+        payload: {
+          messageId: "saved-update",
+          role: "user",
+          blocks: [
+            {
+              kind: "bot_message_received",
+              fromBotId: "bot-peer",
+              fromBotName: "Reviewer",
+              text: "I filed the review.",
+            },
+          ],
+        },
+      },
+    );
+    expect(next?.run?.retryable).toBe(true);
+  });
+
   it.each([
     ["a newer user message arrives", { type: "thread.message.created", payload: { role: "user" } }],
     ["the same bot starts work", { type: "run.started", botId: "bot-a", runId: "run-b" }],

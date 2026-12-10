@@ -153,6 +153,7 @@ const QUIESCE_WORKSPACE_BROWSERS_AND_UNMOUNT = [
 export class RemoteDiskSandbox implements SandboxProvider {
   readonly ownsReference?: SandboxProvider["ownsReference"];
   readonly pageBrowser?: SandboxProvider["pageBrowser"];
+  readonly configureBrowserEgress?: SandboxProvider["configureBrowserEgress"];
   readonly connectTerminal?: SandboxProvider["connectTerminal"];
   readonly isRunning?: SandboxProvider["isRunning"];
   readonly isStopped?: SandboxProvider["isStopped"];
@@ -171,6 +172,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
       this.pageBrowser = (computer, request, context) =>
         inner.pageBrowser!(computer, request, context);
     }
+    this.configureBrowserEgress = inner.configureBrowserEgress?.bind(inner);
     if (inner.connectTerminal) {
       this.connectTerminal = (computer, request, context) =>
         inner.connectTerminal!(computer, request, context);
@@ -323,6 +325,21 @@ export class RemoteDiskSandbox implements SandboxProvider {
 
   listFiles(computer: ComputerRef, dirPath: string, context: AdapterContext) {
     return this.inner.listFiles(computer, dirPath, context);
+  }
+
+  async listStoppedFiles(
+    computer: ComputerRef,
+    dirPath: string,
+    context: AdapterContext,
+    options?: { savedAt?: Date },
+  ) {
+    // Once a computer has an attached remote disk, that disk is authoritative: never fall back
+    // to a stale provider snapshot where deleted files could reappear.
+    const record = await this.home.loadDisk(computer.botId);
+    if (record) {
+      return this.home.listStoppedFiles(computer.botId, dirPath, context);
+    }
+    return this.inner.listStoppedFiles?.(computer, dirPath, context, options);
   }
 
   readFile(

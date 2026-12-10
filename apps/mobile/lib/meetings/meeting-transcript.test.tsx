@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act, useEffect } from "react";
@@ -26,6 +27,7 @@ vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../navigation/screen-header", () => ({ useScreenHeader: () => undefined }));
@@ -52,6 +54,10 @@ vi.mock("react-native", () => ({
     <span role="status">{accessibilityLabel}</span>
   ),
   Alert: { alert: vi.fn() },
+  Platform: {
+    OS: "ios",
+    select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+  },
   FlatList: ({
     data,
     keyExtractor,
@@ -91,6 +97,7 @@ const fixture = {
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  i18n.activate("en");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   queryClient.clear();
   mocks.rpc.mockReset();
@@ -143,4 +150,19 @@ it("retries the same transcript after its first read fails", async () => {
   expect(alerts()).toHaveLength(0);
   expect(spinner()).toBeNull();
   expect(retry()).toBeUndefined();
+});
+
+it("names who attended above the transcript", async () => {
+  mocks.rpc.mockResolvedValue({
+    ...fixture,
+    attendees: [
+      { name: "Example host", intervals: [] },
+      { name: "Silent guest", intervals: [] },
+    ],
+    attendeesComplete: false,
+  });
+  await render();
+  expect(container.textContent).toContain(
+    "Attended by Example host and Silent guest and possibly others",
+  );
 });

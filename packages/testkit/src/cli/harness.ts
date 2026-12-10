@@ -8,6 +8,7 @@ import type { runAsSystem as RunAsSystem } from "@rakazo/db";
 import { createModelConnectionFixtureFetch } from "../model-connection-fixture.js";
 import { pinLocalSecretStore } from "../pin-secret-store.js";
 import { PluginMarketplaceFixture } from "../plugin-marketplace-fixture.js";
+import { selectBalancedE2eShard } from "./e2e-shards.js";
 import { startPostgres } from "./postgres.js";
 import { runProcess } from "./process.js";
 
@@ -251,6 +252,15 @@ async function main() {
 
     try {
       try {
+        const playwrightEnv = {
+          ...process.env,
+          CI: "1",
+          DATABASE_URL: migrationUrl,
+          // Pin English so e2e selectors match source messages regardless of runner locale.
+          VITE_DEFAULT_UI_LOCALE: "en",
+        };
+        const balancedSpecs =
+          shard && !e2eSpec && !e2eGrep ? await selectBalancedE2eShard(shard, playwrightEnv) : null;
         await runProcess(
           "pnpm",
           [
@@ -261,14 +271,11 @@ async function main() {
             "test",
             ...(e2eSpec ? [e2eSpec] : []),
             ...(e2eGrep ? ["--grep", e2eGrep] : []),
-            ...(shard ? ["--shard", shard] : []),
+            ...(balancedSpecs ? balancedSpecs : shard ? ["--shard", shard] : []),
           ],
           {
-            ...process.env,
-            CI: "1",
-            DATABASE_URL: migrationUrl,
-            // Pin English so e2e selectors match source messages regardless of runner locale.
-            VITE_DEFAULT_UI_LOCALE: "en",
+            ...playwrightEnv,
+            ...(balancedSpecs && shard ? { E2E_SHARD_NAME: shard.replace("/", "-of-") } : {}),
           },
         );
       } catch (error) {

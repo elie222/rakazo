@@ -40,6 +40,7 @@ vi.mock("@rakazo/ui-web", () => {
       variant?: string;
     }) => <button {...props} />,
     Dialog: Container,
+    DialogClose: Container,
     DialogContent: Container,
     DialogHeader: Container,
     DialogTitle: Container,
