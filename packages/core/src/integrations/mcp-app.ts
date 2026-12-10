@@ -395,9 +395,9 @@ export function createMcpAppHost(options: McpAppHostOptions) {
       .then(
         () => {
           keptContext = context;
-          reply(id, {});
+          if (!closed) reply(id, {});
         },
-        () => refuse(id, DENIED, "Context update denied"),
+        () => closed || refuse(id, DENIED, "Context update denied"),
       )
       .finally(() => {
         savingContext = false;

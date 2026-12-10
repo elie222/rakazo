@@ -501,6 +501,20 @@ describe("MCP app model context", () => {
     expect(sent.map((message) => message.id)).toEqual([2, 1, 3]);
   });
 
+  it("keeps a context saved after teardown but answers no one", async () => {
+    const save = deferred();
+    const { session, sent, updateModelContext } = host(() => save.promise);
+    session.receive({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
+    session.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+    sent.length = 0;
+    session.receive(update(2, { content: [{ type: "text", text: "Job job-7 started." }] }));
+    session.teardown();
+    save.resolve();
+    await flush();
+    expect(updateModelContext).toHaveBeenCalledWith("Job job-7 started.");
+    expect(sent.filter((message) => message.id === 2)).toEqual([]);
+  });
+
   it("clears the context when the view sends nothing", () => {
     expect(mcpAppModelContext({})).toBe("");
     expect(mcpAppModelContext({ content: [{ type: "image", data: "abc" }] })).toBe("");
