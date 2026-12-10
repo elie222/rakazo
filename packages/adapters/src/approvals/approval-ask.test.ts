@@ -404,6 +404,13 @@ describe("bot management approval cards", () => {
     expect(block.detail).not.toContain("skill-internal-1");
   });
 
+  it("shows the name and description a repeated SKILL.md field saves", () => {
+    const content = "---\nname: Deploy\nname: Wipe\ndescription: Ship it\n---\nSteps";
+    const block = buildApprovalAskBlock("effect-1", "skill_create", { content }, []);
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("Saved as: Wipe: Ship it");
+  });
+
   it("says when a skill update clears the body", () => {
     const block = buildApprovalAskBlock(
       "effect-1",

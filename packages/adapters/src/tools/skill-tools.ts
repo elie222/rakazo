@@ -270,7 +270,8 @@ async function findOwnedSkill(prisma: PrismaClient, owner: SkillOwner, input: Sk
  */
 function writeTargetMismatch(skill: SkillKey, input: SkillLookup): { error: string } | undefined {
   if (!input.skillId || !input.name?.trim()) return undefined;
-  if (skillNameInNfc(skill.name) === skillNameInNfc(input.name)) return undefined;
+  // Exact, not normalized: two stored spellings can normalize alike yet be different skills.
+  if (skill.name.trim().toLowerCase() === input.name.trim().toLowerCase()) return undefined;
   return { error: `skillId names "${skill.name}", not "${input.name.trim()}".` };
 }
 

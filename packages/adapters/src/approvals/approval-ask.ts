@@ -14,6 +14,7 @@ import {
   instructionUpdateDiff,
   isSavedContextWriteTool,
   messagingProviderName,
+  parseSkillMd,
   redactSecrets,
   SITE_SENDING_TOOLS,
   sanitizeMessagingLabel,
@@ -458,10 +459,7 @@ function formatApprovalDetail(
     }
     if (groups.length) lines.push([...groups, ...later].join("\n\n"));
   } else {
-    // An empty body clears the skill's steps, which an omitted line would hide.
-    const { first, last } = shown(
-      toolName === "skill_update" && args.body === "" ? { ...args, body: "(cleared)" } : args,
-    );
+    const { first, last } = shown(skillSaveValues(toolName, args) ?? args);
     lines.push(...first, ...last);
   }
   if (lines.length === 0) return undefined;
@@ -474,10 +472,29 @@ function formatApprovalDetail(
  */
 function skillSaveKeys(toolName: string, args: Record<string, unknown>): string[] | undefined {
   const full = typeof args.content === "string" && args.content.trim() !== "";
-  if (toolName === "skill_create") return full ? ["content"] : ["name", "description", "body"];
+  if (toolName === "skill_create")
+    return full ? [SAVED_AS, "content"] : ["name", "description", "body"];
   if (toolName === "skill_update")
-    return full ? ["name", "content"] : ["name", "newName", "description", "body"];
+    return full ? ["name", SAVED_AS, "content"] : ["name", "newName", "description", "body"];
   return undefined;
+}
+
+const SAVED_AS = "saved as";
+
+/**
+ * A full SKILL.md is shown with the name and description the save reads from it, since a document
+ * can repeat a field and only one value is kept. An empty body clears the skill's steps, which an
+ * omitted line would hide.
+ */
+function skillSaveValues(toolName: string, args: Record<string, unknown>) {
+  if (toolName !== "skill_create" && toolName !== "skill_update") return undefined;
+  if (typeof args.content === "string" && args.content.trim()) {
+    const parsed = parseSkillMd(args.content);
+    return "error" in parsed
+      ? args
+      : { ...args, [SAVED_AS]: `${parsed.name}: ${parsed.description}` };
+  }
+  return toolName === "skill_update" && args.body === "" ? { ...args, body: "(cleared)" } : args;
 }
 
 /** Longer text goes below the short values, so recipients and places always come first. */
