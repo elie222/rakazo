@@ -39,9 +39,7 @@ export function routineMcpEventNote(batch: RoutineMcpEventBatch): string {
 /** What a restock check tells the run when the item is back in stock. */
 export function restockDetail(restock: RestockObservation): string {
   const item = restock.productName ? `"${restock.productName}"` : "The watched item";
-  const lines = [
-    `${item}${restock.variant ? ` (${restock.variant})` : ""} is back in stock.`,
-  ];
+  const lines = [`${item}${restock.variant ? ` (${restock.variant})` : ""} is back in stock.`];
   if (restock.price) lines.push(`Price: ${restock.price}`);
   if (restock.seller) lines.push(`Seller: ${restock.seller}`);
   return lines.join("\n");

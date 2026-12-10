@@ -70,9 +70,7 @@ describe("compareRestockObservation", () => {
   it("runs once when an out-of-stock item is available again", () => {
     const results = run(seen("unavailable"), seen("available", "USD 199"), seen("available"));
     expect(results.map((result) => result.changed)).toEqual([false, true, false]);
-    expect(results[1]?.state.detail).toBe(
-      '"Trail Shoe" is back in stock.\nPrice: USD 199',
-    );
+    expect(results[1]?.state.detail).toBe('"Trail Shoe" is back in stock.\nPrice: USD 199');
     expect(results[2]?.state).toMatchObject({ outcome: "unchanged", detail: null });
   });
 
