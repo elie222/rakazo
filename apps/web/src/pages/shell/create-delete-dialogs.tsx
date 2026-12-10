@@ -261,6 +261,7 @@ export function NewBotSectionDialog({
                 id={spaceSelectId}
                 value={spaceId}
                 onValueChange={setSpaceId}
+                disabled={saving}
                 options={spaces.map((space) => ({ value: space.id, label: space.name }))}
                 data-testid="new-section-space"
               />
