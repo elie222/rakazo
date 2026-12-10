@@ -23,6 +23,7 @@ import {
   looksLikeCredential,
   nextCronDate,
   parseSkillMd,
+  stripDirectionalControls,
 } from "@rakazo/core";
 import type { BotTemplateShare as BotTemplateShareRow, PrismaClient } from "@rakazo/db";
 import {
@@ -306,12 +307,14 @@ export async function shareBotTemplate(
         "template_no_instructions",
       );
     }
-    const template = BotTemplateContentSchema.parse({
+    // Text that draws in an order its author did not write could read differently to the admin.
+    const written = JSON.stringify({
       ...draft,
       summary: input.summary,
       sample: input.sample,
       apps: [],
     });
+    const template = BotTemplateContentSchema.parse(JSON.parse(stripDirectionalControls(written)));
     assertNothingPersonal(template);
     await tx.botTemplateShare.deleteMany({
       where: { botId: input.botId, status: { in: ["pending", "rejected"] } },

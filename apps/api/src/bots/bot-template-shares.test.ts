@@ -377,3 +377,33 @@ it("refuses to share a bare random token such as a webhook key", async () => {
   await expect(refused).rejects.toMatchObject({ code: "template_personal_details" });
   expect(tx.botTemplateShare.create).not.toHaveBeenCalled();
 });
+
+it("drops characters that reorder text, so an admin reads what is shared in its written order", async () => {
+  const { db, tx } = fakeDb("Write \u202Ecalm\u202C digests.");
+  tx.botTemplateShare.create.mockImplementation(async ({ data }) => ({
+    ...(data as object),
+    id: "share-1",
+    status: "pending",
+    reason: null,
+    createdAt: new Date(),
+  }));
+  const { fingerprint } = await botTemplateSharing(db, actor, "bot-1");
+
+  await shareBotTemplate({ prisma: db, adminEmails }, actor, {
+    botId: "bot-1",
+    fingerprint,
+    summary: "A \u2066digest\u2069",
+    sample: "Friday",
+  });
+
+  expect(tx.botTemplateShare.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        template: expect.objectContaining({
+          instructions: "Write calm digests.",
+          summary: "A digest",
+        }),
+      }),
+    }),
+  );
+});
