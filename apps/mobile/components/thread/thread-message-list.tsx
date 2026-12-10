@@ -43,6 +43,7 @@ export function ThreadMessageList({
   liveItems,
   renderItem,
   renderMessageRow,
+  extraData,
   loadEarlierControl,
   failedSendBubbles,
   errorNotice,
@@ -65,6 +66,7 @@ export function ThreadMessageList({
     message: MobileMessage,
     options?: { enableJump?: boolean; index?: number },
   ) => ReactElement;
+  extraData?: unknown;
   loadEarlierControl: ReactElement | null;
   failedSendBubbles: ReactNode;
   errorNotice: ReactNode;
@@ -156,8 +158,8 @@ export function ThreadMessageList({
               data={liveItems}
               inverted
               keyExtractor={threadItemKey}
-              // This callback tracks every row input, including reply, reaction and highlight state.
-              extraData={renderMessageRow}
+              // Track only cross-row state that affects settled cells, avoiding full-list redraws on every stream chunk.
+              extraData={extraData ?? renderMessageRow}
               style={styles.list}
               // On iOS a swipe down hides the keyboard, following the finger; Android keeps it open.
               keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
