@@ -8,12 +8,18 @@ import {
   skillPacks,
 } from "@rakazo/core";
 import {
+  Badge,
   Button,
   Dialog,
   DialogClose,
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Field,
   FieldLabel,
   Input,
@@ -21,18 +27,12 @@ import {
   Spinner,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, LayoutTemplate, X } from "lucide-react";
+import { ChevronLeft, LayoutTemplate, Plus, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 import { useSpaceQueries } from "../../lib/query/query";
 import { AgentSkills } from "../../pages/space/KnowledgeSection";
 import type { PluginSelection } from "./plugin-marketplace";
-import {
-  PluginDetail,
-  PluginLogo,
-  PluginRow,
-  pluginSelection,
-  ROW_HOVER,
-} from "./plugin-marketplace";
+import { PluginDetail, PluginRow, pluginSelection } from "./plugin-marketplace";
 
 const NO_ENTRIES: PluginMarketplaceEntry[] = [];
 const NO_SERVERS: never[] = [];
@@ -56,6 +56,7 @@ export function SkillsDialog({
   const [selection, setSelection] = useState<PluginSelection | null>(null);
   const [importing, setImporting] = useState(false);
   const [gitSource, setGitSource] = useState("");
+  const [createRequest, setCreateRequest] = useState(0);
   const catalog = useQuery({
     ...queries.marketplace.catalog.queryOptions({ input: { query: "" } }),
     staleTime: (q) => (q.state.data?.unavailableRegistries.length ? 0 : 60_000),
@@ -79,6 +80,10 @@ export function SkillsDialog({
   const waitingForDirectory = directorySearch.requested && directory.isFetching;
   const pluginInstalls = (installs.data ?? []).filter((row) => row.kind === "plugin");
   const skillSets = pluginInstalls.filter((row) => pluginSkillCount(row) !== 0);
+  const installedSources = new Set(pluginInstalls.map((row) => row.source.toLowerCase()));
+  const browsePacks = query.trim()
+    ? packs
+    : packs.filter((entry) => !installedSources.has(entry.installedSource.toLowerCase()));
   const catalogEntries = catalog.data?.entries ?? NO_ENTRIES;
   function installedSelection(install: CapabilityInstall): PluginSelection {
     return installedPluginSelection(install, catalogEntries);
@@ -167,66 +172,86 @@ export function SkillsDialog({
           <h3 className="mb-2 text-body font-medium text-muted-foreground">
             <Trans>Your skills</Trans>
           </h3>
-          <AgentSkills onCreateWithChat={onCreateWithChat} />
-        </section>
-        {installs.isLoadingError ? (
-          <div
-            role="alert"
-            className="mx-2.5 flex flex-wrap items-center gap-3 text-body text-muted-foreground"
-          >
-            <Trans>Could not load installed skill packs.</Trans>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void installs.refetch({ cancelRefetch: false })}
-            >
-              <Trans>Retry</Trans>
-            </Button>
-          </div>
-        ) : null}
-        {skillSets.length ? (
-          <section data-testid="plugin-skill-sets">
-            <h3 className="mb-2 text-body font-medium text-muted-foreground">
-              <Trans>Plugins</Trans>
-            </h3>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {skillSets.length ? (
+            <div data-testid="plugin-skill-sets">
               {skillSets.map((install) => {
                 const set = installedSelection(install);
                 const count = pluginSkillCount(install);
+                const description = set.description?.trim();
                 return (
-                  <button
+                  <Button
                     key={install.id}
+                    variant="ghost"
                     type="button"
                     data-testid="plugin-skill-set"
                     onClick={() => setSelection(set)}
-                    className={`flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2 text-start focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${ROW_HOVER}`}
+                    className="-mx-2.5 block h-auto w-[calc(100%+1.25rem)] justify-start whitespace-normal px-2.5 py-2.5 text-start"
                   >
-                    <PluginLogo
-                      name={set.name}
-                      logo={set.logo}
-                      site={set.site}
-                      category={set.category}
-                      fallbackIcon="skill"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-body-lg font-medium">{set.name}</span>
-                      {install.organization || count !== null ? (
-                        <span className="block truncate text-body-sm text-muted-foreground">
-                          {install.organization ? (
+                    <span className="flex w-full items-center justify-between gap-3">
+                      <span
+                        className="min-w-0 truncate text-body font-normal text-foreground"
+                        dir="auto"
+                      >
+                        {set.name}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        {install.organization ? (
+                          <span className="text-body-sm text-muted-foreground">
                             <Trans>Organization</Trans>
-                          ) : (
-                            <Plural value={count ?? 0} one="# skill" other="# skills" />
-                          )}
-                        </span>
-                      ) : null}
+                          </span>
+                        ) : count && count > 1 ? (
+                          <Badge
+                            variant="secondary"
+                            className="rounded-full px-1.5 py-0 text-caption font-normal text-muted-foreground"
+                          >
+                            <Plural value={count} one="# skill" other="# skills" />
+                          </Badge>
+                        ) : null}
+                      </span>
                     </span>
-                  </button>
+                    {description ? (
+                      <span
+                        className="mt-0.5 block truncate text-body-sm text-muted-foreground"
+                        dir="auto"
+                      >
+                        {description}
+                      </span>
+                    ) : count !== null ? (
+                      <span className="mt-0.5 block truncate text-body-sm text-muted-foreground">
+                        <Plural value={count} one="# skill" other="# skills" />
+                      </span>
+                    ) : null}
+                  </Button>
                 );
               })}
             </div>
-          </section>
-        ) : null}
+          ) : null}
+          <AgentSkills
+            onCreateWithChat={onCreateWithChat}
+            hideCreateButton
+            hasExternalSkills={skillSets.length > 0}
+            createRequest={createRequest}
+          />
+          {installs.isLoadingError ? (
+            <div
+              role="alert"
+              className="mt-2 flex flex-wrap items-center gap-3 text-body text-muted-foreground"
+            >
+              <Trans>Could not load installed skill packs.</Trans>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void installs.refetch({ cancelRefetch: false })}
+              >
+                <Trans>Retry</Trans>
+              </Button>
+            </div>
+          ) : null}
+        </section>
         <section data-testid="skill-packs-section">
+          <h3 className="mb-2 text-body font-medium text-muted-foreground">
+            <Trans>Browse</Trans>
+          </h3>
           <Input
             value={query}
             onChange={(event) => {
@@ -237,7 +262,7 @@ export function SkillsDialog({
             placeholder={t`Search skills`}
             maxLength={200}
             size="xl"
-            className="mb-5"
+            className="mb-4"
           />
           {catalog.isPending ? (
             <div className="grid place-items-center py-10">
@@ -255,24 +280,28 @@ export function SkillsDialog({
               </Button>
             </div>
           ) : null}
-          <div data-testid="skill-packs" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {packs.map((entry) => {
-              const pack = pluginSelection(entry);
-              return (
-                <PluginRow
-                  key={entry.id}
-                  name={entry.displayName}
-                  description={entry.description}
-                  logo={entry.logo}
-                  site={pack.site}
-                  category={entry.category}
-                  fallbackIcon="skill"
-                  installed={pluginInstalls.some((row) => row.source === entry.installedSource)}
-                  onOpen={() => setSelection(pack)}
-                />
-              );
-            })}
-          </div>
+          {browsePacks.length ? (
+            <div data-testid="skill-packs" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {browsePacks.map((entry) => {
+                const pack = pluginSelection(entry);
+                return (
+                  <PluginRow
+                    key={entry.id}
+                    name={entry.displayName}
+                    description={entry.description}
+                    logo={entry.logo}
+                    site={pack.site}
+                    category={entry.category}
+                    fallbackIcon="skill"
+                    installed={installedSources.has(entry.installedSource.toLowerCase())}
+                    onOpen={() => setSelection(pack)}
+                  />
+                );
+              })}
+            </div>
+          ) : (
+            <div data-testid="skill-packs" />
+          )}
           {!catalog.isPending &&
           !catalog.error &&
           !catalog.data?.unavailableRegistries.length &&
@@ -365,21 +394,40 @@ export function SkillsDialog({
             <Trans>Skills</Trans>
           </DialogTitle>
           <div className="flex items-center gap-2">
-            {!selection && !importing && onOpenTemplates ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                data-testid="open-bot-templates"
-                onClick={onOpenTemplates}
-              >
-                <LayoutTemplate />
-                <Trans>Templates</Trans>
-              </Button>
-            ) : null}
             {!selection && !importing ? (
-              <Button variant="ghost" size="sm" onClick={() => setImporting(true)}>
-                <Trans>From GitHub</Trans>
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="secondary" size="sm" data-testid="skills-add-menu">
+                      <Plus />
+                      <Trans>Add</Trans>
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="end" className="w-48">
+                  {onCreateWithChat ? (
+                    <DropdownMenuItem onClick={onCreateWithChat}>
+                      <Sparkles />
+                      <Trans>Create in chat</Trans>
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuItem onClick={() => setCreateRequest((count) => count + 1)}>
+                    {onCreateWithChat ? <Trans>Write manually</Trans> : <Trans>New skill</Trans>}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setImporting(true)}>
+                    <Trans>From GitHub</Trans>
+                  </DropdownMenuItem>
+                  {onOpenTemplates ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem data-testid="open-bot-templates" onClick={onOpenTemplates}>
+                        <LayoutTemplate />
+                        <Trans>Bot templates</Trans>
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
             ) : null}
             <DialogClose
               render={<Button variant="ghost" size="icon-sm" aria-label={t`Close skills`} />}

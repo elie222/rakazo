@@ -79,6 +79,7 @@ model User {
   /// emails then follow the language of the browser that asked for them.
   locale                      String?
   labs                        String[]                     @default([])
+  hiddenBuiltinSkills         String[]                     @default([])
   marketingEmailOptOutAt      DateTime?
   modelConnectStarts          Int                          @default(0)
   pendingCreditsConnect       Int?

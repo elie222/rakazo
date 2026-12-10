@@ -326,6 +326,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
             source: input.source,
             signal: context.signal,
             fetcher: deps.pluginRepoFetcher,
+            previewOnly: true,
           });
           for (const server of preview.mcpServers) {
             await assertMcpRemoteEndpoint(server.endpoint, deps);

@@ -333,7 +333,18 @@ Steps the agent should follow.
 `;
 
 /** Your own skills in this space, plus the built-in ones; plugin skills are listed by plugin. */
-export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => void } = {}) {
+export function AgentSkills({
+  onCreateWithChat,
+  hideCreateButton = false,
+  hasExternalSkills = false,
+  createRequest = 0,
+}: {
+  onCreateWithChat?: () => void;
+  hideCreateButton?: boolean;
+  hasExternalSkills?: boolean;
+  /** Incrementing this opens the inline new-skill editor when controlled by a parent menu. */
+  createRequest?: number;
+} = {}) {
   const organizationList = useOrganizations();
   const canShare = canShareWithOrganization(activeOrganizationForSpace(organizationList));
   const organizationScopeId = useId();
@@ -346,7 +357,9 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
   // The same list the composer offers as skill mentions, so a change here shows there at once.
   const list = queries.agentSkills.list.queryOptions();
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
-  const skills = (listQuery.data ?? NO_SKILLS).filter((skill) => skill.source !== "plugin");
+  const skills = (listQuery.data ?? NO_SKILLS)
+    .filter((skill) => skill.source !== "plugin")
+    .sort((a, b) => Number(a.source === "builtin") - Number(b.source === "builtin"));
   const loading = listQuery.isPending;
   const [open, setOpen] = useState<AgentSkill | null>(null);
   const [creating, setCreating] = useState(false);
@@ -368,6 +381,17 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
     },
     [],
   );
+
+  useEffect(() => {
+    if (!createRequest) return;
+    selection.current += 1;
+    setOpen(null);
+    setForOrganization(false);
+    setCreating(true);
+    setConfirmingDelete(false);
+    setDraft(NEW_SKILL_TEMPLATE);
+    setError(null);
+  }, [createRequest]);
 
   async function openSkill(entry: AgentSkillCatalogEntry) {
     if (busy) return;
@@ -447,7 +471,7 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
     <div data-testid="bot-knowledge-skills">
       {error ? <div className="px-2.5 pb-2 text-body-sm text-destructive">{error}</div> : null}
       {loading ? <Skeleton className="h-10 w-full" /> : null}
-      {!loading && skills.length === 0 && !editorOpen && !error ? (
+      {!loading && skills.length === 0 && !hasExternalSkills && !editorOpen && !error ? (
         <div className="px-2.5 py-1 text-body text-muted-foreground">
           <Trans>No skills yet</Trans>
         </div>
@@ -544,7 +568,7 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
           <FormActions
             className="mt-3"
             destructive={
-              open && !open.readOnly ? (
+              open && (!open.readOnly || open.source === "builtin") ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -556,11 +580,15 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
                   }
                 >
                   {confirmingDelete ? (
-                    reachesOtherSpaces(open.availability, spaceCount) ? (
+                    open.source === "builtin" ? (
+                      <Trans>Confirm removal</Trans>
+                    ) : reachesOtherSpaces(open.availability, spaceCount) ? (
                       <Trans>Remove from every space?</Trans>
                     ) : (
                       <Trans>Confirm delete</Trans>
                     )
+                  ) : open.source === "builtin" ? (
+                    <Trans>Remove</Trans>
                   ) : (
                     <Trans>Delete</Trans>
                   )}
@@ -596,7 +624,7 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
             ) : null}
           </FormActions>
         </div>
-      ) : (
+      ) : hideCreateButton ? null : (
         <Button
           variant="ghost"
           type="button"
