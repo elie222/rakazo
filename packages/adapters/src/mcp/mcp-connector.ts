@@ -62,7 +62,9 @@ import {
   mcpCatalogGroups,
   UNAVAILABLE_TOOL,
   unavailableTool,
+  withFileArguments,
 } from "./mcp-connector.tool-definition.js";
+import { resolveFileArguments } from "./mcp-file-arguments.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { accessTokenExpiresAt, TOKEN_REFRESH_SKEW_MS } from "./mcp-oauth.js";
 import { McpReauthorizationRequiredError } from "./mcp-oauth-errors.js";
@@ -597,6 +599,7 @@ export class McpConnector implements ConnectorProvider {
                   },
                 },
               }),
+              inputSchema: withFileArguments(tool.inputSchema),
               ...mcpContinuationApproval(tool.name),
               route: {
                 connectorId: "mcp",
@@ -769,6 +772,20 @@ export class McpConnector implements ConnectorProvider {
     }
     const { server } = assignment;
     const { toolName, appResourceUri } = call.route;
+    const files = await resolveFileArguments(
+      call.args,
+      context.readComputerFile,
+      async () =>
+        (
+          await this.withSession(server, context, (session) =>
+            session.listTools({ signal: context.signal }),
+          )
+        ).tools.find((tool) => tool.name === toolName)?.inputSchema,
+    );
+    if ("error" in files) {
+      yield { type: "error", message: files.error };
+      return;
+    }
     const outcome = await this.invokeMcpTool(
       server,
       context,
@@ -782,7 +799,7 @@ export class McpConnector implements ConnectorProvider {
           )
             throw new McpApprovalConnectionChanged();
         }
-        return session.callTool(toolName, call.args, {
+        return session.callTool(toolName, files.args, {
           signal: context.signal,
           asker: {
             owner: context.runId ?? context.operationId,
@@ -794,10 +811,11 @@ export class McpConnector implements ConnectorProvider {
       call.approvalBinding,
     );
     if ("error" in outcome) {
-      yield { type: "error", message: outcome.error };
+      yield { type: "error", message: sanitizeConnectorError(outcome.error, files.secrets) };
       return;
     }
-    const { result, secrets } = outcome;
+    const { result } = outcome;
+    const secrets = [...outcome.secrets, ...files.secrets];
     const deduplicatedContent = withoutDuplicatedStructuredText(
       result.content,
       result.structuredContent,
