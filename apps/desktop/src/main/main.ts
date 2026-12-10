@@ -344,25 +344,17 @@ function activateDesktopMonitoring(url: string | undefined, targetSession?: Sess
       signal: AbortSignal.timeout(8_000),
     });
   const targetHost = new URL(url).hostname;
-  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   const refreshMonitoringUser = (_event: Electron.Event, cookie?: Electron.Cookie) => {
     if (cookie?.domain) {
       const domain = cookie.domain.replace(/^\./, "");
       if (targetHost !== domain && !targetHost.endsWith(`.${domain}`)) return;
     }
-    if (refreshTimer) clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => {
-      refreshTimer = undefined;
-      if (monitoringSession === targetSession && monitoringTargetUrl === url)
-        void refreshDesktopMonitoringUser(fetchMonitoringConfig);
-    }, 500);
+    if (monitoringSession === targetSession && monitoringTargetUrl === url)
+      void refreshDesktopMonitoringUser(fetchMonitoringConfig);
   };
   targetSession.cookies.on("changed", refreshMonitoringUser);
-  stopMonitoringSession = () => {
-    if (refreshTimer) clearTimeout(refreshTimer);
-    refreshTimer = undefined;
+  stopMonitoringSession = () =>
     targetSession.cookies.removeListener("changed", refreshMonitoringUser);
-  };
   void configureDesktopMonitoring(fetchMonitoringConfig, {
     version: app.getVersion(),
     base: url,
@@ -410,10 +402,8 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
   let win: BrowserWindow | null = null;
   try {
     await allowLocalSignupIn(target.value, managedLocal);
-    if (switching) {
-      const documentError = await probeDocument(targetUrl);
-      if (documentError !== null) throw documentError;
-    }
+    const documentError = await probeDocument(targetUrl);
+    if (documentError !== null) throw documentError;
     await installBundledRenderer(
       targetUrl,
       target.value,

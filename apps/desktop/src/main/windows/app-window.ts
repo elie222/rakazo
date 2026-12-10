@@ -140,8 +140,10 @@ export async function resolveSessionForTarget(targetUrl: string) {
   }
   const origin = safeOrigin(targetUrl);
   if (origin !== null) {
+    let cookiesChecked = false;
     try {
       const defaultCookies = await session.defaultSession.cookies.get({ url: origin });
+      cookiesChecked = true;
       if (defaultCookies.length > 0) {
         await writeFile(legacyDefaultSessionFlag(partition), new Date().toISOString(), "utf8");
         return { partition: null, value: session.defaultSession };
@@ -178,10 +180,12 @@ export async function resolveSessionForTarget(targetUrl: string) {
         return { partition, value: session.fromPartition(partition) };
       }
     }
-    try {
-      await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
-    } catch {
-      // Best-effort cache; the next launch can re-check if writing fails.
+    if (cookiesChecked) {
+      try {
+        await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
+      } catch {
+        // Best-effort cache; the next launch can re-check if writing fails.
+      }
     }
   }
   return { partition, value: session.fromPartition(partition) };
@@ -637,8 +641,8 @@ function loadAppUrl(win: BrowserWindow, url: string): Promise<AppDocumentState> 
     contents.on("render-process-gone", onGone);
     void contents.loadURL(url).then(
       async () => {
-        // onCompleted can lag loadURL briefly; wait up to 100ms for the main-frame status.
-        const deadline = Date.now() + 100;
+        // onCompleted can lag loadURL; wait briefly for the main-frame status.
+        const deadline = Date.now() + 500;
         while (mainStatus === undefined && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, 10));
         }

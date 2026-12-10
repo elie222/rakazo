@@ -17,6 +17,7 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
   const statusRead = useQuery({
     ...queries.billing.status.queryOptions(),
     queryFn: () => client.billing.status(),
+    refetchOnMount: "always",
   });
   const status = statusRead.data;
   const error = statusRead.isError && !status;

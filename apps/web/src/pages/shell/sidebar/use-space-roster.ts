@@ -576,6 +576,7 @@ export function useSpaceBootstrap({
   // Coalesce rapid focus/visibility flips within 5s so tab switching does not spam spaces.list.
   const lastFocusRefreshRef = useRef(0);
   const refreshOnFocus = useCallback(() => {
+    if (document.visibilityState !== "visible") return;
     const now = Date.now();
     if (now - lastFocusRefreshRef.current < 5_000) return;
     lastFocusRefreshRef.current = now;

@@ -606,6 +606,7 @@ export class NativeStackController extends StackLifecycle {
             ...(this.nextVersion === null ? [] : [`server-${this.nextVersion}`]),
             ...runtimeRoot,
           ]).catch(() => undefined);
+          await this.pruning;
         }
         this.startPrefetch();
         this.pullComputerImage(runtime.cli, computerImage);
