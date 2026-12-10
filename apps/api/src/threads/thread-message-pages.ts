@@ -1,5 +1,5 @@
 import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import { MessageBlock as MessageBlockSchema, peerReceiptMarksUnread } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
@@ -87,11 +87,11 @@ export async function loadMessagePage(
     const hasOlder = rows.length > pageSize;
     const pageRows = rows.slice(0, pageSize).reverse();
     const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
-    // Web hides receipts client-side, so its receipt-only pages keep scanning.
-    // Mobile explicitly retains them and must receive each page for pagination.
-    const hasSubstantive = visibleRows.some(
-      (row) => !isPeerReceiptBlocks(storedMessageBlocks(row)),
-    );
+    // Skip pages of quiet receipts by default. Unread receipts belong in the snapshot.
+    const hasSubstantive = visibleRows.some((row) => {
+      const blocks = storedMessageBlocks(row);
+      return !isPeerReceiptBlocks(blocks) || peerReceiptMarksUnread(blocks);
+    });
     if (hasSubstantive || includePeerReceipts || !hasOlder || includePeerRuns) {
       return {
         threadId,

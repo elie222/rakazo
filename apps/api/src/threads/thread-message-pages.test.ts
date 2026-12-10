@@ -725,26 +725,59 @@ describe("thread message pages", () => {
     expect(findMany).toHaveBeenCalledTimes(2);
   });
 
+  const peerReceipt = (seq: number, markUnread?: true) => ({
+    id: `message-receipt-${seq}`,
+    threadId: "thread-1",
+    seq,
+    role: "user",
+    blocks: [
+      {
+        kind: "bot_message_received",
+        fromBotId: "bot-2",
+        fromBotName: "Coder",
+        text: "Done.",
+        ...(markUnread ? { markUnread } : {}),
+      },
+    ],
+    botId: null,
+    replyToMessageId: null,
+    runId: markUnread ? null : "run-peer",
+    createdAt: new Date(`2026-08-16T00:00:0${seq}.000Z`),
+  });
+
+  it("keeps a receipt-only newest page with an unread update and an older cursor", async () => {
+    const older = {
+      ...peerReceipt(1),
+      role: "bot",
+      runId: null,
+      blocks: [{ kind: "text", text: "Older visible answer." }],
+    };
+    const findMany = vi
+      .fn()
+      .mockResolvedValueOnce([peerReceipt(3, true), peerReceipt(2), older])
+      .mockResolvedValueOnce([older]);
+    const prisma = {
+      message: { findMany },
+      run: { findMany: vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]) },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 2);
+
+    expect(page.messages.map((message) => message.id)).toEqual([
+      "message-receipt-2",
+      "message-receipt-3",
+    ]);
+    expect(page.messages[1]?.blocks[0]).toMatchObject({ markUnread: true });
+    expect(page.olderCursor).toBe(2);
+    const previous = await loadMessagePage(prisma, "thread-1", page.olderCursor ?? undefined, 2);
+    expect(previous.messages.map((message) => message.seq)).toEqual([1]);
+    expect(findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { threadId: "thread-1", seq: { lt: 2 } } }),
+    );
+  });
+
   it("returns a receipt-only page when the client displays peer receipts", async () => {
-    const receipt = (seq: number) => ({
-      id: `message-receipt-${seq}`,
-      threadId: "thread-1",
-      seq,
-      role: "user",
-      blocks: [
-        {
-          kind: "bot_message_received",
-          fromBotId: "bot-2",
-          fromBotName: "Coder",
-          text: "Done.",
-        },
-      ],
-      botId: null,
-      replyToMessageId: null,
-      runId: "run-peer",
-      createdAt: new Date(`2026-08-16T00:00:0${seq}.000Z`),
-    });
-    const findMany = vi.fn(async () => [receipt(3), receipt(2), receipt(1)]);
+    const findMany = vi.fn(async () => [peerReceipt(3), peerReceipt(2), peerReceipt(1)]);
     const prisma = {
       message: { findMany },
       run: { findMany: vi.fn(async () => [{ id: "run-peer" }]) },
