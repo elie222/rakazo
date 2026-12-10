@@ -403,7 +403,10 @@ export async function buildTurnPrompt(
         (request) => redactSecrets(JSON.stringify(request), runSecrets),
         { exposedToolNames: new Set(partitionTools(tools).listed.map((tool) => tool.name)) },
       );
-  const replyContext = (await loadReplyContext(deps.prisma, thread.id, run.sourceMessageId))?.note;
+  // A turn that may read only the message that woke it reads nothing that message replied to.
+  const replyContext = parts.records.sourceOnlyMessageId
+    ? undefined
+    : (await loadReplyContext(deps.prisma, thread.id, run.sourceMessageId))?.note;
   let userTimeZone: string | null | undefined;
   try {
     userTimeZone = (

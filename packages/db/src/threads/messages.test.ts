@@ -341,6 +341,41 @@ describe("loadRunHistoryMessages", () => {
     ]);
   });
 
+  it("reads no reply target for a turn that may read only the message that woke it", async () => {
+    const target = { id: "m-0", threadId: "t-1", role: "bot", botId: "bot-1", blocks: [] };
+    const findMany = vi.fn().mockResolvedValue([
+      {
+        id: "m-1",
+        threadId: "t-1",
+        seq: 1,
+        role: "user",
+        botId: null,
+        runId: null,
+        blocks: [],
+        authorUserId: null,
+        createdAt: new Date(0),
+        replyToMessageId: "m-0",
+        replyQuote: "an earlier request",
+        replyQuotes: null,
+        replyTo: target,
+        clientNonce: null,
+        steeringMessages: [],
+      },
+    ]);
+    const prisma = { message: { findMany } } as unknown as PrismaClient;
+
+    const [loaded] = await loadRunHistoryMessages(
+      prisma,
+      { id: "run-1", threadId: "t-1", botId: "bot-1", userId: "user-1" },
+      10,
+      { sourceMessageId: "m-1" },
+      undefined,
+      { includeToolHistory: false },
+    );
+
+    expect(loaded).toMatchObject({ replyToMessageId: null, replyQuote: null, replyTo: null });
+  });
+
   it("selects toolHistory and filters owners by default", async () => {
     const findMany = vi.fn().mockResolvedValue([
       {
