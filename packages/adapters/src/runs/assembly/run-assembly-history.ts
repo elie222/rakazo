@@ -179,14 +179,22 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
 
 export type ThreadHistory = Awaited<ReturnType<typeof readThreadHistory>>;
 
-/** Where a run in a team-chat conversation's thread asked: the seq of its source message. */
+/**
+ * Where a run in a team-chat conversation's thread asked: the transcript copy of the chat message
+ * it answers, which is written before routing and the run's own prompt, else its source message.
+ */
 async function teamChatRequestSeq(
   prisma: RunHold["deps"]["prisma"],
-  run: { sourceMessageId: string | null },
+  run: { id: string; sourceMessageId: string | null },
   thread: { id: string; externalConversationId: string | null },
   messages: ReadonlyArray<{ id: string; seq: number }>,
 ): Promise<number | null> {
   if (!thread.externalConversationId || !run.sourceMessageId) return null;
+  const answered = await prisma.externalMessage.findUnique({
+    where: { runId: run.id },
+    select: { threadMessage: { select: { seq: true, threadId: true } } },
+  });
+  if (answered?.threadMessage?.threadId === thread.id) return answered.threadMessage.seq;
   const loaded = messages.find((message) => message.id === run.sourceMessageId);
   if (loaded) return loaded.seq;
   const source = await prisma.message.findUnique({

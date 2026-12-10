@@ -333,14 +333,17 @@ async function teamChatRun(input: {
           where,
         }: {
           where: {
-            externalConversationId_providerEventId: { providerEventId: string };
+            externalConversationId_providerEventId?: { providerEventId: string };
           };
-        }) =>
-          externalMessages.find(
-            (message) =>
-              message.providerEventId ===
-              where.externalConversationId_providerEventId.providerEventId,
-          ) ?? null,
+        }) => {
+          // These rows link no run, so a lookup by run finds none.
+          const key = where.externalConversationId_providerEventId;
+          if (!key) return null;
+          return (
+            externalMessages.find((message) => message.providerEventId === key.providerEventId) ??
+            null
+          );
+        },
       ),
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
         externalMessages.filter((message) => where.id.in.includes(message.id)),

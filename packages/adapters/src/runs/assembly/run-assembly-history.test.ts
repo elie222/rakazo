@@ -97,6 +97,7 @@ async function conversationHistory(
     externalConversationId?: string | null;
     sourceMessageId?: string;
     storedSourceSeq?: number;
+    transcriptSeq?: number;
     compactedUpToSeq?: number | null;
   } = {},
 ) {
@@ -104,6 +105,12 @@ async function conversationHistory(
     {
       deps: {
         prisma: {
+          externalMessage: {
+            findUnique: async () =>
+              options.transcriptSeq === undefined
+                ? null
+                : { threadMessage: { seq: options.transcriptSeq, threadId: "thread" } },
+          },
           message: {
             findUnique: async () =>
               options.storedSourceSeq === undefined ? null : { seq: options.storedSourceSeq },
@@ -152,6 +159,22 @@ describe("team-chat conversation history", () => {
   it("reads the conversation up to its own request, plus its own messages", async () => {
     const { history } = await conversationHistory(conversation);
     expect(history.map((message) => message.seq)).toEqual([1, 2, 6]);
+  });
+
+  it("cuts at the chat message it answers, so a mention mirrored during routing stays out", async () => {
+    // 1 earlier message, 2 the transcript copy of this run's chat message, 3 a later mention's
+    // copy mirrored while this one was routing, 4 this run's prompt, 5 its reply.
+    const { history } = await conversationHistory(
+      [
+        chatMessage(1, "user"),
+        chatMessage(2, "user"),
+        chatMessage(3, "user"),
+        chatMessage(4, "user", "run-1"),
+        chatMessage(5, "bot", "run-1"),
+      ],
+      { sourceMessageId: "message-4", transcriptSeq: 2 },
+    );
+    expect(history.map((message) => message.seq)).toEqual([1, 2, 4, 5]);
   });
 
   it("finds a request that fell out of the loaded window", async () => {
