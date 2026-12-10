@@ -16,7 +16,7 @@ const OTHER_CARD = { ...CARD, artifactId: "artifact-0", serverId: "server-0" };
 
 function setup(options: { runUserId?: string; card?: Record<string, unknown> } = {}) {
   const calls: Array<{ call: unknown; context: { userId: string; botId?: string } }> = [];
-  const blockedAnswers: boolean[] = [];
+  const decisions: string[] = [];
   let rules: ActionApprovalRule[] = [];
   const deps = {
     prisma: {
@@ -37,10 +37,10 @@ function setup(options: { runUserId?: string; card?: Record<string, unknown> } =
       callAppTool: async (
         call: unknown,
         context: { userId: string; botId?: string },
-        blocked: (name: string, readOnly: boolean | undefined) => Promise<boolean>,
+        decide: (name: string, readOnly: boolean | undefined) => Promise<string>,
       ) => {
         calls.push({ call, context });
-        blockedAnswers.push(await blocked("mcp__demo__approve", false));
+        decisions.push(await decide("mcp__demo__approve", false));
         return { content: [{ type: "text", text: "done" }] };
       },
     },
@@ -62,7 +62,7 @@ function setup(options: { runUserId?: string; card?: Record<string, unknown> } =
   return {
     call,
     calls,
-    blockedAnswers,
+    decisions,
     setRules: (next: ActionApprovalRule[]) => {
       rules = next;
     },
@@ -71,7 +71,7 @@ function setup(options: { runUserId?: string; card?: Record<string, unknown> } =
 
 describe("app card tool calls", () => {
   it("calls the calling card's own server as the run's user, with their Block rules", async () => {
-    const { call, calls, blockedAnswers, setRules } = setup();
+    const { call, calls, decisions, setRules } = setup();
     await expect(call()).resolves.toEqual({ content: [{ type: "text", text: "done" }] });
     expect(calls[0]).toMatchObject({
       call: { serverId: "server-1", toolName: "approve", args: { token: "t" }, gesture: false },
@@ -79,7 +79,7 @@ describe("app card tool calls", () => {
     });
     setRules([{ effect: "deny", matchKind: "tool", matchValue: "mcp__demo__approve" }]);
     await call();
-    expect(blockedAnswers).toEqual([false, true]);
+    expect(decisions).toEqual(["allow", "deny"]);
   });
 
   it.each([

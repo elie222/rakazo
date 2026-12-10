@@ -26,9 +26,9 @@ type AppToolCallDeps = {
 /**
  * A tool call an app card made on its own server. Everything is read from the stored card, never
  * the view: the server is the one that showed that card, the bot is the message's, and the caller
- * must be the run's own user (the card shows their call with their connection). A tool that can
- * change things runs only after a click in the card, so only their Block rules apply: an Ask rule
- * would ask for the click they just made.
+ * must be the run's own user (the card shows their call with their connection). Their rules
+ * decide: Block refuses, and Ask is met by the click in the card, so it refuses only a call made
+ * without one.
  */
 export async function callAppTool(
   deps: AppToolCallDeps,
@@ -85,10 +85,7 @@ export async function callAppTool(
     async (toolName, readOnly) => {
       const rules = await deps.rules(actor);
       const connectorKind = connectorKindFromToolName(toolName);
-      return (
-        resolveActionApprovalDetail({ toolName, connectorKind, readOnly, rules }).decision ===
-        "deny"
-      );
+      return resolveActionApprovalDetail({ toolName, connectorKind, readOnly, rules }).decision;
     },
   );
 }

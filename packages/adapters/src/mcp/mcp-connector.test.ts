@@ -5325,30 +5325,32 @@ describe("MCP app card tool calls", () => {
 
   it("calls app-only and shared tools on the card's own server, reads without a click", async () => {
     const { connector, context, calls } = setup();
-    const blocked = vi.fn(async () => false);
+    const decide = vi.fn(async (): Promise<"allow" | "ask" | "deny"> => "allow");
+    // An Ask rule on the first call is met by its click.
+    decide.mockResolvedValueOnce("ask");
     try {
       await expect(
         connector.callAppTool(
           { serverId: SERVER.id, toolName: "approve", args: { token: "t" }, gesture: true },
           context(),
-          blocked,
+          decide,
         ),
       ).resolves.toEqual({ content: [{ type: "text", text: 'approve {"token":"t"}' }] });
       await expect(
         connector.callAppTool(
           { serverId: SERVER.id, toolName: "echo", args: {}, gesture: true },
           context(),
-          blocked,
+          decide,
         ),
       ).resolves.toMatchObject({ content: [{ text: "echo {}" }] });
       await expect(
         connector.callAppTool(
           { serverId: SERVER.id, toolName: "status", args: {}, gesture: false },
           context(),
-          blocked,
+          decide,
         ),
       ).resolves.toMatchObject({ content: [{ text: "status {}" }] });
-      expect(blocked).toHaveBeenCalledWith("mcp__demo__approve", undefined);
+      expect(decide).toHaveBeenCalledWith("mcp__demo__approve", undefined);
       expect(calls).toEqual(["approve", "echo", "status"]);
     } finally {
       await connector.close();
@@ -5361,7 +5363,11 @@ describe("MCP app card tool calls", () => {
     ["a tool only the model may call", { toolName: "plan" }],
     ["a tool the bot may not use", { toolName: "delete" }],
     ["a tool the server does not have", { toolName: "missing" }],
-    ["a blocked tool", { blocked: true }],
+    ["a blocked tool", { decision: "deny" }],
+    [
+      "a read-only tool under an Ask rule, without a click",
+      { toolName: "status", gesture: false, decision: "ask" },
+    ],
     ["a tool that may change things, without a click", { gesture: false }],
     ["a batch tool", { toolName: "COMPOSIO_MULTI_EXECUTE_TOOL" }],
     ["a continuation marked read-only, without a click", { toolName: "resume", gesture: false }],
@@ -5378,7 +5384,7 @@ describe("MCP app card tool calls", () => {
         connector.callAppTool(
           input,
           context("userId" in change ? change.userId : "u1"),
-          async () => "blocked" in change,
+          async () => ("decision" in change ? change.decision : "allow"),
         ),
       ).rejects.toMatchObject({ name: "McpAppToolRefusedError", kind: "FORBIDDEN" });
       expect(calls).toEqual([]);
