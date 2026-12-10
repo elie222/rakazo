@@ -24,6 +24,7 @@ export default function NewSection() {
   const router = useRouter();
   const spacesRead = useScreenQuery(rpcQuery("spaces/list"));
   const spaces = spacesRead.data?.spaces ?? NO_SPACES;
+  const spacesReady = spacesRead.data !== undefined || spacesRead.isError;
   const [spaceId, setSpaceId] = useState(() => selectedSpaceId() ?? undefined);
   useEffect(() => {
     const available = spacesRead.data?.spaces ?? [];
@@ -36,6 +37,8 @@ export default function NewSection() {
     target: spaceId ? { scope: "space", spaceId } : undefined,
     save: async (sectionName: string, send) => {
       await send("botSections/create", { name: sectionName });
+    },
+    onSaved: () => {
       hapticSuccess();
       router.back();
     },
@@ -47,7 +50,7 @@ export default function NewSection() {
 
   function create() {
     const trimmed = name.trim();
-    if (trimmed) creation.run(trimmed);
+    if (trimmed && spacesReady) creation.run(trimmed);
   }
 
   return (
@@ -94,7 +97,7 @@ export default function NewSection() {
           </Text>
         ) : null}
         <NativeActionButton
-          disabled={!name.trim() || pending}
+          disabled={!name.trim() || pending || !spacesReady}
           label={pending ? t`Creating…` : t`Create section`}
           onPress={create}
           style={{ marginTop: 20 }}

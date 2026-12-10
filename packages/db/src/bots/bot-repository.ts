@@ -455,13 +455,16 @@ export function createRepos(
             : null;
         if ((input.botId || input.groupId) && !target) throw new IsolationError();
 
-        // Sections belong to the space: a name another member already used is the same section.
+        // Sections belong to the space: a name another member already used is the same section
+        // when filing a chat, or a conflict when creating a standalone section.
         await lockSpaceForContentCreation(tx, actor);
+        const existing = await tx.botSection.findFirst({
+          where: { spaceId: actor.spaceId, name },
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+        });
+        if (existing && !target) throw new BotSectionNameConflictError();
         const section =
-          (await tx.botSection.findFirst({
-            where: { spaceId: actor.spaceId, name },
-            orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-          })) ??
+          existing ??
           (await tx.botSection.create({
             data: {
               spaceId: actor.spaceId,

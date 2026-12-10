@@ -82,6 +82,9 @@ describePostgres("deleteBotSection (PostgreSQL)", () => {
     );
     const listed = await runAsTenant(owner, () => repos.listBotSections(actor));
     expect(listed).toEqual([created]);
+    await expect(
+      runAsTenant(owner, () => repos.createBotSection(actor, { name: "Projects" })),
+    ).rejects.toBeInstanceOf(BotSectionNameConflictError);
   });
 
   it("deletes the section and keeps its bots and groups, now unsectioned", async () => {

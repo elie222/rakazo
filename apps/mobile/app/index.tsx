@@ -658,7 +658,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     (action: CreateAction) => {
       if (action === "bot") newBot();
       else if (action === "section") {
-        if (Platform.OS === "ios" && spaces.length <= 1) promptCreateSection();
+        if (Platform.OS === "ios" && spaces.length === 1) promptCreateSection();
         else openCreate("/new-section");
       } else openCreate(action === "group" ? "/new-group" : "/new-space");
     },
