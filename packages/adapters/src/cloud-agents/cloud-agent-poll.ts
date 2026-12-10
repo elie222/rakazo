@@ -378,6 +378,12 @@ async function finishPoll(
             taskId: task.id,
             status: "queued",
             trigger: "cloud_agent",
+            delegatedFromRunId:
+              saved.generation === 0
+                ? message.runId
+                : saved.replyOriginGeneration === saved.generation
+                  ? saved.replyOriginRunId
+                  : null,
             clientNonce: `cloud-agent-wake-run:${agent.id}:${saved.generation}`,
           },
         });

@@ -344,6 +344,7 @@ async function queueWake(
       taskId: task.id,
       status: "queued",
       trigger: "media",
+      delegatedFromRunId: run.id,
       clientNonce,
     },
   });

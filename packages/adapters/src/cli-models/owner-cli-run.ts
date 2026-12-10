@@ -36,28 +36,43 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
       }),
     );
   }
-  const run = await prisma.run.findFirst({
-    where: {
-      id: request.runId,
-      botId: request.botId,
-      threadId: request.threadId,
-      userId: ownerId,
-      space: { memberships: { some: { userId: ownerId } } },
-    },
-    select: {
-      id: true,
-      botId: true,
-      spaceId: true,
-      userId: true,
-      trigger: true,
-      routineId: true,
-      delegatedFromRunId: true,
-      sourceMessage: { select: { authorUserId: true, role: true } },
-    },
+  const scope = { botId: request.botId, userId: ownerId, space };
+  const select = {
+    id: true,
+    botId: true,
+    spaceId: true,
+    threadId: true,
+    userId: true,
+    trigger: true,
+    routineId: true,
+    delegatedFromRunId: true,
+    sourceMessage: { select: { authorUserId: true, role: true } },
+  } as const;
+  let origin = await prisma.run.findFirst({
+    where: { ...scope, id: request.runId, threadId: request.threadId },
+    select,
   });
-  if (!run) return false;
-  const origin = isDelegatedRun(run.trigger) ? await loadRunOrigin(prisma, run) : run;
-  if (!origin || origin.userId !== ownerId) return false;
+  const seen = new Set<string>();
+  while (origin) {
+    if (origin.userId !== ownerId || seen.has(origin.id)) return false;
+    seen.add(origin.id);
+    if (isDelegatedRun(origin.trigger)) {
+      origin = await loadRunOrigin(prisma, origin);
+    } else if (origin.trigger === "cloud_agent" || origin.trigger === "media") {
+      if (!origin.delegatedFromRunId) return false;
+      origin = await prisma.run.findFirst({
+        where: {
+          ...scope,
+          id: origin.delegatedFromRunId,
+          spaceId: origin.spaceId,
+          threadId: origin.threadId,
+          status: { not: "cancelled" },
+        },
+        select,
+      });
+    } else break;
+  }
+  if (!origin) return false;
   if (origin.trigger === "routine") {
     if (!origin.routineId) return false;
     return Boolean(

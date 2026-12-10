@@ -1814,6 +1814,9 @@ model CloudAgent {
   cancelRequested     Boolean  @default(false)
   generation          Int      @default(0)
   wakeGeneration      Int      @default(-1)
+  /// The local run that requested this reply. Older writers may advance generation without it.
+  replyOriginRunId    String?
+  replyOriginGeneration Int?
   version             Int      @default(0)
   nextPollAt          DateTime? @default(now())
   errorCount          Int      @default(0)

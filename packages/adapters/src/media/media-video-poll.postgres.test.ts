@@ -283,6 +283,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     expect(await h.messages(other.thread.id)).toHaveLength(0);
     const wakes = await h.wakes();
     expect(wakes).toHaveLength(1);
+    expect(wakes[0]!.delegatedFromRunId).toBe(h.user.run.id);
     expect(wakes[0]!.task.prompt).toContain("finished");
     // Recovery leaves a finished job alone.
     h.enqueued.length = 0;

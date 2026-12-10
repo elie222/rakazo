@@ -66,6 +66,31 @@ it("rechecks the routine and its owner, and rejects delegation without an origin
   expect(await ownerCliRun(db, request, run.userId)).toBe(false);
 });
 
+it.each(["media", "cloud_agent"])(
+  "follows only a verified %s completion origin",
+  async (trigger) => {
+    const wake = { ...run, trigger, threadId: request.threadId, delegatedFromRunId: "launch" };
+    const launch = { ...run, id: "launch" };
+    const find = vi.fn().mockResolvedValueOnce(wake).mockResolvedValueOnce(launch);
+    const db = { run: { findFirst: find } } as unknown as PrismaClient;
+    expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+    expect(find.mock.calls[1]?.[0].where).toMatchObject({
+      id: launch.id,
+      threadId: request.threadId,
+      spaceId: run.spaceId,
+      botId: run.botId,
+      userId: run.userId,
+      status: { not: "cancelled" },
+    });
+    for (const invalid of [null, wake, { ...launch, trigger: "messaging", sourceMessage: null }]) {
+      find.mockResolvedValueOnce(wake).mockResolvedValueOnce(invalid);
+      expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+    }
+    find.mockResolvedValueOnce({ ...wake, delegatedFromRunId: null });
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  },
+);
+
 it("binds compaction and page revisions to the member who requested them", async () => {
   const thread = vi.fn().mockResolvedValue({ id: request.threadId });
   const revision = vi.fn().mockResolvedValueOnce({ id: "revision" }).mockResolvedValue(null);
