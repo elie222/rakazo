@@ -2,13 +2,14 @@ import { useLingui } from "@lingui/react/macro";
 import type { OrganizationList } from "@rakazo/contracts";
 import { useNavigation, useRouter } from "expo-router";
 import { Alert } from "react-native";
-import { saveApiBase } from "../../lib/api/api-server";
+import { forgetSavedServer, saveApiBase } from "../../lib/api/api-server";
 import { displaySavedServer, probeApiBase } from "../../lib/api/endpoint";
 import type { SavedServer } from "../../lib/api/saved-servers";
 import { savedServers } from "../../lib/api/saved-servers";
 import {
   ADD_SERVER,
   otherAccounts,
+  REMOVE_SERVER_PREFIX,
   SERVER_ACTION_PREFIX,
   serverMenuActions,
   serverMenuEntries,
@@ -63,6 +64,12 @@ export function ServerTitleMenu({
         Alert.alert(t`Could not switch servers`, saved.error);
     });
 
+  const remove = (apiBase: string) =>
+    run(async () => {
+      if (!(await forgetSavedServer(apiBase)) && navigation.isFocused())
+        Alert.alert(t`Could not remove the server`);
+    });
+
   const unread = otherOrganizationHasUnread(organizations);
   return (
     <InboxTitleMenu
@@ -84,7 +91,7 @@ export function ServerTitleMenu({
         current,
         serverMenuEntries(current, servers),
         organizationSwitchActions(organizations),
-        { addServer: t`Add server…`, addAccount: t`Add account…` },
+        { addServer: t`Add server…`, addAccount: t`Add account…`, removeServer: t`Remove server` },
         { current: account, others, hasPerServerSession },
       )}
       onAction={(action) => {
@@ -94,6 +101,11 @@ export function ServerTitleMenu({
           return;
         }
         if (onAccountAction(action)) return;
+        if (action.startsWith(REMOVE_SERVER_PREFIX)) {
+          const apiBase = action.slice(REMOVE_SERVER_PREFIX.length);
+          if (apiBase !== current) void remove(apiBase);
+          return;
+        }
         if (!action.startsWith(SERVER_ACTION_PREFIX)) {
           onOrganization(action);
           return;

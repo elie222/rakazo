@@ -52,7 +52,7 @@ import { currentApiBase } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
 import { useRosterSignals, useSpaceChanges } from "../lib/api/roster-signals";
-import { savedServers } from "../lib/api/saved-servers";
+import { savedServers, subscribeSavedServers } from "../lib/api/saved-servers";
 import { showsServerTitle } from "../lib/api/server-menu";
 import {
   currentSessionAccount,
@@ -678,7 +678,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const organizations = useOrganizations(hasSession && !onShareSelect).data;
   const hasOrganizationMenu = organizationSwitchActions(organizations).length > 0;
   const currentServer = currentApiBase();
-  const servers = savedServers();
+  const servers = useSyncExternalStore(subscribeSavedServers, savedServers);
   const parked = useSyncExternalStore(subscribeParkedAccounts, parkedAccounts);
   const account = useSyncExternalStore(subscribeParkedAccounts, () =>
     currentSessionAccount(currentServer),
