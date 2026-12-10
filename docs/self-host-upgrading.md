@@ -233,7 +233,11 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
 
 It exposes `/health`, `/state`, `/plan`, `/apply`, and `/rollback` at `http://updater:7092` with
 `RAKAZO_UPDATER_TOKEN`. Operator CLI upgrades above do not need it; the sidecar is for automated
-apply/rollback over that private HTTP API. Only deployment tooling calls it; app accounts have no update endpoint, and the application API does not receive the updater token.
+apply/rollback over that private HTTP API. By default, the application API does not receive the
+updater token. To enable the **Update** button on `/admin` for accounts listed in
+`RAKAZO_ADMIN_EMAILS`, also set `RAKAZO_UPDATER_URL=http://updater:7092` in `.env` and recreate the
+`api` service; UI-triggered updates pull the newest official `main` build (`sha-<commit>`) and never
+accept custom fork repositories.
 
 The API cannot update itself — its image has no `.git`, and nothing inside the container would
 restart it — so the work happens in a separate `updater` container that outlives the recreate:
