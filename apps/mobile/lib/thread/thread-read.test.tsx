@@ -29,7 +29,7 @@ vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) 
 import { useThreadRead } from "./thread-read";
 
 type ThreadRead = ReturnType<typeof useThreadRead>;
-type Props = { botId?: string; groupId?: string; focused: boolean };
+type Props = { botId?: string; groupId?: string; focused: boolean; displayedSeq?: number };
 
 let root: Root;
 let latest: ThreadRead;
@@ -157,4 +157,26 @@ it("releases the hold and alerts when marking unread fails", async () => {
   act(() => latest.markReadIfVisible());
   await flush();
   expect(calls("threads/markRead")).toBe(1);
+});
+
+it("sends the displayed frontier as displayedSeq so a cached transcript cannot over-read (#8449)", async () => {
+  state.rpc.mockResolvedValue({ unreadAfterSeq: 10 });
+  render({ botId: "bot-1", focused: true, displayedSeq: 10 });
+  act(() => latest.markReadIfVisible());
+  await flush();
+  expect(state.rpc).toHaveBeenCalledWith("threads/markRead", { botId: "bot-1", displayedSeq: 10 });
+});
+
+it("acknowledges again when the rendered frontier advances while the chat stays visible", async () => {
+  state.rpc.mockResolvedValue({ unreadAfterSeq: 10 });
+  render({ botId: "bot-1", focused: true, displayedSeq: 10 });
+  await flush();
+  // The focus/effect ack at seq 10 is deduplicated; advance the rendered frontier to 11.
+  state.rpc.mockResolvedValue({ unreadAfterSeq: null });
+  render({ botId: "bot-1", focused: true, displayedSeq: 11 });
+  await flush();
+  const readCalls = state.rpc.mock.calls.filter(([name]) => name === "threads/markRead");
+  const caps = readCalls.map(([, input]) => (input as { displayedSeq?: number }).displayedSeq);
+  expect(caps).toContain(10);
+  expect(caps).toContain(11);
 });

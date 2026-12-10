@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { ReadBoundary } from "@rakazo/core";
 import { createChatQueues, settleReadBoundary } from "@rakazo/core";
 import { useNavigation } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AppState } from "react-native";
 import { rpc } from "../api/api";
 import type { MobileMessage } from "../api/mobile-types";
@@ -18,16 +18,24 @@ export function useThreadRead({
   groupId,
   focused,
   readOnly,
+  displayedSeq,
 }: {
   botId?: string;
   groupId?: string;
   focused: boolean;
   readOnly: boolean;
+  /** Highest message sequence currently rendered for this chat. */
+  displayedSeq?: number;
 }) {
   const { t } = useLingui();
   const navigation = useNavigation();
   const activeThreadId = useRef<string | undefined>(undefined);
   const readVisibleTarget = useRef<string | null>(null);
+  // Highest rendered sequence seen on the latest render, read by the stable ack callback.
+  const displayedSeqRef = useRef<number | undefined>(displayedSeq);
+  displayedSeqRef.current = displayedSeq;
+  // Cap already sent for the current visit/target, so a re-render does not re-ack the same frontier.
+  const readAckedSeq = useRef<number | undefined>(undefined);
   // What the user had read up to when this chat opened; the "New" divider follows it all visit.
   // Each open or return to a chat is a new visit.
   const readVisit = useRef<{ target: string | undefined; visit: number; focused: boolean }>({
@@ -42,6 +50,7 @@ export function useThreadRead({
   if (readVisit.current.target !== threadKey || (focused && !readVisit.current.focused)) {
     readVisit.current = { target: threadKey, visit: readVisit.current.visit + 1, focused };
     readVisibleTarget.current = null;
+    readAckedSeq.current = undefined;
   }
   readVisit.current.focused = focused;
 
@@ -85,8 +94,14 @@ export function useThreadRead({
     )
       return;
     const target = groupId ?? botId;
-    if (!target || readVisibleTarget.current === target) return;
+    if (!target) return;
+    // Cap the ack at the frontier actually rendered. A cached snapshot behind the
+    // server must not acknowledge unseen messages (rakazo#8449).
+    const cap = displayedSeqRef.current;
+    // The same visit re-acks only when the rendered frontier advanced.
+    if (readVisibleTarget.current === target && readAckedSeq.current === cap) return;
     readVisibleTarget.current = target;
+    readAckedSeq.current = cap;
     const visit = readVisit.current.visit;
     if (activeThreadId.current) {
       void dismissThreadNotifications({ threadId: activeThreadId.current }).catch(() => undefined);
@@ -98,12 +113,16 @@ export function useThreadRead({
       heldUnread.current !== visit &&
       AppState.currentState === "active" &&
       navigation.isFocused()
-        ? rpc("threads/markRead", groupId ? { groupId } : { botId: botId! })
+        ? rpc("threads/markRead", {
+            ...(groupId ? { groupId } : { botId: botId! }),
+            ...(cap !== undefined ? { displayedSeq: cap } : {}),
+          })
         : Promise.resolve(null),
     )
       .then((answer) => {
         if (!answer) {
           if (readVisibleTarget.current === target) readVisibleTarget.current = null;
+          if (readAckedSeq.current === cap) readAckedSeq.current = undefined;
           return;
         }
         setReadBoundary((current) =>
@@ -115,8 +134,16 @@ export function useThreadRead({
       })
       .catch(() => {
         if (readVisibleTarget.current === target) readVisibleTarget.current = null;
+        if (readAckedSeq.current === cap) readAckedSeq.current = undefined;
       });
   }, [botId, groupId, navigation, readInOrder, readOnly]);
+
+  // Once a refreshed/longer transcript renders a new frontier while the chat stays open,
+  // acknowledge through it so the capped read advances and the unread state clears.
+  useEffect(() => {
+    if (displayedSeq === undefined) return;
+    markReadIfVisible();
+  }, [displayedSeq, markReadIfVisible]);
 
   return {
     threadKey,

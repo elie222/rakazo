@@ -179,6 +179,21 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   activeBotId.current = botId;
   const activeGroupId = useRef(groupId);
   activeGroupId.current = groupId;
+  // Refresh chat preferences and model availability on focus and when the app returns.
+  const uploadConfig = useScreenQuery(rpcQuery("me")).data;
+  const history = useThreadSnapshot(uploadConfig?.chatPreferences?.streamReplies);
+  const { snap, composingBots, showingSaved } = history;
+  // Highest sequence present in the rendered transcript. The read ack is capped here so a
+  // cached snapshot cannot acknowledge newer messages the user has not seen (#8449).
+  const displayedSeq = useMemo(() => {
+    if (!snap) return undefined;
+    let max: number | undefined;
+    for (const message of snap.messages) {
+      if (typeof message.seq === "number")
+        max = max === undefined ? message.seq : Math.max(max, message.seq);
+    }
+    return max;
+  }, [snap]);
   const {
     threadKey,
     activeThreadId,
@@ -189,17 +204,13 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     markedUnreadMessageId,
     markUnreadFrom,
     markReadIfVisible,
-  } = useThreadRead({ botId, groupId, focused, readOnly });
+  } = useThreadRead({ botId, groupId, focused, readOnly, displayedSeq });
   const markCaughtUp = () => setReadBoundary({ visit: readVisit.current.visit, seq: null });
   const artifactTarget: MobileArtifactTarget | undefined = groupId
     ? { groupId }
     : botId
       ? { botId }
       : undefined;
-  // Refresh chat preferences and model availability on focus and when the app returns.
-  const uploadConfig = useScreenQuery(rpcQuery("me")).data;
-  const history = useThreadSnapshot(uploadConfig?.chatPreferences?.streamReplies);
-  const { snap, composingBots, showingSaved } = history;
   const needsModel = uploadConfig?.needsModel;
 
   const {
