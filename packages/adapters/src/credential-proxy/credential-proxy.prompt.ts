@@ -10,15 +10,23 @@ function pausedNote(proxy: string): string {
   return `Nobody ended the connection: it works again by itself once what started it, such as the person who connected it, regains access in ${proxy}. Tell the user, and don't connect again.`;
 }
 
+/** A key of another kind under the credential's name is the owner's, which a connection would replace. */
+function moveKeyNote(): string {
+  return `Tell the user to move that key to another name or remove it in the Vault, then call ${CONNECT_CREDENTIAL_PROXY} again.`;
+}
+
 /** Why a shell command ran without the proxy. */
 export function credentialProxySkippedNotice(
   proxy: string,
-  reason: "refused" | "paused" | "unavailable" | "setup",
+  reason: "refused" | "wrongKind" | "paused" | "unavailable" | "setup",
   credentialName: string,
 ): string {
   const skipped = "so this command ran without it and its calls carried no kept keys.";
   if (reason === "refused") {
     return `${proxy} refused the saved ${credentialName}, ${skipped} Its connection may have ended: call ${CONNECT_CREDENTIAL_PROXY} to connect again.`;
+  }
+  if (reason === "wrongKind") {
+    return `The saved ${credentialName} holds a key that is not a ${proxy} connection, ${skipped} ${moveKeyNote()}`;
   }
   if (reason === "paused") {
     return `${proxy} paused the saved ${credentialName}, ${skipped} ${pausedNote(proxy)}`;
@@ -59,7 +67,7 @@ export function credentialProxyNameTaken(credentialName: string): string {
 }
 
 export function credentialProxyWrongKind(proxy: string, credentialName: string): string {
-  return `${credentialName} holds a key that is not a ${proxy} connection, and a connection would replace it. Tell the user to move that key to another name or remove it in the Vault, then call ${CONNECT_CREDENTIAL_PROXY} again.`;
+  return `${credentialName} holds a key that is not a ${proxy} connection, and a connection would replace it. ${moveKeyNote()}`;
 }
 
 export function credentialProxyChangedMeanwhile(proxy: string, credentialName: string): string {

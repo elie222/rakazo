@@ -5,7 +5,11 @@ import type {
   CredentialProxyProvider,
   ProcessEvent,
 } from "@rakazo/adapter-kit";
-import { CredentialProxyPaused, CredentialProxyRefused } from "@rakazo/adapter-kit";
+import {
+  CredentialProxyPaused,
+  CredentialProxyRefused,
+  CredentialProxyWrongKind,
+} from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { credentialProxyEnvironment, credentialProxySession } from "./credential-proxy-shell.js";
@@ -329,6 +333,19 @@ describe("shell commands through the credential proxy", () => {
     expect(env).toEqual(withCredential);
     expect(notice).toContain("Fake Proxy paused the saved fake-proxy-credential");
     expect(notice).toContain("don't connect again");
+  });
+
+  it("asks for a key of another kind to be moved, as connecting would replace it", async () => {
+    const { ctx } = setup({
+      session: async () => {
+        throw new CredentialProxyWrongKind();
+      },
+    });
+    const { env, notice } = await credentialProxyEnvironment(ctx, computer("a"), withCredential);
+    expect(env).toEqual(withCredential);
+    expect(notice).toContain("holds a key that is not a Fake Proxy connection");
+    expect(notice).toContain("move that key to another name or remove it in the Vault");
+    expect(notice).not.toContain("may have ended");
   });
 
   it("says so when the computer could not be set up, without trying again in the attempt", async () => {

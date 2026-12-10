@@ -3,7 +3,11 @@ import type {
   CredentialProxyProvider,
   CredentialProxySession,
 } from "@rakazo/adapter-kit";
-import { CredentialProxyPaused, CredentialProxyRefused } from "@rakazo/adapter-kit";
+import {
+  CredentialProxyPaused,
+  CredentialProxyRefused,
+  CredentialProxyWrongKind,
+} from "@rakazo/adapter-kit";
 import { commandVariableName } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import type { RunContext } from "../runs/assembly/run-context.js";
@@ -164,6 +168,7 @@ export async function credentialProxyEnvironment(
   try {
     session = await credentialProxySession(ctx, proxy, credential);
   } catch (error) {
+    if (error instanceof CredentialProxyWrongKind) return skipped("wrongKind", error);
     if (error instanceof CredentialProxyRefused) return skipped("refused", error);
     if (error instanceof CredentialProxyPaused) return skipped("paused", error);
     return skipped("unavailable", error);
