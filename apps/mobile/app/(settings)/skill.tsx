@@ -93,19 +93,27 @@ function SkillEditor({ id }: { id?: string }) {
   const readOnly = Boolean(skill?.readOnly);
   const canSave = !unloaded && Boolean(draft.trim()) && draft !== (skill?.content ?? "");
 
+  const canDelete = Boolean(skill && (!readOnly || skill.source === "builtin"));
+
   function confirmDelete() {
     if (!skill) return;
-    Alert.alert(t`Delete ${ph({ name: skill.name })}?`, undefined, [
-      { text: t`Cancel`, style: "cancel" },
-      {
-        text: t`Delete`,
-        style: "destructive",
-        onPress: () => {
-          save.reset();
-          remove.run(skill.id);
+    Alert.alert(
+      skill.source === "builtin"
+        ? t`Remove ${ph({ name: skill.name })}?`
+        : t`Delete ${ph({ name: skill.name })}?`,
+      undefined,
+      [
+        { text: t`Cancel`, style: "cancel" },
+        {
+          text: skill.source === "builtin" ? t`Remove` : t`Delete`,
+          style: "destructive",
+          onPress: () => {
+            save.reset();
+            remove.run(skill.id);
+          },
         },
-      },
-    ]);
+      ],
+    );
   }
 
   useScreenHeader({
@@ -171,11 +179,11 @@ function SkillEditor({ id }: { id?: string }) {
             prominence="secondary"
           />
         ) : null}
-        {skill && !readOnly ? (
+        {canDelete ? (
           <NativeActionButton
             disabled={busy}
             fill={false}
-            label={t`Delete`}
+            label={skill?.source === "builtin" ? t`Remove` : t`Delete`}
             onPress={confirmDelete}
             prominence="destructive"
           />

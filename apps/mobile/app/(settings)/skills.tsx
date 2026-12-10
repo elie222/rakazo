@@ -1,7 +1,13 @@
 import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, SkillDirectoryEntry } from "@rakazo/contracts";
-import { filterSkillDirectoryResults, pluginSite, skillDirectoryQuery } from "@rakazo/core";
+import {
+  browseSkillPacks,
+  filterSkillDirectoryResults,
+  pluginSite,
+  skillDirectoryQuery,
+  sortOwnSkills,
+} from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
@@ -55,8 +61,8 @@ export default function SkillsScreen() {
     { enabled: directorySearch.requested, onFocus: false, onForeground: false },
   );
 
-  // Plugin skills are listed by their plugin, not one by one.
-  const ownSkills = (skills.data ?? []).filter((skill) => skill.source !== "plugin");
+  // Plugin skills are listed by their skill pack, not one by one.
+  const ownSkills = sortOwnSkills(skills.data ?? []);
   const entries = catalog.data?.entries ?? [];
   const installs = (capabilities.data ?? []).filter((row) => row.kind === "plugin");
   const browseFailed = catalog.isError || capabilities.isError;
@@ -85,6 +91,7 @@ export default function SkillsScreen() {
   const waitingForDirectory = directorySearch.requested && directory.isFetching;
   const skillSets = installs.filter((install) => pluginSkillCount(install) !== 0);
   const installedSkillSources = new Set(skillSets.map((row) => row.source.toLowerCase()));
+  const browsePacks = browseSkillPacks(packs, installedSkillSources, query);
   const openSkills = (params: PluginParams) =>
     router.push({ pathname: "/plugin", params: { ...params, skillsOnly: "1" } });
   function setParams(install: CapabilityInstall): PluginParams {
@@ -132,6 +139,41 @@ export default function SkillsScreen() {
               onRetry={() => void skills.refetch()}
             />
           ) : null}
+          {skillSets.map((install) => {
+            const params = setParams(install);
+            const count = pluginSkillCount(install);
+            return (
+              <Pressable
+                key={install.id}
+                testID="plugin-skill-set"
+                accessibilityRole="button"
+                accessibilityLabel={params.name}
+                onPress={() => openSkills(params)}
+                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+              >
+                <PluginIcon
+                  logo={params.logo}
+                  name={params.name}
+                  site={params.site}
+                  size={LOGO_SIZE}
+                />
+                <View style={styles.grow}>
+                  <Text numberOfLines={1} style={styles.title}>
+                    {params.name}
+                  </Text>
+                  {install.organization || params.description || count !== null ? (
+                    <Text numberOfLines={1} style={styles.secondary}>
+                      {install.organization
+                        ? t`Organization`
+                        : params.description ||
+                          t`${plural(count ?? 0, { one: "# skill", other: "# skills" })}`}
+                    </Text>
+                  ) : null}
+                </View>
+                <Chevron />
+              </Pressable>
+            );
+          })}
           {ownSkills.map((skill) => (
             <Pressable
               key={skill.id}
@@ -173,48 +215,10 @@ export default function SkillsScreen() {
           style={({ pressed }) => [styles.row, pressed && styles.pressed]}
         >
           <BotTemplateIcon size={LOGO_SIZE} />
-          <Text style={[styles.title, styles.grow]}>{t`Templates`}</Text>
+          <Text style={[styles.title, styles.grow]}>{t`Bot templates`}</Text>
           <Chevron />
         </Pressable>
-        {skillSets.length ? (
-          <View testID="plugin-skill-sets" style={styles.list}>
-            <Text style={styles.section}>{t`Plugins`}</Text>
-            {skillSets.map((install) => {
-              const params = setParams(install);
-              const count = pluginSkillCount(install);
-              return (
-                <Pressable
-                  key={install.id}
-                  testID="plugin-skill-set"
-                  accessibilityRole="button"
-                  accessibilityLabel={params.name}
-                  onPress={() => openSkills(params)}
-                  style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-                >
-                  <PluginIcon
-                    logo={params.logo}
-                    name={params.name}
-                    site={params.site}
-                    size={LOGO_SIZE}
-                  />
-                  <View style={styles.grow}>
-                    <Text numberOfLines={1} style={styles.title}>
-                      {params.name}
-                    </Text>
-                    {install.organization || count !== null ? (
-                      <Text numberOfLines={1} style={styles.secondary}>
-                        {install.organization
-                          ? t`Organization`
-                          : t`${plural(count ?? 0, { one: "# skill", other: "# skills" })}`}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <Chevron />
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
+        <Text style={styles.section}>{t`Browse`}</Text>
         <TextInput
           value={query}
           onChangeText={(next) => {
@@ -249,7 +253,7 @@ export default function SkillsScreen() {
           <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
         ) : null}
         <View testID="skill-packs" style={styles.list}>
-          {packs.map((entry) => (
+          {browsePacks.map((entry) => (
             <Pressable
               key={entry.id}
               accessibilityRole="button"
