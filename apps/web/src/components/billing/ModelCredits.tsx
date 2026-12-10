@@ -500,6 +500,11 @@ export function ModelCreditsSettings({
               monthly
               compact
               value={amount}
+              held={
+                recurring
+                  ? HeldCreditAmountSchema.safeParse(status.monthlyAmountCents).data
+                  : undefined
+              }
               onChange={(next) =>
                 setChosenAmount(ModelCreditAmountSchema.safeParse(next).data ?? null)
               }

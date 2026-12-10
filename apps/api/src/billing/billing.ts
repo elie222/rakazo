@@ -753,8 +753,7 @@ export function createBillingService(deps: {
                 usedPercent: usage.usedPercent,
                 resetsAt: usage.resetsAt.toISOString(),
                 // Top-ups stay outside the meter, so what is left of them is shown beside it.
-                extraUsd:
-                  Math.max(0, Number(credits.balanceMicros - usage.leftMicros)) / MICROS_PER_DOLLAR,
+                extraUsd: Number(usage.extraMicros) / MICROS_PER_DOLLAR,
               },
             }),
           ...(isOwner && provider.setMonthlyCredits && { canChangeMonthlyCredits: true as const }),

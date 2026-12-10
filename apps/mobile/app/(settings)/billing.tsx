@@ -411,7 +411,9 @@ export default function BillingScreen() {
           {status.canManage && recurring ? (
             <>
               <MenuView
-                actions={creditAmountChoices(amount).map((value) => {
+                actions={creditAmountChoices(
+                  HeldCreditAmountSchema.catch(amount).parse(status.monthlyAmountCents),
+                ).map((value) => {
                   const usage = planUsageLabel(value, locale);
                   return {
                     id: String(value),

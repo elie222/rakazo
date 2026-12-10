@@ -153,11 +153,14 @@ export function ByokIntervalToggle({
 
 export function CreditAmountSelect({
   value,
+  held,
   onChange,
   monthly = false,
   compact = false,
 }: {
   value: HeldCreditAmount;
+  /** The plan's own amount, kept on offer when it is retired so a change can be undone. */
+  held?: HeldCreditAmount;
   onChange: (amount: HeldCreditAmount) => void;
   /** A monthly plan, priced per month beside how much usage it includes. */
   monthly?: boolean;
@@ -165,7 +168,7 @@ export function CreditAmountSelect({
   compact?: boolean;
 }) {
   const { t, i18n } = useLingui();
-  const items = creditAmountChoices(value).map((amount) => ({
+  const items = creditAmountChoices(held ?? value).map((amount) => ({
     value: amount,
     label: monthly
       ? formatMonthlyPrice(amount, i18n.locale)

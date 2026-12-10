@@ -269,10 +269,20 @@ dbTests("model credits ledger", () => {
     await settleModelCredits(prisma, await reserve(5), 3, beforeRenewal);
     expect(await monthlyCreditUsage(prisma, organizationId, beforeRenewal)).toEqual({
       usedPercent: 30,
-      leftMicros: 7_000_000n,
       resetsAt: renewal,
+      extraMicros: 20_000_000n,
     });
     expect(await monthlyCreditUsage(prisma, organizationId, renewal)).toBeNull();
+  });
+  it("meters the current period when an earlier period's allowance is still live", async () => {
+    await grant("earlier", 1000, renewal);
+    await grant("current", 2000, nextRenewal);
+    await settleModelCredits(prisma, await reserve(12), 12, beforeRenewal);
+    expect(await monthlyCreditUsage(prisma, organizationId, beforeRenewal)).toEqual({
+      usedPercent: 10,
+      resetsAt: nextRenewal,
+      extraMicros: 0n,
+    });
   });
   it("expires a won dispute's monthly credits whose period already ended", async () => {
     const dispute = (disputedCents: number, now: Date) =>
