@@ -285,7 +285,12 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
     const paying = purchaseApprovalOf(args.purchaseApproval);
     // The sites of the saved logins this call fills, and the one each was sent for.
     const loginFills: (ResolvedLoginStep & { sites: string[] })[] = [];
-    const filledAt = new Date();
+    let filledAt = new Date();
+    // A login is timed from when the computer is ready: waiting for it does not count against its card.
+    const ready = <T>(computer: T) => {
+      filledAt = new Date();
+      return computer;
+    };
     const result = tool
       ? redactBrowserResult(
           await tool(pageUrlTrackingBrowser, await ctx.computer.get("tool", name), context, args, {
@@ -296,7 +301,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
         )
       : await browserActFromTool(
           pageUrlTrackingBrowser,
-          await ctx.computer.get("tool", name),
+          await ctx.computer.get("tool", name).then(ready),
           context,
           args,
           {
