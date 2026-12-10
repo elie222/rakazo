@@ -18,7 +18,7 @@ import {
   retry,
   sanitizeMessagingLabel,
 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
@@ -183,6 +183,50 @@ async function findOpenRequestTo(
     if (message.id === requestId) return "none";
   }
   return truncated ? "unknown" : "none";
+}
+
+// A first FYI is not an answer. For a later reply, its originating run can still identify
+// the exact request that started the exchange.
+async function requestBehindInitialFyi(
+  prisma: Pick<PrismaClient, "message" | "run">,
+  source: { id: string; blocks: Prisma.JsonValue },
+  delegate: { botId: string; threadId: string },
+  requesterId: string,
+): Promise<string | undefined> {
+  const { blocks, intact } = readMessageBlocks(source);
+  const receipt = botMessageContext(blocks);
+  if (!intact || receipt?.intent !== "fyi" || receipt.fromBotId !== delegate.botId) return;
+  if (!receipt.returnToMessageId) return;
+  const sent = await prisma.message.findUnique({
+    where: {
+      id: receipt.returnToMessageId,
+      threadId: delegate.threadId,
+      botId: delegate.botId,
+      role: "bot",
+    },
+    select: { runId: true },
+  });
+  if (!sent?.runId) return;
+  const origin = await prisma.run.findFirst({
+    where: {
+      id: sent.runId,
+      threadId: delegate.threadId,
+      botId: delegate.botId,
+      trigger: "bot_message",
+      sourceMessage: { threadId: delegate.threadId, role: "user" },
+    },
+    select: { sourceMessage: { select: { id: true, blocks: true } } },
+  });
+  if (!origin?.sourceMessage) return;
+  const requestBlocks = readMessageBlocks(origin.sourceMessage);
+  const request = botMessageContext(requestBlocks.blocks);
+  if (
+    requestBlocks.intact &&
+    request?.fromBotId === requesterId &&
+    isQuietPeerRequest(request.intent)
+  ) {
+    return request.returnToMessageId;
+  }
 }
 
 /** Bots named in a resolution error; a large Space must not turn one tool result into a wall. */
@@ -456,10 +500,16 @@ export async function messageBot(
                   trigger: "bot_message",
                   sourceMessage: { threadId: targetThreadId },
                 },
-                select: { sourceMessage: { select: { replyToMessageId: true } } },
+                select: {
+                  sourceMessage: { select: { id: true, blocks: true, replyToMessageId: true } },
+                },
               })
             : null;
-        const requestId = peerRun?.sourceMessage?.replyToMessageId ?? undefined;
+        const peerSource = peerRun?.sourceMessage;
+        const requestId = peerSource
+          ? (peerSource.replyToMessageId ??
+            (await requestBehindInitialFyi(tx, peerSource, run, target.id)))
+          : undefined;
         // An interim update's link must not mask the original request the delivery answers.
         const repliesToRequest =
           replyToPeer !== undefined &&

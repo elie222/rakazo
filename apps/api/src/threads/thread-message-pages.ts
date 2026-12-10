@@ -8,6 +8,7 @@ import {
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
   isPeerReplyBlock,
+  peerReceiptHasFiles,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -73,9 +74,9 @@ export async function loadMessagePage(
   }
 
   let cursor = before;
-  const savedUpdates: MessageRow[] = [];
+  const carriedReceipts: MessageRow[] = [];
   while (true) {
-    const remaining = pageSize - savedUpdates.length;
+    const remaining = pageSize - carriedReceipts.length;
     const rows = await prisma.message.findMany({
       where: {
         threadId,
@@ -91,25 +92,28 @@ export async function loadMessagePage(
       (row) => !isPeerReceiptBlocks(storedMessageBlocks(row)),
     );
     const keepPage = includePeerReceipts || includePeerRuns || !hasOlder || lastOrdinary >= 0;
-    // Carry saved updates across receipt-only pages without using the viewer's read state,
-    // which can change while the chat opens.
+    // Carry saved updates and file deliveries across receipt-only pages without using the
+    // viewer's read state, which can change while the chat opens.
     const eligible = keepPage
       ? visibleRows
-      : visibleRows.filter((row) => peerReceiptMarksUnread(storedMessageBlocks(row)));
+      : visibleRows.filter((row) => {
+          const blocks = storedMessageBlocks(row);
+          return peerReceiptMarksUnread(blocks) || peerReceiptHasFiles(blocks);
+        });
     const pageStart = Math.max(0, eligible.length - remaining);
-    // Include the latest ordinary reply and every receipt after it if carried updates would
-    // push it out of view. The page can grow by at most the number of carried updates.
+    // Include the latest ordinary reply and every receipt after it if carried receipts would
+    // push it out of view. The page can grow by at most the number of carried receipts.
     const start = lastOrdinary < 0 ? pageStart : Math.min(pageStart, lastOrdinary);
     const pageMessages = eligible.slice(start);
     if (keepPage || pageMessages.length === remaining) {
       const oldestConsumed = start > 0 ? pageMessages[0] : pageRows[0];
       return {
         threadId,
-        messages: await toThreadMessages(prisma, [...pageMessages, ...savedUpdates.reverse()]),
+        messages: await toThreadMessages(prisma, [...pageMessages, ...carriedReceipts.reverse()]),
         olderCursor: hasOlder || start > 0 ? (oldestConsumed?.seq ?? null) : null,
       };
     }
-    savedUpdates.push(...pageMessages.reverse());
+    carriedReceipts.push(...pageMessages.reverse());
     cursor = pageRows[0]?.seq;
   }
 }

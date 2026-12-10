@@ -45,6 +45,15 @@ export function isPeerReceiptBlocks(blocks: readonly MessageBlock[]): boolean {
   );
 }
 
+export function peerReceiptHasFiles(blocks: readonly MessageBlock[]): boolean {
+  const receipt = blocks.find((block) => block.kind === "bot_message_received");
+  return (
+    receipt !== undefined &&
+    (receipt.hasSharedFiles === true ||
+      blocks.some((block) => block.kind === "file" || block.kind === "image"))
+  );
+}
+
 /** User-input cards remain visible when their run otherwise stays in the background. */
 export function isBackgroundInputBlock(block: unknown): boolean {
   return (
@@ -123,15 +132,13 @@ export function foldPeerReplies<T extends PresentableMessage>(
   // receipt already opens the exchange, and the relay then reads as this bot's own reply.
   const mergedInto = new Map<string, string>();
   for (const message of messages) {
-    const receipt = message.blocks.find((block) => block.kind === "bot_message_received");
-    if (!receipt) continue;
+    if (!message.blocks.some((block) => block.kind === "bot_message_received")) continue;
     const relay = !startsPeerWork(message);
     if (
       includePeerReceipts &&
       relay &&
       !peerReceiptMarksUnread(message.blocks) &&
-      !receipt.hasSharedFiles &&
-      !message.blocks.some((block) => block.kind === "file" || block.kind === "image") &&
+      !peerReceiptHasFiles(message.blocks) &&
       message.replyToMessageId &&
       sentReceiptIds.has(message.replyToMessageId)
     ) {

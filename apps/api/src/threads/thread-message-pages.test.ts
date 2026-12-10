@@ -742,7 +742,7 @@ describe("thread message pages", () => {
     botId: null,
     replyToMessageId: null,
     runId: markUnread ? null : "run-peer",
-    createdAt: new Date(`2026-08-16T00:00:0${seq}.000Z`),
+    createdAt: new Date(Date.UTC(2026, 7, 16, 0, 0, seq)),
   });
 
   it("carries a saved update across quiet pages to the latest ordinary reply", async () => {
@@ -804,6 +804,47 @@ describe("thread message pages", () => {
     expect(page.messages.map((message) => message.seq)).toEqual([1, 2, 5]);
     expect(page.messages[1]?.blocks).toContainEqual(file);
     expect(page.olderCursor).toBeNull();
+  });
+
+  it("recovers displaced file receipts when paging past quiet updates", async () => {
+    const file = { kind: "file", artifactId: "file-1", name: "report.txt", mimeType: "text/plain" };
+    const attachment = peerReceipt(7);
+    const sharedFile = peerReceipt(6);
+    const reply = {
+      ...peerReceipt(8),
+      role: "bot",
+      runId: null,
+      blocks: [{ kind: "text", text: "Visible answer." }],
+    };
+    const rows = [
+      peerReceipt(12, true),
+      peerReceipt(11),
+      peerReceipt(10),
+      peerReceipt(9),
+      reply,
+      { ...attachment, blocks: [...attachment.blocks, file] },
+      {
+        ...sharedFile,
+        blocks: sharedFile.blocks.map((block) => ({ ...block, hasSharedFiles: true })),
+      },
+      peerReceipt(5),
+      { ...reply, seq: 4, id: "older-reply" },
+    ];
+    const prisma = {
+      message: {
+        findMany: vi.fn(async ({ where, take }) =>
+          rows
+            .filter((row) => row.seq < (where.seq?.lt ?? Number.POSITIVE_INFINITY))
+            .slice(0, take),
+        ),
+      },
+      run: { findMany: vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]) },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 3);
+    const older = await loadMessagePage(prisma, "thread-1", page.olderCursor ?? undefined, 3);
+
+    expect(older.messages.map((message) => message.seq)).toEqual([4, 6, 7]);
   });
 
   it("keeps the latest ordinary reply when receipts fill the remaining page", async () => {

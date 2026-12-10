@@ -1316,6 +1316,78 @@ describe("messaging another bot", () => {
     });
   });
 
+  it("relays a delegated answer after an unlinked FYI and a file handoff", async () => {
+    const requester = { id: "bot-target", name: "Coordinator" };
+    const request = {
+      kind: "bot_message_received",
+      fromBotId: requester.id,
+      fromBotName: requester.name,
+      intent: "request",
+      text: "Find the appointment date.",
+      returnToMessageId: originalRequest.id,
+    };
+    const initialRun = { ...run, id: "delegated-run", sourceMessageId: "received-request" };
+    const interim = deps({ hopBlocks: [request] });
+    interim.tx.message.create.mockResolvedValueOnce({ id: "sent-fyi", seq: 3 });
+    await messageBot(interim.deps, initialRun, sender, {
+      bot_id: requester.id,
+      message: "I can use the schedule.",
+      intent: "fyi",
+    });
+    const receivedFyi = interim.tx.message.create.mock.lastCall?.[0].data;
+    expect(receivedFyi.replyToMessageId).toBeUndefined();
+    const handoff = deps({
+      bots: [{ ...sender, thread: { id: run.threadId } }],
+      hopBlocks: receivedFyi.blocks,
+    });
+    const requesterRun = {
+      ...run,
+      id: "requester-handoff",
+      threadId: "thread-target",
+      botId: requester.id,
+      sourceMessageId: "received-fyi",
+    };
+    handoff.tx.message.create.mockResolvedValueOnce({ id: "sent-file", seq: 4 });
+    await messageBot(handoff.deps, requesterRun, requester, {
+      bot_id: sender.id,
+      message: "Here is the schedule.",
+      intent: "fyi",
+      files: [reportFile],
+    });
+
+    const receivedFile = handoff.tx.message.create.mock.lastCall?.[0].data;
+    const answer = deps();
+    answer.tx.run.findFirst
+      .mockResolvedValueOnce({ id: run.id })
+      .mockResolvedValueOnce({ sourceMessage: { id: "received-fyi", ...receivedFyi } })
+      .mockResolvedValueOnce({
+        sourceMessage: { id: initialRun.sourceMessageId, blocks: [request] },
+      });
+    answer.tx.message.findUnique
+      .mockResolvedValueOnce({
+        blocks: receivedFile.blocks,
+        replyTo:
+          receivedFile.replyToMessageId === "sent-fyi"
+            ? { id: "sent-fyi", blocks: interim.tx.message.create.mock.calls[0]?.[0].data.blocks }
+            : null,
+      })
+      .mockResolvedValueOnce({ id: "sent-file", runId: requesterRun.id })
+      .mockResolvedValueOnce({ runId: initialRun.id });
+    answer.tx.message.findMany.mockResolvedValue([originalRequest]);
+
+    await messageBot(answer.deps, { ...run, sourceMessageId: "received-file" }, sender, {
+      bot_id: requester.id,
+      message: "The appointment is on Friday.",
+      intent: "fyi",
+    });
+
+    expect(answer.tx.task.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        prompt: expect.stringContaining("Relay it to the user now"),
+      }),
+    });
+  });
+
   it("does not exempt a terminal reply to another terminal reply", async () => {
     const harness = deps({
       hopBlocks: [
