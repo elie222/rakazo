@@ -77,7 +77,8 @@ async function composeWebPeerIds(info: Docker.ContainerInspectInfo) {
 // when it starts, which can be its address on a computer network it is still
 // attached to. Removing that network later leaves the published port dead
 // (#8115). So the web container never keeps computer networks across a start:
-// it leaves them and restarts once, and screens rejoin it lazily.
+// it leaves them, restarts once, and then rejoins the networks of computers
+// that are still running, so open screens keep their route.
 //
 // A repair, a screen join, and network cleanup each hold this lock while they
 // change a web container's attachments, so none of them acts on a state that
@@ -87,9 +88,10 @@ const webPeerLocks = new Map<string, Promise<unknown>>();
 // restarts that repairs make, and starts a repair found already clean. A start
 // event for one of them does nothing, even if a screen joined meanwhile.
 const cleanWebPeerStarts = new Map<string, string>();
-// Starts left without their computer networks but not yet replaced by a restart.
-// Nothing else shows that they still need one once the last attachment is gone.
-const pendingWebPeerRestarts = new Map<string, string>();
+// Starts left without their computer networks but not yet replaced by a restart,
+// with the networks they left. Nothing else shows that they still need one once
+// the last attachment is gone.
+const pendingWebPeerRestarts = new Map<string, { started: string; networks: string[] }>();
 // Set while a watcher is subscribed: ends the subscription, so that its next
 // subscription rescans the web containers and retries a failed restart.
 let rescanWebPeers: ((error: unknown) => void) | undefined;
@@ -124,16 +126,18 @@ async function moveStartOffComputerNetworks(containerId: string) {
     cleanWebPeerStarts.delete(containerId);
     return;
   }
-  if (pendingWebPeerRestarts.get(containerId) !== started) {
+  if (pendingWebPeerRestarts.get(containerId)?.started !== started) {
     pendingWebPeerRestarts.delete(containerId);
     if (cleanWebPeerStarts.get(containerId) === started) return;
   }
+  const pending = pendingWebPeerRestarts.get(containerId);
   const computerNetworks = await computerNetworksOf(info);
-  if (computerNetworks.length === 0 && !pendingWebPeerRestarts.has(containerId)) {
+  if (computerNetworks.length === 0 && !pending) {
     cleanWebPeerStarts.set(containerId, started);
     return;
   }
-  pendingWebPeerRestarts.set(containerId, started);
+  const networks = [...new Set([...(pending?.networks ?? []), ...computerNetworks])];
+  pendingWebPeerRestarts.set(containerId, { started, networks });
   for (const name of computerNetworks) {
     await docker.getNetwork(name).disconnect({ Container: containerId }).catch(ignoreNotConnected);
   }
@@ -141,6 +145,29 @@ async function moveStartOffComputerNetworks(containerId: string) {
   pendingWebPeerRestarts.delete(containerId);
   const restarted = await container.inspect();
   cleanWebPeerStarts.set(containerId, restarted.State.StartedAt);
+  await rejoinRunningComputerNetworks(containerId, networks);
+}
+
+// An open screen keeps its URL across the restart, and the browser waits out the
+// proxy's 502 without asking for a new URL, so no screen join would bring the
+// route back. A computer that stopped meanwhile gets its route on its next screen.
+async function rejoinRunningComputerNetworks(containerId: string, networks: string[]) {
+  for (const name of networks) {
+    try {
+      const computers = await docker.listContainers({
+        filters: { network: [name], label: ["rakazo.botId"] },
+      });
+      if (computers.length === 0) continue;
+      await docker
+        .getNetwork(name)
+        .connect(screenPeerNetworkConnectOptions(containerId, await screenPeerApiVersion()))
+        .catch((error) => {
+          if (!/already exists|already connected/i.test(String(error))) throw error;
+        });
+    } catch (error) {
+      getLogger().error("web container network rejoin failed", error);
+    }
+  }
 }
 
 // Only networks that the supervisor created for a computer carry its labels. A
@@ -225,17 +252,7 @@ export async function connectComposeScreenPeers(
     (containerId) => !connectedIds.has(containerId),
   );
   if (missingPeerIds.length === 0) return;
-  let apiVersion = dockerApiVersion;
-  if (!apiVersion) {
-    try {
-      apiVersion = (await docker.version()).ApiVersion;
-      dockerApiVersion = apiVersion;
-    } catch {
-      // Version discovery is optional: preserve legacy connectivity and retry
-      // discovery on a later join rather than caching a transient failure.
-      apiVersion = "";
-    }
-  }
+  const apiVersion = await screenPeerApiVersion();
   const join = (containerId: string) =>
     network.connect(screenPeerNetworkConnectOptions(containerId, apiVersion)).catch((error) => {
       if (!/already exists|already connected/i.test(String(error))) throw error;
@@ -247,6 +264,18 @@ export async function connectComposeScreenPeers(
         : join(containerId),
     ),
   );
+}
+
+async function screenPeerApiVersion() {
+  if (dockerApiVersion) return dockerApiVersion;
+  try {
+    dockerApiVersion = (await docker.version()).ApiVersion;
+    return dockerApiVersion;
+  } catch {
+    // Version discovery is optional: preserve legacy connectivity and retry
+    // discovery on a later join rather than caching a transient failure.
+    return "";
+  }
 }
 
 // A missing network is undefined; transient inspect failures must surface
@@ -336,7 +365,9 @@ async function screenPeers() {
 // network cannot start again. Each user is disconnected first, and a failed
 // disconnect keeps the network for the same reason. A web container that may
 // have started on this network is restarted off it first, like a repair does,
-// because leaving the network would hide that its port needs republishing.
+// because leaving the network would hide that its port needs republishing. A
+// restart that fails after the repair detached it stays owed, and the watcher
+// retries it, so the network can still go.
 export async function removeUnusedComputerNetwork(name: string, computerId?: string) {
   const users = await docker.listContainers({ all: true, filters: { network: [name] } });
   const { peerIds, webIds } = await screenPeers();
@@ -352,7 +383,10 @@ export async function removeUnusedComputerNetwork(name: string, computerId?: str
       continue;
     }
     await withKeyedLock(webPeerLocks, user.Id, async () => {
-      await moveWebPeerOffComputerNetworks(user.Id);
+      await moveWebPeerOffComputerNetworks(user.Id).catch((error) => {
+        if (!pendingWebPeerRestarts.has(user.Id)) throw error;
+        getLogger().error("web container network repair failed", error);
+      });
       await disconnect();
     });
   }
