@@ -43,6 +43,7 @@ describe("createUpdaterClient", () => {
             currentTag: "sha-1111111111111111111111111111111111111111",
             previousTag: "v0.17.0",
             lastRun: null,
+            capabilities: { mainChannel: true, asyncApply: true },
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
@@ -94,10 +95,22 @@ describe("createUpdaterClient", () => {
         body: undefined,
       },
       {
+        url: "http://updater:7092/state",
+        method: "GET",
+        auth: "Bearer fake-updater-token-00000000000000000000",
+        body: undefined,
+      },
+      {
         url: "http://updater:7092/plan",
         method: "POST",
         auth: "Bearer fake-updater-token-00000000000000000000",
         body: { repoUrl: OFFICIAL_REPO_URL, branch: "main", channel: "main" },
+      },
+      {
+        url: "http://updater:7092/state",
+        method: "GET",
+        auth: "Bearer fake-updater-token-00000000000000000000",
+        body: undefined,
       },
       {
         url: "http://updater:7092/apply?async=1",
@@ -108,16 +121,51 @@ describe("createUpdaterClient", () => {
     ]);
   });
 
+  it("refuses older updater sidecars that do not advertise mainChannel and asyncApply", async () => {
+    const client = createUpdaterClient({
+      updaterUrl: "http://updater:7092",
+      updaterToken: "fake-updater-token-00000000000000000000",
+      revision: undefined,
+      fetch: async () =>
+        new Response(
+          JSON.stringify({
+            running: false,
+            currentTag: "v0.17.0",
+            previousTag: null,
+            lastRun: null,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    });
+    await expect(client.status()).resolves.toMatchObject({ available: false });
+    await expect(client.check()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(client.apply()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
   it("maps sidecar 400 refusals to BAD_REQUEST and network failures to unavailable/BAD_GATEWAY", async () => {
     const refusingClient = createUpdaterClient({
       updaterUrl: "http://updater:7092",
       updaterToken: "fake-updater-token-00000000000000000000",
       revision: undefined,
-      fetch: async () =>
-        new Response(JSON.stringify({ error: "An update is already running." }), {
+      fetch: async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.endsWith("/state")) {
+          return new Response(
+            JSON.stringify({
+              running: false,
+              currentTag: "v0.17.0",
+              previousTag: null,
+              lastRun: null,
+              capabilities: { mainChannel: true, asyncApply: true },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ error: "An update is already running." }), {
           status: 400,
           headers: { "content-type": "application/json" },
-        }),
+        });
+      },
     });
     await expect(refusingClient.apply()).rejects.toMatchObject({
       code: "BAD_REQUEST",

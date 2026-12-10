@@ -96,6 +96,7 @@ export function createUpdaterApp(
     services: config.updateServices,
   };
   let running = false;
+  let activeRun: Promise<unknown> | null = null;
   let planInFlight: Promise<unknown> | null = null;
   /** Survives API recreate so Settings can confirm apply after the proxy drops. */
   let lastRun: ServerUpdateRun | null = null;
@@ -124,6 +125,7 @@ export function createUpdaterApp(
         imageRef: imageRef(config.image, tags.currentTag),
         running,
         lastRun,
+        capabilities: { mainChannel: true, asyncApply: true },
         autoUpdateIntervalHours: config.autoUpdateIntervalMs / 3_600_000,
         autoUpdateDisabledReason: config.autoUpdateDisabledReason,
         ...tags,
@@ -139,7 +141,8 @@ export function createUpdaterApp(
       if (planInFlight !== null) throw new UpdateRefused("A plan is already running.");
       const request = parseRequest(await body(c.req.raw));
       const work = (async () => {
-        const tags = readTagState(await readEnvFile());
+        const envContents = await readEnvFile();
+        const tags = readTagState(envContents);
         const decision = chooseUpdateStrategy(request);
         const checkout = await readCheckout();
         if (decision.strategy === "build") {
@@ -158,6 +161,7 @@ export function createUpdaterApp(
         if (request.channel === "main") {
           const commit = await resolveRemoteHead(request);
           const imageTag = commitImageTag(commit);
+          const computer = await readManualComputer(config, envContents, imageTag, run);
           return {
             strategy: decision.strategy,
             reason: `${decision.reason} Latest ${request.branch} build: ${commit.slice(0, 7)}.`,
@@ -165,7 +169,7 @@ export function createUpdaterApp(
             previousTag: tags.previousTag,
             targetTag: imageTag,
             targetCommit: commit,
-            upToDate: imageTag === tags.currentTag,
+            upToDate: imageTag === tags.currentTag && (computer?.current ?? true),
             checkout,
           };
         }
@@ -196,7 +200,7 @@ export function createUpdaterApp(
       if (c.req.query("async") === "1") {
         if (running) throw new UpdateRefused("An update is already running.");
         running = true;
-        void apply(request)
+        const job = apply(request)
           .catch((error) => {
             const message = error instanceof Error ? error.message : String(error);
             options.logger?.error("background update failed", { error: message });
@@ -220,7 +224,9 @@ export function createUpdaterApp(
           })
           .finally(() => {
             running = false;
+            if (activeRun === job) activeRun = null;
           });
+        activeRun = job;
         return c.json({ started: true }, 202);
       }
       return c.json(await withRunLock(() => apply(request)));
@@ -238,6 +244,9 @@ export function createUpdaterApp(
   });
 
   return Object.assign(app, {
+    waitForActiveRun: async () => {
+      await activeRun;
+    },
     // In-process entry point: scheduled work cannot weaken its safeguards or choose a fork.
     applyScheduledUpdate: () =>
       withRunLock(async () => {
@@ -873,6 +882,7 @@ async function startUpdater() {
     if (stopping) return;
     stopping = true;
     await stopSchedule();
+    await app.waitForActiveRun();
     await closeListeningServer(server);
     await logger.flush({ timeoutMs: 2_000 });
     process.exit(0);

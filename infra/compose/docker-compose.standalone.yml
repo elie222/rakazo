@@ -624,7 +624,6 @@ services:
     networks:
       - app
       - data
-      - control
     depends_on:
       postgres:
         condition: service_healthy

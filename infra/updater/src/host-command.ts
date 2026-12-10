@@ -118,7 +118,7 @@ export const runHostCommand: UpdaterCommandRunner = (command, args, options) => 
         ok: false,
         exitCode,
         stdout: String(stdout),
-        output: output ? `${output}\n${reason}` : reason,
+        output: truncateOutput(output ? `${output}\n${reason}` : reason),
       });
     };
     if (command === "git") execFile("git", argv, execOptions, done);

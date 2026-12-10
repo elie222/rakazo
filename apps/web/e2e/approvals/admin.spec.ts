@@ -152,7 +152,7 @@ test("an admin can trigger a server update when the updater sidecar is enabled",
 
   await page.goto("/admin");
   const section = page.getByTestId("server-update-section");
-  await expect(section.getByText("Update available (2222222)")).toBeVisible();
+  await expect(section.getByText("Update available")).toBeVisible();
   const updateButton = section.getByRole("button", { name: "Update server" });
   await expect(updateButton).toBeEnabled();
 

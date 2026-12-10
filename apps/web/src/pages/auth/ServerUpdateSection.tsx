@@ -11,11 +11,10 @@ import { errorDetails } from "../../lib/query/user-error";
 
 const POLL_INTERVAL_MS = 3_000;
 
-function formatBuildLabel(tag: string | null, revision: string | null): string | null {
-  if (tag?.startsWith("sha-") && tag.length >= 11) return tag.slice(4, 11);
-  if (tag && tag !== "local") return tag;
-  if (revision && revision.length >= 7) return revision.slice(0, 7);
-  return tag ?? revision;
+const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
+
+function formatReleaseTag(tag: string | null): string | null {
+  return tag && RELEASE_TAG.test(tag) ? tag : null;
 }
 
 export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
@@ -28,6 +27,7 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
   });
 
   const [waiting, setWaiting] = useState(false);
+  const [staleOffer, setStaleOffer] = useState(false);
   const [updateBaseline, setUpdateBaseline] = useState<{ priorFinishedAt: string | null } | null>(
     null,
   );
@@ -47,6 +47,7 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
     ...queries.updater.apply.mutationOptions(),
     onSuccess: () => {
       setUpdateBaseline({ priorFinishedAt: status.data?.lastRun?.finishedAt ?? null });
+      setStaleOffer(true);
       setWaiting(true);
       setPollTick({});
     },
@@ -61,7 +62,9 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
     const finishedAt = data.lastRun?.finishedAt ?? null;
     if (finishedAt && finishedAt !== updateBaseline.priorFinishedAt) {
       setWaiting(false);
-      void check.refetch();
+      void check.refetch().then((result) => {
+        if (!result.isError) setStaleOffer(false);
+      });
     }
   }, [waiting, updateBaseline, status.data, check.refetch]);
 
@@ -77,15 +80,10 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
 
   if (!available && !waiting) return null;
 
-  const currentLabel = formatBuildLabel(
-    status.data?.currentTag ?? null,
-    status.data?.revision ?? null,
+  const releaseLabel = formatReleaseTag(status.data?.currentTag ?? null);
+  const updateAvailable = Boolean(
+    !staleOffer && !check.isFetching && check.data && !check.data.upToDate,
   );
-  const targetLabel = formatBuildLabel(
-    check.data?.targetTag ?? null,
-    check.data?.targetCommit ?? null,
-  );
-  const updateAvailable = Boolean(check.data && !check.data.upToDate);
   const lastRun = status.data?.lastRun ?? null;
   const completedNow =
     !inProgress &&
@@ -104,20 +102,16 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
       </SectionHeading>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-3 text-body text-muted-foreground">
-          {currentLabel ? <span className="font-mono text-body-sm">{currentLabel}</span> : null}
+          {releaseLabel ? <span>{releaseLabel}</span> : null}
           <span role="status">
             {inProgress ? (
               <Trans>Updating server…</Trans>
-            ) : updateAvailable ? (
-              targetLabel ? (
-                <Trans>Update available ({targetLabel})</Trans>
-              ) : (
-                <Trans>Update available</Trans>
-              )
-            ) : check.data?.upToDate ? (
-              <Trans>Up to date</Trans>
             ) : check.isFetching ? (
               <Trans>Checking…</Trans>
+            ) : updateAvailable ? (
+              <Trans>Update available</Trans>
+            ) : !staleOffer && check.data?.upToDate ? (
+              <Trans>Up to date</Trans>
             ) : null}
           </span>
         </div>
@@ -137,7 +131,11 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
           <Button
             variant="outline"
             disabled={check.isFetching}
-            onClick={() => void check.refetch()}
+            onClick={() =>
+              void check.refetch().then((result) => {
+                if (!result.isError) setStaleOffer(false);
+              })
+            }
           >
             <Trans>Check for updates</Trans>
           </Button>

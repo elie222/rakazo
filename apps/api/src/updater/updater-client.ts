@@ -36,6 +36,14 @@ interface SidecarStateResponse {
   currentTag?: unknown;
   previousTag?: unknown;
   lastRun?: unknown;
+  capabilities?: {
+    mainChannel?: unknown;
+    asyncApply?: unknown;
+  };
+}
+
+function supportsUiUpdates(state: SidecarStateResponse): boolean {
+  return state.capabilities?.mainChannel === true && state.capabilities?.asyncApply === true;
 }
 
 interface SidecarPlanResponse {
@@ -133,6 +141,19 @@ export function createUpdaterClient(options: UpdaterClientOptions): UpdaterClien
     }
   }
 
+  const ensureSupported = async () => {
+    const state = await requestJson<SidecarStateResponse>("/state", {
+      method: "GET",
+      timeoutMs: STATUS_TIMEOUT_MS,
+    });
+    if (!supportsUiUpdates(state)) {
+      throw new ClientError(
+        "BAD_REQUEST",
+        "Update the updater sidecar before using UI-triggered updates.",
+      );
+    }
+  };
+
   return {
     async status(): Promise<ServerUpdateStatus> {
       if (!baseUrl || !token) return unavailableStatus();
@@ -143,7 +164,7 @@ export function createUpdaterClient(options: UpdaterClientOptions): UpdaterClien
           timeoutMs: STATUS_TIMEOUT_MS,
         }),
       );
-      if (!data) return unavailableStatus();
+      if (!data || !supportsUiUpdates(data)) return unavailableStatus();
       const parsedLastRun = ServerUpdateRunSchema.nullable().safeParse(data.lastRun ?? null);
       const lastRun: ServerUpdateRun | null = parsedLastRun.success ? parsedLastRun.data : null;
       return {
@@ -157,6 +178,7 @@ export function createUpdaterClient(options: UpdaterClientOptions): UpdaterClien
     },
 
     async check(): Promise<ServerUpdateCheck> {
+      await ensureSupported();
       const data = await requestJson<SidecarPlanResponse>("/plan", {
         method: "POST",
         body: OFFICIAL_MAIN_REQUEST,
@@ -172,6 +194,7 @@ export function createUpdaterClient(options: UpdaterClientOptions): UpdaterClien
     },
 
     async apply(): Promise<{ started: true }> {
+      await ensureSupported();
       await requestJson<{ started?: boolean }>("/apply?async=1", {
         method: "POST",
         body: OFFICIAL_MAIN_REQUEST,
