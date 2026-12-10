@@ -181,7 +181,7 @@ export function buildBotMessageWakePrompt(args: {
 
 export function botMessageDeliveryNote(targetName: string, startedRun: boolean): string {
   return startedRun
-    ? `Sent to ${targetName}. Delivery is async; a reply wakes you later as a new message. Continue independent work; send another update later only if it adds something new.`
+    ? `Sent to ${targetName} and queued a run. Delivery is async. Continue independent work. Send another update only if it adds something new.`
     : `Saved in ${targetName}'s chat without starting another run.`;
 }
 

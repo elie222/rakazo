@@ -924,6 +924,25 @@ describe("messaging another bot", () => {
     );
   });
 
+  it("links a returning FYI to the update that woke the sender", async () => {
+    const harness = deps({
+      hopBlocks: [{ ...updateExchange.hopBlocks[0], intent: "fyi" }],
+    });
+
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "The notes are filed too.",
+      intent: "fyi",
+    });
+
+    expect(harness.tx.message.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ replyToMessageId: "incoming-update" }),
+      }),
+    );
+    expect(harness.tx.run.create).toHaveBeenCalledOnce();
+  });
+
   it("does not exempt a terminal reply to another terminal reply", async () => {
     const harness = deps({
       hopBlocks: [

@@ -300,7 +300,8 @@ export async function messageBot(
     }) as const;
 
   const replyToPeer =
-    sourceContext?.fromBotId === target.id && intent !== "fyi"
+    sourceContext?.fromBotId === target.id &&
+    (intent !== "fyi" || isQuietPeerUpdate(sourceContext.intent))
       ? sourceContext.returnToMessageId
       : undefined;
   const outboundBlock: MessageBlock = {
