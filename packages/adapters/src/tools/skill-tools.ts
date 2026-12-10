@@ -167,7 +167,8 @@ export async function signalRenamedRoutines(
   for (const spaceId of spaceIds) await events?.publishSpaceChange?.(spaceId, "routines");
 }
 
-const VISIBLE_SKILL_ORDER = [
+/** The order runs look skills up in: of two with one name, the first is the one used. */
+export const VISIBLE_SKILL_ORDER = [
   { organizationId: { sort: "asc", nulls: "first" } },
   { name: "asc" },
   { id: "asc" },
