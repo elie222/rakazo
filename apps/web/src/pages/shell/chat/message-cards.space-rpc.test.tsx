@@ -77,9 +77,7 @@ it.each([
         ),
       );
       // Reconnect appears once the organization's shared connections have loaded.
-      await act(async () => {
-        await vi.waitFor(() => expect(host.querySelector("button")?.textContent).toBe(button));
-      });
+      await vi.waitFor(() => expect(host.querySelector("button")?.textContent).toBe(button));
       await act(async () => host.querySelector("button")?.click());
       await vi.waitFor(() => expect(host.textContent).toContain("Connected"));
 
