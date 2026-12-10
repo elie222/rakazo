@@ -373,6 +373,17 @@ describe("bot management approval cards", () => {
     expect(block.detail).not.toContain("bbb");
   });
 
+  it("keeps arguments a memory save ignores out of its card's title", () => {
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "save_memory",
+      { content: "Prefers mornings", collection: "Finance" },
+      [],
+    );
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.text).not.toContain("Finance");
+  });
+
   it("shows a saved memory in full, even where redaction lengthens it", () => {
     const content = `${"k1 ".repeat(3_000)}LAST FACT`;
     const block = buildApprovalAskBlock("effect-1", "save_memory", { content }, ["k1"]);

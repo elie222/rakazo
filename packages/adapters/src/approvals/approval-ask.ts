@@ -367,7 +367,10 @@ function describeApprovalAction(
   if (toolName === "attach_file" && args.screenshot === true) {
     return "sharing a screenshot of the bot's full display in this chat";
   }
-  const target = webFetchSite(toolName, args) ?? pickScopeLabel(args);
+  // A save's scope comes from the run, not its arguments, so they cannot name one on the card.
+  const target =
+    webFetchSite(toolName, args) ??
+    (isSavedContextWriteTool(toolName) ? undefined : pickScopeLabel(args));
   const action = readableToolName(redactSecrets(toolName, secrets));
   return target ? `${action} → ${target}` : action;
 }

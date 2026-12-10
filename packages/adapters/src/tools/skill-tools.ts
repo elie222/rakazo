@@ -240,13 +240,7 @@ type SkillKey = Pick<AgentSkillRow, "id" | "name">;
 type SkillLookup = { skillId?: string; name?: string };
 
 function matchSkill<T extends SkillKey>(skills: readonly T[], input: SkillLookup) {
-  if (input.skillId) {
-    // A name sent with the id must agree with it, so a card showing that name names the target.
-    const byId = skills.find((skill) => skill.id === input.skillId);
-    if (byId && input.name?.trim() && skillNameInNfc(byId.name) !== skillNameInNfc(input.name))
-      return undefined;
-    return byId;
-  }
+  if (input.skillId) return skills.find((skill) => skill.id === input.skillId);
   if (!input.name?.trim()) return undefined;
   const match = findSkillByName(skills, input.name);
   if (match) return match;
@@ -268,6 +262,16 @@ function skillNameInNfc(name: string): string {
 
 async function findOwnedSkill(prisma: PrismaClient, owner: SkillOwner, input: SkillLookup) {
   return matchSkill(await listVisibleSkillRecords(prisma, owner), input);
+}
+
+/**
+ * A write's approval card names the skill by the name sent with its id, so a write whose name
+ * and id disagree is refused rather than applied to a skill the card did not show.
+ */
+function writeTargetMismatch(skill: SkillKey, input: SkillLookup): { error: string } | undefined {
+  if (!input.skillId || !input.name?.trim()) return undefined;
+  if (skillNameInNfc(skill.name) === skillNameInNfc(input.name)) return undefined;
+  return { error: `skillId names "${skill.name}", not "${input.name.trim()}".` };
 }
 
 /** Names the skill an update chooses by id, so its approval card shows the target. */
@@ -448,6 +452,8 @@ export async function skillUpdateFromTool(
     name: input.name,
   });
   if (!existing) return { error: "Skill not found." };
+  const mismatch = writeTargetMismatch(existing, input);
+  if (mismatch) return mismatch;
   if (existing.readOnly || existing.source !== "user" || existing.id.startsWith("builtin:")) {
     return { error: "Builtin and plugin skills are read-only." };
   }
@@ -561,6 +567,8 @@ export async function skillDeleteFromTool(
 ): Promise<Record<string, unknown>> {
   const existing = await findOwnedSkill(prisma, owner, input);
   if (!existing) return { error: "Skill not found." };
+  const mismatch = writeTargetMismatch(existing, input);
+  if (mismatch) return mismatch;
   if (existing.readOnly || existing.source !== "user" || existing.id.startsWith("builtin:")) {
     return { error: "Builtin and plugin skills are read-only." };
   }
