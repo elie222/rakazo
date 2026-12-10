@@ -38,16 +38,18 @@ jobs:
           while IFS= read -r file; do
             case "$file" in
               .github/*) actions=true ;;
+            esac
+            case "$file" in
               *.py) py=true ;;
-              *.md) ;;
-              **/*.test.* | *.test.* | **/*.spec.* | *.spec.* | apps/web/e2e/* | packages/testkit/*) ;;
+              .github/* | *.md) ;;
+              *.test.* | *.spec.* | apps/web/e2e/* | packages/testkit/*) ;;
               *) js=true ;;
             esac
           done < <(git diff --no-renames --name-only HEAD^1 HEAD)
           out="[]"
-          if [ "$actions" = true ]; then out=$(jq '. + ["actions"]' <<<"$out"); fi
-          if [ "$js" = true ]; then out=$(jq '. + ["javascript-typescript"]' <<<"$out"); fi
-          if [ "$py" = true ]; then out=$(jq '. + ["python"]' <<<"$out"); fi
+          if [ "$actions" = true ]; then out=$(jq -c '. + ["actions"]' <<<"$out"); fi
+          if [ "$js" = true ]; then out=$(jq -c '. + ["javascript-typescript"]' <<<"$out"); fi
+          if [ "$py" = true ]; then out=$(jq -c '. + ["python"]' <<<"$out"); fi
           echo "languages=$out" >> "$GITHUB_OUTPUT"
 
   dependency-review:
