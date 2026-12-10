@@ -285,6 +285,12 @@ describe("shell commands through the credential proxy", () => {
     ).toEqual({ ...alone, ...defaultEnv });
     // A shell that cannot list its names gets none of them.
     expect(commandSees(proxied, { startup: "compgen() { return 1; }" })).toEqual(alone);
+    // A login file's own setting counts unexported too, as the command's shell has it.
+    expect(commandSees(proxied, { startup: "FAKE_OWNER_KEY=fake-owner-key" })).toEqual(alone);
+    // One that drops a default leaves the set incomplete, so none go.
+    expect(commandSees(proxied, { startup: "unset RAKAZO_PROXY_DEFAULT_FAKE_HOST" })).toEqual(
+      alone,
+    );
   });
 
   it("reads a pause again at the session's known end, so one that ended says so", async () => {

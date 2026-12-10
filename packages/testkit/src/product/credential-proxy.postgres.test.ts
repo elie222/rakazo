@@ -187,7 +187,7 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
           RAKAZO_PROXY_DEFAULT_ONECLI_AGENT_TOKEN: CREDENTIAL,
         });
         // OneCLI's own settings are exported by the command's login shell, just before it.
-        expect(command.argv.at(-1)).toMatch(/compgen -e[\s\S]*\necho (one|two)$/);
+        expect(command.argv.at(-1)).toMatch(/compgen -v[\s\S]*\necho (one|two)$/);
       }
       expect(calls.filter((call) => call === "POST /v2/agent-session-requests")).toHaveLength(1);
       // One read when connecting finds it saved, which the two commands then share.

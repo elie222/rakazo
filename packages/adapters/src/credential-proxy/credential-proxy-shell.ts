@@ -100,9 +100,10 @@ const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
  * Bash run in the command's own shell before the command, after the shell's startup files: it
- * exports the provider's defaults under their own names only when, by then, no variable under any
- * of them or with `prefix` is exported, the credential's apart. A computer or a login profile can
- * export one. It lists names, never values, and exports none when it cannot list them.
+ * exports the provider's defaults under their own names only when, by then, no shell variable under
+ * any of them or with `prefix` is set, exported or not, the credential's apart, and every default
+ * still arrived. A computer or a login profile can set one. It lists names, never values, and
+ * exports none when it cannot list them.
  */
 function defaultsPrelude(
   names: readonly string[],
@@ -113,7 +114,9 @@ function defaultsPrelude(
   const carriers = names.map((name) => `${DEFAULT_CARRIER}${name}`);
   return [
     "__rakazo_own=",
-    "__rakazo_names=$(compgen -e) || __rakazo_own=1",
+    // A startup file that drops one leaves the set incomplete, so none go.
+    ...carriers.map((carrier) => `[ -n "\${${carrier}+set}" ] || __rakazo_own=1`),
+    "__rakazo_names=$(compgen -v) || __rakazo_own=1",
     "while IFS= read -r __rakazo_name; do",
     `  case $__rakazo_name in ${credentialVariable}) ;; ${owned}) __rakazo_own=1 ;; esac`,
     'done <<< "$__rakazo_names"',
