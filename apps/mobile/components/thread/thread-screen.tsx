@@ -47,6 +47,7 @@ import { useAppForeground } from "../../lib/platform/app-foreground";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useInboxBot } from "../../lib/search/search-inbox";
+import { displayedFrontierSeq } from "../../lib/thread/displayed-frontier";
 import {
   THREAD_HEADER_PILL_BOTTOM_INSET,
   threadColumnPadding,
@@ -183,17 +184,22 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const uploadConfig = useScreenQuery(rpcQuery("me")).data;
   const history = useThreadSnapshot(uploadConfig?.chatPreferences?.streamReplies);
   const { snap, composingBots, showingSaved } = history;
-  // Highest sequence present in the rendered transcript. The read ack is capped here so a
-  // cached snapshot cannot acknowledge newer messages the user has not seen (#8449).
-  const displayedSeq = useMemo(() => {
-    if (!snap) return undefined;
-    let max: number | undefined;
-    for (const message of snap.messages) {
-      if (typeof message.seq === "number")
-        max = max === undefined ? message.seq : Math.max(max, message.seq);
-    }
-    return max;
-  }, [snap]);
+  // Highest sequence actually rendered. The read ack is capped here so a cached snapshot cannot
+  // acknowledge messages the user has not seen (#8449). While a search/pinned window is open the
+  // backing snapshot still retains the live tail, which the list hides behind newerCursor; use the
+  // same window filter as ThreadMessageList so the cap never runs past what is on screen.
+  const pinnedTarget = history.pinnedAroundRef.current;
+  const showPinnedWindow = Boolean(
+    history.jumpScrollTarget.current ||
+      (pinnedTarget &&
+        ((pinnedTarget.botId && pinnedTarget.botId === botId) ||
+          (pinnedTarget.groupId && pinnedTarget.groupId === groupId))),
+  );
+  const pinnedNewerCursor = showPinnedWindow ? (pinnedTarget?.newerCursor ?? null) : null;
+  const displayedSeq = useMemo(
+    () => (snap ? displayedFrontierSeq(snap.messages, pinnedNewerCursor) : undefined),
+    [snap, pinnedNewerCursor],
+  );
   const {
     threadKey,
     activeThreadId,
