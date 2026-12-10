@@ -589,10 +589,12 @@ export function pluginSubmissionRoutes(
     const plugin = await sharedPlugin(c.req.param("id"));
     if (!plugin) return c.notFound();
     const title = escapeHtml(`${plugin.name} is now on Rakazo`);
+    const url = escapeHtml(new URL(pluginSharePath(plugin.id), deps.env.webOrigin).href);
     const image = escapeHtml(new URL(pluginShareImagePath(plugin.id), deps.env.webOrigin).href);
     const directory = escapeHtml(INTEGRATIONS_DIRECTORY_URL);
     return c.html(
       `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>` +
+        `<meta property="og:type" content="website"><meta property="og:url" content="${url}">` +
         `<meta property="og:title" content="${title}"><meta property="og:image" content="${image}">` +
         '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">' +
         `<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${image}">` +
@@ -768,10 +770,10 @@ export async function resendPluginApprovalEmail(
   id: string,
 ): Promise<string> {
   const row = await deps.prisma.pluginSubmission.findFirst({
-    where: { id, status: "approved" },
+    where: { id, status: "approved", pinnedSource: { not: null } },
     include: { integrationClaim: submissionRelations.integrationClaim },
   });
-  if (!row) throw new ClientError("NOT_FOUND", "No approved submission has that id");
+  if (!row) throw new ClientError("NOT_FOUND", "No approved plugin submission has that id");
   if (!deps.email) throw new ClientError("BAD_REQUEST", "This deployment sends no email");
   await deps.email.send(await decisionEmail(deps, row));
   return row.name;
