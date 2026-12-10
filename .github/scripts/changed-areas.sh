@@ -41,7 +41,10 @@ while IFS= read -r file; do
       packages/testkit/src/expo-secure-store.ts | \
       apps/mobile/lib/navigation/expo-router-test-stub.tsx) all_packages=true ;;
     docs/* | apps/www/*) unit_site=true ;;
-    # Markdown outside docs/ and the marketing site (READMEs, AGENTS.md, etc.) affects no code.
+    # Packaged CLI README and checked-in example skills are real build/test inputs, not prose-only.
+    apps/cli/README.md) unit_packages=true ;;
+    examples/*) all_packages=true ;;
+    # Markdown outside docs/, apps/www/, examples/, and apps/cli/README.md affects no code.
     *.md) continue ;;
     apps/*/* | packages/*/* | infra/sandboxes/supervisor/* | infra/updater/*) unit_packages=true ;;
     .agents/skills/pr-watch/* | .agents/skills/translate/*) all_packages=true ;;

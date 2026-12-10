@@ -124,6 +124,8 @@ class ChangedAreasTests(unittest.TestCase):
             (".agents/skills/translate/catalog-gaps.ts", expect("all_packages")),
             ("packages/core/README.md", expect(unit="[]")),
             ("apps/web/README.md", expect(unit="[]")),
+            ("apps/cli/README.md", expect("web", "e2e")),
+            ("examples/plugin/SKILL.md", expect("web", "e2e", "all_packages")),
             ("packages/core/src/runs/run-error.ts", expect(*EVERY_BROWSER_AREA)),
             ("pnpm-lock.yaml", expect(*AREAS)),
             (".github/workflows/ci.yml", expect(*AREAS)),
