@@ -107,6 +107,8 @@ export async function botTemplateDraft(
       githubEnabled: false,
       messageProvider: null,
       emailSenders: null,
+      // A routine made in someone's private chat with the bot is theirs alone.
+      memberUserId: null,
     },
     select: { name: true, prompt: true, crons: true, endsAt: true },
     orderBy: { createdAt: "asc" },
