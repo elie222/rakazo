@@ -102,7 +102,8 @@ it("stops pulsing once its page can't be read", async () => {
   vi.stubGlobal("ResizeObserver", none);
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   const pulsing = () =>
-    document.body.querySelectorAll('[data-slot="skeleton"]:not(.animate-none)').length;
+    document.body.querySelectorAll('[data-slot="skeleton"].animate-pulse:not(.animate-none)')
+      .length;
   await act(async () => root.render(<PageCard title="Plan" document={null} onOpen={() => {}} />));
   expect(pulsing()).toBeGreaterThan(0);
   await act(async () =>

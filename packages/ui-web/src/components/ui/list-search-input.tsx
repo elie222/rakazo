@@ -35,6 +35,7 @@ export function ListSearchInput({
       </InputGroupAddon>
       <input
         {...shared}
+        type="search"
         data-slot="input-group-control"
         className="min-w-0 flex-1 bg-transparent py-1 pr-2 text-body outline-none disabled:cursor-not-allowed disabled:opacity-50"
         onChange={(event) => setQuery(event.target.value)}

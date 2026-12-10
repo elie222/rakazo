@@ -604,6 +604,7 @@ export function McpServersOverlay({
           ) : undefined
         }
         title={toolsServer ? <Trans>Tool permissions</Trans> : <Trans>MCP servers</Trans>}
+        description={toolsServer?.name}
         headerActions={
           formOpen || accountOf || toolsServer ? null : (
             <Button type="button" size="sm" onClick={() => setAdding(true)}>
@@ -615,10 +616,7 @@ export function McpServersOverlay({
       >
         {shownError && !toolsServer ? <ErrorNotice error={shownError} className="mb-5" /> : null}
         {toolsServer ? (
-          <>
-            <p className="mb-4 truncate text-body text-muted-foreground">{toolsServer.name}</p>
-            <McpServerTools key={toolsServer.id} server={toolsServer} />
-          </>
+          <McpServerTools key={toolsServer.id} server={toolsServer} />
         ) : accountOf ? (
           <McpServerAccountForm
             server={accountOf}

@@ -4,6 +4,7 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@rakazo/ui-web";
@@ -21,6 +22,7 @@ export function OverlayDialog({
   onClose,
   size = "xl",
   title,
+  description,
   headerLeading,
   headerActions,
   headerBorder = false,
@@ -36,6 +38,7 @@ export function OverlayDialog({
   onClose: () => void;
   size?: OverlaySize;
   title: ReactNode;
+  description?: ReactNode;
   headerLeading?: ReactNode;
   headerActions?: ReactNode;
   headerBorder?: boolean;
@@ -64,7 +67,7 @@ export function OverlayDialog({
         showCloseButton={false}
         size={size}
         data-testid={testId}
-        aria-describedby={undefined}
+        {...(description ? {} : { "aria-describedby": undefined })}
         className={["bg-card", contentClassName].filter(Boolean).join(" ")}
       >
         <DialogHeader
@@ -78,9 +81,16 @@ export function OverlayDialog({
         >
           <div className="flex min-w-0 items-center gap-2">
             {headerLeading}
-            <DialogTitle className="truncate text-heading2 font-medium text-foreground">
-              {title}
-            </DialogTitle>
+            <div className="min-w-0">
+              <DialogTitle className="truncate text-heading2 font-medium text-foreground">
+                {title}
+              </DialogTitle>
+              {description ? (
+                <DialogDescription className="mt-1 truncate text-body text-muted-foreground">
+                  {description}
+                </DialogDescription>
+              ) : null}
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {headerActions}

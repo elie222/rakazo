@@ -167,7 +167,7 @@ export function ComposerError({
             variant="link"
             data-testid="composer-error-open-models"
             onClick={onOpenConnections}
-            className="h-auto p-0 text-left font-normal text-inherit underline underline-offset-2 hover:text-foreground"
+            className="h-auto whitespace-normal p-0 text-left font-normal text-inherit underline underline-offset-2 hover:text-foreground"
           >
             {sendError}
           </Button>
