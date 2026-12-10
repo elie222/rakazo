@@ -31,6 +31,7 @@ function deps(
     replyToBlocks?: unknown[];
     senderRunning?: boolean;
     alreadyDelivered?: unknown;
+    replyParentMissing?: boolean;
     targetArchived?: boolean;
     requesterArchived?: boolean;
     /** Simulate a unique (threadId, clientNonce) race after both retries miss. */
@@ -47,15 +48,19 @@ function deps(
   const notify = vi.fn().mockResolvedValue(undefined);
   const messageFindUnique = vi
     .fn()
-    .mockImplementation(async (args: { where?: { threadId_clientNonce?: unknown } }) =>
-      args?.where?.threadId_clientNonce
-        ? (options.alreadyDelivered ?? null)
-        : {
-            blocks: options.hopBlocks ?? [],
-            ...(options.replyToBlocks
-              ? { replyTo: { id: "message-request", blocks: options.replyToBlocks } }
-              : {}),
-          },
+    .mockImplementation(
+      async (args: {
+        where?: { threadId_clientNonce?: unknown; threadId?: string; id?: string };
+      }) => {
+        if (args.where?.threadId_clientNonce) return options.alreadyDelivered ?? null;
+        if (args.where?.threadId) return options.replyParentMissing ? null : { id: args.where.id };
+        return {
+          blocks: options.hopBlocks ?? [],
+          ...(options.replyToBlocks
+            ? { replyTo: { id: "message-request", blocks: options.replyToBlocks } }
+            : {}),
+        };
+      },
     );
   const messageFindMany = vi.fn().mockResolvedValue([]);
   const steeringMessage = { count: vi.fn().mockResolvedValue(0) };
@@ -722,6 +727,23 @@ describe("messaging another bot", () => {
     expect(harness.tx.run.create).toHaveBeenCalledOnce();
   });
 
+  it("keeps the loop stopped when a composer message is queued for a later turn", async () => {
+    const harness = deps(updateExchange);
+    harness.tx.message.findMany.mockImplementation(async ({ where }) =>
+      where.runId === run.id && !where.OR[1].steeringMessages
+        ? [{ id: "queued-message", role: "user", blocks: [{ kind: "text", text: "New work." }] }]
+        : [],
+    );
+
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "My notes include the report.",
+      intent: "result",
+    });
+
+    expect(harness.tx.run.create).not.toHaveBeenCalled();
+  });
+
   it("wakes the peer for a shared-computer file during an update exchange", async () => {
     const harness = deps(updateExchange);
     await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
@@ -984,6 +1006,26 @@ describe("messaging another bot", () => {
     expect(harness.tx.message.create).toHaveBeenLastCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ replyToMessageId: "incoming-update" }),
+      }),
+    );
+    expect(harness.tx.run.create).toHaveBeenCalledOnce();
+  });
+
+  it("delivers a returning FYI after the recipient cleared its chat", async () => {
+    const harness = deps({
+      hopBlocks: [{ ...updateExchange.hopBlocks[0], intent: "fyi" }],
+      replyParentMissing: true,
+    });
+
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "The notes are filed too.",
+      intent: "fyi",
+    });
+
+    expect(harness.tx.message.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ replyToMessageId: undefined }),
       }),
     );
     expect(harness.tx.run.create).toHaveBeenCalledOnce();

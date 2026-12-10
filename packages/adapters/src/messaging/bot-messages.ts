@@ -301,7 +301,7 @@ export async function messageBot(
 
   const files = input.files ?? [];
   const hasFiles = files.length > 0 || input.hasSharedFiles === true;
-  const replyToPeer =
+  const proposedReplyTo =
     sourceContext?.fromBotId === target.id &&
     (intent !== "fyi" || (!hasFiles && isQuietPeerUpdate(sourceContext.intent)))
       ? sourceContext.returnToMessageId
@@ -398,6 +398,15 @@ export async function messageBot(
           allowCancelledRun: returnFrom === "ended",
           lease: runLeaseFor(deps, run.id),
         });
+        // The peer may have cleared its chat since sending the update that woke this run.
+        const replyToPeer = proposedReplyTo
+          ? (
+              await tx.message.findUnique({
+                where: { id: proposedReplyTo, threadId: targetThreadId },
+                select: { id: true },
+              })
+            )?.id
+          : undefined;
         // An interim update's link must not mask the original request the result answers.
         const repliesToRequest =
           replyToPeer !== undefined &&
@@ -409,6 +418,7 @@ export async function messageBot(
             ? await findOpenRequestTo(tx, targetThreadId, sender.id)
             : "none";
         const inferredRequestId = typeof openRequest === "object" ? openRequest.id : undefined;
+        const replyToMessageId = inferredRequestId ?? replyToPeer;
         // Keep the message in both chats, but don't wake the same peer to answer an
         // update to an update. Requests, their answers and attachments still wake the peer.
         const stopUpdateLoop =
@@ -418,7 +428,7 @@ export async function messageBot(
           isQuietPeerUpdate(sourceContext.intent) &&
           isQuietPeerUpdate(intent, Boolean(inferredRequestId)) &&
           !hasFiles &&
-          !(await runTurnedToUser(tx, run));
+          !(await runTurnedToUser(tx, run, { includeQueuedMessages: false }));
         const unreadWithoutRun = stopUpdateLoop && openRequest === "unknown";
         const inboundBlock: MessageBlock = {
           kind: "bot_message_received",
@@ -434,7 +444,7 @@ export async function messageBot(
           threadId: targetThreadId,
           role: "user",
           blocks: [inboundBlock, ...files],
-          replyToMessageId: inferredRequestId ?? replyToPeer,
+          replyToMessageId,
           clientNonce: deliveryKey,
           markUnread: options?.forceUnread === true || unreadWithoutRun,
         });
@@ -480,7 +490,7 @@ export async function messageBot(
             seq: inbound.seq,
             role: "user",
             blocks: [inboundBlock, ...files],
-            replyToMessageId: inferredRequestId ?? replyToPeer,
+            replyToMessageId,
           },
         });
         const outboundEvent = await appendEventInTransaction(tx, {
@@ -568,7 +578,10 @@ async function requesterBotId(
 async function runTurnedToUser(
   prisma: Pick<PrismaClient, "message" | "steeringMessage">,
   run: DelegatedRun,
-  quietReply?: { requesterId: string; text: string },
+  {
+    quietReply,
+    includeQueuedMessages = true,
+  }: { quietReply?: { requesterId: string; text: string }; includeQueuedMessages?: boolean } = {},
 ): Promise<boolean> {
   const steered = await prisma.steeringMessage.count({
     where: { runId: run.id, claimedAt: { not: null } },
@@ -578,7 +591,15 @@ async function runTurnedToUser(
     where: {
       threadId: run.threadId,
       runId: run.id,
-      OR: [{ role: "bot" }, { role: "user", authorUserId: { not: null } }],
+      OR: [
+        { role: "bot" },
+        {
+          role: "user",
+          authorUserId: { not: null },
+          // Queued composer messages can carry runId purely for transcript display.
+          ...(includeQueuedMessages ? {} : { steeringMessages: { none: {} } }),
+        },
+      ],
     },
     select: { id: true, role: true, blocks: true, clientNonce: true },
   });
@@ -612,7 +633,9 @@ async function answersQuietly(
   // Connected agents in another Space use a different delivery path and have no return link.
   if (!source?.returnToMessageId || !isQuietPeerRequest(source.intent, source.repliesToOwnRequest))
     return false;
-  return !(await runTurnedToUser(prisma, run, { requesterId: source.fromBotId, text }));
+  return !(await runTurnedToUser(prisma, run, {
+    quietReply: { requesterId: source.fromBotId, text },
+  }));
 }
 
 /**
