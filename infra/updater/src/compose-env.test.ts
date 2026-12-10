@@ -296,7 +296,10 @@ describe("api and worker environment allowlists", () => {
       ]) {
         expect(worker).not.toHaveProperty(key);
       }
-      expect(stackEnvironment(files, "api")).not.toHaveProperty("RAKAZO_UPDATER_TOKEN");
+      expect(stackEnvironment(files, "api").RAKAZO_UPDATER_TOKEN).toBe(
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: this is the literal Compose expression
+        "${RAKAZO_UPDATER_URL:+${RAKAZO_UPDATER_TOKEN:-}}",
+      );
       // The database password reaches both processes only inside DATABASE_URL.
       expect(stackEnvironment(files, "api")).not.toHaveProperty("POSTGRES_PASSWORD");
       // The owner login goes only to the migrate container, which gets nothing else.
