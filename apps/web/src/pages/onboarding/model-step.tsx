@@ -280,7 +280,6 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
 
 function CompatibleServerUrl({ model, fieldId }: { model: OnboardingModel; fieldId: string }) {
   const { t } = useLingui();
-  const [showMoreProviders, setShowMoreProviders] = useState(false);
   return (
     <label
       htmlFor={`${fieldId}-base-url`}
@@ -302,7 +301,6 @@ function CompatibleServerUrl({ model, fieldId }: { model: OnboardingModel; field
 
 function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
   const { t } = useLingui();
-  const [showMoreProviders, setShowMoreProviders] = useState(false);
   const {
     endpointPreset,
     headerRows,

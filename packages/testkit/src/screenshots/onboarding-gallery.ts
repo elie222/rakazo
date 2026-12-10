@@ -1,7 +1,7 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import type { Dirent } from "node:fs";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { createRequire } from "node:module";
@@ -455,7 +455,7 @@ async function captureIosOnboarding(input: {
     id,
     title: "iOS Mobile — full onboarding",
     subtitle: "Fresh signup (billing enabled, needsModel=true, real model catalog)",
-    video: `${id}/flow.mp4`,
+    video: existsSync(videoPath) ? `${id}/flow.mp4` : undefined,
     shots,
     error: errorMessage,
   };
