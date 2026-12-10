@@ -30,10 +30,11 @@ function pendingToolQuestion(
 }
 
 /**
- * A buttons row's buttons, read as it is sent, each carrying the message it answers. None once
- * the request was answered elsewhere or its run stopped waiting for it (cancelled, expired), so a
- * late post never offers an answer no longer taken. A tool's question waits on a running run, the
- * bot's own requests on one paused for input.
+ * A buttons row's buttons, read as it is sent, each carrying the message it answers. An empty list
+ * once the request was answered elsewhere or its run stopped waiting for it (cancelled, expired):
+ * the row still goes as a card, whose text is escaped, but never offers an answer no longer taken.
+ * A tool's question waits on a running run, the bot's own requests on one paused for input.
+ * Undefined for any other row.
  */
 export async function rowButtons(
   prisma: Pick<PrismaClient, "message" | "run">,
@@ -44,18 +45,18 @@ export async function rowButtons(
     where: { id: row.sourceMessageId },
     select: { id: true, blocks: true, runId: true },
   });
-  if (!message?.runId) return undefined;
+  if (!message?.runId) return [];
   const ask = messageButtonAsk(message);
   const question = ask ? undefined : pendingToolQuestion(message);
   const buttons = ask
     ? { waits: "waiting_input", buttons: chatAppAskButtons(ask) }
     : question && { waits: "running", buttons: toolQuestionButtons(question.question) };
-  if (!buttons?.buttons?.length) return undefined;
+  if (!buttons?.buttons?.length) return [];
   const run = await prisma.run.findUnique({
     where: { id: message.runId },
     select: { status: true },
   });
-  if (run?.status !== buttons.waits) return undefined;
+  if (run?.status !== buttons.waits) return [];
   return buttons.buttons.map(({ id, label, style }) => ({
     id,
     label,

@@ -57,7 +57,7 @@ describe("buttons row", () => {
   });
 
   it("offers none once the run stopped waiting, such as when it was cancelled", async () => {
-    expect(await rowButtons(prisma(approval, "cancelled"), row)).toBeUndefined();
+    expect(await rowButtons(prisma(approval, "cancelled"), row)).toEqual([]);
   });
 
   it("offers a tool question's options while its call waits in the running run", async () => {
@@ -70,6 +70,6 @@ describe("buttons row", () => {
         prisma({ ...toolQuestion, expiresAt: new Date(Date.now() - 1).toISOString() }, "running"),
         row,
       ),
-    ).toBeUndefined();
+    ).toEqual([]);
   });
 });

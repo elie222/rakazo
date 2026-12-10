@@ -62,7 +62,10 @@ export interface MessagingSendRequest {
   attachment?: MessagingOutboundAttachment;
   /** Also show this thread reply in its parent channel; needs `broadcastReply`. */
   broadcastToChannel?: boolean;
-  /** Buttons under the message; needs `buttons`. A click comes back as an `action` event. */
+  /**
+   * Buttons under the message; needs `buttons`. A click comes back as an `action` event. An empty
+   * list still posts the message as a card, as one whose buttons are gone.
+   */
   buttons?: MessagingButton[];
 }
 

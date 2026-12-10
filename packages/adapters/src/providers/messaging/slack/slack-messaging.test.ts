@@ -589,6 +589,29 @@ describe("Slack approval buttons", () => {
     }
   });
 
+  it("escapes a card's text, and posts one whose buttons are gone without them", async () => {
+    const surface = createSlackSurface();
+    try {
+      await surface.sendToThread(
+        {
+          threadId: "slack:CTEST:1700000000.000001",
+          body: "Clips asks:\n<!channel> see <https://example.com|this> & more",
+          buttons: [],
+        },
+        context,
+      );
+      const [post] = requests("chat.postMessage");
+      const escaped =
+        "Clips asks:\n&lt;!channel&gt; see &lt;https://example.com|this&gt; &amp; more";
+      expect(post?.params.text).toBe(escaped);
+      expect(JSON.parse(post!.params.blocks!)).toEqual([
+        { type: "section", text: { type: "mrkdwn", text: escaped } },
+      ]);
+    } finally {
+      await surface.shutdown();
+    }
+  });
+
   it("answers a click at once and hands it on as an action from the person who clicked", async () => {
     const surface = createSlackSurface();
     const clicks: MessagingInboundAction[] = [];

@@ -123,7 +123,13 @@ export function toolQuestionButtons(question: ToolQuestion): ToolQuestionButton[
       { id: "yes", label: "Yes", answer: accept(true) },
       { id: "no", label: "No", answer: accept(false) },
     ];
-  if (field.type !== "choice" || field.options.length > CHAT_APP_BUTTONS_MAX) return undefined;
+  if (
+    field.type !== "choice" ||
+    field.options.length > CHAT_APP_BUTTONS_MAX ||
+    // An empty value reads as no answer, so only the form can send it.
+    field.options.some((option) => option.value === "")
+  )
+    return undefined;
   return field.options.map((option, index) => ({
     id: `option-${index}`,
     label: option.label,

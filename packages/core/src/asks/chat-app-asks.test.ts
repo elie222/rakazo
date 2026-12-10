@@ -162,7 +162,7 @@ describe("toolQuestionButtons", () => {
     ]);
   });
 
-  it("leaves a form to the app: text, several fields", () => {
+  it("leaves a form to the app: text, several fields, an empty choice", () => {
     const text = {
       name: "note",
       label: "Note",
@@ -171,6 +171,21 @@ describe("toolQuestionButtons", () => {
       maxLength: 100,
     };
     expect(toolQuestionButtons({ ...base, fields: [text] })).toBeUndefined();
+    // An empty value reads as no answer.
+    expect(
+      toolQuestionButtons({
+        ...base,
+        fields: [
+          {
+            name: "size",
+            label: "Size",
+            required: true,
+            type: "choice",
+            options: [{ value: "", label: "Any" }],
+          },
+        ],
+      }),
+    ).toBeUndefined();
     expect(
       toolQuestionButtons({
         ...base,

@@ -397,7 +397,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       const postOnce = mounted.platform.postOnce;
       const sent = request.broadcastToChannel
         ? await postBroadcast!(threadId, text)
-        : buttons?.length && !attachment
+        : buttons && !attachment
           ? await mounted.chat.thread(threadId).post(buttonCard(request.body, buttons))
           : postOnce && request.idempotencyKey && !attachment
             ? await postOnce(threadId, text, request.idempotencyKey)

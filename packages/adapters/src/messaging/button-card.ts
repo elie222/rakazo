@@ -8,12 +8,13 @@ import { Actions, Button, Card, CardText } from "chat";
  * link, so it is escaped: a card can carry a connected server's own words.
  */
 export function buttonCard(body: string, buttons: readonly MessagingButton[]): PostableCard {
-  const text = CardText(body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
+  const escaped = body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const text = CardText(escaped);
   const actions = buttons.map(({ id, label, value, style }) =>
     Button({ id, label, value, ...(style ? { style } : {}) }),
   );
   return {
     card: Card({ children: actions.length ? [text, Actions(actions)] : [text] }),
-    fallbackText: body,
+    fallbackText: escaped,
   };
 }
