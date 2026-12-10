@@ -200,6 +200,7 @@ export function CompatibleModelFields({
             variant="link"
             className="mt-2 h-auto px-0 text-body-sm leading-[1.5] text-muted-foreground underline"
             onClick={() => {
+              selectionRevisionRef.current += 1;
               setTypingAt(null);
               setModelId("");
             }}

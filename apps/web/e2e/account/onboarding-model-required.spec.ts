@@ -56,12 +56,13 @@ test("hosted compatible providers appear in onboarding and require a key", async
   const providerPicker = page.getByRole("combobox", { name: "Provider" });
   const continueButton = page.getByRole("button", { name: "Continue", exact: true });
   const apiKey = page.getByLabel("API key", { exact: true });
-  const models = page.getByRole("button", { name: "Models from server", exact: true });
+  // Named for its choice once one is made.
+  const models = page.getByRole("button", { name: /^(Models from server|Choose a model)$/ });
   await providerPicker.click();
   await page.getByRole("option", { name: "Concentrate AI", exact: true }).click();
   await expect(page.getByLabel("OpenAI-compatible server URL", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Find models", exact: true })).toHaveCount(0);
-  await expect(models).toHaveText("first-model");
+  await expect(models).toHaveText("Choose a model");
   expect(probes).toEqual([{ baseUrl: "https://api.concentrate.ai/v1", apiProtocol: "responses" }]);
   await expect(continueButton).toBeDisabled();
   await captureScreenshot(page, testInfo, "onboarding-concentrate");
@@ -78,11 +79,14 @@ test("hosted compatible providers appear in onboarding and require a key", async
   await apiKey.fill("   ");
   await expect(continueButton).toBeDisabled();
   await apiKey.fill("fake-ollama-key");
-  await expect(models).toHaveText("first-model");
+  await expect(models).toHaveText("Choose a model");
   expect(probes.at(-1)).toMatchObject({
     baseUrl: "https://ollama.com/v1",
     apiKey: "fake-ollama-key",
   });
+  await expect(continueButton).toBeDisabled();
+  await models.click();
+  await page.getByText("first-model", { exact: true }).click();
   await expect(continueButton).toBeEnabled();
   await apiKey.fill("");
   await expect(continueButton).toBeDisabled();
