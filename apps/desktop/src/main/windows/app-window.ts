@@ -152,6 +152,24 @@ export async function resolveSessionForTarget(targetUrl: string) {
     } catch {
       // Continue with a storage probe when the profile looks pre-partition.
     }
+    let isolatedCookiesChecked = false;
+    if (cookiesChecked) {
+      try {
+        const isolated = session.fromPartition(partition);
+        const isolatedCookies = await isolated.cookies.get({ url: origin });
+        isolatedCookiesChecked = true;
+        if (isolatedCookies.length > 0) {
+          try {
+            await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
+          } catch {
+            // Best-effort cache; the next launch can re-check if writing fails.
+          }
+          return { partition, value: isolated };
+        }
+      } catch {
+        // Fall through to the default-session probe when the partition cannot be read.
+      }
+    }
     if (defaultSessionProfileExists()) {
       const originData = await defaultSessionHasOriginData(origin);
       if (originData === "present") {
@@ -166,12 +184,14 @@ export async function resolveSessionForTarget(targetUrl: string) {
         // The probe did not read the default profile. Keep an isolated partition
         // that already has this origin's cookies; otherwise stay on the default
         // session without recording a legacy flag.
-        const isolated = session.fromPartition(partition);
-        try {
-          const cookies = await isolated.cookies.get({ url: origin });
-          if (cookies.length > 0) return { partition, value: isolated };
-        } catch {
-          // The partition's cookies could not be read; its session is undetermined.
+        if (!isolatedCookiesChecked) {
+          const isolated = session.fromPartition(partition);
+          try {
+            const cookies = await isolated.cookies.get({ url: origin });
+            if (cookies.length > 0) return { partition, value: isolated };
+          } catch {
+            // The partition's cookies could not be read; its session is undetermined.
+          }
         }
         return { partition: null, value: session.defaultSession };
       }
@@ -240,9 +260,11 @@ async function defaultSessionHasOriginData(
     if (probe.isDestroyed()) return "unknown";
     const loadedUrl = probe.webContents.getURL?.();
     if (loadedUrl && safeOrigin(loadedUrl) !== origin) return "unknown";
+    // Only persistent storage can belong to a pre-partition install; sessionStorage
+    // is per-window, so anything there was written by this probe's own navigation.
     const hasData = await withAbort(
       probe.webContents.executeJavaScript(`(async () => {
-      if (localStorage.length > 0 || sessionStorage.length > 0) return true;
+      if (localStorage.length > 0) return true;
       if (typeof indexedDB !== "undefined" && indexedDB.databases) {
         try {
           const databases = await indexedDB.databases();
