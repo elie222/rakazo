@@ -161,8 +161,12 @@ async function* spaceRecords(
   const bots = await prisma.bot.findMany({
     where: tenant,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    // The exporter's own mute, which lives on their read state rather than the shared bot.
-    include: { thread: { select: { reads: readStateFor(userId) } } },
+    // The exporter's own mute, which lives on their read state rather than the shared bot: on
+    // the bot's chat, or for a private bot on the exporter's own chat with it.
+    include: {
+      thread: { select: { reads: readStateFor(userId) } },
+      memberThreads: { where: { memberUserId: userId }, select: { reads: readStateFor(userId) } },
+    },
   });
   const botIds = new Set(bots.map((bot) => bot.id));
   written.botIds.push(...botIds);
@@ -177,7 +181,9 @@ async function* spaceRecords(
       color: bot.color,
       avatarSet: bot.avatarSet,
       notifyOnFinish: bot.notifyOnFinish,
-      muted: bot.thread?.reads[0]?.muted ?? null,
+      muted:
+        (conversationModeOf(bot) === "private" ? bot.memberThreads[0] : bot.thread)?.reads[0]
+          ?.muted ?? null,
       pinned: bot.pinned,
       position: bot.position,
       sectionId: bot.sectionId,

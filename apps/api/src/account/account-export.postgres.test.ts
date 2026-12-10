@@ -701,6 +701,10 @@ describePostgres("account export (PostgreSQL)", () => {
         });
       };
       const ownChat = await chat(member, ownBot, "Own bot hears AMBER");
+      // A private bot's mute lives on the member's own chat with it.
+      await prisma.threadRead.create({
+        data: { threadId: ownChat, userId: member, spaceId: space, muted: true },
+      });
       await chat(member, teamBot, "Team bot hears COBALT");
       await chat(teammate, teamBot, "Teammate whispers VERMILION");
       await chat(teammate, ownBot, "Teammate tells your bot OCHRE");
@@ -749,6 +753,9 @@ describePostgres("account export (PostgreSQL)", () => {
     expect(
       records.find((record) => record.type === "member_memory_revision" && record.sourceThreadId),
     ).toMatchObject({ sourceThreadId: seeded.ownChat });
+    expect(records.find((record) => record.type === "bot" && record.id === ownBot)).toMatchObject({
+      muted: true,
+    });
 
     const root = await mkdtemp(path.join(tmpdir(), "rakazo-account-private-"));
     const noop = new Proxy({}, { get: () => async () => undefined });
