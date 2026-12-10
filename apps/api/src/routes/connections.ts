@@ -220,28 +220,35 @@ export function connectionsRoutes(ctx: RouterContext) {
               (provider): provider is NonNullable<typeof provider> => Boolean(provider),
             )
           : deps.connectors.managedProviders();
+        const isSearch = Boolean(input.query?.trim());
         const catalogs = await Promise.all(
           providers.map(async (provider): Promise<ConnectorCatalogItem[]> => {
             try {
               const [items, reconnectRefs] = await Promise.all([
                 provider.catalog(adapterContext, input.query),
-                provider.listReconnectRefs?.(adapterContext).catch(() => []) ?? [],
+                isSearch
+                  ? []
+                  : (provider.listReconnectRefs?.(adapterContext).catch(() => []) ?? []),
               ]);
-              const nowConnected = items.filter((item) => item.connected).map((item) => item.slug);
-              if (nowConnected.length > 0 || reconnectRefs.length > 0) {
-                await reconcileConnections(
-                  deps,
-                  context.actor,
-                  provider.describe().id,
-                  nowConnected,
-                  reconnectRefs,
-                  async () => provider.listConnectedRefs?.(adapterContext),
-                ).catch((error) => {
-                  getLogger().error(
-                    `${provider.describe().id} connection reconciliation failed`,
-                    error,
-                  );
-                });
+              if (!isSearch) {
+                const nowConnected = items
+                  .filter((item) => item.connected)
+                  .map((item) => item.slug);
+                if (nowConnected.length > 0 || reconnectRefs.length > 0) {
+                  await reconcileConnections(
+                    deps,
+                    context.actor,
+                    provider.describe().id,
+                    nowConnected,
+                    reconnectRefs,
+                    async () => provider.listConnectedRefs?.(adapterContext),
+                  ).catch((error) => {
+                    getLogger().error(
+                      `${provider.describe().id} connection reconciliation failed`,
+                      error,
+                    );
+                  });
+                }
               }
               return items;
             } catch (error) {
