@@ -22,11 +22,32 @@ async function fetchGithubStars(fetchImpl: typeof fetch = fetch): Promise<number
 // Last known count, shown when the build cannot reach GitHub.
 const GITHUB_STARS_FALLBACK = 8_000;
 let githubStars: Promise<number> | undefined;
+let latestReleaseVersion: Promise<string | null> | undefined;
 
 /** One lookup per build: anonymous requests share a 60/hour limit, and every page shows the count. */
 export async function githubStarsLabel(): Promise<string> {
   githubStars ??= fetchGithubStars().then((count) => count ?? GITHUB_STARS_FALLBACK);
   return formatStarCount(await githubStars);
+}
+
+/** Latest published GitHub Release tag (without a leading `v`), or null when GitHub is unreachable. */
+export async function fetchLatestReleaseVersion(
+  fetchImpl: typeof fetch = fetch,
+): Promise<string | null> {
+  const payload = await fetchGithubJson<{ tag_name?: unknown }>(
+    `${GITHUB_API_REPO}/releases/latest`,
+    MAX_GITHUB_RELEASE_RESPONSE_BYTES,
+    fetchImpl,
+  );
+  if (typeof payload?.tag_name !== "string") return null;
+  const version = payload.tag_name.trim().replace(/^v/i, "");
+  return version || null;
+}
+
+/** One lookup per build so the changelog hides versions whose GitHub Release has not published yet. */
+export async function latestPublishedReleaseVersion(): Promise<string | null> {
+  latestReleaseVersion ??= fetchLatestReleaseVersion();
+  return latestReleaseVersion;
 }
 
 export const DESKTOP_PLATFORMS = ["mac", "windows", "linux"] as const;
