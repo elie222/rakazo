@@ -65,3 +65,20 @@ export function HeaderPinButtonFallback({
     />
   );
 }
+
+/** Header archive button fallback for Android and pre-iOS 26. */
+export function HeaderArchiveButtonFallback({
+  label,
+  disabled,
+  onPress,
+}: ScreenHeaderIconActionProps) {
+  return (
+    <GlassIconButton
+      accessibilityLabel={label}
+      android="archive-outline"
+      disabled={disabled}
+      ios="archivebox"
+      onPress={onPress}
+    />
+  );
+}
