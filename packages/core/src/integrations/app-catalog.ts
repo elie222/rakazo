@@ -18,8 +18,10 @@ export { buildFeaturedConnectorTiles, matchFeaturedConnectorId } from "./feature
 export type { CatalogMcpServer } from "./integration-catalog.js";
 export {
   addedMcpEndpoints,
+  addMenuPresets,
   browseMcpPresets,
   catalogMcpServers,
+  presetAuth,
   presetsOutsideCatalog,
   publicMcpCatalogQuery,
 } from "./integration-catalog.js";

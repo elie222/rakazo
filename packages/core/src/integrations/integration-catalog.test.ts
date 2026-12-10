@@ -110,6 +110,8 @@ describe("presetsOutsideCatalog", () => {
     const catalog = [
       { slug: "googlecalendar", name: "Calendar" },
       { slug: "monday", name: "Monday" },
+      // An account label someone typed never hides a different app.
+      { slug: "acme", name: "DeepWiki" },
     ];
     expect(presetsOutsideCatalog(presets, catalog).map(({ id }) => id)).toEqual(["deepwiki"]);
   });

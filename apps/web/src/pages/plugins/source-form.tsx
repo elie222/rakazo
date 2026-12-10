@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { IntegrationCatalogSurface, McpSourcePreset } from "@rakazo/contracts";
+import { presetAuth } from "@rakazo/core";
 import {
   Button,
   Field,
@@ -47,7 +48,7 @@ export function useSourceForm() {
     setSourceName(preset?.name ?? "");
     setSourceUrl(preset?.url ?? preset?.defaultUrl ?? "");
     setCredential("");
-    setAuthType(preset?.signIn ? "oauth" : preset && !preset.noAuth ? "bearer" : "none");
+    setAuthType(presetAuth(preset));
     setAuthName("x-api-key");
     setOauthClientId("");
     setOauthClientSecret("");

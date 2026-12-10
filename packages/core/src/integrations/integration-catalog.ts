@@ -30,14 +30,13 @@ export function mcpSourcePresetsFor(
 
 const catalogKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
-/** Presets for services the connected-app catalog does not already offer. */
+/** Presets for services the connected-app catalog does not already offer. Only the catalog's app
+ * ids are compared: a row's name can be an account label someone typed. */
 export function presetsOutsideCatalog<T extends Pick<McpSourcePreset, "id" | "name">>(
   presets: readonly T[],
-  catalog: readonly { slug: string; name: string }[],
+  catalog: readonly { slug: string }[],
 ): T[] {
-  const offered = new Set(
-    catalog.flatMap(({ slug, name }) => [catalogKey(slug), catalogKey(name)]),
-  );
+  const offered = new Set(catalog.map(({ slug }) => catalogKey(slug)));
   return presets.filter(
     ({ id, name }) => !offered.has(catalogKey(id)) && !offered.has(catalogKey(name)),
   );
@@ -79,6 +78,22 @@ export function catalogMcpServers(
     }
   }
   return [...servers.values()];
+}
+
+/** The presets the Add menu offers directly: the featured ones and those whose address the person
+ * enters. The rest are a search away. */
+export function addMenuPresets<T extends Pick<McpSourcePreset, "featured" | "url">>(
+  presets: readonly T[],
+): T[] {
+  return presets.filter(({ featured, url }) => featured || !url);
+}
+
+/** How a source form signs in to a preset by default. */
+export function presetAuth(
+  preset: Pick<McpSourcePreset, "signIn" | "noAuth"> | null,
+): "oauth" | "bearer" | "none" {
+  if (!preset) return "none";
+  return preset.signIn ? "oauth" : preset.noAuth ? "none" : "bearer";
 }
 
 /** Every preset whose name matches a search. While browsing, the featured ones beside a
