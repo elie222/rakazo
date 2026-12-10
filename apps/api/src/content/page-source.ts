@@ -29,7 +29,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, listApprovalRules } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
 import { windowCounter } from "../http/window-counter.js";
 import { readPageReview } from "./page-collaboration.js";
@@ -140,10 +140,14 @@ export function createPageSourceReader(
       ? { call: { ...call, route: tool.route }, tool }
       : undefined;
     if (!resolved) {
-      resolved = await bestEffort(
-        "resolve the page source call",
-        withAbort(Promise.resolve(deps.connector.resolveCall?.(call, ctx)), signal),
-      );
+      try {
+        resolved = await withAbort(
+          Promise.resolve(deps.connector.resolveCall?.(call, ctx)),
+          signal,
+        );
+      } catch {
+        throw refuse("failed");
+      }
     }
     if (!resolved) throw refuse("not_connected");
     const approval = connectorToolApprovalIdentity(

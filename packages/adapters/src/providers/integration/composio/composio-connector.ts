@@ -632,15 +632,25 @@ export class ComposioConnector implements ComposioProvider {
    */
   private async resolveAppTool(call: ConnectorCall, context: AdapterContext) {
     if (call.route || call.connectionId) return undefined;
-    const toolkits = personalSessionConnections(context).map(({ externalId }) => externalId);
-    if (!toolkits.some((toolkit) => callUsesToolkit(call, toolkit, toolkits))) return undefined;
+    const personal = (context.connectedConnections ?? [])
+      .filter(({ connectorId, organizationId }) => connectorId === "composio" && !organizationId)
+      .map(({ externalId }) => externalId);
+    // The owning app is decided among every personal account, from the action's own name.
+    const action: ConnectorCall = { tool: call.tool, args: {}, executionId: call.executionId };
+    const owner = personal.find((toolkit) => callUsesToolkit(action, toolkit, personal));
+    const single = personalSessionConnections(context).map(({ externalId }) => externalId);
+    if (!owner || !single.includes(owner)) return undefined;
     context.signal.throwIfAborted();
     const composio = await this.sdk();
-    const item = await bestEffort(
-      "look up a Composio app action",
-      composio.getClient().tools.retrieve(call.tool, {}, { signal: context.signal }),
-    );
-    const [tool] = asConnectorTools(item ? [item] : []);
+    let item: unknown;
+    try {
+      item = await composio.getClient().tools.retrieve(call.tool, {}, { signal: context.signal });
+    } catch (error) {
+      // An unknown action resolves to nothing; an outage surfaces so the caller can retry.
+      if (context.signal.aborted || isComposioOutage(error)) throw error;
+      return undefined;
+    }
+    const [tool] = asConnectorTools([item]);
     return tool?.name === call.tool ? { call: { ...call, route: tool.route }, tool } : undefined;
   }
 

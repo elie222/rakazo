@@ -152,6 +152,8 @@ vi.mock("@composio/core", () => ({
           },
           retrieve: async (slug: string) => {
             composioSdkState.retrievedTools.push(slug);
+            if (slug === "GMAIL_OUTAGE")
+              throw Object.assign(new Error("Unavailable"), { status: 503, headers: {} });
             if (!slug.startsWith("GMAIL_")) throw new Error("Tool not found");
             return {
               slug,
@@ -355,7 +357,19 @@ describe("composio app tools", () => {
         context([gmail, { ...gmail, id: "gmail-2", providerRef: "ca_second" }]),
       ),
     ).toBeUndefined();
+    // A longer app with two accounts owns its actions, even beside a shorter single-account app.
+    const mcp = { ...gmail, id: "mcp-1", externalId: "gmail_mcp" };
+    expect(
+      await connector.resolveCall(
+        call("GMAIL_MCP_LIST_THREADS"),
+        context([gmail, mcp, { ...mcp, id: "mcp-2", providerRef: "ca_second" }]),
+      ),
+    ).toBeUndefined();
     expect(composioSdkState.retrievedTools).toHaveLength(before);
+    // An outage surfaces instead of reading as an unknown action.
+    await expect(connector.resolveCall(call("GMAIL_OUTAGE"), context([gmail]))).rejects.toThrow(
+      "Unavailable",
+    );
   });
 });
 
