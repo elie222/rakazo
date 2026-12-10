@@ -37,14 +37,12 @@ export default function ShareBotTemplateScreen() {
       <Text style={styles.secondary}>
         {t`Chats, memory, files and connections stay private. An admin reviews it first.`}
       </Text>
-      {sharing.data ? (
+      {refused ? (
+        <Text style={styles.error}>{failure}</Text>
+      ) : sharing.data ? (
         <ShareForm botId={botId} sharing={sharing.data} />
       ) : sharing.error ? (
-        refused ? (
-          <Text style={styles.error}>{failure}</Text>
-        ) : (
-          <LoadFailure message={failure} onRetry={() => void sharing.refetch()} />
-        )
+        <LoadFailure message={failure} onRetry={() => void sharing.refetch()} />
       ) : (
         <LoadingIndicator accessibilityLabel={t`Loading…`} />
       )}
