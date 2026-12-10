@@ -2,7 +2,6 @@ import type { Actor, Group, GroupMember, SpaceGroup } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
-import { assertCanChangeBotInTransaction } from "../bots/member-threads.js";
 import {
   expireComputerExecutionLeases,
   restoreBotUnderComputerQuota,
@@ -294,6 +293,12 @@ async function attachNewestGroupMessage<T extends { thread: { id: string } | nul
   });
   return { ...group, thread: { ...group.thread, messages } };
 }
+
+type BotChangeCheck = (
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  bot: { userId: string; conversationMode: string },
+) => Promise<void>;
 
 export function createGroupRepos(prisma: PrismaClient) {
   async function listSpaceGroupsForSpaces(
@@ -600,8 +605,10 @@ export function createGroupRepos(prisma: PrismaClient) {
     /**
      * A group needs its bots to open, so its archived bots come back with it, each within its
      * computer's quota and all in one transaction: one that doesn't fit leaves everything archived.
+     * Restoring a bot is changing it, so `mayChange` (`assertCanChangeBotInTransaction`, passed in
+     * since that module reaches this one) refuses the whole restore for one the actor may not change.
      */
-    async restoreGroup(actor: Actor, groupId: string) {
+    async restoreGroup(actor: Actor, groupId: string, mayChange: BotChangeCheck) {
       await withTransactionRetry(() =>
         prisma.$transaction(async (tx) => {
           await lockSpaceGroup(tx, actor, groupId);
@@ -619,8 +626,7 @@ export function createGroupRepos(prisma: PrismaClient) {
             },
             orderBy: groupMemberOrder,
           });
-          // Restoring a bot is changing it, so one this person may not change keeps the group shut.
-          for (const { bot } of archived) await assertCanChangeBotInTransaction(tx, actor, bot);
+          for (const { bot } of archived) await mayChange(tx, actor, bot);
           for (const { bot } of archived) {
             // The limit is the computer's owner's: a shared Team Computer is the space owner's.
             if (bot.computer) {

@@ -4,7 +4,7 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { IsolationError } from "../database/scope.js";
 import { isSpaceOwner } from "../spaces/space-members.js";
-import { lockSpacePolicy, readSpacePolicy } from "../spaces/space-policy.js";
+import { lockSpacePolicy, readSpacePolicy } from "../spaces/space-policy-store.js";
 import { ChatMovedError } from "../threads/messages.js";
 
 type ThreadClient = Pick<PrismaClient, "thread">;
