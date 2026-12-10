@@ -101,17 +101,19 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   if (!previewable) {
     return (
       <div>
-        <button
-          type="button"
-          onClick={() => void startDownload()}
-          className="rounded-2xl bg-card px-4 py-3 text-start text-body text-foreground hover:bg-accent"
-        >
-          <div className="font-medium">{props.name}</div>
-          <div className="mt-1 flex gap-2 text-muted-foreground">
-            <span>{props.mimeType}</span>
-            <span>{formatSize(props.size)}</span>
-          </div>
-        </button>
+        <BuiCard className="overflow-hidden">
+          <button
+            type="button"
+            onClick={() => void startDownload()}
+            className="w-full px-4 py-3 text-start text-body text-foreground hover:bg-accent"
+          >
+            <div className="font-medium">{props.name}</div>
+            <div className="mt-1 flex gap-2 text-muted-foreground">
+              <span>{props.mimeType}</span>
+              <span>{formatSize(props.size)}</span>
+            </div>
+          </button>
+        </BuiCard>
         {downloadError ? <DownloadError message={downloadError} /> : null}
       </div>
     );

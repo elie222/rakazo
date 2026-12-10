@@ -1,6 +1,18 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@rakazo/ui-web";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@rakazo/ui-web";
 import { Table2 } from "lucide-react";
 import { collectionRecordTitle, formatFieldValue } from "./record-format";
 
@@ -38,58 +50,60 @@ export function CollectionTableView({
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card">
-      <table className="w-full border-collapse text-start text-body">
-        <thead>
-          <tr className="border-b border-border text-label text-muted-foreground">
-            <th className="px-4 py-2.5 text-start font-medium">{primaryField?.name ?? t`Title`}</th>
+    <div className="overflow-hidden rounded-xl border border-border bg-card">
+      <Table className="text-start">
+        <TableHeader>
+          <TableRow className="border-border text-label text-muted-foreground hover:bg-transparent">
+            <TableHead className="px-4 py-2.5 text-start text-muted-foreground">
+              {primaryField?.name ?? t`Title`}
+            </TableHead>
             {secondaryFields.map((field) => (
-              <th key={field.id} className="px-4 py-2.5 text-start font-medium">
+              <TableHead key={field.id} className="px-4 py-2.5 text-start text-muted-foreground">
                 {field.name}
-              </th>
+              </TableHead>
             ))}
             {hasDatedRecords ? (
-              <th className="px-4 py-2.5 text-start font-medium">
+              <TableHead className="px-4 py-2.5 text-start text-muted-foreground">
                 <Trans>Date</Trans>
-              </th>
+              </TableHead>
             ) : null}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {records.map((record) => {
             const title = collectionRecordTitle(fields, record);
             return (
-              <tr
+              <TableRow
                 key={record.id}
                 onClick={() => onSelectRecord(record)}
-                className="cursor-pointer transition-colors hover:bg-accent/50"
+                className="cursor-pointer border-border hover:bg-accent/50"
               >
-                <td className="max-w-xs truncate px-4 py-2.5 font-medium text-foreground">
+                <TableCell className="max-w-xs truncate px-4 py-2.5 font-medium text-foreground">
                   {title}
-                </td>
+                </TableCell>
                 {secondaryFields.map((field) => (
-                  <td
+                  <TableCell
                     key={field.id}
                     className="max-w-xs truncate px-4 py-2.5 text-muted-foreground"
                   >
                     {formatFieldValue(field, record.values[field.id])}
-                  </td>
+                  </TableCell>
                 ))}
                 {hasDatedRecords ? (
-                  <td className="whitespace-nowrap px-4 py-2.5 text-body-sm tabular-nums text-muted-foreground">
+                  <TableCell className="px-4 py-2.5 text-body-sm tabular-nums text-muted-foreground">
                     {record.startsAt
                       ? new Date(record.startsAt).toLocaleDateString(undefined, {
                           month: "short",
                           day: "numeric",
                         })
                       : ""}
-                  </td>
+                  </TableCell>
                 ) : null}
-              </tr>
+              </TableRow>
             );
           })}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }

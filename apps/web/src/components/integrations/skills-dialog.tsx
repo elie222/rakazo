@@ -7,24 +7,13 @@ import {
   skillDirectoryQuery,
   skillPacks,
 } from "@rakazo/core";
-import {
-  Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  Field,
-  FieldLabel,
-  Input,
-  SectionHeading,
-  Spinner,
-} from "@rakazo/ui-web";
+import { Button, Field, FieldLabel, Input, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, LayoutTemplate, X } from "lucide-react";
+import { ArrowLeft, LayoutTemplate } from "lucide-react";
 import { useState } from "react";
 import { useSpaceQueries } from "../../lib/query/query";
 import { AgentSkills } from "../../pages/space/KnowledgeSection";
+import { OverlayDialog } from "../OverlayDialog";
 import type { PluginSelection } from "./plugin-marketplace";
 import {
   PluginDetail,
@@ -101,7 +90,7 @@ export function SkillsDialog({
         aria-label={t`Back`}
         onClick={onBack}
       >
-        <ChevronLeft />
+        <ArrowLeft className="rtl:rotate-180" />
       </Button>
     );
   }
@@ -164,9 +153,9 @@ export function SkillsDialog({
     return (
       <div className="space-y-8">
         <section data-testid="your-skills">
-          <h3 className="mb-2 text-body font-medium text-muted-foreground">
+          <SectionHeading variant="label" className="mb-2">
             <Trans>Your skills</Trans>
-          </h3>
+          </SectionHeading>
           <AgentSkills onCreateWithChat={onCreateWithChat} />
         </section>
         {installs.isLoadingError ? (
@@ -186,9 +175,9 @@ export function SkillsDialog({
         ) : null}
         {skillSets.length ? (
           <section data-testid="plugin-skill-sets">
-            <h3 className="mb-2 text-body font-medium text-muted-foreground">
+            <SectionHeading variant="label" className="mb-2">
               <Trans>Plugins</Trans>
-            </h3>
+            </SectionHeading>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {skillSets.map((install) => {
                 const set = installedSelection(install);
@@ -353,43 +342,35 @@ export function SkillsDialog({
   }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent showCloseButton={false} size="xl" className="bg-card">
-        <DialogHeader className="shrink-0 flex-row items-start justify-between border-b border-border/50 px-8 pt-7 pb-4">
-          <DialogTitle className="text-heading2 text-foreground">
-            <Trans>Skills</Trans>
-          </DialogTitle>
-          <div className="flex items-center gap-2">
-            {!selection && !importing && onOpenTemplates ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                data-testid="open-bot-templates"
-                onClick={onOpenTemplates}
-              >
-                <LayoutTemplate />
-                <Trans>Templates</Trans>
-              </Button>
-            ) : null}
-            {!selection && !importing ? (
-              <Button variant="ghost" size="sm" onClick={() => setImporting(true)}>
-                <Trans>From GitHub</Trans>
-              </Button>
-            ) : null}
-            <DialogClose
-              render={<Button variant="ghost" size="icon-sm" aria-label={t`Close skills`} />}
+    <OverlayDialog
+      onClose={onClose}
+      size="xl"
+      headerBorder
+      title={<Trans>Skills</Trans>}
+      closeLabel={t`Close skills`}
+      bodyClassName="pt-5 pb-8"
+      headerActions={
+        <>
+          {!selection && !importing && onOpenTemplates ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="open-bot-templates"
+              onClick={onOpenTemplates}
             >
-              <X />
-            </DialogClose>
-          </div>
-        </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-8 pt-5 pb-8">{content()}</div>
-      </DialogContent>
-    </Dialog>
+              <LayoutTemplate />
+              <Trans>Templates</Trans>
+            </Button>
+          ) : null}
+          {!selection && !importing ? (
+            <Button variant="ghost" size="sm" onClick={() => setImporting(true)}>
+              <Trans>From GitHub</Trans>
+            </Button>
+          ) : null}
+        </>
+      }
+    >
+      {content()}
+    </OverlayDialog>
   );
 }

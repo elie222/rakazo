@@ -58,6 +58,9 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "srv-1" }),
   useRouter: () => ({ back }),
 }));
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -96,6 +99,7 @@ vi.mock("../../components/native/native-segmented-control", () => ({
   ),
 }));
 vi.mock("../../components/settings/settings-group", () => ({
+  useStackedSettings: () => false,
   SettingsFooter: ({ children }: { children: string }) => <p>{children}</p>,
   SettingsGroup: ({ children }: { children?: ReactNode }) => <section>{children}</section>,
   SettingsInputRow: ({

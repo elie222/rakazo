@@ -20,14 +20,6 @@ import {
 } from "@rakazo/i18n/billing";
 import { tierComputerDescription } from "@rakazo/i18n/computer-usage";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   Button,
   Dialog,
   DialogContent,
@@ -439,48 +431,32 @@ export function ModelCreditsSettings({
         }
         confirmLabel={<Trans>Switch</Trans>}
       />
-      <AlertDialog
+      <ConfirmDialog
         open={tierTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setTierTarget(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              <Trans>Switch to {tierTargetName}?</Trans>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {status.state === "trialing" ? (
-                <Trans>Your plan becomes {tierTargetLabel} when your trial ends.</Trans>
-              ) : (tierTargetPrice ?? 0) > (status.byokPriceCents ?? 0) ? (
-                <Trans>Your card is charged the prorated difference today.</Trans>
-              ) : (
-                <Trans>The unused difference is credited to your next invoice.</Trans>
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>
-              <Trans>Cancel</Trans>
-            </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={pending}
-              onClick={() =>
-                action(async (client) => {
-                  const tier = tierTarget?.tier;
-                  setTierTarget(null);
-                  if (!tier) return;
-                  await client.billing.changeTier({ tier });
-                  await refresh();
-                })
-              }
-            >
-              <Trans>Switch</Trans>
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        onCancel={() => setTierTarget(null)}
+        variant="default"
+        title={<Trans>Switch to {tierTargetName}?</Trans>}
+        description={
+          status.state === "trialing" ? (
+            <Trans>Your plan becomes {tierTargetLabel} when your trial ends.</Trans>
+          ) : (tierTargetPrice ?? 0) > (status.byokPriceCents ?? 0) ? (
+            <Trans>Your card is charged the prorated difference today.</Trans>
+          ) : (
+            <Trans>The unused difference is credited to your next invoice.</Trans>
+          )
+        }
+        confirmDisabled={pending}
+        onConfirm={() =>
+          action(async (client) => {
+            const tier = tierTarget?.tier;
+            setTierTarget(null);
+            if (!tier) return;
+            await client.billing.changeTier({ tier });
+            await refresh();
+          })
+        }
+        confirmLabel={<Trans>Switch</Trans>}
+      />
       {status.canManage ? (
         <SettingsCard>
           <SectionHeading variant="label">

@@ -22,12 +22,12 @@ import {
   pluginSite,
   selectPluginInstall,
 } from "@rakazo/core";
-import { Button, Checkbox, Field, FieldLabel, Spinner } from "@rakazo/ui-web";
+import { Button, Checkbox, Field, FieldLabel, SectionHeading, Spinner } from "@rakazo/ui-web";
 import {
+  ArrowLeft,
   ArrowUpRight,
   Check,
   CheckSquare,
-  ChevronLeft,
   Code2,
   Database,
   FileText,
@@ -505,7 +505,7 @@ export function PluginDetail({
           disabled={busy}
           onClick={onBack}
         >
-          <ChevronLeft />
+          <ArrowLeft className="rtl:rotate-180" />
         </Button>
         <PluginLogo
           name={selection.name}
@@ -516,9 +516,9 @@ export function PluginDetail({
           large
         />
         <div className="min-w-0 flex-1 pt-1">
-          <h2 className="truncate text-heading2 font-semibold text-foreground">
+          <SectionHeading as="h2" variant="heading" className="truncate">
             {managed?.name ?? selection.name}
-          </h2>
+          </SectionHeading>
           <a
             href={sourceHref(selection.installedSource, detail?.resolvedSha)}
             target="_blank"
@@ -584,10 +584,10 @@ export function PluginDetail({
 
       {!skillsOnly && (managed || connectorCount) ? (
         <section>
-          <h3 className="mb-2 flex gap-2 px-1 text-body font-medium text-foreground">
+          <SectionHeading variant="title" className="mb-2 flex gap-2 px-1">
             <Trans>Apps</Trans>
             <span className="text-muted-foreground">{managed ? 1 : connectorCount}</span>
-          </h3>
+          </SectionHeading>
           <ul className="divide-y divide-border/60 rounded-xl border border-border/70">
             {managed ? (
               <li className="flex items-center gap-3 px-4 py-3">
@@ -715,10 +715,10 @@ export function PluginDetail({
       {skills.length ? (
         <section data-testid="plugin-skills">
           <div className="mb-2 flex items-center justify-between gap-3 px-1">
-            <h3 className="flex gap-2 text-body font-medium text-foreground">
+            <SectionHeading variant="title" className="flex gap-2">
               <Trans>Skills</Trans>
               <span className="text-muted-foreground">{skills.length}</span>
-            </h3>
+            </SectionHeading>
             {skillPack || readOnly ? null : (
               <Button
                 variant="secondary"
