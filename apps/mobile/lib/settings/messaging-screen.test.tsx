@@ -26,6 +26,7 @@ vi.mock("../api/api", () => ({
   }),
 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => foreground.active }));
+vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},

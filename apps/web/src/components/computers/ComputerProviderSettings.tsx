@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerProviderSettings as Settings } from "@rakazo/contracts";
-import { Button, Field, FieldLabel, Input, OptionSelect, toast } from "@rakazo/ui-web";
+import { Button, Field, FieldLabel, FormActions, Input, OptionSelect, toast } from "@rakazo/ui-web";
 import { Unplug } from "lucide-react";
 import type { FormEvent } from "react";
 import { useEffect, useId, useState } from "react";
@@ -166,40 +166,47 @@ export function ComputerProviderSettings({ scope }: { scope: "deployment" | "acc
   // An account that keeps what it has has nothing to save.
   const showSave =
     scope === "deployment" || draft.provider !== settings.provider || Boolean(fields?.length);
-  const actions =
+  const footer =
     signsIn && descriptor ? (
       signedIn === "active" ? (
-        // Ending the sign-in sends the account's computers back to the deployment.
-        <Button
-          type="button"
-          size="sm"
-          variant="destructive-secondary"
-          disabled={pending}
-          onClick={() => save.run({ provider: "default", values: {} })}
-        >
-          <Unplug data-icon="inline-start" />
-          <Trans>Disconnect</Trans>
-        </Button>
+        <FormActions
+          destructive={
+            // Ending the sign-in sends the account's computers back to the deployment.
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive-secondary"
+              disabled={pending}
+              onClick={() => save.run({ provider: "default", values: {} })}
+            >
+              <Unplug data-icon="inline-start" />
+              <Trans>Disconnect</Trans>
+            </Button>
+          }
+        />
       ) : (
-        <Button
-          type="button"
-          size="sm"
-          disabled={pending}
-          onClick={() => signIn.run(descriptor.id)}
-        >
-          {signedIn === "expired" ? (
-            <Trans>Sign in to {descriptor.displayName} again</Trans>
-          ) : (
-            <Trans>Sign in to {descriptor.displayName}</Trans>
-          )}
-        </Button>
+        <FormActions>
+          <Button
+            type="button"
+            size="sm"
+            disabled={pending}
+            onClick={() => signIn.run(descriptor.id)}
+          >
+            {signedIn === "expired" ? (
+              <Trans>Sign in to {descriptor.displayName} again</Trans>
+            ) : (
+              <Trans>Sign in to {descriptor.displayName}</Trans>
+            )}
+          </Button>
+        </FormActions>
       )
     ) : showSave ? (
-      <Button type="submit" size="sm" disabled={pending}>
-        <Trans>Save</Trans>
-      </Button>
+      <FormActions>
+        <Button type="submit" size="sm" disabled={pending}>
+          <Trans>Save</Trans>
+        </Button>
+      </FormActions>
     ) : null;
-  const footer = actions ? <div className="flex items-center gap-3">{actions}</div> : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     save.run(draft);

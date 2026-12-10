@@ -301,12 +301,14 @@ export function spacesRoutes(ctx: RouterContext) {
           previewSpaceInvite(deps.prisma, {
             token: input.token,
             userId: context.actor.userId,
+            requireVerifiedEmail: Boolean(deps.email),
           }),
         ),
         accept: authed.spaces.invites.accept.handler(async ({ context, input }) => {
           const accepted = await acceptSpaceInvite(deps.prisma, {
             token: input.token,
             userId: context.actor.userId,
+            requireVerifiedEmail: Boolean(deps.email),
           });
           if (accepted.joined) {
             await recordAuditEvent({

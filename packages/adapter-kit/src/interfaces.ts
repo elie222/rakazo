@@ -32,6 +32,7 @@ import type {
   ComputerInput,
   ComputerObservation,
   ComputerRef,
+  ConfigureBrowserEgress,
   ControlLeaseRef,
   PortableFile,
   ProcessEvent,
@@ -289,6 +290,7 @@ export interface SandboxProvider {
   keepAlive?(computer: ComputerRef): Promise<void>;
   /** Drop a single-screen graphical claim for this bot so another Team bot can use the display. */
   releaseScreen?(computer: ComputerRef, context: AdapterContext): Promise<void>;
+  configureBrowserEgress?: ConfigureBrowserEgress;
   /**
    * Stops the computer, keeping its disk where the provider can. `discardUnsaved` says nothing on
    * the computer can be read anymore: a provider that refuses to stop because it cannot save the
@@ -309,18 +311,6 @@ export interface SandboxProvider {
    * which includes never having existed; rejects when the provider could not be asked.
    */
   deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
-}
-
-/**
- * Where a provider records the machines no stored computer points at, so that one it could not
- * delete, or one left by a process that died, is deleted later. Supplied where providers are
- * built; a provider built without it only deletes and logs.
- */
-export interface UnreferencedMachineRecords {
-  /** Records the machine, or moves its record: it is deleted at `deleteAt` unless a computer stores it first. */
-  record(machine: UnreferencedMachine, deleteAt: Date): Promise<void>;
-  /** Drops the record of a machine that is gone. */
-  clear(machine: UnreferencedMachine): Promise<void>;
 }
 
 export interface ConnectorProvider {
@@ -898,6 +888,14 @@ export interface MessagingSurface {
     options: { before: string; limit: number },
     context: AdapterContext,
   ): Promise<MessagingInboundMessage[]>;
+  /** A link that opens message `handle`, or null when the platform cannot find one. */
+  getMessageLink?(
+    threadId: string,
+    handle: string,
+    context: AdapterContext,
+  ): Promise<string | null>;
+  /** Delete message `handle` this bot posted; false when the platform cannot delete. */
+  deleteMessage?(threadId: string, handle: string, context: AdapterContext): Promise<boolean>;
   /**
    * Start eagerly. Adapters that pull updates themselves (Telegram polling when no public
    * webhook URL is reachable) otherwise never start until a webhook or send touches them.

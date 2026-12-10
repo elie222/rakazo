@@ -30,6 +30,7 @@ import {
   Disclosure,
   Field,
   FieldLabel,
+  FormActions,
   Input,
   OptionSelect,
   Spinner,
@@ -802,26 +803,27 @@ export function VoiceSettingsOverlay({
                       </>
                     ) : null}
                     {(keyless && credential) || linked || keyFolded ? null : (
-                      <Button
-                        type="button"
-                        className="mt-3"
-                        variant={offersModelConnection ? "outline" : "default"}
-                        disabled={busy || signingIn || !canConnect}
-                        onClick={() => void connect()}
-                      >
-                        {/* A keyless option has nothing to connect; choosing it turns voice on. */}
-                        {pending === "connect" ? (
-                          <Trans>Connecting…</Trans>
-                        ) : keyless ? (
-                          <Trans>Turn on</Trans>
-                        ) : credential && selfHosted ? (
-                          <Trans>Reconnect</Trans>
-                        ) : credential ? (
-                          <Trans>Replace key</Trans>
-                        ) : (
-                          <Trans>Connect</Trans>
-                        )}
-                      </Button>
+                      <FormActions className="mt-3">
+                        <Button
+                          type="button"
+                          variant={offersModelConnection ? "outline" : "default"}
+                          disabled={busy || signingIn || !canConnect}
+                          onClick={() => void connect()}
+                        >
+                          {/* A keyless option has nothing to connect; choosing it turns voice on. */}
+                          {pending === "connect" ? (
+                            <Trans>Connecting…</Trans>
+                          ) : keyless ? (
+                            <Trans>Turn on</Trans>
+                          ) : credential && selfHosted ? (
+                            <Trans>Reconnect</Trans>
+                          ) : credential ? (
+                            <Trans>Replace key</Trans>
+                          ) : (
+                            <Trans>Connect</Trans>
+                          )}
+                        </Button>
+                      </FormActions>
                     )}
                   </>
                 ) : null}

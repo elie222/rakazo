@@ -204,7 +204,7 @@ export function modelsRoutes(ctx: RouterContext) {
           modelRoleTarget(deps.prisma, actor, scope).then((target) =>
             getModelRole(deps.prisma, target, role),
           ),
-          deploymentDefault(actor, role),
+          deploymentDefault(actor, role, scope),
         ]);
         return withImageInput(actor, role, { ...settings, ...deployment });
       }),
@@ -217,7 +217,7 @@ export function modelsRoutes(ctx: RouterContext) {
         if (backups?.length) {
           await validateRoleChoices(context.actor, role, backups, reads, { allowCli: false });
         }
-        const deployment = await deploymentDefault(context.actor, role);
+        const deployment = await deploymentDefault(context.actor, role, scope);
         const settings = await updateModelRole(
           deps.prisma,
           {

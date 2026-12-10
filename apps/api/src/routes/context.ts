@@ -29,6 +29,7 @@ import {
   listAvailablePiCatalog,
   McpOAuthBroker,
   McpOAuthDefaultClientSettings,
+  mainProviderReviewModel,
   memberHoldsUnspentCreditGrant,
   modelCredentialAuthKindsForSpace,
   modelCreditOfferings,
@@ -52,6 +53,7 @@ import type {
   ModelRole,
   ModelRoleChoice,
   ModelRoleView,
+  SettingsScope,
 } from "@rakazo/contracts";
 import {
   appContract,
@@ -344,6 +346,7 @@ export function createRouterContext(deps: RouterDeps) {
   const deploymentDefault = async (
     actor: Actor,
     role: ModelRole,
+    scope?: SettingsScope,
   ): Promise<Pick<ModelRoleView, "deploymentPrimary" | "deploymentIncluded">> => {
     if (role === "main") {
       const settings = await deps.prisma.deploymentSettings.findUnique({
@@ -373,21 +376,29 @@ export function createRouterContext(deps: RouterDeps) {
     }).primary;
     if (
       role === "approval" &&
-      deploymentPrimary &&
-      !isAutoReviewCheckerConfigured({
-        checker: { provider: deploymentPrimary.provider, model: deploymentPrimary.modelId },
-      })
+      (!deploymentPrimary ||
+        !isAutoReviewCheckerConfigured({
+          checker: { provider: deploymentPrimary.provider, model: deploymentPrimary.modelId },
+        }))
     ) {
       try {
-        const ready = await hasReadyModelCredential(
-          deps.prisma,
-          deps.secrets,
-          actor,
-          deploymentPrimary.provider,
-          deploymentPrimary.modelId,
-          { codexCatalog, allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint },
-        );
-        if (!ready) deploymentPrimary = null;
+        const ready =
+          deploymentPrimary !== null &&
+          (await hasReadyModelCredential(
+            deps.prisma,
+            deps.secrets,
+            actor,
+            deploymentPrimary.provider,
+            deploymentPrimary.modelId,
+            { codexCatalog, allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint },
+          ));
+        // Runs then check with the main provider's small model (effectiveApprovalModel).
+        if (!ready)
+          deploymentPrimary = await mainProviderReviewModel(
+            { prisma: deps.prisma, secretStore: deps.secrets },
+            actor,
+            scope,
+          );
       } catch (error) {
         if (!(error instanceof SecretStoreUnavailableError)) throw error;
         await bestEffort("read approval model default", Promise.reject(error));

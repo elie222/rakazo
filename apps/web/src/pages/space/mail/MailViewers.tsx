@@ -184,11 +184,14 @@ export function ThreadViewer({
                       return (
                         <div
                           key={label.id}
-                          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-body-sm hover:bg-accent"
+                          className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-body-sm hover:bg-accent ${
+                            labelsPending ? "pointer-events-none opacity-50" : ""
+                          }`}
                         >
                           <Checkbox
                             id={checkboxId}
                             checked={checked}
+                            disabled={labelsPending}
                             onCheckedChange={(next) => {
                               const updated = next
                                 ? [...currentLabelIds, label.id]

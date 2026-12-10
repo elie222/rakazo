@@ -467,7 +467,14 @@ export function ModelRoleSettings({
           <RowMenuButton
             title={organizationName}
             connection={organizationChoice ? t`Organization` : ""}
-            actions={[{ id: "remove", title: t`Remove`, attributes: { destructive: true } }]}
+            actions={[
+              {
+                id: "remove",
+                title: t`Remove`,
+                image: "minus.circle",
+                attributes: { destructive: true },
+              },
+            ]}
             disabled={locked}
             onAction={() => selectOrganization.run(null)}
           />
@@ -493,6 +500,7 @@ export function ModelRoleSettings({
               {
                 id: "thinking",
                 title: t`Thinking`,
+                image: "brain",
                 subactions: [null, ...thinkingLevels].map((level) => ({
                   // MenuView reports an empty id as the title, so keep a prefix.
                   id: `thinking:${level ?? ""}`,
@@ -508,16 +516,23 @@ export function ModelRoleSettings({
         const actions: MenuAction[] = [
           ...thinkingMenu,
           ...(canMoveModelRoleRow(rows, index, index - 1, hiddenPrimaryCount, isCliChoice)
-            ? [{ id: "moveUp", title: t`Move up` }]
+            ? [{ id: "moveUp", title: t`Move up`, image: "arrow.up" as const }]
             : []),
           ...(canMoveModelRoleRow(rows, index, index + 1, hiddenPrimaryCount, isCliChoice)
-            ? [{ id: "moveDown", title: t`Move down` }]
+            ? [{ id: "moveDown", title: t`Move down`, image: "arrow.down" as const }]
             : []),
           ...(connection && modelSettingsEditable(connection, entryFor(choice), choice.modelId)
-            ? [{ id: "manageModel", title: t`Manage model` }]
+            ? [{ id: "manageModel", title: t`Manage model`, image: "slider.horizontal.3" as const }]
             : []),
-          ...(connection ? [{ id: "manage", title: t`Manage provider` }] : []),
-          { id: "remove", title: t`Remove`, attributes: { destructive: true } },
+          ...(connection
+            ? [{ id: "manage", title: t`Manage provider`, image: "gearshape" as const }]
+            : []),
+          {
+            id: "remove",
+            title: t`Remove`,
+            image: "minus.circle",
+            attributes: { destructive: true },
+          },
         ];
         const accessibilityActions = actions.flatMap((action) =>
           action.subactions

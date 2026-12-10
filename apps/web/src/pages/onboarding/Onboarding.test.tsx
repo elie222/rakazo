@@ -160,8 +160,9 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
       apiProtocol: "chat-completions",
     }),
   );
+  // Nothing is chosen until the user picks a model.
   await act(async () =>
-    document.querySelector<HTMLElement>('[aria-label="Models from server"]')!.click(),
+    document.querySelector<HTMLElement>('[aria-label="Choose a model"]')!.click(),
   );
   await change("Search models", "found-10");
   expect([...document.querySelectorAll("[cmdk-item]")].map((row) => row.textContent)).toEqual([

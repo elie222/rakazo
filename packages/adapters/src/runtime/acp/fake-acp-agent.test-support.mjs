@@ -8,6 +8,7 @@
 //   "permission"  asks permission to run a tool of its own
 //   "fail"        answers the prompt with an error
 //   "silent"      ends the turn without a reply
+//   "twice"       calls get_weather twice, then ends the turn without a reply
 // anything else gets the reply "ok".
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -161,6 +162,12 @@ async function prompt(params) {
     content: { type: "text", text: "hmm" },
   });
   if (text.includes("silent")) return { stopReason: "end_turn" };
+  if (text.includes("twice")) {
+    for (const city of ["Paris", "Rome"]) {
+      record({ type: "tool_result", result: await callTool(sessionId, "get_weather", { city }) });
+    }
+    return { stopReason: "end_turn" };
+  }
   // Rakazo's continuation after an approval: call the approved request as listed, as a model would.
   const approved = text.includes("approved the exact tool request")
     ? /^(\w+): (\{.*\})$/m.exec(text)

@@ -1,4 +1,4 @@
-import type { AssistantMessage, Model } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, Model } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { AgentRunRequest, AgentRuntimeEvent, AgentSteeringMessage } from "@rakazo/adapter-kit";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -29,6 +29,7 @@ import {
   terminatingToolResult,
 } from "../../../approvals/approval-effect.js";
 import { PiAgentRuntime } from "../pi-runtime.js";
+import { toolCallBudgetExceededMessage } from "../tools/pi-runtime-tools.js";
 
 const TERMINATING_REPLY =
   "I can't change that here. Make the change in Settings, or ask me again in a fresh chat.";
@@ -255,7 +256,7 @@ it("keeps a pause in control when its batch also ends the turn", async () => {
   expect(events.at(-1)).toEqual({ type: "done" });
 });
 
-it("keeps the tool-call budget reply ahead of a terminating result", async () => {
+it("ends on a terminating result when the call past the budget is only refused", async () => {
   process.env.MAX_TOOL_CALLS_PER_TURN = "2";
   const { executeTool, names } = refusingExecutor();
   providerState.stream
@@ -273,16 +274,58 @@ it("keeps the tool-call budget reply ahead of a terminating result", async () =>
     .mockImplementation(() => reply(primary, "Trying again anyway."));
   const events = await run(request(executeTool));
 
-  // The third call never executes: the budget skips it.
+  // The third call never executes: past the budget it is refused, which does not stop the turn,
+  // so the terminating result ends it with its own reply.
   expect(names).toEqual(["update_bot", "update_bot"]);
   expect(providerState.stream).toHaveBeenCalledTimes(2);
-  expect(texts(events)).toEqual([
-    "I stopped after reaching the limit of 2 tool calls in this turn. Send another message to continue.",
-  ]);
-  expect(events.at(-1)).toEqual({
-    type: "done",
-    text: "I stopped after reaching the limit of 2 tool calls in this turn. Send another message to continue.",
-  });
+  expect(texts(events)).toEqual([REFUSAL]);
+  expect(events.at(-1)).toEqual({ type: "done", text: REFUSAL });
+});
+
+it("ends with the limit message when the model fails after a call past the limit", async () => {
+  process.env.MAX_TOOL_CALLS_PER_TURN = "1";
+  const executeTool = vi.fn(async () => ({ ok: true }));
+  const failure = message(primary, [], "error");
+  providerState.stream
+    .mockImplementationOnce(() =>
+      toolCalls(primary, [{ type: "toolCall", id: "call-1", name: "list_files", arguments: {} }]),
+    )
+    .mockImplementationOnce(() =>
+      toolCalls(primary, [{ type: "toolCall", id: "call-2", name: "list_files", arguments: {} }]),
+    )
+    .mockImplementation(() => {
+      const result = new AssistantMessageEventStream();
+      const errored = { ...failure, errorMessage: "Provider unavailable" };
+      result.push({ type: "error", reason: "error", error: errored });
+      result.end(errored);
+      return result;
+    });
+
+  const events = await run(request(executeTool));
+
+  expect(executeTool).toHaveBeenCalledTimes(1);
+  expect(texts(events).join("")).toBe(toolCallBudgetExceededMessage(1));
+});
+
+it("warns of a nearly spent budget in a message of its own, leaving tool results whole", async () => {
+  process.env.MAX_TOOL_CALLS_PER_TURN = "2";
+  const executeTool = vi.fn(async () => ({ ok: true }));
+  providerState.stream
+    .mockImplementationOnce(() =>
+      toolCalls(primary, [{ type: "toolCall", id: "call-1", name: "list_files", arguments: {} }]),
+    )
+    .mockImplementation(() => reply(primary, "Done."));
+
+  await run(request(executeTool));
+
+  const sent = (providerState.stream.mock.calls[1]![1] as { messages: Message[] }).messages;
+  const textOf = (message: Message) =>
+    typeof message.content === "string"
+      ? message.content
+      : message.content.map((part) => ("text" in part ? part.text : "")).join("");
+  const toolResult = sent.find((message) => message.role === "toolResult")!;
+  expect(textOf(toolResult)).not.toContain("tool calls left");
+  expect(textOf(sent.at(-1)!)).toContain("1 of 2 tool calls left in this turn");
 });
 
 it("keeps a follow-up queued during the mixed batch unclaimed", async () => {

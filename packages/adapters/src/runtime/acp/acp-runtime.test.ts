@@ -17,6 +17,7 @@ import {
 } from "../../approvals/approval-effect.js";
 import { antigravityAgent } from "../../providers/agent-cli/antigravity/antigravity-agent.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
+import { toolCallBudgetExceededMessage } from "../pi/tools/pi-runtime-tools.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import { probeAcpAgent } from "./acp-probe.js";
 import { acpAgentRuntime } from "./acp-runtime.js";
@@ -253,6 +254,18 @@ describe("acpAgentRuntime", () => {
     expect(second.endsWith("next")).toBe(true);
   });
 
+  it("ends with the limit message when a turn past its limit gives no answer", async () => {
+    vi.stubEnv("MAX_TOOL_CALLS_PER_TURN", "1");
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const executeTool = vi.fn(async () => ({ forecast: "sunny" }));
+
+    const { text, error } = await collect(runtime, request({ prompt: "twice", executeTool }));
+
+    expect(error).toBeUndefined();
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(text).toBe(toolCallBudgetExceededMessage(1));
+  });
+
   it("tells the agent when a tool returned an error", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
 
@@ -287,6 +300,101 @@ describe("acpAgentRuntime", () => {
       }),
     );
     expect(promptText()).toContain("[You]: Reply from the other turn");
+  });
+
+  it("runs a routine beside the chat in a session of its own", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+
+    await collect(runtime, request({ threadId, prompt: "hello" }));
+    await collect(runtime, request({ threadId, prompt: "check mail", recentRoutineHistory: true }));
+
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/resume")).toHaveLength(0);
+    expect(requests("session/delete")).toHaveLength(1);
+    // The chat's session continues and learns what the routine replied.
+    await collect(
+      runtime,
+      request({
+        threadId,
+        prompt: "next",
+        history: [{ id: "m9", role: "assistant", content: "Routine reply" }],
+      }),
+    );
+    expect(requests("session/resume")).toHaveLength(1);
+    expect(promptText()).toContain("[You]: Routine reply");
+  });
+
+  it("resumes a routine's own session after an approval pause, leaving the chat's alone", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const runId = randomUUID();
+    const executeTool = vi
+      .fn()
+      .mockResolvedValueOnce(approvalPausedToolResult())
+      .mockResolvedValueOnce({ sent: true });
+    const routine = { threadId, runId, executeTool, recentRoutineHistory: true };
+
+    await collect(runtime, request({ threadId, prompt: "hello" }));
+    await collect(runtime, request({ ...routine, prompt: "Send a note" }));
+    const continuation = buildApprovalContinuation(
+      [{ kind: "send_note", request: executeTool.mock.calls[0]?.[1] }],
+      (args) => JSON.stringify(args),
+    )!;
+    // The bot answered in the chat while the routine waited.
+    const history = [{ id: "m9", role: "assistant" as const, content: "Chat answer meanwhile" }];
+    const resumed = await collect(runtime, request({ ...routine, history, prompt: continuation }));
+
+    expect(promptText()).toContain("[You]: Chat answer meanwhile");
+    const sessionOf = (event: Recorded | undefined) =>
+      (event?.params as { sessionId?: string } | undefined)?.sessionId;
+    const routineSession = sessionOf(requests("session/prompt")[1]);
+    expect(resumed.text).toBe('Done: {"sent":true}');
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/resume").map(sessionOf)).toEqual([routineSession]);
+    expect(requests("session/delete").map(sessionOf)).toEqual([routineSession]);
+  });
+
+  it("removes a stopped routine's own session", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const runId = randomUUID();
+    const executeTool = vi.fn(async () => ({ ok: true }));
+
+    const stopped = collect(
+      runtime,
+      request({ runId, prompt: "note", executeTool, recentRoutineHistory: true }),
+    );
+    await vi.waitFor(() => expect(executeTool).toHaveBeenCalled());
+    await runtime.abort(runId);
+    await stopped;
+
+    expect(requests("session/delete")).toHaveLength(1);
+  });
+
+  it("tells the chat's session about what a routine wrote before it stopped", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const runId = randomUUID();
+    const executeTool = vi.fn(async () => ({ ok: true }));
+
+    await collect(runtime, request({ threadId, prompt: "hello" }));
+    const stopped = collect(
+      runtime,
+      request({ threadId, runId, prompt: "note", executeTool, recentRoutineHistory: true }),
+    );
+    await vi.waitFor(() => expect(executeTool).toHaveBeenCalled());
+    await runtime.abort(runId);
+    await stopped;
+    await collect(
+      runtime,
+      request({
+        threadId,
+        prompt: "next",
+        history: [{ id: "m9", role: "assistant", content: "Approve sending the note?" }],
+      }),
+    );
+
+    expect(promptText()).toContain("[You]: Approve sending the note?");
   });
 
   it("keeps the newest message when it alone is longer than a new session's history", async () => {

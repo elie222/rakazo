@@ -430,6 +430,9 @@ describe("messagingPlatformsFromEnv", () => {
       groups: true,
       receipt: "reaction",
       files: true,
+      broadcastReply: true,
+      messageLinks: true,
+      deleteOwnMessage: true,
     });
     expect(capabilities.whatsapp).toEqual({
       direct: true,

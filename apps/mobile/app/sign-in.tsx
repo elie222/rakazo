@@ -54,7 +54,7 @@ import {
   signUp,
 } from "../lib/auth/api-auth";
 import { initialAuthMode } from "../lib/auth/auth-routing";
-import { passkeysAvailable, signInWithPasskey } from "../lib/auth/passkey";
+import { passkeySignInAvailable, signInWithPasskey } from "../lib/auth/passkey";
 import { continueWithSso } from "../lib/auth/sso";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { hasIncomingShare } from "../lib/composer/incoming-share";
@@ -128,7 +128,9 @@ export default function SignIn() {
     setCode("");
     void passwordResetCapabilities()
       .then((capabilities) => {
-        if (active) dispatch({ type: "loaded", capabilities });
+        if (!active) return;
+        dispatch({ type: "loaded", capabilities });
+        if (!capabilities.passwordAuth) dispatch({ type: "switchMode", mode: "in" });
       })
       .catch(() => {
         if (active) dispatch({ type: "loadFailed" });
@@ -141,7 +143,7 @@ export default function SignIn() {
   useEffect(() => {
     let active = true;
     setPasskeys(false);
-    void passkeysAvailable(reset).then((available) => {
+    void passkeySignInAvailable(reset).then((available) => {
       if (active) setPasskeys(available);
     });
     return () => {
@@ -518,7 +520,9 @@ export default function SignIn() {
                             dispatch({ type: "chooseEmail" });
                           }}
                           onPasskey={
-                            passkeys ? () => void externalSignIn(signInWithPasskey) : undefined
+                            passkeys
+                              ? () => void externalSignIn(() => signInWithPasskey(reset))
+                              : undefined
                           }
                           onPress={(providerId) => {
                             const provider = providers.find((item) => item.id === providerId);
@@ -533,6 +537,56 @@ export default function SignIn() {
                             {error}
                           </Text>
                         ) : null}
+                      </>
+                    ) : reset?.passwordAuth &&
+                      mode === "forgot" &&
+                      (!reset.passwordReset || !reset.resetUrl) ? (
+                      <>
+                        <Text
+                          style={{
+                            color: tokens.mutedForeground,
+                            fontSize: 15,
+                            lineHeight: 22,
+                            marginTop: 20,
+                            textAlign: "center",
+                          }}
+                        >
+                          {t`Password reset emails aren’t enabled on this server because outgoing email isn’t configured.`}
+                        </Text>
+                        <Text
+                          style={{
+                            color: tokens.mutedForeground,
+                            fontSize: 15,
+                            lineHeight: 22,
+                            marginTop: 12,
+                            textAlign: "center",
+                          }}
+                        >
+                          {t`Ask your server administrator for help, or configure an email provider on the server to enable password resets.`}
+                        </Text>
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            justifyContent: "center",
+                            alignItems: "center",
+                            marginTop: 24,
+                          }}
+                        >
+                          <Pressable
+                            accessibilityRole="button"
+                            hitSlop={8}
+                            onPress={() => {
+                              dispatch({ type: "switchMode", mode: "in" });
+                              setError(null);
+                            }}
+                          >
+                            <Text
+                              style={{ color: tokens.foreground, fontSize: 15, fontWeight: "600" }}
+                            >
+                              {t`Back to sign in`}
+                            </Text>
+                          </Pressable>
+                        </View>
                       </>
                     ) : reset?.passwordAuth ? (
                       <>
@@ -660,11 +714,11 @@ export default function SignIn() {
                             prominence="secondary"
                             fill
                             disabled={pending}
-                            onPress={() => void externalSignIn(signInWithPasskey)}
+                            onPress={() => void externalSignIn(() => signInWithPasskey(reset))}
                             style={{ marginTop: 12 }}
                           />
                         ) : null}
-                        {mode === "in" && reset?.passwordReset && reset.resetUrl ? (
+                        {mode === "in" ? (
                           <Pressable
                             accessibilityRole="button"
                             hitSlop={8}

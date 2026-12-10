@@ -163,6 +163,9 @@ test("Integrations installs a plugin, completes real broker OAuth against a fake
   await page.setViewportSize({ width: 390, height: 844 });
   const packs = skillsDialog.getByTestId("skill-packs");
   await packs.scrollIntoViewIfNeeded();
+  await expect(packs.getByText("last30days", { exact: true })).toBeVisible();
+  await expect(packs.getByText("Review Kit", { exact: true })).toHaveCount(0);
+  await skillsDialog.getByRole("textbox", { name: "Search skills" }).fill("Review");
   await expect(packs.getByText("Review Kit", { exact: true })).toBeVisible();
   expect(await packs.evaluate((grid) => getComputedStyle(grid).display)).toBe("grid");
   expect(
