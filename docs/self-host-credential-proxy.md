@@ -54,8 +54,9 @@ sees, like any command variable.
 
 Rakazo also adds OneCLI's own settings for its CLI (`ONECLI_API_HOST`, `ONECLI_AGENT_TOKEN` and
 others), unless the vault gives the bot's commands any `ONECLI_` variable besides the credential,
-such as an owner's own `ONECLI_API_KEY`. Then it adds none of them, so an owner's own OneCLI
-settings are never mixed with the deployment's.
+such as an owner's own `ONECLI_API_KEY`, or the computer's own environment has one OneCLI does not
+set, such as `ONECLI_URL`. Then it adds none of them, so an owner's own OneCLI settings are never
+mixed with the deployment's. The setup reads only the names of the computer's variables.
 
 If OneCLI refuses the credential (its session ended, for one), cannot be reached, or its setup
 fails, the command runs without it and the bot is told why. Before a command, Rakazo reads the

@@ -80,18 +80,54 @@ function proxyAuthorizationForms(env: Record<string, string>): string[] {
   });
 }
 
-async function setUp(ctx: RunContext, computer: ComputerRef, session: CredentialProxySession) {
+/** Starts each line of the names the probe finds, apart from what the setup prints. */
+const INHERITED_MARK = "credential-proxy-inherited:";
+/** The probe prints first, so the output after this many characters is the setup's own. */
+const PROBE_OUTPUT_MAX = 16_384;
+
+/**
+ * A POSIX line printing the names with `prefix` in the computer's own environment, values unread.
+ * A computer without `env` or `sed` prints none, and its setup still runs.
+ */
+function inheritedNamesProbe(prefix: string): string {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(prefix)) {
+    throw new Error("Credential proxy settings prefix is not a variable name");
+  }
+  return `env | sed -n 's/^\\(${prefix}[A-Za-z0-9_]*\\)=.*/${INHERITED_MARK}\\1/p'`;
+}
+
+/**
+ * Sets a computer up for the proxy. Answers the names with the provider's settings prefix that the
+ * computer's own environment holds, beside the ones the setup is given.
+ */
+async function setUp(
+  ctx: RunContext,
+  computer: ComputerRef,
+  session: CredentialProxySession,
+): Promise<string[]> {
   let code: number | undefined;
+  let output = "";
   // The provider's own settings, never the vault's: its setup reads them.
   const env = { ...session.defaultEnv, ...session.env };
+  const prefix = session.defaultEnvPrefix;
+  const line =
+    prefix === undefined
+      ? session.setupCommand
+      : `${inheritedNamesProbe(prefix)}\n${session.setupCommand}`;
   for await (const event of ctx.deps.sandbox.execute(
     computer,
-    { argv: ["sh", "-c", session.setupCommand], env, timeoutMs: SETUP_TIMEOUT_MS },
+    { argv: ["sh", "-c", line], env, timeoutMs: SETUP_TIMEOUT_MS },
     ctx.context,
   )) {
+    if (event.type === "stdout" && output.length < PROBE_OUTPUT_MAX) output += event.data;
     if (event.type === "exit") code = event.code;
   }
   if (code !== 0) throw new Error(`Credential proxy setup exited with ${code ?? "no code"}`);
+  if (prefix === undefined) return [];
+  return output
+    .split("\n")
+    .flatMap((text) => (text.startsWith(INHERITED_MARK) ? [text.slice(INHERITED_MARK.length)] : []))
+    .filter((name) => !Object.hasOwn(env, name));
 }
 
 /**
@@ -139,18 +175,19 @@ export async function credentialProxyEnvironment(
     setUpDone = setUp(ctx, computer, session);
     state.setUp.set(setUpKey, setUpDone);
   }
+  let inherited: string[];
   try {
-    await setUpDone;
+    inherited = await setUpDone;
   } catch (error) {
     return skipped("setup", error);
   }
   // The proxy and certificate settings win. The provider's own defaults go together or not at
-  // all: a setting of the provider's tools that the vault sets, or holds unread, means the owner
-  // set up their own, which none of them may mix with.
+  // all: a setting of the provider's tools that the vault sets, or holds unread, or the computer's
+  // own environment has, means the owner set up their own, which none of them may mix with.
   const defaults = session.defaultEnv ?? {};
   const prefix = session.defaultEnvPrefix;
   const credentialVariable = commandVariableName(proxy.credentialName);
-  const ownSettings = [...Object.keys(env), ...unsetEnv].some(
+  const ownSettings = [...Object.keys(env), ...unsetEnv, ...inherited].some(
     (key) =>
       key !== credentialVariable &&
       (Object.hasOwn(defaults, key) || (prefix !== undefined && key.startsWith(prefix))),

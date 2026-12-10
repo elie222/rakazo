@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import type {
   CommandRequest,
   ComputerRef,
@@ -19,6 +20,9 @@ function setup(
     expiresAt?: Date;
     defaultEnv?: Record<string, string>;
     defaultEnvPrefix?: string;
+    setupCommand?: string;
+    /** Runs the setup in a real shell with this as the computer's own environment. */
+    computerEnv?: Record<string, string>;
   } = {},
 ) {
   const session = vi.fn(async () => {
@@ -27,7 +31,7 @@ function setup(
       env: PROXY_ENV,
       defaultEnv: answers.defaultEnv,
       defaultEnvPrefix: answers.defaultEnvPrefix,
-      setupCommand: "fake-setup",
+      setupCommand: answers.setupCommand ?? "fake-setup",
       expiresAt: answers.expiresAt ?? null,
     };
   });
@@ -48,6 +52,16 @@ function setup(
       sandbox: {
         async *execute(_computer: ComputerRef, request: CommandRequest) {
           setups.push(request);
+          if (answers.computerEnv) {
+            const [shell = "sh", ...args] = request.argv;
+            const ran = spawnSync(shell, args, {
+              env: { PATH: process.env.PATH, ...answers.computerEnv, ...request.env },
+              encoding: "utf8",
+            });
+            yield { type: "stdout", data: ran.stdout } satisfies ProcessEvent;
+            yield { type: "exit", code: ran.status ?? 1 } satisfies ProcessEvent;
+            return;
+          }
           yield { type: "exit", code: answers.setupExit ?? 0 } satisfies ProcessEvent;
         },
       },
@@ -224,6 +238,33 @@ describe("shell commands through the credential proxy", () => {
         env: { ...env, ...PROXY_ENV },
       });
     }
+  });
+
+  it("adds none of the proxy's own settings once the computer's own environment has another", async () => {
+    const defaultEnv = { FAKE_TOKEN: CREDENTIAL, FAKE_HOST: "https://api" };
+    const run = async (computerEnv: Record<string, string>) => {
+      const { ctx } = setup({
+        defaultEnv,
+        defaultEnvPrefix: "FAKE_",
+        // What a setup prints is not read as the computer's settings.
+        setupCommand: "echo FAKE_PRINTED=1; echo credential-proxy-inherited",
+        computerEnv,
+      });
+      return credentialProxyEnvironment(ctx, computer("a"), withCredential);
+    };
+    // A key of the owner's own, which the proxy's tools would mix with its credential and address.
+    expect(await run({ FAKE_OWNER_KEY: "fake-owner-key" })).toEqual({
+      env: { ...withCredential, ...PROXY_ENV },
+    });
+    // The computer's own copies of the settings the proxy gives, and of the credential, are
+    // replaced instead, as other names are kept.
+    expect(
+      await run({
+        FAKE_HOST: "https://fake-owner-host",
+        FAKE_PROXY_CREDENTIAL: "fake-owner-credential",
+        OTHER_FAKE_KEY: "fake-other",
+      }),
+    ).toEqual({ env: { ...withCredential, ...defaultEnv, ...PROXY_ENV } });
   });
 
   it("reads a pause again at the session's known end, so one that ended says so", async () => {

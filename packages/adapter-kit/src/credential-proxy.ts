@@ -7,14 +7,15 @@ export interface CredentialProxySession {
   /**
    * The provider's own settings for its tools, such as its address and credential, which the
    * owner may set otherwise. Exported together, unless the vault gives a command variable under
-   * any of these names, or with `defaultEnvPrefix`: then none are, so the provider's credential
-   * never goes with the owner's address, nor the owner's key to the provider's. The setup always
-   * gets them.
+   * any of these names or with `defaultEnvPrefix`, or the computer's own environment has another
+   * with that prefix: then none are, so the provider's credential never goes with the owner's
+   * address, nor the owner's key to the provider's. The setup always gets them.
    */
   defaultEnv?: Record<string, string>;
   /**
    * The prefix every setting of the provider's own tools has, such as `PROXY_`, for the ones
    * `defaultEnv` does not hold (an owner's own key). The proxy's credential variable is not one.
+   * The computer is asked for the names it has with it, never their values, when it is set up.
    */
   defaultEnvPrefix?: string;
   /**

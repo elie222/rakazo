@@ -173,8 +173,11 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
       expect(instructions[1]).toContain("Your shell's HTTPS calls go through OneCLI");
       const requests = execute.mock.calls.map(([, request]) => request);
       const setups = requests.filter((request) => request.argv[0] === "sh");
+      // Names the computer's own OneCLI settings first, then sets it up once.
       expect(setups).toEqual([
-        expect.objectContaining({ argv: ["sh", "-c", expect.stringMatching(/^test -s /)] }),
+        expect.objectContaining({
+          argv: ["sh", "-c", expect.stringMatching(/^env \| sed .*\ntest -s /)],
+        }),
       ]);
       const commands = requests.filter((request) =>
         request.argv.includes("rakazo-background-launch"),
