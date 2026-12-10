@@ -439,7 +439,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       // Set by the directory; read with every session so a deactivated account is refused.
       additionalFields: {
         ...DEACTIVATED_AT_FIELD,
-        labs: { type: "string[]", required: false, input: false, returned: false },
+        labs: { type: "string[]", required: false, input: false, returned: true },
         signupSurface: attributionField,
         signupUtmSource: attributionField,
         signupUtmMedium: attributionField,

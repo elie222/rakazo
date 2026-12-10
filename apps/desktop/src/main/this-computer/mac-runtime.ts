@@ -491,6 +491,8 @@ export async function resolveContainerRuntime(
       await ensureDefaultKernel(deps, running);
       return { cli: running.cli, ours };
     }
+    // Probe the installed CLI before stopping an outdated runtime so a slow CLI does not add downtime.
+    if (!current && !deps.keepOurs) await isUserUsable();
     deps.onLine(
       current
         ? "Handing computers over to the installed runtime"
