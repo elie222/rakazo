@@ -9,6 +9,9 @@ import type { ToolRefusal } from "./tool-refusal.js";
 import { refusalCode } from "./tool-refusal.js";
 import { isFailedToolResult, toolResultError } from "./tool-result-error.js";
 
+/** Tools whose results or errors may carry secret values or their names are not kept or logged. */
+export const SECRET_TOOL = /secret/i;
+
 function isAuditableToolResult(value: unknown): value is {
   kind: "agent_tool_result";
   content: unknown[];
@@ -110,6 +113,12 @@ export async function appendToolCompletionAudit(
   secrets: string[] = [],
 ): Promise<void> {
   const payload = toolCompletionAuditPayload(completion, secrets);
+  const toolError =
+    payload.outcome === "error" &&
+    typeof payload.error === "string" &&
+    !SECRET_TOOL.test(completion.name)
+      ? payload.error
+      : undefined;
   getLogger().info("agent.tool.completed", {
     "run.id": target.runId,
     "space.id": target.spaceId,
@@ -118,6 +127,7 @@ export async function appendToolCompletionAudit(
     tool: payload.name,
     "tool.outcome": payload.outcome,
     "tool.duration_ms": payload.durationMs,
+    ...(toolError ? { "tool.error": toolError } : {}),
   });
   try {
     await deps.events.append({
