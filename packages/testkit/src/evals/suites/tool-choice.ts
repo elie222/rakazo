@@ -193,6 +193,20 @@ export const ToolChoiceCaseSchema = z
     { message: "Direct peer history cannot seed a group conversation" },
   )
   .refine(
+    ({ from, priorTurns, clearBeforePrompt }) =>
+      !(from && "created" in from && (priorTurns?.length || clearBeforePrompt)),
+    { message: "Creation intro cases cannot have priorTurns or clearBeforePrompt" },
+  )
+  .refine(
+    ({ from, bot }) =>
+      !(
+        from &&
+        "created" in from &&
+        (bot?.autoSpeak !== undefined || bot?.thinkingLevel !== undefined)
+      ),
+    { message: "Creation intro cases only support bot settings accepted by bots/create" },
+  )
+  .refine(
     ({ kind, expect }) =>
       kind === "control" ||
       Boolean(
@@ -583,11 +597,13 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
         : undefined;
   const sender = !from
     ? undefined
-    : "member" in from
-      ? `${from.member}, another bot in a group with this bot`
-      : "peer" in from
-        ? `${from.peer.name}, another of the user's bots`
-        : undefined;
+    : "created" in from
+      ? "bot creation (no user message; the bot saw only its initial profile and creation prompt)"
+      : "member" in from
+        ? `${from.member}, another bot in a group with this bot`
+        : "peer" in from
+          ? `${from.peer.name}, another of the user's bots`
+          : undefined;
   const finalStep: Step = !from
     ? { ask: parsed.prompt }
     : "created" in from
