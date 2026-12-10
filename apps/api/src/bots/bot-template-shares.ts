@@ -257,10 +257,11 @@ export async function botTemplateSharing(
       where: { botId },
       orderBy: { createdAt: "desc" },
     });
+    // A request still waiting comes first: it is what the owner sent last, whatever was reviewed since.
     const byActivity = [...rows].sort((a, b) => {
-      const aTime = (a.reviewedAt ?? a.createdAt).getTime();
-      const bTime = (b.reviewedAt ?? b.createdAt).getTime();
-      return bTime - aTime;
+      const waiting = Number(b.status === "pending") - Number(a.status === "pending");
+      if (waiting) return waiting;
+      return (b.reviewedAt ?? b.createdAt).getTime() - (a.reviewedAt ?? a.createdAt).getTime();
     });
     return {
       draft,
@@ -300,20 +301,6 @@ export async function shareBotTemplate(
         "template_changed",
       );
     }
-    if (!draft.name.trim()) {
-      throw new ClientError(
-        "UNPROCESSABLE_CONTENT",
-        "Give this bot a name before sharing it.",
-        "template_no_name",
-      );
-    }
-    if (!draft.instructions.trim()) {
-      throw new ClientError(
-        "UNPROCESSABLE_CONTENT",
-        "Give this bot instructions before sharing it.",
-        "template_no_instructions",
-      );
-    }
     // Text that draws in an order its author did not write could read differently to the admin.
     const written = JSON.stringify({
       ...draft,
@@ -321,7 +308,26 @@ export async function shareBotTemplate(
       sample: input.sample,
       apps: [],
     });
-    const template = BotTemplateContentSchema.parse(JSON.parse(stripDirectionalControls(written)));
+    const cleaned = JSON.parse(stripDirectionalControls(written)) as BotTemplateContent;
+    if (!cleaned.name.trim()) {
+      throw new ClientError(
+        "UNPROCESSABLE_CONTENT",
+        "Give this bot a name before sharing it.",
+        "template_no_name",
+      );
+    }
+    if (!cleaned.instructions.trim()) {
+      throw new ClientError(
+        "UNPROCESSABLE_CONTENT",
+        "Give this bot instructions before sharing it.",
+        "template_no_instructions",
+      );
+    }
+    const parsed = BotTemplateContentSchema.safeParse(cleaned);
+    if (!parsed.success) {
+      throw new ClientError("UNPROCESSABLE_CONTENT", "Check the summary and example, then send it again.");
+    }
+    const template = parsed.data;
     assertNothingPersonal(template);
     await tx.botTemplateShare.deleteMany({
       where: { botId: input.botId, status: { in: ["pending", "rejected"] } },
