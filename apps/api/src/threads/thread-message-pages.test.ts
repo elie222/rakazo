@@ -806,6 +806,42 @@ describe("thread message pages", () => {
     expect(page.olderCursor).toBeNull();
   });
 
+  it("keeps the latest ordinary reply when receipts fill the remaining page", async () => {
+    const olderReply = {
+      ...peerReceipt(1),
+      role: "bot",
+      runId: null,
+      blocks: [{ kind: "text", text: "Older answer." }],
+    };
+    const latestReply = { ...olderReply, id: "latest-reply", seq: 2 };
+    const rows = [
+      peerReceipt(7, true),
+      peerReceipt(6),
+      peerReceipt(5),
+      peerReceipt(4),
+      peerReceipt(3),
+      latestReply,
+      olderReply,
+    ];
+    const prisma = {
+      message: {
+        findMany: vi.fn(async ({ where, take }) =>
+          rows
+            .filter((row) => row.seq < (where.seq?.lt ?? Number.POSITIVE_INFINITY))
+            .slice(0, take),
+        ),
+      },
+      run: { findMany: vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]) },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 3);
+
+    expect(page.messages.map((message) => message.seq)).toEqual([2, 3, 4, 7]);
+    expect(page.olderCursor).toBe(2);
+    const previous = await loadMessagePage(prisma, "thread-1", page.olderCursor ?? undefined, 3);
+    expect(previous.messages.map((message) => message.seq)).toEqual([1]);
+  });
+
   it("uses the page limit across multiple pages of saved updates", async () => {
     const findMany = vi
       .fn()

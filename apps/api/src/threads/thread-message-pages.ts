@@ -87,23 +87,26 @@ export async function loadMessagePage(
     const hasOlder = rows.length > pageSize;
     const pageRows = rows.slice(0, pageSize).reverse();
     const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
-    const keepPage =
-      includePeerReceipts ||
-      includePeerRuns ||
-      !hasOlder ||
-      visibleRows.some((row) => !isPeerReceiptBlocks(storedMessageBlocks(row)));
+    const lastOrdinary = visibleRows.findLastIndex(
+      (row) => !isPeerReceiptBlocks(storedMessageBlocks(row)),
+    );
+    const keepPage = includePeerReceipts || includePeerRuns || !hasOlder || lastOrdinary >= 0;
     // Carry saved updates across receipt-only pages without using the viewer's read state,
-    // which can change while the chat opens. Each carried update uses one place in the page.
+    // which can change while the chat opens.
     const eligible = keepPage
       ? visibleRows
       : visibleRows.filter((row) => peerReceiptMarksUnread(storedMessageBlocks(row)));
-    const pageMessages = eligible.slice(-remaining);
+    const pageStart = Math.max(0, eligible.length - remaining);
+    // Include the latest ordinary reply and every receipt after it if carried updates would
+    // push it out of view. The page can grow by at most the number of carried updates.
+    const start = lastOrdinary < 0 ? pageStart : Math.min(pageStart, lastOrdinary);
+    const pageMessages = eligible.slice(start);
     if (keepPage || pageMessages.length === remaining) {
-      const oldestConsumed = eligible.length > remaining ? pageMessages[0] : pageRows[0];
+      const oldestConsumed = start > 0 ? pageMessages[0] : pageRows[0];
       return {
         threadId,
         messages: await toThreadMessages(prisma, [...pageMessages, ...savedUpdates.reverse()]),
-        olderCursor: hasOlder || eligible.length > remaining ? (oldestConsumed?.seq ?? null) : null,
+        olderCursor: hasOlder || start > 0 ? (oldestConsumed?.seq ?? null) : null,
       };
     }
     savedUpdates.push(...pageMessages.reverse());

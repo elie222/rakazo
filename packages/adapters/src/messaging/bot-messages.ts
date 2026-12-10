@@ -502,7 +502,13 @@ export async function messageBot(
           runId: run.id,
           allowCancelledRun: returnFrom === "ended",
           lease: runLeaseFor(deps, run.id),
-          payload: { messageId: outbound.id, role: "bot", blocks: [outboundBlock] },
+          payload: {
+            messageId: outbound.id,
+            // Quiet sends do not anchor the New divider in a live chat.
+            ...(options?.forceUnread ? { seq: outbound.seq } : {}),
+            role: "bot",
+            blocks: [outboundBlock],
+          },
         });
         return {
           ok: true as const,

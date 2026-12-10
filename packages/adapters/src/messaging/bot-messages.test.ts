@@ -335,6 +335,33 @@ describe("messaging another bot", () => {
     expect(harness.unreadMarks()).toHaveLength(2);
   });
 
+  it("includes the sender message sequence in a live unread receipt", async () => {
+    const harness = deps();
+    harness.tx.message.create
+      .mockResolvedValueOnce({ id: "message-sent", seq: 12 })
+      .mockResolvedValueOnce({ id: "message-received", seq: 4 });
+
+    await messageBot(
+      harness.deps,
+      run,
+      sender,
+      { bot_id: "bot-target", message: "The report is ready.", intent: "result" },
+      { forceUnread: true },
+    );
+
+    expect(harness.tx.event.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        threadId: "thread-sender",
+        type: "thread.message.created",
+        payload: expect.objectContaining({
+          messageId: "message-sent",
+          seq: 12,
+          blocks: [expect.objectContaining({ kind: "bot_message_sent", markUnread: true })],
+        }),
+      }),
+    });
+  });
+
   it("tells the sender to continue independent work", async () => {
     const harness = deps();
     const sent = await messageBot(harness.deps, run, sender, {
