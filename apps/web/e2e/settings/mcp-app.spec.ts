@@ -119,6 +119,13 @@ test("the app runs sandboxed: no tools, no app access, no undeclared network", a
     outside.push(route.request().url());
     return route.abort();
   });
+  // What the app tells the bot about itself is the one thing it may hand over unasked, and only
+  // to its own card's message.
+  const kept: unknown[] = [];
+  await page.route("**/rpc/threads/updateAppContext", (route) => {
+    kept.push(route.request().postDataJSON()?.json);
+    return route.fulfill({ json: { json: { ok: true } } });
+  });
   await serveApp(page);
   await page.setViewportSize(viewports[0]!);
   await openChat(page);
@@ -163,7 +170,7 @@ test("the app runs sandboxed: no tools, no app access, no undeclared network", a
   expect(result).toEqual({
     toolCall: -32601,
     resourceRead: -32601,
-    modelContext: -32601,
+    modelContext: "answered",
     origin: "null",
     cookie: "blocked",
     parentReadable: false,
@@ -183,4 +190,5 @@ test("the app runs sandboxed: no tools, no app access, no undeclared network", a
     expect.stringContaining("outside.example"),
   );
   expect(outside).toEqual([]);
+  expect(kept).toEqual([expect.objectContaining({ messageId: "bot-app", context: "" })]);
 });
