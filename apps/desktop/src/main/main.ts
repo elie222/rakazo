@@ -343,13 +343,26 @@ function activateDesktopMonitoring(url: string | undefined, targetSession?: Sess
     targetSession.fetch(new URL("/api/monitoring/config", url).href, {
       signal: AbortSignal.timeout(8_000),
     });
-  const refreshMonitoringUser = () => {
-    if (monitoringSession === targetSession && monitoringTargetUrl === url)
-      void refreshDesktopMonitoringUser(fetchMonitoringConfig);
+  const targetHost = new URL(url).hostname;
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  const refreshMonitoringUser = (_event: Electron.Event, cookie?: Electron.Cookie) => {
+    if (cookie?.domain) {
+      const domain = cookie.domain.replace(/^\./, "");
+      if (targetHost !== domain && !targetHost.endsWith(`.${domain}`)) return;
+    }
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined;
+      if (monitoringSession === targetSession && monitoringTargetUrl === url)
+        void refreshDesktopMonitoringUser(fetchMonitoringConfig);
+    }, 500);
   };
   targetSession.cookies.on("changed", refreshMonitoringUser);
-  stopMonitoringSession = () =>
+  stopMonitoringSession = () => {
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = undefined;
     targetSession.cookies.removeListener("changed", refreshMonitoringUser);
+  };
   void configureDesktopMonitoring(fetchMonitoringConfig, {
     version: app.getVersion(),
     base: url,
@@ -397,8 +410,10 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
   let win: BrowserWindow | null = null;
   try {
     await allowLocalSignupIn(target.value, managedLocal);
-    const documentError = await probeDocument(targetUrl);
-    if (documentError !== null) throw documentError;
+    if (switching) {
+      const documentError = await probeDocument(targetUrl);
+      if (documentError !== null) throw documentError;
+    }
     await installBundledRenderer(
       targetUrl,
       target.value,

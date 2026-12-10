@@ -116,6 +116,12 @@ function legacyDefaultSessionFlag(partition: string) {
     `legacy-default-${partition.replace(/[^a-zA-Z0-9_-]/g, "_")}.flag`,
   );
 }
+function isolatedPartitionFlag(partition: string) {
+  return path.join(
+    app.getPath("userData"),
+    `isolated-partition-${partition.replace(/[^a-zA-Z0-9_-]/g, "_")}.flag`,
+  );
+}
 /**
  * Prefer the default session when that origin already has cookies or site
  * storage there, so upgrades keep localStorage/IndexedDB. Fresh origins get
@@ -128,6 +134,9 @@ export async function resolveSessionForTarget(targetUrl: string) {
   }
   if (existsSync(legacyDefaultSessionFlag(partition))) {
     return { partition: null, value: session.defaultSession };
+  }
+  if (existsSync(isolatedPartitionFlag(partition))) {
+    return { partition, value: session.fromPartition(partition) };
   }
   const origin = safeOrigin(targetUrl);
   if (origin !== null) {
@@ -163,6 +172,16 @@ export async function resolveSessionForTarget(targetUrl: string) {
         }
         return { partition: null, value: session.defaultSession };
       }
+      if (originData === "refused") {
+        // Navigation was refused, so storage was not inspected; use the isolated partition
+        // without caching the negative result.
+        return { partition, value: session.fromPartition(partition) };
+      }
+    }
+    try {
+      await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
+    } catch {
+      // Best-effort cache; the next launch can re-check if writing fails.
     }
   }
   return { partition, value: session.fromPartition(partition) };
@@ -191,7 +210,7 @@ function defaultSessionProfileExists() {
  */
 async function defaultSessionHasOriginData(
   origin: string,
-): Promise<"present" | "absent" | "unknown"> {
+): Promise<"present" | "absent" | "refused" | "unknown"> {
   const probe = new BrowserWindow({
     show: false,
     width: 1,
@@ -232,7 +251,7 @@ async function defaultSessionHasOriginData(
     );
     return hasData === true ? "present" : "absent";
   } catch {
-    return deadline.signal.aborted || probe.isDestroyed() ? "unknown" : "absent";
+    return deadline.signal.aborted || probe.isDestroyed() ? "unknown" : "refused";
   } finally {
     deadline.dispose();
     if (!probe.isDestroyed()) {
@@ -618,8 +637,8 @@ function loadAppUrl(win: BrowserWindow, url: string): Promise<AppDocumentState> 
     contents.on("render-process-gone", onGone);
     void contents.loadURL(url).then(
       async () => {
-        // onCompleted can lag loadURL; wait briefly for the main-frame status.
-        const deadline = Date.now() + 500;
+        // onCompleted can lag loadURL briefly; wait up to 100ms for the main-frame status.
+        const deadline = Date.now() + 100;
         while (mainStatus === undefined && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, 10));
         }

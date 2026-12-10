@@ -37,11 +37,14 @@ export async function prepareHostComputer(
     token = randomBytes(32).toString("hex");
     server = await startHostComputerServer({ ...options, token });
   }
-  try {
-    await writePrivateFile(configFile, JSON.stringify({ token, port: server.port }));
-  } catch (error) {
-    await server.close();
-    throw error;
+  const nextConfig = JSON.stringify({ token, port: server.port });
+  if (nextConfig !== raw) {
+    try {
+      await writePrivateFile(configFile, nextConfig);
+    } catch (error) {
+      await server.close();
+      throw error;
+    }
   }
   let allowed = (await readPrivateFile(consentFile, 128)) === token;
   let active = false;

@@ -578,6 +578,7 @@ export class NativeStackController extends StackLifecycle {
     const deadline = Date.now() + (this.deps.healthTimeoutMs ?? STACK_HEALTH_TIMEOUT_MS);
     const crashed = () => this.services.find((service) => !service.alive);
     let apiHealthy = false;
+    let pollMs = 100;
     const runtimeRoot = await this.runtimeRoot(runtime.cli);
     while (!signal.aborted) {
       const down = crashed();
@@ -605,14 +606,14 @@ export class NativeStackController extends StackLifecycle {
             ...(this.nextVersion === null ? [] : [`server-${this.nextVersion}`]),
             ...runtimeRoot,
           ]).catch(() => undefined);
-          await this.pruning;
         }
         this.startPrefetch();
         this.pullComputerImage(runtime.cli, computerImage);
         return;
       }
       if (Date.now() >= deadline) break;
-      await sleep(HEALTH_POLL_INTERVAL_MS, signal);
+      await sleep(pollMs, signal);
+      pollMs = Math.min(pollMs * 2, HEALTH_POLL_INTERVAL_MS);
     }
     if (signal.aborted) throw new Error("aborted");
     throw new StartFailure(
@@ -954,6 +955,7 @@ export class NativeStackController extends StackLifecycle {
     return {
       ...this.baseEnv(),
       ELECTRON_RUN_AS_NODE: "1",
+      NODE_COMPILE_CACHE: this.dir("node-compile-cache"),
       RAKAZO_ENV_FILE: "none",
       NODE_ENV: "production",
     };

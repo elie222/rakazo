@@ -1,6 +1,8 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { spawn } from "node:child_process";
-import koffi from "koffi";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
 
 export interface NativeProcessTree {
   alive(): boolean;
@@ -10,6 +12,7 @@ export interface NativeProcessTree {
 
 let windowsApi: ReturnType<typeof loadWindowsApi> | undefined;
 function loadWindowsApi() {
+  const koffi = require("koffi") as typeof import("koffi");
   const library = koffi.load("kernel32.dll");
   const limits = koffi.struct("RakazoJobLimits", {
     PerProcessUserTimeLimit: "int64_t",
