@@ -63,6 +63,11 @@ function ConversationAsks({
   const apps = botId
     ? (card.data?.blocks ?? []).filter((block): block is AppBlock => block.kind === "app")
     : [];
+  const cardUnavailable = (
+    <p role="alert" className="text-body text-muted-foreground">
+      {t`This card isn't available.`}
+    </p>
+  );
   const subscribe = queries.notifications.subscribe.call;
   const { refetch } = asks;
   useEffect(
@@ -122,13 +127,10 @@ function ConversationAsks({
                     block={block}
                     target={{ botId }}
                     suggestsMessages={false}
+                    unavailable={cardUnavailable}
                   />
                 ))}
-              {card.isError ? (
-                <p role="alert" className="text-body text-muted-foreground">
-                  {t`This card isn't available.`}
-                </p>
-              ) : null}
+              {card.isError ? cardUnavailable : null}
               {cards.length === 0 && apps.length === 0 && !card.isLoading ? (
                 <p className="text-body text-muted-foreground">{t`Nothing is waiting on you here.`}</p>
               ) : null}

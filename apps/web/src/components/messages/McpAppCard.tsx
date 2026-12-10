@@ -12,6 +12,7 @@ import {
 } from "@rakazo/core";
 import { cn } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { offerComposerText } from "../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
@@ -42,16 +43,19 @@ async function fetchAppHtml(
  * allows. It gets the call's arguments and result and can ask for two things, each right after
  * the person clicked or typed in it: open a link (through the usual confirm), and put text in
  * the composer. It cannot call tools. Away from the chat, with `suggestsMessages` false, there is
- * no composer, so the app is not offered that second request.
+ * no composer, so the app is not offered that second request. `unavailable` shows in place of
+ * an app that could not load or start, where the card is the page's reason to exist.
  */
 export function McpAppCard({
   block,
   target,
   suggestsMessages = true,
+  unavailable = null,
 }: {
   block: AppBlock;
   target: ArtifactTarget;
   suggestsMessages?: boolean;
+  unavailable?: ReactNode;
 }) {
   const { i18n } = useLingui();
   const theme = useAppTheme();
@@ -180,7 +184,7 @@ export function McpAppCard({
 
   useTimeout(() => setFailed(true), !appDocument || started ? null : START_TIMEOUT_MS, appDocument);
 
-  if (html.isError || failed) return null;
+  if (html.isError || failed) return unavailable;
   const bordered = block.prefersBorder !== false;
   return (
     <div
