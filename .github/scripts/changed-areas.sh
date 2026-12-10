@@ -107,7 +107,7 @@ while IFS= read -r file; do
   esac
   case "$file" in
     apps/*/package.json | packages/*/package.json) ;;
-    .agents/* | .claude/* | apps/mobile/* | apps/cli/*) continue ;;
+    .agents/* | .claude/* | apps/mobile/*) continue ;;
     # The production build checks the bundle budget; the other repo checks run on every pull request.
     scripts/checks/bundle-size*) web=true; continue ;;
     scripts/checks/*) continue ;;
@@ -115,13 +115,13 @@ while IFS= read -r file; do
     .github/workflows/ci.yml | .github/workflows/test-suites.yml | .github/workflows/playwright.yml) ;;
     .github/workflows/*) continue ;;
     apps/www/* | docs/*) continue ;;
-    apps/web/* | packages/ui-web/* | packages/chat-ui/*)
+    apps/web/* | packages/ui-web/* | packages/chat-ui/* | packages/i18n/locales/en/*)
       web=true
       e2e=true
       continue
       ;;
-    # Electron-only code and translation catalogs never affect the English browser smoke suite.
-    apps/desktop/* | packages/i18n/locales/* | apps/exact/* | apps/worker/* | infra/compose/* | scripts/feature-map/*)
+    # Electron-only code, CLI packaging, and non-English catalogs still run builds but skip English browser smoke.
+    apps/desktop/* | apps/cli/* | packages/i18n/locales/* | apps/exact/* | apps/worker/* | infra/compose/* | scripts/feature-map/*)
       web=true
       continue
       ;;

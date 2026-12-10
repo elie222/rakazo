@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { isRealSandboxProvider } from "./e2e/helpers/helpers";
 
@@ -43,6 +45,15 @@ const reporters = [
 ];
 
 const ignoredSpecs = skipHeavy ? heavySpecs.map((name) => `**/${name}.spec.ts`) : [];
+
+if (skipNightly) {
+  const missing = prSmokeSpecs.filter(
+    (spec) => !existsSync(path.join(import.meta.dirname, "e2e", spec)),
+  );
+  if (missing.length) {
+    throw new Error(`Missing prSmokeSpecs entries in apps/web/e2e: ${missing.join(", ")}`);
+  }
+}
 
 export default defineConfig({
   testDir: "./e2e",
