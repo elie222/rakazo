@@ -160,6 +160,7 @@ function createWorld() {
         userId: "user-1",
         nextMessageSeq: 100,
         nextEventSeq: 100,
+        conversationId: "conv-1",
         conversationBotId: "bot-1",
       },
     ] as Array<{
@@ -168,6 +169,7 @@ function createWorld() {
       userId: string;
       nextMessageSeq: number;
       nextEventSeq: number;
+      conversationId?: string;
       conversationBotId?: string;
     }>,
     runs: [] as Array<{
@@ -328,7 +330,9 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
           thread: {
             externalConversation: (() => {
               const thread = world.threads.find((candidate) => candidate.id === run.threadId);
-              return thread?.conversationBotId ? { botId: thread.conversationBotId } : null;
+              return thread?.conversationBotId
+                ? { id: thread.conversationId, botId: thread.conversationBotId }
+                : null;
             })(),
           },
           externalMessage: copy(world.externalMessages.find((message) => message.runId === run.id)),
@@ -2219,6 +2223,21 @@ describe("deliverRun to a group", () => {
   );
 });
 
+/** A bot message showing a connected app's card. */
+const CARD: Reply = {
+  id: "card-1",
+  blocks: [
+    {
+      kind: "app",
+      artifactId: "artifact-1",
+      server: "Shop",
+      tool: "checkout",
+      toolArguments: {},
+      toolResult: {},
+    },
+  ],
+};
+
 describe("deliverRun for team chat", () => {
   const teamThread = "slack:C1:1700.1";
 
@@ -2423,6 +2442,15 @@ describe("deliverRun for team chat", () => {
     await t.delivery.deliverRun("run-1");
 
     expect(bodies(t)).toEqual(["[Q3 \\[draft\\]](https://app.example.test/page/cm1?space=ws-1)"]);
+  });
+
+  it("keeps an ambient run that chose silence silent, even when it showed a card", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, { kind: "ambient", replies: [CARD] });
+    await t.delivery.deliverRun("run-1");
+
+    expect(requests(t)).toEqual([]);
+    expect(t.world.externalMessages[0]!.status).toBe("delivered");
   });
 
   it("records nothing for progress or before the run ends", async () => {
@@ -2632,6 +2660,18 @@ describe("delegated team-chat replies", () => {
       expect.objectContaining({ kind: "team", sourceMessageId: "c-msg" }),
     );
     expect(t.sendToThread).toHaveBeenCalledTimes(2);
+  });
+
+  it("links the cards of a follow-up in the conversation's own thread", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    delegationChain(t.world, {
+      replies: [CARD, text("c-msg", "Approve the order in the card.")],
+    });
+    await t.delivery.deliverRun("run-c");
+
+    expect(t.world.outbound.filter((row) => row.kind === "team").map((row) => row.body)).toEqual([
+      "Approve the order in the card.\nA connected app sent a card. Open it in the app: https://app.example.test/app/c/conv-1?space=ws-1&card=card-1",
+    ]);
   });
 
   it("relays earlier product cards before the answer, once", async () => {

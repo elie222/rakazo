@@ -243,8 +243,8 @@ export interface McpAppHostOptions {
   /** Whether a fresh gesture covers the view's request. Called only for one that acts. */
   allowAction(): boolean;
   openLink(url: string): void;
-  /** Puts text in the composer; the person still sends it. */
-  offerMessage(text: string): void;
+  /** Puts text in the composer; the person still sends it. Without one the view cannot ask to. */
+  offerMessage?: (text: string) => void;
   onHeight(height: number): void;
 }
 
@@ -281,7 +281,7 @@ export function createMcpAppHost(options: McpAppHostOptions) {
           hostInfo: { name: "rakazo", version: "1.0.0" },
           hostCapabilities: {
             openLinks: {},
-            message: { text: {} },
+            ...(options.offerMessage ? { message: { text: {} } } : {}),
             sandbox: { csp: options.csp ?? {} },
           },
           hostContext,
@@ -298,6 +298,7 @@ export function createMcpAppHost(options: McpAppHostOptions) {
         return reply(id, {});
       }
       case "ui/message": {
+        if (!options.offerMessage) return refuse(id, METHOD_NOT_FOUND, "Method not found");
         const text = mcpAppMessageText(params);
         if (!text) return refuse(id, DENIED, "Invalid message format");
         if (!options.allowAction()) return refuse(id, DENIED, "Message sending denied");

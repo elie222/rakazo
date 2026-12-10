@@ -229,6 +229,30 @@ describe("MCP app host", () => {
     ]);
   });
 
+  it("neither offers nor accepts a suggested message where there is no composer", () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const session = createMcpAppHost({
+      input: {},
+      result: { content: [] },
+      hostContext: {},
+      send: (message) => sent.push(message as Record<string, unknown>),
+      allowAction: () => true,
+      openLink: vi.fn(),
+      onHeight: vi.fn(),
+    });
+    session.receive({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
+    session.receive({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "ui/message",
+      params: { role: "user", content: [{ type: "text", text: "Approve" }] },
+    });
+    const [initialize, message] = sent;
+    expect(initialize?.result).toMatchObject({ hostCapabilities: { openLinks: {} } });
+    expect(initialize?.result).not.toHaveProperty("hostCapabilities.message");
+    expect(message?.error).toMatchObject({ message: "Method not found" });
+  });
+
   it("never opens a non-web link, even after a gesture", () => {
     const { session, sent, openLink, allowAction } = host(true);
     session.receive({

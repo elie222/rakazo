@@ -36,10 +36,15 @@ export async function uploadArtifactFile(
   ).then((response) => response.json());
 }
 
-export async function fetchArtifactBlob(target: ArtifactTarget, artifactId: string): Promise<Blob> {
+/** With `spaceId`, read from that Space instead of the selected one. */
+export async function fetchArtifactBlob(
+  target: ArtifactTarget,
+  artifactId: string,
+  spaceId?: string | null,
+): Promise<Blob> {
   const params = new URLSearchParams(target);
   const response = await fetch(`/api/artifacts/${encodeURIComponent(artifactId)}?${params}`, {
-    headers: withSpaceHeaders(),
+    headers: withSpaceHeaders(undefined, spaceId),
   });
   return (await readArtifactResponse(response)).blob();
 }
@@ -56,8 +61,9 @@ async function readArtifactResponse(response: Response): Promise<Response> {
 export async function fetchArtifactBytes(
   target: ArtifactTarget,
   artifactId: string,
+  spaceId?: string | null,
 ): Promise<Uint8Array> {
-  const blob = await fetchArtifactBlob(target, artifactId);
+  const blob = await fetchArtifactBlob(target, artifactId, spaceId);
   return new Uint8Array(await blob.arrayBuffer());
 }
 

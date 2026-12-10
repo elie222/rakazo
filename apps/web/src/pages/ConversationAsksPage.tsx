@@ -117,8 +117,18 @@ function ConversationAsks({
             <>
               {botId &&
                 apps.map((block) => (
-                  <McpAppCard key={block.artifactId} block={block} target={{ botId }} />
+                  <McpAppCard
+                    key={block.artifactId}
+                    block={block}
+                    target={{ botId }}
+                    suggestsMessages={false}
+                  />
                 ))}
+              {card.isError ? (
+                <p role="alert" className="text-body text-muted-foreground">
+                  {t`This card isn't available.`}
+                </p>
+              ) : null}
               {cards.length === 0 && apps.length === 0 && !card.isLoading ? (
                 <p className="text-body text-muted-foreground">{t`Nothing is waiting on you here.`}</p>
               ) : null}
