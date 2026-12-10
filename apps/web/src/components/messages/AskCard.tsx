@@ -105,6 +105,7 @@ function formatAnsweredState(
   if (!approval) return answer === "approved" ? t`Sent` : selectedAskActionLabel(answer, actions);
   if (outcome === "created") return t`Created`;
   if (outcome === "cancelled") return t`Cancelled`;
+  if (answer === "allow" && appliesNow(actions)) return t`Approved`;
   if (answer === "allow") return allowsSpace(actions) ? t`Allowed in this space` : t`Allowed once`;
   if (answer === "always" || answer === ALLOW_ANY_SITE_ANSWER) return t`Always allowed`;
   if (answer === "deny") return t`Denied`;
@@ -116,6 +117,11 @@ function formatAnsweredState(
  * from before it covered the space carry the older label.
  */
 const ALLOW_IN_SPACE = new Set(["Allow in this space", "Allow for this chat"]);
+
+/** Approving asks the bot to make the change itself, as a suggested rule or another bot's instructions. */
+function appliesNow(actions: AskBlock["actions"]): boolean {
+  return actions?.some((action) => action.id === "allow" && action.label === "Apply now") ?? false;
+}
 
 function allowsSpace(actions: AskBlock["actions"]): boolean {
   return actions?.some((action) => ALLOW_IN_SPACE.has(action.label)) ?? false;

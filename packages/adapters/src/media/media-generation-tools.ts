@@ -2,6 +2,7 @@ import type {
   AdapterContext,
   GeneratedMedia,
   MediaGenerationProvider,
+  MediaSourceImage,
   MediaVideoJob,
 } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
@@ -19,6 +20,7 @@ import type { MediaCharge } from "./media-usage.js";
 export const MEDIA_JOB_KIND = "media_generation_job";
 export const MEDIA_UNAVAILABLE = "Media generation is unavailable.";
 export const VIDEO_JOB_UNAVAILABLE = "Video job is unavailable.";
+export const IMAGE_EDITS_UNAVAILABLE = "The image model can't change an attached picture.";
 /** Enough images for a set of options in one turn; videos cost far more. */
 const SUBMISSIONS_PER_RUN = { image: 8, video: 2 };
 const FILE_EXTENSIONS: Record<GeneratedMedia["mimeType"], string> = {
@@ -63,6 +65,8 @@ export async function generateMediaFromTool(options: {
   executionId: string;
   /** Recover only persisted state; never submit a new billed generation. */
   recoverOnly?: boolean;
+  /** Pictures for a new image to start from; the first is the one to change. */
+  images?: readonly MediaSourceImage[];
   provider: MediaGenerationProvider;
   /** Saved with a new job, so later checks rebuild its provider and metering knows who paid. */
   source: MediaSourceRecord;
@@ -88,12 +92,18 @@ export async function generateMediaFromTool(options: {
   price?: (
     kind: "image" | "video",
     heldBy?: HeldImage,
+    inputImages?: number,
   ) => Promise<{ charge: MediaCharge | null } | { error: string }>;
 }) {
   const { provider, prisma, context, run, args } = options;
   const video = options.name === "generate_video";
   if (!(video ? provider.capabilities.video : provider.capabilities.images))
     return { error: MEDIA_UNAVAILABLE };
+  const images = video ? [] : (options.images ?? []);
+  if (images.length && !provider.capabilities.imageEdits) return { error: IMAGE_EDITS_UNAVAILABLE };
+  // Before any submission slot is taken, so a refused edit leaves the run's slots whole.
+  if (images.length && !((await provider.acceptsImageEdits?.()) ?? true))
+    return { error: IMAGE_EDITS_UNAVAILABLE };
   try {
     if (
       args.jobId !== undefined &&
@@ -160,7 +170,7 @@ export async function generateMediaFromTool(options: {
         const input = mediaPromptSchema.safeParse(args);
         if (!input.success) return { error: "A prompt of 1–4000 characters is required." };
         const priced = options.price
-          ? await options.price(video ? "video" : "image")
+          ? await options.price(video ? "video" : "image", undefined, images.length)
           : { charge: null };
         if ("error" in priced) return { error: priced.error };
         // A unique slot makes the per-run cap durable even across concurrent calls/restarts.
@@ -197,10 +207,12 @@ export async function generateMediaFromTool(options: {
         if (!video && priced.charge && options.price) {
           const held = reservation;
           const release = () => prisma.externalEffect.delete({ where: { id: held.id } });
-          const confirmed = await options.price("image", held).catch(async (error: unknown) => {
-            await release();
-            throw error;
-          });
+          const confirmed = await options
+            .price("image", held, images.length)
+            .catch(async (error: unknown) => {
+              await release();
+              throw error;
+            });
           if ("error" in confirmed) {
             await release();
             return { error: confirmed.error };
@@ -247,7 +259,10 @@ export async function generateMediaFromTool(options: {
           : await provider.generateVideo(mediaPromptSchema.parse(args), context)
         : {
             status: "completed" as const,
-            output: await provider.generateImage(mediaPromptSchema.parse(args), context),
+            output: await provider.generateImage(
+              { ...mediaPromptSchema.parse(args), ...(images.length ? { images } : {}) },
+              context,
+            ),
           };
     } catch (error) {
       // Release only this check's claim; a finished or failed job stays settled.
@@ -321,7 +336,9 @@ export async function generateMediaFromTool(options: {
                   costMicros:
                     output.output.costMicros ??
                     (provider.pricesListed?.[video ? "video" : "image"]
-                      ? provider.prices[video ? "videoMicros" : "imageMicros"]
+                      ? video
+                        ? provider.prices.videoMicros
+                        : provider.prices.imageMicros * (1 + images.length)
                       : undefined),
                   estimated: output.output.costMicros === undefined,
                 },
