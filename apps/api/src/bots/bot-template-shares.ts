@@ -35,7 +35,8 @@ import {
 } from "@rakazo/db";
 import { redactSensitiveText } from "@rakazo/logging";
 
-type ShareDraft = BotTemplateSharing["draft"];
+/** A bot can have no name or instructions yet; sharing it is refused until it has both. */
+type ShareDraft = Omit<BotTemplateContent, "summary" | "sample" | "apps">;
 type DraftDb = Pick<PrismaClient, "bot" | "routine" | "agentSkill">;
 
 const SKILL = BotTemplateSchema.shape.skills.element;
@@ -171,7 +172,7 @@ export async function botTemplateDraft(
   };
 }
 
-/** Names the draft an owner reviewed, so a share of a bot that changed since is refused. */
+/** Names what the bot shares when its owner opens sharing, so a bot that changed since is refused. */
 function draftFingerprint(draft: ShareDraft): string {
   return createHash("sha256").update(JSON.stringify(draft)).digest("hex");
 }
@@ -181,7 +182,6 @@ function assertNothingPersonal(template: BotTemplateContent) {
   const texts = [
     template.name,
     template.summary,
-    template.sample,
     template.description,
     template.instructions,
     ...template.skills.flatMap((skill) => [skill.name, skill.description, skill.body]),
@@ -266,7 +266,6 @@ export async function botTemplateSharing(
       return (b.reviewedAt ?? b.createdAt).getTime() - (a.reviewedAt ?? a.createdAt).getTime();
     });
     return {
-      draft,
       fingerprint: draftFingerprint(draft),
       latest:
         readable(
@@ -285,7 +284,7 @@ export async function botTemplateSharing(
 export async function shareBotTemplate(
   deps: { prisma: PrismaClient; adminEmails: readonly string[] },
   actor: Actor,
-  input: { botId: string; fingerprint: string; summary: string; sample: string },
+  input: { botId: string; fingerprint: string; summary: string },
 ): Promise<BotTemplateShare> {
   if (deps.adminEmails.length === 0) {
     throw new ClientError("CONFLICT", "This server has no admins to review shared bots.");
@@ -299,7 +298,7 @@ export async function shareBotTemplate(
     if (draftFingerprint(draft) !== input.fingerprint) {
       throw new ClientError(
         "CONFLICT",
-        "This bot changed since you opened this. Check what it shares, then send it again.",
+        "This bot changed since you opened this. Send it again.",
         "template_changed",
       );
     }
@@ -307,7 +306,6 @@ export async function shareBotTemplate(
     const written = JSON.stringify({
       ...draft,
       summary: input.summary,
-      sample: input.sample,
       apps: [],
     });
     const cleaned = JSON.parse(stripDirectionalControls(written)) as BotTemplateContent;
@@ -327,10 +325,7 @@ export async function shareBotTemplate(
     }
     const parsed = BotTemplateContentSchema.safeParse(cleaned);
     if (!parsed.success) {
-      throw new ClientError(
-        "UNPROCESSABLE_CONTENT",
-        "Check the summary and example, then send it again.",
-      );
+      throw new ClientError("UNPROCESSABLE_CONTENT", "Check the summary, then send it again.");
     }
     const template = parsed.data;
     assertNothingPersonal(template);

@@ -12,7 +12,6 @@ import {
   FieldLabel,
   Input,
   Spinner,
-  Textarea,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
@@ -21,12 +20,8 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorCode, errorDetails } from "../../lib/query/user-error";
 import { ErrorNotice } from "../ErrorNotice";
 import { Notice } from "../Notice";
-import { TemplateContents } from "./bot-templates-dialog";
 
-/**
- * Asks this server's admins to list a bot in Bot templates. Only its configuration is shared,
- * and the owner sees all of it before sending.
- */
+/** Asks this server's admins to list a bot in Bot templates. Only its configuration is shared. */
 export function ShareBotTemplateDialog({ botId, onClose }: { botId: string; onClose: () => void }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
@@ -44,17 +39,15 @@ export function ShareBotTemplateDialog({ botId, onClose }: { botId: string; onCl
         if (!next) onClose();
       }}
     >
-      <DialogContent
-        className="max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-xl"
-        data-testid="share-bot-template-dialog"
-      >
+      <DialogContent data-testid="share-bot-template-dialog">
         <DialogHeader>
           <DialogTitle>
             <Trans>Share as template</Trans>
           </DialogTitle>
           <DialogDescription>
             <Trans>
-              Chats, memory, files and connections stay private. An admin reviews it first.
+              Shares its name, instructions, routines and skills. Chats, memory, files and
+              connections stay private. An admin reviews it first.
             </Trans>
           </DialogDescription>
         </DialogHeader>
@@ -91,17 +84,11 @@ function ShareForm({
   const queries = useSpaceQueries();
   const ids = useId();
   const queryClient = useQueryClient();
-  const { draft, fingerprint, latest, listed } = sharing;
+  const { fingerprint, latest, listed } = sharing;
   const [summary, setSummary] = useState(latest?.template.summary ?? "");
-  const [sample, setSample] = useState(latest?.template.sample ?? "");
   const stale = [queries.bots.templateSharing.key(), queries.bots.templates.key()];
   const share = useSave({
-    save: (listing: { summary: string; sample: string }, rpc) =>
-      rpc.bots.shareTemplate({
-        botId,
-        fingerprint,
-        ...listing,
-      }),
+    save: (text: string, rpc) => rpc.bots.shareTemplate({ botId, fingerprint, summary: text }),
     stale,
     // The bot may have changed since it was shown; read what it shares now before sending again.
     onFailed: () => queryClient.invalidateQueries({ queryKey: queries.bots.templateSharing.key() }),
@@ -115,8 +102,8 @@ function ShareForm({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!summary.trim() || !sample.trim()) return;
-    share.run({ summary, sample });
+    if (!summary.trim()) return;
+    share.run(summary);
   }
 
   return (
@@ -147,21 +134,6 @@ function ShareForm({
           onChange={(event) => setSummary(event.target.value)}
         />
       </Field>
-      <Field>
-        <FieldLabel htmlFor={`${ids}-sample`}>
-          <Trans>Example</Trans>
-        </FieldLabel>
-        <Textarea
-          id={`${ids}-sample`}
-          value={sample}
-          maxLength={2000}
-          required
-          rows={5}
-          placeholder={t`A message this bot might send`}
-          onChange={(event) => setSample(event.target.value)}
-        />
-      </Field>
-      <TemplateContents name={draft.name} template={{ ...draft, apps: [] }} />
       {error ? <ErrorNotice error={errorDetails(error, t`Could not share this bot`)} /> : null}
       <DialogFooter>
         {latest || listed ? (
@@ -178,7 +150,7 @@ function ShareForm({
         <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>
           <Trans>Cancel</Trans>
         </Button>
-        <Button type="submit" disabled={pending || !summary.trim() || !sample.trim()}>
+        <Button type="submit" disabled={pending || !summary.trim()}>
           {share.pending ? <Trans>Sending…</Trans> : <Trans>Send for review</Trans>}
         </Button>
       </DialogFooter>

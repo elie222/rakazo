@@ -274,25 +274,6 @@ describeIntegration("bot templates", () => {
       botId: bot.id,
     });
     expect(sharing).toEqual({
-      draft: {
-        name: "Digest bot",
-        description: "",
-        instructions: "Write calm digests.",
-        skills: [
-          {
-            name: "Weekly digest",
-            description: "How to write the digest",
-            body: "Lead with decisions.",
-          },
-        ],
-        routines: [
-          {
-            name: "Friday digest",
-            prompt: "Send the week's digest with @Weekly digest.",
-            crons: ["0 16 * * 5"],
-          },
-        ],
-      },
       fingerprint: expect.any(String),
       latest: null,
       listed: false,
@@ -302,12 +283,11 @@ describeIntegration("bot templates", () => {
       botId: bot.id,
       fingerprint: sharing.fingerprint,
       summary: "A calm Friday digest.",
-      sample: "**This week:** 2 decisions.",
     };
     // Nothing personal goes into a listing.
     const leaky = await raw(app, cookie, "bots/shareTemplate", {
       ...share,
-      sample: "Mail me at owner@rakazo.test",
+      summary: "Mail me at owner@rakazo.test",
     });
     expect(leaky.status).toBe(422);
 
@@ -330,10 +310,28 @@ describeIntegration("bot templates", () => {
     await rpc(app, admin, "bots/reviewTemplateShare", { id: pending.id, decision: "approve" });
 
     const [first] = await listed();
-    expect(first).toMatchObject({
+    expect(first).toEqual({
+      id: expect.any(String),
       version: 1,
       name: "Digest bot",
       summary: "A calm Friday digest.",
+      description: "",
+      instructions: "Write calm digests.",
+      skills: [
+        {
+          name: "Weekly digest",
+          description: "How to write the digest",
+          body: "Lead with decisions.",
+        },
+      ],
+      routines: [
+        {
+          name: "Friday digest",
+          prompt: "Send the week's digest with @Weekly digest.",
+          crons: ["0 16 * * 5"],
+        },
+      ],
+      apps: [],
       community: true,
       botId: null,
     });
@@ -378,12 +376,10 @@ describeIntegration("bot templates", () => {
     const sharing = await rpc<BotTemplateSharing>(app, cookie, "bots/templateSharing", {
       botId: bot.id,
     });
-    expect(sharing.draft.instructions).toBe("");
     const sent = await raw(app, cookie, "bots/shareTemplate", {
       botId: bot.id,
       fingerprint: sharing.fingerprint,
       summary: "Nothing yet.",
-      sample: "Hello.",
     });
     expect(sent.status).toBe(422);
     expect(await db.botTemplateShare.count({ where: { botId: bot.id } })).toBe(0);
@@ -398,7 +394,6 @@ describeIntegration("bot templates", () => {
       botId: bot.id,
       fingerprint: await fingerprintOf(cookie, bot.id),
       summary: "Says hi.",
-      sample: "Hi.",
     };
     const sent = await Promise.all(
       Array.from({ length: 8 }, () => raw(app, cookie, "bots/shareTemplate", share)),
@@ -424,7 +419,7 @@ describeIntegration("bot templates", () => {
     const bot = await db.bot.create({
       data: { ...(await ownerOf(cookie)), name: "Again bot", color: "gray", instructions: "One." },
     });
-    const share = { botId: bot.id, summary: "Again.", sample: "Again." };
+    const share = { botId: bot.id, summary: "Again." };
     const admin = await adminCookie();
     const approve = async () => {
       const sent = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", {
@@ -459,7 +454,6 @@ describeIntegration("bot templates", () => {
       botId: bot.id,
       fingerprint: await fingerprintOf(cookie, bot.id),
       summary: "Says hi.",
-      sample: "Hi.",
     });
     await rpc(app, admin, "bots/reviewTemplateShare", { id: sent.id, decision: "approve" });
     const { templateId } = await db.botTemplateShare.findFirstOrThrow({ where: { id: sent.id } });
@@ -488,7 +482,6 @@ describeIntegration("bot templates", () => {
       botId: bot.id,
       fingerprint: await fingerprintOf(cookie, bot.id),
       summary: "Says hi.",
-      sample: "Hi.",
     };
     const admin = await adminCookie();
     const sent = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", share);

@@ -24,8 +24,8 @@ export const BotTemplateSchema = z.strictObject({
   name: z.string().min(1).max(BOT_NAME_MAX_LENGTH),
   /** One line. */
   summary: z.string().min(1).max(120),
-  /** Markdown: an example of what the bot sends, shown before anything is created. */
-  sample: z.string().min(1).max(2000),
+  /** Markdown: an example of what the bot sends, shown before anything is created. Built-in only. */
+  sample: z.string().min(1).max(2000).optional(),
   description: z.string().max(BOT_DESCRIPTION_MAX_LENGTH),
   instructions: z.string().min(1).max(BOT_INSTRUCTIONS_MAX_LENGTH),
   skills: z
@@ -97,27 +97,21 @@ export const BotTemplateShareSchema = z.object({
 });
 export type BotTemplateShare = z.infer<typeof BotTemplateShareSchema>;
 
-/** A bot's sharing: what it would share now, its latest request, and whether a version is listed. */
+/** A bot's sharing: its latest request, and whether a version is listed. */
 export const BotTemplateSharingSchema = z.object({
-  // A bot can have no name or instructions yet; sharing it is refused until it has both.
-  draft: BotTemplateContentSchema.omit({ summary: true, sample: true, apps: true }).extend({
-    name: z.string().max(BOT_NAME_MAX_LENGTH),
-    instructions: z.string().max(BOT_INSTRUCTIONS_MAX_LENGTH),
-  }),
-  /** Identifies `draft`, so sending can be refused once the bot has changed since it was shown. */
+  /** Identifies what the bot shares now, so sending is refused once the bot has changed since. */
   fingerprint: z.string(),
   latest: BotTemplateShareSchema.nullable(),
   listed: z.boolean(),
 });
 export type BotTemplateSharing = z.infer<typeof BotTemplateSharingSchema>;
 
-/** The owner writes what the listing shows; the rest is read from the bot when it is shared. */
+/** The owner writes the listing's summary; the rest is read from the bot when it is shared. */
 export const ShareBotTemplateInput = z.strictObject({
   botId: Id,
-  /** The `fingerprint` of the draft the owner reviewed. */
+  /** The `fingerprint` read when the owner opened sharing. */
   fingerprint: z.string(),
   summary: z.string().trim().min(1).max(120).refine(hasNoNulByte, NO_NUL_MESSAGE),
-  sample: z.string().trim().min(1).max(2000).refine(hasNoNulByte, NO_NUL_MESSAGE),
 });
 
 export const ReviewBotTemplateShareInput = z.discriminatedUnion("decision", [

@@ -30,9 +30,8 @@ you already made.
 ### Share a bot as a template
 
 On a server with admins, the person who made a bot can choose **Share as template** in the bot's
-menu. Add a one-line summary and an example of what it sends, then **Send for review**. Sharing
-includes the bot's name, description and instructions, its scheduled routines and the skills they
-mention, all shown before you send. It never includes chats, memory, files, connections, keys or
+menu. Add a one-line summary, then **Send for review**. Sharing includes the bot's name,
+description and instructions, its scheduled routines and the skills they mention. It never includes chats, memory, files, connections, keys or
 approvals. A bot whose text holds keys, secrets, email addresses or home folder paths cannot be
 sent; an admin still reads everything else before approving, so leave other private details out.
 

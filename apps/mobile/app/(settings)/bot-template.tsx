@@ -123,15 +123,17 @@ function TemplateDetail({
         busy={open.pending}
         onPress={() => open.run({ existingId: botId, askedIn: searchInboxSession() })}
       />
-      <View style={styles.sample}>
-        <LinkFaviconsContext.Provider value={null}>
-          <RemoteImagesContext.Provider value={false}>
-            <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
-              {sample}
-            </ChatMarkdown>
-          </RemoteImagesContext.Provider>
-        </LinkFaviconsContext.Provider>
-      </View>
+      {sample ? (
+        <View style={styles.sample}>
+          <LinkFaviconsContext.Provider value={null}>
+            <RemoteImagesContext.Provider value={false}>
+              <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
+                {sample}
+              </ChatMarkdown>
+            </RemoteImagesContext.Provider>
+          </LinkFaviconsContext.Provider>
+        </View>
+      ) : null}
       <BotTemplateAdds name={name} template={template} />
     </>
   );

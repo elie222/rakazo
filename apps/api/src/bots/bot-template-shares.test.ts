@@ -53,7 +53,7 @@ function fakeDb(instructions: string, onLock: () => string = () => instructions)
   return { db: db as unknown as PrismaClient, tx };
 }
 
-const listing = { summary: "A digest", sample: "Friday" };
+const listing = { summary: "A digest" };
 const adminEmails = ["admin@rakazo.test"];
 
 it("refuses to share a bot that changed after its owner reviewed it, even while the send waits", async () => {
@@ -85,7 +85,6 @@ it("lets the current bot owner view and withdraw a share submitted by a previous
     template: {
       name: "Digest bot",
       summary: "A digest",
-      sample: "Friday",
       description: "",
       instructions: "Hi.",
       skills: [],
@@ -151,7 +150,6 @@ it("lets an admin take a listed request off the list, and not turn down one alre
   const template = {
     name: "Digest",
     summary: "A digest",
-    sample: "Friday",
     description: "",
     instructions: "Hi.",
     skills: [],
@@ -208,7 +206,6 @@ it("leaves out a request whose stored template can no longer be read, and lists 
     row("share-2", {
       name: "Digest",
       summary: "A digest",
-      sample: "Friday",
       description: "",
       instructions: "Hi.",
       skills: [],
@@ -251,8 +248,7 @@ it("refuses to share text holding a token the log redactor does not recognize", 
   const refused = shareBotTemplate({ prisma: db, adminEmails }, actor, {
     botId: "bot-1",
     fingerprint,
-    summary: "A digest",
-    sample: `Use ghp_${"a1B2c3D4e5".repeat(4)} to post it`,
+    summary: `Use ghp_${"a1B2c3D4e5".repeat(4)} to post it`,
   });
 
   await expect(refused).rejects.toMatchObject({
@@ -315,7 +311,6 @@ it("resolves forced skills, skips shorter personal matches for longer visible sk
 const sharedTemplate = {
   name: "Digest bot",
   summary: "A digest",
-  sample: "Friday",
   description: "",
   instructions: "Hi.",
   skills: [{ name: "Private", description: "Mine", body: "Former owner's steps" }],
@@ -371,8 +366,7 @@ it("refuses to share a bare random token such as a webhook key", async () => {
   const refused = shareBotTemplate({ prisma: db, adminEmails }, actor, {
     botId: "bot-1",
     fingerprint,
-    summary: "A digest",
-    sample: `POST with ${"Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zA1bC2dE3fG4h"} in the URL`,
+    summary: `POST with ${"Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zA1bC2dE3fG4h"} in the URL`,
   });
 
   await expect(refused).rejects.toMatchObject({ code: "template_personal_details" });
@@ -394,7 +388,6 @@ it("drops characters that reorder text, so an admin reads what is shared in its 
     botId: "bot-1",
     fingerprint,
     summary: "A \u2066digest\u2069",
-    sample: "Friday",
   });
 
   expect(tx.botTemplateShare.create).toHaveBeenCalledWith(

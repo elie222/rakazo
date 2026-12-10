@@ -155,9 +155,11 @@ export function BotTemplatesDialog({
                 </span>
               </span>
               {/* A glimpse of the example; the template's page shows all of it. */}
-              <span className="block h-40 overflow-hidden rounded-xl border border-border/60 bg-background px-3.5 py-2.5 text-body-sm mask-b-from-60%">
-                <TemplateMarkdown text={sample} />
-              </span>
+              {sample ? (
+                <span className="block h-40 overflow-hidden rounded-xl border border-border/60 bg-background px-3.5 py-2.5 text-body-sm mask-b-from-60%">
+                  <TemplateMarkdown text={sample} />
+                </span>
+              ) : null}
             </button>
           );
         })}
@@ -283,7 +285,7 @@ function TemplateDetail({
 
       {error ? <ErrorNotice error={error} /> : null}
 
-      <Sample text={sample} />
+      {sample ? <Sample text={sample} /> : null}
 
       <TemplateContents name={name} template={template} />
     </div>

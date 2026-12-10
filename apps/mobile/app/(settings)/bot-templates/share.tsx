@@ -5,7 +5,6 @@ import { errorCode } from "@rakazo/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { StyleSheet, Text, TextInput } from "react-native";
-import { BotTemplateAdds } from "../../../components/bots/bot-template-adds";
 import { NativeActionButton } from "../../../components/native/native-action-button";
 import { SettingsGroup } from "../../../components/settings/settings-group";
 import { SettingsScreen } from "../../../components/settings/settings-screen";
@@ -18,10 +17,7 @@ import { native, useThemedStyles } from "../../../lib/native/native";
 import { formRead, refreshRpcQueries, rpcQuery, useSave } from "../../../lib/query/query";
 import { useScreenQuery } from "../../../lib/query/screen-query";
 
-/**
- * Asks this server's admins to list a bot in Bot templates. Only its configuration is shared,
- * and the owner sees all of it before sending.
- */
+/** Asks this server's admins to list a bot in Bot templates. Only its configuration is shared. */
 export default function ShareBotTemplateScreen() {
   const { botId } = useLocalSearchParams<{ botId: string }>();
   const styles = useThemedStyles(createStyles);
@@ -35,7 +31,7 @@ export default function ShareBotTemplateScreen() {
   return (
     <SettingsScreen contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.secondary}>
-        {t`Chats, memory, files and connections stay private. An admin reviews it first.`}
+        {t`Shares its name, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first.`}
       </Text>
       {refused ? (
         <Text style={styles.error}>{failure}</Text>
@@ -54,18 +50,12 @@ function ShareForm({ botId, sharing }: { botId: string; sharing: BotTemplateShar
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
-  const { draft, fingerprint, latest, listed } = sharing;
+  const { fingerprint, latest, listed } = sharing;
   const [summary, setSummary] = useState(latest?.template.summary ?? "");
-  const [sample, setSample] = useState(latest?.template.sample ?? "");
   const [closing, setClosing] = useState(false);
   const stale = [rpcQuery("bots/templateSharing", { botId }).queryKey];
   const share = useSave({
-    save: (listing: { summary: string; sample: string }, send) =>
-      send("bots/shareTemplate", {
-        botId,
-        fingerprint,
-        ...listing,
-      }),
+    save: (text: string, send) => send("bots/shareTemplate", { botId, fingerprint, summary: text }),
     stale,
     // The bot may have changed since it was shown; read what it shares now before sending again.
     onFailed: () => void refreshRpcQueries("bots/templateSharing"),
@@ -109,21 +99,6 @@ function ShareForm({ botId, sharing }: { botId: string; sharing: BotTemplateShar
           style={styles.input}
         />
       </SettingsGroup>
-      <SettingsGroup label={t`Example`}>
-        <TextInput
-          value={sample}
-          onChangeText={setSample}
-          accessibilityLabel={t`Example`}
-          placeholder={t`A message this bot might send`}
-          placeholderTextColor={native.tertiaryLabel}
-          maxLength={2000}
-          editable={!busy}
-          multiline
-          textAlignVertical="top"
-          style={[styles.input, styles.sample]}
-        />
-      </SettingsGroup>
-      <BotTemplateAdds name={draft.name} template={{ ...draft, apps: [] }} />
       {error ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {errorText(error, t`Could not share this bot`)}
@@ -132,8 +107,8 @@ function ShareForm({ botId, sharing }: { botId: string; sharing: BotTemplateShar
       <NativeActionButton
         label={t`Send for review`}
         busy={share.pending}
-        disabled={busy || !summary.trim() || !sample.trim()}
-        onPress={() => share.run({ summary, sample })}
+        disabled={busy || !summary.trim()}
+        onPress={() => share.run(summary)}
       />
       {latest || listed ? (
         <NativeActionButton
@@ -157,7 +132,6 @@ function createStyles() {
       color: native.label,
       fontSize: 16,
     },
-    sample: { minHeight: 140 },
     secondary: { color: native.secondaryLabel, fontSize: 15 },
     error: { color: mobileTokens().destructive, fontSize: 13 },
   });

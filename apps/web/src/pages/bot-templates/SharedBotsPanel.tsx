@@ -156,12 +156,7 @@ export function SharedBotsPanel() {
                 summary={<Trans>What it adds</Trans>}
                 summaryClassName="text-body-sm text-muted-foreground"
               >
-                <div className="mt-3 space-y-4">
-                  <div className="rounded-xl border border-border/60 bg-background px-4 py-3 text-body">
-                    <p className="whitespace-pre-wrap break-words" dir="auto">
-                      {share.template.sample}
-                    </p>
-                  </div>
+                <div className="mt-3">
                   <TemplateContents
                     name={share.template.name}
                     template={share.template}
