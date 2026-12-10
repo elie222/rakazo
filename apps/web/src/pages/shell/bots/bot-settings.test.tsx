@@ -86,6 +86,14 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   Popover: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PopoverTrigger: (props: ComponentProps<"button">) => <button type="button" {...props} />,
   PopoverContent: () => null,
+  Field: ({ children, ...props }: ComponentProps<"div"> & { orientation?: string }) => (
+    <div {...props}>{children}</div>
+  ),
+  FieldLabel: ({ children, htmlFor, ...props }: ComponentProps<"label">) => (
+    <label htmlFor={htmlFor} {...props}>
+      {children}
+    </label>
+  ),
   ListSearchInput: () => null,
 }));
 vi.mock("./memory-suggestions-section", () => ({ MemorySuggestionsSection: () => null }));
@@ -225,7 +233,9 @@ describe("BotSettings rarely changed settings", () => {
       fleetManagement: false,
     });
     const speechToggle = container.querySelector<HTMLButtonElement>('[id$="-auto-speak"]');
-    const speechRow = speechToggle?.closest("label");
+    const speechRow = container.querySelector<HTMLLabelElement>(
+      `label[for="${speechToggle?.id ?? ""}"]`,
+    );
     expect(speechRow?.htmlFor).toBe(speechToggle?.id);
     expect(speechRow?.textContent).toBe("Read replies aloud");
     expect(container.querySelector('label[for$="-daily-check-ins"]')?.textContent?.trim()).toBe(

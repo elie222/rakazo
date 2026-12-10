@@ -2,23 +2,16 @@ import { useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import {
   HeaderAddButtonFallback,
   HeaderPinButtonFallback,
 } from "../../components/native/header-filter-menu";
-import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
+import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
+import { Chevron } from "../../components/ui/row-accessories";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CreateListSheet, RecordSheet } from "../../lib/collections/crm-sheets";
@@ -140,7 +133,7 @@ export default function CollectionsScreen() {
   if (listQuery.isPending && !listQuery.data) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator />
+        <LoadingIndicator />
       </View>
     );
   }
@@ -175,18 +168,15 @@ export default function CollectionsScreen() {
             />
           }
           ListEmptyComponent={
-            <View style={styles.empty}>
-              <Text style={styles.emptyTitle}>{t`No CRM lists yet`}</Text>
-              <Text style={styles.emptyBody}>
-                {t`Create a list for contacts, deals, projects, or anything your bots track.`}
-              </Text>
-              <NativeActionButton
-                label={t`New list`}
-                fill={false}
-                onPress={() => setCreatingList(true)}
-                style={styles.emptyAction}
-              />
-            </View>
+            <EmptyState
+              title={t`No CRM lists yet`}
+              message={t`Create a list for contacts, deals, projects, or anything your bots track.`}
+              action={{
+                label: t`New list`,
+                prominence: "primary",
+                onPress: () => setCreatingList(true),
+              }}
+            />
           }
           renderItem={({ item }) => (
             <Pressable
@@ -208,12 +198,7 @@ export default function CollectionsScreen() {
                 </Text>
                 <Text style={styles.rowMeta}>{t`${item.recordCount ?? 0} records`}</Text>
               </View>
-              <NativeSymbol
-                ios="chevron.right"
-                android="chevron-forward"
-                size={15}
-                color={native.tertiaryLabel}
-              />
+              <Chevron />
             </Pressable>
           )}
         />
@@ -266,18 +251,17 @@ export default function CollectionsScreen() {
         ListEmptyComponent={
           recordsQuery.isPending ? (
             <View style={styles.empty}>
-              <ActivityIndicator />
+              <LoadingIndicator />
             </View>
           ) : (
-            <View style={styles.empty}>
-              <Text style={styles.emptyTitle}>{t`No records yet`}</Text>
-              <NativeActionButton
-                label={t`New record`}
-                fill={false}
-                onPress={() => setEditingRecord("new")}
-                style={styles.emptyAction}
-              />
-            </View>
+            <EmptyState
+              title={t`No records yet`}
+              action={{
+                label: t`New record`,
+                prominence: "primary",
+                onPress: () => setEditingRecord("new"),
+              }}
+            />
           )
         }
         renderItem={({ item }) => {
@@ -301,12 +285,7 @@ export default function CollectionsScreen() {
                   </Text>
                 ) : null}
               </View>
-              <NativeSymbol
-                ios="chevron.right"
-                android="chevron-forward"
-                size={15}
-                color={native.tertiaryLabel}
-              />
+              <Chevron />
             </Pressable>
           );
         }}

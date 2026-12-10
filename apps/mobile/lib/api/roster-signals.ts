@@ -197,7 +197,9 @@ export function useSpaceChanges(
   kind: Exclude<SpaceChangeKind, "computerUpdates">,
   onChange: () => unknown,
   enabled: boolean,
+  options?: { onForeground?: boolean },
 ): void {
+  const onForeground = options?.onForeground ?? true;
   useLiveStream(enabled);
   const foreground = useAppForeground();
   const onChangeRef = useRef(onChange);
@@ -215,7 +217,7 @@ export function useSpaceChanges(
   const wasForeground = useRef(foreground);
   useEffect(() => {
     // A server that sends no signals for this kind still gets read when the app comes back.
-    if (enabled && foreground && !wasForeground.current) void onChangeRef.current();
+    if (enabled && onForeground && foreground && !wasForeground.current) void onChangeRef.current();
     wasForeground.current = foreground;
-  }, [enabled, foreground]);
+  }, [enabled, onForeground, foreground]);
 }

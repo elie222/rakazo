@@ -9,6 +9,7 @@ import {
   reconnectDelayMs,
   reduceThreadSnapshot,
   rememberTerminalRun,
+  requestDeadline,
   retryDelayMs,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -128,10 +129,13 @@ export function useThreadLiveSubscription({
       let firstAttempt = true;
       while (current() && getHapticsEnabled()) {
         let failure: unknown;
+        // The feedback budget is a local cancellation, independent of server reachability.
+        const deadline = firstAttempt
+          ? requestDeadline(FEEDBACK_HEAD_BUDGET_MS, "Feedback baseline timed out", abort.signal)
+          : undefined;
         try {
           const head = await rpc("threads/head", groupId ? { groupId } : { botId: botId! }, {
-            signal: abort.signal,
-            ...(firstAttempt ? { timeoutMs: FEEDBACK_HEAD_BUDGET_MS } : {}),
+            signal: deadline?.signal ?? abort.signal,
           });
           if (!current()) return;
           boundary.cursor = head.cursor;
@@ -144,6 +148,7 @@ export function useThreadLiveSubscription({
           failure = error;
           boundary.pending.clear();
         } finally {
+          deadline?.dispose();
           if (firstAttempt) settleFirst(boundary.cursor);
           firstAttempt = false;
         }
