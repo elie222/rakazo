@@ -241,6 +241,42 @@ describe("MCP app host", () => {
     ]);
   });
 
+  it("answers no tool call once torn down after it started, for the frame may show another document", async () => {
+    const calls = [deferred<Record<string, unknown>>(), deferred<Record<string, unknown>>()];
+    const pending: Array<Deferred<Record<string, unknown>>> = [];
+    const sent: Array<Record<string, unknown>> = [];
+    const session = createMcpAppHost({
+      input: {},
+      result: { content: [] },
+      hostContext: {},
+      send: (message) => sent.push(message as Record<string, unknown>),
+      allowAction: () => true,
+      openLink: () => {},
+      offerMessage: () => {},
+      onHeight: () => {},
+      callTool: () => {
+        const next = calls.shift();
+        if (!next) throw new Error("unexpected call");
+        pending.push(next);
+        return next.promise;
+      },
+    });
+    // Torn down before the view starts, as React's strict mode does, it still answers.
+    session.teardown();
+    session.receive({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
+    session.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+    session.receive({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "approve" } });
+    pending[0]?.resolve({ content: [] });
+    await flush();
+    expect(sent.filter((message) => message.id === 2)).toHaveLength(1);
+
+    session.receive({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "approve" } });
+    session.teardown();
+    pending[1]?.resolve({ content: [] });
+    await flush();
+    expect(sent.filter((message) => message.id === 3)).toEqual([]);
+  });
+
   it("limits the calls a view makes without a gesture", async () => {
     const pending: Array<Deferred<Record<string, unknown>>> = [];
     const gestures: boolean[] = [];

@@ -286,6 +286,8 @@ export function createMcpAppHost(options: McpAppHostOptions) {
   let hostContext = options.hostContext;
   let sentContext: Record<string, unknown> | undefined;
   let teardowns = 0;
+  // Torn down: the frame may show another document by the time a tool answers.
+  let closed = false;
   let unpromptedRunning = 0;
   let unpromptedStarts: number[] = [];
   let keptContext: string | undefined;
@@ -356,8 +358,9 @@ export function createMcpAppHost(options: McpAppHostOptions) {
         void options
           .callTool(call.name, call.arguments, gesture)
           .then(
-            (result) => reply(id, result),
+            (result) => closed || reply(id, result),
             (error: unknown) =>
+              closed ||
               refuse(id, DENIED, error instanceof Error ? error.message : "Tool call failed"),
           )
           .finally(() => {
@@ -440,7 +443,10 @@ export function createMcpAppHost(options: McpAppHostOptions) {
     },
     /** Tells the view it is going away; nothing waits for its answer. */
     teardown() {
+      // Before initialize nothing has been asked: React's strict mode tears a new host down and
+      // keeps using it.
       if (!initialized) return;
+      closed = true;
       teardowns += 1;
       options.send({
         jsonrpc: "2.0",
