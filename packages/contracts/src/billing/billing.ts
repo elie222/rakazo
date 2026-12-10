@@ -133,6 +133,8 @@ export function creditAmountChoices(current: HeldCreditAmount): HeldCreditAmount
 /** Which native app checkout returns to, when it should leave the browser. */
 export const BillingClientSchema = z.enum(["mobile", "exact"]).optional();
 export type BillingClient = z.infer<typeof BillingClientSchema>;
+export const BillingPortalFlowSchema = z.enum(["cancel"]);
+export type BillingPortalFlow = z.infer<typeof BillingPortalFlowSchema>;
 
 /** The deep links the API uses to return checkout to each native app. */
 export const MOBILE_BILLING_CALLBACK_URL = "rakazo://billing";
@@ -275,6 +277,16 @@ export function billingPortalOffered(status: BillingStatus): boolean {
 /** A trial set to cancel, which gets no computer hours until it is renewed. */
 export function isCancelledTrial(status: BillingStatus): boolean {
   return status.state === "trialing" && status.cancelAtPeriodEnd;
+}
+
+/** An owner's live trial or active subscription that has not already been set to cancel. */
+export function canCancelBilling(status: BillingStatus): boolean {
+  return (
+    status.canManage &&
+    status.hasCustomer &&
+    !status.cancelAtPeriodEnd &&
+    (status.state === "trialing" || status.state === "active")
+  );
 }
 
 /**

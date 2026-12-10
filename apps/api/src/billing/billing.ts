@@ -23,6 +23,7 @@ import {
 import type {
   Actor,
   BillingClient,
+  BillingPortalFlow,
   BillingStatus,
   ByokInterval,
   ByokPlanQuote,
@@ -96,8 +97,6 @@ const PRICE_CACHE_MS = 60 * 60 * 1000;
 /** Stripe returns here after checkout; served by the API through the web origin. */
 export const BILLING_RETURN_PATH = "/api/v1/billing/return";
 
-/** Where checkout was opened; the mobile app's in-app browser closes on the return. */
-
 /** Product-side billing: access rules, checkout, and pull-based sync from the provider. */
 export interface BillingService extends ComputerSizes {
   readonly modelCreditsEnabled: boolean;
@@ -126,7 +125,7 @@ export interface BillingService extends ComputerSizes {
     interval?: ByokInterval,
     tier?: ByokTier,
   ): Promise<{ url: string }>;
-  portal(actor: Actor, client?: BillingClient): Promise<{ url: string }>;
+  portal(actor: Actor, client?: BillingClient, flow?: BillingPortalFlow): Promise<{ url: string }>;
   /** Ends the organization's trial and bills the first period now. */
   endTrial(actor: Actor): Promise<void>;
   switchToYearly(actor: Actor, quote?: ByokPlanQuote): Promise<void>;
@@ -864,7 +863,7 @@ export function createBillingService(deps: {
       }
     },
 
-    async portal(actor, client) {
+    async portal(actor, client, flow) {
       const { organizationId } = await managedOrganization(actor);
       const account = await billingAccountForOrganization(prisma, organizationId);
       if (!account) throw new ORPCError("NOT_FOUND", { message: "No billing account" });
@@ -872,6 +871,7 @@ export function createBillingService(deps: {
         provider.createPortal({
           customerId,
           returnUrl: nativeReturnUrl(client) ?? appUrl,
+          ...(flow ? { flow } : {}),
         }),
       );
     },
