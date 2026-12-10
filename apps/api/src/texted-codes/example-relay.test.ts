@@ -54,13 +54,14 @@ describe.skipIf(process.platform === "win32")("the example relay's inbox", () =>
 
 type Window = { cardId: string; origin: string; since: string; until: string };
 
-/** A relay serving against a local server whose first card list waits for `release`. */
+/** A relay serving against a local server whose card lists each wait for `release`. */
 async function serving(windows: Window[]) {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const relayId = "relay-test";
   const asked = deferred();
   const delivered = deferred<Record<string, unknown>>();
-  let releaseCards: (() => void) | undefined;
+  let pending: ((json: Record<string, unknown>) => void) | undefined;
+  let asks = 0;
   const answer = (res: ServerResponse, nonce: string, json: Record<string, unknown>) => {
     const body = JSON.stringify({ relayId, ...json });
     const digest = createHash("sha256").update(body).digest("hex");
@@ -82,9 +83,9 @@ async function serving(windows: Window[]) {
         delivered.resolve(JSON.parse(body));
         return answer(res, nonce, { status: "filled" });
       }
-      // The first ask for the cards is answered once the test lets it; later ones are held.
-      if (releaseCards) return;
-      releaseCards = () => answer(res, nonce, { enabled: true, windows });
+      // Each ask for the cards is answered once the test lets it.
+      pending = (json) => answer(res, nonce, json);
+      asks += 1;
       asked.resolve();
     });
   });
@@ -113,7 +114,12 @@ async function serving(windows: Window[]) {
   return {
     output,
     delivered: delivered.promise,
-    release: () => releaseCards?.(),
+    release: (json: Record<string, unknown> = { enabled: true, windows }) => {
+      const answerAsk = pending;
+      pending = undefined;
+      answerAsk?.(json);
+    },
+    asks: () => asks,
     text: (text: string) =>
       appendFileSync(
         inbox,
@@ -156,6 +162,25 @@ describe("the example relay serving", () => {
     });
     relay.release();
     expect(await relay.delivered).toMatchObject({ cardId: "card-1", code: "482913" });
+  }, 20_000);
+
+  it("holds no text while texted codes are off in Labs", async () => {
+    const relay = await serving([
+      card("card-1", "https://login.example.test", -MINUTE, 10 * MINUTE),
+    ]);
+    relay.release({ enabled: false, windows: [] });
+    await vi.waitFor(() => expect(relay.asks()).toBe(2), { timeout: 10_000 });
+    relay.text("Your sign-in code is 482913");
+    await vi.waitFor(() => expect(relay.output()).toContain("texted codes are off"), {
+      timeout: 10_000,
+    });
+    // Turned on with a card open, it sends only what comes from then on.
+    relay.release();
+    await vi.waitFor(() => expect(relay.output()).toContain("open code cards: 1"), {
+      timeout: 10_000,
+    });
+    relay.text("Your sign-in code is 625841");
+    expect(await relay.delivered).toMatchObject({ cardId: "card-1", code: "625841" });
   }, 20_000);
 
   it("sends a site-bound code to the newest card on its host that was open for the text", async () => {

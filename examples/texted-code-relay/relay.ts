@@ -156,6 +156,8 @@ async function signedRequest(
 }
 
 let windows: Window[] = [];
+/** Whether texted codes are on in Labs, as the server last said: unknown until it answers. */
+let enabled: boolean | undefined;
 /** Texts with a code that no open card fitted yet, tried again whenever the cards change. */
 let unmatched: Text[] = [];
 const stillFits = (text: Text) => Date.now() - Date.parse(text.at) < UNMATCHED_MS;
@@ -173,7 +175,10 @@ async function watchCards(config: Config, onChange: () => void): Promise<never> 
       );
       if (answer.status === 401) throw new Error("The server refused this relay: pair it again.");
       if (answer.status !== 200) throw new Error(`The server answered ${answer.status}.`);
-      const next = (answer.json?.enabled ? answer.json.windows : []) as Window[];
+      enabled = answer.json?.enabled === true;
+      // Off, the relay holds no codes: nothing read meanwhile waits for a card later.
+      if (!enabled) unmatched = [];
+      const next = (enabled ? answer.json?.windows : []) as Window[];
       const changed = windowsDigest(next) !== windowsDigest(windows);
       windows = next;
       if (changed) {
@@ -194,6 +199,7 @@ async function deliver(config: Config, text: Text) {
   // A text that could approve a payment, a new device or a reset is left to the person: its code
   // never leaves the device.
   if (read.sensitive) return console.log(`text from ${text.sender}: kept for you to read`);
+  if (enabled === false) return console.log(`text from ${text.sender}: texted codes are off`);
   const card = cardFor(windows, text, read);
   if (!card) {
     // The site may text the code before the bot's card opens, or before the relay has the cards.
