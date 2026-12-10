@@ -31,7 +31,7 @@ export default function ShareBotTemplateScreen() {
   return (
     <SettingsScreen contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.secondary}>
-        {t`Shares its name, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first.`}
+        {t`Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first.`}
       </Text>
       {refused ? (
         <Text style={styles.error}>{failure}</Text>

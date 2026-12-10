@@ -46,8 +46,8 @@ export function ShareBotTemplateDialog({ botId, onClose }: { botId: string; onCl
           </DialogTitle>
           <DialogDescription>
             <Trans>
-              Shares its name, instructions, routines and skills. Chats, memory, files and
-              connections stay private. An admin reviews it first.
+              Shares its name, description, instructions, routines and skills. Chats, memory, files
+              and connections stay private. An admin reviews it first.
             </Trans>
           </DialogDescription>
         </DialogHeader>
