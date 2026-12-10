@@ -22,7 +22,7 @@ import type {
   TransactionalEmailProvider,
   WebProvider,
 } from "@rakazo/adapter-kit";
-import type { LabFeature } from "@rakazo/contracts";
+import type { LabFeature, McpSourcePreset } from "@rakazo/contracts";
 import type { PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
 import type {
   CloudAgentConnection,
@@ -61,6 +61,8 @@ export interface ExecutorDeps {
     managed(id: string): ManagedConnectorProvider | undefined;
     managedProviders?(): ManagedConnectorProvider[];
   };
+  /** Built-in MCP presets this deployment can connect, offered alongside managed app catalogs. */
+  mcpSourcePresets?: () => Promise<McpSourcePreset[]>;
   secrets: string[];
   secretStore: SecretStore;
   billingEnabled?: boolean;
