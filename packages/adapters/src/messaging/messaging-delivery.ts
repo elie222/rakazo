@@ -6,6 +6,7 @@ import {
   BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
   chatAppAskText,
+  chatAppCardText,
   chatAppTakeoverText,
   nextBotMessageHop,
   pageLink,
@@ -276,6 +277,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const rowsByMessage = messages.map((message) => {
       const body = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
         asks,
+        appCards: true,
         pageLink: this.pageLink(run.spaceId, platform),
         appUrl:
           this.deps.webOrigin &&
@@ -877,13 +879,15 @@ function linkedPageIds(messages: readonly { blocks: unknown }[]): Set<string> {
 /**
  * The text other channels get. A page card cannot travel, so a page the reply does not name goes
  * as its title. With `asks`, for a 1:1 chat, a pending question or takeover request goes as text
- * too, so the person learns the bot is waiting on them.
+ * too, so the person learns the bot is waiting on them. With `appCards`, also for a 1:1 chat, a
+ * connected app's card goes as a line pointing to it in the app.
  */
 function extractText(
   blocks: unknown,
   linkedPages: ReadonlySet<string>,
   options: {
     asks?: boolean;
+    appCards?: boolean;
     appUrl?: string | undefined;
     pageLink?: PageLinker | undefined;
   } = {},
@@ -898,6 +902,10 @@ function extractText(
         if (options.asks && block?.kind === "ask") {
           const ask = chatAppAskText(block as MessageBlock, options.appUrl);
           return ask ? [ask] : [];
+        }
+        if (options.appCards && block?.kind === "app") {
+          const card = chatAppCardText(block as MessageBlock, options.appUrl);
+          return card ? [card] : [];
         }
         if (options.asks && block?.kind === "computer") {
           const takeover = chatAppTakeoverText(block as Parameters<typeof chatAppTakeoverText>[0]);
