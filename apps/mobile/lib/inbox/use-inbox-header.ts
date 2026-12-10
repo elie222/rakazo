@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import type { WorkspaceAppDescriptor, WorkspaceAppId } from "@rakazo/contracts";
 import type { Href } from "expo-router";
 import { useNavigation, useRouter } from "expo-router";
-import type { ReactNode } from "react";
 import { useLayoutEffect } from "react";
 import { useUiLocale } from "../i18n/i18n";
 import { WORKSPACE_APP_META } from "../navigation/workspace-apps";
@@ -20,7 +19,6 @@ export function useInboxHeader({
   activityMode,
   toggleActivityMode,
   runCreateAction,
-  headerTitle,
   workspaceApps = [],
 }: {
   nativeHeader: boolean;
@@ -29,7 +27,6 @@ export function useInboxHeader({
   activityMode: boolean;
   toggleActivityMode: () => void;
   runCreateAction: (action: CreateAction) => void;
-  headerTitle?: () => ReactNode;
   workspaceApps?: readonly WorkspaceAppDescriptor[];
 }) {
   const navigation = useNavigation();
@@ -66,7 +63,6 @@ export function useInboxHeader({
       headerTransparent: true,
       headerStyle: { backgroundColor: "transparent" },
       title: "",
-      headerTitle,
       unstable_headerRightItems: () => [
         ...appsMenu,
         {
@@ -111,7 +107,6 @@ export function useInboxHeader({
     activityMode,
     toggleActivityMode,
     runCreateAction,
-    headerTitle,
     workspaceApps,
     router,
     t,

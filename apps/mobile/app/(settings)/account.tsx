@@ -23,6 +23,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAccountSwitching } from "../../components/inbox/account-switching";
 import { OrganizationRowMenu } from "../../components/inbox/organization-menu";
+import { ServerRowMenu } from "../../components/inbox/server-menu";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import {
@@ -38,8 +39,15 @@ import { SpendingLimitRow, useSpendingStatus } from "../../components/settings/s
 import { AppMark } from "../../components/ui/app-mark";
 import { RowMenu } from "../../components/ui/row-menu";
 import { currentApiBase, rpc } from "../../lib/api/api";
+import { displaySavedServer } from "../../lib/api/endpoint";
 import type { MobileMe } from "../../lib/api/mobile-types";
-import { accountSwitchActions, addAccountAction, otherAccounts } from "../../lib/api/server-menu";
+import { savedServers } from "../../lib/api/saved-servers";
+import {
+  accountSwitchActions,
+  addAccountAction,
+  otherAccounts,
+  showsServerRow,
+} from "../../lib/api/server-menu";
 import {
   currentSessionAccount,
   parkedAccounts,
@@ -89,6 +97,7 @@ export default function Account() {
   const [me, setMe] = useState<MobileMe | null>(null);
   const parked = useSyncExternalStore(subscribeParkedAccounts, parkedAccounts);
   const current = currentApiBase();
+  const servers = savedServers();
   const signedIn = useSyncExternalStore(subscribeParkedAccounts, () =>
     currentSessionAccount(current),
   );
@@ -492,6 +501,30 @@ export default function Account() {
             href: "/spaces",
             icon: { ios: "square.stack", android: "layers-outline" },
           })}
+          {showsServerRow(current, servers) ? (
+            <ServerRowMenu
+              key="server"
+              current={current}
+              servers={servers}
+              disabled={signingOut || accountSwitching.switching}
+              onAddServer={() =>
+                openFromSettingsSheet(router, { pathname: "/server", params: { mode: "add" } })
+              }
+              onSwitched={() => router.dismissTo("/")}
+            >
+              <SettingsRow
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={t`Server`}
+                accessibilityValue={{ text: displaySavedServer(current) }}
+                chevron="down"
+                disabled={signingOut || accountSwitching.switching}
+                leading={icon({ ios: "server.rack", android: "server-outline" })}
+                title={t`Server`}
+                value={displaySavedServer(current)}
+              />
+            </ServerRowMenu>
+          ) : null}
         </SettingsGroup>
 
         <SettingsGroup>

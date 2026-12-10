@@ -17,6 +17,7 @@ import Profile from "../../app/(settings)/profile";
 import type * as Api from "../api/api";
 import { rpc } from "../api/api";
 import type * as ApiServer from "../api/api-server";
+import { recordSavedServer, removeSavedServer } from "../api/saved-servers";
 import type * as Session from "../api/session";
 import { currentSessionGeneration } from "../api/session";
 import type * as ApiAuth from "../auth/api-auth";
@@ -1197,4 +1198,26 @@ it("shows subscription allowances and credits only for members who have them", a
   expect(titles).toContain("Allowance unavailable right now.");
   expect(view.button("Session")!.dataset.value).toBe("62% left");
   expect(view.button("Credits")!.dataset.value).toBe("$12.50 left");
+});
+
+it("shows the Server row in Account only when another server is saved or active", async () => {
+  const custom = "https://custom.example.test";
+  let view = await renderAccount();
+  expect(view.button("Server")).toBeUndefined();
+
+  act(() => root?.unmount());
+  container?.remove();
+  await recordSavedServer(custom, {});
+  try {
+    view = await renderAccount();
+    expect(view.button("Server")).toBeDefined();
+    const addServer = view.screen.querySelector(
+      '[data-menu-action="add-server"]',
+    ) as HTMLButtonElement | null;
+    expect(addServer).not.toBeNull();
+    await act(async () => addServer!.click());
+    expect(account.push).toHaveBeenCalledWith({ pathname: "/server", params: { mode: "add" } });
+  } finally {
+    await removeSavedServer(custom);
+  }
 });
