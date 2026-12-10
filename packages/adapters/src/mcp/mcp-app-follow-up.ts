@@ -1,4 +1,5 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
+import { appCardCheckJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { HELPER_RESULT_TRIGGER, truncatePlainText } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -7,16 +8,21 @@ import {
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
+import { loadRunOrigin } from "../runs/lifecycle/run-origin.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { appCardActionPrompt, appCardCheckPrompt } from "./mcp-app-follow-up.prompt.js";
 import { McpAppToolRefusedError } from "./mcp-connector.js";
+import { mapMcpResultImageData } from "./mcp-result-images.js";
+import { MCP_IMAGE_NOT_ATTACHED } from "./mcp-result-images.prompt.js";
 
 /**
  * After a person acts in an app card, the bot follows the work up in the chat the card is in, and
  * answers wherever that chat's answers go: the web app, or the chat app thread or channel the
  * request came from. Each turn is a result returned to the run that showed the card (the
  * background helpers' path), so it keeps that run's delivery and privacy and counts as outside
- * content from the start. A turn may ask for one more check later, up to APP_CARD_CHECKS_MAX.
+ * content from the start. A turn may ask for one more check later, up to APP_CARD_CHECKS_MAX. That
+ * check is recorded only when it is due: a turn queued early would hold the chat, and take a
+ * person's new message as its own until it woke.
  */
 
 const NONCE_PREFIX = "app-check:";
@@ -105,16 +111,15 @@ export async function saveAppCardContext(
 }
 
 /**
- * Records one follow-up turn in the card's chat and wakes it at `wakeAt` (now when unset). The
- * turn is recorded once per nonce, so a retried call finds the turn it already made. Nothing is
- * recorded once the bot left the Space or its group, or the person left the Space.
+ * Records one follow-up turn in the card's chat and wakes it. The turn is recorded once per nonce,
+ * so a retried call finds the turn it already made. Nothing is recorded once the bot left the
+ * Space or its group, or the person left the Space.
  */
 async function recordFollowUp(
   deps: Deps,
   card: { spaceId: string; userId: string; threadId: string } & CardRef,
   nonce: string,
   prompt: (app: AppBlock) => string,
-  wakeAt?: Date,
 ): Promise<string | null> {
   const recorded = await deps.prisma.$transaction(async (tx) => {
     const found = await lockedCard(tx, card);
@@ -162,6 +167,16 @@ async function recordFollowUp(
       found.run.trigger === HELPER_RESULT_TRIGGER && found.run.delegatedFromRunId
         ? found.run.delegatedFromRunId
         : found.run.id;
+    // A stopped turn withdraws the work it handed on, so its card's actions start no turn either.
+    const authorized = await loadRunOrigin(tx, {
+      id: origin,
+      botId: found.botId,
+      spaceId: card.spaceId,
+      userId: card.userId,
+      trigger: HELPER_RESULT_TRIGGER,
+      delegatedFromRunId: origin,
+    });
+    if (!authorized) return null;
     const run = await tx.run.create({
       data: {
         spaceId: card.spaceId,
@@ -173,16 +188,13 @@ async function recordFollowUp(
         trigger: HELPER_RESULT_TRIGGER,
         delegatedFromRunId: origin,
         clientNonce: nonce,
-        ...(wakeAt ? { wakeAt } : {}),
       },
       select: { id: true },
     });
     return { id: run.id, fresh: true };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!recorded) return null;
-  if (recorded.fresh && deps.jobs) {
-    await wakeRun(deps.jobs, recorded.id, wakeAt ? { at: wakeAt } : {});
-  }
+  if (recorded.fresh && deps.jobs) await wakeRun(deps.jobs, recorded.id);
   return recorded.id;
 }
 
@@ -206,7 +218,9 @@ export async function startAppCardFollowUp(
   },
 ): Promise<string | null> {
   if (input.readOnly === true || input.result.isError === true) return null;
-  const result = truncatePlainText(JSON.stringify(input.result), RESULT_MAX_CHARS);
+  // An inline preview image would use up the budget before a job id or link after it.
+  const readable = mapMcpResultImageData(input.result, () => MCP_IMAGE_NOT_ATTACHED);
+  const result = truncatePlainText(JSON.stringify(readable), RESULT_MAX_CHARS);
   return recordFollowUp(deps, input, checkNonce(input, input.actionId, 0), (app) =>
     appCardActionPrompt({
       server: app.server,
@@ -218,19 +232,37 @@ export async function startAppCardFollowUp(
 }
 
 /**
- * The next check a follow-up turn asked for, `minutes` from now. Null when the run is no follow-up
- * or the card is gone; "last" when no checks are left.
+ * Queues the next check a follow-up turn asked for, `minutes` from now. Null when the run is no
+ * follow-up or nothing can run it; "last" when no checks are left.
  */
 export async function scheduleAppCardCheck(
   deps: Deps,
-  run: { spaceId: string; userId: string; threadId: string; clientNonce: string | null },
+  run: { id: string; clientNonce: string | null },
   check: { minutes: number; about: string },
 ): Promise<"scheduled" | "last" | null> {
   const current = parseCheckNonce(run.clientNonce);
-  if (!current) return null;
+  if (!current || !deps.jobs) return null;
+  if (current.attempt + 1 >= APP_CARD_CHECKS_MAX) return "last";
+  await deps.jobs.enqueue(
+    appCardCheckJob(run.id, check.about, new Date(Date.now() + check.minutes * 60_000)),
+  );
+  return "scheduled";
+}
+
+/** A queued check is due: records its turn, unless the card or its chat is gone. */
+export async function recordAppCardCheck(
+  deps: Deps,
+  check: { runId: string; about: string },
+): Promise<string | null> {
+  const run = await deps.prisma.run.findUnique({
+    where: { id: check.runId },
+    select: { spaceId: true, userId: true, threadId: true, clientNonce: true, trigger: true },
+  });
+  const current = run && isAppCardCheckRun(run) ? parseCheckNonce(run.clientNonce) : null;
+  if (!run || !current) return null;
   const attempt = current.attempt + 1;
-  if (attempt >= APP_CARD_CHECKS_MAX) return "last";
-  const recorded = await recordFollowUp(
+  if (attempt >= APP_CARD_CHECKS_MAX) return null;
+  return recordFollowUp(
     deps,
     { ...run, messageId: current.messageId, artifactId: current.artifactId },
     checkNonce(current, current.actionId, attempt),
@@ -241,7 +273,5 @@ export async function scheduleAppCardCheck(
         context: app.modelContext ?? "",
         remaining: APP_CARD_CHECKS_MAX - 1 - attempt,
       }),
-    new Date(Date.now() + check.minutes * 60_000),
   );
-  return recorded ? "scheduled" : null;
 }

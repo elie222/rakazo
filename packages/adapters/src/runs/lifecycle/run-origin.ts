@@ -49,7 +49,7 @@ async function hasBotReplyBlock(
 }
 
 /** Resolve the conversation that authorized delegation, including after restart or a result wake. */
-export async function loadRunOrigin(prisma: PrismaClient, run: RunOrigin) {
+export async function loadRunOrigin(prisma: Pick<PrismaClient, "run" | "message">, run: RunOrigin) {
   if (!isDelegatedRun(run.trigger)) return null;
   let id = run.delegatedFromRunId;
   for (let depth = 0; id && depth < 2; depth++) {

@@ -1521,6 +1521,7 @@ describe("app card follow-up delivery", () => {
           id: "parent",
           trigger: "messaging",
           delegatedFromRunId: null,
+          sourceMessage: { id: "request" },
         })),
         findUnique: vi.fn(async () => null),
         create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {

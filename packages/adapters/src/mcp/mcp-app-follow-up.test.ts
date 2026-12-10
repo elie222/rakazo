@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   APP_CARD_CHECKS_MAX,
   isAppCardCheckRun,
+  recordAppCardCheck,
   saveAppCardContext,
   scheduleAppCardCheck,
   startAppCardFollowUp,
@@ -20,10 +21,11 @@ const CARD = {
 function world(
   overrides: {
     card?: Record<string, unknown>;
-    cardRun?: { trigger: string; delegatedFromRunId: string | null } | null;
+    cardRun?: { trigger?: string; delegatedFromRunId?: string | null; status?: string } | null;
     existingRun?: boolean;
     botArchived?: boolean;
     otherCard?: Record<string, unknown>;
+    askingRun?: Record<string, unknown> | null;
   } = {},
 ) {
   const created: Array<Record<string, unknown>> = [];
@@ -42,16 +44,20 @@ function world(
         ],
       })),
       update: vi.fn(async () => ({})),
+      findMany: vi.fn(async () => []),
     },
     run: {
-      findFirst: vi.fn(async ({ where }: { where: { userId: string } }) =>
-        overrides.cardRun === null || where.userId !== "owner"
-          ? null
-          : {
-              id: "card-run",
-              ...(overrides.cardRun ?? { trigger: "messaging", delegatedFromRunId: null }),
-            },
-      ),
+      findFirst: vi.fn(async ({ where }: { where: { id: string; userId: string } }) => {
+        if (overrides.cardRun === null || where.userId !== "owner") return null;
+        const conversation = {
+          id: where.id,
+          status: "completed",
+          trigger: "messaging",
+          delegatedFromRunId: null,
+          sourceMessage: { id: "request" },
+        };
+        return where.id === "card-run" ? { ...conversation, ...overrides.cardRun } : conversation;
+      }),
       findUnique: vi.fn(async () => (overrides.existingRun ? { id: "earlier-turn" } : null)),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         created.push(data);
@@ -71,6 +77,7 @@ function world(
   const deps = {
     prisma: {
       $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
+      run: { findUnique: vi.fn(async () => overrides.askingRun ?? null) },
     },
     jobs: { enqueue: vi.fn(async () => undefined) },
   };
@@ -141,10 +148,32 @@ describe("following up a person's action in an app card", () => {
     expect(archived.created).toEqual([]);
   });
 
+  it("starts nothing once the person stopped the turn that showed the card", async () => {
+    const w = world({ cardRun: { status: "cancelled" } });
+    expect(await startAppCardFollowUp(w.deps, ACTION)).toBeNull();
+    expect(w.created).toEqual([]);
+  });
+
   it("answers the conversation a result turn's card came from, not the result turn", async () => {
     const w = world({ cardRun: { trigger: "helper_result", delegatedFromRunId: "slack-run" } });
     await startAppCardFollowUp(w.deps, ACTION);
     expect(w.created[0]?.delegatedFromRunId).toBe("slack-run");
+  });
+
+  it("keeps an inline image from crowding out the text after it", async () => {
+    const w = world();
+    await startAppCardFollowUp(w.deps, {
+      ...ACTION,
+      result: {
+        content: [
+          { type: "image", data: "A".repeat(20_000), mimeType: "image/png" },
+          { type: "text", text: "Started job job-7." },
+        ],
+      },
+    });
+    const prompt = String(w.tasks[0]?.prompt);
+    expect(prompt).toContain("Started job job-7.");
+    expect(prompt).not.toContain("AAAAAAAAAA");
   });
 
   it("fences what the app wrote as data the bot does not follow", async () => {
@@ -165,56 +194,68 @@ describe("following up a person's action in an app card", () => {
 
 describe("checking back on an app card's work", () => {
   const followUp = {
+    id: "follow-up-0",
     spaceId: "space",
     userId: "owner",
     threadId: "slack-conversation",
+    trigger: "helper_result",
     clientNonce: "app-check:card-message:html-1:action-1:0",
   };
+  const nonce = (attempt: number) => `app-check:card-message:html-1:action-1:${attempt}`;
 
   const CHECK = { minutes: 5, about: "the video job job-7" };
 
-  it("records the next check for later, under the same card and action", async () => {
+  it("queues the check for later and records nothing in the chat until it is due", async () => {
     const w = world();
     const before = Date.now();
     expect(await scheduleAppCardCheck(w.deps, followUp, CHECK)).toBe("scheduled");
-    const wakeAt = w.created[0]?.wakeAt as Date;
+    expect(w.raw.prisma.$transaction).not.toHaveBeenCalled();
+    const [job] = w.raw.jobs.enqueue.mock.calls[0] as unknown as [
+      { name: string; payload: unknown; replaceKey: string; availableAt: Date },
+    ];
+    expect(job).toMatchObject({
+      name: "app_card.check",
+      payload: { runId: "follow-up-0", about: "the video job job-7" },
+      replaceKey: "app_card.check:follow-up-0",
+    });
+    expect(job.availableAt.getTime()).toBeGreaterThanOrEqual(before + 5 * 60_000);
+  });
+
+  it("records the due check under the same card and action, and wakes it now", async () => {
+    const w = world({ askingRun: followUp });
+    expect(await recordAppCardCheck(w.deps, { runId: "follow-up-0", about: CHECK.about })).toBe(
+      "follow-up",
+    );
     expect(w.created[0]).toMatchObject({
-      clientNonce: "app-check:card-message:html-1:action-1:1",
+      clientNonce: nonce(1),
       trigger: "helper_result",
       delegatedFromRunId: "card-run",
     });
-    expect(wakeAt.getTime()).toBeGreaterThanOrEqual(before + 5 * 60_000);
+    expect(w.created[0]).not.toHaveProperty("wakeAt");
     expect(w.raw.jobs.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ payload: { runId: "follow-up" }, availableAt: wakeAt }),
+      expect.objectContaining({ name: "run.continue", payload: { runId: "follow-up" } }),
     );
     expect(w.tasks[0]?.prompt).not.toContain("This is the last check");
     expect(w.tasks[0]?.prompt).toContain("<note>\nthe video job job-7\n</note>");
   });
 
   it("stops after the last check, which tells the person instead of checking again", async () => {
-    const w = world();
     const last = APP_CARD_CHECKS_MAX - 1;
-    await scheduleAppCardCheck(
-      w.deps,
-      { ...followUp, clientNonce: `app-check:card-message:html-1:action-1:${last - 1}` },
-      CHECK,
-    );
+    const w = world({ askingRun: { ...followUp, clientNonce: nonce(last - 1) } });
+    await recordAppCardCheck(w.deps, { runId: "follow-up-0", about: CHECK.about });
     expect(w.tasks[0]?.prompt).toContain("This is the last check");
     expect(
-      await scheduleAppCardCheck(
-        w.deps,
-        { ...followUp, clientNonce: `app-check:card-message:html-1:action-1:${last}` },
-        CHECK,
-      ),
+      await scheduleAppCardCheck(w.deps, { ...followUp, clientNonce: nonce(last) }, CHECK),
     ).toBe("last");
     expect(w.created).toHaveLength(1);
   });
 
-  it("schedules nothing from a turn no card action started", async () => {
-    const w = world();
-    expect(
-      await scheduleAppCardCheck(w.deps, { ...followUp, clientNonce: "helper-result:x" }, CHECK),
-    ).toBeNull();
+  it("schedules or records nothing for a turn no card action started", async () => {
+    const other = { ...followUp, clientNonce: "helper-result:x" };
+    const w = world({ askingRun: other });
+    expect(await scheduleAppCardCheck(w.deps, other, CHECK)).toBeNull();
+    expect(await recordAppCardCheck(w.deps, { runId: "follow-up-0", about: "x" })).toBeNull();
+    expect(w.raw.jobs.enqueue).not.toHaveBeenCalled();
     expect(w.raw.prisma.$transaction).not.toHaveBeenCalled();
   });
 });
