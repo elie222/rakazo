@@ -1,17 +1,6 @@
 {
-  "apps/web/src/lib/platform/desktop.test.ts": 1,
-  "packages/adapters/src/computers/computer-idle.test.ts": 1,
-  "packages/adapters/src/computers/computer-workspace.test.ts": 1,
-  "packages/adapters/src/providers/billing/stripe/stripe-billing.test.ts": 1,
-  "packages/adapters/src/routines/release-watch.test.ts": 2,
   "packages/adapters/src/runs/executor/executor-approval-replay.test.ts": 1,
-  "packages/adapters/src/runtime/pi/pi-session.test.ts": 2,
-  "packages/adapters/src/storage/object-storage-common.test.ts": 1,
-  "packages/contracts/src/bots/bot-avatar.test.ts": 1,
   "packages/contracts/src/clients/content-security-policy.test.ts": 2,
-  "packages/core/src/avatars/avatar-life.test.ts": 1,
   "packages/core/src/computers/artifact-sandbox.test.ts": 1,
-  "packages/core/src/deployment/compose-update.test.ts": 1,
-  "packages/core/src/runs/run-state.test.ts": 1,
-  "packages/testkit/src/evals/suites/approval.test.ts": 1
+  "packages/core/src/runs/run-state.test.ts": 1
 }

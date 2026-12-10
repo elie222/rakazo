@@ -39,8 +39,19 @@ const processes: string[] = JSON.parse(
 // stay isolated too. Database runs give every file its own database, so they never share.
 const mutatesSharedState =
   /vi\.(mock|doMock|resetModules)\(|globalThis\.\w+ *=[^=]|(globalThis|global|window)\[[^\]]+\] *=[^=]|process\.env(\.\w+|\[[^\]]+\]) *=[^=]|delete process\.env|defineProperty\((globalThis|global|window|document|navigator|process)|process\.chdir|@vitest-environment|\.prototype\.\w+ *=[^=]|stubEnv\(\s*["'`](RAKAZO_LOCAL_|RAKAZO_OPENAI_COMPATIBLE|PI_)|@hono\/node-server/;
+// Database integration suites skip every test unless their opt-in env var is set.
+// Excluding them up front avoids transforming and importing 249 heavy suites (including 28
+// isolated ones concentrated in shard 4/4) during offline unit runs.
+const skippedSuites =
+  process.env.VERIFY_DATABASE === "1" || process.env.COPY_TEST_DATABASE === "1"
+    ? []
+    : [
+        "**/*.postgres.test.*",
+        "packages/testkit/src/product/{journeys,authorization,attachments,voice,search,executor-lifecycle,connections,bot-secrets}.test.ts",
+      ];
+
 const isolated = isolatedTestFiles(
-  include.flatMap((pattern) => globSync(pattern, { cwd: root })),
+  include.flatMap((pattern) => globSync(pattern, { cwd: root, exclude: skippedSuites })),
   processes,
   (file) =>
     Boolean(process.env.COPY_TEST_DATABASE) ||
@@ -125,7 +136,12 @@ export default defineConfig({
       { extends: true, test: { name: "isolated", include: isolated } },
       {
         extends: true,
-        test: { name: "shared", include, exclude: [...processes, ...isolated], isolate: false },
+        test: {
+          name: "shared",
+          include,
+          exclude: [...processes, ...isolated, ...skippedSuites],
+          isolate: false,
+        },
       },
     ],
   },
