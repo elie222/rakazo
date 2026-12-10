@@ -68,6 +68,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ destructive: "red", success: "green", warning: "orange" }),
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
@@ -223,6 +224,10 @@ vi.mock("react-native", () => {
     useWindowDimensions: () => ({ width: 390 }),
     Alert: { alert: vi.fn() },
     Linking: { openURL: vi.fn() },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
   };
 });
 

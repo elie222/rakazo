@@ -1,29 +1,21 @@
 import { useLingui } from "@lingui/react/macro";
 import type { UserDeviceSummary } from "@rakazo/contracts";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Alert, RefreshControl, StyleSheet, Text } from "react-native";
 import { ComputerSizeRow, computerSizeRead } from "../../components/computers/computer-size-row";
-import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { listUserDevices, removeUserDevice } from "../../lib/account/user-devices";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { accountQuery, queryClient, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 
 export default function ComputersSettings() {
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
   const devicesRead = accountQuery("userDevices", listUserDevices);
@@ -72,65 +64,55 @@ export default function ComputersSettings() {
   }
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
-        style={sideInsets}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
-      >
-        {!devices && !error ? (
-          <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-        ) : null}
-        {cloud ? (
-          <SettingsGroup>
-            <ComputerSizeRow target={ACCOUNT_SETTINGS} setting={cloud} />
-          </SettingsGroup>
-        ) : null}
-        {devices?.length === 0 && cloud === null ? (
-          <Text style={styles.secondary}>{t`No paired computers`}</Text>
-        ) : null}
-        {devices?.length ? (
-          <SettingsGroup label={cloud ? t`Your devices` : undefined}>
-            {devices.map((device) => {
-              const status = device.connected ? t`Connected` : t`Offline`;
-              return (
-                <SettingsRow
-                  key={device.deviceId}
-                  accessibilityRole="button"
-                  accessibilityLabel={t`Remove ${device.name}, ${status}`}
-                  disabled={removal.pending}
-                  onPress={() => confirmRemove(device)}
-                  title={device.name}
-                  value={status}
-                />
-              );
-            })}
-          </SettingsGroup>
-        ) : null}
-        {error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        ) : null}
-        {loadError ? (
-          <NativeActionButton
-            fill={false}
-            label={t`Retry`}
-            onPress={() => void Promise.all([devicesQuery.refetch(), cloudQuery.refetch()])}
-            prominence="secondary"
-          />
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
+    <SettingsScreen
+      contentContainerStyle={styles.content}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
+    >
+      {!devices && !error ? <LoadingIndicator accessibilityLabel={t`Loading…`} /> : null}
+      {cloud ? (
+        <SettingsGroup>
+          <ComputerSizeRow target={ACCOUNT_SETTINGS} setting={cloud} />
+        </SettingsGroup>
+      ) : null}
+      {devices?.length === 0 && cloud === null ? (
+        <Text style={styles.secondary}>{t`No paired computers`}</Text>
+      ) : null}
+      {devices?.length ? (
+        <SettingsGroup label={cloud ? t`Your devices` : undefined}>
+          {devices.map((device) => {
+            const status = device.connected ? t`Connected` : t`Offline`;
+            return (
+              <SettingsRow
+                key={device.deviceId}
+                accessibilityRole="button"
+                accessibilityLabel={t`Remove ${device.name}, ${status}`}
+                disabled={removal.pending}
+                onPress={() => confirmRemove(device)}
+                title={device.name}
+                value={status}
+              />
+            );
+          })}
+        </SettingsGroup>
+      ) : null}
+      {removal.error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : loadError ? (
+        <LoadFailure
+          message={loadError}
+          onRetry={() => void Promise.all([devicesQuery.refetch(), cloudQuery.refetch()])}
+        />
+      ) : null}
+    </SettingsScreen>
   );
 }
 
 function createStyles() {
   const tokens = mobileTokens();
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.groupedPage },
-    content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32, gap: 16 },
+    content: { gap: 16 },
     secondary: { color: native.secondaryLabel, fontSize: 15 },
     error: { color: tokens.destructive, fontSize: 15 },
   });

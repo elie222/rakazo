@@ -3,13 +3,15 @@ import type { TicketListScope, TicketStatus } from "@rakazo/contracts";
 import { TICKET_LIST_SCOPES, ticketInScope } from "@rakazo/contracts";
 import { useIsFocused } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import {
   HeaderAddButtonFallback,
   HeaderFilterMenuFallback,
 } from "../components/native/header-filter-menu";
 import { NativeActionButton } from "../components/native/native-action-button";
+import { EmptyState } from "../components/ui/empty-state";
 import { LoadFailure } from "../components/ui/load-failure";
+import { LoadingIndicator } from "../components/ui/loading-indicator";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { boardSections } from "../lib/board/board";
@@ -120,28 +122,18 @@ export default function BoardScreen() {
     !tickets || tickets.length === 0 ? (
       <View style={[styles.centered, sideInsets]}>
         {!tickets && (list.isFetching || !list.error) ? (
-          <ActivityIndicator color={native.secondaryLabel} />
+          <LoadingIndicator />
         ) : error ? (
-          <LoadFailure message={error} onRetry={() => void list.refetch()} />
+          <LoadFailure message={error} centered onRetry={() => void list.refetch()} />
         ) : (
-          <View style={styles.empty}>
-            <Text style={styles.message}>
-              {scope === "board" ? t`No tickets yet.` : t`No matching tickets`}
-            </Text>
-            {scope === "board" ? (
-              <NativeActionButton
-                label={t`New ticket`}
-                fill={false}
-                onPress={() => setCreating(true)}
-              />
-            ) : (
-              <NativeActionButton
-                label={t`Show all tickets`}
-                fill={false}
-                prominence="secondary"
-                onPress={() => setScope("board")}
-              />
-            )}
+          <EmptyState
+            message={scope === "board" ? t`No tickets yet.` : t`No matching tickets`}
+            action={
+              scope === "board"
+                ? { label: t`New ticket`, prominence: "primary", onPress: () => setCreating(true) }
+                : { label: t`Show all tickets`, onPress: () => setScope("board") }
+            }
+          >
             <NativeActionButton
               label={t`Refresh`}
               busy={refreshingEmpty}
@@ -149,7 +141,7 @@ export default function BoardScreen() {
               prominence="secondary"
               onPress={() => void refreshEmpty()}
             />
-          </View>
+          </EmptyState>
         )}
       </View>
     ) : (

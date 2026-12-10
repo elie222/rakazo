@@ -28,7 +28,6 @@ export function InboxHeader({
   toggleActivityMode,
   runCreateAction,
   columnInsets,
-  title,
   embedded = false,
   workspaceApps = [],
 }: {
@@ -37,7 +36,6 @@ export function InboxHeader({
   toggleActivityMode: () => void;
   runCreateAction: (action: CreateAction) => void;
   columnInsets: { left: number; right: number };
-  title?: ReactNode;
   embedded?: boolean;
   workspaceApps?: readonly WorkspaceAppDescriptor[];
 }) {
@@ -85,8 +83,6 @@ export function InboxHeader({
           </HeaderButton>
         </GlassSurface>
       )}
-      {/* The title gives way to the buttons when the column is narrow. */}
-      {title ? <View style={styles.headerTitle}>{title}</View> : null}
       <View style={styles.headerActions}>
         {workspaceApps.length > 0 ? (
           <GlassSurface

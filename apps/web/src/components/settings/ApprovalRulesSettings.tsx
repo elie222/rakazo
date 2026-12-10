@@ -337,10 +337,9 @@ function RuleControls({
         </ToggleGroup>
       )}
       <Button
-        variant="ghost"
+        variant="destructive-ghost"
         size="icon"
         aria-label={t`Remove ${label}`}
-        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive active:bg-destructive/20 dark:hover:bg-destructive/20 dark:active:bg-destructive/30"
         disabled={disabled}
         onClick={onRemove}
       >

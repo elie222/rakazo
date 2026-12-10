@@ -216,7 +216,7 @@
   "packages/adapters/src/providers/object-storage/s3/s3-object-storage.ts": 1,
   "packages/adapters/src/providers/voice/macos/macos-voice.ts": 1,
   "packages/adapters/src/providers/voice/openai-compatible/openai-compatible-voice.ts": 5,
-  "packages/adapters/src/routines/routine-watch.ts": 2,
+  "packages/adapters/src/routines/routine-watch.ts": 1,
   "packages/adapters/src/runs/assembly/run-assembly-capabilities.ts": 2,
   "packages/adapters/src/runs/assembly/run-assembly-records.ts": 1,
   "packages/adapters/src/runs/lifecycle/run-fail.ts": 2,

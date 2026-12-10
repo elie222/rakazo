@@ -478,6 +478,8 @@ export const ModelCatalogEntrySchema = z.object({
   /** Available through the deployment without a personal credential. */
   managed: z.boolean().optional(),
   creditOfferingId: Id.optional(),
+  /** The included model's name, which the deployment may set apart from the catalog's. */
+  offeringLabel: z.string().optional(),
   provider: z.string(),
   providerName: z.string().optional(),
   /** What a signed-in connection is called, by the plan people pay for. */

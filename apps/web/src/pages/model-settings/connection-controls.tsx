@@ -2,6 +2,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Disclosure,
+  Field,
+  FieldLabel,
   FormActions,
   Input,
   Label,
@@ -168,8 +170,13 @@ export function ConnectionControls({
         <div className="mt-5 first:mt-0">
           {needsRouting ? (
             <>
-              <label className="block text-body text-muted-foreground" htmlFor="model-account-id">
-                {needsProject ? <Trans>Project ID</Trans> : <Trans>Account ID</Trans>}
+              <Field>
+                <FieldLabel
+                  htmlFor="model-account-id"
+                  className="font-normal text-muted-foreground"
+                >
+                  {needsProject ? <Trans>Project ID</Trans> : <Trans>Account ID</Trans>}
+                </FieldLabel>
                 <Input
                   id="model-account-id"
                   value={needsProject ? projectId : accountId}
@@ -179,15 +186,16 @@ export function ConnectionControls({
                   autoComplete="off"
                   spellCheck={false}
                   size="lg"
-                  className="mt-2 text-foreground"
                 />
-              </label>
+              </Field>
               {needsGateway || needsProject ? (
-                <label
-                  className="mt-4 block text-body text-muted-foreground"
-                  htmlFor="model-gateway-id"
-                >
-                  {needsProject ? <Trans>Region</Trans> : <Trans>Gateway ID</Trans>}
+                <Field className="mt-4">
+                  <FieldLabel
+                    htmlFor="model-gateway-id"
+                    className="font-normal text-muted-foreground"
+                  >
+                    {needsProject ? <Trans>Region</Trans> : <Trans>Gateway ID</Trans>}
+                  </FieldLabel>
                   <Input
                     id="model-gateway-id"
                     value={needsProject ? region : gatewayId}
@@ -197,24 +205,22 @@ export function ConnectionControls({
                     autoComplete="off"
                     spellCheck={false}
                     size="lg"
-                    className="mt-2 text-foreground"
                   />
-                </label>
+                </Field>
               ) : null}
             </>
           ) : null}
           {acceptsKey ? (
-            <label
-              className={`block text-body text-muted-foreground ${needsRouting ? "mt-4" : ""}`}
-              htmlFor="model-api-key"
-            >
-              {credential?.hasKey ? (
-                <Trans>Replace API key</Trans>
-              ) : subscriptionSignIn ? (
-                <Trans>Or paste an API key</Trans>
-              ) : (
-                <Trans>API key</Trans>
-              )}
+            <Field className={needsRouting ? "mt-4" : undefined}>
+              <FieldLabel htmlFor="model-api-key" className="font-normal text-muted-foreground">
+                {credential?.hasKey ? (
+                  <Trans>Replace API key</Trans>
+                ) : subscriptionSignIn ? (
+                  <Trans>Or paste an API key</Trans>
+                ) : (
+                  <Trans>API key</Trans>
+                )}
+              </FieldLabel>
               <Input
                 id="model-api-key"
                 value={apiKey}
@@ -223,16 +229,14 @@ export function ConnectionControls({
                 type="password"
                 autoComplete="new-password"
                 size="lg"
-                className="mt-2 text-foreground"
               />
-            </label>
+            </Field>
           ) : null}
           {!credential && acceptsKey && modelsForProvider.length ? (
-            <label
-              className="mt-4 block text-body text-muted-foreground"
-              htmlFor="connection-model"
-            >
-              <Trans>Model</Trans>
+            <Field className="mt-4">
+              <FieldLabel htmlFor="connection-model" className="font-normal text-muted-foreground">
+                <Trans>Model</Trans>
+              </FieldLabel>
               <OptionSelect
                 id="connection-model"
                 aria-label={t`Model`}
@@ -248,9 +252,8 @@ export function ConnectionControls({
                 }}
                 disabled={busy}
                 size="lg"
-                className="mt-2 text-foreground"
               />
-            </label>
+            </Field>
           ) : null}
           {selected?.dataRetentionControl ? (
             <div className="mt-4 flex items-center justify-between gap-3">
@@ -311,8 +314,10 @@ export function ConnectionControls({
             </div>
           ) : null}
           {!credential && cliModels.length > 0 ? (
-            <label className="block text-body text-muted-foreground" htmlFor="connection-model">
-              <Trans>Model</Trans>
+            <Field>
+              <FieldLabel htmlFor="connection-model" className="font-normal text-muted-foreground">
+                <Trans>Model</Trans>
+              </FieldLabel>
               <OptionSelect
                 id="connection-model"
                 aria-label={t`Model`}
@@ -328,9 +333,8 @@ export function ConnectionControls({
                 }}
                 disabled={busy || cliProbing}
                 size="lg"
-                className="mt-2 text-foreground"
               />
-            </label>
+            </Field>
           ) : null}
           {cliModels.length > 0 ? (
             <FormActions>

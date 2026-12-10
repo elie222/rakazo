@@ -188,7 +188,7 @@ Run `pg_dump` as the owner. The app login would only dump rows it is allowed to 
 
 ## Database connections
 
-The API keeps a pool of 4 Postgres connections and the worker a pool of 8. `DB_POOL_MAX` sets both
+The API and worker each keep a pool of 8 Postgres connections by default. `DB_POOL_MAX` sets both
 to the same value, so size it for the worker: Graphile Worker needs at least 6, and the worker also
 holds three listening connections and a leadership connection.
 
