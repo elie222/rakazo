@@ -83,9 +83,7 @@ export async function loadApiBase() {
   } catch {
     // SecureStore is unavailable in some test / web hosts.
   }
-  await loadServerHeaders(apiBase);
-  await loadSavedServers();
-  await loadParkedAccounts();
+  await Promise.all([loadServerHeaders(apiBase), loadSavedServers(), loadParkedAccounts()]);
   setCachedApiBase(apiBase);
   try {
     const storedSpace = (await SecureStore.getItemAsync(SPACE_KEY)) ?? "";
