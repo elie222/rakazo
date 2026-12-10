@@ -694,13 +694,13 @@ describe("messaging another bot", () => {
     ],
   };
 
-  it("delivers the next update in a reply loop without starting another run", async () => {
+  it.each(["result", "fyi"] as const)("saves a quiet %s without a run", async (intent) => {
     const harness = deps(updateExchange);
     const sent = await messageBot(
       harness.deps,
       { ...run, sourceMessageId: "message-source" },
       sender,
-      { bot_id: "bot-target", message: "My notes include the report.", intent: "result" },
+      { bot_id: "bot-target", message: "My notes include the report.", intent },
     );
 
     expect(sent).toMatchObject({ ok: true });
@@ -783,7 +783,7 @@ describe("messaging another bot", () => {
     expect(harness.tx.run.create).toHaveBeenCalledOnce();
   });
 
-  it("links a result sent in reply to an update to the still-open request", async () => {
+  it.each(["result", "fyi"] as const)("links a %s to the still-open request", async (intent) => {
     const harness = deps({
       ...updateExchange,
       hopBlocks: [
@@ -815,7 +815,7 @@ describe("messaging another bot", () => {
     await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
       bot_id: "bot-target",
       message: "The appointment is on Friday.",
-      intent: "result",
+      intent,
     });
 
     expect(harness.tx.message.create).toHaveBeenCalledWith(

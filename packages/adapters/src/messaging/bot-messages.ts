@@ -408,14 +408,22 @@ export async function messageBot(
               })
             )?.id
           : undefined;
-        // An interim update's link must not mask the original request the result answers.
+        const returningUpdate =
+          returnFrom === undefined &&
+          sourceContext?.fromBotId === target.id &&
+          sourceContext.repliesToOwnUpdate &&
+          isQuietPeerUpdate(sourceContext.intent) &&
+          isQuietPeerUpdate(intent) &&
+          !hasFiles;
+        // An interim update's link must not mask the original request the delivery answers.
         const repliesToRequest =
           replyToPeer !== undefined &&
           (sourceContext?.intent === undefined ||
             sourceContext.intent === "request" ||
             sourceContext.intent === "question");
         const openRequest =
-          !repliesToRequest && (intent === "result" || intent === "status")
+          !repliesToRequest &&
+          (intent === "result" || intent === "status" || (intent === "fyi" && returningUpdate))
             ? await findOpenRequestTo(tx, targetThreadId, sender.id)
             : "none";
         const inferredRequestId = typeof openRequest === "object" ? openRequest.id : undefined;
@@ -423,12 +431,8 @@ export async function messageBot(
         // Keep the message in both chats, but don't wake the same peer to answer an
         // update to an update. Requests, their answers and attachments still wake the peer.
         const stopUpdateLoop =
-          returnFrom === undefined &&
-          sourceContext?.fromBotId === target.id &&
-          sourceContext.repliesToOwnUpdate &&
-          isQuietPeerUpdate(sourceContext.intent) &&
-          isQuietPeerUpdate(intent, Boolean(inferredRequestId)) &&
-          !hasFiles &&
+          returningUpdate &&
+          inferredRequestId === undefined &&
           !(await runTurnedToUser(tx, run, { includeQueuedMessages: false }));
         const unreadWithoutRun = stopUpdateLoop && openRequest === "unknown";
         const inboundBlock: MessageBlock = {
