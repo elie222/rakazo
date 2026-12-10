@@ -204,7 +204,14 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     markedUnreadMessageId,
     markUnreadFrom,
     markReadIfVisible,
-  } = useThreadRead({ botId, groupId, focused, readOnly, displayedSeq });
+  } = useThreadRead({
+    botId,
+    groupId,
+    focused,
+    readOnly,
+    displayedSeq,
+    snapshotReady: snap !== null,
+  });
   const markCaughtUp = () => setReadBoundary({ visit: readVisit.current.visit, seq: null });
   const artifactTarget: MobileArtifactTarget | undefined = groupId
     ? { groupId }

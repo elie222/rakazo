@@ -13,9 +13,14 @@ const state = vi.hoisted(() => ({
   focused: true,
 }));
 
-vi.mock("expo-router", () => ({
-  useNavigation: () => ({ isFocused: () => state.focused }),
-}));
+vi.mock("expo-router", () => {
+  // Real `useNavigation()` returns a stable object; keep the mock stable too so effect deps
+  // only change for real inputs.
+  let navigation: { isFocused: () => boolean } | undefined;
+  return {
+    useNavigation: () => (navigation ??= { isFocused: () => state.focused }),
+  };
+});
 vi.mock("react-native", () => ({
   Alert: { alert: state.alert },
   AppState: { currentState: "active" },
@@ -29,7 +34,13 @@ vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) 
 import { useThreadRead } from "./thread-read";
 
 type ThreadRead = ReturnType<typeof useThreadRead>;
-type Props = { botId?: string; groupId?: string; focused: boolean; displayedSeq?: number };
+type Props = {
+  botId?: string;
+  groupId?: string;
+  focused: boolean;
+  displayedSeq?: number;
+  snapshotReady?: boolean;
+};
 
 let root: Root;
 let latest: ThreadRead;
@@ -179,4 +190,26 @@ it("acknowledges again when the rendered frontier advances while the chat stays 
   const caps = readCalls.map(([, input]) => (input as { displayedSeq?: number }).displayedSeq);
   expect(caps).toContain(10);
   expect(caps).toContain(11);
+});
+
+it("waits for the snapshot frontier before the first acknowledgement (#8449)", async () => {
+  state.rpc.mockResolvedValue({ unreadAfterSeq: 10 });
+  // The screen focuses before the cached snapshot has hydrated: an immediate ack must not be
+  // sent uncapped, because it would read past the frontier that is about to render.
+  render({ botId: "bot-1", focused: true, snapshotReady: false });
+  act(() => latest.markReadIfVisible());
+  await flush();
+  expect(calls("threads/markRead")).toBe(0);
+
+  // Once the cached transcript is committed, the effect acknowledges exactly its frontier.
+  render({ botId: "bot-1", focused: true, snapshotReady: true, displayedSeq: 10 });
+  await flush();
+  expect(state.rpc).toHaveBeenCalledWith("threads/markRead", { botId: "bot-1", displayedSeq: 10 });
+});
+
+it("acknowledges without a cap once an empty snapshot is ready", async () => {
+  state.rpc.mockResolvedValue({ unreadAfterSeq: null });
+  render({ botId: "bot-1", focused: true, snapshotReady: true });
+  await flush();
+  expect(state.rpc).toHaveBeenCalledWith("threads/markRead", { botId: "bot-1" });
 });

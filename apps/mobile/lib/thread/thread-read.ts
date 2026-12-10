@@ -19,6 +19,7 @@ export function useThreadRead({
   focused,
   readOnly,
   displayedSeq,
+  snapshotReady = true,
 }: {
   botId?: string;
   groupId?: string;
@@ -26,6 +27,11 @@ export function useThreadRead({
   readOnly: boolean;
   /** Highest message sequence currently rendered for this chat. */
   displayedSeq?: number;
+  /**
+   * Whether a snapshot for this chat has been committed. Until then the rendered frontier is
+   * unknown, so an acknowledgement would be uncapped and could over-read (#8449).
+   */
+  snapshotReady?: boolean;
 }) {
   const { t } = useLingui();
   const navigation = useNavigation();
@@ -34,6 +40,9 @@ export function useThreadRead({
   // Highest rendered sequence seen on the latest render, read by the stable ack callback.
   const displayedSeqRef = useRef<number | undefined>(displayedSeq);
   displayedSeqRef.current = displayedSeq;
+  // Whether a snapshot has been committed, read by the stable ack callback.
+  const snapshotReadyRef = useRef(snapshotReady);
+  snapshotReadyRef.current = snapshotReady;
   // Cap already sent for the current visit/target, so a re-render does not re-ack the same frontier.
   const readAckedSeq = useRef<number | undefined>(undefined);
   // What the user had read up to when this chat opened; the "New" divider follows it all visit.
@@ -95,6 +104,10 @@ export function useThreadRead({
       return;
     const target = groupId ?? botId;
     if (!target) return;
+    // Before the first snapshot commits the rendered frontier is unknown. Defer the visit's ack
+    // rather than sending an uncapped read that could pass the cached transcript (#8449). The
+    // readiness effect below retries once the snapshot (and its cap) is available.
+    if (!snapshotReadyRef.current) return;
     // Cap the ack at the frontier actually rendered. A cached snapshot behind the
     // server must not acknowledge unseen messages (rakazo#8449).
     const cap = displayedSeqRef.current;
@@ -138,12 +151,13 @@ export function useThreadRead({
       });
   }, [botId, groupId, navigation, readInOrder, readOnly]);
 
-  // Once a refreshed/longer transcript renders a new frontier while the chat stays open,
-  // acknowledge through it so the capped read advances and the unread state clears.
+  // Once the snapshot is ready, and again when a refreshed/longer transcript renders a new
+  // frontier while the chat stays open, acknowledge through it so the capped read advances and
+  // the unread state clears. An empty ready snapshot has no cap and reads to latest as before.
   useEffect(() => {
-    if (displayedSeq === undefined) return;
+    if (!snapshotReady) return;
     markReadIfVisible();
-  }, [displayedSeq, markReadIfVisible]);
+  }, [snapshotReady, displayedSeq, markReadIfVisible]);
 
   return {
     threadKey,
