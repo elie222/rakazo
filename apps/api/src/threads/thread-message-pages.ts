@@ -74,31 +74,39 @@ export async function loadMessagePage(
   }
 
   let cursor = before;
+  const savedUpdates: MessageRow[] = [];
   while (true) {
+    const remaining = pageSize - savedUpdates.length;
     const rows = await prisma.message.findMany({
       where: {
         threadId,
         ...(cursor === undefined ? {} : { seq: { lt: cursor } }),
       },
       orderBy: { seq: "desc" },
-      take: pageSize + 1,
+      take: remaining + 1,
       include: { replyTo: { select: replySelection } },
     });
-    const hasOlder = rows.length > pageSize;
-    const pageRows = rows.slice(0, pageSize).reverse();
+    const hasOlder = rows.length > remaining;
+    const pageRows = rows.slice(0, remaining).reverse();
     const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
-    // Skip pages of quiet receipts by default. Unread receipts belong in the snapshot.
-    const hasSubstantive = visibleRows.some((row) => {
-      const blocks = storedMessageBlocks(row);
-      return !isPeerReceiptBlocks(blocks) || peerReceiptMarksUnread(blocks);
-    });
-    if (hasSubstantive || includePeerReceipts || !hasOlder || includePeerRuns) {
+    const keepPage =
+      includePeerReceipts ||
+      includePeerRuns ||
+      !hasOlder ||
+      visibleRows.some((row) => !isPeerReceiptBlocks(storedMessageBlocks(row)));
+    // Carry saved updates across receipt-only pages without using the viewer's read state,
+    // which can change while the chat opens. Each carried update uses one place in the page.
+    const pageMessages = keepPage
+      ? visibleRows
+      : visibleRows.filter((row) => peerReceiptMarksUnread(storedMessageBlocks(row)));
+    if (keepPage || pageMessages.length === remaining) {
       return {
         threadId,
-        messages: await toThreadMessages(prisma, visibleRows),
+        messages: await toThreadMessages(prisma, [...pageMessages, ...savedUpdates.reverse()]),
         olderCursor: hasOlder ? (pageRows[0]?.seq ?? null) : null,
       };
     }
+    savedUpdates.push(...pageMessages.reverse());
     cursor = pageRows[0]?.seq;
   }
 }

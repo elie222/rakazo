@@ -115,6 +115,28 @@ describe("unreadDividerMessageId", () => {
     expect(unreadDividerMessageId(latestPage, 1, 80)).toBe("unread");
   });
 
+  it("places the divider above an unread bot reply ahead of the saved unread update", () => {
+    const latestPage = [
+      { id: "reply", role: "bot", seq: 80, blocks: [{ kind: "text", text: "I filed it." }] },
+      {
+        id: "unread",
+        role: "user",
+        seq: 81,
+        blocks: [
+          {
+            kind: "bot_message_received",
+            fromBotId: "bot-reviewer",
+            fromBotName: "Reviewer",
+            text: "The review is finished.",
+            markUnread: true,
+          },
+        ],
+      },
+    ];
+
+    expect(unreadDividerMessageId(latestPage, 1, 80)).toBe("reply");
+  });
+
   it("doesn't wait when the loaded page starts with a hidden message right after the cursor", () => {
     // The page starts at seq 50, a hidden tool message; only the reply at 51 is visible.
     expect(unreadDividerMessageId([{ id: "m51", role: "bot", seq: 51 }], 49, 50)).toBe("m51");

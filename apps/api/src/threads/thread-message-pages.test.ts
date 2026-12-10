@@ -745,17 +745,24 @@ describe("thread message pages", () => {
     createdAt: new Date(`2026-08-16T00:00:0${seq}.000Z`),
   });
 
-  it("keeps a receipt-only newest page with an unread update and an older cursor", async () => {
-    const older = {
-      ...peerReceipt(1),
+  it("carries a saved update across quiet pages to the latest ordinary reply", async () => {
+    const reply = {
+      ...peerReceipt(2),
       role: "bot",
       runId: null,
       blocks: [{ kind: "text", text: "Older visible answer." }],
     };
-    const findMany = vi
-      .fn()
-      .mockResolvedValueOnce([peerReceipt(3, true), peerReceipt(2), older])
-      .mockResolvedValueOnce([older]);
+    const rows = [
+      peerReceipt(6, true),
+      peerReceipt(5),
+      peerReceipt(4),
+      peerReceipt(3),
+      reply,
+      { ...reply, id: "message-1", seq: 1 },
+    ];
+    const findMany = vi.fn(async ({ where, take }) =>
+      rows.filter((row) => row.seq < (where.seq?.lt ?? Number.POSITIVE_INFINITY)).slice(0, take),
+    );
     const prisma = {
       message: { findMany },
       run: { findMany: vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]) },
@@ -765,7 +772,7 @@ describe("thread message pages", () => {
 
     expect(page.messages.map((message) => message.id)).toEqual([
       "message-receipt-2",
-      "message-receipt-3",
+      "message-receipt-6",
     ]);
     expect(page.messages[1]?.blocks[0]).toMatchObject({ markUnread: true });
     expect(page.olderCursor).toBe(2);
@@ -774,6 +781,22 @@ describe("thread message pages", () => {
     expect(findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({ where: { threadId: "thread-1", seq: { lt: 2 } } }),
     );
+  });
+
+  it("uses the page limit across multiple pages of saved updates", async () => {
+    const findMany = vi
+      .fn()
+      .mockResolvedValueOnce([peerReceipt(6, true), peerReceipt(5), peerReceipt(4, true)])
+      .mockResolvedValueOnce([peerReceipt(4, true), peerReceipt(3, true)]);
+    const prisma = {
+      message: { findMany },
+      run: { findMany: vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]) },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 2);
+
+    expect(page.messages.map((message) => message.seq)).toEqual([4, 6]);
+    expect(page.olderCursor).toBe(4);
   });
 
   it("returns a receipt-only page when the client displays peer receipts", async () => {
