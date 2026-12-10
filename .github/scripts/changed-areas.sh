@@ -107,7 +107,7 @@ while IFS= read -r file; do
   esac
   case "$file" in
     apps/*/package.json | packages/*/package.json) ;;
-    .agents/* | .claude/* | apps/mobile/*) continue ;;
+    .agents/* | .claude/* | apps/mobile/* | apps/cli/*) continue ;;
     # The production build checks the bundle budget; the other repo checks run on every pull request.
     scripts/checks/bundle-size*) web=true; continue ;;
     scripts/checks/*) continue ;;
@@ -115,12 +115,13 @@ while IFS= read -r file; do
     .github/workflows/ci.yml | .github/workflows/test-suites.yml | .github/workflows/playwright.yml) ;;
     .github/workflows/*) continue ;;
     apps/www/* | docs/*) continue ;;
-    apps/web/* | apps/desktop/* | packages/ui-web/* | packages/chat-ui/*)
+    apps/web/* | packages/ui-web/* | packages/chat-ui/*)
       web=true
       e2e=true
       continue
       ;;
-    apps/exact/* | apps/worker/* | infra/compose/* | scripts/feature-map/*)
+    # Electron-only code and translation catalogs never affect the English browser smoke suite.
+    apps/desktop/* | packages/i18n/locales/* | apps/exact/* | apps/worker/* | infra/compose/* | scripts/feature-map/*)
       web=true
       continue
       ;;
