@@ -54,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Instructions that contain a short command variable value, such as `dev` or `1`, are no longer refused as containing credentials.
 - Requesting a takeover keeps the computer running and its browsers open, so **Take control** works.
+- Approvals to use this computer are kept across API restarts and unrelated settings changes. Turning computer access off and on still asks again.
 - Blocked keyless web searches fail over to the next configured search provider.
 - Bots on local-vm computers can use the page browser tools and fill saved website logins.
 - A Slack workspace can no longer be connected to a bot in a paused or deleting Space.
