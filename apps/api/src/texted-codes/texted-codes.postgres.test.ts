@@ -367,7 +367,6 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     await system.organization.deleteMany({
       where: { members: { some: { userId: { in: users } } } },
     });
-    await system.textedCodeUse.deleteMany({ where: { userId: { in: users } } });
     await system.user.deleteMany({ where: { id: { in: users } } });
     await prisma.$disconnect();
     await db.pool.end();
@@ -1992,6 +1991,16 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       paired: true,
       senders: [],
     });
+  });
+
+  it("removes a deleted account's code records with it", async () => {
+    const ada = await person("ada");
+    const relay = await pair(ada);
+    await pairSender(ada, "FINCHBANK");
+    expect(await post(relay, await codeCard(ada))).toMatchObject({ status: "filled" });
+    await system.organization.deleteMany({ where: { members: { some: { userId: ada.userId } } } });
+    await system.user.delete({ where: { id: ada.userId } });
+    expect(await system.textedCodeUse.count({ where: { userId: ada.userId } })).toBe(0);
   });
 
   it("keeps each person's relay rows to themselves", async () => {

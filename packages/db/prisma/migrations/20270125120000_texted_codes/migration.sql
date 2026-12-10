@@ -119,6 +119,9 @@ ALTER TABLE "texted_code_relays" ADD CONSTRAINT "texted_code_relays_userId_fkey"
 ALTER TABLE "texted_code_senders" ADD CONSTRAINT "texted_code_senders_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "texted_code_uses" ADD CONSTRAINT "texted_code_uses_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "run_login_fills" ADD CONSTRAINT "run_login_fills_runId_fkey" FOREIGN KEY ("runId") REFERENCES "runs"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey

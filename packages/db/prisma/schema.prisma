@@ -136,6 +136,7 @@ model User {
   vaultCredentials VaultCredential[]
   textedCodeRelay  TextedCodeRelay?
   textedCodeSenders TextedCodeSender[]
+  textedCodeUses   TextedCodeUse[]
   agentSecrets               AgentSecret[]
   createdTickets              Ticket[]                     @relation("TicketCreatorUser")
   ticketComments              TicketComment[]              @relation("TicketCommentAuthorUser")
@@ -3395,6 +3396,7 @@ model TextedCodeUse {
   cardId   String    @unique
   relayId  String
   userId   String
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   usedAt   DateTime  @default(now())
   /// When the code was typed into the card, by the relay or by the person's tap.
   filledAt DateTime?
