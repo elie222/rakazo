@@ -11,7 +11,12 @@ import {
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { loadMessageAuthors, storedMessageBlocks, storedReplyQuotes } from "@rakazo/db";
+import {
+  IsolationError,
+  loadMessageAuthors,
+  storedMessageBlocks,
+  storedReplyQuotes,
+} from "@rakazo/db";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 
@@ -125,6 +130,20 @@ export async function loadWaitingAskMessages(
       storedMessageBlocks(row).some((block) => block.kind === "ask" && block.status !== "answered"),
     ),
   );
+}
+
+/** A bot message in the thread that shows a connected app's card; any other message is not found. */
+export async function loadAppCardMessage(
+  prisma: PrismaClient,
+  threadId: string,
+  messageId: string,
+): Promise<ThreadMessage> {
+  const row = await prisma.message.findFirst({ where: { id: messageId, threadId, role: "bot" } });
+  if (!row || !storedMessageBlocks(row).some((block) => block.kind === "app"))
+    throw new IsolationError();
+  const [message] = await toThreadMessages(prisma, [row]);
+  if (!message) throw new IsolationError();
+  return message;
 }
 
 export async function loadAllMessages(

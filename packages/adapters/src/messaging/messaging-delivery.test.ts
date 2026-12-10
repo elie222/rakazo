@@ -2296,6 +2296,37 @@ describe("deliverRun for team chat", () => {
     expect(sendJobs(t)).toEqual([]);
   });
 
+  it("points a connected app's card to the conversation's page in the app", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      replies: [
+        {
+          id: "card-1",
+          blocks: [
+            {
+              kind: "app",
+              artifactId: "artifact-1",
+              server: "Shop",
+              tool: "checkout",
+              toolArguments: {},
+              toolResult: {},
+            },
+          ],
+        },
+        text("m-1", "Approve the order in the card."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(requests(t)).toEqual([
+      {
+        threadId: teamThread,
+        body: "Approve the order in the card.\nA connected app sent a card. Open it in the app: https://app.example.test/app/c/conv-1?space=ws-1&card=card-1",
+        idempotencyKey: "external-message:em-1",
+      },
+    ]);
+  });
+
   it.each([false, true])(
     "delivers product cards to a team thread with trailing text: %s",
     async (trailingText) => {

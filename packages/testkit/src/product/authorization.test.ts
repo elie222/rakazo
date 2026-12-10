@@ -949,6 +949,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["externalConversations/updatePolicy"],
       ["externalConversations/botChoices", { externalConversationId: "missing-conversation" }],
       ["externalConversations/asks", { externalConversationId: "missing-conversation" }],
+      [
+        "externalConversations/card",
+        { externalConversationId: "missing-conversation", messageId: "missing-message" },
+      ],
       ["externalConversations/answer"],
       ["agentSecrets/list"],
       ["agentSecrets/put"],

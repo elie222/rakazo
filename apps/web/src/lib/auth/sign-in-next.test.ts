@@ -55,6 +55,9 @@ it("returns to a page open on its own, in its Space", () => {
 
 it("returns to a team-chat conversation's waiting requests, in its Space", () => {
   expect(signInNext("/app/c/conv-1?space=space_1")).toBe("/app/c/conv-1?space=space_1");
+  expect(signInNext("/app/c/conv-1?space=space_1&card=msg_1")).toBe(
+    "/app/c/conv-1?space=space_1&card=msg_1",
+  );
   for (const next of ["/app/c/conv-1?next=//evil.test", "/app/c/../admin"])
     expect(signInNext(next)).toBeNull();
 });

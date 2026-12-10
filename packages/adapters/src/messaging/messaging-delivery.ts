@@ -1,6 +1,10 @@
 import { messagingReplyJobKey } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { externalConversationAsksPath, pageWebAppUrl } from "@rakazo/contracts";
+import {
+  externalConversationAsksPath,
+  externalConversationCardPath,
+  pageWebAppUrl,
+} from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   BOT_MESSAGE_MAX_HOPS,
@@ -610,19 +614,24 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
+    const cards =
+      run.status === "completed"
+        ? this.teamChatCardText(reply, message.externalConversation.id, run.spaceId)
+        : "";
+    const text = [body, cards].filter(Boolean).join("\n");
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       const claimed = await tx.externalMessage.updateMany({
         where: { id: message.id, status: "running" },
         data: { status: "delivered" },
       });
-      if (claimed.count !== 1 || !body) return false;
+      if (claimed.count !== 1 || !text) return false;
       const baseKey =
         run.status === "completed"
           ? `external-message:${message.id}`
           : `external-message:${message.id}:failure`;
       const parts = splitOutboundBody(
         this.platformFor(message.externalConversation.provider)?.outbound,
-        body,
+        text,
       );
       await this.recordIn(
         tx,
@@ -781,6 +790,26 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     // A reply that only shows a page still sends it.
     const text = teamChatResponseText(blocks, run.bot.name, allowSilence || Boolean(cards));
     return [pageLinksAsTitles(text, link), cards].filter(Boolean).join("\n");
+  }
+
+  /**
+   * A line for each connected app's card a team-chat reply showed, linking to it on the
+   * conversation's page in the app, where only the member who linked the conversation can open it.
+   */
+  private teamChatCardText(
+    reply: TeamChatReply | undefined,
+    externalConversationId: string,
+    spaceId: string,
+  ): string {
+    const origin = this.deps.webOrigin;
+    const lines = (reply?.cards ?? []).map((messageId) =>
+      chatAppCardText(
+        origin &&
+          new URL(externalConversationCardPath(externalConversationId, spaceId, messageId), origin)
+            .href,
+      ),
+    );
+    return [...new Set(lines)].join("\n");
   }
 
   private async findExternalOrigin(sourceMessageId: string | null) {
