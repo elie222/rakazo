@@ -94,13 +94,9 @@ export async function loadMessagePage(
       visibleRows.some((row) => !isPeerReceiptBlocks(storedMessageBlocks(row)));
     // Carry saved updates across receipt-only pages without using the viewer's read state,
     // which can change while the chat opens. Each carried update uses one place in the page.
-    const eligible =
-      keepPage && savedUpdates.length === 0
-        ? visibleRows
-        : visibleRows.filter((row) => {
-            const blocks = storedMessageBlocks(row);
-            return !isPeerReceiptBlocks(blocks) || peerReceiptMarksUnread(blocks);
-          });
+    const eligible = keepPage
+      ? visibleRows
+      : visibleRows.filter((row) => peerReceiptMarksUnread(storedMessageBlocks(row)));
     const pageMessages = eligible.slice(-remaining);
     if (keepPage || pageMessages.length === remaining) {
       const oldestConsumed = eligible.length > remaining ? pageMessages[0] : pageRows[0];

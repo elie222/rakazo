@@ -784,6 +784,28 @@ describe("thread message pages", () => {
     );
   });
 
+  it("keeps a file receipt alongside a carried update when reopening a chat", async () => {
+    const receipt = peerReceipt(2);
+    const file = { kind: "file", artifactId: "file-1", name: "report.txt", mimeType: "text/plain" };
+    const findMany = vi
+      .fn()
+      .mockResolvedValueOnce([peerReceipt(5, true), peerReceipt(4), peerReceipt(3), receipt])
+      .mockResolvedValueOnce([
+        { ...receipt, blocks: [...receipt.blocks, file] },
+        { ...peerReceipt(1), role: "bot", runId: null, blocks: [{ kind: "text", text: "Done." }] },
+      ]);
+    const prisma = {
+      message: { findMany },
+      run: { findMany: vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]) },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 3);
+
+    expect(page.messages.map((message) => message.seq)).toEqual([1, 2, 5]);
+    expect(page.messages[1]?.blocks).toContainEqual(file);
+    expect(page.olderCursor).toBeNull();
+  });
+
   it("uses the page limit across multiple pages of saved updates", async () => {
     const findMany = vi
       .fn()
