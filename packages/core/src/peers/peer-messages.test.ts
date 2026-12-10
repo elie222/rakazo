@@ -46,3 +46,56 @@ describe("peer conversations", () => {
     expect(peerConversations([plainText])).toEqual([]);
   });
 });
+
+describe("events in peer conversations", () => {
+  const sentEvent = message("m_e1", "2026-08-25T10:00:30.000Z", [
+    {
+      kind: "bot_event_sent",
+      eventId: "ev_1",
+      event: "ops.server.disk.measured",
+      toBots: [
+        { botId: "b_2", botName: "Analyst" },
+        { botId: "b_4", botName: "Archivist" },
+      ],
+    },
+  ]);
+  const receivedEvent = message("m_e2", "2026-08-25T10:03:00.000Z", [
+    {
+      kind: "bot_event_received",
+      eventId: "ev_2",
+      event: "analyst.report.disk.written",
+      fromBotId: "b_2",
+      fromBotName: "Analyst",
+    },
+  ]);
+
+  it("puts one sent event in the history with each bot it woke, in time order", () => {
+    const conversations = peerConversations([sentToAnalyst, sentEvent, replyFromAnalyst]);
+    const analyst = conversations.find((c) => c.peerBotId === "b_2");
+    expect(analyst?.messages.map((m) => m.event?.eventId ?? m.text)).toEqual([
+      "chart q3",
+      "ev_1",
+      "done",
+    ]);
+    expect(conversations.find((c) => c.peerBotId === "b_4")?.messages).toEqual([
+      expect.objectContaining({
+        direction: "sent",
+        event: { eventId: "ev_1", event: "ops.server.disk.measured" },
+      }),
+    ]);
+  });
+
+  it("gives a pair that only exchanged events its own history", () => {
+    expect(peerConversations([receivedEvent])).toEqual([
+      expect.objectContaining({
+        peerBotId: "b_2",
+        messages: [
+          expect.objectContaining({
+            direction: "received",
+            event: expect.objectContaining({ eventId: "ev_2" }),
+          }),
+        ],
+      }),
+    ]);
+  });
+});

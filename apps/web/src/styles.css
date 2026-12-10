@@ -162,3 +162,13 @@ body,
     transform: scale(1.12);
   }
 }
+
+/* A bot in the event view lighting up as the event reaches it (pages/shell/events/BotEventOverlay.tsx). */
+@keyframes rk-event-arrive {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--event-color) 60%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}

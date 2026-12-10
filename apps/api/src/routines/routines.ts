@@ -11,12 +11,20 @@ import {
   routineComputerFingerprint,
   routineGroupThreadId,
   routineRunModelPin,
+  storedBotEvents,
 } from "@rakazo/adapters";
-import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
+import type {
+  Actor,
+  CreateRoutineInput,
+  LabFeature,
+  Routine,
+  RoutineSpaceEvent,
+} from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
+  resolveLabs,
 } from "@rakazo/contracts";
 import {
   ClientError,
@@ -87,6 +95,7 @@ export function routineRowData(
     messageProvider: input.messageProvider,
     emailSenders: input.emailSenders,
     eventFilters: input.eventFilters as Prisma.InputJsonValue,
+    spaceEvents: input.spaceEvents as Prisma.InputJsonValue,
     modelProvider: input.modelProvider,
     modelId: input.modelId,
     thinkingLevel: input.thinkingLevel,
@@ -124,6 +133,7 @@ export function mapRoutine(row: {
   messageProvider: string | null;
   emailSenders: string | null;
   eventFilters: unknown;
+  spaceEvents?: unknown;
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -155,6 +165,7 @@ export function mapRoutine(row: {
       { table: "routines", column: "eventFilters", id: row.id },
       { fallback: {} },
     ),
+    spaceEvents: storedBotEvents(row),
     modelProvider: row.modelProvider ? canonicalPiProviderId(row.modelProvider) : null,
     modelId: row.modelId ?? null,
     thinkingLevel: (row.thinkingLevel as Routine["thinkingLevel"]) ?? null,
@@ -462,4 +473,57 @@ export async function createRoutineTestRun(
     },
     select: { ...testRunSelect, status: true },
   });
+}
+
+async function assertBotEventsLab(
+  prisma: PrismaClient,
+  deploymentLabs: readonly LabFeature[] | undefined,
+  userId: string,
+): Promise<void> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { labs: true } });
+  if (!resolveLabs(user?.labs, deploymentLabs).includes("bot_events")) {
+    throw new ClientError("FORBIDDEN", "Bot events are not enabled for this account");
+  }
+}
+
+/**
+ * The delivery runs as the bot's creator, so a routine may listen only to its owner's bots. Only
+ * triggers it adds need the lab and a bot that isn't archived, so a saved one never blocks an edit.
+ */
+export async function assertSpaceEventTriggers(
+  prisma: PrismaClient,
+  actor: Actor,
+  bot: { userId: string },
+  spaceEvents: readonly RoutineSpaceEvent[],
+  options: { deploymentLabs?: readonly LabFeature[]; saved?: readonly RoutineSpaceEvent[] } = {},
+): Promise<void> {
+  if (spaceEvents.length === 0) return;
+  if (actor.userId !== bot.userId) {
+    throw new ClientError(
+      "FORBIDDEN",
+      "Only the bot's creator can add a bot event trigger to its routines.",
+    );
+  }
+  const added = spaceEvents.filter(
+    (trigger) =>
+      !options.saved?.some(
+        (saved) => saved.botId === trigger.botId && saved.topic === trigger.topic,
+      ),
+  );
+  if (added.length > 0) await assertBotEventsLab(prisma, options.deploymentLabs, actor.userId);
+  const botIds = [...new Set(spaceEvents.map((trigger) => trigger.botId))];
+  const owned = await prisma.bot.findMany({
+    where: { id: { in: botIds }, spaceId: actor.spaceId, userId: actor.userId },
+    select: { id: true, archivedAt: true },
+  });
+  if (owned.length !== botIds.length) {
+    throw new ClientError("BAD_REQUEST", "A routine can listen only to your own bots' events.");
+  }
+  const archived = new Set(owned.filter((row) => row.archivedAt).map((row) => row.id));
+  if (added.some((trigger) => archived.has(trigger.botId))) {
+    throw new ClientError(
+      "BAD_REQUEST",
+      "An archived bot sends no events, so a routine can't listen for them.",
+    );
+  }
 }

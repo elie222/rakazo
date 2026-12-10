@@ -463,3 +463,23 @@ describe("a member's private chat", () => {
     expect(mocks.findPostableGroup).not.toHaveBeenCalled();
   });
 });
+
+describe("sending a bot event", () => {
+  const owned = (ctx: RunContext) =>
+    ({ ...ctx, bot: { ...ctx.bot, userId: "user-1" } }) as unknown as RunContext;
+  const send = (ctx: RunContext, data: unknown = { status: "full" }) =>
+    messagingTools.emit_event!(
+      ctx,
+      callWith("emit_event", { topic: "server.disk.measured", data }),
+    );
+
+  it("sends nothing from another member's run or with a secret", async () => {
+    const { ctx } = context("computer-team");
+    const othersBot = { ...ctx, bot: { ...ctx.bot, userId: "user-2" } } as unknown as RunContext;
+    expect(await send(othersBot)).toEqual({ error: expect.stringContaining("owner") });
+    const withSecret = { ...owned(ctx), secrets: ["hunter2-token-value"] } as RunContext;
+    expect(await send(withSecret, { key: "hunter2-token-value" })).toEqual({
+      error: expect.stringContaining("Nothing was sent."),
+    });
+  });
+});

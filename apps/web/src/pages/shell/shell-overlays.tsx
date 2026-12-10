@@ -20,6 +20,9 @@ const SettingsOverlay = lazyOverlay(() =>
 const PeerMessagesOverlay = lazyOverlay(() =>
   import("../settings/PeerMessagesOverlay").then((module) => module.PeerMessagesOverlay),
 );
+const BotEventOverlay = lazyOverlay(() =>
+  import("./events/BotEventOverlay").then((module) => module.BotEventOverlay),
+);
 const PluginsOverlay = lazyOverlay(() =>
   import("../plugins/PluginsOverlay").then((module) => module.PluginsOverlay),
 );
@@ -150,6 +153,8 @@ export function SettingsOverlays({
   messagingEnabled,
   peerConversation,
   setPeerConversation,
+  botEventId,
+  setBotEventId,
   active,
   peerBot,
   openNewSpace,
@@ -173,7 +178,9 @@ export function SettingsOverlays({
   setBootstrapMe: (update: (prev: Me | null | undefined) => Me | null | undefined) => void;
   messagingEnabled: boolean;
   peerConversation: { peerBotId: string; peerBotName: string } | null;
-  setPeerConversation: (peer: null) => void;
+  setPeerConversation: (peer: { peerBotId: string; peerBotName: string } | null) => void;
+  botEventId: string | null;
+  setBotEventId: (eventId: string | null) => void;
   active: Bot | undefined;
   peerBot: (botId: string) => { color: string; avatarSet?: BotAvatarSet } | undefined;
   openNewSpace: () => void;
@@ -273,7 +280,26 @@ export function SettingsOverlays({
           peerBotName={peerConversation.peerBotName}
           peerBotColor={peerBot(peerConversation.peerBotId)?.color ?? FALLBACK_BOT_COLOR}
           peerBotAvatarSet={peerBot(peerConversation.peerBotId)?.avatarSet}
+          onOpenEvent={setBotEventId}
           onClose={() => setPeerConversation(null)}
+        />
+      ) : null}
+      {botEventId && active ? (
+        <BotEventOverlay
+          botId={active.id}
+          botName={active.name}
+          eventId={botEventId}
+          from={peerConversation}
+          peerBot={peerBot}
+          onOpenPeer={(peer) => {
+            setBotEventId(null);
+            setPeerConversation(peer);
+          }}
+          onBack={() => setBotEventId(null)}
+          onClose={() => {
+            setBotEventId(null);
+            setPeerConversation(null);
+          }}
         />
       ) : null}
     </>

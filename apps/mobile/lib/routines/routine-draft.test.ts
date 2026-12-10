@@ -173,6 +173,7 @@ describe("routineSaveRequest", () => {
       webhookEnabled: true,
       githubEnabled: true,
       emailSenders: "owner",
+      spaceEvents: [{ botId: "bot-2", topic: "server.disk.measured" }],
     };
     const copy = routineCopy(shared, "Inbox (copy)")!;
     expect(routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy)).toEqual({
@@ -186,6 +187,9 @@ describe("routineSaveRequest", () => {
     expect(
       routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy),
     ).not.toHaveProperty("create.emailSenders");
+    expect(
+      routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy),
+    ).not.toHaveProperty("create.spaceEvents");
   });
 
   it("creates a copy in the zone of the routine it copies, not the device's", () => {
@@ -339,6 +343,21 @@ describe("routineSaveRequest", () => {
         "UTC",
       ),
     ).toEqual({ error: "trigger" });
+  });
+
+  it("keeps or removes a bot event trigger set up on web", () => {
+    const listening: Routine = {
+      ...routine,
+      crons: ["0 9 * * *"],
+      spaceEvents: [{ botId: "bot-2", topic: "server.disk.measured" }],
+    };
+    const opened = draftFromRoutine(listening);
+    expect(routineSaveRequest({ ...opened, name: "Disk" }, listening, "bot-1", "UTC")).toEqual({
+      update: { routineId: "routine-1", name: "Disk" },
+    });
+    expect(routineSaveRequest({ ...opened, spaceEvents: [] }, listening, "bot-1", "UTC")).toEqual({
+      update: { routineId: "routine-1", spaceEvents: [] },
+    });
   });
 
   it("preserves an HTTP watch when editing its routine from mobile", () => {

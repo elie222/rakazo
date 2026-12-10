@@ -452,6 +452,8 @@ export async function loadRunRecords(
     ticketBoardEnabled,
     calendarEnabled,
     collectionsEnabled,
+    // A bot's events are its owner's, so only the owner's own runs send them.
+    spaceEventsEnabled: hasLab(effectiveLabs, "bot_events") && run.userId === bot.userId,
     historySearchBeforeSeq,
     agentEnvironmentInstruction,
     shellProxyInstruction,

@@ -73,6 +73,15 @@ server [receives email](./self-host-inbound-email.md).
 
 Runs when the bot receives a message in Slack. Needs [Slack connected](./messaging-apps.md).
 
+### Bot event
+
+Runs when one of your own bots sends an event, such as `sysadmin.server.disk.measured`. Turn on
+**Bot events** in Labs: your bots can then send events, and a routine's card picks a bot and one of
+the events it has sent. Only your own bots' events start your routines; another member's bots never
+do. As with messages between bots, an event sent from a private chat only reaches bots that keep a
+private chat with each member, and one sent from a shared chat only bots that don't. Events a chain
+of bots sends stop after 8 steps. Set this trigger in the web or desktop app.
+
 ### Only some events
 
 A webhook, Git event, email or chat message trigger starts the routine on every event it receives.
@@ -98,6 +107,7 @@ conditions, and each can be removed there.
 | Chat message           | `from` (sender ID), `channel`                                                                                                           |
 | Git event              | `action`, `repository` (`owner/name`), `pull_request` (number), `from` (login), `branch`, `result` (CI conclusion, or a status's state) |
 | Webhook                | Any body key by dotted path, such as `data.object.status` or `labels.0.name`; a form's keys                                             |
+| Bot event              | Any field of the event's data by dotted path; set on the card with **Only when field** and **has one of**                               |
 | When something changes | Any field of a changed item or connected-app event by dotted path                                                                       |
 
 A change trigger can be narrowed when it compares items one by one (a tool or command with
@@ -109,9 +119,10 @@ app declares them, still narrow what the app sends; words and fields narrow what
 runs only on items or events it can confirm match.
 
 > [!NOTE]
-> A routine run started by a webhook, an email or a Slack message follows your
+> A routine run started by a webhook, an email, a Slack message or a bot event follows your
 > [approval](./approvals.md) mode and Always allow list. Since outside text could steer it, tools
-> that change something are checked even if they never ask in your own chats. Nobody may be
+> that change something are checked even if they never ask in your own chats; in **Ask**, a routine a
+> bot event started asks before it sends the next event, unless you **Always allow** it. Nobody may be
 > watching, so an approval card it posts expires after 30 minutes by default and the action isn't done.
 > `UNATTENDED_APPROVAL_EXPIRE_AFTER_MS` changes that window. Always allow on a
 > tool such as shell or the browser lets outside text use it freely.
@@ -131,5 +142,5 @@ waiting for your input, answer in the chat where the question appeared to contin
 The mobile app lists a bot's routines from its profile. Tap **+** to create one. Tapping a routine
 shows its instruction, schedule, next run and run history, with a switch to pause it and a button to
 test it; **Edit routine** changes its name, instruction and schedules, or deletes it. Webhook, Git event, Slack
-message and change triggers, and a routine's own model, are set up in chat or the web or desktop
-app; mobile shows them and keeps them as they are.
+message and change triggers, and a routine's own model, are set up in chat or the web or desktop app, and
+bot event triggers in the web or desktop app; mobile shows them and keeps them as they are.

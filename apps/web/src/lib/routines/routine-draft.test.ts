@@ -7,6 +7,7 @@ import {
   emptyWatchDraft,
   eventFiltersFromDraft,
   routineDefaults,
+  spaceEventsFromDraft,
   watchFromDraft,
   withoutMessageTrigger,
 } from "./routine-draft";
@@ -196,5 +197,45 @@ it("keeps a trigger's field conditions with its words, and sends the change when
   expect(read({ webhook: { status: ["open"] } })).toEqual({
     filters: { webhook: { contains: ["invoice"], where: { status: ["open"] } } },
     edited: true,
+  });
+});
+
+describe("spaceEventsFromDraft", () => {
+  const draft = { botId: "bot-2", topic: "server.disk.measured", where: {}, field: "", values: "" };
+
+  it("keeps one field condition as a list of values", () => {
+    expect(
+      spaceEventsFromDraft([{ ...draft, field: " status ", values: "full, error ," }]),
+    ).toEqual({
+      spaceEvents: [
+        { botId: "bot-2", topic: "server.disk.measured", where: { status: ["full", "error"] } },
+      ],
+    });
+    expect(spaceEventsFromDraft([draft])).toEqual({
+      spaceEvents: [{ botId: "bot-2", topic: "server.disk.measured" }],
+    });
+  });
+
+  it("keeps the saved conditions when another is added", () => {
+    const saved = { status: ["full"], disk: ["sda"] };
+    expect(spaceEventsFromDraft([{ ...draft, where: saved }])).toEqual({
+      spaceEvents: [{ botId: "bot-2", topic: "server.disk.measured", where: saved }],
+    });
+    expect(
+      spaceEventsFromDraft([{ ...draft, where: saved, field: "host", values: "web-1" }]),
+    ).toEqual({
+      spaceEvents: [
+        { botId: "bot-2", topic: "server.disk.measured", where: { ...saved, host: ["web-1"] } },
+      ],
+    });
+  });
+
+  it("refuses an unpicked event, half a condition, or the same event twice", () => {
+    expect(spaceEventsFromDraft([{ ...draft, topic: "" }])).toHaveProperty("error");
+    expect(spaceEventsFromDraft([{ ...draft, field: "status" }])).toHaveProperty("error");
+    expect(spaceEventsFromDraft([{ ...draft, field: "status", values: " , " }])).toHaveProperty(
+      "error",
+    );
+    expect(spaceEventsFromDraft([draft, draft])).toHaveProperty("error");
   });
 });

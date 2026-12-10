@@ -319,7 +319,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
    * Marks a user message as what woke the bot (a webhook, an email, a chat message). Its text
    * block is the bot's full prompt, so chats, previews and search leave the message out.
    */
-  z.object({ kind: z.literal("delivery") }),
+  z.object({
+    kind: z.literal("delivery"),
+    hop: z.number().int().min(1).optional(),
+  }),
   z.object({
     kind: z.literal("progress"),
     text: z.string(),
@@ -514,6 +517,21 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     hasSharedFiles: z.literal(true).optional(),
     /** True when delivery explicitly left the recipient's chat unread. */
     markUnread: z.literal(true).optional(),
+  }),
+  z.object({
+    /** In the sending bot's own chat once its event is delivered; the data stays on the event. */
+    kind: z.literal("bot_event_sent"),
+    eventId: Id,
+    event: z.string(),
+    toBots: z.array(z.object({ botId: Id, botName: z.string() })),
+  }),
+  z.object({
+    /** In a receiving bot's own chat, beside the delivery that started its routines. */
+    kind: z.literal("bot_event_received"),
+    eventId: Id,
+    event: z.string(),
+    fromBotId: Id,
+    fromBotName: z.string(),
   }),
 ]);
 export type MessageBlock = z.infer<typeof MessageBlock>;

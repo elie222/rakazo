@@ -24,7 +24,7 @@ import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
-import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
+import { CollaborationMarker, EventMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
 import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard";
@@ -86,6 +86,7 @@ export const MessageView = memo(function MessageView({
   onAnswer,
   onOpenBot,
   onOpenPeerMessages,
+  onOpenBotEvent,
   peerExchange,
   hideSenderLabel,
   speakerName,
@@ -134,6 +135,7 @@ export const MessageView = memo(function MessageView({
   ) => Promise<void>;
   onOpenBot: (botId: string) => void;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
+  onOpenBotEvent: (eventId: string) => void;
   /** The adjacent receipts represented by this peer line. */
   peerExchange?: PeerExchange;
   hideSenderLabel?: boolean;
@@ -443,6 +445,29 @@ export const MessageView = memo(function MessageView({
                 identity={peerBotId}
                 label={label}
                 onClick={() => onOpenPeerMessages({ peerBotId, peerBotName: peer })}
+              />
+            );
+          }
+          if (block.kind === "bot_event_sent" || block.kind === "bot_event_received") {
+            const peers = (
+              block.kind === "bot_event_received"
+                ? [{ id: block.fromBotId, name: block.fromBotName }]
+                : block.toBots.map((bot) => ({ id: bot.botId, name: bot.botName }))
+            ).map((peer) => ({
+              ...peer,
+              color: peerBot(peer.id)?.color ?? FALLBACK_BOT_COLOR,
+              avatarSet: peerBot(peer.id)?.avatarSet,
+            }));
+            return (
+              <EventMarker
+                key={i}
+                direction={block.kind === "bot_event_sent" ? "sent" : "received"}
+                topic={block.event.slice(block.event.indexOf(".") + 1)}
+                peers={peers}
+                onOpenEvent={() => onOpenBotEvent(block.eventId)}
+                onOpenPeer={(peer) =>
+                  onOpenPeerMessages({ peerBotId: peer.id, peerBotName: peer.name })
+                }
               />
             );
           }

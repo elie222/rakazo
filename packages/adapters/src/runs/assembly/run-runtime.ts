@@ -27,8 +27,10 @@ import {
   createChatHistoryPruner,
   createRetentionPruner,
   createSecurityEventPruner,
+  createSpaceEventPruner,
   pruneRoutineItems,
   securityEventRetentionDays,
+  spaceEventRetentionDays,
 } from "@rakazo/db";
 import { cliModelRuntime } from "../../cli-models/runtime.js";
 import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js";
@@ -475,6 +477,7 @@ export function createRunReconciler(
   const { prisma, jobs, cloudAgent, paymentWallet, mediaGeneration } = deps;
   const { messagingDelivery, teamChat } = chat;
   const chatHistoryDays = chatHistoryRetentionDays();
+  const spaceEventDays = spaceEventRetentionDays();
   return createJobReconciler({
     prisma,
     jobs,
@@ -514,6 +517,8 @@ export function createRunReconciler(
         : createChatHistoryPruner(prisma, chatHistoryDays, {
             onPinsRemoved: (spaceId) => deps.events.publishSpaceChange?.(spaceId, "messagePins"),
           }),
+    reconcileSpaceEventRetention:
+      spaceEventDays === null ? undefined : createSpaceEventPruner(prisma, spaceEventDays),
     reconcileNativeCalendarRetention: createRetentionPruner(
       "native_calendar_requests",
       (now) => pruneExpiredNativeCalendarRequests(prisma, now),

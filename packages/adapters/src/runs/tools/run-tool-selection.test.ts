@@ -1,3 +1,4 @@
+import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import {
@@ -202,6 +203,22 @@ describe("selectBuiltinToolsForRun", () => {
 
     expect(offered(true)).toBe(true);
     expect(offered(false)).toBe(false);
+  });
+
+  it("offers emit_event only to a run with bot events on, never to a subagent", () => {
+    const offered = (spaceEventsEnabled: boolean, trigger = "user") =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: true,
+        groupId: null,
+        trigger,
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        spaceEventsEnabled,
+      }).some((tool) => tool.name === "emit_event");
+
+    expect(offered(true)).toBe(true);
+    expect(offered(false)).toBe(false);
+    expect(offered(true, BACKGROUND_HELPER_TRIGGER)).toBe(false);
   });
 
   it("hides bot computer tools when no computer is configured while keeping user computer and non-computer tools", () => {

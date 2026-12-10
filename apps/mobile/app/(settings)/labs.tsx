@@ -29,6 +29,10 @@ export default function Labs() {
       title: t`Short texts`,
       detail: t`A bot setting to reply in a few short messages, like texting, with its working kept out of the chat`,
     },
+    bot_events: {
+      title: t`Bot events`,
+      detail: t`Your bots announce what happened, and your routines run when they hear it`,
+    },
   };
   const meRead = accountRpcQuery("me");
   const me = useScreenQuery(meRead).data;

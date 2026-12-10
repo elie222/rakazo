@@ -117,6 +117,7 @@ async function open(onClose = () => undefined, cachedHistory?: ReturnType<typeof
           peerBotId="peer"
           peerBotName="Researcher"
           peerBotColor="green"
+          onOpenEvent={() => undefined}
           onClose={onClose}
         />
       </QueryClientProvider>,
