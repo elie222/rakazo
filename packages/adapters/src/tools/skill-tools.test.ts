@@ -611,6 +611,28 @@ describe("skill tools", () => {
     ).toMatchObject({ error: expect.stringContaining("file_content") });
   });
 
+  it("rejects a file path that is not text, which the approval card would not show", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    for (const op of [
+      {
+        action: "write_file",
+        name: "Invoices",
+        file_path: ["references/rates.md"],
+        file_content: "x",
+      },
+      { action: "remove_file", name: "Invoices", file_path: ["references/rates.md"] },
+    ])
+      expect(await skillManageFromTool(prisma as never, owner, [op])).toMatchObject({
+        error: expect.stringContaining("needs file_path"),
+      });
+  });
+
   it("rejects a long category from SKILL.md frontmatter", async () => {
     const category = "c".repeat(81);
     expect(

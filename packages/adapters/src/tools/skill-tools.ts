@@ -793,7 +793,8 @@ function parseSkillOperation(raw: unknown): SkillManageOperation | { error: stri
       };
     }
     case "write_file": {
-      const filePath = (optionalText(record.file_path) ?? "").trim();
+      // Text only, so the approval card shows the same path the write uses.
+      const filePath = typeof record.file_path === "string" ? record.file_path.trim() : "";
       if (!filePath) return { error: "write_file needs file_path." };
       if (typeof record.file_content !== "string") {
         return { error: "write_file needs file_content." };
@@ -807,7 +808,7 @@ function parseSkillOperation(raw: unknown): SkillManageOperation | { error: stri
       };
     }
     case "remove_file": {
-      const filePath = (optionalText(record.file_path) ?? "").trim();
+      const filePath = typeof record.file_path === "string" ? record.file_path.trim() : "";
       if (!filePath) return { error: "remove_file needs file_path." };
       return { action, name, file_path: filePath, ...(skillId ? { skillId } : {}) };
     }
