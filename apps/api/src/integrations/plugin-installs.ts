@@ -80,7 +80,7 @@ async function loadPlugin(
     rethrowUnlessPluginSourceFailed(error, signal);
     throw new ClientError("BAD_REQUEST", "Could not load a supported plugin from this repository");
   }
-  if (plugin.digest !== digest) {
+  if (plugin.digest !== digest && plugin.legacyDigest !== digest) {
     throw new ORPCError("CONFLICT", {
       message: "Plugin content changed; preview and confirm again",
     });

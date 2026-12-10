@@ -10,7 +10,7 @@ import {
   isEmptyBotMemory,
   omittedMemoryKilobytes,
 } from "@rakazo/contracts/bot-memory";
-import { activeOrganizationForSpace, canShareWithOrganization } from "@rakazo/core";
+import { activeOrganizationForSpace, canShareWithOrganization, sortOwnSkills } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import {
   Badge,
@@ -357,9 +357,7 @@ export function AgentSkills({
   // The same list the composer offers as skill mentions, so a change here shows there at once.
   const list = queries.agentSkills.list.queryOptions();
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
-  const skills = (listQuery.data ?? NO_SKILLS)
-    .filter((skill) => skill.source !== "plugin")
-    .sort((a, b) => Number(a.source === "builtin") - Number(b.source === "builtin"));
+  const skills = sortOwnSkills(listQuery.data ?? NO_SKILLS);
   const loading = listQuery.isPending;
   const [open, setOpen] = useState<AgentSkill | null>(null);
   const [creating, setCreating] = useState(false);
@@ -382,8 +380,15 @@ export function AgentSkills({
     [],
   );
 
+  const handledCreateRequest = useRef(createRequest);
+  const editorStateRef = useRef({ busy, creating, open: Boolean(open) });
+  editorStateRef.current = { busy, creating, open: Boolean(open) };
+
   useEffect(() => {
-    if (!createRequest) return;
+    if (createRequest <= handledCreateRequest.current) return;
+    handledCreateRequest.current = createRequest;
+    const state = editorStateRef.current;
+    if (state.busy || state.creating || state.open) return;
     selection.current += 1;
     setOpen(null);
     setForOrganization(false);

@@ -74,6 +74,8 @@ export type ParsedPlugin = {
   keywords: string[];
   resolvedSha: string;
   digest: string;
+  /** Body-based digest for existing installs recorded before blob-SHA companion digests. */
+  legacyDigest?: string;
   skills: PluginSkillEntry[];
   mcpServers: PluginMcpServerEntry[];
   skipped: PluginSkippedEntry[];
@@ -329,6 +331,15 @@ export async function fetchGitHubRepo(
             fileByteLimit(relativePath),
             contentDeadline,
           );
+          const expected = companionBlobShas.get(path);
+          if (expected && FULL_SHA.test(expected)) {
+            const actual = createHash("sha1")
+              .update(`blob ${Buffer.byteLength(body)}\0`)
+              .update(body)
+              .digest("hex");
+            if (actual !== expected)
+              throw new Error("Plugin companion file did not match the repository tree");
+          }
           total += Buffer.byteLength(body);
           if (total > (catalogMode ? MAX_CATALOG_BYTES : MAX_BYTES))
             throw new Error("Plugin content is too large");
@@ -790,9 +801,14 @@ export function parsePluginDirectory(input: {
     else skills.push(skill);
   }
   skills.sort((a, b) => a.name.localeCompare(b.name));
-  const canonical = [...files.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([path, content]) => [path, blobShas.has(path) ? `blob:${blobShas.get(path)}` : content]);
+  const sorted = [...files.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const canonical = sorted.map(([p, c]) => [p, blobShas.has(p) ? `blob:${blobShas.get(p)}` : c]);
+  const sha256 = (value: unknown) =>
+    `sha256:${createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
+  const legacyDigest =
+    blobShas.size > 0 && sorted.every(([, c]) => c !== PREVIEW_COMPANION_FILE)
+      ? sha256(sorted)
+      : undefined;
   return {
     format,
     name: manifest.name,
@@ -804,7 +820,8 @@ export function parsePluginDirectory(input: {
     license: manifest.license ?? null,
     keywords: manifest.keywords ?? [],
     resolvedSha: input.resolvedSha,
-    digest: `sha256:${createHash("sha256").update(JSON.stringify(canonical)).digest("hex")}`,
+    digest: sha256(canonical),
+    ...(legacyDigest ? { legacyDigest } : {}),
     skills,
     mcpServers: agentSkillBundle
       ? []

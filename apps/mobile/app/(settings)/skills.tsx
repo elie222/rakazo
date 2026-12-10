@@ -1,7 +1,13 @@
 import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, SkillDirectoryEntry } from "@rakazo/contracts";
-import { filterSkillDirectoryResults, pluginSite, skillDirectoryQuery } from "@rakazo/core";
+import {
+  browseSkillPacks,
+  filterSkillDirectoryResults,
+  pluginSite,
+  skillDirectoryQuery,
+  sortOwnSkills,
+} from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
@@ -56,9 +62,7 @@ export default function SkillsScreen() {
   );
 
   // Plugin skills are listed by their skill pack, not one by one.
-  const ownSkills = (skills.data ?? [])
-    .filter((skill) => skill.source !== "plugin")
-    .sort((a, b) => Number(a.source === "builtin") - Number(b.source === "builtin"));
+  const ownSkills = sortOwnSkills(skills.data ?? []);
   const entries = catalog.data?.entries ?? [];
   const installs = (capabilities.data ?? []).filter((row) => row.kind === "plugin");
   const browseFailed = catalog.isError || capabilities.isError;
@@ -87,9 +91,7 @@ export default function SkillsScreen() {
   const waitingForDirectory = directorySearch.requested && directory.isFetching;
   const skillSets = installs.filter((install) => pluginSkillCount(install) !== 0);
   const installedSkillSources = new Set(skillSets.map((row) => row.source.toLowerCase()));
-  const browsePacks = query.trim()
-    ? packs
-    : packs.filter((entry) => !installedSkillSources.has(entry.installedSource.toLowerCase()));
+  const browsePacks = browseSkillPacks(packs, installedSkillSources, query);
   const openSkills = (params: PluginParams) =>
     router.push({ pathname: "/plugin", params: { ...params, skillsOnly: "1" } });
   function setParams(install: CapabilityInstall): PluginParams {

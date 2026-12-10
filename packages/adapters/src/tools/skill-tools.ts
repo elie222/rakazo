@@ -80,8 +80,8 @@ export function builtinAgentSkillRecords(
   );
 }
 
-async function hiddenBuiltinSkillNames(
-  prisma: Pick<PrismaClient, "user"> | Partial<Pick<PrismaClient, "user">>,
+export async function hiddenBuiltinSkillNames(
+  prisma: Partial<Pick<PrismaClient, "user">>,
   userId: string,
 ): Promise<Set<string>> {
   const row = await prisma.user?.findUnique({
@@ -112,7 +112,8 @@ function rejectInvalidSkillFields(name: string, description: string): string | u
 
 /** Repairs references in the same transaction as the skill rename. */
 export async function renameSkillInRoutines(
-  db: Pick<Prisma.TransactionClient, "agentSkill" | "routine">,
+  db: Pick<Prisma.TransactionClient, "agentSkill" | "routine"> &
+    Partial<Pick<Prisma.TransactionClient, "user">>,
   scope: { organizationId: string } | { userId: string; spaceIds: string[] | null },
   skillId: string,
   from: string,
@@ -145,7 +146,8 @@ export async function renameSkillInRoutines(
     }
     if (!rows.some((row) => row.id === skillId)) continue;
 
-    const builtins = builtinAgentSkillRecords();
+    const hidden = await hiddenBuiltinSkillNames(db, routine.userId);
+    const builtins = builtinAgentSkillRecords(hidden);
     const before = mergeBuiltinSkills(
       builtins,
       rows.map((row) => (row.id === skillId ? { ...row, name: from } : row)),

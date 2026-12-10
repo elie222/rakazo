@@ -1,6 +1,7 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, PluginMarketplaceEntry } from "@rakazo/contracts";
 import {
+  browseSkillPacks,
   filterSkillDirectoryResults,
   installedPluginSelection,
   pluginSkillCount,
@@ -80,10 +81,8 @@ export function SkillsDialog({
   const waitingForDirectory = directorySearch.requested && directory.isFetching;
   const pluginInstalls = (installs.data ?? []).filter((row) => row.kind === "plugin");
   const skillSets = pluginInstalls.filter((row) => pluginSkillCount(row) !== 0);
-  const installedSources = new Set(pluginInstalls.map((row) => row.source.toLowerCase()));
-  const browsePacks = query.trim()
-    ? packs
-    : packs.filter((entry) => !installedSources.has(entry.installedSource.toLowerCase()));
+  const installedSkillSources = new Set(skillSets.map((row) => row.source.toLowerCase()));
+  const browsePacks = browseSkillPacks(packs, installedSkillSources, query);
   const catalogEntries = catalog.data?.entries ?? NO_ENTRIES;
   function installedSelection(install: CapabilityInstall): PluginSelection {
     return installedPluginSelection(install, catalogEntries);
@@ -293,7 +292,7 @@ export function SkillsDialog({
                     site={pack.site}
                     category={entry.category}
                     fallbackIcon="skill"
-                    installed={installedSources.has(entry.installedSource.toLowerCase())}
+                    installed={installedSkillSources.has(entry.installedSource.toLowerCase())}
                     onOpen={() => setSelection(pack)}
                   />
                 );

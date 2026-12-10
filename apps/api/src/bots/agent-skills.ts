@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import {
-  BUILTIN_AGENT_SKILLS,
+  builtinAgentSkillRecords,
+  hiddenBuiltinSkillNames,
   MAX_SKILL_FILES,
   MAX_SKILL_FILES_BYTES,
   renameSkillInRoutines,
@@ -24,6 +25,7 @@ import {
   IsolationError,
   isUniqueViolation,
   JsonObject,
+  lockOwner,
   managedOrganizationId,
   Prisma,
   personalOrManagedOrganizationItemIn,
@@ -79,18 +81,11 @@ export function mapAgentSkill(row: AgentSkillRow, managedId?: string | null): Ag
 }
 
 function builtinCatalog(hidden?: ReadonlySet<string>): AgentSkill[] {
-  return BUILTIN_AGENT_SKILLS.filter((skill) => !hidden?.has(skill.name.toLowerCase())).map(
-    (skill) => ({
-      id: `builtin:${skill.name}`,
-      name: skill.name,
-      description: skill.description,
-      content: skill.content,
-      source: "builtin" as const,
-      readOnly: true,
-      createdAt: new Date(0).toISOString(),
-      updatedAt: new Date(0).toISOString(),
-    }),
-  );
+  return builtinAgentSkillRecords(hidden).map((skill) => ({
+    ...skill,
+    createdAt: new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
+  }));
 }
 
 export function resolveSkillContent(input: {
@@ -171,12 +166,8 @@ export function createAgentSkillsService(
   prisma: PrismaClient,
   events?: Pick<ThreadEvents, "publishSpaceChange">,
 ) {
-  async function hiddenBuiltinSkills(actor: Actor, db: Pick<PrismaClient, "user"> = prisma) {
-    const row = await db.user?.findUnique({
-      where: { id: actor.userId },
-      select: { hiddenBuiltinSkills: true },
-    });
-    return new Set((row?.hiddenBuiltinSkills ?? []).map((name) => name.toLowerCase()));
+  function hiddenBuiltinSkills(actor: Actor) {
+    return hiddenBuiltinSkillNames(prisma, actor.userId);
   }
 
   async function visible(actor: Actor, skillId: string, db: Prisma.TransactionClient = prisma) {
@@ -491,6 +482,7 @@ export function createAgentSkillsService(
         if (!builtin) throw new IsolationError();
         const key = builtin.name.toLowerCase();
         await prisma.$transaction(async (tx) => {
+          await lockOwner(tx, actor.userId, "hidden-builtin-skills");
           const user = await tx.user.findUnique({
             where: { id: actor.userId },
             select: { hiddenBuiltinSkills: true },

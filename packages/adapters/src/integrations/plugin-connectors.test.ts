@@ -1065,8 +1065,16 @@ describe("GitHub acquisition", () => {
     expect(preview.skills).toHaveLength(1);
   });
   it("skips companion file downloads during previewOnly while keeping the same digest as install", async () => {
+    const { createHash } = await import("node:crypto");
+    const blobSha = (body: string) =>
+      createHash("sha1")
+        .update(`blob ${Buffer.byteLength(body)}\0`)
+        .update(body)
+        .digest("hex");
     const skillMd =
       "---\nname: last30days\ndescription: Research recent posts\n---\n\nRun scripts/fetch.py and scripts/rank.py.\n";
+    const fetchPy = "print('fetch')\n";
+    const rankPy = "print('rank')\n";
     const fetchedUrls: string[] = [];
     const read = async (url: string) => {
       fetchedUrls.push(url);
@@ -1081,28 +1089,28 @@ describe("GitHub acquisition", () => {
               type: "blob",
               mode: "100644",
               size: skillMd.length,
-              sha: "1".repeat(40),
+              sha: blobSha(skillMd),
             },
             {
               path: "scripts/fetch.py",
               type: "blob",
               mode: "100644",
-              size: 24,
-              sha: "2".repeat(40),
+              size: fetchPy.length,
+              sha: blobSha(fetchPy),
             },
             {
               path: "scripts/rank.py",
               type: "blob",
               mode: "100644",
-              size: 24,
-              sha: "3".repeat(40),
+              size: rankPy.length,
+              sha: blobSha(rankPy),
             },
           ],
         });
       }
       if (url.endsWith("/SKILL.md")) return skillMd;
-      if (url.endsWith("/scripts/fetch.py")) return "print('fetch')\n";
-      if (url.endsWith("/scripts/rank.py")) return "print('rank')\n";
+      if (url.endsWith("/scripts/fetch.py")) return fetchPy;
+      if (url.endsWith("/scripts/rank.py")) return rankPy;
       throw new Error(`Unexpected URL: ${url}`);
     };
     const source = parsePluginSource("https://github.com/example/last30days");
@@ -1121,8 +1129,8 @@ describe("GitHub acquisition", () => {
     const installed = parsePluginDirectory(installRepo);
     expect(installed.digest).toBe(preview.digest);
     expect(installed.skills[0]!.files).toEqual({
-      "scripts/fetch.py": "print('fetch')\n",
-      "scripts/rank.py": "print('rank')\n",
+      "scripts/fetch.py": fetchPy,
+      "scripts/rank.py": rankPy,
     });
   });
 });
