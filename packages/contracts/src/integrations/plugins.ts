@@ -181,6 +181,13 @@ export type IntegrationClaim = z.infer<typeof IntegrationClaimSchema>;
 export const PluginSubmissionStatusSchema = z.enum(["pending", "approved", "rejected"]);
 export type PluginSubmissionStatus = z.infer<typeof PluginSubmissionStatusSchema>;
 
+export const PluginSubmissionCountsSchema = z.object({
+  pending: z.number().int().nonnegative(),
+  approved: z.number().int().nonnegative(),
+  rejected: z.number().int().nonnegative(),
+});
+export type PluginSubmissionCounts = z.infer<typeof PluginSubmissionCountsSchema>;
+
 export const PluginSubmissionSchema = PluginSubmissionInputSchema.omit({
   tested: true,
   claimPage: true,

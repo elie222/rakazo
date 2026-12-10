@@ -45,6 +45,7 @@ import {
 } from "../integrations/plugin-installs.js";
 import {
   approvedPluginEntries,
+  countPluginSubmissions,
   listPluginSubmissions,
   reviewPluginSubmission,
 } from "../integrations/plugin-submissions.js";
@@ -137,6 +138,10 @@ export function capabilitiesRoutes(ctx: RouterContext) {
       submissions: authed.marketplace.submissions.handler(async ({ context, input }) => {
         await requireAdmin(deps, context.actor.userId);
         return listPluginSubmissions(deps.prisma, input.status);
+      }),
+      submissionCounts: authed.marketplace.submissionCounts.handler(async ({ context }) => {
+        await requireAdmin(deps, context.actor.userId);
+        return countPluginSubmissions(deps.prisma);
       }),
       review: authed.marketplace.review.handler(async ({ context, input }) => {
         await requireAdmin(deps, context.actor.userId);

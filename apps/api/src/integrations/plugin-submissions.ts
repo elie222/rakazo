@@ -21,6 +21,7 @@ import type {
   IntegrationClaim,
   PluginMarketplaceEntry,
   PluginSubmission,
+  PluginSubmissionCounts,
   PluginSubmissionReview,
   PluginSubmissionStatus,
 } from "@rakazo/contracts";
@@ -578,6 +579,23 @@ export async function listPluginSubmissions(
     include: submissionRelations,
   });
   return rows.map(pluginSubmissionDto);
+}
+
+export async function countPluginSubmissions(
+  prisma: PrismaClient,
+): Promise<PluginSubmissionCounts> {
+  const rows = await prisma.pluginSubmission.groupBy({
+    by: ["status"],
+    where: { status: { in: ["pending", "approved", "rejected"] } },
+    _count: { _all: true },
+  });
+  const counts: PluginSubmissionCounts = { pending: 0, approved: 0, rejected: 0 };
+  for (const row of rows) {
+    if (row.status === "pending" || row.status === "approved" || row.status === "rejected") {
+      counts[row.status] = row._count._all;
+    }
+  }
+  return counts;
 }
 
 export async function reviewPluginSubmission(
