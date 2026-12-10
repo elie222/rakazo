@@ -23,6 +23,7 @@ import {
   SpaceDeletionInProgressError,
 } from "@rakazo/db";
 import type { Context } from "hono";
+import type { McpEventWebhookDeps } from "./mcp-event-webhook.js";
 
 export const WEBHOOK_MAX_BODY_BYTES = 64 * 1024;
 export const WEBHOOK_SECRET_KIND = "webhook";
@@ -51,6 +52,8 @@ export type WebhookDeps = {
   secrets: SecretStore;
   events: WebhookEvents;
   jobs: Pick<JobPublisher, "enqueue">;
+  /** Where MCP servers push watched events; absent where routines cannot watch MCP events. */
+  mcpEvents?: McpEventWebhookDeps["mcpEvents"];
 };
 
 export type WebhookTarget = {

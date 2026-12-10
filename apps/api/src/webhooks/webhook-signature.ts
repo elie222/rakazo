@@ -11,13 +11,13 @@ interface SignedDeliveryHeaders {
 
 /**
  * Checks a Standard Webhooks signature: `v1,` + base64 HMAC-SHA256 of `{id}.{timestamp}.{body}`,
- * keyed with the secret's own bytes. The header may list several signatures while a sender
+ * keyed with the secret's own bytes, or with the given key bytes (a `whsec_` secret's decoded part). The header may list several signatures while a sender
  * rotates keys, so any match passes. A stale or future timestamp fails, which bounds replays to
  * the tolerance window; inside it the delivery id deduplicates them.
  */
 export function hasValidWebhookSignature(
   headers: SignedDeliveryHeaders,
-  secret: string,
+  secret: string | Uint8Array,
   raw: Uint8Array,
   nowMs: number = Date.now(),
 ): boolean {

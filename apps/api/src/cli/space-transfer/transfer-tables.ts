@@ -169,6 +169,11 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   routines: bySpace,
   routine_items: bySpace,
+  mcp_event_subscriptions: {
+    skip: "bound to the source's public address; the routine subscribes again on the destination",
+    ...leftWith(IN_SPACES),
+  },
+  mcp_event_deliveries: { skip: QUEUED, ...leftWith(IN_SPACES) },
   external_effects: bySpace,
   native_calendar_requests: bySpace,
   cloud_agents: bySpace,

@@ -94,7 +94,7 @@ export function applyMcpSourcePreset(
   };
 }
 
-const McpConfigSchema = z.object({
+export const McpConfigSchema = z.object({
   // Installs keep the preset id they were made with, even after it leaves MCP_SOURCE_PRESETS;
   // nothing reads it back, so any stored id stays valid.
   preset: z.string().min(1).max(64).default("custom"),
@@ -1064,7 +1064,7 @@ function operationDescription(route: string, provided: string | undefined): stri
   return prose && prose !== route ? `${route}. Provider description: ${prose}` : route;
 }
 
-function connectorHeaders(
+export function connectorHeaders(
   config: z.infer<typeof McpConfigSchema>,
   credential?: string,
 ): Record<string, string> {

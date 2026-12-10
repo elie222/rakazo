@@ -81,6 +81,8 @@ export const McpRoutineEventTypeSchema = z.object({
   requiredArguments: z.array(z.string()),
   acceptsArguments: z.boolean(),
   argumentFields: z.array(McpEventArgumentFieldSchema).optional(),
+  /** The server pushes this event as it happens, so a watch on it runs at once. */
+  instant: z.boolean().optional(),
 });
 
 export const RoutineWatchSchema = z
@@ -157,6 +159,8 @@ const RoutineWatchStateBase = z.object({
   entries: z.record(z.string(), z.string()).optional(),
   /** What changed, or why the check failed, in a sentence or a short list. */
   detail: z.string().nullable(),
+  /** "webhook" while an MCP event watch is pushed to as it happens instead of checked. */
+  delivery: z.enum(["webhook"]).optional(),
 });
 // The cursor and event ids are internal protocol state and are omitted from routine views.
 export const RoutineWatchStateSchema = RoutineWatchStateBase;

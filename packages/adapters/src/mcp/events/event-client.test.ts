@@ -63,15 +63,24 @@ function fixture(
     material?: OAuthMaterial;
     provider?: StoredMcpOAuthProvider;
     defaultClientSecrets?: string[];
+    /** The public origin webhook deliveries come back to. */
+    deliveryOrigin?: string;
+    /** A remote MCP app install the bot reaches, as AgentMail is connected. */
+    install?: Record<string, unknown>;
   } = {},
 ) {
   const configuredServer = options.endpoint ? { ...server, endpoint: options.endpoint } : server;
   const findFirst = vi.fn(async () => (options.authorized === false ? null : configuredServer));
   const prisma = {
     bot: { findFirst: vi.fn(async () => ({ id: scope.botId })) },
-    mcpServer: { findFirst },
+    mcpServer: { findFirst, findMany: vi.fn(async () => [{ id: server.id, name: "Builds" }]) },
     spacePolicy: { findUnique: async () => null },
     secret: { findFirst: vi.fn(async () => ({ id: "secret-1", ciphertext: "fake-cipher" })) },
+    mcpEventSubscription: { findUnique: vi.fn(async () => null) },
+    capabilityInstall: {
+      findFirst: vi.fn(async () => options.install ?? null),
+      findMany: vi.fn(async () => (options.install ? [options.install] : [])),
+    },
   } as unknown as PrismaClient;
   const secretStore = {
     load: vi.fn(async () => JSON.stringify(options.material ?? { secret: "fake-credential" })),
@@ -93,11 +102,9 @@ function fixture(
     prisma,
     secretStore,
     oauth,
-    {
-      fetch,
-      resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
-    },
+    { fetch, resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }] },
     options.allowPrivateEndpoint,
+    options.deliveryOrigin,
   );
   return { client, wire, findFirst, fetch, oauth };
 }
@@ -393,6 +400,120 @@ describe("MCP Events over Streamable HTTP", () => {
       },
     ]);
     expect(wire[2]?.message.params).toMatchObject({ cursor: "page-2" });
+  });
+
+  it("offers webhook types as instant where deliveries can reach this server", async () => {
+    const { client } = fixture(
+      [
+        discover(),
+        success({
+          resultType: "complete",
+          events: [
+            { name: "webhook.only", delivery: ["webhook"], inputSchema },
+            { name: occurrence.name, delivery: ["poll"], inputSchema },
+          ],
+        }),
+      ],
+      { deliveryOrigin: "https://hooks.example.test" },
+    );
+    const types = await client.types(scope, server.id);
+    expect(types.map(({ name, instant }) => [name, instant])).toEqual([
+      ["webhook.only", true],
+      [occurrence.name, undefined],
+    ]);
+  });
+
+  it("watches a remote MCP app's events over the app's own header credential", async () => {
+    const install = {
+      id: "install-1",
+      name: "AgentMail",
+      source: "https://mail.example.test/mcp",
+      secretId: "secret-1",
+      config: { auth: { name: "x-api-key", type: "header" }, preset: "custom", headers: {} },
+    };
+    const inboxId = {
+      anyOf: [
+        { type: "string", format: "email" },
+        { type: "string", format: "uuid" },
+      ],
+      description: "The inbox to watch.",
+    };
+    const { client, wire } = fixture(
+      [
+        success({ capabilities: { events: {} } }),
+        success({
+          resultType: "complete",
+          events: [
+            {
+              name: "message.received",
+              delivery: ["webhook"],
+              inputSchema: {
+                type: "object",
+                properties: { inboxId },
+                required: ["inboxId"],
+                additionalProperties: false,
+              },
+              payloadSchema: { type: "object" },
+            },
+          ],
+        }),
+      ],
+      { install, deliveryOrigin: "https://hooks.example.test" },
+    );
+    await expect(client.servers(scope)).resolves.toEqual([
+      { id: "install:install-1", name: "AgentMail" },
+      { id: server.id, name: "Builds" },
+    ]);
+    await expect(client.types(scope, "install:install-1")).resolves.toEqual([
+      {
+        name: "message.received",
+        argumentNames: ["inboxId"],
+        requiredArguments: ["inboxId"],
+        argumentFields: [{ name: "inboxId", type: "string", description: "The inbox to watch." }],
+        acceptsArguments: true,
+        instant: true,
+      },
+    ]);
+    // The app's stored credential goes in its configured header, as its tool calls send it.
+    expect(wire[0]?.headers.get("x-api-key")).toBe(JSON.stringify({ secret: "fake-credential" }));
+    expect(wire[0]?.headers.get("authorization")).toBeNull();
+  });
+
+  it("discovers once per check of an event it polls", async () => {
+    const { client, wire } = fixture(
+      [
+        discover(),
+        listEvent(),
+        success({ resultType: "complete", cursor: "c-1", hasMore: false, events: [] }),
+      ],
+      { deliveryOrigin: "https://hooks.example.test" },
+    );
+    const routine = { ...scope, id: "routine-1" };
+    const event = { serverId: server.id, name: occurrence.name, arguments: {} };
+    await expect(client.watch(routine, event, undefined)).resolves.toMatchObject({
+      mode: "poll",
+      poll: { cursor: "c-1" },
+    });
+    expect(wire.map(({ message }) => message.method)).toEqual([
+      "server/discover",
+      "events/list",
+      "events/poll",
+    ]);
+  });
+
+  it("validates a webhook-only event without polling it", async () => {
+    const { client, wire } = fixture(
+      [
+        discover(),
+        success({
+          resultType: "complete",
+          events: [{ name: occurrence.name, delivery: ["webhook"], inputSchema }],
+        }),
+      ],
+      { deliveryOrigin: "https://hooks.example.test" },
+    );
+    await client.validate(scope, { serverId: server.id, name: occurrence.name, arguments: {} });
+    expect(wire.map(({ message }) => message.method)).not.toContain("events/poll");
   });
 
   it("does not contact a server unavailable to the routine's bot and principal", async () => {

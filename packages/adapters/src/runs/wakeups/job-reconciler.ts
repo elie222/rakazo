@@ -129,6 +129,8 @@ export function createJobReconciler(
     reconcileChatHistoryRetention?: () => Promise<void>;
     reconcileNativeCalendarRetention?: () => Promise<void>;
     reconcileRoutineItemRetention?: () => Promise<void>;
+    /** Unsubscribes MCP event webhooks whose routine is gone, off or watches something else. */
+    reconcileMcpEventSubscriptions?: () => Promise<void>;
     reconcileHomeStorage?: () => Promise<void>;
     reconcileIdleComputers?: () => Promise<void>;
     reconcileDeadJobs?: () => Promise<void>;
@@ -178,6 +180,7 @@ export function createJobReconciler(
     deps.reconcileChatHistoryRetention,
     deps.reconcileNativeCalendarRetention,
     deps.reconcileRoutineItemRetention,
+    deps.reconcileMcpEventSubscriptions,
     deps.reconcileHomeStorage,
     deps.reconcileIdleComputers,
     deps.reconcileDeadJobs,

@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { mcpWatchOutcome } from "./routine-mcp-watch.js";
+import { MAX_EVENTS_PER_POLL } from "../mcp/events/event-protocol.js";
+import { mcpWatchOutcome, PUSHED_RUN_GAP_MS, webhookOutcome } from "./routine-mcp-watch.js";
 import { routineMcpEventNote } from "./routine-watch.prompt.js";
 
 const now = new Date("2026-11-29T09:00:00Z");
@@ -82,4 +83,35 @@ it("records a delivery gap without running when there is no confirmed match", ()
     changed: false,
     state: { outcome: "unchanged", mcp: { cursor: "next" } },
   });
+});
+
+it("runs pushed deliveries at once, skips seen ones, and schedules the renewal when none wait", () => {
+  const initial = mcpWatchOutcome(empty, null, now);
+  const renewAt = new Date(now.getTime() + 60 * 60_000);
+  const webhook = { revision: 1, renewAt };
+  const pending = [{ id: "d1", eventHash: "hash-1", timestamp: now.toISOString(), data: "{}" }];
+  const first = webhookOutcome(pending, webhook, initial.state, now);
+  expect(first).toMatchObject({
+    changed: true,
+    instant: true,
+    consume: ["d1"],
+    delayMs: 60 * 60_000,
+    state: { delivery: "webhook" },
+  });
+  const again = webhookOutcome([{ ...pending[0]!, id: "d2" }], webhook, first.state, now);
+  expect(again).toMatchObject({ changed: false, consume: ["d2"] });
+});
+
+it("reads a burst together: the next pushed run waits out the gap after this one", () => {
+  const initial = mcpWatchOutcome(empty, null, now);
+  const webhook = { revision: 1, renewAt: new Date(now.getTime() + 60 * 60_000) };
+  const pending = Array.from({ length: MAX_EVENTS_PER_POLL + 1 }, (_, index) => ({
+    id: `d${index}`,
+    eventHash: `hash-${index}`,
+    timestamp: now.toISOString(),
+    data: "{}",
+  }));
+  const result = webhookOutcome(pending, webhook, initial.state, now);
+  expect(result).toMatchObject({ changed: true, delayMs: PUSHED_RUN_GAP_MS });
+  expect(result.consume).toHaveLength(MAX_EVENTS_PER_POLL);
 });

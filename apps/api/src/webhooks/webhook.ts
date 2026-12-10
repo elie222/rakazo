@@ -7,6 +7,7 @@ import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
 import { formatWebhookPrompt } from "../messaging/inbound-delivery.prompt.js";
 import { mountGithubWebhookRoute } from "./github-webhook.js";
+import { mountMcpEventWebhookRoute } from "./mcp-event-webhook.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
   deliverWebhookEvent,
@@ -148,4 +149,6 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
   });
 
   mountGithubWebhookRoute(app, deps, secretCache);
+  const { mcpEvents } = deps;
+  if (mcpEvents) mountMcpEventWebhookRoute(app, { ...deps, mcpEvents });
 }
