@@ -66,7 +66,8 @@ function parseRecipientInput(raw: string): string[] {
 export function ThreadViewer({
   detail,
   allLabels,
-  statePending,
+  archivePending,
+  readPending,
   labelsPending,
   onBack,
   onToggleArchive,
@@ -77,7 +78,8 @@ export function ThreadViewer({
 }: {
   detail: MailThreadDetailDto;
   allLabels: readonly MailLabelDto[];
-  statePending: boolean;
+  archivePending: boolean;
+  readPending: boolean;
   labelsPending: boolean;
   onBack: () => void;
   onToggleArchive: (archived: boolean, throughMessageId: string) => void;
@@ -141,7 +143,7 @@ export function ThreadViewer({
               <Button
                 variant="ghost"
                 size="icon"
-                disabled={statePending}
+                disabled={archivePending}
                 aria-label={isArchived ? t`Move to inbox` : t`Archive`}
                 onClick={() => onToggleArchive(!isArchived, latest.id)}
               >
@@ -156,7 +158,7 @@ export function ThreadViewer({
               <Button
                 variant="ghost"
                 size="icon"
-                disabled={statePending}
+                disabled={readPending}
                 aria-label={hasUnread ? t`Mark as read` : t`Mark as unread`}
                 onClick={() => onToggleRead(hasUnread, latest.id)}
               >
