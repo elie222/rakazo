@@ -299,9 +299,11 @@ export async function messageBot(
       note: `Already sent to ${target.name} in this turn; it was not sent again.`,
     }) as const;
 
+  const files = input.files ?? [];
+  const hasFiles = files.length > 0 || input.hasSharedFiles === true;
   const replyToPeer =
     sourceContext?.fromBotId === target.id &&
-    (intent !== "fyi" || isQuietPeerUpdate(sourceContext.intent))
+    (intent !== "fyi" || (!hasFiles && isQuietPeerUpdate(sourceContext.intent)))
       ? sourceContext.returnToMessageId
       : undefined;
   const outboundBlock: MessageBlock = {
@@ -311,7 +313,6 @@ export async function messageBot(
     text: message,
     intent,
   };
-  const files = input.files ?? [];
 
   let committed:
     | {
@@ -416,8 +417,7 @@ export async function messageBot(
           sourceContext.repliesToOwnUpdate &&
           isQuietPeerUpdate(sourceContext.intent) &&
           isQuietPeerUpdate(intent, Boolean(inferredRequestId)) &&
-          files.length === 0 &&
-          !input.hasSharedFiles &&
+          !hasFiles &&
           !(await runTurnedToUser(tx, run));
         const unreadWithoutRun = stopUpdateLoop && openRequest === "unknown";
         const inboundBlock: MessageBlock = {

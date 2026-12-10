@@ -38,6 +38,27 @@ const reply = (id: string, runId: string, text = "Answer") =>
   message(id, [{ kind: "text", text }], runId);
 
 describe("peer exchanges", () => {
+  it("shows the attachment on a received update in the peer chat", () => {
+    const sent = message("m1", [
+      { kind: "bot_message_sent", toBotId: "peer", toBotName: "Peer", text: "Already filed." },
+    ]);
+    const update = received("m2", "fyi");
+    const file = {
+      kind: "file" as const,
+      artifactId: "artifact-report",
+      name: "report.txt",
+      mimeType: "text/plain",
+      size: 42,
+    };
+    const deliveries = [
+      sent,
+      { ...update, replyToMessageId: sent.id, blocks: [...update.blocks, file] },
+    ];
+    expect(
+      peerMessagesFrom(deliveries).find((item) => item.messageId === update.id)?.blocks,
+    ).toEqual([file]);
+  });
+
   it.each([
     { kind: "chart", name: "Summary", spec: {}, data: [] },
     {

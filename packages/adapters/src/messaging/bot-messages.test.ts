@@ -989,6 +989,34 @@ describe("messaging another bot", () => {
     expect(harness.tx.run.create).toHaveBeenCalledOnce();
   });
 
+  it("delivers a returning FYI with a file as its own receipt", async () => {
+    const harness = deps(updateExchange);
+    const file = {
+      kind: "file" as const,
+      artifactId: "artifact-report",
+      name: "report.txt",
+      mimeType: "text/plain",
+      size: 42,
+    };
+
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "Here is the report.",
+      intent: "fyi",
+      files: [file],
+    });
+
+    expect(harness.tx.message.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          replyToMessageId: undefined,
+          blocks: expect.arrayContaining([file]),
+        }),
+      }),
+    );
+    expect(harness.tx.run.create).toHaveBeenCalledOnce();
+  });
+
   it("does not exempt a terminal reply to another terminal reply", async () => {
     const harness = deps({
       hopBlocks: [
