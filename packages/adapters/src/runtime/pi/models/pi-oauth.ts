@@ -7,6 +7,7 @@ import { retry } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { runAsSystem, runAsTenant } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { agentCli } from "../../../cli-models/agent-clis.js";
 import { ModelProviderNotAllowedError } from "../../../models/model-provider-allowlist.js";
 import type { ModelProviderDefinition } from "../../../models/model-provider-registry.js";
 import { modelProviders } from "../../../models/model-provider-registry.js";
@@ -803,7 +804,12 @@ export class PiOAuthLogins<T = unknown> {
             handoff.prisma.modelOAuthSession.updateMany({
               // A pasted code another process received is that process's to finish.
               where: owned ? { ...rowOf(session), status: "pending" } : unclaimedRow(session),
-              data: { status: "failed", error: SIGN_IN_EXPIRED, leaseExpiresAt: null },
+              data: {
+                status: "failed",
+                error: SIGN_IN_EXPIRED,
+                ...(agentCli(session.provider)?.signInOwner ? { ciphertext: null } : {}),
+                leaseExpiresAt: null,
+              },
             }),
           ),
         {
@@ -892,7 +898,11 @@ export class PiOAuthLogins<T = unknown> {
     const marked = await runAsTenant({ userId: session.userId, spaceId: session.spaceId }, () =>
       handoff.prisma.modelOAuthSession.updateMany({
         where: { ...rowOf(session), status: "pending" },
-        data: { status: "saving", leaseExpiresAt: leaseEnd() },
+        data: {
+          status: "saving",
+          ...(agentCli(session.provider)?.signInOwner ? { ciphertext: null } : {}),
+          leaseExpiresAt: leaseEnd(),
+        },
       }),
     );
     return marked.count === 1;
@@ -916,7 +926,11 @@ export class PiOAuthLogins<T = unknown> {
           () =>
             handoff.prisma.modelOAuthSession.updateMany({
               where: { ...rowOf(session), ...(from ? { status: from } : {}) },
-              data: { ...outcome, leaseExpiresAt: null },
+              data: {
+                ...outcome,
+                ...(agentCli(session.provider)?.signInOwner ? { ciphertext: null } : {}),
+                leaseExpiresAt: null,
+              },
             }),
         );
         // No row: another process cancelled or replaced the sign-in, and reported that.

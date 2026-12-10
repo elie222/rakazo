@@ -496,7 +496,11 @@ export async function prepareModelReconnectSettings(
     where: { id: credential.secretId, userId: actor.userId, spaceId: null },
     select: { ciphertext: true },
   });
-  let settings: ReturnType<typeof keptModelSettings> = {};
+  let settings: ReturnType<typeof keptModelSettings> &
+    Pick<
+      Extract<ReturnType<typeof parseModelSecret>, { kind: "cli" }>,
+      "contextWindow" | "cacheCapabilities"
+    > = {};
   let oldProfileId: string | undefined;
   if (row) {
     try {
@@ -504,7 +508,12 @@ export async function prepareModelReconnectSettings(
         await deps.secrets.load(row.ciphertext, credential.secretId),
       );
       settings = keptModelSettings(previous);
-      if (previous.kind === "cli") oldProfileId = previous.profileId;
+      if (previous.kind === "cli") {
+        oldProfileId = previous.profileId;
+        if (previous.contextWindow !== undefined) settings.contextWindow = previous.contextWindow;
+        if (previous.cacheCapabilities !== undefined)
+          settings.cacheCapabilities = previous.cacheCapabilities;
+      }
     } catch (error) {
       // An outage must not replace settings it could not read; a corrupt copy has none to keep.
       if (error instanceof SecretStoreUnavailableError) throw error;
@@ -610,27 +619,32 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
       const options = { omitVisionModelIds, allowPrivateEndpoint: mayUsePrivateEndpoint(deps) };
       if (cliInfo) {
         const previous = previousPlaintext && parseModelSecret(previousPlaintext);
-        if (previous && previous.kind === "cli" && previous.profileId)
+        const storedProfile =
+          previous && previous.kind === "cli" && previous.profileId ? previous : undefined;
+        const probed = storedProfile
+          ? undefined
+          : await probePersonalCliModels(
+              input.provider,
+              {
+                prisma: deps.prisma,
+                billingEnabled: deps.billing?.modelCreditsEnabled,
+                ...deps.personalCli,
+              },
+              signal,
+            );
+        const offeredIds =
+          probed?.models.map((model) => model.id) ?? storedProfile?.enabledModelIds ?? [];
+        if (!offeredIds.length)
           throw new ConnectionSetupError(
             "Sign in again to refresh the models on your CLI account.",
           );
-        const probed = await probePersonalCliModels(
-          input.provider,
-          {
-            prisma: deps.prisma,
-            billingEnabled: deps.billing?.modelCreditsEnabled,
-            ...deps.personalCli,
-          },
-          signal,
-        );
-        const offeredIds = probed.models.map((model) => model.id);
         const requested = usableModelId(input.modelId);
         if (requested && !offeredIds.includes(requested)) {
           throw new ConnectionSetupError(
             `${cliInfo.descriptor.label} on this server has no model "${requested}".`,
           );
         }
-        resolvedModelId = requested ?? probed.defaultModelId ?? offeredIds[0];
+        resolvedModelId = requested ?? probed?.defaultModelId ?? offeredIds[0];
         resolvedLabel = input.label ?? cliInfo.connection.displayName;
         plaintext = buildModelConnectPlaintext(
           {
