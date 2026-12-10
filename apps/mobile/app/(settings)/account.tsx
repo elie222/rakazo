@@ -14,7 +14,8 @@ import {
   parseLabs,
   planWindowRemainingPercent,
 } from "@rakazo/contracts";
-import { accountDisplay, formatFutureTimeUntil } from "@rakazo/core";
+import { accountDisplay, formatCompactCount } from "@rakazo/core";
+import { formatResetWait } from "@rakazo/i18n/billing";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
@@ -205,7 +206,7 @@ export default function Account() {
     currency: "USD",
   });
   const tokenCount = (value: number | null | undefined) =>
-    value == null ? "—" : count.format(value);
+    value == null ? "—" : formatCompactCount(value, dateLocaleForUi(locale));
   const cost = (value: number | null | undefined) =>
     value == null
       ? undefined
@@ -225,17 +226,18 @@ export default function Account() {
       value={cost(usage?.costUsd)}
     />
   );
+  const planReset = planUsage ? formatResetWait(planUsage.resetsAt) : "";
   const creditsRow = planUsage ? (
     <SettingsRow
       key="credits"
       accessible
       title={t`AI usage`}
       detail={
-        !formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale))
+        !planReset
           ? undefined
           : planEnding
-            ? t`Ends in ${ph({ reset: formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale)) })}`
-            : t`Resets in ${ph({ reset: formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale)) })}`
+            ? t`Ends in ${ph({ reset: planReset })}`
+            : t`Resets in ${ph({ reset: planReset })}`
       }
       value={t`${ph({ percent: Math.round(planUsage.usedPercent) })}% used`}
     />
@@ -280,7 +282,7 @@ export default function Account() {
       >
         {plan.windows.length ? (
           plan.windows.map((window) => {
-            const reset = formatFutureTimeUntil(window.resetsAt, dateLocaleForUi(locale));
+            const reset = formatResetWait(window.resetsAt);
             const remaining = Math.round(planWindowRemainingPercent(window));
             return (
               <SettingsRow
