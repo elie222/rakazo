@@ -1,0 +1,251 @@
+// @vitest-environment jsdom
+import { i18n } from "@lingui/core";
+import type { ModelCatalogEntry } from "@rakazo/contracts";
+import { flush } from "@rakazo/core/test-async";
+import { notifyManager, QueryClient } from "@tanstack/react-query";
+import { act } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createQueryRoot } from "../../lib/query/query-root.test-support";
+
+const { clients } = vi.hoisted(() => {
+  const client = () => ({
+    me: vi.fn(),
+    spaces: { list: vi.fn() },
+    spacePolicy: { get: vi.fn() },
+    bots: { list: vi.fn(), update: vi.fn() },
+    routines: { listForMentions: vi.fn(), update: vi.fn() },
+    models: { credentials: vi.fn(), list: vi.fn() },
+  });
+  return { clients: { a: client(), b: client() } as Record<string, ReturnType<typeof client>> };
+});
+vi.mock("../../lib/query/rpc", async (original) => ({
+  ...(await original<typeof import("../../lib/query/rpc")>()),
+  rpcForSpace: (spaceId: string) => clients[spaceId],
+  createSpaceRpc: () => clients.a,
+  selectedSpaceId: () => "a",
+}));
+
+import { ModelsInUse } from "./models-in-use";
+
+const catalog: ModelCatalogEntry[] = [
+  {
+    provider: "openrouter",
+    id: "chat",
+    label: "Chat",
+    providerName: "OpenRouter",
+    billing: "",
+    thinkingLevels: ["low", "high"],
+  },
+  { provider: "openrouter", id: "mini", label: "Mini", providerName: "OpenRouter", billing: "" },
+];
+const credentials = [
+  { id: "key", provider: "openrouter", label: "OpenRouter", isDefault: true, hasKey: true },
+];
+const bot = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  archivedAt: null,
+  conversationMode: "shared",
+  modelProvider: null,
+  modelId: null,
+  modelCredentialId: null,
+  thinkingLevel: null,
+  ...extra,
+});
+const routine = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  modelProvider: null,
+  modelId: null,
+  thinkingLevel: null,
+  ...extra,
+});
+
+let host: HTMLDivElement;
+let root: ReturnType<typeof createQueryRoot>;
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  Element.prototype.scrollIntoView = () => undefined;
+  i18n.loadAndActivate({ locale: "en", messages: {} });
+  notifyManager.setScheduler((callback) => callback());
+  for (const client of Object.values(clients)) {
+    client.me.mockResolvedValue({ defaultProvider: "openrouter", defaultModel: "mini" });
+    client.spacePolicy.get.mockResolvedValue(null);
+    client.models.credentials.mockResolvedValue(credentials);
+    client.models.list.mockResolvedValue(catalog);
+    client.bots.list.mockResolvedValue([]);
+    client.bots.update.mockResolvedValue({});
+    client.routines.listForMentions.mockResolvedValue([]);
+    client.routines.update.mockResolvedValue({});
+  }
+  clients.a!.spaces.list.mockResolvedValue({
+    spaces: [
+      { id: "a", name: "Home" },
+      { id: "b", name: "Work" },
+    ],
+  });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createQueryRoot(host, new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+async function render(scope: "account" | "space" = "account") {
+  await act(async () =>
+    root.render(<ModelsInUse userId="u" spaceId="a" scope={scope} providerLabel={(id) => id} />),
+  );
+}
+/** The list reads in steps (Spaces, then bots, then their routines), so let each one land. */
+async function settle() {
+  for (let step = 0; step < 4; step++) await act(flush);
+}
+async function click(element: Element | null | undefined) {
+  if (!element) throw new Error("Missing element");
+  await act(async () => (element as HTMLElement).click());
+  await settle();
+}
+const open = () => click(host.querySelector('[data-testid="models-in-use"] button'));
+const rowTexts = () =>
+  [...host.querySelectorAll('[data-testid="models-in-use-row"]')].map((row) => row.textContent);
+async function pick(label: string, option: string) {
+  await click(host.querySelector(`button[aria-label="${label}"]`));
+  await click(
+    [...document.querySelectorAll('[role="option"]')].find((entry) =>
+      entry.textContent?.startsWith(option),
+    ),
+  );
+}
+
+it("reads nothing until opened, then lists each Space's bots and routines with their source", async () => {
+  clients.a!.bots.list.mockResolvedValue([
+    bot("b1", "Archie"),
+    bot("b2", "Scout", { modelProvider: "openrouter", modelId: "chat", modelCredentialId: "key" }),
+  ]);
+  clients.a!.routines.listForMentions.mockResolvedValue([
+    {
+      botId: "b1",
+      routines: [
+        routine("r1", "Digest"),
+        routine("r2", "Report", { modelProvider: "openrouter", modelId: "chat" }),
+      ],
+    },
+    { botId: "b2", routines: [routine("r3", "Watch")] },
+  ]);
+  clients.b!.bots.list.mockResolvedValue([bot("b3", "Helper")]);
+  await render();
+  expect(clients.a!.bots.list).not.toHaveBeenCalled();
+  expect(clients.a!.spaces.list).not.toHaveBeenCalled();
+
+  await open();
+  expect(
+    [...host.querySelectorAll('[data-testid="models-in-use-space-name"]')].map(
+      (node) => node.textContent,
+    ),
+  ).toEqual(["Home", "Work"]);
+  expect(rowTexts()).toEqual([
+    "ArchieMiniFollows main model",
+    "DigestMiniFollows bot",
+    "ReportChat",
+    "ScoutChat",
+    "WatchChatFollows bot",
+    "HelperMiniFollows main model",
+  ]);
+  expect(clients.a!.routines.listForMentions).toHaveBeenCalledWith({ botIds: ["b1", "b2"] });
+});
+
+it("leaves out bots and routines the member cannot change", async () => {
+  clients.a!.bots.list.mockResolvedValue([
+    bot("b1", "Archie"),
+    bot("b2", "Diary", { conversationMode: "private", canChangeConversationMode: false }),
+    bot("b3", "Mine", { conversationMode: "private", canChangeConversationMode: true }),
+    bot("b4", "Old", { archivedAt: "2026-01-01T00:00:00.000Z" }),
+  ]);
+  clients.a!.routines.listForMentions.mockResolvedValue([
+    {
+      botId: "b1",
+      routines: [routine("r1", "Digest"), routine("r2", "Theirs", { editable: false })],
+    },
+  ]);
+  await render("space");
+  await open();
+  expect(clients.a!.spaces.list).not.toHaveBeenCalled();
+  expect(rowTexts().map((text) => text?.split("Mini")[0])).toEqual(["Archie", "Digest", "Mine"]);
+  expect(clients.a!.routines.listForMentions).toHaveBeenCalledWith({ botIds: ["b1", "b3"] });
+});
+
+it("changes a routine's and a bot's model through their own update calls", async () => {
+  clients.a!.bots.list.mockResolvedValue([bot("b1", "Archie")]);
+  clients.a!.routines.listForMentions.mockResolvedValue([
+    {
+      botId: "b1",
+      routines: [routine("r1", "Digest", { modelProvider: "openrouter", modelId: "chat" })],
+    },
+  ]);
+  await render("space");
+  await open();
+
+  await pick("Change model for Digest", "Follow bot");
+  expect(clients.a!.routines.update).toHaveBeenCalledWith({
+    routineId: "r1",
+    modelProvider: null,
+    modelId: null,
+    thinkingLevel: null,
+  });
+
+  await pick("Change model for Archie", "Chat");
+  expect(clients.a!.bots.update).toHaveBeenCalledWith({
+    botId: "b1",
+    modelProvider: "openrouter",
+    modelId: "chat",
+    // One connection for the provider, so the bot is not pinned to it.
+    modelCredentialId: null,
+    thinkingLevel: null,
+  });
+});
+
+it("offers a thinking level only where the model has levels, and saves it", async () => {
+  clients.a!.bots.list.mockResolvedValue([
+    bot("b1", "Archie", { modelProvider: "openrouter", modelId: "chat", thinkingLevel: "low" }),
+    bot("b2", "Scout"),
+  ]);
+  await render("space");
+  await open();
+  expect(rowTexts()[0]).toContain("Thinking: Low");
+  // Scout follows the main model, which has no levels.
+  expect(host.querySelector('button[aria-label="Scout options"]')).toBeNull();
+
+  await click(host.querySelector('button[aria-label="Archie options"]'));
+  await click(
+    [...document.querySelectorAll('[role="menuitem"]')].find((n) => n.textContent === "Thinking"),
+  );
+  await click(
+    [...document.querySelectorAll('[role="menuitemradio"]')].find((n) => n.textContent === "High"),
+  );
+  expect(clients.a!.bots.update).toHaveBeenCalledWith({ botId: "b1", thinkingLevel: "high" });
+});
+
+it("re-reads current state on Refresh", async () => {
+  clients.a!.bots.list.mockResolvedValue([bot("b1", "Archie")]);
+  await render("space");
+  await open();
+  expect(rowTexts()).toEqual(["ArchieMiniFollows main model"]);
+
+  clients.a!.bots.list.mockResolvedValue([
+    bot("b1", "Archie", { modelProvider: "openrouter", modelId: "chat" }),
+  ]);
+  await click([...host.querySelectorAll("button")].find((node) => node.textContent === "Refresh"));
+  expect(rowTexts()).toEqual(["ArchieChat"]);
+});
