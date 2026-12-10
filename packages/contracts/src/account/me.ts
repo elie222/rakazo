@@ -70,6 +70,8 @@ export const MeSchema = z.object({
   /** True until a user of a billing deployment answers or skips the signup survey. Absent from older servers. */
   needsSignupSurvey: z.boolean().optional(),
   signupSurveyBeforePayment: z.boolean().optional(),
+  /** True when the user is in the walkthrough variant of the onboarding-walkthrough A/B test. */
+  onboardingWalkthrough: z.boolean().optional(),
   /** The wallet bots can spend from, when this deployment offers one. Absent from older servers. */
   paymentWalletProvider: z.object({ id: z.string(), name: z.string() }).nullable().optional(),
 });

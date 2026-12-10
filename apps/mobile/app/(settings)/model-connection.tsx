@@ -97,7 +97,9 @@ export default function ModelConnection() {
   const [me, setMe] = useState<MobileMe | null>(null);
   const provider = request?.provider ?? "";
   // The provider whose optional personal-key form is open.
-  const [ownKeyProvider, setOwnKeyProvider] = useState<string | null>(null);
+  const [ownKeyProvider, setOwnKeyProvider] = useState<string | null>(
+    request?.auth === "key" ? request.provider : null,
+  );
   const [modelId, setModelId] = useState("");
   const [enabledModelIds, setEnabledModelIds] = useState<string[]>([]);
   const [apiKey, setApiKey] = useState("");

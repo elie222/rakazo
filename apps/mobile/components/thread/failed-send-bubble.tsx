@@ -104,7 +104,13 @@ export function FailedSendBubble({
       accessibilityState={{ disabled: sending }}
       disabled={sending}
       onPress={
-        attempt.imageConfirmation ? () => showActions(false) : retryable ? onRetry : undefined
+        modelRequired
+          ? () => openModelSettings()
+          : attempt.imageConfirmation
+            ? () => showActions(false)
+            : retryable
+              ? onRetry
+              : undefined
       }
       onLongPress={() => showActions()}
       style={{ alignSelf: "flex-end", maxWidth: "90%", marginTop: 12, gap: 4 }}
@@ -165,6 +171,26 @@ export function FailedSendBubble({
         ) : null}
         <Text style={{ color, fontSize: 13 }}>{caption}</Text>
       </View>
+      {modelRequired && !sending ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t`Connect a model`}
+          onPress={() => openModelSettings()}
+          style={({ pressed }) => ({
+            alignSelf: "flex-end",
+            marginTop: 6,
+            paddingHorizontal: 18,
+            paddingVertical: 11,
+            borderRadius: 999,
+            backgroundColor: tokens.primary,
+            opacity: pressed ? 0.85 : 1,
+          })}
+        >
+          <Text style={{ color: tokens.primaryForeground, fontSize: 15, fontWeight: "600" }}>
+            {t`Connect a model`}
+          </Text>
+        </Pressable>
+      ) : null}
     </Pressable>
   );
 }

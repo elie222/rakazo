@@ -86,6 +86,22 @@ export const POPULAR_MODEL_PROVIDER_IDS = [
   "google",
 ] as const;
 
+/** A provider whose catalog entry offers both sign-in and a key appears once per way to connect. */
+export type ModelProviderAuth = "sign-in" | "key";
+
+/** Top providers shown first during onboarding across web, desktop, and mobile. */
+export const MAIN_MODEL_PROVIDER_OPTIONS: ReadonlyArray<{
+  provider: string;
+  auth?: ModelProviderAuth;
+}> = [
+  { provider: "openai-codex" },
+  { provider: "anthropic", auth: "sign-in" },
+  { provider: "openai" },
+  { provider: "anthropic", auth: "key" },
+  { provider: "openrouter" },
+  { provider: "google" },
+];
+
 const DEFAULT_PROVIDER_COUNT = POPULAR_MODEL_PROVIDER_IDS.length;
 const POPULAR_MODEL_PROVIDER_IDS_LIST: readonly string[] = POPULAR_MODEL_PROVIDER_IDS;
 

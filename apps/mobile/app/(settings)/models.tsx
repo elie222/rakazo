@@ -6,7 +6,13 @@ import {
   providerDisplayName,
   savedCompatibleEndpointMatches,
 } from "@rakazo/contracts";
-import { isFirstModelConnection, popularModelProvidersFirst } from "@rakazo/core";
+import type { ModelProviderAuth } from "@rakazo/core";
+import {
+  isFirstModelConnection,
+  MAIN_MODEL_PROVIDER_OPTIONS,
+  modelMark,
+  popularModelProvidersFirst,
+} from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -17,12 +23,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MediaModelSettings } from "../../components/models/media-model-settings";
+import { ModelMarkIcon } from "../../components/models/model-mark";
 import { ModelProviders } from "../../components/models/model-providers";
 import type {
   ConnectableProvider,
   ModelConnectIntent,
 } from "../../components/models/model-role-settings";
 import { ModelRoleSettings } from "../../components/models/model-role-settings";
+import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SpaceBotsModel } from "../../components/settings/space-bots-model";
 import { LoadFailure } from "../../components/ui/load-failure";
 import type { MobileBot, MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
@@ -272,6 +280,53 @@ export default function Models() {
     connectionChange.run({ action, failure });
   }
 
+  /** Curated top providers shown directly on first-time setup, reusing the desktop ordering and names. */
+  const popularFirstOptions = useMemo(() => {
+    const byId = new Map<string, MobileModel>();
+    for (const entry of catalog) {
+      if (entry.auth === "cli") continue;
+      if (!byId.has(entry.provider)) byId.set(entry.provider, entry);
+    }
+    const labelFor = (id: string, auth?: ModelProviderAuth) => {
+      if (id === "anthropic" && auth === "key") return t`Anthropic API`;
+      if (id === "openai") return t`OpenAI API`;
+      return providerDisplayName(localizeModelEntry(byId.get(id) ?? { provider: id }), auth);
+    };
+    return MAIN_MODEL_PROVIDER_OPTIONS.filter((option) => byId.has(option.provider)).map(
+      (option) => ({
+        key: option.auth ? `${option.provider}:${option.auth}` : option.provider,
+        provider: option.provider,
+        auth: option.auth,
+        label: labelFor(option.provider, option.auth),
+      }),
+    );
+  }, [catalog, t]);
+
+  function openMoreProvidersFirstTime() {
+    pushModelPicker({
+      title: t`More providers`,
+      selectedKey: "",
+      choices: allProviders.map((provider) => ({
+        key: providerKey(provider),
+        label: provider.name,
+        modelLabel: provider.name,
+      })),
+      onSelect: () => undefined,
+      continueTo: (choice) => {
+        const provider = allProviders.find((entry) => providerKey(entry) === choice.key);
+        return provider
+          ? connectionRoute({
+              provider: provider.id,
+              baseUrl: provider.baseUrl,
+              credentialId: null,
+              makeDefault: true,
+              target,
+            })
+          : undefined;
+      },
+    });
+  }
+
   // Only the first visit waits; a revisit paints what it saw last and refreshes behind it.
   if (
     (!me || (me.needsModel && target.scope === "account" && credentials === noCredentials)) &&
@@ -322,14 +377,55 @@ export default function Models() {
         ) : null}
         {me ? (
           <>
-            <ModelRoleSettings
-              {...shared}
-              modelRole="main"
-              title={firstConnection ? t`Connect a model` : t`Main model`}
-              hideHeading={firstConnection}
-              defaultLabel={firstConnection ? t`Connect a model` : t`Choose a model`}
-              onChanged={() => void load()}
-            />
+            {firstConnection && popularFirstOptions.length > 0 ? (
+              <>
+                <SettingsGroup label={t`Connect a model`}>
+                  {popularFirstOptions.map((option) => (
+                    <SettingsRow
+                      key={option.key}
+                      accessibilityRole="button"
+                      chevron="right"
+                      leading={
+                        <ModelMarkIcon
+                          mark={modelMark({ provider: option.provider })}
+                          size={20}
+                          color={native.label}
+                        />
+                      }
+                      title={option.label}
+                      onPress={() =>
+                        router.push(
+                          connectionRoute({
+                            provider: option.provider,
+                            auth: option.auth,
+                            credentialId: null,
+                            makeDefault: true,
+                            target,
+                          }),
+                        )
+                      }
+                    />
+                  ))}
+                </SettingsGroup>
+                <SettingsGroup>
+                  <SettingsRow
+                    accessibilityRole="button"
+                    chevron="right"
+                    title={t`More providers`}
+                    onPress={openMoreProvidersFirstTime}
+                  />
+                </SettingsGroup>
+              </>
+            ) : (
+              <ModelRoleSettings
+                {...shared}
+                modelRole="main"
+                title={firstConnection ? t`Connect a model` : t`Main model`}
+                hideHeading={firstConnection}
+                defaultLabel={firstConnection ? t`Connect a model` : t`Choose a model`}
+                onChanged={() => void load()}
+              />
+            )}
             {me.needsModel ? null : (
               <SpaceBotsModel bots={bots} spaceId={spaceId} onSwitched={() => load()} />
             )}

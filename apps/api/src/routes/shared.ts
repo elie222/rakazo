@@ -117,6 +117,10 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
       !user.billingTrialUsedAt &&
       (user.signupSurface === "web" || user.signupSurface === "desktop") &&
       deps.experiments?.variant("signup-survey-order", actor.userId) === "survey-first",
+    onboardingWalkthrough:
+      Boolean(deps.billing) &&
+      !user.signupSurvey &&
+      deps.experiments?.variant("onboarding-walkthrough", actor.userId) === "walkthrough",
     paymentWalletProvider: deps.paymentWallet
       ? { id: deps.paymentWallet.describe().id, name: deps.paymentWallet.displayName }
       : null,

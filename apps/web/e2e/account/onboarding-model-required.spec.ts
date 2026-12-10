@@ -53,6 +53,7 @@ test("hosted compatible providers appear in onboarding and require a key", async
   const stamp = Date.now();
   await signup(page, `hosted-models-${stamp}@rakazo.test`, "password12", "Model setup");
   await expect(page.getByRole("heading", { name: "Connect a model" })).toBeVisible();
+  await page.getByRole("button", { name: "More providers", exact: true }).click();
   const providerPicker = page.getByRole("combobox", { name: "Provider" });
   const continueButton = page.getByRole("button", { name: "Continue", exact: true });
   const apiKey = page.getByLabel("API key", { exact: true });
@@ -112,12 +113,10 @@ test("Included AI is chosen like a provider, with nothing else to fill in", asyn
   await expect(page.getByRole("heading", { name: "Connect a model" })).toBeVisible({
     timeout: 20_000,
   });
-  await page.getByRole("combobox", { name: "Provider" }).click();
-  await expect(
-    page.getByRole("option", { name: "AI included with Rakazo", exact: true }),
-  ).toBeVisible();
+  const creditsOption = page.getByRole("button", { name: "AI included with Rakazo", exact: true });
+  await expect(creditsOption).toBeVisible();
   await captureScreenshot(page, testInfo, "onboarding-provider-choices");
-  await page.getByRole("option", { name: "AI included with Rakazo", exact: true }).click();
+  await creditsOption.click();
   await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveCount(0);
   await expect(page.getByLabel(/API key/)).toHaveCount(0);
   await captureScreenshot(page, testInfo, "onboarding-rakazo-credits");
