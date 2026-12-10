@@ -14,13 +14,13 @@
  * without PostgreSQL; the transaction wrapper persists the result.
  */
 
-export interface ReadAdvanceState {
+interface ReadAdvanceState {
   unread: boolean;
   woke: boolean;
   lastReadSeq: number;
 }
 
-export interface ResolveReadAdvanceArgs {
+interface ResolveReadAdvanceArgs {
   /** `threads.nextMessageSeq - 1`, the newest sequence on the server. */
   latestSeq: number;
   /** The reader's current row, or null when they have no read state. */
@@ -29,7 +29,7 @@ export interface ResolveReadAdvanceArgs {
   displayedSeq?: number;
 }
 
-export interface ReadAdvance {
+interface ReadAdvance {
   /** True when there is no row to update or the call changes nothing. */
   noop: boolean;
   /** Sequence to persist as `lastReadSeq` (never moves backwards). */
