@@ -32,6 +32,7 @@ import {
 } from "../../lib/messages/message-mentions";
 import {
   askOptions,
+  blocksOfKind,
   hasMessageSenderContent,
   messagePresentationSegments,
   splitMessageBlocks,
@@ -253,6 +254,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   canAnswer,
   separateAnswers,
   canDismiss,
+  canReleaseComputer = true,
   onAnswer,
   onOpenComputer,
   onChoiceDismissed,
@@ -279,6 +281,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   canAnswer: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
   canDismiss: boolean;
+  /** False when this message's computer request waits on another member. */
+  canReleaseComputer?: boolean;
   onAnswer: (
     message: MobileMessage,
     answer: string,
@@ -778,16 +782,9 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   const speakerColor =
     message.role === "bot" ? speakerColorFor(bots, members, message.botId) : undefined;
   const firstContent = segments.findIndex((segment) => segment.kind === "content");
-  const choiceBlocks = message.blocks.filter(
-    (block): block is Extract<MessageBlock, { kind: "choice" }> => block.kind === "choice",
-  );
-  const computerBlocks = message.blocks.filter(
-    (block): block is Extract<MessageBlock, { kind: "computer" }> => block.kind === "computer",
-  );
-  const setupBlocks = message.blocks.filter(
-    (block): block is Extract<MessageBlock, { kind: "import_setup" }> =>
-      block.kind === "import_setup",
-  );
+  const choiceBlocks = blocksOfKind(message.blocks, "choice");
+  const computerBlocks = blocksOfKind(message.blocks, "computer");
+  const setupBlocks = blocksOfKind(message.blocks, "import_setup");
   return (
     <View style={{ gap: 8, width: "100%" }}>
       {segments.map((segment, index) => (
@@ -818,6 +815,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           block={block}
           botId={computerBotId}
           runId={message.runId}
+          canRelease={canReleaseComputer}
           onOpen={
             computerBotId ? () => onOpenComputer(computerBotId, speaker ?? t`Bot`) : undefined
           }

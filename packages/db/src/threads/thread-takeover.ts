@@ -142,7 +142,13 @@ export async function pauseRunForTakeover(
       botId: input.botId,
       type: "computer.takeover.requested",
       runId: input.runId,
-      payload: { reason: input.reason, takeoverRequested: true, retainedControl: true },
+      payload: {
+        reason: input.reason,
+        takeoverRequested: true,
+        retainedControl: true,
+        // Only this person answers Skip or I'm done, so clients show those answers to them alone.
+        ...(run?.userId ? { userId: run.userId } : {}),
+      },
     });
     await tx.event.deleteMany({
       where: { runId: input.runId, ...transientRunEventsWhere() },
