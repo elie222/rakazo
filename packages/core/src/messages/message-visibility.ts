@@ -103,7 +103,8 @@ export function jumpTargetId(transcript: FoldedTranscript<unknown>, messageId: s
  * Drop peer-run activity; optionally keep sent/received receipt rows. With receipts kept, a
  * peer run's bot text replies fold under its received marker when another bot handed it work;
  * its user-input cards stay inline, and so do replies about work it delegated itself. Such a
- * relay's marker is dropped when its "Messaged X" receipt is loaded, so the chat shows one chip.
+ * relay's marker is dropped when its "Messaged X" receipt is loaded, unless it has files or
+ * was explicitly saved unread.
  */
 export function foldPeerReplies<T extends PresentableMessage>(
   messages: readonly T[],
@@ -122,12 +123,15 @@ export function foldPeerReplies<T extends PresentableMessage>(
   // receipt already opens the exchange, and the relay then reads as this bot's own reply.
   const mergedInto = new Map<string, string>();
   for (const message of messages) {
-    if (!message.blocks.some((block) => block.kind === "bot_message_received")) continue;
+    const receipt = message.blocks.find((block) => block.kind === "bot_message_received");
+    if (!receipt) continue;
     const relay = !startsPeerWork(message);
     if (
       includePeerReceipts &&
       relay &&
       !peerReceiptMarksUnread(message.blocks) &&
+      !receipt.hasSharedFiles &&
+      !message.blocks.some((block) => block.kind === "file" || block.kind === "image") &&
       message.replyToMessageId &&
       sentReceiptIds.has(message.replyToMessageId)
     ) {

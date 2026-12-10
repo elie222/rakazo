@@ -510,6 +510,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     returnToMessageId: Id.optional(),
     /** Links in a bot-started chain; absent when a person started it. */
     hop: z.number().int().nonnegative().optional(),
+    /** The update includes files on a shared computer instead of attachment blocks. */
+    hasSharedFiles: z.literal(true).optional(),
     /** True when delivery explicitly left the recipient's chat unread. */
     markUnread: z.literal(true).optional(),
   }),

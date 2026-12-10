@@ -340,9 +340,8 @@ export async function messageBot(
     quietSource &&
     isQuietPeerUpdate(intent);
   const returningFyi = intent === "fyi" && returningUpdate;
-  const keepPeerReply = intent !== "fyi" || (!hasFiles && quietSource);
   const proposedReplyTo =
-    sourceContext?.fromBotId === target.id && (keepPeerReply || returningFyi)
+    sourceContext?.fromBotId === target.id && (intent !== "fyi" || quietSource)
       ? sourceContext.returnToMessageId
       : undefined;
   const outboundBlock: MessageBlock = {
@@ -445,7 +444,7 @@ export async function messageBot(
               select: { id: true, runId: true },
             })
           : null;
-        const replyToPeer = keepPeerReply ? peerReply?.id : undefined;
+        const replyToPeer = peerReply?.id;
         // An FYI can only answer a request evidenced by the incoming update's own exchange.
         const peerRun =
           returningFyi && peerReply?.runId
@@ -498,6 +497,7 @@ export async function messageBot(
           hop,
           intent,
           returnToMessageId: outbound.id,
+          ...(input.hasSharedFiles ? { hasSharedFiles: true } : {}),
           ...(markUnread ? { markUnread: true } : {}),
         };
         const inbound = await createThreadMessageInTransaction(tx, {

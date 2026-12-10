@@ -57,6 +57,27 @@ describe("peer exchanges", () => {
     expect(
       peerMessagesFrom(deliveries).find((item) => item.messageId === update.id)?.blocks,
     ).toEqual([file]);
+    const transcript = foldPeerReplies(deliveries, { includePeerReceipts: true });
+    expect(transcript.messages).toContainEqual(deliveries[1]);
+  });
+
+  it("keeps a linked shared-computer file delivery in the transcript", () => {
+    const sent = message("m1", [
+      { kind: "bot_message_sent", toBotId: "peer", toBotName: "Peer", text: "Already filed." },
+    ]);
+    const receivedFile = message("m2", [
+      {
+        kind: "bot_message_received",
+        fromBotId: "peer",
+        fromBotName: "Peer",
+        text: "I saved the report on our shared computer.",
+        intent: "fyi",
+        hasSharedFiles: true,
+      },
+    ]);
+    const deliveries = [sent, { ...receivedFile, replyToMessageId: sent.id }];
+
+    expect(foldPeerReplies(deliveries, { includePeerReceipts: true }).messages).toEqual(deliveries);
   });
 
   it.each([

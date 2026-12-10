@@ -784,6 +784,11 @@ describe("messaging another bot", () => {
       hasSharedFiles: true,
     });
 
+    expect(harness.tx.message.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({
+        blocks: [expect.objectContaining({ kind: "bot_message_received", hasSharedFiles: true })],
+      }),
+    });
     expect(harness.tx.run.create).toHaveBeenCalledOnce();
   });
 
@@ -1205,7 +1210,7 @@ describe("messaging another bot", () => {
     expect(harness.tx.run.create).toHaveBeenCalledOnce();
   });
 
-  it("delivers a returning FYI with a file as its own receipt", async () => {
+  it("keeps the reply link when a returning FYI includes a file", async () => {
     const harness = deps(updateExchange);
 
     await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
@@ -1218,12 +1223,67 @@ describe("messaging another bot", () => {
     expect(harness.tx.message.create).toHaveBeenLastCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          replyToMessageId: undefined,
+          replyToMessageId: "incoming-update",
           blocks: expect.arrayContaining([reportFile]),
         }),
       }),
     );
     expect(harness.tx.run.create).toHaveBeenCalledOnce();
+  });
+
+  it("relays a later answer after a file handoff in a requested exchange", async () => {
+    const requester = { id: "bot-target", name: "Coordinator" };
+    const requesterRun = {
+      ...run,
+      id: "requester-relay",
+      threadId: "thread-target",
+      botId: requester.id,
+      sourceMessageId: "requester-status",
+    };
+    const status = {
+      kind: "bot_message_sent",
+      toBotId: requester.id,
+      toBotName: requester.name,
+      text: "I am looking up the date.",
+      intent: "status",
+    };
+    const handoff = deps({
+      bots: [{ ...sender, thread: { id: run.threadId } }],
+      hopBlocks: [{ ...statusReceipt, returnToMessageId: "peer-status" }],
+      replyToBlocks: originalRequest.blocks,
+    });
+    handoff.tx.message.create.mockResolvedValueOnce({ id: "file-handoff", seq: 4 });
+    await messageBot(handoff.deps, requesterRun, requester, {
+      bot_id: sender.id,
+      message: "Here is the schedule.",
+      intent: "fyi",
+      files: [reportFile],
+    });
+    const incoming = handoff.tx.message.create.mock.lastCall?.[0].data;
+    const answer = deps({
+      hopBlocks: incoming.blocks,
+      replyToBlocks: incoming.replyToMessageId === "peer-status" ? [status] : undefined,
+      replyParentRunId: requesterRun.id,
+    });
+    answer.tx.run.findFirst.mockResolvedValueOnce({ id: run.id }).mockResolvedValueOnce({
+      sourceMessage: { replyToMessageId: originalRequest.id },
+    });
+    answer.tx.message.findMany.mockResolvedValue([originalRequest]);
+
+    await messageBot(answer.deps, { ...run, sourceMessageId: "received-handoff" }, sender, {
+      bot_id: requester.id,
+      message: "The appointment is on Friday.",
+      intent: "fyi",
+    });
+
+    expect(answer.tx.message.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ replyToMessageId: originalRequest.id }),
+    });
+    expect(answer.tx.task.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        prompt: expect.stringContaining("Relay it to the user now"),
+      }),
+    });
   });
 
   it("does not exempt a terminal reply to another terminal reply", async () => {
