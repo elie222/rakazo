@@ -95,15 +95,15 @@ export default function ComputersSettings() {
           })}
         </SettingsGroup>
       ) : null}
-      {loadError ? (
+      {removal.error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : loadError ? (
         <LoadFailure
           message={loadError}
           onRetry={() => void Promise.all([devicesQuery.refetch(), cloudQuery.refetch()])}
         />
-      ) : error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
       ) : null}
     </SettingsScreen>
   );

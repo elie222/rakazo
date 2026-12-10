@@ -613,8 +613,14 @@ export function McpServersOverlay({
             </Button>
           )
         }
+        banner={
+          shownError && !toolsServer ? (
+            <div className="shrink-0 px-6 pt-5 sm:px-8">
+              <ErrorNotice error={shownError} />
+            </div>
+          ) : null
+        }
       >
-        {shownError && !toolsServer ? <ErrorNotice error={shownError} className="mb-5" /> : null}
         {toolsServer ? (
           <McpServerTools key={toolsServer.id} server={toolsServer} />
         ) : accountOf ? (

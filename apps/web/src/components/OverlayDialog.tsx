@@ -26,6 +26,7 @@ export function OverlayDialog({
   headerLeading,
   headerActions,
   headerBorder = false,
+  banner,
   closeLabel,
   closeDisabled = false,
   contentClassName,
@@ -42,6 +43,7 @@ export function OverlayDialog({
   headerLeading?: ReactNode;
   headerActions?: ReactNode;
   headerBorder?: boolean;
+  banner?: ReactNode;
   closeLabel?: string;
   closeDisabled?: boolean;
   contentClassName?: string;
@@ -102,6 +104,7 @@ export function OverlayDialog({
             </DialogClose>
           </div>
         </DialogHeader>
+        {banner}
         <div
           className={["rk-scroll min-h-0 flex-1 overflow-y-auto px-6 py-6 sm:px-8", bodyClassName]
             .filter(Boolean)

@@ -308,6 +308,7 @@ function OwnerPages({
           setQuery={setSearch}
           label={t`Find a page`}
           placeholder={t`Find a page`}
+          type="search"
         />
       ) : null}
       {actionError}

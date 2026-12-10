@@ -236,6 +236,7 @@ export function WatchTriggerCard({
               </FieldLabel>
               <Input
                 id={`${id}-every`}
+                aria-describedby={`${id}-every-unit`}
                 type="number"
                 min={ROUTINE_WATCH_MIN_MINUTES}
                 max={1440}
@@ -257,7 +258,7 @@ export function WatchTriggerCard({
                 }
                 className="w-20"
               />
-              <span>
+              <span id={`${id}-every-unit`}>
                 <Trans>minutes</Trans>
               </span>
             </Field>
