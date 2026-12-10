@@ -8,7 +8,6 @@ import { BoardList } from "./board-list.ios";
 
 const { announce } = vi.hoisted(() => ({ announce: vi.fn() }));
 
-vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: String.raw }) }));
 vi.mock("react-native", () => ({
   AccessibilityInfo: { announceForAccessibility: announce },
 }));

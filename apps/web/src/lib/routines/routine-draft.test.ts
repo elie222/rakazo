@@ -1,11 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("@lingui/core/macro", () => ({
-  t: (strings: TemplateStringsArray) => strings.join(""),
-}));
-
 import type { Routine } from "@rakazo/contracts";
 import { ROUTINE_DEFAULT_NAME, ROUTINE_DEFAULT_PROMPT } from "@rakazo/core";
+import { describe, expect, it } from "vitest";
 import {
   draftStateFromRoutine,
   emptyRoutineDraftState,
@@ -13,6 +8,7 @@ import {
   eventFiltersFromDraft,
   routineDefaults,
   watchFromDraft,
+  withoutMessageTrigger,
 } from "./routine-draft";
 
 describe("watchFromDraft", () => {
@@ -142,6 +138,16 @@ it("reads each trigger's words as a comma list, keeping only the triggers it sti
   expect(read(Array.from({ length: 11 }, (_, index) => `word ${index}`).join(","))).toHaveProperty(
     "error",
   );
+});
+
+it("drops the chat condition with its trigger, so another chat app added after starts without it", () => {
+  const draft = {
+    ...emptyRoutineDraftState(),
+    messageProvider: "slack",
+    savedEventFilters: { chat: { contains: ["deploy"], where: { from: ["U123"] } } },
+  };
+  const swapped = { ...withoutMessageTrigger(draft), messageProvider: "teams" };
+  expect(eventFiltersFromDraft(swapped)).toEqual({ filters: {}, edited: true });
 });
 
 it("keeps a trigger's field conditions with its words, and sends the change when one is removed", () => {

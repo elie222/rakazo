@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
+  createCallThreadGuard,
   isRetryableError,
   latestSpokenCallReply,
   recognitionLocaleTag,
@@ -46,7 +47,8 @@ const FEED_RETRY_MAX_MS = 5_000;
 /** The call a set of production deps serves, and how they hand a lost call back to the session. */
 export type CallDepsContext = {
   callId: string;
-  autoLanguage: boolean;
+  /** Whether the turn being transcribed asks the provider to detect its language. */
+  autoLanguage: () => boolean;
   /** The session the call started in: a late request fails instead of going out with a newer one. */
   generation: number;
   requestContext?: ApiRequestContext;
@@ -54,6 +56,8 @@ export type CallDepsContext = {
   onUnauthorized: (own: CallDeps) => void;
   /** The live feed cannot go on: the call hangs up from the caller's side. */
   onFeedLost: () => void;
+  /** The chat the call was placed from, when the caller knew it. */
+  threadId?: string;
 };
 
 export function productionDeps({
@@ -63,6 +67,7 @@ export function productionDeps({
   requestContext,
   onUnauthorized,
   onFeedLost,
+  threadId,
 }: CallDepsContext): CallDeps {
   // One owner per call: its hang-up stops only its own speech, never
   // unrelated read-aloud that has since replaced it.
@@ -83,6 +88,7 @@ export function productionDeps({
       throw error;
     }
   };
+  const threadGuard = createCallThreadGuard({ threadId, onFeedLost });
   const own: CallDeps = {
     dictate: dictateTurn,
     record: async (signal) => {
@@ -90,24 +96,41 @@ export function productionDeps({
       return recordClip(signal);
     },
     transcribe: async (clip, signal) =>
-      transcribeClip(clip, signal, await callContext(), { callId: sessionCallId, autoLanguage }),
+      transcribeClip(clip, signal, await callContext(), {
+        callId: sessionCallId,
+        autoLanguage: autoLanguage(),
+      }),
     send: (botId, text, clientNonce) =>
       endOnUnauthorized(
         callContext().then(async (requestContext) => {
-          const sent = await rpc("threads/send", { botId, clientNonce, text }, { requestContext });
+          const sent = await threadGuard.run((expectedThreadId) =>
+            rpc("threads/send", { botId, clientNonce, text, expectedThreadId }, { requestContext }),
+          );
           return sent.runId;
         }),
       ),
     answer: (botId, ask, clientNonce) =>
       endOnUnauthorized(
         callContext().then(async (requestContext) => {
-          await rpc("threads/answer", { botId, ...ask, clientNonce }, { requestContext });
+          await threadGuard.run((expectedThreadId) =>
+            rpc(
+              "threads/answer",
+              { botId, ...ask, clientNonce, expectedThreadId },
+              { requestContext },
+            ),
+          );
         }),
       ),
     followUp: (botId, text, clientNonce) =>
       endOnUnauthorized(
         callContext().then(async (requestContext) => {
-          await rpc("threads/followUp", { botId, text, clientNonce }, { requestContext });
+          await threadGuard.run((expectedThreadId) =>
+            rpc(
+              "threads/followUp",
+              { botId, text, clientNonce, expectedThreadId },
+              { requestContext },
+            ),
+          );
         }),
       ),
     endCall: async (botId, id) => closeCall(botId, id, await callContext()),
@@ -126,7 +149,15 @@ export function productionDeps({
       watchReplies(
         botId,
         sessionCallId,
-        { onReply, onEnded, onThread, onFeedLost },
+        {
+          onReply,
+          onEnded,
+          onThread: (thread, reply) => {
+            threadGuard.recordThreadId(thread.threadId);
+            onThread(thread, reply);
+          },
+          onFeedLost,
+        },
         requestContext,
       ),
   };

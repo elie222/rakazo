@@ -4,7 +4,7 @@ import { HIDDEN_ARTIFACT_MIME_TYPES, runAsSystem } from "@rakazo/db";
 const HIDDEN_MIME_TYPES = new Set<string>(HIDDEN_ARTIFACT_MIME_TYPES);
 const FAMILY_BATCH = 500;
 
-export type StorageBreakdownRow = {
+type StorageBreakdownRow = {
   id: string;
   rootArtifactId: string | null;
   name: string;

@@ -39,6 +39,7 @@ import {
 } from "../../computers/computer-idle.js";
 import { performComputerUpdate } from "../../computers/computer-update.js";
 import { retryMachineCleanup } from "../../computers/machine-cleanup.js";
+import { deleteRetiredMemberComputer } from "../../computers/member-computers.js";
 import {
   expireComputerControl,
   scheduleComputerControlExpiry,
@@ -110,6 +111,7 @@ export function createBackgroundJobHandlers(deps: {
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   home: AgentHomeStore;
+  dataDir?: string;
   artifacts: ArtifactStore;
   jobs: JobPublisher & JobQueueOrder;
   events: ThreadEvents;
@@ -308,6 +310,19 @@ export function createBackgroundJobHandlers(deps: {
     "computer.machine-cleanup": async (machine, _execution, attempt) => {
       await retryMachineCleanup(deps, machine, attempt);
     },
+    // As the computer's member, who may have left its Space.
+    "computer.member-cleanup": asOwner(
+      async (payload: BackgroundJobPayloads["computer.member-cleanup"]) => payload,
+      async ({ spaceId, userId, computerId }) => {
+        await deleteRetiredMemberComputer(deps, computerId, {
+          operationId: `member-computer-cleanup:${computerId}`,
+          traceId: `member-computer-cleanup:${computerId}`,
+          spaceId,
+          userId,
+          signal: new AbortController().signal,
+        });
+      },
+    ),
     // The previous release's jobs, drained by this one. Jobs under this name can stay queued
     // across releases, so it goes only once none are left.
     "messaging.credential-cleanup": async ({ installationId, ref }) => {
@@ -371,7 +386,7 @@ export function createBackgroundJobHandlers(deps: {
         taskId,
       );
     }),
-    "computer.sleep": spaceWork(computer, async (payload) => {
+    "computer.sleep": asOwner(computer, async (payload) => {
       await sleepComputerIfIdle(deps, payload.computerId);
     }),
     "computer.control-expire": asOwner(computer, async ({ computerId, leaseId }) => {

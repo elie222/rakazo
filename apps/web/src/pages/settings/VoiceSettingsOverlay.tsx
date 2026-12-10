@@ -30,6 +30,7 @@ import {
   Disclosure,
   Field,
   FieldLabel,
+  FormActions,
   Input,
   OptionSelect,
   Spinner,
@@ -53,7 +54,14 @@ import { preferencesChanges } from "../../lib/query/space-changes";
 import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
+import { isComposingKey } from "../shell/shell-shortcuts";
 import { VoiceModelConnectionActions } from "./voice-model-connection-actions";
+
+function blurOnEnter(event: React.KeyboardEvent<HTMLInputElement>) {
+  if (event.key !== "Enter" || isComposingKey(event.nativeEvent)) return;
+  event.preventDefault();
+  event.currentTarget.blur();
+}
 
 export function VoiceSettingsOverlay({
   onClose,
@@ -795,26 +803,27 @@ export function VoiceSettingsOverlay({
                       </>
                     ) : null}
                     {(keyless && credential) || linked || keyFolded ? null : (
-                      <Button
-                        type="button"
-                        className="mt-3"
-                        variant={offersModelConnection ? "outline" : "default"}
-                        disabled={busy || signingIn || !canConnect}
-                        onClick={() => void connect()}
-                      >
-                        {/* A keyless option has nothing to connect; choosing it turns voice on. */}
-                        {pending === "connect" ? (
-                          <Trans>Connecting…</Trans>
-                        ) : keyless ? (
-                          <Trans>Turn on</Trans>
-                        ) : credential && selfHosted ? (
-                          <Trans>Reconnect</Trans>
-                        ) : credential ? (
-                          <Trans>Replace key</Trans>
-                        ) : (
-                          <Trans>Connect</Trans>
-                        )}
-                      </Button>
+                      <FormActions className="mt-3">
+                        <Button
+                          type="button"
+                          variant={offersModelConnection ? "outline" : "default"}
+                          disabled={busy || signingIn || !canConnect}
+                          onClick={() => void connect()}
+                        >
+                          {/* A keyless option has nothing to connect; choosing it turns voice on. */}
+                          {pending === "connect" ? (
+                            <Trans>Connecting…</Trans>
+                          ) : keyless ? (
+                            <Trans>Turn on</Trans>
+                          ) : credential && selfHosted ? (
+                            <Trans>Reconnect</Trans>
+                          ) : credential ? (
+                            <Trans>Replace key</Trans>
+                          ) : (
+                            <Trans>Connect</Trans>
+                          )}
+                        </Button>
+                      </FormActions>
                     )}
                   </>
                 ) : null}
@@ -844,11 +853,7 @@ export function VoiceSettingsOverlay({
                             const next = voiceId.trim();
                             if (next && next !== credential?.voiceId) void chooseVoice(next);
                           }}
-                          onKeyDown={(event) => {
-                            if (event.key !== "Enter") return;
-                            event.preventDefault();
-                            event.currentTarget.blur();
-                          }}
+                          onKeyDown={blurOnEnter}
                         />
                         <datalist id={`${voiceSelectId}-list`}>
                           {voiceOptions.map((voice) => (
@@ -929,11 +934,7 @@ export function VoiceSettingsOverlay({
                         setSpeechModel(event.target.value);
                       }}
                       onBlur={() => void saveSpeechModel()}
-                      onKeyDown={(event) => {
-                        if (event.key !== "Enter") return;
-                        event.preventDefault();
-                        event.currentTarget.blur();
-                      }}
+                      onKeyDown={blurOnEnter}
                     />
                   )}
                 </div>

@@ -56,7 +56,9 @@ describe("activateUiLocale", () => {
       es: async () => ({ messages: { Settings: "Configuración" } }),
       ru: async () => ({ messages: { Settings: "Настройки" } }),
       fr: async () => ({ messages: { Settings: "Paramètres" } }),
+      ar: async () => ({ messages: { Settings: "الإعدادات" } }),
       he: async () => ({ messages: { Settings: "הגדרות" } }),
+      id: async () => ({ messages: { Settings: "Pengaturan" } }),
       it: async () => ({ messages: { Settings: "Impostazioni" } }),
       nl: async () => ({ messages: { Settings: "Instellingen" } }),
       ja: async () => ({ messages: { Settings: "設定" } }),
@@ -108,8 +110,14 @@ describe("activateUiLocale", () => {
       fr: async () => {
         throw new Error("fr missing");
       },
+      ar: async () => {
+        throw new Error("ar missing");
+      },
       he: async () => {
         throw new Error("he missing");
+      },
+      id: async () => {
+        throw new Error("id missing");
       },
       it: async () => {
         throw new Error("it missing");
@@ -152,7 +160,9 @@ describe("activateUiLocale", () => {
       es: async () => ({ messages: { Settings: "Configuración" } }),
       ru: async () => ({ messages: { Settings: "Настройки" } }),
       fr: async () => ({ messages: { Settings: "Paramètres" } }),
+      ar: async () => ({ messages: { Settings: "الإعدادات" } }),
       he: async () => ({ messages: { Settings: "הגדרות" } }),
+      id: async () => ({ messages: { Settings: "Pengaturan" } }),
       it: async () => ({ messages: { Settings: "Impostazioni" } }),
       nl: async () => ({ messages: { Settings: "Instellingen" } }),
       ja: async () => ({ messages: { Settings: "設定" } }),
@@ -187,7 +197,9 @@ describe("activateUiLocale", () => {
       es: async () => ({ messages: { Settings: "Configuración" } }),
       ru: async () => ({ messages: { Settings: "Настройки" } }),
       fr: async () => ({ messages: { Settings: "Paramètres" } }),
+      ar: async () => ({ messages: { Settings: "الإعدادات" } }),
       he: async () => ({ messages: { Settings: "הגדרות" } }),
+      id: async () => ({ messages: { Settings: "Pengaturan" } }),
       it: async () => ({ messages: { Settings: "Impostazioni" } }),
       nl: async () => ({ messages: { Settings: "Instellingen" } }),
       ja: async () => ({ messages: { Settings: "設定" } }),
@@ -227,7 +239,9 @@ describe("activateUiLocale", () => {
       es: async () => ({ messages: { Settings: "Configuración" } }),
       ru: async () => ({ messages: { Settings: "Настройки" } }),
       fr: async () => ({ messages: { Settings: "Paramètres" } }),
+      ar: async () => ({ messages: { Settings: "الإعدادات" } }),
       he: async () => ({ messages: { Settings: "הגדרות" } }),
+      id: async () => ({ messages: { Settings: "Pengaturan" } }),
       it: async () => ({ messages: { Settings: "Impostazioni" } }),
       nl: async () => ({ messages: { Settings: "Instellingen" } }),
       ja: async () => ({ messages: { Settings: "設定" } }),

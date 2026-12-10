@@ -68,7 +68,9 @@ export function IncomingCall({
   transcribe,
   onAnswered,
 }: {
-  bots: readonly Pick<Bot, "id" | "name" | "color" | "avatarSet" | "incomingCall">[];
+  bots: readonly (Pick<Bot, "id" | "name" | "color" | "avatarSet" | "incomingCall"> & {
+    threadId?: string;
+  })[];
   transcribe?: boolean;
   onAnswered: (botId: string) => void;
 }) {
@@ -167,7 +169,6 @@ export function IncomingCall({
     const target = { botId: bot.id, callId: call.callId };
     const context = { spaceId: selectedSpaceId() };
     try {
-      const autoLanguage = callAutoLanguage.get();
       const answered = await respondToIncomingCall(call, () =>
         rpc.threads.answerCall(target, { context }),
       );
@@ -185,8 +186,9 @@ export function IncomingCall({
         botColor: bot.color,
         botAvatarSet: bot.avatarSet,
         transcribe,
-        autoLanguage,
+        autoLanguage: callAutoLanguage.get(),
         answered: { callId: call.callId, opening: answered.opening },
+        threadId: bot.threadId,
       });
       onAnswered(bot.id);
     } catch (cause) {

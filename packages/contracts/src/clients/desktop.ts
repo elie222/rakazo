@@ -1,5 +1,6 @@
 import type { PageAbility } from "../artifacts/page-abilities.js";
 import type { AppIcon } from "./app-icons.js";
+import type { RakazoDesktopPhoneAccess } from "./phone-pairing.js";
 
 /**
  * `unsupported` covers an unpackaged build and a repository with no published releases, which is
@@ -132,6 +133,13 @@ export interface RakazoDesktop {
   badge?: {
     set: (count: number) => Promise<boolean>;
   };
+  /** Absent on older desktop releases. */
+  bots?: {
+    /** True where the page offers Quit and Stop Bots: off on macOS, whose app menu has it. */
+    quitAndStopAvailable: () => Promise<boolean>;
+    /** Stops the bots this app runs, then quits; a failed stop leaves the app open. */
+    quitAndStop: () => Promise<void>;
+  };
   computer?: {
     /** Native main persists host choice through its local capability, never a user session. */
     managesHostChoice?: boolean;
@@ -145,6 +153,8 @@ export interface RakazoDesktop {
     state: () => Promise<RakazoDesktopDevice | null>;
     /** Turning it on asks with a native prompt the page cannot answer. */
     setAllowed: (allowed: boolean) => Promise<RakazoDesktopDevice | null>;
+    /** The native app confirms approved sites before granting the bot a browser route. */
+    setBrowserEgress?: (botId: string, hosts: string[]) => Promise<string | null>;
   };
   /** Absent on older desktop releases, whose menus carry no app commands. */
   menu?: {
@@ -176,10 +186,16 @@ export interface RakazoDesktop {
     /** Relying parties this build is associated with for system passkeys (macOS); others fail. */
     rpIds: () => Promise<string[]>;
   };
+  /** Absent on older desktop releases or remote servers; manages explicit phone access for This computer. */
+  phoneAccess?: RakazoDesktopPhoneAccess;
   /** Absent on older desktop releases. */
   server?: {
     /** Opens the desktop setup window to pick another Rakazo server. */
     change: () => Promise<void>;
+    /** Origins of the other servers this app has used, most recent first. Absent on older releases. */
+    saved?: () => Promise<string[]>;
+    /** Opens one of `saved`; any other address is refused. Absent on older releases. */
+    switch?: (serverUrl: string) => Promise<void>;
   };
   /** Absent on older desktop releases, which have no Settings… menu item. */
   settings?: {

@@ -1,24 +1,19 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { Bot, ComputerStatus, Me, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import { deferred, flush as flushTimer } from "@rakazo/core/test-async";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { composerHoldsUnsavedWork } from "../../../lib/composer/composer-draft";
+import { uploadArtifactFile } from "../../../lib/pages/artifact-open";
 import type { PageSession } from "../../../lib/pages/pages";
 import { createPageSession } from "../../../lib/pages/pages";
 import { createQueryRoot } from "../../../lib/query/query-root.test-support";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useComposerActions } from "./use-composer-actions";
 
-vi.mock("@lingui/react/macro", () => {
-  // One t per module, like the real catalog: a new t per render would recreate
-  // every callback and hide stale-closure bugs.
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t, i18n: { locale: "en" } }) };
-});
 vi.mock("../../../lib/query/rpc", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../lib/query/rpc")>()),
   rpcForSpace: () => rpc,
@@ -27,6 +22,9 @@ vi.mock("../../../lib/query/rpc", async (importOriginal) => ({
 vi.mock("../../../lib/composer/prepare-image", () => ({
   canPrepareImage: () => false,
   prepareImage: async (file: File) => file,
+}));
+vi.mock("../../../lib/pages/artifact-open", () => ({
+  uploadArtifactFile: vi.fn(),
 }));
 
 type Rpc = {
@@ -108,6 +106,7 @@ async function flush() {
 }
 
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   me = null;
   navigate = vi.fn();
@@ -120,6 +119,7 @@ beforeEach(() => {
   terminalRunReceipts.current = new Set();
   computerRef.current = null;
   pageSession = createPageSession();
+  vi.mocked(uploadArtifactFile).mockReset();
   rpc = {
     routines: { testRun: vi.fn() },
     artifacts: { create: vi.fn() },
@@ -168,8 +168,8 @@ it("removes only the picked attachment when name, size and date match another", 
 it("keeps an attachment added while a send is in flight", async () => {
   const fileA = new File(["a"], "a.txt", { type: "text/plain" });
   const fileB = new File(["b"], "b.txt", { type: "text/plain" });
-  rpc.artifacts.create.mockImplementation(async ({ name }: { name: string }) => ({
-    id: `artifact-${name}`,
+  vi.mocked(uploadArtifactFile).mockImplementation(async (_target, _file, meta) => ({
+    id: `artifact-${meta.name}`,
   }));
   let finishSend!: () => void;
   rpc.threads.send.mockReturnValue(
@@ -285,6 +285,57 @@ it("does not send another chat's attachments from the open chat", async () => {
   );
   switchChat("bot-1");
   expect(latest.activePendingAttachments.map((pending) => pending.file)).toEqual([file]);
+});
+
+it("keeps files picked in a bot's private chat out of its shared chat", async () => {
+  const file = new File(["a"], "a.txt", { type: "text/plain" });
+  activeSnapshot = {
+    botId: "bot-1",
+    threadId: "private-1",
+    messages: [],
+  } as unknown as ThreadSnapshot;
+  act(() => root.render(<Harness />));
+  act(() => void latest.onAttachmentPick([file]));
+  activeSnapshot = {
+    botId: "bot-1",
+    threadId: "shared-1",
+    messages: [],
+  } as unknown as ThreadSnapshot;
+  act(() => root.render(<Harness />));
+  expect(latest.activePendingAttachments).toEqual([]);
+  rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1" });
+  await act(async () => {
+    await latest.sendMessage("hello", [], "nonce-2");
+  });
+  expect(rpc.artifacts.create).not.toHaveBeenCalled();
+  expect(rpc.threads.send).toHaveBeenCalledWith(
+    expect.objectContaining({ artifactIds: undefined, expectedThreadId: "shared-1" }),
+  );
+  activeSnapshot = {
+    botId: "bot-1",
+    threadId: "private-1",
+    messages: [],
+  } as unknown as ThreadSnapshot;
+  act(() => root.render(<Harness />));
+  expect(latest.activePendingAttachments.map((pending) => pending.file)).toEqual([file]);
+});
+
+it("drops a reply picked in a bot's private chat when the bot moves to its shared chat", () => {
+  activeSnapshot = {
+    botId: "bot-1",
+    threadId: "private-1",
+    messages: [replyCandidate("m-1")],
+  } as unknown as ThreadSnapshot;
+  act(() => root.render(<Harness />));
+  act(() => latest.replyToMessage(replyCandidate("m-1")));
+  expect(latest.replyTarget).not.toBeNull();
+  activeSnapshot = {
+    botId: "bot-1",
+    threadId: "shared-1",
+    messages: [],
+  } as unknown as ThreadSnapshot;
+  act(() => root.render(<Harness />));
+  expect(latest.replyTarget).toBeNull();
 });
 
 const digest = { kind: "routine" as const, id: "routine-1", name: "digest" };
@@ -450,7 +501,7 @@ it("names the open page only on text the chat itself sends", async () => {
 
 it("reuses an attachment's upload nonce across send retries", async () => {
   const file = new File(["a"], "a.txt", { type: "text/plain" });
-  rpc.artifacts.create.mockResolvedValue({ id: "artifact-1" });
+  vi.mocked(uploadArtifactFile).mockResolvedValue({ id: "artifact-1" });
   rpc.threads.send.mockRejectedValueOnce(new Error("offline"));
   act(() => void latest.onAttachmentPick([file]));
 
@@ -459,9 +510,9 @@ it("reuses an attachment's upload nonce across send retries", async () => {
   // send nonce and must still reach the artifact the first upload created.
   expect(await latest.sendMessage("hello again", [], "nonce-2")).toBe(true);
 
-  expect(rpc.artifacts.create).toHaveBeenCalledTimes(2);
-  const firstCall = rpc.artifacts.create.mock.calls[0]![0] as { clientNonce?: string };
-  const retryCall = rpc.artifacts.create.mock.calls[1]![0] as { clientNonce?: string };
+  expect(uploadArtifactFile).toHaveBeenCalledTimes(2);
+  const firstCall = vi.mocked(uploadArtifactFile).mock.calls[0]![2];
+  const retryCall = vi.mocked(uploadArtifactFile).mock.calls[1]![2];
   expect(firstCall.clientNonce).toBe(retryCall.clientNonce);
   expect(firstCall.clientNonce).toContain("bot-1");
   expect(rpc.threads.send).toHaveBeenLastCalledWith(

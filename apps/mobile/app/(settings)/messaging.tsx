@@ -6,17 +6,21 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type {
   MessagingAgentConnection,
   MessagingChannelMembership,
+  MessagingInstallationSummary,
   MessagingStatus,
 } from "@rakazo/contracts";
 import {
   createMessagingLinkGuard,
+  isTelegramProvider,
   messagingChatApps,
   messagingLinkUrl,
   messagingProviderName,
   messagingRequests,
 } from "@rakazo/core";
 import { useFocusEffect, useRouter } from "expo-router";
+import type { ReactElement } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { ViewProps } from "react-native";
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
@@ -27,6 +31,7 @@ import { selectedSpaceId, subscribeSpaceSelection } from "../../lib/api/api";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
+import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import type { SaveSend } from "../../lib/query/query";
 import { formRead, rpcQuery, useSave } from "../../lib/query/query";
@@ -36,6 +41,7 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 const linkScope = {};
 
 export default function MessagingSettings() {
+  const sideInsets = useSideInsets();
   const { t } = useLingui();
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
@@ -70,6 +76,7 @@ export default function MessagingSettings() {
   const installations = (loaded && installationsRead.data) || {
     available: false,
     installations: [],
+    bots: [],
   };
   const channels = (loaded && channelsRead.data) || [];
   const connections = (loaded && connectionsRead.data) || [];
@@ -79,6 +86,7 @@ export default function MessagingSettings() {
   const reload = () => {
     for (const read of reads) void read.refetch();
   };
+  const [openError, setOpenError] = useState<{ code: string; message: string } | null>(null);
   const [link, setLink] = useState<{
     code: string;
     expiresAt: string;
@@ -113,18 +121,23 @@ export default function MessagingSettings() {
       }
     },
     onSaved: (issued, { request, provider, row, botId, knownIdentityBots }) => {
-      if (request.isCurrent()) setLink({ ...issued, botId, provider, row, knownIdentityBots });
+      if (request.isCurrent()) {
+        setOpenError(null);
+        setLink({ ...issued, botId, provider, row, knownIdentityBots });
+      }
     },
   });
   const busy = change.pending;
   // A code request that was superseded keeps its failure to itself.
   const issueError = issue.error && issue.input?.request.isCurrent() ? issue.error : null;
   const failed = change.error ?? issueError;
-  const error = failed ? errorText(failed) : null;
+  const activeOpenError = openError && openError.code === link?.code ? openError.message : null;
+  const error = activeOpenError ?? (failed ? errorText(failed) : null);
   useFocusEffect(
     useCallback(
       () => () => {
         linkGuard.invalidate();
+        setOpenError(null);
         setLink(null);
       },
       [linkGuard],
@@ -153,6 +166,7 @@ export default function MessagingSettings() {
   function act(action: (send: SaveSend) => Promise<unknown>) {
     linkGuard.invalidate();
     issue.reset();
+    setOpenError(null);
     setLink(null);
     change.run(action);
   }
@@ -225,9 +239,9 @@ export default function MessagingSettings() {
   const memberLink =
     Boolean(installations.personalLinkAvailable) && Boolean(status?.providers.includes("slack"));
 
-  function installSlack() {
+  function installSlack(botId: string | undefined) {
     act(async (send) => {
-      const { url } = await send("messaging/installations/start", {});
+      const { url } = await send("messaging/installations/start", { botId });
       await Linking.openURL(url);
     });
   }
@@ -316,19 +330,63 @@ export default function MessagingSettings() {
       </MenuPickerMenu>
     );
   };
+  // A workspace answers as one bot: with a choice, connecting asks which.
+  const workspaceBots = installations.bots ?? [];
+  const pickWorkspaceBot = workspaceBots.length > 1;
+  const workspaceBotMenu = (key: string, children: ReactElement<ViewProps>) => (
+    <MenuPickerMenu
+      key={key}
+      label={t`Bot`}
+      choices={workspaceBots.map((bot) => ({
+        key: bot.id,
+        label: bot.spaceName
+          ? t`${ph({ bot: bot.name })}, ${ph({ space: bot.spaceName })}`
+          : bot.name,
+      }))}
+      value=""
+      disabled={busy || issuingLink}
+      onChange={installSlack}
+    >
+      {children}
+    </MenuPickerMenu>
+  );
+  /** A workspace's actions: link the user's DMs, or move it to another bot in its Space. */
+  const installationActions = (installation: MessagingInstallationSummary) => {
+    const choices = installation.bots ?? [];
+    return [
+      ...(status?.providers.includes(installation.provider)
+        ? [{ id: "link-dms", title: t`Link DMs`, image: "link" as const }]
+        : []),
+      ...(choices.length > 1
+        ? [
+            {
+              id: "change",
+              title: t`Change bot`,
+              image: "arrow.triangle.2.circlepath" as const,
+              subactions: choices.map((bot) => ({
+                id: `bot:${bot.id}`,
+                title: bot.name,
+                state: bot.id === installation.botId ? ("on" as const) : undefined,
+              })),
+            },
+          ]
+        : []),
+    ];
+  };
   /** The code to send, right under the row that asked for it. */
   const linkCode = (row: string) => {
     if (!link || link.row !== row || Date.parse(link.expiresAt) <= Date.now()) return null;
     const address = status?.addresses?.[link.provider];
     const app = messagingProviderName(link.provider);
     const url = address ? messagingLinkUrl(link.provider, address, link.code) : null;
+    const isTelegram = isTelegramProvider(link.provider);
     const code = (
       <Text
         key={url ? undefined : `code:${row}`}
         selectable
         style={[styles.code, url && { paddingHorizontal: 0 }]}
       >
-        {url && address
+        {url && address && isTelegram
           ? t`Tap Start within 10 minutes, or send ${ph({ code: link.code })} to ${ph({ address })}.`
           : address
             ? t`Send ${ph({ code: link.code })} to ${ph({ address })} from ${ph({ app })} within 10 minutes.`
@@ -346,7 +404,18 @@ export default function MessagingSettings() {
           prominence="primary"
           size="compact"
           fill={false}
-          onPress={() => void Linking.openURL(url)}
+          onPress={() => {
+            const launchedCode = link.code;
+            setOpenError(null);
+            void Promise.resolve()
+              .then(() => Linking.openURL(url))
+              .catch(() => {
+                setOpenError({
+                  code: launchedCode,
+                  message: t`Couldn't open ${app}. Send the code manually.`,
+                });
+              });
+          }}
         />
         {code}
       </View>
@@ -370,7 +439,14 @@ export default function MessagingSettings() {
             id: "remove-section",
             title: "",
             displayInline: true,
-            subactions: [{ id: "remove", title: remove.title, attributes: { destructive: true } }],
+            subactions: [
+              {
+                id: "remove",
+                title: remove.title,
+                image: "minus.circle",
+                attributes: { destructive: true },
+              },
+            ],
           },
         ]}
         onAction={(id) => {
@@ -389,7 +465,7 @@ export default function MessagingSettings() {
     <SettingsRow
       key={identity.id}
       title={messagingProviderName(identity.provider)}
-      detail={`${identity.address}, ${identity.botName}`}
+      detail={`${identity.displayName ?? identity.address}, ${identity.botName}`}
       trailing={rowMenu(
         identity.provider,
         movable && bots.length > 1
@@ -397,6 +473,7 @@ export default function MessagingSettings() {
               {
                 id: "change",
                 title: t`Change bot`,
+                image: "arrow.triangle.2.circlepath",
                 subactions: bots.map((bot) => ({
                   id: `bot:${bot.id}`,
                   title: botChoiceLabel(bot, identity.botId),
@@ -426,7 +503,11 @@ export default function MessagingSettings() {
   const shownError = error ?? (status ? loadError : null);
 
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <ScrollView
+      style={sideInsets}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.content}
+    >
       {failure && !status ? (
         <LoadFailure
           message={failure}
@@ -473,11 +554,22 @@ export default function MessagingSettings() {
               .join(", ")}
             trailing={rowMenu(
               installation.provider,
-              status?.providers.includes(installation.provider)
-                ? [{ id: "link-dms", title: t`Link DMs` }]
-                : [],
-              () =>
-                startLink(`install:${installation.id}`, installation.provider, installation.botId),
+              installationActions(installation),
+              (id) => {
+                if (id === "link-dms")
+                  startLink(
+                    `install:${installation.id}`,
+                    installation.provider,
+                    installation.botId,
+                  );
+                else if (id !== `bot:${installation.botId}`)
+                  act((send) =>
+                    send("messaging/installations/setBot", {
+                      id: installation.id,
+                      botId: id.slice("bot:".length),
+                    }),
+                  );
+              },
               {
                 title: t`Disconnect`,
                 run: (send) => send("messaging/installations/remove", { id: installation.id }),
@@ -492,16 +584,32 @@ export default function MessagingSettings() {
             key="slack"
             title={messagingProviderName("slack")}
             trailing={
-              <NativeActionButton
-                label={t`Connect`}
-                accessibilityLabel={connectLabel("slack")}
-                prominence="quiet"
-                size="compact"
-                fill={false}
-                variant="text"
-                disabled={busy || issuingLink}
-                onPress={installSlack}
-              />
+              pickWorkspaceBot ? (
+                workspaceBotMenu(
+                  "connect",
+                  <View
+                    accessible
+                    accessibilityRole="button"
+                    accessibilityLabel={connectLabel("slack")}
+                    accessibilityState={{ disabled: busy || issuingLink }}
+                  >
+                    <Text style={[styles.link, (busy || issuingLink) && styles.disabled]}>
+                      {t`Connect`}
+                    </Text>
+                  </View>,
+                )
+              ) : (
+                <NativeActionButton
+                  label={t`Connect`}
+                  accessibilityLabel={connectLabel("slack")}
+                  prominence="quiet"
+                  size="compact"
+                  fill={false}
+                  variant="text"
+                  disabled={busy || issuingLink}
+                  onPress={() => installSlack(workspaceBots[0]?.id)}
+                />
+              )
             }
           />
         ) : null}
@@ -514,13 +622,22 @@ export default function MessagingSettings() {
         ) : null}
         {memberLink ? linkCode("member") : null}
         {slackInstall && slackInstallations.length ? (
-          <SettingsRow
-            key="add-workspace"
-            accessibilityRole="button"
-            disabled={busy || issuingLink}
-            onPress={installSlack}
-            title={t`Add workspace`}
-          />
+          pickWorkspaceBot ? (
+            workspaceBotMenu(
+              "add-workspace",
+              <View accessible accessibilityRole="button">
+                <SettingsRow title={t`Add workspace`} dimmed={busy || issuingLink} />
+              </View>,
+            )
+          ) : (
+            <SettingsRow
+              key="add-workspace"
+              accessibilityRole="button"
+              disabled={busy || issuingLink}
+              onPress={() => installSlack(workspaceBots[0]?.id)}
+              title={t`Add workspace`}
+            />
+          )
         ) : null}
         {linkProviders.map((provider) => {
           const linked = identitiesOf(provider);

@@ -75,6 +75,7 @@ describe("current-turn thread files", () => {
     const result = await attachWorkspaceFileToThread(
       {
         prisma: {
+          run: { findUnique: vi.fn(async () => null) },
           artifact,
           $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
         } as unknown as PrismaClient,
@@ -114,6 +115,7 @@ describe("current-turn thread files", () => {
     await attachWorkspaceFileToThread(
       {
         prisma: {
+          run: { findUnique: vi.fn(async () => null) },
           artifact,
           $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
         } as unknown as PrismaClient,
@@ -184,6 +186,7 @@ describe("current-turn thread files", () => {
     const writeFile = vi.fn().mockResolvedValue(undefined);
     const deps = {
       prisma: {
+        run: { findUnique: vi.fn(async () => null) },
         artifact: {
           findMany: vi.fn().mockResolvedValue([
             {
@@ -255,6 +258,7 @@ describe("current-turn thread files", () => {
       const result = attachWorkspaceFileToThread(
         {
           prisma: {
+            run: { findUnique: vi.fn(async () => null) },
             artifact,
             $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
           } as unknown as PrismaClient,
@@ -300,6 +304,7 @@ describe("current-turn thread files", () => {
       attachWorkspaceFileToThread(
         {
           prisma: {
+            run: { findUnique: vi.fn(async () => null) },
             artifact,
             $transaction: async (run: (client: typeof tx) => Promise<unknown>) => run(tx),
           } as unknown as PrismaClient,
@@ -490,6 +495,7 @@ describe("recent thread files", () => {
       const files = await materializeRecentThreadFiles(
         {
           prisma: {
+            run: { findUnique: vi.fn(async () => null) },
             artifact: {
               findMany: vi
                 .fn()
@@ -544,6 +550,7 @@ describe("recent thread files", () => {
       const deps = {
         maxAttachmentsPerMessage,
         prisma: {
+          run: { findUnique: vi.fn(async () => null) },
           artifact: {
             findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
               blocks
@@ -685,6 +692,7 @@ describe("recent thread files", () => {
       const files = await materializeRecentThreadFiles(
         {
           prisma: {
+            run: { findUnique: vi.fn(async () => null) },
             artifact: {
               findMany: vi.fn().mockResolvedValue([
                 {
@@ -823,6 +831,7 @@ describe("files listed by history tools", () => {
     const markWorkspaceDirty = vi.fn();
     const deps = {
       prisma: {
+        run: { findUnique: vi.fn(async () => null) },
         artifact: {
           findMany: vi.fn().mockResolvedValue([{ ...block, id: "lease", storageKey: "stored" }]),
         },

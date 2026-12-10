@@ -1,0 +1,276 @@
+import type { AgentRunRequest, AgentRuntime } from "@rakazo/adapter-kit";
+import { ConnectionSetupError } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildModelConnectPlaintext, modelCredentialDto } from "../models/model-connect.js";
+import {
+  modelBilling,
+  parseModelSecret,
+  secretValuesToRedact,
+  serializeModelSecret,
+} from "../models/model-secret.js";
+import { validateModelAuthAvailability } from "../models/model-selection.js";
+import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
+import { PERSONAL_CLI_BILLING_REFUSAL, PERSONAL_CLI_SHARED_REFUSAL } from "./personal-access.js";
+import {
+  connectablePersonalCli,
+  personalCliCatalogEntries,
+  probePersonalCliModels,
+} from "./personal-cli-connections.js";
+import { cliModelRuntime } from "./runtime.js";
+
+function fakePrisma(userCount: number, modelCreditsEnabled = false): PrismaClient {
+  return {
+    user: { count: vi.fn(async () => userCount) },
+    deploymentSettings: {
+      findUnique: vi.fn(async () => ({ modelCreditsEnabled })),
+    },
+  } as unknown as PrismaClient;
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("personalCliCatalogEntries", () => {
+  it("offers Gemini (Antigravity CLI) on an eligible personal local install", async () => {
+    const entries = await personalCliCatalogEntries({
+      prisma: fakePrisma(1),
+      billingEnabled: false,
+      hostEligible: () => true,
+    });
+
+    expect(entries).toEqual([
+      expect.objectContaining({
+        provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+        providerName: "Gemini (Antigravity CLI)",
+        auth: "cli",
+        placeholder: true,
+        images: true,
+        cliSetup: {
+          signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+        },
+      }),
+    ]);
+  });
+
+  it("stays unavailable on hosted Rakazo, multi-user servers, Docker containers, or when excluded by allowlist", async () => {
+    expect(
+      await personalCliCatalogEntries({
+        prisma: fakePrisma(1),
+        billingEnabled: true,
+        hostEligible: () => true,
+      }),
+    ).toEqual([]);
+
+    expect(
+      await personalCliCatalogEntries({
+        prisma: fakePrisma(1, true),
+        hostEligible: () => true,
+      }),
+    ).toEqual([]);
+
+    expect(
+      await personalCliCatalogEntries({
+        prisma: fakePrisma(2),
+        billingEnabled: false,
+        hostEligible: () => true,
+      }),
+    ).toEqual([]);
+
+    expect(
+      await personalCliCatalogEntries({
+        prisma: fakePrisma(1),
+        billingEnabled: false,
+        hostEligible: () => false,
+      }),
+    ).toEqual([]);
+
+    vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "openrouter,google");
+    expect(
+      await personalCliCatalogEntries({
+        prisma: fakePrisma(1),
+        billingEnabled: false,
+        hostEligible: () => true,
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("probePersonalCliModels", () => {
+  it("verifies eligibility before probing and returns the CLI's models", async () => {
+    const probe = vi.fn(async () => ({
+      models: [
+        { id: "gemini-3-pro", label: "Gemini 3 Pro" },
+        { id: "gemini-3-flash", label: "Gemini 3 Flash" },
+      ],
+      defaultModelId: "gemini-3-pro",
+    }));
+
+    const result = await probePersonalCliModels(ANTIGRAVITY_CLI_PROVIDER_ID, {
+      prisma: fakePrisma(1),
+      billingEnabled: false,
+      hostEligible: () => true,
+      probe,
+    });
+
+    expect(result).toEqual({
+      models: [
+        { id: "gemini-3-pro", label: "Gemini 3 Pro" },
+        { id: "gemini-3-flash", label: "Gemini 3 Flash" },
+      ],
+      defaultModelId: "gemini-3-pro",
+    });
+    expect(probe).toHaveBeenCalledOnce();
+  });
+
+  it("refuses hosted billing, multi-user servers, ineligible hosts, and non-CLI providers", async () => {
+    const probe = vi.fn();
+
+    await expect(
+      probePersonalCliModels(ANTIGRAVITY_CLI_PROVIDER_ID, {
+        prisma: fakePrisma(1),
+        billingEnabled: true,
+        hostEligible: () => true,
+        probe,
+      }),
+    ).rejects.toThrow(PERSONAL_CLI_BILLING_REFUSAL);
+
+    await expect(
+      probePersonalCliModels(ANTIGRAVITY_CLI_PROVIDER_ID, {
+        prisma: fakePrisma(2),
+        billingEnabled: false,
+        hostEligible: () => true,
+        probe,
+      }),
+    ).rejects.toThrow(PERSONAL_CLI_SHARED_REFUSAL);
+
+    await expect(
+      probePersonalCliModels(ANTIGRAVITY_CLI_PROVIDER_ID, {
+        prisma: fakePrisma(1),
+        billingEnabled: false,
+        hostEligible: () => false,
+        probe,
+      }),
+    ).rejects.toBeInstanceOf(ConnectionSetupError);
+
+    await expect(
+      probePersonalCliModels("google", {
+        prisma: fakePrisma(1),
+        billingEnabled: false,
+        hostEligible: () => true,
+        probe,
+      }),
+    ).rejects.toBeInstanceOf(ConnectionSetupError);
+
+    expect(probe).not.toHaveBeenCalled();
+  });
+});
+
+describe("CLI stored model connection", () => {
+  it("stores no secrets, rejects API keys, and serializes enabled models", () => {
+    expect(connectablePersonalCli(ANTIGRAVITY_CLI_PROVIDER_ID)).toBeDefined();
+    expect(() =>
+      buildModelConnectPlaintext({
+        provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+        cli: true,
+        apiKey: "sk-should-be-rejected",
+        modelId: "gemini-3-pro",
+      }),
+    ).toThrow("not an API key");
+
+    const plaintext = buildModelConnectPlaintext({
+      provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+      cli: true,
+      modelId: "gemini-3-pro",
+      enabledModelIds: ["gemini-3-pro", "gemini-3-flash"],
+    });
+    const parsed = parseModelSecret(plaintext);
+    expect(parsed).toEqual({
+      kind: "cli",
+      enabledModelIds: ["gemini-3-pro", "gemini-3-flash"],
+    });
+    expect(secretValuesToRedact(parsed)).toEqual([]);
+    expect(modelBilling({ secret: parsed })).toBe("subscription");
+
+    const dto = modelCredentialDto(
+      {
+        id: "cred-1",
+        provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+        label: "Gemini (Antigravity CLI)",
+        defaultModel: "gemini-3-pro",
+      },
+      plaintext,
+    );
+    expect(dto).toMatchObject({
+      authKind: "cli",
+      hasKey: false,
+      enabledModelIds: ["gemini-3-pro", "gemini-3-flash"],
+    });
+  });
+});
+
+describe("cliModelRuntime", () => {
+  const fallback: AgentRuntime = {
+    describe: () => ({ id: "fallback" }) as never,
+    abort: vi.fn(async () => {}),
+    async *run() {
+      yield { type: "text", text: "fallback" };
+      yield { type: "done" };
+    },
+  };
+
+  const sampleRequest = (provider: string): AgentRunRequest => ({
+    botId: "bot-1",
+    threadId: "thread-1",
+    runId: "run-1",
+    prompt: "hello",
+    instructions: "You are Pip.",
+    history: [],
+    tools: [],
+    usageOperationKind: "answer",
+    model: { provider, id: "gemini-3-pro" },
+    executeTool: vi.fn(),
+  });
+
+  it("wraps connectable personal CLIs even when another deployment model is configured, but not when billing is enabled", async () => {
+    const personal = cliModelRuntime(
+      {
+        defaultProvider: "openrouter",
+        defaultModel: "anthropic/claude-haiku-5.5",
+        deploymentModelConfigured: true,
+      },
+      fallback,
+      { prisma: fakePrisma(2), billingEnabled: false, hostEligible: () => true },
+    );
+    await expect(async () => {
+      for await (const _ of personal.run(sampleRequest(ANTIGRAVITY_CLI_PROVIDER_ID), {})) {
+        // Should fail on personalCliAccessCheck because userCount === 2.
+      }
+    }).rejects.toThrow(PERSONAL_CLI_SHARED_REFUSAL);
+
+    const hosted = cliModelRuntime(
+      {
+        defaultProvider: "openrouter",
+        defaultModel: "anthropic/claude-haiku-5.5",
+        deploymentModelConfigured: true,
+      },
+      fallback,
+      { prisma: fakePrisma(1), billingEnabled: true },
+    );
+    expect(hosted).toBe(fallback);
+  });
+
+  it("rejects CLI models absent from the stored enabledModelIds snapshot", () => {
+    const plaintext = serializeModelSecret({
+      kind: "cli",
+      enabledModelIds: ["gemini-3-pro"],
+    });
+    expect(
+      validateModelAuthAvailability(ANTIGRAVITY_CLI_PROVIDER_ID, "gemini-3-pro", plaintext),
+    ).toBeUndefined();
+    expect(
+      validateModelAuthAvailability(ANTIGRAVITY_CLI_PROVIDER_ID, "gemini-old", plaintext),
+    ).toBe("Choose a model offered by this local CLI connection.");
+  });
+});

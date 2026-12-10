@@ -1,4 +1,3 @@
-import type { Hash } from "node:crypto";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
@@ -27,6 +26,7 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { createObjectStorage } from "./create-object-storage.js";
+import { createRemoteDiskProvider } from "./create-remote-disk.js";
 import { LocalAgentHomeStore, newRevision } from "./home.js";
 import type { HomeArchiveLimits } from "./home-archive.js";
 import {
@@ -35,6 +35,8 @@ import {
   packHome,
   unpackHome,
 } from "./home-archive.js";
+import { counted, tap } from "./home-object-stream.js";
+import { PrismaRemoteDiskHomeRecords, RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion, HomeVersions } from "./home-versions.js";
 import {
   HomeVersionNotFoundError,
@@ -877,7 +879,8 @@ export function homeStorageMode(env: NodeJS.ProcessEnv = process.env): "local" |
 }
 
 /**
- * The home store for this deployment: object storage when `OBJECT_STORAGE_BUCKET` is set and
+ * The home store for this deployment: remote POSIX disk when `REMOTE_DISK_PROVIDER` is configured
+ * (and `HOME_STORAGE` is not `local`), object storage when `OBJECT_STORAGE_BUCKET` is set and
  * `HOME_STORAGE` is not `local`, otherwise homes stay on local disk under `DATA_DIR`.
  */
 export function createAgentHomeStore(
@@ -887,44 +890,92 @@ export function createAgentHomeStore(
   /** Read once at startup; defaults to the environment's `WORKSPACE_SAVE_MAX_GB`. */
   saveLimits: WorkspaceExportLimits = workspaceSaveLimits(env),
 ): LocalAgentHomeStore {
-  const storage = homeStorageMode(env) === "local" ? undefined : createObjectStorage(env);
-  if (!storage) return new LocalAgentHomeStore(dataDir, saveLimits);
-  const ring = contentEncryptionOf(prisma)?.ring;
-  if (!ring) throw new Error("Storing homes in object storage needs content encryption keys");
-  return new ObjectAgentHomeStore(
+  const localOnly = homeStorageMode(env) === "local";
+  const storage = localOnly ? undefined : createObjectStorage(env);
+  let base: LocalAgentHomeStore;
+  if (!storage) {
+    base = new LocalAgentHomeStore(dataDir, saveLimits);
+  } else {
+    const ring = contentEncryptionOf(prisma)?.ring;
+    if (!ring) throw new Error("Storing homes in object storage needs content encryption keys");
+    base = new ObjectAgentHomeStore(
+      dataDir,
+      storage,
+      new PrismaAgentHomeRecords(prisma, ring),
+      DEFAULT_HOME_ARCHIVE_LIMITS,
+      saveLimits,
+    );
+  }
+  const remoteDisk = localOnly ? undefined : createRemoteDiskProvider(env);
+  if (!remoteDisk) return base;
+  return new RemoteDiskAgentHomeStore(
     dataDir,
-    storage,
-    new PrismaAgentHomeRecords(prisma, ring),
-    DEFAULT_HOME_ARCHIVE_LIMITS,
+    remoteDisk,
+    new PrismaRemoteDiskHomeRecords(prisma),
+    base,
     saveLimits,
   );
 }
 
+/** Returns the deployment's `ObjectAgentHomeStore`, including when wrapped by remote disks. */
+export function unwrapObjectAgentHomeStore(home: AgentHomeStore): ObjectAgentHomeStore | undefined {
+  if (home instanceof ObjectAgentHomeStore) return home;
+  if (
+    home instanceof RemoteDiskAgentHomeStore &&
+    home.migrationSource instanceof ObjectAgentHomeStore
+  ) {
+    return home.migrationSource;
+  }
+  return undefined;
+}
+
 /**
  * Home cleanup for the worker's reconciler: staging left by killed processes and idle cached
- * copies every ten minutes, and unowned objects hourly when homes are in object storage.
+ * copies every ten minutes, and unowned objects or remote disks hourly.
  */
 export function homeStorageSweeper(home: AgentHomeStore): (() => Promise<void>) | undefined {
   if (!(home instanceof LocalAgentHomeStore)) return undefined;
+  const objectStore = unwrapObjectAgentHomeStore(home);
   let lastCache: number | undefined;
+  let lastDisks: number | undefined;
   let lastObjects: number | undefined;
   return async () => {
     const now = Date.now();
     if (lastCache === undefined || now - lastCache >= CACHE_SWEEP_INTERVAL_MS) {
       lastCache = now;
       const staging = await home.removeStaleStaging(now);
-      const cached = home instanceof ObjectAgentHomeStore ? await home.evictIdleCaches(now) : 0;
+      const cached = objectStore ? await objectStore.evictIdleCaches(now) : 0;
       if (staging || cached)
         getLogger().info("home.cache.swept", {
           "home.staging.removed": staging,
           "home.cache.evicted": cached,
         });
     }
-    if (!(home instanceof ObjectAgentHomeStore)) return;
-    if (lastObjects !== undefined && now - lastObjects < SWEEP_INTERVAL_MS) return;
-    lastObjects = now;
-    const removed = await home.sweep(now);
-    if (removed) getLogger().info("home.storage.swept", { "home.objects.removed": removed });
+    let firstError: unknown;
+    if (
+      home instanceof RemoteDiskAgentHomeStore &&
+      (lastDisks === undefined || now - lastDisks >= SWEEP_INTERVAL_MS)
+    ) {
+      try {
+        const removedDisks = await home.sweep(now);
+        lastDisks = now;
+        if (removedDisks)
+          getLogger().info("home.storage.swept", { "home.disks.removed": removedDisks });
+      } catch (error) {
+        firstError = error;
+      }
+    }
+    if (objectStore && (lastObjects === undefined || now - lastObjects >= SWEEP_INTERVAL_MS)) {
+      try {
+        const removedObjects = await objectStore.sweep(now);
+        lastObjects = now;
+        if (removedObjects)
+          getLogger().info("home.storage.swept", { "home.objects.removed": removedObjects });
+      } catch (error) {
+        firstError ??= error;
+      }
+    }
+    if (firstError !== undefined) throw firstError;
   };
 }
 
@@ -939,27 +990,4 @@ function sealedId(storageId: string, revision: string) {
 
 function keyLocation(computerId: string, storageId: string): ContentLocation {
   return { table: "computers", column: "homeStorageKey", rowId: computerId, owner: storageId };
-}
-
-/** Passes the stream through while adding up its size, which is final once it has been read. */
-async function* counted<T extends Uint8Array>(
-  source: AsyncIterable<T>,
-  total: { bytes: number },
-): AsyncGenerator<T> {
-  for await (const chunk of source) {
-    total.bytes += chunk.byteLength;
-    yield chunk;
-  }
-}
-
-async function* tap<T extends Uint8Array>(
-  source: AsyncIterable<T>,
-  hash: Hash,
-  signal?: AbortSignal,
-): AsyncGenerator<T> {
-  for await (const chunk of source) {
-    signal?.throwIfAborted();
-    hash.update(chunk);
-    yield chunk;
-  }
 }

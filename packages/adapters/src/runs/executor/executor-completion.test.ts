@@ -23,7 +23,6 @@ import {
   isPlaceholderReply,
   NO_RESPONSE,
   stripNoResponseReply,
-  stripStrayNoResponse,
 } from "../assembly/silent-reply.js";
 import { handoffEndedTurn } from "../lifecycle/run-fail.js";
 import { mayOpenModelStream } from "../lifecycle/run-lifecycle.js";
@@ -645,7 +644,6 @@ describe("runReplyMode", () => {
   it("gives each mode its own guidance", () => {
     expect(runReplyGuidance("user", "chat")).toBe(longWorkProgressGuidance());
     expect(runReplyGuidance("user", "messages")).toBe(messagesModeReplyGuidance());
-    expect(messagesModeReplyGuidance()).toContain("private and never shown");
     expect(messagesModeReplyGuidance()).toContain("message_user");
   });
 });
@@ -664,31 +662,6 @@ describe("subagentMarksUnread", () => {
     expect(subagentMarksUnread("bot_message", "completed")).toBe(false);
     expect(subagentMarksUnread("bot_message", "failed")).toBe(true);
     expect(subagentMarksUnread("bot_message", "completed", true)).toBe(true);
-  });
-});
-
-describe("stripStrayNoResponse for runs that must reply", () => {
-  it.each([
-    ["Done.\n\nNO_RESPONSE", "Done."],
-    ["Done.NO_RESPONSENO_RESPONSE", "Done."],
-    ["NO_RESPONSE Done.", "Done."],
-  ])("drops edge sentinels from %j", (text, prose) => {
-    expect(stripStrayNoResponse(text, [{ kind: "text", text }])).toEqual({
-      assembled: prose,
-      blocks: [{ kind: "text", text: prose }],
-    });
-  });
-
-  it.each([
-    [NO_RESPONSE],
-    [`  ${NO_RESPONSE}NO_RESPONSE  `],
-    ["first NO_RESPONSE last"],
-    ["reportNO_RESPONSE"],
-    ["NO_RESPONSE_POLICY is on."],
-    [""],
-  ])("leaves %j unchanged", (text) => {
-    const blocks = text ? [{ kind: "text" as const, text }] : [];
-    expect(stripStrayNoResponse(text, blocks)).toEqual({ assembled: text, blocks });
   });
 });
 

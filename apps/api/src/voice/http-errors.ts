@@ -3,7 +3,7 @@ import { VoiceAccountError } from "@rakazo/adapter-kit";
 import { NoVoiceConfigured, VoiceProviderRefusedError } from "@rakazo/adapters";
 import type { VoiceAccountErrorCode } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, isAbortError, isTimeoutError } from "@rakazo/core";
 import { IsolationError } from "@rakazo/db";
 import { getLogContext, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
@@ -70,7 +70,7 @@ export function isVoiceProviderFailure(error: unknown) {
     (Object.getPrototypeOf(error) === Error.prototype ||
       error instanceof VoiceProviderRefusedError ||
       error instanceof ConnectionSetupError ||
-      error.name === "AbortError" ||
-      error.name === "TimeoutError")
+      isAbortError(error) ||
+      isTimeoutError(error))
   );
 }

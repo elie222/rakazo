@@ -66,13 +66,11 @@ export const UsageBreakdownModelSchema = UsageTotalsSchema.required().extend({
   /** Input read from the provider's cache, which `inputTokens` leaves out; null when any call lacks the figure. */
   cachedTokens: z.number().nullable(),
 });
-export type UsageBreakdownModel = z.infer<typeof UsageBreakdownModelSchema>;
 
 export const UsageBreakdownPointSchema = UsageTotalsSchema.required().extend({
   /** The bucket's first day in the member's timezone, YYYY-MM-DD. */
   date: z.string(),
 });
-export type UsageBreakdownPoint = z.infer<typeof UsageBreakdownPointSchema>;
 
 export const UsageBreakdownBotSchema = z.object({
   id: Id,
@@ -99,7 +97,6 @@ export const UsageBreakdownRoutineSchema = UsageTotalsSchema.required().extend({
   botName: z.string().nullable(),
   runs: z.number(),
 });
-export type UsageBreakdownRoutine = z.infer<typeof UsageBreakdownRoutineSchema>;
 
 export const UsageBreakdownSchema = z.object({
   range: UsageDateRangeSchema,
@@ -111,6 +108,8 @@ export const UsageBreakdownSchema = z.object({
     runs: z.number(),
     /** The token total adds up only the calls that reported a count; some did not. */
     tokensPartial: z.boolean().optional(),
+    /** Calls with no recorded price, whose spend no cost here includes. */
+    unpricedCalls: z.number().optional(),
   }),
   models: z.array(UsageBreakdownModelSchema),
   /** The selection split by the routine that started each run, largest first. */
@@ -128,15 +127,28 @@ export const PlanLimitWindowSchema = z.object({
   resetsAt: z.string().nullable(),
 });
 export type PlanLimitWindow = z.infer<typeof PlanLimitWindowSchema>;
+
+/** Freshness of a provider subscription allowance reading. */
+const PlanLimitsStatusSchema = z.enum(["ok", "stale", "unavailable"]);
+export type PlanLimitsStatus = z.infer<typeof PlanLimitsStatusSchema>;
+
 /** A subscription connection's allowances, as its provider last reported them. */
-export const PlanLimitsSchema = z.object({
-  credentialId: z.string(),
-  /** The subscription's name. */
-  name: z.string(),
-  /** The connection's own name, which tells two sign-ins to one subscription apart. */
-  label: z.string(),
-  windows: z.array(PlanLimitWindowSchema).min(1),
-});
+export const PlanLimitsSchema = z
+  .object({
+    credentialId: z.string(),
+    /** The subscription's name. */
+    name: z.string(),
+    /** The connection's own name, which tells two sign-ins to one subscription apart. */
+    label: z.string(),
+    /** Freshness of the reading; omitted by older servers means "ok". */
+    status: PlanLimitsStatusSchema.optional(),
+    /** ISO timestamp of the last successful provider read, if any. */
+    fetchedAt: z.string().nullable().optional(),
+    windows: z.array(PlanLimitWindowSchema),
+  })
+  .refine((plan) => plan.windows.length > 0 || plan.status === "unavailable", {
+    message: "Available plan limits must include at least one window",
+  });
 export type PlanLimits = z.infer<typeof PlanLimitsSchema>;
 
 /** What a person's files take against the deployment's per-person limit; no limit means null. */
@@ -175,15 +187,29 @@ export const StorageBreakdownSchema = z.object({
     }),
   ),
 });
-export type StorageBreakdown = z.infer<typeof StorageBreakdownSchema>;
+export const PlanLimitsInputSchema = z
+  .object({
+    refresh: z.boolean().optional(),
+    /** Limit `refresh` to one connection; other eligible connections reuse their cache. */
+    credentialId: Id.optional(),
+    /** Opt-in for clients that render unavailable states (`windows: []`); omitted keeps only readable plans for older clients. */
+    includeUnavailable: z.boolean().optional(),
+  })
+  .optional();
+
+/** Remaining percentage of one allowance window, clamped to 0..100. */
+export function planWindowRemainingPercent(window: Pick<PlanLimitWindow, "usedPercent">): number {
+  return Math.min(100, Math.max(0, 100 - window.usedPercent));
+}
 
 /**
  * How used the subscription with the most room is. Each one is only as open as its fullest
  * allowance, so a nearly spent session on one plan does not read as the member being out.
  */
 export function planUsagePercent(plans: readonly PlanLimits[]): number | null {
-  if (!plans.length) return null;
+  const readable = plans.filter((plan) => plan.windows.length > 0);
+  if (!readable.length) return null;
   return Math.min(
-    ...plans.map((plan) => Math.max(...plan.windows.map((window) => window.usedPercent))),
+    ...readable.map((plan) => Math.max(...plan.windows.map((window) => window.usedPercent))),
   );
 }

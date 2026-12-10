@@ -4,7 +4,7 @@ import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
 import { PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
 import { cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import { Pencil, X } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useRef, useState } from "react";
 import {
   DARWIN_WINDOW_CONTROLS_WIDTH_PX,
@@ -30,6 +30,7 @@ export function PageView({
   composer,
   onReply,
   onAsk,
+  onSource,
   onSections,
   onSaveState,
   returnFocus,
@@ -49,6 +50,8 @@ export function PageView({
   onReply?: (text: unknown) => void;
   /** Sends a page's question to its bot and resolves with the answer. */
   onAsk?: (text: string) => Promise<string | null>;
+  /** Reads one of the page's live sources as the person viewing it. */
+  onSource?: ComponentProps<typeof PageDrawing>["onSource"];
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   /** Puts focus back on close; false tells the dialog it is done. */
@@ -179,6 +182,7 @@ export function PageView({
                 title={title}
                 onReply={onReply}
                 onAsk={onAsk}
+                onSource={onSource}
                 onSections={onSections}
                 onSaveState={onSaveState}
                 onClose={() => onOpenChange(false)}

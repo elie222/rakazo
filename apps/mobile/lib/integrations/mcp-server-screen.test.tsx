@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { i18n } from "@lingui/core";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -14,7 +15,11 @@ import { formRead, queryClient, rpcQuery } from "../query/query";
 
 const back = vi.fn();
 const alert = vi.hoisted(() => vi.fn());
+const clipboard = vi.hoisted(() => ({ copy: vi.fn(async () => true) }));
+const openExternalUrl = vi.hoisted(() => vi.fn(async () => undefined));
 const navigation = vi.hoisted(() => ({ options: {} as Record<string, unknown> }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: clipboard.copy }));
+vi.mock("../platform/open-url", () => ({ openExternalUrl }));
 vi.mock("../api/api", () => ({
   rpc: vi.fn(),
   currentApiBase: () => "https://app.example.test",
@@ -129,19 +134,24 @@ vi.mock("../../components/settings/settings-group", () => ({
   ),
   SettingsRow: ({
     title,
+    detail,
     value,
     trailing,
     disabled,
+    accessibilityLabel,
     onPress,
   }: {
     title: string;
+    detail?: string;
     value?: string;
     trailing?: ReactNode;
     disabled?: boolean;
+    accessibilityLabel?: string;
     onPress?: () => void;
   }) => (
-    <button type="button" disabled={disabled} onClick={onPress}>
+    <button type="button" aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>
       {value === undefined ? title : `${title}: ${value}`}
+      {detail ? ` (${detail})` : ""}
       {trailing}
     </button>
   ),
@@ -404,6 +414,41 @@ it("asks for the OAuth client secret only once a client ID is typed", async () =
   ]);
 });
 
+it("offers the OAuth client fields instead of a sign-in the server would refuse", async () => {
+  server = {
+    ...remote,
+    accountOfId: "srv-parent",
+    oauthStatus: "none",
+    health: { ...remote.health, status: "error", code: "MCP_OAUTH_CLIENT_REQUIRED", toolCount: 0 },
+  };
+  await render();
+  expect(container.textContent).toContain("Needs an OAuth client ID");
+  expect(container.textContent).not.toContain("Connect");
+  // The screen opens Advanced itself for a server that needs a client.
+  expect(container.querySelector('input[aria-label="OAuth client ID (optional)"]')).not.toBeNull();
+});
+
+it("lists a server's accounts in another Space but adds them only where it was added", async () => {
+  const account = { ...remote, id: "srv-1-team", name: "Tracker (Team)", accountOfId: "srv-1" };
+  const read = vi.mocked(rpc).getMockImplementation()!;
+  vi.mocked(rpc).mockImplementation((async (path: string, ...rest: unknown[]) =>
+    path === "mcp/servers/list"
+      ? [server, account]
+      : read(path as never, ...(rest as []))) as never);
+
+  server = { ...remote, spaceId: "space-2" };
+  await render();
+  expect(container.textContent).toContain("Tracker (Team)");
+  expect(container.textContent).not.toContain("Add account");
+
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  queryClient.clear();
+  server = remote;
+  await render();
+  expect(container.textContent).toContain("Add account");
+});
+
 it("goes back when the server was deleted elsewhere", async () => {
   const read = vi.mocked(rpc).getMockImplementation();
   vi.mocked(rpc).mockImplementation(((path: string, ...rest: unknown[]) =>
@@ -531,4 +576,37 @@ it("offers no bot choice for an organization's server its admin manages", async 
   await render();
   expect(container.textContent).toContain("Advanced");
   expect(container.textContent).not.toContain("All bots");
+});
+
+it("auto-opens Advanced when a server needs an OAuth client, shows copyable Redirect URI, and links known issuers", async () => {
+  server = {
+    ...remote,
+    headerKeys: [],
+    oauthClientId: null,
+    oauthAuthorizationServer: "https://accounts.google.com",
+    oauthRedirectUri: "https://deploy.example.test/mcp/oauth/callback",
+    health: {
+      status: "error",
+      message: "Incompatible auth server",
+      code: MCP_OAUTH_CLIENT_REQUIRED,
+      toolCount: null,
+      checkedAt: null,
+    },
+  };
+  await render();
+  expect(container.textContent).toContain("Redirect URI");
+  expect(container.textContent).toContain("https://deploy.example.test/mcp/oauth/callback");
+  const copyButton = container.querySelector(
+    'button[aria-label="Copy redirect URI"]',
+  ) as HTMLButtonElement;
+  await act(async () => copyButton.click());
+  expect(clipboard.copy).toHaveBeenCalledWith("https://deploy.example.test/mcp/oauth/callback");
+
+  const helpButton = [...container.querySelectorAll("button")].find((item) =>
+    item.textContent?.includes("Create Google OAuth client"),
+  ) as HTMLButtonElement;
+  await act(async () => helpButton.click());
+  expect(openExternalUrl).toHaveBeenCalledWith(
+    expect.stringContaining("https://console.cloud.google.com/auth/"),
+  );
 });

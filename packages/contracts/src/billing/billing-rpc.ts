@@ -19,6 +19,7 @@ import {
   SpendingStatusSchema,
 } from "./payments.js";
 import {
+  PlanLimitsInputSchema,
   PlanLimitsSchema,
   StorageBreakdownSchema,
   StorageUsageSchema,
@@ -135,8 +136,8 @@ export const billingRpc = {
     list: oc.output(z.array(UsageRecordSchema)),
     summary: oc.output(UsageSummarySchema),
     breakdown: oc.input(UsageBreakdownInputSchema).output(UsageBreakdownSchema),
-    /** Subscription sign-ins whose allowance could be read; others are left out. */
-    limits: oc.output(z.array(PlanLimitsSchema)),
+    /** Eligible subscription sign-ins and their allowance status; pass `refresh` to re-check. */
+    limits: oc.input(PlanLimitsInputSchema).output(z.array(PlanLimitsSchema)),
     /** The signed-in person's stored files against the per-person limit, when one is set. */
     storage: oc.output(StorageUsageSchema),
     /** What uses the person's storage across their Spaces, largest files first. */

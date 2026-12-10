@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, makeAdmin, signup } from "../helpers/helpers";
 
+test.afterEach(async ({ page }) => {
+  // A makeAdmin route.fetch can still be in flight when the test finishes.
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 test("server admins can open the admin tools from one page", async ({ page }, testInfo) => {
   await signup(page, `admin-tools-${Date.now()}@rakazo.test`, "password12", "Demo Admin");
   await completeOnboarding(page);

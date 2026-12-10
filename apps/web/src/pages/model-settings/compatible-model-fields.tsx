@@ -1,6 +1,11 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
-import { isUnlistedCompatibleModel, toggleEnabledModelId } from "@rakazo/core";
+import {
+  isUnlistedCompatibleModel,
+  offersFoundModels,
+  sameCompatibleModelEndpoint,
+  toggleEnabledModelId,
+} from "@rakazo/core";
 import {
   Button,
   Checkbox,
@@ -15,6 +20,8 @@ import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { Notice } from "../../components/Notice";
 
 import type { ModelSettingsState } from "./use-model-settings";
+
+const OTHER_MODEL = "__rakazo_custom_model__";
 
 export function CompatibleModelFields({
   keyField,
@@ -32,6 +39,8 @@ export function CompatibleModelFields({
   endpointPreset,
   modelId,
   setModelId,
+  typingAt,
+  setTypingAt,
   discoverModels,
   probeError,
   probeModels,
@@ -57,6 +66,8 @@ export function CompatibleModelFields({
   | "endpointPreset"
   | "modelId"
   | "setModelId"
+  | "typingAt"
+  | "setTypingAt"
   | "discoverModels"
   | "probeError"
   | "probeModels"
@@ -80,6 +91,11 @@ export function CompatibleModelFields({
     selectedIds: [modelId, ...enabledModelIds],
   });
   const hasSearchQuery = query.trim().length > 0;
+  const listed = offersFoundModels(
+    compatibleRows,
+    modelId,
+    typingAt !== null && sameCompatibleModelEndpoint(typingAt, baseUrl),
+  );
   return (
     <div className="block text-body text-muted-foreground">
       {endpointPreset ? null : (
@@ -102,21 +118,23 @@ export function CompatibleModelFields({
         <span>
           <Trans>Model</Trans>
         </span>
-        {compatibleRows.includes(modelId) ? (
+        {listed ? (
           <OptionSelect
             size="lg"
             className="mt-2 text-foreground"
-            value={modelId}
+            value={modelId || null}
+            placeholder={t`Choose a model`}
             onValueChange={(value) => {
               cancelOAuthAttempt("replaced");
               selectionRevisionRef.current += 1;
-              setModelId(value);
+              setTypingAt(value === OTHER_MODEL ? baseUrl : null);
+              setModelId(value === OTHER_MODEL ? "" : value);
               setError(null);
             }}
             aria-label={t`Models from server`}
             options={[
               ...compatibleRows.map((id) => ({ value: id, label: id })),
-              { value: "", label: t`Other model…` },
+              { value: OTHER_MODEL, label: t`Other model…` },
             ]}
           />
         ) : (
@@ -125,6 +143,7 @@ export function CompatibleModelFields({
             onChange={(event) => {
               cancelOAuthAttempt("replaced");
               selectionRevisionRef.current += 1;
+              setTypingAt(baseUrl);
               setModelId(event.target.value);
               setError(null);
             }}
@@ -175,13 +194,15 @@ export function CompatibleModelFields({
             </div>
           </Disclosure>
         ) : null}
-        {probeModels.length && !compatibleRows.includes(modelId) ? (
+        {compatibleRows.length && !listed ? (
           <Button
             type="button"
             variant="link"
             className="mt-2 h-auto px-0 text-body-sm leading-[1.5] text-muted-foreground underline"
             onClick={() => {
-              setModelId(probeModels[0] ?? "");
+              selectionRevisionRef.current += 1;
+              setTypingAt(null);
+              setModelId("");
             }}
           >
             <Trans>Use a found model</Trans>
