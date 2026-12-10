@@ -16,7 +16,6 @@ import {
   OptionSelect,
 } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
-import { useState } from "react";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { Notice } from "../../components/Notice";
 
@@ -40,6 +39,8 @@ export function CompatibleModelFields({
   endpointPreset,
   modelId,
   setModelId,
+  typingAt,
+  setTypingAt,
   discoverModels,
   probeError,
   probeModels,
@@ -65,6 +66,8 @@ export function CompatibleModelFields({
   | "endpointPreset"
   | "modelId"
   | "setModelId"
+  | "typingAt"
+  | "setTypingAt"
   | "discoverModels"
   | "probeError"
   | "probeModels"
@@ -88,8 +91,6 @@ export function CompatibleModelFields({
     selectedIds: [modelId, ...enabledModelIds],
   });
   const hasSearchQuery = query.trim().length > 0;
-  // Typing an id belongs to the server it was chosen for.
-  const [typingAt, setTypingAt] = useState<string | null>(null);
   const listed = offersFoundModels(
     compatibleRows,
     modelId,

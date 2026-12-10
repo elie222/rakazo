@@ -46,6 +46,8 @@ export function useModelConnectionForm({
   const [provider, setProvider] = useState("");
   const [modelId, setModelId] = useState("");
   const modelIdRef = useRef(modelId);
+  // The server URL the user chose to type a model id for, so found models are not offered there.
+  const [typingAt, setTypingAt] = useState<string | null>(null);
   modelIdRef.current = modelId;
   const [enabledModelIds, setEnabledModelIds] = useState<string[]>([]);
   const [apiKey, setApiKey] = useState("");
@@ -144,6 +146,7 @@ export function useModelConnectionForm({
     setProvider(nextProvider);
     setPresetBaseUrl(nextPresetBaseUrl);
     setModelId(nextModelId);
+    setTypingAt(null);
     applyFields(fields);
     setApiKey("");
     setHeaderRows(null);
@@ -211,6 +214,8 @@ export function useModelConnectionForm({
   const { resetOpenAiCompatibleProbe } = discovery;
 
   return {
+    typingAt,
+    setTypingAt,
     accountId,
     apiKey,
     apiProtocol,
