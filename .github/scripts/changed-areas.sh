@@ -84,9 +84,11 @@ while IFS= read -r file; do
       ;;
     apps/desktop/* | scripts/pnpm*.mjs | scripts/setup-worktree*.mjs | \
       packages/adapter-kit/* | packages/core/src/node/* | \
-      packages/adapters/src/*computer* | packages/adapters/src/*desktop* | \
-      packages/adapters/src/*sandbox* | packages/adapters/src/*host-* | \
-      packages/adapters/src/storage/home* | packages/adapters/src/computers/host/native-shell* | \
+      packages/adapters/src/computers/* | \
+      packages/adapters/src/providers/computer/desktop/* | \
+      packages/adapters/src/providers/computer/local-vm/* | \
+      packages/adapters/src/providers/computer/wuying/wuying-screen-policy.ts | \
+      packages/adapters/src/storage/home* | \
       packages/adapters/src/browser/page-browser* | packages/adapters/src/storage/file-handle-path* | \
       packages/adapters/src/storage/workspace-save-*)
       native=true
