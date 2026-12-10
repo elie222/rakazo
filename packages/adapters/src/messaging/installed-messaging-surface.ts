@@ -163,6 +163,17 @@ export class InstalledMessagingSurface implements MessagingSurface {
     );
   }
 
+  async setWorkingStatus(threadId: string, working: boolean, context: AdapterContext) {
+    const scoped = await this.resolve(threadId, context);
+    if (!scoped)
+      return (await this.fallback?.setWorkingStatus?.(threadId, working, context)) ?? false;
+    return this.withSurface(
+      scoped.installation,
+      async (surface) =>
+        (await surface.setWorkingStatus?.(scoped.threadId, working, context)) ?? false,
+    );
+  }
+
   async fetchThreadHistory(
     threadId: string,
     options: { before: string; limit: number },

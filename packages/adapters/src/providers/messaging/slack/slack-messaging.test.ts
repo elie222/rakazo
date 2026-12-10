@@ -30,6 +30,7 @@ const slackResults: Record<string, () => Record<string, unknown>> = {
     permalink: "https://test.slack.com/archives/CTEST/p1700000000000002",
   }),
   "chat.delete": () => ({ ok: true }),
+  "assistant.threads.setStatus": () => ({ ok: true }),
 };
 
 function slackResponse(method: string): SlackResponse {
@@ -174,6 +175,45 @@ describe("Slack receipt", () => {
       await expect(surface.acknowledge(event.threadId, event.handle, context)).rejects.toThrow(
         "An API error occurred: missing_scope",
       );
+    } finally {
+      await surface.shutdown();
+    }
+  });
+});
+
+describe("Slack working status", () => {
+  beforeEach(() => {
+    slack.requests.length = 0;
+  });
+
+  const statusRequests = () =>
+    slack.requests.filter((request) => request.method === "assistant.threads.setStatus");
+
+  it("shows the status in the mention's thread and clears it", async () => {
+    const { surface, event } = await receiveChannelMention();
+    try {
+      await surface.setWorkingStatus(event.threadId, true, context);
+      await surface.setWorkingStatus(event.threadId, false, context);
+
+      expect(statusRequests().map((request) => request.params)).toEqual([
+        {
+          token: "xoxb-fake",
+          channel_id: "CTEST",
+          thread_ts: "1700000000.000001",
+          status: "is taking a look…",
+        },
+        { token: "xoxb-fake", channel_id: "CTEST", thread_ts: "1700000000.000001", status: "" },
+      ]);
+    } finally {
+      await surface.shutdown();
+    }
+  });
+
+  it("shows nothing for a top-level direct message, whose reply has no thread", async () => {
+    const surface = createSlackSurface();
+    try {
+      await expect(surface.setWorkingStatus("slack:DTEST:", true, context)).resolves.toBe(false);
+      expect(statusRequests()).toEqual([]);
     } finally {
       await surface.shutdown();
     }

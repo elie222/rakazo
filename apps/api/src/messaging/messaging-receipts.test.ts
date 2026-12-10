@@ -6,9 +6,12 @@ import { createMessagingReceipts } from "./messaging-receipts.js";
 const SLACK_THREAD = "slack:C1:1700000000.000100";
 const SLACK_HANDLE = "1700000000.000100";
 
-function fakeMessaging() {
+function fakeMessaging({ workingStatus = false } = {}) {
   const platforms: MessagingPlatformDescriptor[] = [
-    { provider: "slack", capabilities: { direct: true, groups: true, receipt: "reaction" } },
+    {
+      provider: "slack",
+      capabilities: { direct: true, groups: true, receipt: "reaction", workingStatus },
+    },
     { provider: "sendblue", capabilities: { direct: true, groups: true, receipt: "typing" } },
     { provider: "telegram", capabilities: { direct: true, groups: true, receipt: null } },
   ];
@@ -17,7 +20,14 @@ function fakeMessaging() {
     acknowledge: vi.fn(
       async (_threadId: string, _handle: string, _context: AdapterContext) => undefined,
     ),
+    setWorkingStatus: vi.fn(
+      async (_threadId: string, _working: boolean, _context: AdapterContext) => true,
+    ),
   };
+}
+
+function workingUpdates(messaging: ReturnType<typeof fakeMessaging>) {
+  return messaging.setWorkingStatus.mock.calls.map(([, working]) => working);
 }
 
 const unhandled = async () => false;
@@ -124,6 +134,56 @@ describe("createMessagingReceipts", () => {
     expect(messaging.acknowledge.mock.calls.map(([threadId]) => threadId)).toEqual([
       "sendblue:dm-1",
     ]);
+  });
+
+  it("shows the bot working past Slack's two-minute expiry and clears it once handled", async () => {
+    const messaging = fakeMessaging({ workingStatus: true });
+    let handled = false;
+    createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, async () => handled);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(workingUpdates(messaging)).toEqual([true]);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(workingUpdates(messaging)).toEqual([true, true, true]);
+    expect(messaging.setWorkingStatus).toHaveBeenCalledWith(SLACK_THREAD, true, expect.anything());
+    // The status sits beside the delayed reaction, which still marks a late reply.
+    expect(messaging.acknowledge).toHaveBeenCalledTimes(1);
+
+    handled = true;
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(workingUpdates(messaging)).toEqual([true, true, true, false]);
+  });
+
+  it("stops showing the bot working after an hour without a reply", async () => {
+    const messaging = fakeMessaging({ workingStatus: true });
+    createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, unhandled);
+
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+    expect(workingUpdates(messaging).at(-1)).toBe(false);
+    expect(workingUpdates(messaging)).toHaveLength(61);
+  });
+
+  it("does not refresh a status the thread has no place for", async () => {
+    const messaging = fakeMessaging({ workingStatus: true });
+    messaging.setWorkingStatus.mockResolvedValue(false);
+    const handled = vi.fn(unhandled);
+    createMessagingReceipts(messaging).acknowledge("slack:D1:", SLACK_HANDLE, handled);
+
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(workingUpdates(messaging)).toEqual([true]);
+    // Only the delayed reaction checks the message.
+    expect(handled).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops refreshing a working status Slack refused", async () => {
+    const error = vi.spyOn(getLogger(), "error");
+    const messaging = fakeMessaging({ workingStatus: true });
+    messaging.setWorkingStatus.mockRejectedValue(new Error("channel_not_found"));
+    createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, async () => true);
+
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(workingUpdates(messaging)).toEqual([true]);
+    expect(error).toHaveBeenCalledTimes(1);
   });
 
   it("starts the send timeout when the delayed reaction goes out", async () => {
