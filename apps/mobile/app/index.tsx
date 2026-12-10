@@ -304,6 +304,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     organizeFromMenu,
     editSectionFromMenu,
     deleteSection,
+    promptCreateSection,
     promptRenameSection,
     snoozeChat,
   } = useInboxChatActions({
@@ -656,9 +657,12 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const runCreateAction = useCallback(
     (action: CreateAction) => {
       if (action === "bot") newBot();
-      else openCreate(action === "group" ? "/new-group" : "/new-space");
+      else if (action === "section") {
+        if (Platform.OS === "ios" && spaces.length === 1) promptCreateSection();
+        else openCreate("/new-section");
+      } else openCreate(action === "group" ? "/new-group" : "/new-space");
     },
-    [newBot, openCreate],
+    [newBot, openCreate, promptCreateSection, spaces.length],
   );
 
   const workspaceApps = useMemo(() => enabledWorkspaceApps(me?.labs), [me?.labs]);

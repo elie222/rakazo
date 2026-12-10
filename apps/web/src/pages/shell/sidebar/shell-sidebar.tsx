@@ -94,6 +94,7 @@ export function ShellSidebar({
   toggleSidebarSection,
   setPanel,
   navigate,
+  openNewSection,
   setNewSpaceOpen,
   openAgentImport,
   setCreateBotOpen,
@@ -126,6 +127,7 @@ export function ShellSidebar({
   toggleSidebarSection: (key: string) => void;
   setPanel: (panel: Panel) => void;
   navigate: (path: string) => void;
+  openNewSection: () => void;
   setNewSpaceOpen: (open: boolean) => void;
   openAgentImport: () => void;
   setCreateBotOpen: (open: boolean) => void;
@@ -220,6 +222,7 @@ export function ShellSidebar({
           setMobileSidebarOpen={setMobileOpen}
           setPanel={setPanel}
           navigate={navigate}
+          openNewSection={openNewSection}
           setNewSpaceOpen={setNewSpaceOpen}
           openAgentImport={openAgentImport}
           setCreateBotOpen={setCreateBotOpen}
