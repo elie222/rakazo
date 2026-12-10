@@ -17,12 +17,14 @@ import {
   activeOrganizationForSpace,
   canShareWithOrganization,
   installedPluginParts,
+  organizationOfSpace,
   pluginInstallIsReadOnly,
   pluginInstallScope,
   pluginSite,
   selectPluginInstall,
 } from "@rakazo/core";
 import { Button, Checkbox, Field, FieldLabel, SectionHeading, Spinner } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -43,7 +45,8 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";
-import { rpc } from "../../lib/query/rpc";
+import { useSpaceQueries } from "../../lib/query/query";
+import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import type { ErrorDetails } from "../../lib/query/user-error";
 import { errorCode, errorDetails } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
@@ -243,8 +246,19 @@ export function PluginDetail({
   onChanged: () => Promise<unknown>;
 }) {
   const { t } = useLingui();
+  const client = useSpaceRpc();
+  const boundSpaceId = useBoundSpaceId();
+  const queries = useSpaceQueries();
   const organizationList = useOrganizations();
-  const canShare = canShareWithOrganization(activeOrganizationForSpace(organizationList));
+  const me = useQuery({
+    ...queries.me.queryOptions(),
+    enabled: boundSpaceId === null,
+  }).data;
+  const organization =
+    boundSpaceId === undefined
+      ? activeOrganizationForSpace(organizationList)
+      : organizationOfSpace(organizationList.organizations, boundSpaceId ?? me?.spaceId);
+  const canShare = canShareWithOrganization(organization);
   const organizationScopeId = useId();
   const [forOrganization, setForOrganization] = useState(false);
   const organizationScope = pluginInstallScope(selection.organization, canShare, forOrganization);
@@ -290,7 +304,7 @@ export function PluginDetail({
     setPreview(null);
     setError(null);
     setPreviewLoading(true);
-    rpc.capabilities
+    client.capabilities
       .pluginPreview({ source: selection.source })
       .then((result) => {
         if (!cancelled) setPreview(result);
@@ -304,7 +318,7 @@ export function PluginDetail({
     return () => {
       cancelled = true;
     };
-  }, [selection.source, installed, attempt]);
+  }, [client, selection.source, installed, attempt]);
 
   async function run(key: string, action: () => Promise<unknown>, failure: string) {
     setPending(key);
@@ -323,9 +337,9 @@ export function PluginDetail({
     run(
       key,
       async () => {
-        if (install) await rpc.capabilities.pluginParts({ id: install.id, parts: next });
+        if (install) await client.capabilities.pluginParts({ id: install.id, parts: next });
         else if (preview)
-          await rpc.capabilities.install({
+          await client.capabilities.install({
             kind: "plugin",
             name: preview.name,
             source: preview.pinnedSource ?? selection.source,
@@ -349,7 +363,7 @@ export function PluginDetail({
       server.id,
       async () => {
         try {
-          const result = await connectMcpOauth(server.id);
+          const result = await connectMcpOauth(server.id, boundSpaceId);
           if (!live.current) return;
           if (result === "authorization_not_requested")
             setNoAuth((current) => new Set([...current, server.id]));
@@ -372,7 +386,7 @@ export function PluginDetail({
     run(
       server.id,
       async () => {
-        await rpc.mcp.assignments.approve({ botId: activeBotId, serverId: server.id });
+        await client.mcp.assignments.approve({ botId: activeBotId, serverId: server.id });
         await onChanged();
       },
       t`Could not enable tools`,
@@ -385,14 +399,14 @@ export function PluginDetail({
     if (recipe?.name === name) return setRecipe(null);
     setRecipe({ name, content: null });
     try {
-      const entry = (await rpc.agentSkills.list()).find(
+      const entry = (await client.agentSkills.list()).find(
         (row) =>
           row.source === "plugin" &&
           row.installId === install?.id &&
           row.name.toLowerCase() === name.toLowerCase(),
       );
       if (!entry) throw new Error(t`Could not load skill`);
-      const skill = await rpc.agentSkills.get({ skillId: entry.id });
+      const skill = await client.agentSkills.get({ skillId: entry.id });
       if (live.current)
         setRecipe((open) => (open?.name === name ? { name, content: skill.content } : open));
     } catch (err) {
