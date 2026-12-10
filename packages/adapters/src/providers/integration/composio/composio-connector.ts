@@ -25,6 +25,7 @@ import {
   composioOwner,
   personalSessionConnections,
 } from "./composio-account-tools.js";
+import { resolveComposioAppAction } from "./composio-app-action.js";
 import { COMPOSIO_MULTI_EXECUTE_TOOL } from "./composio-batch.js";
 import type { ToolkitDirectoryEntry } from "./composio-catalog-cache.js";
 import {
@@ -621,37 +622,10 @@ export class ComposioConnector implements ComposioProvider {
   async resolveCall(call: ConnectorCall, context: AdapterContext) {
     return (
       (await this.accountTools.resolveCall(call, context)) ??
-      (await this.resolveAppTool(call, context))
+      (await resolveComposioAppAction(call, context, async (slug, signal) =>
+        (await this.sdk()).getClient().tools.retrieve(slug, {}, { signal }),
+      ))
     );
-  }
-
-  /**
-   * A session lists only its search tools, so a bare app action is looked up by name. Only an app
-   * with a single personal account qualifies: a routed call keeps its account, and an app with
-   * several accounts is advertised per account, so a bare name there resolves to nothing.
-   */
-  private async resolveAppTool(call: ConnectorCall, context: AdapterContext) {
-    if (call.route || call.connectionId) return undefined;
-    const personal = (context.connectedConnections ?? [])
-      .filter(({ connectorId, organizationId }) => connectorId === "composio" && !organizationId)
-      .map(({ externalId }) => externalId);
-    // The owning app is decided among every personal account, from the action's own name.
-    const action: ConnectorCall = { tool: call.tool, args: {}, executionId: call.executionId };
-    const owner = personal.find((toolkit) => callUsesToolkit(action, toolkit, personal));
-    const single = personalSessionConnections(context).map(({ externalId }) => externalId);
-    if (!owner || !single.includes(owner)) return undefined;
-    context.signal.throwIfAborted();
-    const composio = await this.sdk();
-    let item: unknown;
-    try {
-      item = await composio.getClient().tools.retrieve(call.tool, {}, { signal: context.signal });
-    } catch (error) {
-      // An unknown action resolves to nothing; an outage surfaces so the caller can retry.
-      if (context.signal.aborted || isComposioOutage(error)) throw error;
-      return undefined;
-    }
-    const [tool] = asConnectorTools([item]);
-    return tool?.name === call.tool ? { call: { ...call, route: tool.route }, tool } : undefined;
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
