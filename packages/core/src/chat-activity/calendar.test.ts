@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { activityStep, addDays, addMonths, monthGrid, weekDays } from "./calendar.js";
+import { describe, expect, it, vi } from "vitest";
+import { activityStep, addDays, addMonths, monthGrid, startOfWeek, weekDays } from "./calendar.js";
 
 describe("monthGrid", () => {
   it("pads November 2026 to whole Monday-first weeks", () => {
@@ -37,6 +37,25 @@ describe("day arithmetic", () => {
       "2026-11-29",
     ]);
     expect(weekDays("2026-11-25", 0)[0]).toBe("2026-11-22");
+  });
+
+  it("keeps a date the local time zone skipped", () => {
+    // Samoa moved across the date line and had no December 30, 2011.
+    vi.stubEnv("TZ", "Pacific/Apia");
+    expect(addDays("2011-12-31", -1)).toBe("2011-12-30");
+    expect(addDays("2011-12-29", 1)).toBe("2011-12-30");
+    expect(startOfWeek("2011-12-31", 1)).toBe("2011-12-26");
+    expect(weekDays("2011-12-28", 1)).toEqual([
+      "2011-12-26",
+      "2011-12-27",
+      "2011-12-28",
+      "2011-12-29",
+      "2011-12-30",
+      "2011-12-31",
+      "2012-01-01",
+    ]);
+    const december = monthGrid("2011-12-10", 1).flat();
+    expect(new Set(december.map((cell) => cell.day)).size).toBe(december.length);
   });
 });
 

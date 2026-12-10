@@ -501,7 +501,6 @@ function ShellSidebarFooter({
         }}
         onRecents={() => {
           setMenuOpen(false);
-          closeMobileSidebar();
           openRecents();
         }}
         workspaceApps={workspaceApps}

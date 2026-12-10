@@ -259,3 +259,18 @@ it("names the year of a List date from an earlier year", () => {
   expect(rows[0]).not.toContain("2026");
   expect(rows[1]).toContain("2025");
 });
+
+it("draws a date the local time zone skipped as its own day", () => {
+  // Samoa moved across the date line and had no December 30, 2011.
+  vi.stubEnv("TZ", "Pacific/Apia");
+  vi.setSystemTime(new Date(2011, 11, 31, 12, 0));
+  render("week");
+
+  expect(dayCell("2011-12-30").textContent).toContain("30");
+  expect(dayCell("2011-12-30").getAttribute("aria-label")).toContain("December 30");
+  expect(dayCell("2011-12-31").getAttribute("aria-label")).toContain("December 31");
+
+  press("2011-12-31", "ArrowLeft");
+
+  expect(dayCell("2011-12-30").getAttribute("aria-pressed")).toBe("true");
+});

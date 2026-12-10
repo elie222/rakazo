@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { captureScreenshot } from "../helpers/helpers";
+import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
 
 test.use({ viewport: { width: 700, height: 900 } });
 
@@ -26,4 +26,37 @@ test("Recents year view opens the month picked in the month view", async ({ page
   await recents.getByRole("button", { name: /^March 2026, / }).click();
   await expect(recents).toHaveAttribute("data-recents-view", "month");
   await expect(recents.getByTestId("recents-period")).toHaveText("March 2026");
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("closing Recents returns focus to the account menu it opened from", async ({ page }) => {
+    const stamp = Date.now();
+    await signup(page, `recents-focus-${stamp}@rakazo.test`, "password12", "Recents Focus");
+    await completeOnboarding(page);
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    const account = page.getByTestId("user-menu-trigger");
+    await account.click();
+    await page
+      .locator('[data-slot="popover-content"]')
+      .getByRole("button", { name: "Recents", exact: true })
+      .click();
+    await expect(page.getByTestId("recents")).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("recents")).toHaveCount(0);
+    await expect(account).toBeVisible();
+    await expect(account).toBeFocused();
+
+    // Opening a chat from Recents still closes the navigation drawer.
+    await account.click();
+    await page
+      .locator('[data-slot="popover-content"]')
+      .getByRole("button", { name: "Recents", exact: true })
+      .click();
+    await page.getByTestId("recents").getByTestId("recents-chat").first().click();
+    await expect(page.getByTestId("recents")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Close navigation" })).toHaveCount(0);
+  });
 });

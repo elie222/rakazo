@@ -68,7 +68,7 @@ export function RecentsDialog({
     const at = new Date(updatedAt);
     return at.getFullYear() === nowAt.getFullYear() || isoDay(at) > addDays(today, -7)
       ? formatRosterTime(updatedAt, nowAt)
-      : formats.dayRange.format(at);
+      : formats.dayRange.format(dayDate(isoDay(at)));
   };
   const [anchor, setAnchor] = useState<IsoDay>(today);
   const [selected, setSelected] = useState<IsoDay | null>(today);

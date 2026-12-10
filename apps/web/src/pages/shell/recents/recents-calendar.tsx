@@ -22,21 +22,32 @@ const YEAR_SHADE = [
   "bg-foreground/70",
 ];
 
+/** Every format but `time` labels a calendar day, so it takes `dayDate(day)` and reads it in UTC. */
 export function useDayFormats(locale: string) {
   return useMemo(
     () => ({
-      long: new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long" }),
-      monthYear: new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }),
-      shortMonth: new Intl.DateTimeFormat(locale, { month: "short" }),
-      year: new Intl.DateTimeFormat(locale, { year: "numeric" }),
+      long: new Intl.DateTimeFormat(locale, {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        timeZone: "UTC",
+      }),
+      monthYear: new Intl.DateTimeFormat(locale, {
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      }),
+      shortMonth: new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }),
+      year: new Intl.DateTimeFormat(locale, { year: "numeric", timeZone: "UTC" }),
       dayRange: new Intl.DateTimeFormat(locale, {
         day: "numeric",
         month: "short",
         year: "numeric",
+        timeZone: "UTC",
       }),
-      weekday: new Intl.DateTimeFormat(locale, { weekday: "narrow" }),
-      weekdayName: new Intl.DateTimeFormat(locale, { weekday: "long" }),
-      date: new Intl.DateTimeFormat(locale, { day: "numeric" }),
+      weekday: new Intl.DateTimeFormat(locale, { weekday: "narrow", timeZone: "UTC" }),
+      weekdayName: new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }),
+      date: new Intl.DateTimeFormat(locale, { day: "numeric", timeZone: "UTC" }),
       time: new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }),
     }),
     [locale],
