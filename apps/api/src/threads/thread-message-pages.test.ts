@@ -777,11 +777,6 @@ describe("thread message pages", () => {
     const page = await loadMessagePage(prisma, "thread-1", 6, 2);
 
     expect(findMany).toHaveBeenCalledWith({
-      include: {
-        replyTo: {
-          select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
-        },
-      },
       where: { threadId: "thread-1", seq: { lt: 6 } },
       orderBy: { seq: "desc" },
       take: 3,
@@ -841,11 +836,6 @@ describe("thread message pages", () => {
       select: { id: true },
     });
     expect(findMany).toHaveBeenCalledWith({
-      include: {
-        replyTo: {
-          select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
-        },
-      },
       where: { threadId: "thread-1", seq: { gte: Math.max(0, target - 2), lte: target + 2 } },
       orderBy: { seq: "asc" },
       take: 4,
@@ -961,11 +951,6 @@ describe("authoritative reply previews", () => {
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { threadId: "thread-1" },
-        include: {
-          replyTo: {
-            select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
-          },
-        },
       }),
     );
   });
