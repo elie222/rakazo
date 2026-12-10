@@ -68,11 +68,14 @@ export function requestSessions({ auth, prisma }: { auth: Auth; prisma: PrismaCl
     const membership = await actorFromMembership(
       requireMembershipStatus(prisma, session.user, spaceId, session.session),
     );
+    const rawLabs = (session.user as { labs?: unknown }).labs;
+    const userLabs = Array.isArray(rawLabs) ? (rawLabs as string[]) : undefined;
     return (
       membership && {
         actor: membership.actor,
         sessionId: session.session.id,
         spacePaused: membership.spacePaused,
+        userLabs,
       }
     );
   };

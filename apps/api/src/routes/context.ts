@@ -120,6 +120,8 @@ export function createRouterContext(deps: RouterDeps) {
     actor: Actor | null;
     /** Whether the actor's space was paused when membership was resolved, avoiding a second read. */
     spacePaused?: boolean;
+    /** The signed-in user's labs flags from session auth, avoiding a second user read. */
+    userLabs?: string[];
     /** The signed-in session, so a push token ends with the session that registered it. */
     sessionId?: string;
     browserSessionCookie?: string;
@@ -717,23 +719,25 @@ export function createRouterContext(deps: RouterDeps) {
     return next();
   });
 
-  const boardEnabled = authed.use(async ({ context, next }) => {
-    if (deps.env?.deploymentLabs?.includes("board")) return next();
+  const readUserLabs = async (actor: Actor, userLabs: string[] | undefined) => {
+    if (userLabs !== undefined) return userLabs;
     const user = await deps.prisma.user.findUnique({
-      where: { id: context.actor.userId },
+      where: { id: actor.userId },
       select: { labs: true },
     });
-    if (!hasLab(user?.labs, "board")) throw new ORPCError("NOT_FOUND");
+    return user?.labs;
+  };
+
+  const boardEnabled = authed.use(async ({ context, next }) => {
+    if (deps.env?.deploymentLabs?.includes("board")) return next();
+    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "board"))
+      throw new ORPCError("NOT_FOUND");
     return next();
   });
 
   const calendarEnabled = authed.use(async ({ context, next }) => {
     if (deps.env?.deploymentLabs?.includes("calendar")) return next();
-    const user = await deps.prisma.user.findUnique({
-      where: { id: context.actor.userId },
-      select: { labs: true },
-    });
-    if (!hasLab(user?.labs, "calendar")) {
+    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "calendar")) {
       throw new ClientError("FORBIDDEN", "Calendar is not enabled for this account");
     }
     return next();
@@ -741,11 +745,7 @@ export function createRouterContext(deps: RouterDeps) {
 
   const collectionsEnabled = authed.use(async ({ context, next }) => {
     if (deps.env?.deploymentLabs?.includes("collections")) return next();
-    const user = await deps.prisma.user.findUnique({
-      where: { id: context.actor.userId },
-      select: { labs: true },
-    });
-    if (!hasLab(user?.labs, "collections")) {
+    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "collections")) {
       throw new ClientError("FORBIDDEN", "Collections is not enabled for this account");
     }
     return next();
@@ -753,11 +753,7 @@ export function createRouterContext(deps: RouterDeps) {
 
   const mailEnabled = authed.use(async ({ context, next }) => {
     if (deps.env?.deploymentLabs?.includes("mail")) return next();
-    const user = await deps.prisma.user.findUnique({
-      where: { id: context.actor.userId },
-      select: { labs: true },
-    });
-    if (!hasLab(user?.labs, "mail")) {
+    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "mail")) {
       throw new ClientError("FORBIDDEN", "Mail is not enabled for this account");
     }
     return next();

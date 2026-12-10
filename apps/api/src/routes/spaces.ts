@@ -391,13 +391,27 @@ export function spacesRoutes(ctx: RouterContext) {
               listRoutinesDto(deps, actor, active.id),
             ])
           : [null, []];
+      const rewriteArchived = !context.spacePaused;
       return {
         me,
         bots,
         groups,
         botSections,
-        archivedBots,
-        archivedGroups,
+        archivedBots: rewriteArchived
+          ? archivedBots.map((bot) => ({
+              ...bot,
+              color: rosterAvatarFile(actor.spaceId, bot.id, bot.color),
+            }))
+          : archivedBots,
+        archivedGroups: rewriteArchived
+          ? archivedGroups.map((group) => ({
+              ...group,
+              members: group.members.map((member) => ({
+                ...member,
+                color: rosterAvatarFile(actor.spaceId, member.botId, member.color),
+              })),
+            }))
+          : archivedGroups,
         thread,
         routines,
         spaces: navigation.spaces,

@@ -65,6 +65,7 @@ export function mountRpcRoute(
       context: {
         actor,
         spacePaused: session?.spacePaused,
+        userLabs: session?.userLabs,
         sessionId: session?.sessionId,
         browserSessionCookie: c.req.header("authorization") ? undefined : c.req.header("cookie"),
         nativeSessionId:
