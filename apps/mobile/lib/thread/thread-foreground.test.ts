@@ -538,7 +538,7 @@ describe("thread foreground subscription", () => {
       });
       const first = deferred<never>();
       const retry = deferred<{ cursor: number; threadId: string }>();
-      // The first request deliberately ignores timeoutMs so the bootstrap bound is independent.
+      // The first request deliberately ignores cancellation so the bootstrap bound is independent.
       vi.mocked(rpc)
         .mockImplementationOnce(async () => first.promise)
         .mockImplementation(async () => retry.promise as never);
@@ -642,22 +642,14 @@ describe("thread foreground subscription", () => {
       (_procedure, _input, options) =>
         new Promise((resolve, reject) => {
           const capturedCursor = headCursor;
-          const budget = options?.timeoutMs ?? 8_000;
           const cancel = () => {
             clearTimeout(timer);
-            reject(new Error("Aborted"));
+            reject(options?.signal?.reason);
           };
-          const timer = setTimeout(
-            () => {
-              options?.signal?.removeEventListener("abort", cancel);
-              if (budget < 500) {
-                reject(Object.assign(new Error("Request timed out"), { name: "TimeoutError" }));
-              } else {
-                resolve({ cursor: capturedCursor, threadId: "thread-1" });
-              }
-            },
-            Math.min(500, budget),
-          );
+          const timer = setTimeout(() => {
+            options?.signal?.removeEventListener("abort", cancel);
+            resolve({ cursor: capturedCursor, threadId: "thread-1" });
+          }, 500);
           options?.signal?.addEventListener("abort", cancel, { once: true });
         }) as never,
     );
