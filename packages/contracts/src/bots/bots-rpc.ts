@@ -1,9 +1,11 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { BrowserEgressSettings } from "../computers/browser-egress.js";
 import { ComputerModeSchema } from "../computers/computer.js";
 import { Id, MemoryScope } from "../ids.js";
 import {
   AgentImportCreateInput,
+  AgentImportGroupsInput,
   AgentImportManyInput,
   AgentImportPlanSchema,
   AgentImportPreviewInput,
@@ -16,6 +18,7 @@ import { VaultImportInput, VaultImportResult } from "../integrations/vault-impor
 import { MemoryProviderDescriptorSchema } from "../models/provider-settings.js";
 import { botId } from "../rpc/inputs.js";
 import { settingsScopeInput } from "../settings-scope.js";
+import { GroupSchema } from "../spaces/groups.js";
 import { SpaceMemoryConfigSchema } from "../spaces/space.js";
 import { threadTarget } from "../threads/thread-send.js";
 import {
@@ -87,6 +90,17 @@ export const botsRpc = {
         ]),
       ),
     ),
+    /** Restores groups from an export in input order; one refused group does not stop the others. */
+    importGroups: oc
+      .input(AgentImportGroupsInput)
+      .output(
+        z.array(
+          z.union([
+            z.object({ group: GroupSchema }),
+            z.object({ error: z.string(), data: z.record(z.string(), z.unknown()).optional() }),
+          ]),
+        ),
+      ),
     importSetupState: oc.input(AgentImportSetupStateInput).output(AgentImportSetupStateSchema),
     templates: oc.output(z.array(BotTemplateListingSchema)),
     createFromTemplate: oc.input(CreateBotFromTemplateInput).output(CreateBotFromTemplateOutput),
@@ -125,6 +139,10 @@ export const botsRpc = {
       )
       .output(BotSchema),
     setComputer: oc.input(z.object({ botId: Id, mode: ComputerModeSchema })).output(BotSchema),
+    browserEgress: oc
+      .input(botId)
+      .output(z.object({ available: z.boolean(), setting: BrowserEgressSettings.nullable() })),
+    clearBrowserEgress: oc.input(botId).output(z.null()),
     archive: oc.input(botId).output(z.object({ ok: z.literal(true) })),
     restore: oc.input(botId).output(z.object({ ok: z.literal(true) })),
     remove: oc

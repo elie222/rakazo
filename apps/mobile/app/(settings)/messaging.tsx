@@ -11,6 +11,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   createMessagingLinkGuard,
+  isTelegramProvider,
   messagingChatApps,
   messagingLinkUrl,
   messagingProviderName,
@@ -30,6 +31,7 @@ import { selectedSpaceId, subscribeSpaceSelection } from "../../lib/api/api";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
+import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import type { SaveSend } from "../../lib/query/query";
 import { formRead, rpcQuery, useSave } from "../../lib/query/query";
@@ -39,6 +41,7 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 const linkScope = {};
 
 export default function MessagingSettings() {
+  const sideInsets = useSideInsets();
   const { t } = useLingui();
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
@@ -83,6 +86,7 @@ export default function MessagingSettings() {
   const reload = () => {
     for (const read of reads) void read.refetch();
   };
+  const [openError, setOpenError] = useState<{ code: string; message: string } | null>(null);
   const [link, setLink] = useState<{
     code: string;
     expiresAt: string;
@@ -117,18 +121,23 @@ export default function MessagingSettings() {
       }
     },
     onSaved: (issued, { request, provider, row, botId, knownIdentityBots }) => {
-      if (request.isCurrent()) setLink({ ...issued, botId, provider, row, knownIdentityBots });
+      if (request.isCurrent()) {
+        setOpenError(null);
+        setLink({ ...issued, botId, provider, row, knownIdentityBots });
+      }
     },
   });
   const busy = change.pending;
   // A code request that was superseded keeps its failure to itself.
   const issueError = issue.error && issue.input?.request.isCurrent() ? issue.error : null;
   const failed = change.error ?? issueError;
-  const error = failed ? errorText(failed) : null;
+  const activeOpenError = openError && openError.code === link?.code ? openError.message : null;
+  const error = activeOpenError ?? (failed ? errorText(failed) : null);
   useFocusEffect(
     useCallback(
       () => () => {
         linkGuard.invalidate();
+        setOpenError(null);
         setLink(null);
       },
       [linkGuard],
@@ -157,6 +166,7 @@ export default function MessagingSettings() {
   function act(action: (send: SaveSend) => Promise<unknown>) {
     linkGuard.invalidate();
     issue.reset();
+    setOpenError(null);
     setLink(null);
     change.run(action);
   }
@@ -327,7 +337,12 @@ export default function MessagingSettings() {
     <MenuPickerMenu
       key={key}
       label={t`Bot`}
-      choices={workspaceBots.map((bot) => ({ key: bot.id, label: bot.name }))}
+      choices={workspaceBots.map((bot) => ({
+        key: bot.id,
+        label: bot.spaceName
+          ? t`${ph({ bot: bot.name })}, ${ph({ space: bot.spaceName })}`
+          : bot.name,
+      }))}
       value=""
       disabled={busy || issuingLink}
       onChange={installSlack}
@@ -340,13 +355,14 @@ export default function MessagingSettings() {
     const choices = installation.bots ?? [];
     return [
       ...(status?.providers.includes(installation.provider)
-        ? [{ id: "link-dms", title: t`Link DMs` }]
+        ? [{ id: "link-dms", title: t`Link DMs`, image: "link" as const }]
         : []),
       ...(choices.length > 1
         ? [
             {
               id: "change",
               title: t`Change bot`,
+              image: "arrow.triangle.2.circlepath" as const,
               subactions: choices.map((bot) => ({
                 id: `bot:${bot.id}`,
                 title: bot.name,
@@ -363,13 +379,14 @@ export default function MessagingSettings() {
     const address = status?.addresses?.[link.provider];
     const app = messagingProviderName(link.provider);
     const url = address ? messagingLinkUrl(link.provider, address, link.code) : null;
+    const isTelegram = isTelegramProvider(link.provider);
     const code = (
       <Text
         key={url ? undefined : `code:${row}`}
         selectable
         style={[styles.code, url && { paddingHorizontal: 0 }]}
       >
-        {url && address
+        {url && address && isTelegram
           ? t`Tap Start within 10 minutes, or send ${ph({ code: link.code })} to ${ph({ address })}.`
           : address
             ? t`Send ${ph({ code: link.code })} to ${ph({ address })} from ${ph({ app })} within 10 minutes.`
@@ -387,7 +404,18 @@ export default function MessagingSettings() {
           prominence="primary"
           size="compact"
           fill={false}
-          onPress={() => void Linking.openURL(url)}
+          onPress={() => {
+            const launchedCode = link.code;
+            setOpenError(null);
+            void Promise.resolve()
+              .then(() => Linking.openURL(url))
+              .catch(() => {
+                setOpenError({
+                  code: launchedCode,
+                  message: t`Couldn't open ${app}. Send the code manually.`,
+                });
+              });
+          }}
         />
         {code}
       </View>
@@ -411,7 +439,14 @@ export default function MessagingSettings() {
             id: "remove-section",
             title: "",
             displayInline: true,
-            subactions: [{ id: "remove", title: remove.title, attributes: { destructive: true } }],
+            subactions: [
+              {
+                id: "remove",
+                title: remove.title,
+                image: "minus.circle",
+                attributes: { destructive: true },
+              },
+            ],
           },
         ]}
         onAction={(id) => {
@@ -438,6 +473,7 @@ export default function MessagingSettings() {
               {
                 id: "change",
                 title: t`Change bot`,
+                image: "arrow.triangle.2.circlepath",
                 subactions: bots.map((bot) => ({
                   id: `bot:${bot.id}`,
                   title: botChoiceLabel(bot, identity.botId),
@@ -467,7 +503,11 @@ export default function MessagingSettings() {
   const shownError = error ?? (status ? loadError : null);
 
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <ScrollView
+      style={sideInsets}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.content}
+    >
       {failure && !status ? (
         <LoadFailure
           message={failure}

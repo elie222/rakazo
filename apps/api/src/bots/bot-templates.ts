@@ -112,6 +112,7 @@ export function templatePlan(template: BotTemplate, timezone: string): Built {
     routines,
     apiKeys: [],
     leftovers: [],
+    workspaceFiles: [],
     skipped: [],
   };
   return {
@@ -165,6 +166,7 @@ export async function createBotFromTemplate<PreparedKey>(
       routines: template.routines.map((_, index) => `routine-${index}`),
       apiKeys: [],
       leftovers: [],
+      workspaceFiles: [],
     },
     build: async () => {
       if (template.version !== input.version) {

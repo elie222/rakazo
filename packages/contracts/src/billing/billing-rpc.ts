@@ -10,7 +10,7 @@ import {
   ByokPlanQuoteSchema,
   ByokTierSchema,
   HeldCreditAmountSchema,
-  ModelCreditAmountSchema,
+  ModelCreditRequestAmountSchema,
 } from "./billing.js";
 import {
   PaymentWalletStatusSchema,
@@ -19,6 +19,7 @@ import {
   SpendingStatusSchema,
 } from "./payments.js";
 import {
+  PlanLimitsInputSchema,
   PlanLimitsSchema,
   UsageBreakdownInputSchema,
   UsageBreakdownSchema,
@@ -65,7 +66,7 @@ export const billingRpc = {
     purchaseCredits: oc
       .input(
         z.object({
-          amountCents: ModelCreditAmountSchema,
+          amountCents: ModelCreditRequestAmountSchema,
           monthly: z.boolean(),
           client: BillingClientSchema,
         }),
@@ -74,7 +75,7 @@ export const billingRpc = {
     setMonthlyCredits: oc
       .input(
         z.object({
-          amountCents: ModelCreditAmountSchema,
+          amountCents: ModelCreditRequestAmountSchema,
           expectedAmountCents: HeldCreditAmountSchema.optional(),
         }),
       )
@@ -133,8 +134,8 @@ export const billingRpc = {
     list: oc.output(z.array(UsageRecordSchema)),
     summary: oc.output(UsageSummarySchema),
     breakdown: oc.input(UsageBreakdownInputSchema).output(UsageBreakdownSchema),
-    /** Subscription sign-ins whose allowance could be read; others are left out. */
-    limits: oc.output(z.array(PlanLimitsSchema)),
+    /** Eligible subscription sign-ins and their allowance status; pass `refresh` to re-check. */
+    limits: oc.input(PlanLimitsInputSchema).output(z.array(PlanLimitsSchema)),
   },
   /** The account's spending limit for payments its bots make. */
   spendingLimit: {

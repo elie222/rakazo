@@ -2,6 +2,7 @@ import { createRouterClient, onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { screenLeaseIdForRun } from "@rakazo/adapters";
 import type { Actor, Bot } from "@rakazo/contracts";
+import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { deploymentModelChangesScope } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -59,7 +60,12 @@ describe("bot intro run", () => {
         deploymentSettings: { findUnique: vi.fn().mockResolvedValue(null) },
         user: { findUnique: vi.fn().mockResolvedValue({ name: "Ada Lovelace" }) },
         space: {
-          findUnique: vi.fn().mockResolvedValue({ name: "Personal", isDefault: true }),
+          findUnique: vi
+            .fn()
+            .mockResolvedValue({ name: "Personal", isDefault: true, createdByUserId: "user-1" }),
+        },
+        signupSurvey: {
+          findUnique: vi.fn().mockResolvedValue(null),
         },
       },
       jobs: { enqueue },
@@ -155,6 +161,27 @@ describe("bot intro run", () => {
 
     expect(create).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("passes signup survey context only for the first bot", async () => {
+    const { create, deps } = introDeps();
+    const survey = { use: "work", teamSize: "2-10", reason: "Daily inbox triage" };
+    vi.mocked(deps.prisma.signupSurvey.findUnique).mockResolvedValue(survey as never);
+
+    await enqueueBotIntroRun(deps, actor, {
+      ...bot,
+      spawnKey: FIRST_BOT_SPAWN_KEY,
+    } as unknown as Bot);
+
+    const [taskCall] = create.mock.calls as Array<[{ data: { prompt?: string } }]>;
+    expect(taskCall?.[0].data.prompt).toBe(
+      botIntroPrompt({
+        userName: "Ada Lovelace",
+        spaceName: null,
+        disabledBuiltinTools: [],
+        signupSurvey: survey,
+      }),
+    );
   });
 
   it("names only the intro tools the bot still has", () => {

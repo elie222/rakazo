@@ -82,9 +82,12 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
 
   type Person = { id: string; email: string; organizationId: string; actor: Actor };
 
-  async function person(name: string, { verified = true } = {}): Promise<Person> {
+  async function person(
+    name: string,
+    { verified = true, domain = "example.test" } = {},
+  ): Promise<Person> {
     const id = `org-${name.replaceAll(" ", "-").toLowerCase()}-${randomUUID()}`;
-    const address = `${id}@example.test`;
+    const address = `${id}@${domain}`;
     users.push(id);
     organizations.push(id);
     const createdAt = new Date();
@@ -1294,6 +1297,333 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     await expect(
       system.spaceMember.count({ where: { organizationId, userId: member.id } }),
     ).resolves.toBe(0);
+  });
+
+  it("lets only the owner and admins limit new members to allowed domains", async () => {
+    const owner = await person("domains-owner");
+    const admin = await person("domains-admin");
+    const member = await person("domains-member");
+    const outsider = await person("domains-outsider");
+    const organizationId = owner.organizationId;
+    await join(owner, admin);
+    await call(owner.actor, "organizations/members/setRole", {
+      organizationId,
+      userId: admin.id,
+      role: "admin",
+    });
+    const memberActor = await join(owner, member);
+    const add = (actor: Actor, domain: string) =>
+      call(actor, "organizations/members/addAllowedDomain", { organizationId, domain });
+    const remove = (actor: Actor, domain: string) =>
+      call(actor, "organizations/members/removeAllowedDomain", { organizationId, domain });
+
+    expect((await add(memberActor, "acme.test")).status).toBe(403);
+    expect((await remove(memberActor, "acme.test")).status).toBe(403);
+    expect((await add(outsider.actor, "acme.test")).status).toBe(404);
+    for (const invalid of ["*.acme.test", "https://acme.test", "acme", " "])
+      expect(await add(owner.actor, invalid)).toMatchObject({
+        status: 400,
+        json: { message: "Enter a domain such as example.com" },
+      });
+
+    const kept = await invite(owner, organizationId, "kept@acme.test");
+    const dropped = await invite(owner, organizationId, "dropped@other.test");
+    expect(await add(admin.actor, " @ACME.test ")).toMatchObject({
+      status: 200,
+      json: { allowedDomains: ["acme.test"] },
+    });
+    const statuses = await system.invitation.findMany({
+      where: { id: { in: [kept, dropped] } },
+      select: { id: true, status: true },
+    });
+    expect(Object.fromEntries(statuses.map((row) => [row.id, row.status]))).toEqual({
+      [kept]: "pending",
+      [dropped]: "pending",
+    });
+    // Everyone who already belongs stays, whatever their address.
+    await expect(role(organizationId, member.id)).resolves.toEqual({ role: "member" });
+    await expect(
+      call(memberActor, "organizations/members/list", { organizationId }),
+    ).resolves.toMatchObject({ status: 200, json: { allowedDomains: ["acme.test"] } });
+    // A duplicate add is a no-op and records no second audit row.
+    expect(await add(admin.actor, "acme.test")).toMatchObject({
+      status: 200,
+      json: { allowedDomains: ["acme.test"] },
+    });
+    const addAudits = await system.auditEvent.findMany({
+      where: { organizationId, action: "organization.allowed_domains.updated" },
+      select: { metadata: true },
+    });
+    expect(addAudits).toEqual([
+      {
+        metadata: { operation: "add", domain: "acme.test", domains: 1 },
+      },
+    ]);
+
+    expect(await remove(owner.actor, "ACME.test")).toMatchObject({
+      status: 200,
+      json: { allowedDomains: [] },
+    });
+    // Removing a domain that is already absent records no audit row either.
+    expect(await remove(owner.actor, "acme.test")).toMatchObject({
+      status: 200,
+      json: { allowedDomains: [] },
+    });
+    const allAudits = await system.auditEvent.findMany({
+      where: { organizationId, action: "organization.allowed_domains.updated" },
+      orderBy: { createdAt: "asc" },
+      select: { metadata: true },
+    });
+    expect(allAudits).toEqual([
+      {
+        metadata: { operation: "add", domain: "acme.test", domains: 1 },
+      },
+      {
+        metadata: { operation: "remove", domain: "acme.test", domains: 0 },
+      },
+    ]);
+    expect(
+      (
+        await call(owner.actor, "organizations/invitations/create", {
+          organizationId,
+          email: "anyone@other.test",
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it("applies two managers' domain edits each to the list as it is, never to a stale copy", async () => {
+    const owner = await person("domain-edits-owner");
+    const admin = await person("domain-edits-admin");
+    const organizationId = owner.organizationId;
+    const adminActor = await join(owner, admin);
+    await system.member.update({
+      where: { organizationId_userId: { organizationId, userId: admin.id } },
+      data: { role: "admin" },
+    });
+    const edit = (actor: Actor, path: string, domain: string) =>
+      call(actor, `organizations/members/${path}`, { organizationId, domain });
+    await edit(owner.actor, "addAllowedDomain", "a.test");
+
+    // Both saw ["a.test"]: one adds a domain while the other removes the one they saw.
+    await Promise.all([
+      edit(owner.actor, "addAllowedDomain", "b.test"),
+      edit(adminActor, "removeAllowedDomain", "a.test"),
+    ]);
+    await expect(
+      system.organization.findUniqueOrThrow({
+        where: { id: organizationId },
+        select: { allowedDomains: true },
+      }),
+    ).resolves.toEqual({ allowedDomains: ["b.test"] });
+    expect(
+      (
+        await call(owner.actor, "organizations/invitations/create", {
+          organizationId,
+          email: "someone@other.test",
+        })
+      ).status,
+    ).toBe(403);
+  });
+
+  it("counts a domain once toward the limit, however it is written", async () => {
+    const owner = await person("domain-limit-owner");
+    const organizationId = owner.organizationId;
+    const add = (domain: string) =>
+      call(owner.actor, "organizations/members/addAllowedDomain", { organizationId, domain });
+    for (let index = 1; index < 20; index += 1) await add(`d${index}.test`);
+    expect(await add("acme.test")).toMatchObject({ status: 200 });
+    expect(await add("@ACME.test")).toMatchObject({ status: 200 });
+    const listed = await call(owner.actor, "organizations/members/list", { organizationId });
+    expect(listed.json.allowedDomains).toHaveLength(20);
+    expect(await add("d21.test")).toMatchObject({
+      status: 400,
+      json: { message: "Add at most 20 allowed domains" },
+    });
+  });
+
+  it("invites and admits only addresses on an organization's allowed domains", async () => {
+    const owner = await person("allowlist-owner");
+    const insider = await person("allowlist-insider", { domain: "acme.test" });
+    const outsider = await person("allowlist-outsider");
+    const organizationId = owner.organizationId;
+    // Invited before the limit, and the limit set without cancelling it, as a change racing
+    // the invitation would leave it.
+    const invitationId = await invite(owner, organizationId, outsider.email);
+    await system.organization.update({
+      where: { id: organizationId },
+      data: { allowedDomains: ["acme.test"] },
+    });
+    for (const path of ["organizations/invitations/preview", "organizations/invitations/accept"]) {
+      const refused = await call(outsider.actor, path, { invitationId });
+      expect(refused).toMatchObject({
+        status: 403,
+        json: { message: "Your email domain is not allowed to join this organization" },
+      });
+      expect(JSON.stringify(refused.json)).not.toContain("acme");
+    }
+    await expect(role(organizationId, outsider.id)).resolves.toBeNull();
+    await expect(
+      system.invitation.findUnique({ where: { id: invitationId }, select: { status: true } }),
+    ).resolves.toEqual({ status: "pending" });
+
+    // Refused before the daily limits, so no email goes and none is counted.
+    const sentBefore = sent.length;
+    const countSent = () =>
+      system.securityEvent.count({
+        where: { type: "organization.invitation.sent", userId: owner.id },
+      });
+    const recordedBefore = await countSent();
+    expect(
+      await call(owner.actor, "organizations/invitations/create", {
+        organizationId,
+        email: "someone@other.test",
+      }),
+    ).toMatchObject({
+      status: 403,
+      json: {
+        message: "Only email addresses on this organization's allowed domains can be invited",
+      },
+    });
+    expect(sent.length).toBe(sentBefore);
+    await expect(countSent()).resolves.toBe(recordedBefore);
+    await expect(
+      system.invitation.count({ where: { organizationId, email: "someone@other.test" } }),
+    ).resolves.toBe(0);
+
+    await join(owner, insider);
+    await expect(role(organizationId, insider.id)).resolves.toEqual({ role: "member" });
+  });
+
+  it("keeps a Space link for those the allowed domains admit, without using it up", async () => {
+    const owner = await person("link-owner");
+    const colleague = await person("link-colleague");
+    const outsider = await person("link-outsider");
+    const unverified = await person("link-unverified", { domain: "acme.test", verified: false });
+    const insider = await person("link-insider", { domain: "acme.test" });
+    const organizationId = owner.organizationId;
+    await join(owner, colleague);
+    await call(owner.actor, "organizations/members/addAllowedDomain", {
+      organizationId,
+      domain: "acme.test",
+    });
+    const clients = await sharedSpace(owner, "Clients");
+    const ownerIn = { ...owner.actor, spaceId: clients };
+    const links = () => system.spaceInvite.count({ where: { spaceId: clients } });
+
+    const sentBefore = sent.length;
+    expect(
+      (await call(ownerIn, "spaces/invites/create", { spaceId: clients, email: outsider.email }))
+        .status,
+    ).toBe(403);
+    expect(sent.length).toBe(sentBefore);
+    await expect(links()).resolves.toBe(0);
+    // Someone already in the organization may be emailed a link to one more of its Spaces.
+    expect(
+      (await call(ownerIn, "spaces/invites/create", { spaceId: clients, email: colleague.email }))
+        .status,
+    ).toBe(200);
+
+    const link = async () => {
+      const created = await call(ownerIn, "spaces/invites/create", { spaceId: clients });
+      return new URL(created.json.url as string).pathname.split("/").at(-1)!;
+    };
+    const token = await link();
+    const unused = () =>
+      system.spaceInvite.count({ where: { spaceId: clients, acceptedAt: null } });
+    const open = await unused();
+    for (const [someone, message] of [
+      [outsider, "Your email domain is not allowed to join this organization"],
+      [unverified, "Verify your email address to accept this invitation"],
+    ] as const)
+      for (const path of ["spaces/invites/preview", "spaces/invites/accept"])
+        expect(await call(someone.actor, path, { token })).toMatchObject({
+          status: 403,
+          json: { message },
+        });
+    await expect(unused()).resolves.toBe(open);
+    await expect(role(organizationId, outsider.id)).resolves.toBeNull();
+
+    // The organization's own members and verified addresses on its domains may join.
+    expect((await call(colleague.actor, "spaces/invites/preview", { token })).status).toBe(200);
+    expect((await call(colleague.actor, "spaces/invites/accept", { token })).status).toBe(200);
+    const next = await link();
+    expect((await call(insider.actor, "spaces/invites/accept", { token: next })).status).toBe(200);
+    await expect(role(organizationId, insider.id)).resolves.toEqual({ role: "guest" });
+    // Someone already in the Space reopens their link whatever its domain rules.
+    expect(await call(colleague.actor, "spaces/invites/preview", { token })).toMatchObject({
+      status: 200,
+      json: { alreadyMember: true },
+    });
+  });
+
+  /**
+   * Holds the organization's member lock, starts `request`, and once it waits on the lock limits
+   * the organization to `acme.test` before letting it go on.
+   */
+  async function limitWhileWaiting(organizationId: string, request: () => Promise<unknown>) {
+    const held = deferred<number>();
+    const release = deferred<void>();
+    const change = system.$transaction(async (tx) => {
+      await lockOrganizationMembers(tx, organizationId);
+      // Written but not committed: joins wait on this lock or on the organization's row.
+      await tx.organization.update({
+        where: { id: organizationId },
+        data: { allowedDomains: ["acme.test"] },
+      });
+      const [backend] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      held.resolve(backend!.pid);
+      await release.promise;
+    });
+    const pid = await Promise.race([held.promise, change.then(() => 0)]);
+    const pending = request();
+    try {
+      await vi.waitFor(async () => {
+        const [row] = await system.$queryRaw<{ waiting: boolean }[]>`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity
+            WHERE datname = current_database() AND ${pid}::int = ANY(pg_blocking_pids(pid))
+          ) AS waiting
+        `;
+        expect(row?.waiting).toBe(true);
+      });
+    } finally {
+      release.resolve();
+      await change;
+    }
+    return pending;
+  }
+
+  it("refuses a join when the allowed domains change while it waits", async () => {
+    const owner = await person("racing-owner");
+    const invited = await person("racing-invited");
+    const linked = await person("racing-linked");
+    const organizationId = owner.organizationId;
+    const invitationId = await invite(owner, organizationId, invited.email);
+    expect(
+      await limitWhileWaiting(organizationId, () =>
+        call(invited.actor, "organizations/invitations/accept", { invitationId }),
+      ),
+    ).toMatchObject({ status: 403 });
+    await expect(role(organizationId, invited.id)).resolves.toBeNull();
+
+    await system.organization.update({
+      where: { id: organizationId },
+      data: { allowedDomains: [] },
+    });
+    const clients = await sharedSpace(owner, "Clients");
+    const created = await call({ ...owner.actor, spaceId: clients }, "spaces/invites/create", {
+      spaceId: clients,
+    });
+    const token = new URL(created.json.url as string).pathname.split("/").at(-1)!;
+    expect(
+      await limitWhileWaiting(organizationId, () =>
+        call(linked.actor, "spaces/invites/accept", { token }),
+      ),
+    ).toMatchObject({ status: 403 });
+    await expect(
+      system.spaceInvite.count({ where: { spaceId: clients, acceptedAt: null } }),
+    ).resolves.toBe(1);
   });
 
   it("signals each member, and only them, after every change to the members", async () => {

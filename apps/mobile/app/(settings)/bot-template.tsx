@@ -5,13 +5,15 @@ import type { Bot, BotTemplateListing } from "@rakazo/contracts";
 import { isBotTemplateChanged } from "@rakazo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import { BotTemplateAdds } from "../../components/bots/bot-template-adds";
 import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { SettingsScreen } from "../../components/settings/settings-screen";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { errorText } from "../../lib/api/user-error";
 import { botTemplateCopy } from "../../lib/bots/bot-template-copy";
-import { useSideInsets } from "../../lib/layout/side-insets";
 import {
   native,
   useMobileTokens,
@@ -26,39 +28,26 @@ import { openFromSettingsSheet } from "../../lib/settings/settings-sheet";
 /** One template: what it sends, what it adds, and the apps it works with. */
 export default function BotTemplateScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
-  const tokens = useMobileTokens();
   const { t } = useLingui();
   const templates = useQuery(rpcQuery("bots/templates"), queryClient);
   const template = templates.data?.find((item) => item.id === id);
 
   return (
-    <ScrollView
-      style={[styles.screen, sideInsets]}
-      contentContainerStyle={styles.content}
-      contentInsetAdjustmentBehavior="automatic"
-    >
+    <SettingsScreen contentContainerStyle={styles.content}>
       {template ? (
         <TemplateDetail template={template} onChanged={() => void templates.refetch()} />
       ) : templates.isPending ? (
-        <ActivityIndicator color={tokens.mutedForeground} accessibilityLabel={t`Loading…`} />
+        <LoadingIndicator accessibilityLabel={t`Loading…`} />
       ) : templates.isError ? (
-        <View style={styles.failure}>
-          <Text style={styles.secondary}>
-            {errorText(templates.error, t`Could not load templates`)}
-          </Text>
-          <NativeActionButton
-            fill={false}
-            label={t`Retry`}
-            onPress={() => void templates.refetch()}
-            prominence="secondary"
-          />
-        </View>
+        <LoadFailure
+          message={errorText(templates.error, t`Could not load templates`)}
+          onRetry={() => void templates.refetch()}
+        />
       ) : (
         <Text style={styles.secondary}>{t`This template is no longer available.`}</Text>
       )}
-    </ScrollView>
+    </SettingsScreen>
   );
 }
 
@@ -153,9 +142,7 @@ function TemplateDetail({
 
 function createStyles() {
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { padding: 20, gap: 20 },
-    failure: { gap: 10 },
     header: { flexDirection: "row", alignItems: "center", gap: 14 },
     grow: { flex: 1, gap: 2, minWidth: 0 },
     name: { color: native.label, fontSize: 22, fontWeight: "600" },

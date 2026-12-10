@@ -65,7 +65,10 @@ export { containsRandomToken, looksLikeCredential } from "./credentials.js";
 export { AGENT_IMPORT_PROMPT } from "./document.js";
 export type {
   GrokBot,
+  GrokBotExportBundle,
   GrokBotExportErrorCode,
+  GrokBotGroup,
+  GrokBotWorkspaceFile,
   GrokRoutineTrigger,
   RoutineTriggersAvailable,
 } from "./grok-bot.js";
@@ -75,11 +78,21 @@ export {
   grokBotExportJson,
   grokRoutineTrigger,
   grokSkillNames,
+  mergeGrokGroups,
   NO_OPTIONAL_ROUTINE_TRIGGERS,
+  parseGrokBotBundle,
   parseGrokBotExport,
   readGrokBotExportJson,
 } from "./grok-bot.js";
 export { GROK_BOT_EXPORT_PROMPT } from "./grok-bot.prompt.js";
+export type { ResolvedGrokBotGroup } from "./grok-bot-archive.js";
+export {
+  isCredentialWorkspacePath,
+  isSafeWorkspaceImportPath,
+  readGrokBotArchive,
+  resolveGrokBotGroups,
+  restoreGrokBotGroups,
+} from "./grok-bot-archive.js";
 export { bundledSkillNames } from "./hermes.js";
 export type { RakazoBotArchiveEntry } from "./rakazo-bot.js";
 export {
@@ -357,6 +370,7 @@ export function parseAgentImport(
       !parsed.instructions.length &&
       !parsed.memory.length &&
       !parsed.skills.length &&
+      !parsed.workspaceFiles?.length &&
       !bot.routines.length &&
       !bot.apps.length
     )
@@ -411,6 +425,7 @@ function plan(source: AgentImportSource, parsed: AgentImportParse): AgentImportP
       routines: [],
       apiKeys: [],
       leftovers: (parsed.leftovers ?? []).map(flag),
+      workspaceFiles: parsed.workspaceFiles ?? [],
     },
     { spaceMemoryPaths: [], skillNames: [] },
   );

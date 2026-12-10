@@ -1,7 +1,7 @@
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { mobileTokens } from "../../lib/appearance/appearance";
+import { useMobileTokens } from "../../lib/native/native";
 import { GlassIconButton } from "./glass-icon-button";
 import { GlassSurface } from "./glass-surface";
 
@@ -30,13 +30,14 @@ export function SheetBarClose({
   onPress: () => void;
   disabled?: boolean;
 }) {
+  const tokens = useMobileTokens();
   return (
     <GlassIconButton
       accessibilityLabel={label}
       ios="xmark"
       android="close"
       size={44}
-      fallbackStyle={{ backgroundColor: mobileTokens().muted }}
+      fallbackStyle={{ backgroundColor: tokens.muted }}
       disabled={disabled}
       onPress={onPress}
     />
@@ -45,13 +46,14 @@ export function SheetBarClose({
 
 /** Returns to the sheet's previous page. */
 export function SheetBarBack({ label, onPress }: { label: string; onPress: () => void }) {
+  const tokens = useMobileTokens();
   return (
     <GlassIconButton
       accessibilityLabel={label}
       ios="chevron.left"
       android="chevron-back"
       size={44}
-      fallbackStyle={{ backgroundColor: mobileTokens().muted }}
+      fallbackStyle={{ backgroundColor: tokens.muted }}
       onPress={onPress}
     />
   );
@@ -73,7 +75,7 @@ export function SheetBarConfirm({
   /** Shows progress in place of the label, keeping the button's width. */
   busy?: boolean;
 }) {
-  const tokens = mobileTokens();
+  const tokens = useMobileTokens();
   // While busy it keeps the primary fill, so the spinner shows even when the draft it saves
   // has already been cleared.
   const dimmed = disabled && !busy;

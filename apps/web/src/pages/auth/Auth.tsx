@@ -34,6 +34,7 @@ import { clearComposerDrafts } from "../../lib/composer/composer-draft";
 import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { clearSpaceSelection } from "../../lib/query/rpc";
 import { authErrorText, credentialIssueText } from "../../lib/query/user-error";
+import { PasswordResetUnavailable } from "./PasswordResetUnavailable";
 
 const fieldClass = "mt-2";
 export const submitClass = "mt-3 w-full";
@@ -119,6 +120,8 @@ export function AuthPage({
     setupClosed,
   ]);
   const showAccountSwitch = mode !== "in" || reset?.registrationOpen !== false;
+  const resetUnavailable =
+    mode === "forgot" && Boolean(reset && (!reset.passwordReset || !reset.resetUrl));
   const capabilityError = flow.capabilities.status === "failed";
   const [code, setCode] = useState("");
   const useCode =
@@ -618,137 +621,143 @@ export function AuthPage({
           ) : null}
           {reset?.passwordAuth && !chooser ? (
             <>
-              {mode === "up" && !codeStep ? (
-                <div className="mb-4 w-full">
-                  <Label htmlFor="name" className="text-muted-foreground">
-                    <Trans>Name</Trans>
-                  </Label>
-                  <Input
-                    id="name"
-                    name="name"
-                    autoComplete="name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={t`Your name`}
-                    size="xl"
-                    className={fieldClass}
-                  />
-                </div>
-              ) : null}
-              {codeStep ? (
-                <EmailCodeInput
-                  value={code}
-                  onChange={setCode}
-                  onComplete={(value) => void verifyCode(value)}
-                />
+              {resetUnavailable ? (
+                <PasswordResetUnavailable />
               ) : (
-                <div className="w-full">
-                  <Label htmlFor="email" className="text-muted-foreground">
-                    <Trans>Email</Trans>
-                  </Label>
-                  <Input
-                    id="email"
-                    name="email"
-                    autoComplete={mode === "in" ? "username webauthn" : "username"}
-                    value={email}
-                    onChange={(event) => updateEmail(event.target.value)}
-                    onBlur={() => setEmailBlurred(true)}
-                    placeholder={t`Your email address`}
-                    type="email"
-                    required
-                    size="xl"
-                    className={fieldClass}
-                  />
-                  {emailTypoHint}
-                </div>
-              )}
-              {mode !== "forgot" && !codeStep ? (
-                <div className="mt-4 w-full">
-                  <Label htmlFor={passwordFieldId} className="text-muted-foreground">
-                    <Trans>Password</Trans>
-                  </Label>
-                  <Input
-                    id={passwordFieldId}
-                    name="password"
-                    autoComplete={mode === "in" ? "current-password" : "new-password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={t`Password`}
-                    type="password"
-                    required={!useCode}
-                    minLength={mode === "up" ? MIN_PASSWORD_LENGTH : undefined}
-                    maxLength={MAX_PASSWORD_LENGTH}
-                    size="xl"
-                    className={fieldClass}
-                  />
-                  {mode === "in" && reset?.passwordReset ? (
-                    <div className="mt-2 text-right text-body">
-                      <Link
-                        to={`/forgot-password${next ? `?next=${encodeURIComponent(next)}` : ""}`}
-                        className="font-medium text-foreground"
-                      >
-                        <Trans>Forgot password?</Trans>
-                      </Link>
+                <>
+                  {mode === "up" && !codeStep ? (
+                    <div className="mb-4 w-full">
+                      <Label htmlFor="name" className="text-muted-foreground">
+                        <Trans>Name</Trans>
+                      </Label>
+                      <Input
+                        id="name"
+                        name="name"
+                        autoComplete="name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder={t`Your name`}
+                        size="xl"
+                        className={fieldClass}
+                      />
                     </div>
                   ) : null}
-                </div>
-              ) : null}
-              {error ? (
-                <p role="alert" className="mt-3 w-full text-body text-destructive">
-                  {error}
-                </p>
-              ) : null}
-              <Button
-                type="submit"
-                size="xl"
-                disabled={pending || (codeStep && code.length < EMAIL_CODE_LENGTH)}
-                className={submitClass}
-              >
-                {pending ? (
-                  <Trans>Working…</Trans>
-                ) : codeMode ? (
-                  <Trans>Continue</Trans>
-                ) : mode === "in" ? (
-                  <Trans>Sign in</Trans>
-                ) : mode === "forgot" ? (
-                  <Trans>Send reset link</Trans>
-                ) : (
-                  <Trans>Create account</Trans>
-                )}
-              </Button>
-              {mode === "in" && !codeStep ? (
-                <PasskeySignIn
-                  autoFillOnly={presented}
-                  disabled={pending}
-                  className={submitClass}
-                  onSignedIn={enterApp}
-                  onError={setError}
-                />
-              ) : null}
-              {reset?.demoAccount && mode !== "forgot" && !codeStep ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xl"
-                  disabled={pending}
-                  className={submitClass}
-                  onClick={() => reset.demoAccount && void signInAsDemo(reset.demoAccount)}
-                >
-                  <Trans>Sign in with demo account</Trans>
-                </Button>
-              ) : null}
-              {codeStep ? (
-                <Button
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  disabled={pending}
-                  className="mt-3 text-muted-foreground"
-                  onClick={leaveCodeStep}
-                >
-                  <Trans>Back</Trans>
-                </Button>
-              ) : null}
+                  {codeStep ? (
+                    <EmailCodeInput
+                      value={code}
+                      onChange={setCode}
+                      onComplete={(value) => void verifyCode(value)}
+                    />
+                  ) : (
+                    <div className="w-full">
+                      <Label htmlFor="email" className="text-muted-foreground">
+                        <Trans>Email</Trans>
+                      </Label>
+                      <Input
+                        id="email"
+                        name="email"
+                        autoComplete={mode === "in" ? "username webauthn" : "username"}
+                        value={email}
+                        onChange={(event) => updateEmail(event.target.value)}
+                        onBlur={() => setEmailBlurred(true)}
+                        placeholder={t`Your email address`}
+                        type="email"
+                        required
+                        size="xl"
+                        className={fieldClass}
+                      />
+                      {emailTypoHint}
+                    </div>
+                  )}
+                  {mode !== "forgot" && !codeStep ? (
+                    <div className="mt-4 w-full">
+                      <Label htmlFor={passwordFieldId} className="text-muted-foreground">
+                        <Trans>Password</Trans>
+                      </Label>
+                      <Input
+                        id={passwordFieldId}
+                        name="password"
+                        autoComplete={mode === "in" ? "current-password" : "new-password"}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={t`Password`}
+                        type="password"
+                        required={!useCode}
+                        minLength={mode === "up" ? MIN_PASSWORD_LENGTH : undefined}
+                        maxLength={MAX_PASSWORD_LENGTH}
+                        size="xl"
+                        className={fieldClass}
+                      />
+                      {mode === "in" ? (
+                        <div className="mt-2 text-right text-body">
+                          <Link
+                            to={`/forgot-password${next ? `?next=${encodeURIComponent(next)}` : ""}`}
+                            className="font-medium text-foreground"
+                          >
+                            <Trans>Forgot password?</Trans>
+                          </Link>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {error ? (
+                    <p role="alert" className="mt-3 w-full text-body text-destructive">
+                      {error}
+                    </p>
+                  ) : null}
+                  <Button
+                    type="submit"
+                    size="xl"
+                    disabled={pending || (codeStep && code.length < EMAIL_CODE_LENGTH)}
+                    className={submitClass}
+                  >
+                    {pending ? (
+                      <Trans>Working…</Trans>
+                    ) : codeMode ? (
+                      <Trans>Continue</Trans>
+                    ) : mode === "in" ? (
+                      <Trans>Sign in</Trans>
+                    ) : mode === "forgot" ? (
+                      <Trans>Send reset link</Trans>
+                    ) : (
+                      <Trans>Create account</Trans>
+                    )}
+                  </Button>
+                  {mode === "in" && !codeStep ? (
+                    <PasskeySignIn
+                      autoFillOnly={presented}
+                      disabled={pending}
+                      className={submitClass}
+                      onSignedIn={enterApp}
+                      onError={setError}
+                    />
+                  ) : null}
+                  {reset?.demoAccount && mode !== "forgot" && !codeStep ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xl"
+                      disabled={pending}
+                      className={submitClass}
+                      onClick={() => reset.demoAccount && void signInAsDemo(reset.demoAccount)}
+                    >
+                      <Trans>Sign in with demo account</Trans>
+                    </Button>
+                  ) : null}
+                  {codeStep ? (
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      disabled={pending}
+                      className="mt-3 text-muted-foreground"
+                      onClick={leaveCodeStep}
+                    >
+                      <Trans>Back</Trans>
+                    </Button>
+                  ) : null}
+                </>
+              )}
               {!codeStep && showAccountSwitch ? (
                 <p className="mt-8 text-center text-muted-foreground">
                   {mode === "in" ? (

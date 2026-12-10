@@ -321,9 +321,10 @@ export class McpEventClient {
         throw error;
       }
     }
-    const oauth = !localHttp
-      ? await this.oauth.providerFor(server, scope, { material, secretId: secret?.id })
-      : undefined;
+    const oauth =
+      !localHttp || this.allowPrivateEndpoint === true
+        ? await this.oauth.providerFor(server, scope, { material, secretId: secret?.id })
+        : undefined;
     const configured = new Headers(material.headers);
     const reserved = ["accept", "content-type", "mcp-protocol-version", "mcp-method", "mcp-name"];
     for (const name of [...configured.keys()]) {

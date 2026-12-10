@@ -134,6 +134,12 @@ async function start() {
       clipboard.writeText(text);
       return true;
     },
+    visible: () => {
+      const current = openWindow();
+      return current?.isVisible() === true && !current.isMinimized();
+    },
+    pushSource: (frame, message) =>
+      openWindow()?.webContents.send("desktop.pageApp.source", frame, message),
     removed: () => void removed(),
     viewed: (view) => showMenu(view.page.botId, view.page.id),
   });

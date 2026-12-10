@@ -52,15 +52,30 @@ import { lazyComponent } from "./lib/platform/preload-recovery";
 import { remoteImagesPreference } from "./lib/preferences/remote-images-preference";
 import { QueryUserProvider, setQueryUser } from "./lib/query/query";
 import { rpc } from "./lib/query/rpc";
-import { useLab } from "./lib/use-lab";
+import { useWorkspaceApps } from "./lib/use-lab";
 import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
-import { IntegrationSetupPage } from "./pages/integrations/IntegrationSetup";
-import { McpOAuthCallbackPage } from "./pages/integrations/McpOAuthCallback";
-import { SlackInstallCallbackPage } from "./pages/integrations/SlackInstallCallback";
-import { SharedPagePage } from "./pages/SharedPage";
 import { ShellPage } from "./pages/Shell";
-import { ComputerSignInCallbackPage } from "./pages/settings/ComputerSignInCallback";
 import { AppRailLayout } from "./pages/shell/app-rail";
+
+const IntegrationSetupPage = lazyComponent(() =>
+  import("./pages/integrations/IntegrationSetup").then((module) => module.IntegrationSetupPage),
+);
+const McpOAuthCallbackPage = lazyComponent(() =>
+  import("./pages/integrations/McpOAuthCallback").then((module) => module.McpOAuthCallbackPage),
+);
+const SlackInstallCallbackPage = lazyComponent(() =>
+  import("./pages/integrations/SlackInstallCallback").then(
+    (module) => module.SlackInstallCallbackPage,
+  ),
+);
+const SharedPagePage = lazyComponent(() =>
+  import("./pages/SharedPage").then((module) => module.SharedPagePage),
+);
+const ComputerSignInCallbackPage = lazyComponent(() =>
+  import("./pages/settings/ComputerSignInCallback").then(
+    (module) => module.ComputerSignInCallbackPage,
+  ),
+);
 
 const AccountApiKeysPage = lazyComponent(() =>
   import("./pages/settings/AccountApiKeysPage").then((module) => module.default),
@@ -95,6 +110,15 @@ const ArtifactsPage = lazyComponent(() =>
 );
 const BoardPage = lazyComponent(() =>
   import("./pages/space/Board").then((module) => module.BoardPage),
+);
+const CalendarPage = lazyComponent(() =>
+  import("./pages/space/Calendar").then((module) => module.CalendarPage),
+);
+const CollectionsPage = lazyComponent(() =>
+  import("./pages/space/Collections").then((module) => module.CollectionsPage),
+);
+const MailPage = lazyComponent(() =>
+  import("./pages/space/Mail").then((module) => module.MailPage),
 );
 const AdminDefaultsPage = lazyComponent(() =>
   import("./pages/auth/AdminDefaultsPage").then((module) => module.AdminDefaultsPage),
@@ -180,7 +204,11 @@ export function App() {
 function SessionApp() {
   const [searchParams] = useSearchParams();
   const next = signInNext(searchParams.get("next"));
-  const boardEnabled = useLab("board");
+  const workspaceApps = useWorkspaceApps();
+  const mailEnabled = workspaceApps.some((app) => app.id === "mail");
+  const calendarEnabled = workspaceApps.some((app) => app.id === "calendar");
+  const boardEnabled = workspaceApps.some((app) => app.id === "board");
+  const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
   const session = authClient.useSession();
   const { pathname, search } = useLocation();
   const screen = analyticsScreen(pathname);
@@ -523,13 +551,29 @@ function SessionApp() {
                   )
                 }
               >
-                <Route element={<AppRailLayout boardEnabled={boardEnabled} />}>
+                <Route element={<AppRailLayout apps={workspaceApps} />}>
                   <Route path="/app" element={<ShellPage />} />
                   <Route path="/app/g/:groupId" element={<ShellPage />} />
                   <Route path="/app/:botId" element={<ShellPage />} />
+                  {mailEnabled ? (
+                    <Route element={<CallLayout />}>
+                      <Route path="/app/mail" element={<MailPage />} />
+                    </Route>
+                  ) : null}
+                  {calendarEnabled ? (
+                    <Route element={<CallLayout />}>
+                      <Route path="/app/calendar" element={<CalendarPage />} />
+                    </Route>
+                  ) : null}
                   {boardEnabled ? (
                     <Route element={<CallLayout />}>
                       <Route path="/app/board" element={<BoardPage />} />
+                    </Route>
+                  ) : null}
+                  {collectionsEnabled ? (
+                    <Route element={<CallLayout />}>
+                      <Route path="/app/collections" element={<CollectionsPage />} />
+                      <Route path="/app/collections/:collectionId" element={<CollectionsPage />} />
                     </Route>
                   ) : null}
                 </Route>

@@ -89,6 +89,8 @@ export const PluginMarketplaceEntrySchema = z.object({
   hasConnector: z.boolean(),
   /** Skills, sub-agents and commands, which all install as skills. */
   skillCount: z.number().int().nonnegative(),
+  /** When false, the pack stays searchable but is hidden from the default browse list. */
+  featured: z.boolean().optional(),
 });
 export type PluginMarketplaceEntry = z.infer<typeof PluginMarketplaceEntrySchema>;
 export const PluginMarketplaceCatalogSchema = z.object({
@@ -97,6 +99,17 @@ export const PluginMarketplaceCatalogSchema = z.object({
   skippedEntries: z.number().int().nonnegative(),
 });
 export type PluginMarketplaceCatalog = z.infer<typeof PluginMarketplaceCatalogSchema>;
+
+export const SkillDirectoryEntrySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** Public GitHub repository URL passed to plugin preview/install. */
+  source: z.string().url(),
+  /** `owner/repo` label shown beside the skill name. */
+  repository: z.string(),
+  installs: z.number().int().nonnegative(),
+});
+export type SkillDirectoryEntry = z.infer<typeof SkillDirectoryEntrySchema>;
 
 export const PLUGIN_SUBMISSIONS_PATH = "/api/v1/plugin-submissions";
 export const PLUGIN_SUBMISSION_PREVIEW_PATH = `${PLUGIN_SUBMISSIONS_PATH}/preview`;

@@ -2,7 +2,7 @@ import type { AgentRunModel } from "@rakazo/adapter-kit";
 import type { ModelRoleChoice } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { computerCheckpointResolver, resolveComputerRunModel } from "./computer-model-settings.js";
+import { resolveComputerRunModel, turnCheckpointModelResolver } from "./computer-model-settings.js";
 
 const main: AgentRunModel = {
   provider: "openai",
@@ -110,7 +110,7 @@ describe("computer-use model resolution", () => {
 });
 it("leaves legacy checkpoint compatibility to the existing executor, including provider changes", () => {
   expect(
-    computerCheckpointResolver(
+    turnCheckpointModelResolver(
       JSON.stringify({ version: 1, provider: "anthropic", model: "old", messages: [] }),
       main,
       vi.fn(),
@@ -143,7 +143,7 @@ it("checkpoint resolution permits only saved identities, even after settings wer
       },
     },
   });
-  const resolver = computerCheckpointResolver(checkpoint, main, resolve);
+  const resolver = turnCheckpointModelResolver(checkpoint, main, resolve);
   expect(await resolver?.("openai", "gpt-4o-mini", "account-b")).toMatchObject({
     connectionId: "account-b",
   });

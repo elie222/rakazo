@@ -31,10 +31,12 @@
     "./routine-event-messages": "./src/routine-event-messages.ts",
     "./run-error": "./src/run-error.ts",
     "./run-status": "./src/run-status.ts",
+    "./restock-notify": "./src/restock-notify.ts",
     "./search": "./src/search.ts",
     "./thinking-level": "./src/thinking-level.ts",
     "./user-error": "./src/user-error.ts",
     "./vault": "./src/vault.ts",
+    "./workspace-apps": "./src/workspace-apps.ts",
     "./locales/*": "./locales/*"
   },
   "scripts": {

@@ -26,6 +26,7 @@ vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../navigation/screen-header", () => ({ useScreenHeader: () => undefined }));
@@ -52,6 +53,10 @@ vi.mock("react-native", () => ({
     <span role="status">{accessibilityLabel}</span>
   ),
   Alert: { alert: vi.fn() },
+  Platform: {
+    OS: "ios",
+    select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+  },
   FlatList: ({
     data,
     keyExtractor,
