@@ -341,6 +341,9 @@ export function createMcpAppHost(options: McpAppHostOptions) {
       }
       case "tools/call": {
         if (!options.callTool) return refuse(id, METHOD_NOT_FOUND, "Method not found");
+        // Only a view that has started calls: until then a teardown can't tell its reply from the
+        // next document's.
+        if (!initialized) return refuse(id, DENIED, "Tool call before initialize");
         const call = mcpAppToolCall(params);
         if (!call) return refuse(id, INVALID_PARAMS, "Invalid tool call");
         const gesture = options.allowAction();
