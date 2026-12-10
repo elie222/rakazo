@@ -14,7 +14,7 @@ const MAX_CONCURRENT = 4;
 const MAX_WAITING = 32;
 const MAX_WAIT_MS = 2_000;
 /** One budget for a whole lookup, so a slow site cannot hold a slot for every fetch's timeout. */
-const LOOKUP_DEADLINE_MS = 4_500;
+const LOOKUP_DEADLINE_MS = 6_000;
 const MAX_CACHED_ORIGINS = 2_000;
 /**
  * Icons are usually a few KB, but a noisy 64 px PNG can reach about 22 KB as base64, so the origin

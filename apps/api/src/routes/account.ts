@@ -802,6 +802,7 @@ export function accountRoutes(ctx: RouterContext) {
           ...input,
           signal: context.signal,
         });
+        voiceCatalogCache.clear();
         await preferencesChanged(context.actor.userId);
         return credential;
       }),
@@ -818,19 +819,20 @@ export function accountRoutes(ctx: RouterContext) {
           : await loadDefaultVoiceCredential(deps, context.actor, input.scope, context.signal);
         if (!row) return [];
         const provider = await voiceProviderFor(deps, row.cred.provider);
-        return voiceCatalogCache.get(
-          ["voices", row.cred.provider, row.apiKey, row.cred.speechModel ?? "", input.language],
-          () =>
-            withVoiceConnection(row.cred.provider, row.linked, () =>
+        const language = input.language?.trim().toLowerCase() || undefined;
+        return withVoiceConnection(row.cred.provider, row.linked, () =>
+          voiceCatalogCache.get(
+            ["voices", row.cred.provider, row.apiKey, row.cred.speechModel ?? "", language],
+            () =>
               provider.listVoices(
                 row.apiKey,
-                voiceContext(context.actor, AbortSignal.timeout(15_000)),
+                voiceContext(context.actor, AbortSignal.timeout(20_000)),
                 {
                   language: input.language,
                   model: row.cred.speechModel || undefined,
                 },
               ),
-            ),
+          ),
         );
       }),
       models: authed.voice.models.handler(async ({ context, input }) => {
@@ -844,11 +846,11 @@ export function accountRoutes(ctx: RouterContext) {
         if (!row) return [];
         const provider = await voiceProviderFor(deps, row.cred.provider);
         if (!provider.listModels) return [];
-        return voiceCatalogCache.get(["models", row.cred.provider, row.apiKey], () =>
-          withVoiceConnection(row.cred.provider, row.linked, () =>
+        return withVoiceConnection(row.cred.provider, row.linked, () =>
+          voiceCatalogCache.get(["models", row.cred.provider, row.apiKey], () =>
             provider.listModels!(
               row.apiKey,
-              voiceContext(context.actor, AbortSignal.timeout(15_000)),
+              voiceContext(context.actor, AbortSignal.timeout(20_000)),
             ),
           ),
         );
