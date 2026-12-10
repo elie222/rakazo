@@ -110,6 +110,11 @@ export type ComposioClient = {
         items: unknown[];
         next_cursor?: string | null;
       }>;
+      retrieve(
+        slug: string,
+        query: Record<string, never>,
+        options?: { signal?: AbortSignal },
+      ): Promise<unknown>;
     };
   };
   authConfigs: {

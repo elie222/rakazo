@@ -1,6 +1,7 @@
 import type { ToolkitConnectionState } from "@composio/core";
 import type {
   AdapterContext,
+  ConnectedConnector,
   ConnectorCall,
   ConnectorEvent,
   ConnectorTool,
@@ -297,13 +298,13 @@ describe("composio app tools", () => {
   });
 
   it("resolves a bare action of an app with one personal account, with its read-only tag", async () => {
-    const gmail = {
+    const gmail: ConnectedConnector = {
       id: "gmail-1",
       connectorId: "composio",
       externalId: "gmail",
       displayName: "Gmail",
     };
-    const context = (connectedConnections: (typeof gmail)[]) => ({
+    const context = (connectedConnections: ConnectedConnector[]) => ({
       operationId: "composio-app-call",
       traceId: "composio-app-call",
       spaceId: "workspace",
