@@ -5206,6 +5206,13 @@ describe("sendTargetBotIds", () => {
     expect(sendTargetBotIds(group, { text: "blue" })).toEqual(["bot-a", "bot-b"]);
   });
 
+  it("sends a task reply to its card's bot alone, even when it names another member", () => {
+    expect(sendTargetBotIds(group, { text: "@Alpha check", taskReply: true }, "bot-b")).toEqual([
+      "bot-b",
+    ]);
+    expect(sendTargetBotIds(group, { text: "@Alpha check", taskReply: true })).toEqual([]);
+  });
+
   it("finds the bot a send replies to only for a bot's message", async () => {
     const findFirst = vi.fn().mockResolvedValue({ botId: "bot-b" });
     const prisma = { message: { findFirst } } as unknown as PrismaClient;

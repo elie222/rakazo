@@ -974,6 +974,15 @@ describe("a task's cards and replies", () => {
     expect([...layout.hidden]).toEqual(["msg-2"]);
   });
 
+  it("keeps a later card that came with the bot's own steps in the chat, where those steps show", () => {
+    const withSteps: ThreadMessage = {
+      ...finished,
+      blocks: [{ kind: "steps", steps: [{ label: "Shell", count: 2 }] }, ...finished.blocks],
+    };
+    const messages = [running, withSteps];
+    expect(chatTaskLayout(messages, collectTaskThreads(messages)).hidden.size).toBe(0);
+  });
+
   it("shows the latest state on the line, whichever card it sits on", () => {
     const tasks = collectTaskThreads([running, finished]);
     const context = {

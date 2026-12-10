@@ -256,7 +256,11 @@ export function useMessageJump({
   jumpToMessageRef.current = jumpToMessage;
   const jumpToReplyMessage = useCallback((replyId: string) => {
     const messageId = jumpTargetId(transcriptRef.current, replyId);
-    if (openHiddenTask(messageId)) return;
+    if (openHiddenTask(messageId)) {
+      // An older jump still loading must not replace the chat the task was opened over.
+      jumpGeneration.current += 1;
+      return;
+    }
     const inTranscript =
       transcriptRef.current.markerOf.has(messageId) ||
       document.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);

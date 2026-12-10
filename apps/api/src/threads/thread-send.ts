@@ -38,7 +38,7 @@ export async function sendAsUser(
 ) {
   // A send that waited on uploads goes out under whatever session the browser has by then.
   if (input.expectedUserId && input.expectedUserId !== actor.userId)
-    throw new ORPCError("FORBIDDEN");
+    throw new ClientError("FORBIDDEN", "You're signed in to a different account now.");
   const setup = await modelSetup(deps, actor);
   const target = await resolveThreadTarget(deps.prisma, actor, input);
   assertShownThread(target, input.expectedThreadId);

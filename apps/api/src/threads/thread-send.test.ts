@@ -1,4 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { sendAsUser } from "./thread-send.js";
 
@@ -14,8 +15,12 @@ describe("sendAsUser", () => {
         },
       },
     ) as never;
-    await expect(
-      sendAsUser(deps, actor, { botId: "bot-1", text: "Mornings only", expectedUserId: "user-a" }),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const refused = sendAsUser(deps, actor, {
+      botId: "bot-1",
+      text: "Mornings only",
+      expectedUserId: "user-a",
+    });
+    await expect(refused).rejects.toBeInstanceOf(ClientError);
+    await expect(refused).rejects.toMatchObject({ kind: "FORBIDDEN" });
   });
 });

@@ -184,6 +184,24 @@ describe("hold to talk", () => {
     other.remove();
   });
 
+  it("lets a closed composer's released words arrive before another recording starts", () => {
+    const other = document.createElement("div");
+    document.body.append(other);
+    const otherRoot = createRoot(other);
+    act(() => otherRoot.render(<Harness onText={vi.fn()} />));
+    const first = other.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
+    if (!first) throw new Error("Missing first composer");
+    pointer(first, "pointerdown");
+    act(() => emit({ status: "transcribing", transcript: "" }));
+    act(() => otherRoot.unmount());
+    other.remove();
+
+    pointer(button("Hold to talk"), "pointerdown");
+
+    expect(dictation.listen).toHaveBeenCalledOnce();
+    expect(dictation.stop).not.toHaveBeenCalled();
+  });
+
   it("keeps the solid red under the held pointer in both themes", () => {
     const mic = button("Hold to talk");
     pointer(mic, "pointerdown");

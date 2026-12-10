@@ -64,7 +64,12 @@ import {
 } from "../content/artifacts.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 import type { TaskCard } from "./task-reply.js";
-import { resumeHelperWithReply, taskReplyBots, taskReplyCard } from "./task-reply.js";
+import {
+  resumeHelperWithReply,
+  taskHelperRun,
+  taskReplyBots,
+  taskReplyCard,
+} from "./task-reply.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
 import { cancelThreadRuns, finishThreadStop, isStopMessage } from "./thread-stop.js";
@@ -389,15 +394,19 @@ export async function replyParentBotId(
   return reply?.botId ?? undefined;
 }
 
-/** The bots a send wakes: the bot itself, or the group members it names (else every member). */
+/**
+ * The bots a send wakes: the bot itself, or the group members it names (else every member). A
+ * task reply wakes only its card's bot, whatever it names.
+ */
 export function sendTargetBotIds(
   target:
     | { kind: "bot"; botId: string }
     | { kind: "group"; members: Array<{ botId: string; name: string }> },
-  input: { text?: string; mentions?: MentionTargetInput[] },
+  input: { text?: string; mentions?: MentionTargetInput[]; taskReply?: true },
   replied?: string,
 ): string[] {
   if (target.kind === "bot") return [target.botId];
+  if (input.taskReply) return replied ? [replied] : [];
   return groupSendTargets(target.members, input, replied).botIds;
 }
 
@@ -713,18 +722,35 @@ export async function sendThreadMessage(
             routine: { select: { inChat: true } },
           },
         });
+        if (taskCard && taskCard.botId !== target.botId) taskReplyBots(taskCard, [target.botId]);
+        const helper =
+          taskCard &&
+          (await taskHelperRun(tx, actor, { threadId: target.threadId, card: taskCard }));
         if (input.imageHandling === "confirm") {
-          await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
-            botId: target.botId,
-            runs: activeRuns,
-            imageAdmission: deps.imageAdmission,
-            replyToMessageId,
-          });
+          // A picture for a helper must suit the model that helper reads it with.
+          if (helper)
+            await assertThreadImageInput(
+              tx as unknown as PrismaClient,
+              actor,
+              helper.botId,
+              attachmentBlocks,
+              helper,
+              deps.imageAdmission,
+            );
+          else
+            await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
+              botId: target.botId,
+              runs: activeRuns,
+              imageAdmission: deps.imageAdmission,
+              replyToMessageId,
+            });
         }
-        const blocks = buildUserMessageBlocks(
-          text,
-          sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
+        const sentAttachments = sendAttachmentBlocks(
+          attachmentBlocks,
+          artifacts,
+          input.imageHandling,
         );
+        const blocks = buildUserMessageBlocks(text, sentAttachments);
         const message = await createThreadMessageInTransaction(tx, {
           threadId: target.threadId,
           role: "user",
@@ -737,16 +763,14 @@ export async function sendThreadMessage(
           nativeCalendarSessionId: input.nativeCalendarSessionId,
           nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
         });
-        if (taskCard && taskCard.botId !== target.botId) taskReplyBots(taskCard, [target.botId]);
         const helperRun =
-          taskCard &&
-          (await resumeHelperWithReply(tx, actor, {
+          helper &&
+          (await resumeHelperWithReply(tx, actor, helper, {
             threadId: target.threadId,
-            card: taskCard,
             message,
             text,
             blocks,
-            attachments: attachmentBlocks,
+            attachments: sentAttachments,
           }));
         if (helperRun) {
           const event = await appendEventInTransaction(tx, {
@@ -849,7 +873,8 @@ export async function sendThreadMessage(
           : activeRuns.filter(
               (run) =>
                 QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
-                !messageBypassesTakeoverWait(run) &&
+                // A task reply is about its task, so it never hands back a screen.
+                !messageBypassesTakeoverWait(run, !repliedHelperCard) &&
                 runHoldsChat(run),
             );
         const active =
@@ -1012,7 +1037,19 @@ export async function sendThreadMessage(
         namesNobody = false;
         activeRuns = activeRuns.filter((run) => run.botId === asking.botId);
       }
-      if (input.imageHandling === "confirm") {
+      const helper =
+        taskCard && (await taskHelperRun(tx, actor, { threadId: target.threadId, card: taskCard }));
+      if (input.imageHandling === "confirm" && helper) {
+        // A picture for a helper must suit the model that helper reads it with.
+        await assertThreadImageInput(
+          tx as unknown as PrismaClient,
+          actor,
+          helper.botId,
+          attachmentBlocks,
+          helper,
+          deps.imageAdmission,
+        );
+      } else if (input.imageHandling === "confirm") {
         for (const botId of targetBotIds) {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId,
@@ -1022,10 +1059,12 @@ export async function sendThreadMessage(
           });
         }
       }
-      const blocks = buildUserMessageBlocks(
-        text,
-        sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
+      const sentAttachments = sendAttachmentBlocks(
+        attachmentBlocks,
+        artifacts,
+        input.imageHandling,
       );
+      const blocks = buildUserMessageBlocks(text, sentAttachments);
       const message = await createThreadMessageInTransaction(tx, {
         threadId: target.threadId,
         role: "user",
@@ -1037,14 +1076,13 @@ export async function sendThreadMessage(
         clientNonce: input.clientNonce,
       });
       const helperRun =
-        taskCard &&
-        (await resumeHelperWithReply(tx, actor, {
+        helper &&
+        (await resumeHelperWithReply(tx, actor, helper, {
           threadId: target.threadId,
-          card: taskCard,
           message,
           text,
           blocks,
-          attachments: attachmentBlocks,
+          attachments: sentAttachments,
         }));
       if (helperRun) {
         await touchGroupUpdatedAt(tx, target.groupId);
@@ -1153,7 +1191,7 @@ export async function sendThreadMessage(
         }
         if (
           !STEERABLE_RUN_STATUSES.has(run.status) ||
-          messageBypassesTakeoverWait(run) ||
+          messageBypassesTakeoverWait(run, !repliedHelperCard) ||
           !runHoldsChat(run)
         )
           continue;

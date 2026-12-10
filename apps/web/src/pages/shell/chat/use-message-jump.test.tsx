@@ -67,12 +67,14 @@ function Harness({
   navigateRef,
   tasks = noTasks,
   jump,
+  commitSnapshot = () => undefined,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   locations: string[];
   navigateRef: { current: NavigateFunction | null };
   tasks?: TaskThreadsValue;
   jump?: { current: ReturnType<typeof useMessageJump> | null };
+  commitSnapshot?: () => void;
 }) {
   const { kind, id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -85,7 +87,7 @@ function Harness({
   activeGroupId.current = inGroup ? id : undefined;
   const thread = {
     snapshot: null,
-    commitSnapshot: () => undefined,
+    commitSnapshot,
     routines: [],
     setRoutines: () => undefined,
     routinesBotId: null,
@@ -355,4 +357,43 @@ it("opens the task when a link or search hit lands on a card the chat leaves out
   expect(open).toHaveBeenCalledWith("agent-b");
   // The transcript is never asked to scroll to a row it does not draw.
   expect(jump.current?.scrollRequest).toBeNull();
+});
+
+it("keeps a task opened from a reply when an older jump finishes loading after it", async () => {
+  const { open, tasks } = hiddenCard();
+  const { rpc, release } = heldRpc();
+  const commitSnapshot = vi.fn();
+  const jump: { current: ReturnType<typeof useMessageJump> | null } = { current: null };
+  root = createRoot(document.createElement("div"));
+  act(() =>
+    root?.render(
+      <MemoryRouter initialEntries={["/app/bot/bot-a?m=message-a"]}>
+        <Routes>
+          <Route
+            path="/app/:kind/:id"
+            element={
+              <Harness
+                rpc={rpc}
+                locations={[]}
+                navigateRef={{ current: null }}
+                tasks={tasks}
+                jump={jump}
+                commitSnapshot={commitSnapshot}
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  expect(rpc.threads.get).toHaveBeenCalledTimes(1);
+
+  act(() => jump.current?.jumpToReplyMessage("card"));
+  await act(async () => {
+    release();
+    await flush();
+  });
+
+  expect(open).toHaveBeenCalledWith("agent-b");
+  expect(commitSnapshot).not.toHaveBeenCalled();
 });

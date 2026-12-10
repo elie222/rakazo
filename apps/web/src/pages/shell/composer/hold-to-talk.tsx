@@ -77,11 +77,12 @@ export function useHoldToTalk({
 
   useEffect(
     () => () => {
-      if (holder === me) holder = null;
       // Words already on their way to the server were meant to be kept, so only a recording
-      // still listening is cancelled; `onText` decides where late words go.
-      if (recordingRef.current && dictation.state.status !== "transcribing")
-        dictation.stop("cancel");
+      // still listening is cancelled; `onText` decides where late words go. Until they arrive
+      // the session stays this hook's, so no new recording cuts them off.
+      const transcribing = dictation.state.status === "transcribing";
+      if (holder === me && !transcribing) holder = null;
+      if (recordingRef.current && !transcribing) dictation.stop("cancel");
     },
     [],
   );
@@ -98,7 +99,11 @@ export function useHoldToTalk({
       void dictation.listen({
         mode: "hold",
         transcribe,
-        onFinal: (text) => onTextRef.current(text),
+        onFinal: (text) => {
+          // The words arrived: the session is free for the next recording.
+          if (holder === me) holder = null;
+          onTextRef.current(text);
+        },
       });
     },
     [transcribe, me],

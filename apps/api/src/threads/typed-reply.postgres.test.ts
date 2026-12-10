@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Actor, MessageBlock, OutgoingDraft } from "@rakazo/contracts";
 import { outgoingDraftAnswer } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   answerRunInput,
@@ -122,7 +123,13 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     text = "Paris",
     clientNonce: string = randomUUID(),
     replyToMessageId?: string,
-    extra: { taskReply?: true; mentions?: string[] } = {},
+    extra: {
+      taskReply?: true;
+      mentions?: string[];
+      artifactIds?: string[];
+      imageHandling?: "confirm" | "file";
+    } = {},
+    releaseTakeover?: (runId: string) => Promise<void>,
   ) {
     return runAsTenant(actor, () =>
       sendThreadMessage(
@@ -137,6 +144,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           ...(replyToMessageId ? { replyToMessageId } : {}),
           ...extra,
         },
+        releaseTakeover,
       ),
     );
   }
@@ -1455,6 +1463,127 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     },
   );
 
+  /** The copy of a task reply its helper reads, in the helper's own thread. */
+  async function helperCopy(helper: { run: { id: string }; thread: { id: string } }) {
+    const steering = await system.steeringMessage.findMany({
+      where: { runId: helper.run.id },
+      include: { message: true },
+    });
+    expect(steering).toHaveLength(1);
+    expect(steering[0]?.message.threadId).toBe(helper.thread.id);
+    return steering[0]!.message;
+  }
+
+  it("hands a waiting helper a picture sent as a file as that file", async () => {
+    const helper = await helperTask(privateTarget(), "waiting_input");
+    const artifact = await privateImage();
+
+    await send(privateTarget(), "Aisle", randomUUID(), helper.card.id, {
+      taskReply: true,
+      artifactIds: [artifact.id],
+      imageHandling: "file",
+    });
+
+    expect((await helperCopy(helper)).blocks).toEqual([
+      expect.objectContaining({ kind: "file", artifactId: artifact.id }),
+    ]);
+  });
+
+  it("checks a task reply's picture against the helper's model, not the chat's", async () => {
+    const helper = await helperTask(privateTarget(), "running");
+    await system.run.update({
+      where: { id: helper.run.id },
+      data: { modelProvider: "openrouter", modelId: "openai/gpt-4o" },
+    });
+    // The bot's own turn in the chat reads text only.
+    const { run: chatRun } = await waitingCard();
+    await system.run.update({
+      where: { id: chatRun.id },
+      data: {
+        status: "running",
+        modelProvider: "openrouter",
+        modelId: "deepseek/deepseek-v4-pro",
+      },
+    });
+    const artifact = await privateImage();
+
+    await send(privateTarget(), "This seat", randomUUID(), helper.card.id, {
+      taskReply: true,
+      artifactIds: [artifact.id],
+      imageHandling: "confirm",
+    });
+
+    expect((await helperCopy(helper)).blocks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "image", imageHandling: "confirm" }),
+      ]),
+    );
+  });
+
+  it("leaves a screen handed to the sender alone when a task reply reaches the chat's bot", async () => {
+    const card = await createThreadMessage(system, {
+      threadId,
+      botId,
+      role: "bot",
+      blocks: [helperCard({ status: "completed", result: "Three fares" })],
+    });
+    const { run: takeover } = await waitingCard();
+    await system.run.update({
+      where: { id: takeover.id },
+      data: { status: "waiting_takeover", startedAt: new Date() },
+    });
+    const releaseTakeover = vi.fn().mockResolvedValue(undefined);
+
+    const result = await send(
+      privateTarget(),
+      "Book the second",
+      randomUUID(),
+      card.id,
+      { taskReply: true },
+      releaseTakeover,
+    );
+
+    expect(releaseTakeover).not.toHaveBeenCalledWith(takeover.id);
+    expect(result.runId).not.toBe(takeover.id);
+    expect(await system.steeringMessage.count({ where: { runId: takeover.id } })).toBe(0);
+    expect((await system.run.findUniqueOrThrow({ where: { id: takeover.id } })).status).toBe(
+      "waiting_takeover",
+    );
+  });
+
+  it("sends a reply to the card's bot when the helper finishes while the reply waits", async () => {
+    const helper = await helperTask(privateTarget(), "running");
+    // Finishing the helper holds its thread while it marks the run complete.
+    const finished = deferred();
+    const holding = deferred();
+    const finalizing = system.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${helper.thread.id} FOR UPDATE`;
+      await tx.run.update({ where: { id: helper.run.id }, data: { status: "completed" } });
+      holding.resolve();
+      await finished.promise;
+    });
+    await holding.promise;
+    const sending = send(privateTarget(), "Mornings only", randomUUID(), helper.card.id, {
+      taskReply: true,
+    });
+    // The send waits on the helper's thread before the helper ends.
+    await vi.waitUntil(async () => {
+      const [{ waiting }] = await system.$queryRaw<[{ waiting: bigint }]>`
+        SELECT count(*) AS waiting FROM pg_locks WHERE NOT granted`;
+      return waiting > 0n;
+    });
+    finished.resolve();
+    await finalizing;
+
+    const result = await sending;
+
+    expect(result.runId).not.toBe(helper.run.id);
+    expect(await system.steeringMessage.count({ where: { runId: helper.run.id } })).toBe(0);
+    expect(
+      await system.run.count({ where: { threadId, botId, trigger: "user", status: "queued" } }),
+    ).toBe(1);
+  });
+
   it("leaves another person's helper alone and sends the reply to its bot instead", async () => {
     const helper = await helperTask(privateTarget(), "running");
     const otherId = `other-${randomUUID()}`;
@@ -1483,7 +1612,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
 
       await expect(
         send(privateTarget(), "Mornings only", randomUUID(), target, { taskReply: true }),
-      ).rejects.toMatchObject({ code: "CONFLICT" });
+      ).rejects.toMatchObject({ name: "ClientError", kind: "CONFLICT" });
       expect(await system.message.count({ where: { threadId, role: "user" } })).toBe(0);
     },
   );
@@ -1530,7 +1659,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
 
     await expect(
       send(groupTarget, "Book the second", randomUUID(), card.id, { taskReply: true }),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
+    ).rejects.toMatchObject({ name: "ClientError", kind: "CONFLICT" });
     expect(
       await system.message.count({ where: { threadId: groupTarget.threadId, role: "user" } }),
     ).toBe(0);
