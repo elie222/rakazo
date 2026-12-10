@@ -34,6 +34,7 @@ export * from "./secret-errors.js";
 export * from "./stores.js";
 export * from "./telephony.js";
 export * from "./types.js";
+export * from "./uploads/direct-upload.js";
 export * from "./voice.js";
 export * from "./voice-errors.js";
 export * from "./web.js";

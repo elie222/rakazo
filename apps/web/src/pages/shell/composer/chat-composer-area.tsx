@@ -142,6 +142,7 @@ export function ChatComposerArea({
         onDismissError={composer.dismissComposerError}
         onRetryRun={composer.retryRun}
         sending={composer.sending}
+        uploadProgress={composer.uploadProgress}
         fileInputRef={composer.fileInputRef}
         onAttachmentPick={composer.onAttachmentPick}
         onRemoveAttachment={composer.removeAttachment}

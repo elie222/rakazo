@@ -11,16 +11,25 @@ import { AttachmentPlaybackPausedContext } from "../../lib/pages/attachment-play
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
+  blob: vi.fn(),
   download: vi.fn(),
+  downloadContent: vi.fn(),
   create: vi.fn(),
   revoke: vi.fn(),
   writeText: vi.fn(),
 }));
-vi.mock("../../lib/pages/artifact-open", () => ({
-  fetchArtifactBytes: mocks.fetch,
-  downloadArtifact: mocks.download,
-  downloadArtifactBytes: vi.fn(),
-}));
+vi.mock("../../lib/pages/artifact-open", async () => {
+  const { ATTACHMENT_MAX_BYTES } = await import("@rakazo/contracts");
+  return {
+    fetchArtifactBytes: mocks.fetch,
+    fetchArtifactBlob: mocks.blob,
+    downloadArtifact: mocks.download,
+    downloadArtifactBytes: vi.fn(),
+    downloadArtifactContent: mocks.downloadContent,
+    downloadArtifactUrl: vi.fn(),
+    downloadsArtifactAsStream: (size: number) => size > ATTACHMENT_MAX_BYTES,
+  };
+});
 vi.mock("./PdfViewer", () => ({ PdfViewer: () => null }));
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
@@ -48,7 +57,9 @@ beforeEach(() => {
   mocks.create.mockReset().mockReturnValue("blob:audio-preview");
   mocks.revoke.mockReset();
   mocks.fetch.mockReset().mockResolvedValue(new Uint8Array([1, 2, 3]));
+  mocks.blob.mockReset();
   mocks.download.mockReset().mockResolvedValue(undefined);
+  mocks.downloadContent.mockReset().mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   container = document.createElement("div");
@@ -166,6 +177,54 @@ function renderClip(artifactId = "audio-1") {
     />,
   );
 }
+
+it("plays a large clip from the streamed file and keeps that file's type", async () => {
+  const size = 10 * 1024 * 1024 + 1;
+  mocks.blob.mockResolvedValue(
+    new Blob([new Uint8Array([1, 2, 3])], { type: "application/octet-stream" }),
+  );
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        target={{ botId: "bot-1" }}
+        artifactId="audio-1"
+        name="clip"
+        mimeType="audio/mpeg"
+        size={size}
+      />,
+    ),
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Play clip"]')?.click(),
+  );
+  expect(mocks.fetch).not.toHaveBeenCalled();
+  expect(mocks.blob).toHaveBeenCalledWith({ botId: "bot-1" }, "audio-1");
+  expect(container.querySelector("audio")?.getAttribute("src")).toBe("blob:audio-preview");
+  expect(mocks.create.mock.calls[0]?.[0].type).toBe("audio/mpeg");
+});
+
+it("downloads a text file over the JSON limit instead of previewing it", async () => {
+  const size = 10 * 1024 * 1024 + 1;
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        target={{ botId: "bot-1" }}
+        artifactId="notes-1"
+        name="notes.txt"
+        mimeType="text/plain"
+        size={size}
+      />,
+    ),
+  );
+  expect(container.querySelector('button[aria-label="Preview notes.txt"]')).toBeNull();
+  const button = [...container.querySelectorAll("button")].find((entry) =>
+    entry.textContent?.includes("notes.txt"),
+  );
+  await act(async () => button?.click());
+  expect(mocks.downloadContent).toHaveBeenCalledWith({ botId: "bot-1" }, "notes-1", "notes.txt");
+  expect(mocks.fetch).not.toHaveBeenCalled();
+  expect(mocks.download).not.toHaveBeenCalled();
+});
 
 it("downloads independently before playback", async () => {
   await act(async () => renderClip());

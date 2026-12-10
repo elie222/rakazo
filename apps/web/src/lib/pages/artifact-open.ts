@@ -1,4 +1,5 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { getMaxUploadSizeBytes } from "../bootstrap";
 import { recheckSessionOnUnauthorized, withSpaceHeaders } from "../query/rpc";
 
 export type ArtifactTarget = { botId: string } | { groupId: string };
@@ -84,4 +85,32 @@ export async function downloadArtifact(
   name: string,
 ): Promise<void> {
   downloadBlob(name, await fetchArtifactBlob(target, artifactId));
+}
+
+/** Files over the JSON upload limit are downloaded as a stream, not as base64. */
+export function artifactContentPath(target: ArtifactTarget | null, artifactId: string): string {
+  const params = new URLSearchParams();
+  if (target && "groupId" in target) params.set("groupId", target.groupId);
+  else if (target && "botId" in target) params.set("botId", target.botId);
+  const query = params.toString();
+  return `/api/artifacts/${encodeURIComponent(artifactId)}/content${query ? `?${query}` : ""}`;
+}
+
+/** Files the JSON artifact read will refuse are downloaded as a stream instead. */
+export function downloadsArtifactAsStream(size: number, limit = getMaxUploadSizeBytes()): boolean {
+  return size > limit;
+}
+
+/** A stored file with no bot or group on the request, downloaded from the content route. */
+export async function downloadArtifactContent(
+  target: ArtifactTarget | null,
+  artifactId: string,
+  name: string,
+): Promise<void> {
+  const response = await fetch(artifactContentPath(target, artifactId), {
+    credentials: "include",
+    headers: withSpaceHeaders(),
+  });
+  if (!response.ok) throw new Error("Could not download");
+  downloadBlob(name, await response.blob());
 }

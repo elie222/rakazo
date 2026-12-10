@@ -145,6 +145,7 @@ function meDeps(labs: string[], deploymentLabs: string[] = []) {
   const deps = {
     prisma,
     events: { publishSpaceChange: vi.fn(async () => undefined) },
+    artifacts: {},
     env: {
       defaultProvider: "fake",
       defaultModel: "fake-model",

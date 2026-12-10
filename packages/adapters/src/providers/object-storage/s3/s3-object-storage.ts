@@ -262,6 +262,43 @@ export class S3ObjectStorage implements ObjectStorage {
     }
   }
 
+  async signUpload(
+    key: string,
+    options: { size: number; contentType: string; expiresInSeconds: number },
+  ): Promise<{ url: string; headers: Record<string, string> }> {
+    const { sdk, client } = await this.connect();
+    const { getSignedUrl } = await import("@aws-sdk/s3-request-presigner");
+    // The length and type are signed, so the browser can send only a body of that size.
+    // The browser sets Content-Length itself; script cannot, so it is not returned below.
+    const url = await getSignedUrl(
+      client,
+      new sdk.PutObjectCommand({
+        Bucket: this.config.bucket,
+        Key: this.key(key),
+        ContentLength: options.size,
+        ContentType: options.contentType,
+      }),
+      {
+        expiresIn: options.expiresInSeconds,
+        signableHeaders: new Set(["content-length", "content-type"]),
+      },
+    );
+    return { url, headers: { "Content-Type": options.contentType } };
+  }
+
+  async stat(key: string): Promise<{ size: number; lastModified: Date } | undefined> {
+    const { sdk, client } = await this.connect();
+    try {
+      const head = await client.send(
+        new sdk.HeadObjectCommand({ Bucket: this.config.bucket, Key: this.key(key) }),
+      );
+      return { size: head.ContentLength ?? 0, lastModified: head.LastModified ?? new Date(0) };
+    } catch (error) {
+      if ((error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404)
+        return undefined;
+      throw error;
+    }
+  }
   async *list(prefix: string): AsyncGenerator<{ key: string; lastModified: Date }> {
     const { sdk, client } = await this.connect();
     let ContinuationToken: string | undefined;

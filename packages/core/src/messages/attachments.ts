@@ -15,14 +15,16 @@ import {
 } from "@rakazo/contracts";
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
 import { positiveIntFromEnv } from "../deployment/env-flag.js";
+import { ClientError } from "../primitives/client-error.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
 import { skippedImageMarker } from "./attachments.prompt.js";
 import { productTextLines } from "./product-text.js";
 
-export class AttachmentValidationError extends Error {
+/** A file the caller offered is refused. The route lets it propagate as a client error. */
+export class AttachmentValidationError extends ClientError {
   constructor(message: string) {
-    super(message);
+    super("BAD_REQUEST", message);
     this.name = "AttachmentValidationError";
   }
 }

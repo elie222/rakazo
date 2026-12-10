@@ -16,7 +16,8 @@ import { crossSiteCookieGet, crossSiteCookieRequest } from "../http/rpc-route.js
 import type { RouterDeps } from "../router.js";
 import { failedOnDatabaseOutage } from "../rpc-errors.js";
 import { assertShownThread } from "../threads/chat-moved.js";
-import { createOwnedArtifactStream, openArtifactStream } from "./artifacts.js";
+import { createOwnedArtifactStream } from "./artifact-upload.js";
+import { openArtifactStream } from "./artifacts.js";
 
 const ARTIFACT_PATH = "/api/artifacts";
 

@@ -137,6 +137,49 @@ export const artifactsRpc = {
         ),
       )
       .output(ArtifactSchema),
+    /**
+     * An address to send one large file to directly, for files over the server's upload limit.
+     * Fails when the deployment cannot take direct uploads.
+     */
+    createUpload: oc
+      .input(
+        threadTarget.and(
+          z.object({
+            name: z
+              .string()
+              .min(1)
+              .max(ARTIFACT_NAME_MAX_LENGTH)
+              .refine((name) => name.trim().length > 0),
+            mimeType: z.string().min(1),
+            size: z.number().int().positive(),
+          }),
+        ),
+      )
+      .output(
+        z.object({
+          uploadId: z.string().min(1),
+          url: z.string().min(1),
+          headers: z.record(z.string(), z.string()),
+          expiresAt: z.string(),
+        }),
+      ),
+    /** Turns a file sent to that address into an artifact; a retry with the same nonce returns it. */
+    completeUpload: oc
+      .input(
+        threadTarget.and(
+          z.object({
+            uploadId: z.string().min(1),
+            name: z
+              .string()
+              .min(1)
+              .max(ARTIFACT_NAME_MAX_LENGTH)
+              .refine((name) => name.trim().length > 0),
+            mimeType: z.string().min(1),
+            clientNonce: z.string().min(1).max(200),
+          }),
+        ),
+      )
+      .output(ArtifactSchema),
     get: oc.input(threadTarget.and(z.object({ artifactId: Id }))).output(ArtifactWithContentSchema),
     getById: oc.input(z.object({ artifactId: Id })).output(ArtifactWithContentSchema),
     /** A copy of a chat picture with these marks drawn on it, kept beside the original. */

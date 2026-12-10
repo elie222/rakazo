@@ -2466,6 +2466,21 @@ it("invalidates confirmation on user text, attachment removal and replacement on
   expect(onDraftEdited).not.toHaveBeenCalled();
 });
 
+it("shows a file's upload progress in place of its remove button while it sends", () => {
+  const attachment = { id: "video", file: new File(["v"], "trailer.mp4"), threadKey: "bot-1" };
+  renderComposer(async () => true, {
+    pendingAttachments: [attachment],
+    uploadProgress: new Map([["video", null]]),
+  });
+  expect(container!.querySelector('[aria-label="Uploading trailer.mp4"]')).not.toBeNull();
+  expect(container!.querySelector('[aria-label="Remove trailer.mp4"]')).toBeNull();
+  rerenderComposer({ uploadProgress: new Map([["video", 0.42]]) });
+  expect(container!.textContent).toContain("42%");
+  rerenderComposer({ uploadProgress: new Map() });
+  expect(container!.querySelector('[aria-label="Uploading trailer.mp4"]')).toBeNull();
+  expect(container!.querySelector('[aria-label="Remove trailer.mp4"]')).not.toBeNull();
+});
+
 it("shows an image confirmation as a warning with file and model actions", () => {
   const onOpenModels = vi.fn();
   renderComposer(async () => false, {

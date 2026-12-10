@@ -1,5 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
-import { isFileDrag, isFilePaste, revokePendingAttachmentPreviews } from "./pending-attachments.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  FileUploadError,
+  isFileDrag,
+  isFilePaste,
+  putFileWithProgress,
+  revokePendingAttachmentPreviews,
+} from "./pending-attachments.js";
 
 function fileList(length: number) {
   return { length } as unknown as FileList;
@@ -58,5 +64,73 @@ describe("revokePendingAttachmentPreviews", () => {
     expect(revoke).toHaveBeenCalledWith("blob:a");
     expect(revoke).toHaveBeenCalledWith("blob:b");
     revoke.mockRestore();
+  });
+});
+
+describe("putFileWithProgress", () => {
+  class FakeRequest {
+    static last: FakeRequest;
+    method = "";
+    url = "";
+    headers: Record<string, string> = {};
+    body: unknown;
+    status = 0;
+    upload: { onprogress?: (event: Partial<ProgressEvent>) => void } = {};
+    onload?: () => void;
+    onerror?: () => void;
+    onabort?: () => void;
+    constructor() {
+      FakeRequest.last = this;
+    }
+    open(method: string, url: string) {
+      this.method = method;
+      this.url = url;
+    }
+    setRequestHeader(name: string, value: string) {
+      this.headers[name] = value;
+    }
+    send(body: unknown) {
+      this.body = body;
+    }
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  function start(onProgress = vi.fn()) {
+    vi.stubGlobal("XMLHttpRequest", FakeRequest);
+    const file = new Blob(["data"]);
+    const done = putFileWithProgress(
+      "https://storage.test/upload",
+      { "Content-Type": "video/mp4" },
+      file,
+      onProgress,
+    );
+    return { done, file, request: FakeRequest.last, onProgress };
+  }
+
+  it("sends the file with its signed headers and reports progress", async () => {
+    const { done, file, request, onProgress } = start();
+    expect(request).toMatchObject({
+      method: "PUT",
+      url: "https://storage.test/upload",
+      headers: { "Content-Type": "video/mp4" },
+      body: file,
+    });
+    request.upload.onprogress?.({ lengthComputable: true, loaded: 25, total: 100 });
+    request.upload.onprogress?.({ lengthComputable: false, loaded: 50, total: 0 });
+    request.status = 200;
+    request.onload?.();
+    await expect(done).resolves.toBeUndefined();
+    expect(onProgress.mock.calls).toEqual([[0.25]]);
+  });
+
+  it("fails as an upload error when storage refuses or cannot be reached", async () => {
+    const refused = start();
+    refused.request.status = 403;
+    refused.request.onload?.();
+    await expect(refused.done).rejects.toBeInstanceOf(FileUploadError);
+    const unreachable = start();
+    unreachable.request.onerror?.();
+    await expect(unreachable.done).rejects.toBeInstanceOf(FileUploadError);
   });
 });

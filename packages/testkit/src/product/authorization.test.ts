@@ -718,6 +718,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["artifacts/listSpace"],
       ["artifacts/listVersions"],
       ["artifacts/create"],
+      ["artifacts/createUpload"],
+      ["artifacts/completeUpload"],
       ["artifacts/get"],
       ["artifacts/getById"],
       ["artifacts/remove"],

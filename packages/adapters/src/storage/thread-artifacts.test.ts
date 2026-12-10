@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   attachWorkspaceFileToThread,
   createEarlierFileQueue,
+  listCurrentTurnFiles,
   listRecentThreadFiles,
   materializeCurrentTurnFiles,
   materializeEarlierFiles,
@@ -193,10 +194,29 @@ describe("current-turn thread files", () => {
     await expect(materializeCurrentTurnFiles(deps, blocks, input)).resolves.toHaveLength(1);
     expect(writeFile).toHaveBeenCalledOnce();
     writeFile.mockClear();
+    const get = deps.artifacts.get as ReturnType<typeof vi.fn>;
+    get.mockClear();
     await expect(
       materializeCurrentTurnFiles({ ...deps, maxUploadSizeBytes: 2 * 1024 * 1024 }, blocks, input),
-    ).rejects.toThrow("2 MiB limit");
+    ).resolves.toEqual([]);
     expect(writeFile).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    await expect(
+      listCurrentTurnFiles({ ...deps, maxUploadSizeBytes: 2 * 1024 * 1024 }, blocks, input.context),
+    ).resolves.toEqual([
+      expect.objectContaining({ name: "notes.txt", size: bytes.length, tooLarge: true }),
+    ]);
+    expect(
+      currentTurnFilesInstruction([
+        {
+          name: "notes.txt",
+          mimeType: "text/plain",
+          size: bytes.length,
+          path: "attachments/notes.txt",
+          tooLarge: true,
+        },
+      ]),
+    ).toContain("too large to copy");
   });
 
   it.each([false, true])(

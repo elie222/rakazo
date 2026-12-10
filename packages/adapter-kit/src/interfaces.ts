@@ -94,6 +94,7 @@ import type {
   SecretRecord,
 } from "./stores.js";
 import type { AdapterContext, AdapterDescriptor } from "./types.js";
+import type { DirectArtifactUpload, SignedObjectStorage } from "./uploads/direct-upload.js";
 import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
@@ -630,7 +631,7 @@ export interface RemoteDiskProvider {
  * A bucket of opaque objects on an S3-compatible service (or a test fake). Only the API and
  * worker hold one; sandboxes never receive its credentials or object URLs.
  */
-export interface ObjectStorage {
+export interface ObjectStorage extends SignedObjectStorage {
   /** Writes the whole stream as one object, replacing any object with that key. */
   put(key: string, body: AsyncIterable<Uint8Array>): Promise<void>;
   /** Throws when the object does not exist. */
@@ -639,7 +640,6 @@ export interface ObjectStorage {
   /** Missing keys are not an error. */
   delete(keys: readonly string[]): Promise<void>;
 }
-
 /** Identifies the data key being wrapped; implementations bind it into the wrap. */
 export interface KeyWrapContext {
   spaceId: string;
@@ -666,6 +666,7 @@ export interface KeyProvider {
 
 export interface ArtifactStore {
   describe(): AdapterDescriptor<{ stream: boolean }>;
+  readonly directUpload?: DirectArtifactUpload;
   put(artifact: ArtifactPut, context: AdapterContext): Promise<{ id: string; hash: string }>;
   /** Store bytes from an async stream without buffering the full artifact in memory. */
   putStream(

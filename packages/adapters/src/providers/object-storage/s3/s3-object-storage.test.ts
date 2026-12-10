@@ -542,3 +542,21 @@ describe("objectStorageConfigFromEnv", () => {
     );
   });
 });
+
+describe("S3ObjectStorage signUpload", () => {
+  it("signs a short-lived PUT for exactly the declared size and type under the key prefix", async () => {
+    const signed = await storage("deploy/").signUpload("uploads/s/u/1", {
+      size: 5_000_000,
+      contentType: "video/mp4",
+      expiresInSeconds: 600,
+    });
+    const url = new URL(signed.url);
+    expect(url.pathname).toBe("/test-bucket/deploy/uploads/s/u/1");
+    expect(url.searchParams.get("X-Amz-Expires")).toBe("600");
+    const signedHeaders = (url.searchParams.get("X-Amz-SignedHeaders") ?? "").split(";");
+    expect(signedHeaders).toContain("content-type");
+    expect(signedHeaders).toContain("content-length");
+    expect(signed.headers).toEqual({ "Content-Type": "video/mp4" });
+    expect(signed.url).not.toContain("fake-secret-key");
+  });
+});
