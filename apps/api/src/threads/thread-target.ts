@@ -745,7 +745,11 @@ export async function sendThreadMessage(
         const targetedRunId = targetedQuestionRun(activeRuns);
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
-          (run) => !stopping && run.status === "waiting_input" && run.userId === actor.userId,
+          (run) =>
+            !stopping &&
+            !repliedHelperCard &&
+            run.status === "waiting_input" &&
+            run.userId === actor.userId,
         )) {
           if (targetedRunId && run.id !== targetedRunId) continue;
           if (
@@ -952,15 +956,16 @@ export async function sendThreadMessage(
       // A plain message while members wait on the sender answers the sender's latest question
       // only; questions waiting on someone else stay on their cards, and so does a card that
       // waits for a click, which typed text cannot answer.
-      const asking = namesNobody
-        ? latestWaitingRun(
-            await runsWaitingOnText(
-              tx,
-              target.threadId,
-              activeRuns.filter((run) => run.userId === actor.userId),
-            ),
-          )
-        : undefined;
+      const asking =
+        namesNobody && !repliedHelperCard
+          ? latestWaitingRun(
+              await runsWaitingOnText(
+                tx,
+                target.threadId,
+                activeRuns.filter((run) => run.userId === actor.userId),
+              ),
+            )
+          : undefined;
       if (asking) {
         targetBotIds = [asking.botId];
         namesNobody = false;
@@ -1049,7 +1054,12 @@ export async function sendThreadMessage(
       for (const run of activeRuns) {
         if (run.status === "waiting_input") {
           // Someone else's question stays on its card; this message starts the sender's own run.
-          if (run.userId !== actor.userId || (targetedRunId && run.id !== targetedRunId)) continue;
+          if (
+            repliedHelperCard ||
+            run.userId !== actor.userId ||
+            (targetedRunId && run.id !== targetedRunId)
+          )
+            continue;
           const answered = await answerWaitingRunWithTextInTransaction(tx, {
             ...composerAnswerInput(message),
             runId: run.id,

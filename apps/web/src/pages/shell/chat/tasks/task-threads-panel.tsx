@@ -35,6 +35,8 @@ export type PanelProps = {
   artifactTarget?: ArtifactTarget;
   /** The chat's bots, where it has several: each task shows whose it is. */
   members?: readonly TaskBot[];
+  /** The reader, so a reply from another member is told apart from their own. */
+  meId?: string;
   now?: Date;
 };
 
@@ -43,16 +45,18 @@ export function TaskThreadsPanel(props: PanelProps) {
   const selected = props.tasks.find((task) => task.agentId === props.selectedId);
   // Each view settles in with a short fade, which readers who ask for less motion don't get.
   const enter = "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200";
-  if (selected)
-    return (
-      <div key={selected.agentId} className={cn("flex min-h-full flex-col", enter)}>
-        <TaskThreadView task={selected} {...props} />
-      </div>
-    );
+  // The list stays mounted under a thread, so its search and filters are there on return.
   return (
-    <div key="list" className={cn("flex min-h-full flex-col", enter)}>
-      <TaskThreadList {...props} />
-    </div>
+    <>
+      {selected ? (
+        <div key={selected.agentId} className={cn("flex min-h-full flex-col", enter)}>
+          <TaskThreadView task={selected} {...props} />
+        </div>
+      ) : null}
+      <div key="list" hidden={Boolean(selected)} className={cn("flex min-h-full flex-col", enter)}>
+        <TaskThreadList {...props} />
+      </div>
+    </>
   );
 }
 

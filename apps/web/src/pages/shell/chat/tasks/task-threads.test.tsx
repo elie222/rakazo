@@ -135,6 +135,19 @@ describe("collectTaskThreads", () => {
     expect(tasks[1]?.botId).toBe("bot-1");
   });
 
+  it("times a result only when a later card shows the task over, and binds it to its thread", () => {
+    const [settledInPlace] = collectTaskThreads([
+      message("m1", helper({ status: "completed", result: "Done" })),
+    ]);
+    expect(settledInPlace?.settledAt).toBeUndefined();
+    const [later] = collectTaskThreads([
+      message("m1", helper(), "2027-03-02T09:00:00.000Z"),
+      message("m2", helper({ status: "completed", result: "Done" }), "2027-03-02T09:30:00.000Z"),
+    ]);
+    expect(later?.settledAt).toBe("2027-03-02T09:30:00.000Z");
+    expect(later?.threadId).toBe("thread-1");
+  });
+
   it("leaves out a live card's id, which the server cannot stop by", () => {
     const [task] = collectTaskThreads([message("subagent:live", helper())]);
     expect(task?.messageId).toBeUndefined();
@@ -592,6 +605,32 @@ describe("TaskThreadsPanel with several bots", () => {
     view.unmount();
   });
 
+  it("keeps the bot filter when a thread is opened and closed", async () => {
+    const list = (selectedId: string | null) => (
+      <TaskThreadsPanel
+        {...panel}
+        tasks={tasks}
+        selectedId={selectedId}
+        members={members}
+        now={now}
+      />
+    );
+    const view = mount(list(null));
+    const filter = view.get("task-bot-filter");
+    await act(async () => filter?.click());
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (entry) => entry.textContent === "Scout",
+    );
+    await act(async () => option?.click());
+    view.rerender(list("dinner"));
+    view.rerender(list(null));
+    const shown = [
+      ...view.container.querySelectorAll('[data-testid="task-thread-list-item"]'),
+    ].filter((item) => !item.closest("[hidden]"));
+    expect(shown).toHaveLength(1);
+    view.unmount();
+  });
+
   it("shows no bot marks or filter in a chat with one bot", () => {
     const view = mount(
       <TaskThreadsPanel {...panel} tasks={tasks} selectedId={null} now={now} members={[chief]} />,
@@ -765,6 +804,29 @@ describe("a task's cards and replies", () => {
       </TaskThreadsContext>,
     );
     expect(view.get("task-thread-state")?.textContent).toBe("Ready for review");
+    view.unmount();
+  });
+
+  it("names another member who replied and not the reader", () => {
+    const reply = (id: string, author: { id: string; name: string }) => ({
+      ...said(id, "user", `message ${id}`, "2027-03-02T09:01:00.000Z", "msg-1"),
+      author,
+    });
+    const view = mount(
+      <TaskThreadsPanel
+        {...panel}
+        tasks={collectTaskThreads([
+          running,
+          reply("r1", { id: "u1", name: "Riya" }),
+          reply("r2", { id: "u2", name: "Sam" }),
+        ])}
+        selectedId="a"
+        meId="u1"
+      />,
+    );
+    const text = view.container.textContent ?? "";
+    expect(text).toContain("Sam");
+    expect(text).not.toMatch(/Riya/);
     view.unmount();
   });
 

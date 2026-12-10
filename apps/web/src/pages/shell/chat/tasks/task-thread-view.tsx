@@ -5,6 +5,7 @@ import {
   formatTimeSeparator,
   helperCardState,
   isTaskOutput,
+  otherAuthor,
   taskDisplayState,
   taskMessageText,
   taskSteps,
@@ -126,6 +127,7 @@ export function TaskThreadView({
   voice,
   artifactTarget,
   members,
+  meId,
 }: PanelProps & { task: TaskThread }) {
   const { t, i18n } = useLingui();
   const openPage = useOpenPage();
@@ -176,7 +178,9 @@ export function TaskThreadView({
   const result =
     (task.run === "done" || task.run === "failed") && body ? (
       <div className="flex flex-col gap-1.5">
-        <p className="ps-1 text-body-sm text-faint-foreground">{time(task.cardAt)}</p>
+        {task.settledAt ? (
+          <p className="ps-1 text-body-sm text-faint-foreground">{time(task.settledAt)}</p>
+        ) : null}
         <BotBubble>
           <div data-testid="task-thread-body">
             <ChatMarkdown onOpenPage={openPage}>{body}</ChatMarkdown>
@@ -190,11 +194,17 @@ export function TaskThreadView({
       new Date(reply.createdAt).getTime() - new Date(previous?.createdAt ?? task.cardAt).getTime();
     const text = taskMessageText(reply);
     const made = reply.blocks.filter(isTaskOutput);
+    const author = otherAuthor(reply.author, meId);
     return (
       <div key={reply.id} className="flex flex-col gap-2">
         {!previous || gap > 5 * 60_000 ? (
           <p className="pt-2 text-center text-label text-faint-foreground">
             {formatTimeSeparator(reply.createdAt, locale, labels)}
+          </p>
+        ) : null}
+        {author ? (
+          <p className="text-end text-body-sm text-faint-foreground" dir="auto">
+            {author.name}
           </p>
         ) : null}
         {text ? <UserBubble>{text}</UserBubble> : null}

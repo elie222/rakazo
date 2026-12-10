@@ -47,14 +47,29 @@ export function ShellTasksPanel({
         await sendTaskMessage(
           rpc,
           target,
-          { text, files, replyToMessageId: task.messageId, clientNonce, imageHandling },
-          (file, uploadNonce) => uploadAttachment(target, file, uploadNonce, spaceId),
+          {
+            text,
+            files,
+            replyToMessageId: task.messageId,
+            clientNonce,
+            imageHandling,
+            expectedThreadId: task.threadId,
+          },
+          (file, uploadNonce) =>
+            uploadAttachment(
+              target,
+              file,
+              uploadNonce,
+              spaceId,
+              "groupId" in target ? undefined : task.threadId,
+            ),
         );
         await bestEffort("refresh the chat after a task reply", onRefresh());
       }}
       voice={phoneCalls ? { transcribe: voiceStatus?.transcribe } : null}
       artifactTarget={chat}
       members={state.taskBots}
+      meId={state.userId}
       onShowInChat={(messageId) => {
         if (coversChat) state.close();
         onShowInChat(messageId);

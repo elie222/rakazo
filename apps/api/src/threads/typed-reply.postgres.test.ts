@@ -1279,7 +1279,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
   });
 
   it.each(["bot", "group"] as const)(
-    "sends a %s chat reply that reads stop as a message when it answers a helper card",
+    "sends a %s chat reply to a helper card as a message that stops and answers nothing",
     async (kind) => {
       const target = kind === "bot" ? privateTarget() : groupTarget;
       const card = await createThreadMessage(system, {
@@ -1313,7 +1313,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           botId,
           threadId: target.threadId,
           taskId: task.id,
-          status: "running",
+          status: "waiting_input",
           trigger: "user",
         },
       });
@@ -1321,8 +1321,8 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       const result = await send(target, "stop", randomUUID(), card.id);
 
       expect(result.seq).toBeGreaterThan(0);
-      expect((await system.run.findUniqueOrThrow({ where: { id: working.id } })).status).not.toBe(
-        "cancelled",
+      expect((await system.run.findUniqueOrThrow({ where: { id: working.id } })).status).toBe(
+        "waiting_input",
       );
     },
   );

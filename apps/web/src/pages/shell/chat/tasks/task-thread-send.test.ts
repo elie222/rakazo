@@ -40,6 +40,7 @@ describe("sendTaskMessage", () => {
         files: [file],
         replyToMessageId: "card-1",
         clientNonce: "draft-1",
+        expectedThreadId: "thread-1",
       },
       upload,
     );
@@ -52,6 +53,7 @@ describe("sendTaskMessage", () => {
         replyToMessageId: "card-1",
         imageHandling: "confirm",
         clientNonce: "draft-1",
+        expectedThreadId: "thread-1",
       }),
     );
   });

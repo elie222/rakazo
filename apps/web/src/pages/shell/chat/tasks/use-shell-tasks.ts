@@ -79,6 +79,7 @@ export function useShellTasks<
     context,
     chatTranscript,
     selectedId,
+    userId,
     select: setSelectedId,
     resolved,
     toggleResolved,

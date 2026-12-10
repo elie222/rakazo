@@ -28,6 +28,7 @@ export async function sendTaskMessage(
     replyToMessageId?: string;
     clientNonce: string;
     imageHandling?: "file";
+    expectedThreadId?: string;
   },
   upload: (file: File, clientNonce: string) => Promise<{ id: string }>,
 ) {
@@ -45,6 +46,7 @@ export async function sendTaskMessage(
     // As from the composer: a recipient that cannot read an image refuses it unless sent as a file.
     imageHandling: input.imageHandling ?? "confirm",
     clientNonce: input.clientNonce,
+    ...(input.expectedThreadId ? { expectedThreadId: input.expectedThreadId } : {}),
   });
 }
 

@@ -26,6 +26,8 @@ export type TaskThread = {
   /** Every saved card message id for this helper, so reply links to later cards still find it. */
   cardMessageIds: string[];
   botId?: string;
+  /** The chat thread holding the card, so a reply is bound to the conversation the reader saw. */
+  threadId: string;
   run: TaskRunState;
   /** The user's message the helper was started for; "Show in chat" goes to it. */
   root?: ThreadMessage;
@@ -36,6 +38,8 @@ export type TaskThread = {
   createdAt: string;
   /** When the card last changed: when it finished, or its latest progress. */
   cardAt: string;
+  /** When a later card message showed the task over; a card settled in place has no reliable time. */
+  settledAt?: string;
   updatedAt: string;
 };
 
@@ -104,11 +108,13 @@ export function collectTaskThreads(
         messageId: savedId ? (previous?.messageId ?? savedId) : previous?.messageId,
         cardMessageIds,
         botId: message.botId ?? previous?.botId,
+        threadId: message.threadId,
         run: taskThreadState(block),
         root: previous ? previous.root : runs.size < 2 ? lastUser : undefined,
         replies: [],
         createdAt: previous?.createdAt ?? message.createdAt,
         cardAt: message.createdAt,
+        ...(previous && block.status !== "running" ? { settledAt: message.createdAt } : {}),
         updatedAt: message.createdAt,
       });
     }
