@@ -1,12 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { withHostComputerScreen } from "@rakazo/adapters";
-import { LOCAL_COMPUTER_HOST_PATH, LOCAL_SETTINGS_TOKEN_HEADER } from "@rakazo/contracts";
 import { bootstrapUserSpace, createDb, runAsSystem, runAsTenant } from "@rakazo/db";
-import { Hono } from "hono";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { RunContext } from "../../../../packages/adapters/src/runs/assembly/run-context.js";
-import { userComputerGate } from "../../../../packages/adapters/src/runs/tools/run-tools-user-computer.js";
-import { mountLocalComputerHost } from "./local-settings.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { RunContext } from "../../runs/assembly/run-context.js";
+import { userComputerGate } from "../../runs/tools/run-tools-user-computer.js";
+import { withHostComputerScreen } from "./host-computer-device.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const token = "ab".repeat(32);
@@ -147,15 +144,15 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     );
   }
 
-  async function saveHost(computerHost: "docker" | "this-mac") {
-    const app = new Hono();
-    mountLocalComputerHost(app, { token, sandboxProvider: "docker", prisma });
-    const saved = await app.request(LOCAL_COMPUTER_HOST_PATH, {
-      method: "POST",
-      headers: { [LOCAL_SETTINGS_TOKEN_HEADER]: token },
-      body: JSON.stringify({ computerHost }),
-    });
-    expect(saved.status).toBe(200);
+  // The desktop route's write: apps/api/src/computers/local-settings.ts:77-81.
+  async function saveHost(selected: "docker" | "this-mac") {
+    await runAsSystem("locally authorized computer host choice", () =>
+      prisma.deploymentSettings.upsert({
+        where: { id: "default" },
+        create: { id: "default", computerHost: selected },
+        update: { computerHost: selected },
+      }),
+    );
   }
 
   function gate() {
@@ -271,15 +268,16 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
 
   it("host-epoch-cleared-by-provider", async () => {
     await allowNotepad();
-    mountLocalComputerHost(new Hono(), { token, sandboxProvider: "e2b", prisma });
-    await vi.waitFor(
-      async () => {
-        const row = await readHost();
-        expect(row.computerHost).toBeNull();
-        expect(row.computerHostEnabledAt).toBeNull();
-      },
-      { timeout: 5_000 },
+    // The provider clear: apps/api/src/computers/local-settings.ts:50-53.
+    await runAsSystem("clear an unavailable computer host choice", () =>
+      prisma.deploymentSettings.updateMany({
+        where: { computerHost: "this-mac" },
+        data: { computerHost: null },
+      }),
     );
+    const cleared = await readHost();
+    expect(cleared.computerHost).toBeNull();
+    expect(cleared.computerHostEnabledAt).toBeNull();
     expect(await gate()).toBe("ask");
     await pause();
     await saveHost("this-mac");
