@@ -5,6 +5,7 @@ import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { MediaModelsView, ModelCredential, ModelRoleSettings } from "@rakazo/contracts";
 import {
+  activeBotId,
   captureScreenshot,
   chooseOption,
   completeOnboarding,
@@ -627,6 +628,31 @@ test("model funding connections", async ({ page }, testInfo) => {
     modelId: model.id,
     credentialId: "personal-example",
   });
+});
+
+test("models in use lists each bot with the model it runs on", async ({ page }, testInfo) => {
+  const stamp = Date.now();
+  await signup(page, `models-in-use-${stamp}@rakazo.test`, "password12", "Models In Use");
+  await completeOnboarding(page);
+  await rpc(page, "routines/create", {
+    botId: activeBotId(page),
+    name: "Morning digest",
+    prompt: "Summarize today",
+    crons: ["0 9 * * *"],
+    timezone: "UTC",
+    active: false,
+    notify: false,
+  });
+  await openUserSettings(page, "models");
+  const section = page.getByTestId("models-in-use");
+  await section.getByRole("button", { name: "Models in use" }).click();
+  const bot = section.locator('[data-testid^="models-in-use-bot-"]').first();
+  await expect(bot).toContainText("Main model");
+  await expect(section.getByRole("combobox", { name: "Morning digest" })).toContainText(
+    "Bot's model",
+  );
+  await section.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "models-in-use");
 });
 
 test("image and video models are chosen from the connections that make them", async ({
