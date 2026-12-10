@@ -37,7 +37,7 @@ test "A new credit plan finishes setup after the payment is confirmed"
   clock data
   tap "welcome-credit-use"
   clock data
-  type "welcome-credit-amount" "3000"
+  type "welcome-credit-amount" "2000"
   tap "welcome-credit-checkout"
   clock data
   tap "@browser" opened

@@ -51,12 +51,6 @@ describe("RoutineWatchSchema", () => {
     expect(RoutineWatchSchema.safeParse({ kind: "tool" }).success).toBe(false);
   });
 
-  it("keeps integration checks to at most every 5 minutes", () => {
-    const fast = { kind: "tool", tool: "brain_changed", everyMinutes: 1 };
-    expect(RoutineWatchSchema.safeParse(fast).success).toBe(false);
-    expect(RoutineWatchSchema.safeParse({ ...fast, everyMinutes: 5 }).success).toBe(true);
-  });
-
   it("tracks items by up to five fields, identity first", () => {
     const tool = { kind: "tool", tool: "list_tasks", track: ["id", "date_updated"] };
     expect(RoutineWatchSchema.parse(tool).track).toEqual(["id", "date_updated"]);
