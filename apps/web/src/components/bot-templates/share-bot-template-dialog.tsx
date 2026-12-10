@@ -10,8 +10,8 @@ import {
   DialogTitle,
   Field,
   FieldLabel,
-  Input,
   Spinner,
+  Textarea,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
@@ -125,12 +125,13 @@ function ShareForm({
         <FieldLabel htmlFor={`${ids}-summary`}>
           <Trans>Summary</Trans>
         </FieldLabel>
-        <Input
+        <Textarea
           id={`${ids}-summary`}
+          rows={3}
           value={summary}
           maxLength={120}
           required
-          placeholder={t`What this bot does, in one line`}
+          placeholder={t`What this bot does`}
           onChange={(event) => setSummary(event.target.value)}
         />
       </Field>

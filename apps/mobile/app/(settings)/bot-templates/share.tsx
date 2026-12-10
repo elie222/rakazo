@@ -92,9 +92,11 @@ function ShareForm({ botId, sharing }: { botId: string; sharing: BotTemplateShar
           value={summary}
           onChangeText={setSummary}
           accessibilityLabel={t`Summary`}
-          placeholder={t`What this bot does, in one line`}
+          placeholder={t`What this bot does`}
           placeholderTextColor={native.tertiaryLabel}
           maxLength={120}
+          multiline
+          textAlignVertical="top"
           editable={!busy}
           style={styles.input}
         />
@@ -127,6 +129,7 @@ function createStyles() {
   return StyleSheet.create({
     content: { padding: 16, gap: 14 },
     input: {
+      minHeight: 72,
       paddingHorizontal: 16,
       paddingVertical: 12,
       color: native.label,
