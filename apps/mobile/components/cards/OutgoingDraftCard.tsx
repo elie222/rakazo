@@ -133,7 +133,7 @@ export function OutgoingDraftCard({
           placeholderTextColor={tokens.mutedForeground}
           value={values.body}
           onChangeText={(body) => setValues({ ...values, body })}
-          style={[styles.input, isEmail ? styles.emailMessage : styles.postMessage, ...body]}
+          style={[styles.input, isPost ? styles.postMessage : styles.emailMessage, ...body]}
           editable={editable}
           multiline
         />

@@ -147,8 +147,8 @@ export function OutgoingDraftCard({
             <Textarea
               aria-label={t`Message`}
               placeholder={t`Message`}
-              rows={isEmail ? 4 : 1}
-              className={`${inlineField} field-sizing-content min-h-6 resize-none text-body leading-relaxed`}
+              rows={isPost ? 1 : 3}
+              className={`${inlineField} ${isPost ? "field-sizing-content min-h-6" : "min-h-20"} resize-none leading-relaxed`}
               value={values.body}
               onChange={(event) => setValues({ ...values, body: event.target.value })}
             />
