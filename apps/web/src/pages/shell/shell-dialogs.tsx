@@ -3,7 +3,8 @@ import type { Bot, BotAvatarSet, BotSection, Group, Space } from "@rakazo/contra
 import { DEFAULT_NEW_BOT_AVATAR_SET } from "@rakazo/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
-import { Suspense, useDeferredValue, useState } from "react";
+import { Suspense, useDeferredValue, useEffect, useState } from "react";
+import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { PAGE_PARAM } from "../../lib/pages/pages";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -131,6 +132,9 @@ export function ShellDialogs({
   } = dialogs;
   const queries = useSpaceQueries();
   const [pageSearch, setPageSearch] = useState("");
+  useEffect(() => {
+    if (!commandPaletteOpen) setPageSearch("");
+  }, [commandPaletteOpen]);
   const pageQuery = useDeferredValue(pageSearch.trim());
   const pages = useQuery({
     ...queries.pages.list.queryOptions({ input: pageQuery ? { query: pageQuery } : {} }),
@@ -220,43 +224,47 @@ export function ShellDialogs({
       ) : null}
 
       {commandPaletteOpen ? (
-        <Suspense fallback={null}>
-          <CommandPalette
-            open={commandPaletteOpen}
-            onOpenChange={setCommandPaletteOpen}
-            bots={bots}
-            onSelectBot={(id) => {
-              closeMobileSidebar();
-              navigate(`/app/${id}`);
-            }}
-            pages={pages.data?.items.filter((page) => page.groupId || page.botId)}
-            onSearchChange={setPageSearch}
-            onSelectPage={(page) => {
-              closeMobileSidebar();
-              const chat = page.groupId ? `/app/g/${page.groupId}` : `/app/${page.botId}`;
-              navigate(`${chat}?${PAGE_PARAM}=${encodeURIComponent(page.id)}`);
-            }}
-            actions={paletteActions.map((action) => ({
-              ...action,
-              onSelect: () => {
+        <ErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <CommandPalette
+              open={commandPaletteOpen}
+              onOpenChange={setCommandPaletteOpen}
+              bots={bots}
+              onSelectBot={(id) => {
                 closeMobileSidebar();
-                action.onSelect();
-              },
-            }))}
-          />
-        </Suspense>
+                navigate(`/app/${id}`);
+              }}
+              pages={pages.data?.items.filter((page) => page.groupId || page.botId)}
+              onSearchChange={setPageSearch}
+              onSelectPage={(page) => {
+                closeMobileSidebar();
+                const chat = page.groupId ? `/app/g/${page.groupId}` : `/app/${page.botId}`;
+                navigate(`${chat}?${PAGE_PARAM}=${encodeURIComponent(page.id)}`);
+              }}
+              actions={paletteActions.map((action) => ({
+                ...action,
+                onSelect: () => {
+                  closeMobileSidebar();
+                  action.onSelect();
+                },
+              }))}
+            />
+          </Suspense>
+        </ErrorBoundary>
       ) : null}
 
       {createBotOpen ? (
-        <Suspense fallback={null}>
-          <CreateBotDialog
-            avatarSet={me?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
-            spaces={spaces}
-            currentSpaceId={shellSpaceId ?? me?.spaceId ?? null}
-            onCancel={() => setCreateBotOpen(false)}
-            onCreate={createBot}
-          />
-        </Suspense>
+        <ErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <CreateBotDialog
+              avatarSet={me?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
+              spaces={spaces}
+              currentSpaceId={shellSpaceId ?? me?.spaceId ?? null}
+              onCancel={() => setCreateBotOpen(false)}
+              onCreate={createBot}
+            />
+          </Suspense>
+        </ErrorBoundary>
       ) : null}
 
       {newSpaceOpen ? (

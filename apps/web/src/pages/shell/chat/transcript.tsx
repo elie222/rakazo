@@ -565,7 +565,11 @@ export const Transcript = memo(function Transcript({
     snapToEnd();
   }, [followRequest, messages, snapToEnd]);
 
-  const scrollPaddingTopRef = useRef<{ element: HTMLDivElement; value: number } | null>(null);
+  const scrollPaddingTopRef = useRef<{
+    element: HTMLDivElement;
+    width: number;
+    value: number;
+  } | null>(null);
   useLayoutEffect(() => {
     const element = scrollRef.current;
     const replyRow =
@@ -574,11 +578,15 @@ export const Transcript = memo(function Transcript({
         : null;
     let scrollPaddingTop = 0;
     if (element && replyRow) {
-      if (scrollPaddingTopRef.current?.element === element) {
+      const width = element.clientWidth;
+      if (
+        scrollPaddingTopRef.current?.element === element &&
+        scrollPaddingTopRef.current.width === width
+      ) {
         scrollPaddingTop = scrollPaddingTopRef.current.value;
       } else {
         scrollPaddingTop = Number.parseFloat(getComputedStyle(element).scrollPaddingTop) || 0;
-        scrollPaddingTopRef.current = { element, value: scrollPaddingTop };
+        scrollPaddingTopRef.current = { element, width, value: scrollPaddingTop };
       }
     }
     const replyTop =
