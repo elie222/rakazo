@@ -82,6 +82,7 @@ import {
   voiceProviderFor,
   withVoiceConnection,
 } from "../calls/voice.js";
+import { createVoiceCatalogCache } from "../calls/voice-catalog-cache.js";
 import { accountVoiceCatalog, voiceCredentialLink } from "../calls/voice-model-connection.js";
 import {
   recordCreditsChoice,
@@ -101,6 +102,7 @@ const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
 export function accountRoutes(ctx: RouterContext) {
   const { deps, os, authed } = ctx;
   const releaseFreshness = createReleaseFreshness({ revision: deps.env?.gitSha });
+  const voiceCatalogCache = createVoiceCatalogCache();
   const preferencesChanged = (userId: string) =>
     deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
 
@@ -816,11 +818,19 @@ export function accountRoutes(ctx: RouterContext) {
           : await loadDefaultVoiceCredential(deps, context.actor, input.scope, context.signal);
         if (!row) return [];
         const provider = await voiceProviderFor(deps, row.cred.provider);
-        return withVoiceConnection(row.cred.provider, row.linked, () =>
-          provider.listVoices(row.apiKey, voiceContext(context.actor, context.signal), {
-            language: input.language,
-            model: row.cred.speechModel || undefined,
-          }),
+        return voiceCatalogCache.get(
+          ["voices", row.cred.provider, row.apiKey, row.cred.speechModel ?? "", input.language],
+          () =>
+            withVoiceConnection(row.cred.provider, row.linked, () =>
+              provider.listVoices(
+                row.apiKey,
+                voiceContext(context.actor, AbortSignal.timeout(15_000)),
+                {
+                  language: input.language,
+                  model: row.cred.speechModel || undefined,
+                },
+              ),
+            ),
         );
       }),
       models: authed.voice.models.handler(async ({ context, input }) => {
@@ -834,8 +844,13 @@ export function accountRoutes(ctx: RouterContext) {
         if (!row) return [];
         const provider = await voiceProviderFor(deps, row.cred.provider);
         if (!provider.listModels) return [];
-        return withVoiceConnection(row.cred.provider, row.linked, () =>
-          provider.listModels!(row.apiKey, voiceContext(context.actor, context.signal)),
+        return voiceCatalogCache.get(["models", row.cred.provider, row.apiKey], () =>
+          withVoiceConnection(row.cred.provider, row.linked, () =>
+            provider.listModels!(
+              row.apiKey,
+              voiceContext(context.actor, AbortSignal.timeout(15_000)),
+            ),
+          ),
         );
       }),
       prepare: authed.voice.prepare.handler(async ({ context, input }) =>

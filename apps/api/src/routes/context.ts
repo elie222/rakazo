@@ -538,18 +538,18 @@ export function createRouterContext(deps: RouterDeps) {
           (entry.managed && !entry.creditOfferingId)
         )
           return entry;
-        const serving: string[] = [];
-        for (const owner of owners)
-          if (
-            await connectionServesModel(
+        const flags = await Promise.all(
+          owners.map((owner) =>
+            connectionServesModel(
               requestServingDeps,
               actor.userId,
               owner,
               entry.provider,
               entry.id,
-            )
-          )
-            serving.push(owner.id);
+            ),
+          ),
+        );
+        const serving = owners.filter((_, index) => flags[index]).map((owner) => owner.id);
         return serving.length === owners.length ? entry : { ...entry, credentialIds: serving };
       }),
     );
