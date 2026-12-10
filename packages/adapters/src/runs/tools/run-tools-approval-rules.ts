@@ -17,6 +17,7 @@ import {
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import {
+  ApprovalRulesChangedError,
   accountPreferencesChangesScope,
   findAutoReviewPreference,
   listApprovalRules,
@@ -60,6 +61,9 @@ const SuggestionSchema = z
     message: "Name exactly one tool or one site.",
   });
 
+// The runtime answers these itself, before the approval gate, so a rule would never apply.
+const RUNTIME_TOOLS: ReadonlySet<string> = new Set(["ask_user", "request_takeover"]);
+
 const RuleState = z.array(z.object({ matchValue: z.string(), effect: z.string() }));
 
 /** What the approved call writes, the names it covers, and the rules the card showed for them. */
@@ -87,10 +91,10 @@ const NOW: Record<Effect | "default", string> = {
   default: "no rule; the approval mode decides",
 };
 
-/** What a saved site rule does at the gate: fetches and paid requests, routines, browser pages. */
+/** What a saved site rule does at the gate: fetches and paid requests, routines, browser review. */
 const SITE_COVERS: Record<Change, string> = {
   block:
-    "Covers: fetching, paid requests, new routines that watch this site, and opening it in the browser.",
+    "Covers: fetching, paid requests and new routines that watch this site. Browser pages are not affected.",
   allow:
     "Covers: fetching and paid requests to this site, and the review of browser pages on it. Routines that watch it still ask.",
   ask: "Covers: fetching, paid requests and new routines that watch this site. Browser pages are not affected.",
@@ -113,7 +117,9 @@ function toolNames(
   ctx: RunContext,
   tool: string,
 ): { value: string; names: string[]; asksEveryTime?: boolean } | undefined {
-  const builtin = BUILTIN_TOOL_NAMES.find((name) => name === tool.toLowerCase());
+  const builtin = BUILTIN_TOOL_NAMES.find(
+    (name) => name === tool.toLowerCase() && !RUNTIME_TOOLS.has(name),
+  );
   if (builtin) return { value: builtin, names: [builtin] };
   const connector = ctx.tools.connector.get(tool);
   // As in an app's permissions: a batch or catalog control runs other actions, which rules match.
@@ -181,9 +187,11 @@ export async function prepareApprovalRuleSuggestion(
   if (!resolved)
     return {
       error:
-        tool !== undefined
-          ? `${tool} is not a tool this bot has. Use the exact tool name; an app action found through the app catalog is set in that app's permissions in Settings.`
-          : `${site} is not a web address.`,
+        tool !== undefined && RUNTIME_TOOLS.has(tool.toLowerCase())
+          ? `${tool} only turns to the user, so approval rules do not apply to it.`
+          : tool !== undefined
+            ? `${tool} is not a tool this bot has. Use the exact tool name; an app action found through the app catalog is set in that app's permissions in Settings.`
+            : `${site} is not a web address.`,
     };
   const { value: matchValue, names } = resolved;
   const effect = CHANGES[change];
@@ -228,7 +236,7 @@ export async function prepareApprovalRuleSuggestion(
   if (LOOSENESS[effect ?? "default"] > LOOSENESS[now] && (await isRunTainted(ctx)))
     return {
       error:
-        "This run already read tool results or outside content, so it cannot suggest loosening a rule. The user can ask for it in a new message.",
+        "This conversation already holds tool results or outside content, so it cannot suggest loosening a rule. Tell the user they can change it in Settings → Approvals.",
     };
   const why = reason ? redactSecrets(reason, ctx.secrets).replace(/\s+/g, " ").trim() : "";
   return {
@@ -248,7 +256,16 @@ export async function prepareApprovalRuleSuggestion(
   };
 }
 
-class StaleSuggestionError extends Error {}
+/**
+ * The arguments an approved card's call names in the continuation: the stored rule is not a valid
+ * call, and the executor replays the stored rule whatever the call says.
+ */
+export function approvalRuleCallArgs(request: unknown): unknown {
+  const approved = ApprovedSchema.safeParse(request);
+  if (!approved.success) return request;
+  const { change, matchKind, matchValue } = approved.data;
+  return { change, [matchKind]: matchValue };
+}
 
 /** Writes the rule the user approved on the card, if its rules are still what the card showed. */
 async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
@@ -267,7 +284,7 @@ async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
       await lockApprovalRule(tx, scope, target.scope, { matchKind, matchValue });
       const current = rulesFor(await listApprovalRules(tx, scope, target.scope), matchKind, names);
       if (JSON.stringify(stateOf(current)) !== JSON.stringify(stateOf(shown)))
-        throw new StaleSuggestionError();
+        throw new ApprovalRulesChangedError();
       const effect = CHANGES[change];
       // The mode may have changed since the card; Never ask would ignore anything but a block.
       const preference = await findAutoReviewPreference(tx, scope, target.scope);
@@ -276,17 +293,14 @@ async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
         approvalModeFromPreference(preference) === "never" &&
         (effect ? !approvalRuleApplies("never", effect) : currentEffect(current) !== "deny")
       )
-        throw new StaleSuggestionError();
+        throw new ApprovalRulesChangedError();
       if (effect)
         await saveApprovalRule(tx, scope, { effect, matchKind, matchValue }, undefined, target);
       else
         for (const rule of current) await removeApprovalRule(tx, scope, rule.id, undefined, target);
     });
   } catch (error) {
-    if (
-      error instanceof StaleSuggestionError ||
-      (error instanceof ClientError && error.code === APPROVAL_RULES_CHANGED)
-    )
+    if (error instanceof ClientError && error.code === APPROVAL_RULES_CHANGED)
       return call.finish({
         error: "The user's approval settings changed after the card was shown. Nothing was saved.",
       });

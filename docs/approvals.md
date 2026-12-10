@@ -54,8 +54,8 @@ The bot posts a card with the rule it would save, the rule
 there now and where it applies; nothing changes until you choose **Apply now**. It can suggest
 allowing, asking first, blocking, or removing your rule for one tool or one site. In **Never ask**
 only a block takes effect, so there it only suggests adding or removing a block. It suggests loosening a rule only
-before it has read a tool result, page, email or another bot's message in that run, and never in a
-routine, a webhook or another bot's message.
+while the conversation holds no tool result, page, email or another bot's message, and never in a
+routine, a webhook or another bot's message; otherwise change it in **Settings → Approvals**.
 
 To stop one bot from ever using a tool, open the bot's settings, expand **Advanced**, and use
 **Disable a tool** under **Tools**.

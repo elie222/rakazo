@@ -1,5 +1,4 @@
 import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-kit";
-import { ANY_SITE_RULE_VALUE } from "@rakazo/contracts";
 import {
   approvalEffectStatusSources,
   approvalModeFromPreference,
@@ -382,19 +381,6 @@ export async function gateToolCall(
     !toolRequiresApproval(name, viaConnector);
   // Never ask refuses a capture that outside content could have requested.
   const outsideScreenshot = attachesScreenshot && request.heldForApproval;
-  const approvalRules = await ctx.trust.loadApprovalRules();
-  // A saved block on a site also refuses opening its pages; other site rules leave these tools be.
-  const blockedPageSite =
-    opensPage &&
-    pageSite &&
-    approvalRules.some(
-      (rule) =>
-        rule.effect === "deny" &&
-        rule.matchKind === "site" &&
-        (rule.matchValue === ANY_SITE_RULE_VALUE || rule.matchValue.toLowerCase() === pageSite),
-    )
-      ? pageSite
-      : undefined;
   const resolvedRules = resolveActionApprovalForTools({
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
@@ -415,8 +401,8 @@ export async function gateToolCall(
           forceAsk: Boolean(approvalScope),
         }
       : undefined,
-    site: fetchSite ?? blockedPageSite,
-    rules: approvalRules,
+    site: fetchSite,
+    rules: await ctx.trust.loadApprovalRules(),
   });
   const approvalResolved =
     unidentifiedAction && resolvedRules.decision === "allow"

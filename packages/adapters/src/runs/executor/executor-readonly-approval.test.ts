@@ -42,13 +42,16 @@ import {
   routineRestockNote,
 } from "../../routines/routine-watch.prompt.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
+import { fleetTools } from "../../tools/builtin-fleet.tool-definition.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
 import {
+  assertConnectorToolArgs,
   CATALOG_EXECUTE,
   catalogEntries,
   lazyCatalogTools,
   resolveCatalogCall,
 } from "../../tools/lazy-tool-catalog.js";
+import { approvalRuleCallArgs } from "../tools/run-tools-approval-rules.js";
 import type { TurnCheckpoint } from "../turn/turn-checkpoint.js";
 import { serializeTurnCheckpoint } from "../turn/turn-checkpoint.js";
 import { createRunExecutor } from "./executor.js";
@@ -6769,7 +6772,7 @@ describe("suggest_approval_rule", () => {
   const pausedCard = (f: ReturnType<typeof fixture>) =>
     (f.pauseRunForInput.mock.calls as unknown as [{ blocks: Record<string, unknown>[] }][])[0]?.[0]
       .blocks[0];
-  /** Approve the card, then replay the stored request the way the resumed run does. */
+  /** Approve the card, then call it again with the arguments the resumed run is told to use. */
   async function apply(f: ReturnType<typeof fixture>, then: typeof block | null = null) {
     f.effects[0]!.status = "approved";
     f.storedRun.status = "running";
@@ -6778,7 +6781,7 @@ describe("suggest_approval_rule", () => {
       String(values[0]).includes("space_members") ? [{ locked: 1 }] : []) as never);
     const replay = {
       name: "suggest_approval_rule",
-      args: f.effects[0]!.request as Record<string, unknown>,
+      args: approvalRuleCallArgs(f.effects[0]!.request) as Record<string, unknown>,
       executionId: "call-2",
     };
     f.setCalls(then ? [replay, { name: "shell", args: then, executionId: "call-3" }] : [replay]);
@@ -6799,6 +6802,11 @@ describe("suggest_approval_rule", () => {
     ]);
     expect(f.prisma.userActionApprovalRule.upsert).not.toHaveBeenCalled();
 
+    // Without a checkpoint the resumed run calls the tool again, so the call must fit its schema.
+    const schema = fleetTools.find((tool) => tool.name === "suggest_approval_rule")!.inputSchema;
+    expect(() =>
+      assertConnectorToolArgs(schema, approvalRuleCallArgs(f.effects[0]!.request) as never),
+    ).not.toThrow();
     await apply(f);
     expect(f.prisma.userActionApprovalRule.upsert).toHaveBeenCalledOnce();
     expect(f.prisma.userActionApprovalRule.upsert).toHaveBeenCalledWith(
@@ -6848,20 +6856,20 @@ describe("suggest_approval_rule", () => {
     const f = fixture({ name: "suggest_approval_rule", builtin: true });
     f.setCalls([{ args: block, executionId: "call-1" }]);
     await f.run();
-    f.prisma.userActionApprovalRule.findMany.mockClear();
     await apply(f);
     const { invocationCallOrder } = f.prisma.$queryRaw.mock;
     const calls = f.prisma.$queryRaw.mock.calls as unknown as unknown[][];
-    const advisory = calls.findIndex((call) =>
-      JSON.stringify(call[0]).includes("pg_advisory_xact_lock"),
+    const orderOf = (text: string) =>
+      invocationCallOrder[calls.findIndex((call) => JSON.stringify(call).includes(text))]!;
+    // The write's transaction opens with the settings lock; its first rule read is the check.
+    const check = f.prisma.userActionApprovalRule.findMany.mock.invocationCallOrder.find(
+      (order) => order > orderOf("space_members"),
     );
-    expect(advisory).toBeGreaterThanOrEqual(0);
-    const reads = f.prisma.userActionApprovalRule.findMany.mock.invocationCallOrder;
-    expect(invocationCallOrder[advisory]).toBeLessThan(reads[0]!);
+    expect(orderOf("approval-rule:")).toBeLessThan(check!);
   });
 
   it.each([
-    [{ change: "block" }, "new routines that watch this site, and opening it in the browser"],
+    [{ change: "block" }, "new routines that watch this site. Browser pages are not affected"],
     [{ change: "allow" }, "the review of browser pages on it. Routines that watch it still ask"],
     [{ change: "ask" }, "Browser pages are not affected"],
   ])("says what a %j site rule does at the gate", async (args, tail) => {
@@ -6983,6 +6991,17 @@ describe("suggest_approval_rule", () => {
       Math.min(...readsInTransaction),
     );
   });
+
+  it.each(["ask_user", "request_takeover"])(
+    "refuses a rule for %s, which never reaches the approval gate",
+    async (tool) => {
+      const f = fixture({ name: "suggest_approval_rule", builtin: true });
+      f.setCalls([{ args: { change: "block", tool }, executionId: "call-1" }]);
+      await f.run();
+      expect(JSON.stringify(f.results[0])).toContain("approval rules do not apply");
+      expect(f.effects).toEqual([]);
+    },
+  );
 
   it("refuses a looser rule once outside content entered the run, but not a stricter one", async () => {
     const loosen = fixture({ name: "suggest_approval_rule", builtin: true });

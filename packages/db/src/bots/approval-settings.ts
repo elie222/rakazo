@@ -75,7 +75,7 @@ function confirmationsTarget(prisma: ConfirmationsClient, scope: Scope, requeste
   return settingsTarget(prisma, scope, "confirmations", requested);
 }
 
-class ApprovalRulesChangedError extends ClientError {
+export class ApprovalRulesChangedError extends ClientError {
   constructor() {
     super("CONFLICT", "Approval rules changed. Try again.", APPROVAL_RULES_CHANGED);
   }
