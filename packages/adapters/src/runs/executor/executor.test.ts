@@ -289,6 +289,21 @@ describe("tool completion audit", () => {
       },
     );
 
+    await appendToolCompletionAudit(
+      { events: { append } },
+      { spaceId: "space-1", threadId: "thread-1", botId: "bot-1", runId: "run-1" },
+      {
+        name: "shell",
+        executionId: "call-4",
+        durationMs: 5,
+        result: {
+          kind: "agent_tool_result",
+          content: [{ type: "text", text: "private stdout" }],
+          details: { exitCode: 127 },
+        },
+      },
+    );
+
     expect(sink.events).toEqual([
       expect.objectContaining({
         message: "agent.tool.completed",
@@ -313,11 +328,18 @@ describe("tool completion audit", () => {
         "tool.outcome": "error",
         "tool.duration_ms": 2,
       }),
+      expect.objectContaining({
+        message: "agent.tool.completed",
+        tool: "shell",
+        "tool.outcome": "error",
+        "tool.duration_ms": 5,
+        "tool.error": "exit code 127",
+      }),
     ]);
     expect(sink.events[0]).not.toHaveProperty("tool.error");
     expect(sink.events[2]).not.toHaveProperty("tool.error");
     expect(JSON.stringify(sink.events)).not.toMatch(
-      /private|secret-value|secret tool error detail|call-1|call-2|call-3/,
+      /private|secret-value|secret tool error detail|call-1|call-2|call-3|call-4/,
     );
     installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
   });

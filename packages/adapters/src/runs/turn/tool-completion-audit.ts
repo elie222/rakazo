@@ -113,11 +113,14 @@ export async function appendToolCompletionAudit(
   secrets: string[] = [],
 ): Promise<void> {
   const payload = toolCompletionAuditPayload(completion, secrets);
+  const code = exitCode(completion.result);
   const toolError =
-    payload.outcome === "error" &&
-    typeof payload.error === "string" &&
-    !SECRET_TOOL.test(completion.name)
-      ? payload.error
+    payload.outcome === "error" && !SECRET_TOOL.test(completion.name)
+      ? typeof payload.error === "string"
+        ? payload.error
+        : code !== undefined && code !== 0
+          ? `exit code ${code}`
+          : undefined
       : undefined;
   getLogger().info("agent.tool.completed", {
     "run.id": target.runId,
