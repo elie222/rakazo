@@ -1,17 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
-  BotTemplateContent,
   BotTemplateShare,
   BotTemplateShareStatus,
   ReviewBotTemplateShare,
 } from "@rakazo/contracts";
-import {
-  botTemplateInstructionsText,
-  botTemplateSkillText,
-  followStream,
-  formatCron,
-} from "@rakazo/core";
-import { cronLabels } from "@rakazo/i18n/cron";
+import { followStream } from "@rakazo/core";
 import {
   Button,
   Dialog,
@@ -31,63 +24,11 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
+import { TemplateContents } from "../../components/bot-templates/bot-templates-dialog";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorDetails, errorText } from "../../lib/query/user-error";
-
-/** Verbatim plain text for admin review so raw HTML, links, and images cannot hide or phone out. */
-function SharedTemplateContents({ template }: { template: BotTemplateContent }) {
-  const { t, i18n } = useLingui();
-  const schedule = (crons: string[]) =>
-    crons.map((cron) => formatCron(cron, cronLabels(i18n.locale))).join(", ");
-  const items = [
-    {
-      key: "bot",
-      title: template.name,
-      detail: t`Instructions`,
-      body: botTemplateInstructionsText(template),
-    },
-    ...template.skills.map((skill) => ({
-      key: `skill:${skill.name}`,
-      title: skill.name,
-      detail: t`Skill`,
-      body: botTemplateSkillText(skill),
-    })),
-    ...template.routines.map((routine, index) => ({
-      key: `routine:${index}`,
-      title: routine.name,
-      detail: t`${schedule(routine.crons)}, paused until you turn it on`,
-      body: routine.prompt,
-    })),
-  ];
-
-  return (
-    <section className="space-y-2">
-      <SectionHeading className="px-1">
-        <Trans>Adds</Trans>
-      </SectionHeading>
-      <ul className="divide-y divide-border/60 rounded-xl border border-border/70">
-        {items.map((item) => (
-          <li key={item.key} className="space-y-2 px-4 py-3">
-            <div>
-              <div className="break-words text-body-lg font-medium" dir="auto">
-                {item.title}
-              </div>
-              <div className="text-body-sm text-muted-foreground">{item.detail}</div>
-            </div>
-            <p
-              className="rounded-lg bg-background px-3.5 py-2.5 whitespace-pre-wrap break-words text-body-sm"
-              dir="auto"
-            >
-              {item.body}
-            </p>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 /** Bots people on this server shared as templates, to approve or turn down. */
 export function SharedBotsPanel() {
@@ -221,7 +162,11 @@ export function SharedBotsPanel() {
                       {share.template.sample}
                     </p>
                   </div>
-                  <SharedTemplateContents template={share.template} />
+                  <TemplateContents
+                    name={share.template.name}
+                    template={share.template}
+                    plainText
+                  />
                 </div>
               </Disclosure>
               {share.reason ? (

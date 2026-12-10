@@ -294,9 +294,12 @@ function TemplateDetail({
 export function TemplateContents({
   name,
   template,
+  plainText = false,
 }: {
   name: string;
   template: Pick<BotTemplate, "description" | "instructions" | "skills" | "routines" | "apps">;
+  /** Verbatim, for admin review, so markup cannot hide part of the text. */
+  plainText?: boolean;
 }) {
   const { t, i18n } = useLingui();
   const queries = useSpaceQueries();
@@ -367,7 +370,13 @@ export function TemplateContents({
                 </button>
                 {isOpen && row.body ? (
                   <div className="mx-4 mb-3 rounded-lg bg-background px-3.5 py-2.5 text-body-sm">
-                    <TemplateMarkdown text={row.body} />
+                    {plainText ? (
+                      <p className="whitespace-pre-wrap break-words" dir="auto">
+                        {row.body}
+                      </p>
+                    ) : (
+                      <TemplateMarkdown text={row.body} />
+                    )}
                   </div>
                 ) : null}
               </li>
