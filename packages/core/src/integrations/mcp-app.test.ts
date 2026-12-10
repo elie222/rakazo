@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { flush } from "../primitives/async.test-support.js";
+import type { Deferred } from "../primitives/async.test-support.js";
+import { deferred, flush } from "../primitives/async.test-support.js";
 import {
   createMcpAppHost,
   MCP_APP_SHELL_HTML,
@@ -191,10 +192,10 @@ describe("MCP app host", () => {
     },
   );
 
-  it("calls a tool on the app's server only where it can and only after a gesture", async () => {
-    const calls: Array<[string, Record<string, unknown>]> = [];
-    const callTool = async (name: string, args: Record<string, unknown>) => {
-      calls.push([name, args]);
+  it("calls a tool on the app's server, saying whether a gesture covers the call", async () => {
+    const calls: Array<[string, Record<string, unknown>, boolean]> = [];
+    const callTool = async (name: string, args: Record<string, unknown>, gesture: boolean) => {
+      calls.push([name, args, gesture]);
       if (name === "blocked") throw new Error("A Block rule stops this app's action.");
       return { content: [{ type: "text", text: "Approved" }] };
     };
@@ -214,27 +215,79 @@ describe("MCP app host", () => {
     session.receive({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
     expect(sent[0]).toMatchObject({ result: { hostCapabilities: { serverTools: {} } } });
 
-    const approve = { name: "approve", arguments: { token: "t" } };
-    session.receive({ jsonrpc: "2.0", id: 2, method: "tools/call", params: approve });
+    session.receive({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "status" } });
     allow = true;
     session.receive({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: 7 } });
+    const approve = { name: "approve", arguments: { token: "t" } };
     session.receive({ jsonrpc: "2.0", id: 4, method: "tools/call", params: approve });
     session.receive({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "blocked" } });
     await flush();
     expect(calls).toEqual([
-      ["approve", { token: "t" }],
-      ["blocked", {}],
+      ["status", {}, false],
+      ["approve", { token: "t" }, true],
+      ["blocked", {}, true],
     ]);
+    const approved = { content: [{ type: "text", text: "Approved" }] };
     expect(sent.slice(1)).toEqual([
-      { jsonrpc: "2.0", id: 2, error: { code: -32000, message: "Tool call denied" } },
       { jsonrpc: "2.0", id: 3, error: { code: -32602, message: "Invalid tool call" } },
-      { jsonrpc: "2.0", id: 4, result: { content: [{ type: "text", text: "Approved" }] } },
+      { jsonrpc: "2.0", id: 2, result: approved },
+      { jsonrpc: "2.0", id: 4, result: approved },
       {
         jsonrpc: "2.0",
         id: 5,
         error: { code: -32000, message: "A Block rule stops this app's action." },
       },
     ]);
+  });
+
+  it("limits the calls a view makes without a gesture", async () => {
+    const pending: Array<Deferred<Record<string, unknown>>> = [];
+    const gestures: boolean[] = [];
+    let allow = false;
+    const sent: Array<Record<string, unknown>> = [];
+    const session = createMcpAppHost({
+      input: {},
+      result: { content: [] },
+      hostContext: {},
+      send: (message) => sent.push(message as Record<string, unknown>),
+      allowAction: () => allow,
+      openLink: () => {},
+      offerMessage: () => {},
+      onHeight: () => {},
+      callTool: (_name, _args, gesture) => {
+        gestures.push(gesture);
+        const call = deferred<Record<string, unknown>>();
+        pending.push(call);
+        return call.promise;
+      },
+    });
+    const status = (id: number) =>
+      session.receive({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "status" } });
+    const tooMany = (id: number) => ({
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32000, message: "Too many tool calls" },
+    });
+
+    status(1);
+    status(2);
+    status(3);
+    allow = true;
+    status(4);
+    expect(gestures).toEqual([false, false, true]);
+    expect(sent).toEqual([tooMany(3)]);
+
+    allow = false;
+    for (const call of pending) call.resolve({ content: [] });
+    await flush();
+    for (let id = 5; id < 13; id += 1) {
+      status(id);
+      for (const call of pending) call.resolve({ content: [] });
+      await flush();
+    }
+    status(13);
+    expect(gestures.filter((gesture) => !gesture)).toHaveLength(10);
+    expect(sent.at(-1)).toEqual(tooMany(13));
   });
 
   it("opens a web link and offers a message only when a gesture vouches for it", () => {

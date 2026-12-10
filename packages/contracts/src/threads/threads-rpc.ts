@@ -258,6 +258,8 @@ export const threadsRpc = {
                 MCP_APP_ARGUMENTS_MAX_BYTES,
               "The tool's arguments are too large",
             ),
+          /** Whether a fresh click or tap in the card covers the call. */
+          gesture: z.boolean(),
         }),
       )
       .output(z.record(z.string(), z.unknown())),

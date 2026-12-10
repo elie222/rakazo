@@ -847,11 +847,12 @@ export class McpConnector implements ConnectorProvider {
   /**
    * A call an app card makes on its own server (MCP Apps `tools/call`), as `context.userId`. The
    * server must still be assigned to `context.botId` for them, the server must let its app call the
-   * tool, a tool the model also sees must be one the bot may use, and `blocked` (the person's
-   * Block rules) gets the last word. The result comes back redacted, sized for the card.
+   * tool, a tool the model also sees must be one the bot may use, a call without a gesture may only
+   * read (the server marks the tool `readOnlyHint`), and `blocked` (the person's Block rules) gets
+   * the last word. The result comes back redacted, sized for the card.
    */
   async callAppTool(
-    call: { serverId: string; toolName: string; args: Record<string, unknown> },
+    call: { serverId: string; toolName: string; args: Record<string, unknown>; gesture: boolean },
     context: AdapterContext,
     blocked: (approvalName: string, readOnly: boolean | undefined) => Promise<boolean>,
   ): Promise<Record<string, unknown>> {
@@ -876,6 +877,8 @@ export class McpConnector implements ConnectorProvider {
       throw new McpAppToolRefusedError();
     const endpoint = server.transport === "stdio" ? undefined : server.endpoint;
     const { readOnly } = mcpToolFields(tool, endpoint);
+    if (!call.gesture && readOnly !== true)
+      throw new McpAppToolRefusedError("This action needs a click or tap in the card first.");
     if (await blocked(mcpToolName(server.slug, tool.name), readOnly))
       throw new McpAppToolRefusedError("A Block rule stops this app's action.");
     const outcome = await this.invokeMcpTool(server, context, (session) =>

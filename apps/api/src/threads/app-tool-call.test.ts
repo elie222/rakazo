@@ -48,7 +48,13 @@ function setup(options: { runUserId?: string; card?: Record<string, unknown> } =
     callAppTool(
       deps as never,
       { spaceId: "w1", userId: "u1" },
-      { threadId: "thread-1", messageId: "message-1", name, arguments: { token: "t" } },
+      {
+        threadId: "thread-1",
+        messageId: "message-1",
+        name,
+        arguments: { token: "t" },
+        gesture: false,
+      },
     );
   return {
     call,
@@ -65,7 +71,7 @@ describe("app card tool calls", () => {
     const { call, calls, blockedAnswers, setRules } = setup();
     await expect(call()).resolves.toEqual({ content: [{ type: "text", text: "done" }] });
     expect(calls[0]).toMatchObject({
-      call: { serverId: "server-1", toolName: "approve", args: { token: "t" } },
+      call: { serverId: "server-1", toolName: "approve", args: { token: "t" }, gesture: false },
       context: { userId: "u1", botId: "bot-1", spaceId: "w1" },
     });
     setRules([{ effect: "deny", matchKind: "tool", matchValue: "mcp__demo__approve" }]);
