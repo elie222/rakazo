@@ -5274,6 +5274,8 @@ describe("MCP app card tool calls", () => {
       _meta: { ui: { visibility: ["app"] } },
     },
     { name: "plan", inputSchema: { type: "object" }, _meta: { ui: { visibility: ["model"] } } },
+    // A batch tool, whose rules apply per action.
+    { name: "COMPOSIO_MULTI_EXECUTE_TOOL", inputSchema: { type: "object" } },
   ];
 
   function setup() {
@@ -5287,7 +5289,11 @@ describe("MCP app card tool calls", () => {
       }),
     };
     vi.stubGlobal("fetch", mcpFetch(state as never));
-    const assignment = { ...ASSIGNMENT, allowAllTools: false, allowedTools: ["echo", "plan"] };
+    const assignment = {
+      ...ASSIGNMENT,
+      allowAllTools: false,
+      allowedTools: ["echo", "plan", "COMPOSIO_MULTI_EXECUTE_TOOL"],
+    };
     const prisma = {
       mcpServer: NO_SHARED_SERVERS,
       spacePolicy: { findUnique: async () => null },
@@ -5350,6 +5356,7 @@ describe("MCP app card tool calls", () => {
     ["a tool the server does not have", { toolName: "missing" }],
     ["a blocked tool", { blocked: true }],
     ["a tool that may change things, without a click", { gesture: false }],
+    ["a batch tool", { toolName: "COMPOSIO_MULTI_EXECUTE_TOOL" }],
   ] as const)("refuses %s without calling it", async (_case, change) => {
     const { connector, context, calls } = setup();
     const input = {

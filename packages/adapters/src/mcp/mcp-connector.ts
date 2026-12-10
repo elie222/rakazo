@@ -848,7 +848,8 @@ export class McpConnector implements ConnectorProvider {
    * A call an app card makes on its own server (MCP Apps `tools/call`), as `context.userId`. The
    * server must still be assigned to `context.botId` for them, the server must let its app call the
    * tool, a tool the model also sees must be one the bot may use, a call without a gesture may only
-   * read (the server marks the tool `readOnlyHint`), and `blocked` (the person's Block rules) gets
+   * read (the server marks the tool `readOnlyHint`), a batch tool is refused (its rules apply per
+   * action, which only the bot's own call checks), and `blocked` (the person's Block rules) gets
    * the last word. The result comes back redacted, sized for the card.
    */
   async callAppTool(
@@ -860,12 +861,20 @@ export class McpConnector implements ConnectorProvider {
     if (!assignment) throw new McpAppToolRefusedError("This app's server isn't available here.");
     const { server } = assignment;
     let listed: Awaited<ReturnType<McpSession["listTools"]>>;
+    let peer: string | undefined;
+    let secrets: string[] = [];
     try {
-      listed = await this.withSession(server, context, (session) =>
-        session.listTools({ signal: context.signal }),
-      );
+      listed = await this.withSession(server, context, (session) => {
+        const entry = this.sessions.get(this.sessionKey(server, context));
+        secrets = [
+          ...(entry?.material ? this.oauthSecrets(entry.material) : []),
+          ...(entry?.launchSecrets ?? []),
+        ];
+        peer = session.client.getServerVersion()?.name;
+        return session.listTools({ signal: context.signal });
+      });
     } catch (error) {
-      return mcpAppToolError(sanitizeConnectorError(error));
+      return mcpAppToolError(sanitizeConnectorError(error, secrets));
     }
     const modelTool = listed.tools.find((tool) => tool.name === call.toolName);
     const tool = modelTool ?? listed.appTools?.find((entry) => entry.name === call.toolName);
@@ -876,7 +885,8 @@ export class McpConnector implements ConnectorProvider {
     )
       throw new McpAppToolRefusedError();
     const endpoint = server.transport === "stdio" ? undefined : server.endpoint;
-    const { readOnly } = mcpToolFields(tool, endpoint);
+    const { readOnly, batch } = mcpToolFields(tool, endpoint, { peer });
+    if (batch) throw new McpAppToolRefusedError();
     if (!call.gesture && readOnly !== true)
       throw new McpAppToolRefusedError("This action needs a click or tap in the card first.");
     if (await blocked(mcpToolName(server.slug, tool.name), readOnly))
