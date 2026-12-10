@@ -936,9 +936,10 @@ export async function previewPluginInstall(options: {
   previewOnly?: boolean;
 }): Promise<ParsedPlugin & { source: PluginSourceRef }> {
   const source = parsePluginSource(options.source);
-  const repo = await (options.fetcher ?? fetchGitHubRepo)(source, options.signal, {
-    previewOnly: options.previewOnly,
-  });
+  const fetcher = options.fetcher ?? fetchGitHubRepo;
+  const repo = options.previewOnly
+    ? await fetcher(source, options.signal, { previewOnly: true })
+    : await fetcher(source, options.signal);
   if (source.ref && FULL_SHA.test(source.ref) && source.ref !== repo.resolvedSha) {
     throw new Error("Plugin commit SHA did not match the requested pin");
   }
