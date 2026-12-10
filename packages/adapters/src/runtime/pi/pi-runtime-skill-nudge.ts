@@ -52,7 +52,11 @@ export function endsStage(toolName: string, args: unknown, result: unknown): boo
 }
 
 /** Whether the turn may still run the skill save a reminder asks for. */
-export function toolCallsRemain(budget: { limit: number; count: number; exceeded: boolean }) {
+export function toolCallsRemain(
+  budget: { limit: number; count: number; exceeded: boolean },
+  wrapUpAfter?: number,
+) {
+  if (wrapUpAfter && budget.count >= wrapUpAfter) return false;
   return !budget.exceeded && (budget.limit <= 0 || budget.count < budget.limit);
 }
 

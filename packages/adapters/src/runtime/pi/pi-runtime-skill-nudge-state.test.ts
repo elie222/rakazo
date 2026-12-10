@@ -142,6 +142,8 @@ describe("when a reminder can still be followed", () => {
   it("leaves no call for a skill save after the turn's last permitted call", () => {
     expect(toolCallsRemain({ limit: 10, count: 10, exceeded: false })).toBe(false);
     expect(toolCallsRemain({ limit: 10, count: 9, exceeded: false })).toBe(true);
+    // A helper told to wrap up runs no more tools, whatever the general budget allows.
+    expect(toolCallsRemain({ limit: 0, count: 60, exceeded: false }, 60)).toBe(false);
     expect(toolCallsRemain({ limit: 0, count: 50, exceeded: false })).toBe(true);
   });
 });

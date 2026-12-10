@@ -1102,7 +1102,7 @@ export class PiAgentRuntime implements AgentRuntime {
               !turnSignal?.aborted &&
               !joinCutReply &&
               !request.allowSilentEmpty &&
-              toolCallsRemain(host.toolCallBudget) &&
+              toolCallsRemain(host.toolCallBudget, request.wrapUpAfterToolCalls) &&
               !providerFailureText(event.message) &&
               !isTurnEndingAfterToolBatch({
                 pausePending: host.pausePending,
@@ -1372,7 +1372,10 @@ export class PiAgentRuntime implements AgentRuntime {
               }
               // A restored call resolves without a live tool-result turn, so the reminder
               // has to be queued before the continue that lets the model answer.
-              if (!request.allowSilentEmpty && toolCallsRemain(host.toolCallBudget))
+              if (
+                !request.allowSilentEmpty &&
+                toolCallsRemain(host.toolCallBudget, request.wrapUpAfterToolCalls)
+              )
                 steerSkillNudge(agent, nudges, skillToolsAvailable);
               toolWorkPendingFinal = true;
               await agent.continue();

@@ -277,7 +277,12 @@ export async function withSkillTargetName(
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   if (!args.skillId || (typeof args.name === "string" && args.name.trim())) return args;
-  const skill = await findOwnedSkill(prisma, owner, { skillId: String(args.skillId) });
+  // Names only: a builtin is read-only, so an update never targets one.
+  const keys = await prisma.agentSkill.findMany({
+    ...(await visibleSkillListQuery(prisma, owner)),
+    select: { id: true, name: true },
+  });
+  const skill = matchSkill(keys, { skillId: String(args.skillId) });
   return skill ? { ...args, name: skill.name } : args;
 }
 
