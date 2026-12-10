@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
+import { enabledWorkspaceApps } from "@rakazo/contracts";
 import { accountDisplay, chatSnoozed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Href } from "expo-router";
@@ -42,21 +43,13 @@ import { CompactRowsContext, SelectedChatContext } from "../components/inbox/inb
 import { createInboxStyles } from "../components/inbox/inbox-styles";
 import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-toolbar";
 import { NativeInboxList } from "../components/inbox/native-inbox-list";
-import { OrganizationTitleMenu } from "../components/inbox/organization-menu";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
-import { ServerTitleMenu } from "../components/inbox/server-menu";
+import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
 import { currentApiBase } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
-import { useRosterSignals } from "../lib/api/roster-signals";
-import { savedServers } from "../lib/api/saved-servers";
-import { otherAccounts, showsServerTitle } from "../lib/api/server-menu";
-import {
-  currentSessionAccount,
-  parkedAccounts,
-  subscribeParkedAccounts,
-} from "../lib/api/server-sessions";
+import { useRosterSignals, useSpaceChanges } from "../lib/api/roster-signals";
 import {
   currentReadySessionGeneration,
   currentSessionGeneration,
@@ -115,12 +108,7 @@ import { registerPushToken } from "../lib/notifications/push";
 import { askForReviewIfDue } from "../lib/platform/store-review";
 import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-mode";
 import { usePublishSearchInbox } from "../lib/search/use-publish-search-inbox";
-import {
-  organizationSwitchActions,
-  organizationSwitchEpoch,
-  subscribeOrganizationSwitch,
-  useOrganizations,
-} from "../lib/spaces/organizations";
+import { organizationSwitchEpoch, subscribeOrganizationSwitch } from "../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
 
 /** A row counts as on screen as soon as any of it shows. */
@@ -300,9 +288,11 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   // the chat route owns focus.
   const inboxShown = hasSession && (embedded || isFocused);
   useRosterSignals(loadBots, inboxShown);
+  useSpaceChanges("preferences", loadBots, inboxShown, { onForeground: false });
   useEffect(() => onInboxChanged(() => void refreshBots().catch(() => undefined)), [refreshBots]);
 
   const archivedCount = useArchivedCount(me?.spaceId, hasSession);
+  const hasPinnedPages = usePinnedPages(hasSession && !onShareSelect).length > 0;
   const {
     unreadOverrides,
     archiving,
@@ -314,6 +304,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     organizeFromMenu,
     editSectionFromMenu,
     deleteSection,
+    promptCreateSection,
     promptRenameSection,
     snoozeChat,
   } = useInboxChatActions({
@@ -666,38 +657,15 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const runCreateAction = useCallback(
     (action: CreateAction) => {
       if (action === "bot") newBot();
-      else openCreate(action === "group" ? "/new-group" : "/new-space");
+      else if (action === "section") {
+        if (Platform.OS === "ios" && spaces.length === 1) promptCreateSection();
+        else openCreate("/new-section");
+      } else openCreate(action === "group" ? "/new-group" : "/new-space");
     },
-    [newBot, openCreate],
+    [newBot, openCreate, promptCreateSection, spaces.length],
   );
 
-  const organizations = useOrganizations(hasSession && !onShareSelect).data;
-  const hasOrganizationMenu = organizationSwitchActions(organizations).length > 0;
-  const currentServer = currentApiBase();
-  const servers = savedServers();
-  const parked = useSyncExternalStore(subscribeParkedAccounts, parkedAccounts);
-  const account = useSyncExternalStore(subscribeParkedAccounts, () =>
-    currentSessionAccount(currentServer),
-  );
-  const hasServerMenu =
-    hasSession &&
-    !onShareSelect &&
-    showsServerTitle(currentServer, servers, otherAccounts(currentServer, account, parked));
-  const headerTitle = useMemo(() => {
-    if (hasServerMenu) {
-      return () => (
-        <ServerTitleMenu
-          current={currentServer}
-          servers={servers}
-          account={account}
-          parked={parked}
-          organizations={organizations}
-        />
-      );
-    }
-    if (hasOrganizationMenu) return () => <OrganizationTitleMenu list={organizations} />;
-  }, [hasServerMenu, currentServer, servers, account, parked, hasOrganizationMenu, organizations]);
-
+  const workspaceApps = useMemo(() => enabledWorkspaceApps(me?.labs), [me?.labs]);
   useInboxHeader({
     nativeHeader,
     ready,
@@ -705,7 +673,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     activityMode,
     toggleActivityMode,
     runCreateAction,
-    headerTitle,
+    workspaceApps,
   });
 
   const openBot = useCallback(
@@ -814,8 +782,9 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   // Folds are saved per account, so wait for it before offering them.
   const activityView = !onShareSelect && activityMode && Boolean(userId);
   const showActivity = activityView && !showLoadFailure;
+  const showPins = !onShareSelect && !activityView && !showLoadFailure && hasPinnedPages;
   const rows = activityView || showLoadFailure ? [] : listData;
-  const hasListHeader = Boolean(inlineError || spaceRecoveryId || showActivity);
+  const hasListHeader = Boolean(inlineError || spaceRecoveryId || showActivity || showPins);
   const listHeader = (
     <>
       {inlineError ? <Text style={styles.error}>{inlineError}</Text> : null}
@@ -829,6 +798,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
           <Text style={styles.spaceTitle}>{t`Try again.`}</Text>
         </Pressable>
       ) : null}
+      {showPins ? <PinnedPagesSection enabled /> : null}
       {showActivity ? (
         <ActivitySection
           activity={activity}
@@ -876,9 +846,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );
-  const refreshInbox = async () => {
-    await Promise.all([refreshBots(), loadActivity()]);
-  };
+  const refreshInbox = async () => void (await Promise.all([refreshBots(), loadActivity()]));
 
   return (
     <View style={styles.screen}>
@@ -891,7 +859,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
           toggleActivityMode={toggleActivityMode}
           runCreateAction={runCreateAction}
           columnInsets={columnInsets}
-          title={headerTitle?.()}
+          workspaceApps={workspaceApps}
         />
       )}
 

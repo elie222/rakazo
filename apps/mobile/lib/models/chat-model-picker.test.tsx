@@ -745,10 +745,10 @@ describe("chat settings model row", () => {
     const row = container.querySelector('button[aria-label="Model"]');
     expect(row?.getAttribute("aria-valuetext")).toBe("Model 3 (OpenRouter)");
     expect(mocks.update).not.toHaveBeenCalled();
-    const save = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Save",
-    );
-    await act(async () => save!.click());
+    const header = mocks.setOptions.mock.calls.findLast(([options]) => options.headerRight)![0];
+    const save = header.headerRight() as { props: { label: string; onPress: () => void } };
+    expect(save.props.label).toBe("Save");
+    await act(async () => save.props.onPress());
     expect(mocks.update).toHaveBeenCalledWith(
       expect.objectContaining({ modelProvider: "openrouter", modelId: "vendor/model-3c" }),
     );

@@ -219,7 +219,7 @@ export async function dismissThreadNotifications(
         if (!notificationTargetsThread(data, target)) return false;
         // An alert posted before this release carries no kind; keeping it is safer than
         // removing a question, takeover or failure that cannot be told apart.
-        // compat-shim(after v0.20.0)
+        // compat-shim(after v0.25.0)
         return !(
           options.keepAttention &&
           (data.kind === undefined || data.kind === null || notificationAsksOwner(data))

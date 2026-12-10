@@ -6,6 +6,7 @@ import {
   BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
   chatAppAskText,
+  chatAppCardText,
   chatAppTakeoverText,
   nextBotMessageHop,
   pageLink,
@@ -32,6 +33,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { z } from "zod";
+import { isExactNoResponse } from "../runs/assembly/silent-reply.js";
 import { loadRunOrigin } from "../runs/lifecycle/run-origin.js";
 import { isUserProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -47,6 +49,7 @@ import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
 import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { loadTeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
+import { teamChatBroadcastKeyPrefix } from "./team-chat/team-chat-tools.js";
 
 const SteeringDeliveryProof = z.object({ externalSafe: z.boolean().optional() });
 
@@ -274,6 +277,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const rowsByMessage = messages.map((message) => {
       const body = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
         asks,
+        appCards: true,
         pageLink: this.pageLink(run.spaceId, platform),
         appUrl:
           this.deps.webOrigin &&
@@ -568,7 +572,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       id: string;
       kind: string;
       replyThreadId: string | null;
-      externalConversation: { provider: string; conversationId: string };
+      externalConversation: { id: string; provider: string; conversationId: string };
     };
   }): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
@@ -582,9 +586,27 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const reply =
       run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
     const ambient = message.kind === "ambient";
+    const { provider } = message.externalConversation;
+    // A run that already broadcast its answer may end without more to say in the thread.
+    const answeredByBroadcast =
+      run.status === "completed" &&
+      !ambient &&
+      isSilentReply(this.teamChatReplyText(reply, run, provider, true)) &&
+      (await this.deps.prisma.messagingOutbound.count({
+        where: {
+          idempotencyKey: {
+            startsWith: teamChatBroadcastKeyPrefix(message.externalConversation.id, run.id),
+          },
+          status: "sent",
+          providerHandle: { not: null },
+        },
+        take: 1,
+      })) > 0;
     const body =
       run.status === "completed"
-        ? this.teamChatReplyText(reply, run, message.externalConversation.provider, ambient)
+        ? answeredByBroadcast
+          ? ""
+          : this.teamChatReplyText(reply, run, provider, ambient)
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
@@ -857,13 +879,15 @@ function linkedPageIds(messages: readonly { blocks: unknown }[]): Set<string> {
 /**
  * The text other channels get. A page card cannot travel, so a page the reply does not name goes
  * as its title. With `asks`, for a 1:1 chat, a pending question or takeover request goes as text
- * too, so the person learns the bot is waiting on them.
+ * too, so the person learns the bot is waiting on them. With `appCards`, also for a 1:1 chat, a
+ * connected app's card goes as a line pointing to it in the app.
  */
 function extractText(
   blocks: unknown,
   linkedPages: ReadonlySet<string>,
   options: {
     asks?: boolean;
+    appCards?: boolean;
     appUrl?: string | undefined;
     pageLink?: PageLinker | undefined;
   } = {},
@@ -879,6 +903,7 @@ function extractText(
           const ask = chatAppAskText(block as MessageBlock, options.appUrl);
           return ask ? [ask] : [];
         }
+        if (options.appCards && block?.kind === "app") return [chatAppCardText(options.appUrl)];
         if (options.asks && block?.kind === "computer") {
           const takeover = chatAppTakeoverText(block as Parameters<typeof chatAppTakeoverText>[0]);
           return takeover ? [takeover] : [];
@@ -895,4 +920,9 @@ function extractText(
     )
     .join("\n")
     .trim();
+}
+
+/** A reply with nothing to say: empty, or only the no-response sentinel. */
+function isSilentReply(text: string): boolean {
+  return !text || isExactNoResponse(text);
 }

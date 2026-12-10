@@ -15,6 +15,7 @@ import type { Actor } from "@rakazo/contracts";
 import { ConnectionSetupError, spaceToolKey } from "@rakazo/contracts";
 import {
   ClientError,
+  CURATED_SKILL_PACKS,
   comparePlugins,
   containsSecret,
   mapConcurrent,
@@ -44,9 +45,11 @@ import {
 } from "../integrations/plugin-installs.js";
 import {
   approvedPluginEntries,
+  countPluginSubmissions,
   listPluginSubmissions,
   reviewPluginSubmission,
 } from "../integrations/plugin-submissions.js";
+import { searchSkillDirectory } from "../integrations/skill-directory.js";
 import { signalOrganizationCapabilities } from "../spaces/organization-capabilities.js";
 import type { RouterContext } from "./context.js";
 
@@ -56,7 +59,8 @@ export function capabilitiesRoutes(ctx: RouterContext) {
     mcpOAuth.inspectOAuthRequirements(endpoint, signal);
   const onOrganizationChange = (id: string) =>
     signalOrganizationCapabilities(deps.prisma, deps.events, id);
-  const pluginMarketplace = createPluginMarketplace(deps.pluginMarketplaceRead);
+  const pluginMarketplace =
+    deps.pluginMarketplace ?? createPluginMarketplace(deps.pluginMarketplaceRead);
   /** Removes an install and, for a plugin, the servers, secrets and skills it added. */
   const removeInstall = async (actor: Actor, id: string) => {
     const notify: Array<{ threadId: string; seq: number }> = [];
@@ -108,17 +112,36 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         ]);
         // A plugin also listed by another registry shows once, as the version we reviewed.
         const reviewed = new Set(approved.map((entry) => entry.installedSource));
+        const curated = CURATED_SKILL_PACKS.filter(
+          (entry) =>
+            !reviewed.has(entry.installedSource) && !pluginMarketplace.isUnreadable(entry.source),
+        );
+        for (const entry of curated) reviewed.add(entry.installedSource);
         return {
           ...catalog,
           entries: [
             ...approved.filter((entry) => matchesPluginQuery(entry, input.query)),
+            ...curated.filter((entry) => matchesPluginQuery(entry, input.query)),
             ...catalog.entries.filter((entry) => !reviewed.has(entry.installedSource)),
           ].sort(comparePlugins),
         };
       }),
+      skillDirectorySearch: authed.marketplace.skillDirectorySearch.handler(
+        async ({ context, input }) => ({
+          results: await searchSkillDirectory({
+            query: input.query,
+            signal: context.signal ?? new AbortController().signal,
+            fetch: deps.remoteConnectors?.fetch,
+          }),
+        }),
+      ),
       submissions: authed.marketplace.submissions.handler(async ({ context, input }) => {
         await requireAdmin(deps, context.actor.userId);
         return listPluginSubmissions(deps.prisma, input.status);
+      }),
+      submissionCounts: authed.marketplace.submissionCounts.handler(async ({ context }) => {
+        await requireAdmin(deps, context.actor.userId);
+        return countPluginSubmissions(deps.prisma);
       }),
       review: authed.marketplace.review.handler(async ({ context, input }) => {
         await requireAdmin(deps, context.actor.userId);
@@ -147,8 +170,11 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           createdAt: row.createdAt.toISOString(),
         }));
       }),
-      sourcePresets: authed.capabilities.sourcePresets.handler(() =>
-        mcpSourcePresetsFor(deps.env.webOrigin),
+      sourcePresets: authed.capabilities.sourcePresets.handler(async () =>
+        mcpSourcePresetsFor(
+          deps.env.webOrigin,
+          (await deps.integrationSettings?.configuredIds()) ?? [],
+        ),
       ),
       catalogSearch: authed.capabilities.catalogSearch.handler(async ({ context, input }) => {
         const baseUrl =
@@ -305,6 +331,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
             source: input.source,
             signal: context.signal,
             fetcher: deps.pluginRepoFetcher,
+            previewOnly: true,
           });
           for (const server of preview.mcpServers) {
             await assertMcpRemoteEndpoint(server.endpoint, deps);

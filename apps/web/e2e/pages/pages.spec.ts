@@ -1119,7 +1119,7 @@ test("a page's failures, a deleted page's card, and the Library's Share, search 
   await page.reload();
   // Its card stops looking like it is still loading.
   const betaCard = cards.filter({ hasText: "Beta" }).first();
-  const stillLoading = betaCard.locator(".motion-safe\\:animate-pulse");
+  const stillLoading = betaCard.locator('[data-slot="skeleton"].animate-pulse:not(.animate-none)');
   await expect(betaCard).toBeVisible();
   await expect(stillLoading).toHaveCount(0, { timeout: 15_000 });
   await open("Beta");

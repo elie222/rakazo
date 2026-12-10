@@ -66,6 +66,11 @@ function fixture(fallback?: MessagingSurface) {
   const receipts = vi.fn(
     async (_credential: string, _threadId: string, _handle: string) => undefined,
   );
+  const links = vi.fn(
+    async (_credential: string, threadId: string, handle: string) =>
+      `https://example.test/${threadId}/${handle}`,
+  );
+  const deletes = vi.fn(async (_credential: string, _threadId: string, _handle: string) => true);
   const surfaces = vi.fn((credential: string) => {
     let sink: ((event: MessagingInboundEvent) => Promise<void>) | undefined;
     return {
@@ -87,6 +92,8 @@ function fixture(fallback?: MessagingSurface) {
       },
       sendToThread: (request) => sends(credential, request),
       acknowledge: (threadId, handle) => receipts(credential, threadId, handle),
+      getMessageLink: (threadId, handle) => links(credential, threadId, handle),
+      deleteMessage: (threadId, handle) => deletes(credential, threadId, handle),
       openDirectThread: async (_provider, address) => `slack:D-${address}`,
       fetchThreadHistory: async () => [inbound],
       shutdown: vi.fn(async () => undefined),
@@ -111,6 +118,8 @@ function fixture(fallback?: MessagingSurface) {
     surfaces,
     sends,
     receipts,
+    links,
+    deletes,
   };
 }
 const webhook = (team = "Ta") =>
@@ -190,6 +199,32 @@ describe("installed messaging isolation", () => {
       "another workspace",
     );
   });
+
+  it.each([
+    ["getMessageLink", "links"],
+    ["deleteMessage", "deletes"],
+  ] as const)(
+    "%s reaches a message through its own workspace's credentials only",
+    async (method, calls) => {
+      const f = fixture();
+      const call = (threadId: string, handle: string) =>
+        f.messaging[method](threadId, handle, context);
+      // A message it received carries its workspace; one it sent carries the provider's handle.
+      await call("slack~a:C1:1.001", "Ta:1.001");
+      await call("slack~a:C1:1.001", "1.002");
+      expect(f[calls].mock.calls).toEqual([
+        ["token-a", "slack:C1:1.001", "1.001"],
+        ["token-a", "slack:C1:1.001", "1.002"],
+      ]);
+      for (const handle of ["Tb:1.001", "ephemeral:foo"])
+        await expect(call("slack~a:C1", handle)).rejects.toThrow("another workspace");
+      await expect(call("slack~b:C1", "Tb:1.001")).rejects.toMatchObject({
+        message: "Messaging workspace unavailable",
+        permanent: true,
+      });
+      expect(f[calls]).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("rejects cross-space sends and unscoped Slack threads before constructing an adapter", async () => {
     const f = fixture();

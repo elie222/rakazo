@@ -8,6 +8,7 @@ const RELAYED = new Set([
   "rakazo-page:open-link",
   "rakazo-page:copy",
   "rakazo-page:ask",
+  "rakazo-page:source-fetch",
   "rakazo-page:notify",
 ]);
 // As in the web viewer: the guard placed first in the page reports each trusted click or key with
@@ -39,6 +40,11 @@ function show(screen) {
 }
 
 bridge.onScreen(show);
+// A reading the app made on the server's signal goes to the frame it was asked for, if it is
+// still the one shown.
+bridge.onSource((shown, message) => {
+  if (frame.getAttribute("src") === shown) frame.contentWindow?.postMessage(message, "*");
+});
 bridge.ready().then(show);
 
 window.addEventListener("message", async (event) => {

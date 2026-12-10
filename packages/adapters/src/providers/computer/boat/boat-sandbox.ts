@@ -102,7 +102,7 @@ import {
   createBoatClient,
   nextPoll,
 } from "./boat-client.js";
-import { BOAT_MACHINE_TYPES, boatComputer, boatComputerSize } from "./boat-computer.js";
+import { boatComputer, boatComputerSize, boatMachineType } from "./boat-computer.js";
 import {
   BoatApiError,
   boatCwdMissing,
@@ -111,7 +111,7 @@ import {
   boatRetryableRefusal,
   boatSdk,
 } from "./boat-errors.js";
-import { readBoatStoppedFile } from "./boat-stopped-file.js";
+import { listBoatStoppedFiles, readBoatStoppedFile } from "./boat-stopped-file.js";
 
 const DISPLAY_START = 20;
 const BOAT_HOME = "/home/user";
@@ -152,7 +152,7 @@ const BOAT_RECOVER_WAIT_CODES = new Set([
 ]);
 
 /** A sandbox a call works on, with what that call wakes it at if it finds it stopped. */
-type BoatTarget = Pick<ComputerRef, "startSize"> & { id: string };
+type BoatTarget = Pick<ComputerRef, "startSize" | "trial"> & { id: string };
 
 interface BoatCommandResult {
   stdout: string;
@@ -284,6 +284,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       providerKind?: ComputerRef["kind"];
       savedAt?: Date;
       size?: ComputerSize;
+      trial?: boolean;
     },
     context: AdapterContext,
   ): Promise<ComputerRef> {
@@ -306,10 +307,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       providerKind?: ComputerRef["kind"];
       savedAt?: Date;
       size?: ComputerSize;
+      trial?: boolean;
     },
     context: AdapterContext,
   ): Promise<ComputerRef> {
-    const type = request.size ? BOAT_MACHINE_TYPES[request.size] : undefined;
+    const type = boatMachineType(request.size, request.trial);
     if (request.providerRef && request.providerKind === "boat") {
       try {
         const running = await this.ensureRunnable(request.providerRef, context.signal, {
@@ -530,7 +532,9 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       const result = await this.runCommand(
         sandbox,
         envFile ? sourceEnvironmentCommand(envFile, argv) : argv,
-        path.posix.relative(BOAT_HOME, workspaceCwd(BOAT_WORKSPACE, request.cwd, [BOAT_HOME])),
+        request.outsideWorkspace
+          ? undefined
+          : path.posix.relative(BOAT_HOME, workspaceCwd(BOAT_WORKSPACE, request.cwd, [BOAT_HOME])),
         timeoutMs,
         context.signal,
       );
@@ -649,6 +653,18 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       context.signal,
       options,
     );
+  }
+
+  listStoppedFiles(
+    ...[computer, directory, context, options]: Parameters<
+      NonNullable<SandboxProvider["listStoppedFiles"]>
+    >
+  ) {
+    const relative = workspaceRelativePath(
+      BOAT_WORKSPACE,
+      workspacePath(BOAT_WORKSPACE, workspaceRelativePath(BOAT_WORKSPACE, directory)),
+    );
+    return listBoatStoppedFiles(this.client, this.id(computer), relative, context.signal, options);
   }
 
   async writeFile(computer: ComputerRef, file: PortableFile, context: AdapterContext) {
@@ -989,7 +1005,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
 
   /** Brings the sandbox up for a call, at the call's size if it has to start it. */
   private async wake(sandbox: BoatTarget, signal: AbortSignal | undefined): Promise<void> {
-    const type = sandbox.startSize && BOAT_MACHINE_TYPES[sandbox.startSize];
+    const type = boatMachineType(sandbox.startSize, sandbox.trial);
     await this.ensureRunnable(sandbox.id, signal, undefined, type);
   }
 
@@ -1550,7 +1566,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   }
 
   private target(computer: ComputerRef): BoatTarget {
-    return { id: this.id(computer), startSize: computer.startSize };
+    return { id: this.id(computer), startSize: computer.startSize, trial: computer.trial };
   }
 
   private forget(id: string): void {

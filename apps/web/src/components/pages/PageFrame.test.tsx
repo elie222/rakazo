@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { flush } from "@rakazo/core/test-async";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -194,4 +195,95 @@ it("asks the bot once per click and answers every question the page waits on", a
     { type: "rakazo-page:answer", id: "d", ok: false },
   ]);
   await act(async () => root.unmount());
+});
+
+it("reads a live source only for an interactive frame, and answers with rebuilt fields", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const asOf = "2026-10-31T12:00:00.000Z";
+  const onSource = vi.fn(async (id: string) =>
+    id === "sales"
+      ? { value: [1, 2], asOf, owner: "acct_9" }
+      : id === "mail"
+        ? { error: "not_connected" }
+        : { error: "Alice's token abc failed" },
+  );
+  const render = async (props: {
+    interactive?: boolean;
+    onSource?: ComponentProps<typeof PageFrame>["onSource"];
+  }) => {
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    await act(async () => root.render(<PageFrame document="<p>x</p>" title="Sales" {...props} />));
+    const frame = container.querySelector("iframe")!;
+    const answers = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+    const send = (data: object, source: Window | null = frame.contentWindow) =>
+      act(async () => {
+        window.dispatchEvent(new MessageEvent("message", { data, source }));
+        await flush();
+      });
+    return { root, send, answers: () => answers.mock.calls.map(([message]) => message) };
+  };
+
+  const live = await render({ interactive: true, onSource });
+  // No click is needed: a page refreshes on its own. The page's tool and arguments are never used.
+  await live.send({
+    type: "rakazo-page:source-fetch",
+    id: "sales",
+    tool: "stripe_delete_customer",
+    args: { id: "cus_1" },
+  });
+  await live.send({ type: "rakazo-page:source-fetch", id: "mail" });
+  await live.send({ type: "rakazo-page:source-fetch", id: "other" });
+  await live.send({ type: "rakazo-page:source-fetch", id: "sales" }, window);
+  await live.send({ type: "rakazo-page:source-fetch", id: 4 });
+  expect(onSource.mock.calls.map(([id]) => id)).toEqual(["sales", "mail", "other"]);
+  expect(live.answers()).toEqual([
+    { type: "rakazo-page:source", id: "sales", ok: true, value: [1, 2], asOf },
+    { type: "rakazo-page:source", id: "mail", ok: false, error: "not_connected" },
+    { type: "rakazo-page:source", id: "other", ok: false, error: "failed" },
+  ]);
+  await act(async () => live.root.unmount());
+
+  // A reading the host makes on a server signal reaches the page through the same rebuilt answer.
+  let push: ((result: object) => void) | undefined;
+  const pushing = await render({
+    interactive: true,
+    onSource: vi.fn(async (_id: string, send: (result: object) => void) => {
+      push = send;
+      return { value: 1 };
+    }),
+  });
+  await pushing.send({ type: "rakazo-page:source-fetch", id: "sales" });
+  await act(async () => push?.({ value: 2, asOf, owner: "acct_9" }));
+  expect(pushing.answers().at(-1)).toEqual({
+    type: "rakazo-page:source",
+    id: "sales",
+    ok: true,
+    value: 2,
+    asOf,
+  });
+  await act(async () => pushing.root.unmount());
+
+  const failing = await render({
+    interactive: true,
+    onSource: vi.fn(async () => {
+      throw new Error("acct_9 exploded");
+    }),
+  });
+  await failing.send({ type: "rakazo-page:source-fetch", id: "sales" });
+  expect(failing.answers()).toEqual([
+    { type: "rakazo-page:source", id: "sales", ok: false, error: "failed" },
+  ]);
+  await act(async () => failing.root.unmount());
+
+  onSource.mockClear();
+  const preview = await render({ interactive: false, onSource });
+  await preview.send({ type: "rakazo-page:source-fetch", id: "sales" });
+  const bare = await render({ interactive: true });
+  await bare.send({ type: "rakazo-page:source-fetch", id: "sales" });
+  expect(onSource).not.toHaveBeenCalled();
+  expect(preview.answers()).toEqual([]);
+  expect(bare.answers()).toEqual([]);
+  await act(async () => preview.root.unmount());
+  await act(async () => bare.root.unmount());
 });

@@ -49,6 +49,9 @@ model User {
   pageComments PageComment[]
   pageReaderStates PageReaderState[]
   pageApps         PageApp[]
+  sidebarPins      SidebarPin[]
+  createdCollections Collection[] @relation("CollectionCreatedByUser")
+  createdCollectionRecords CollectionRecord[] @relation("CollectionRecordCreatedByUser")
   id                          String                       @id
   name                        String
   email                       String
@@ -76,6 +79,7 @@ model User {
   /// emails then follow the language of the browser that asked for them.
   locale                      String?
   labs                        String[]                     @default([])
+  hiddenBuiltinSkills         String[]                     @default([])
   marketingEmailOptOutAt      DateTime?
   modelConnectStarts          Int                          @default(0)
   pendingCreditsConnect       Int?
@@ -722,6 +726,8 @@ model Organization {
   logo         String?
   createdAt    DateTime
   metadata     String?
+  /// Email domains new members must be on; empty lets anyone in.
+  allowedDomains String[]          @default([])
   members      Member[]
   invitations  Invitation[]
   spaces       Space[]
@@ -993,6 +999,7 @@ model Space {
   routines                    Routine[]
   scratchpadItems             ScratchpadItem[]
   botEmailMessages            BotEmailMessage[]
+  emailLabels                 EmailLabel[]
   taughtSkills                TaughtSkill[]
   agentSkills                 AgentSkill[]
   agentImports                AgentImport[]
@@ -1005,6 +1012,12 @@ model Space {
   browserProfiles             BrowserProfile[]
   artifacts                   Artifact[]
   pages                       Page[]
+  sidebarPins                 SidebarPin[]
+  collections                 Collection[]
+  collectionRecords           CollectionRecord[]
+  collectionRecordKeys        CollectionRecordKey[]
+  collectionRecordRelations   CollectionRecordRelation[]
+  collectionRecordActivities  CollectionRecordActivity[]
   notificationPreferences     NotificationPreference[]
   computers                   Computer[]
   computerRuns                ComputerRun[]
@@ -1075,6 +1088,7 @@ model SpaceKey {
 
   @@unique([spaceId, version])
   @@index([masterKeyId])
+  @@index([masterKeyId, id])
   @@map("space_keys")
 }
 
@@ -1151,6 +1165,8 @@ model DeploymentSettings {
   deploymentModelId               String?
   deploymentModelCredentialCipher String?
   computerHost                    String?
+  /// When host access last turned on. Null while it is off; other settings writes do not move it.
+  computerHostEnabledAt           DateTime?
   /// Provider id for new computers chosen in Settings; null keeps SANDBOX_PROVIDER.
   computerProvider                String?
   computerProviderCipher          String?
@@ -1358,6 +1374,7 @@ model Bot {
   computerId        String?
   computer          Computer?         @relation(fields: [computerId], references: [id], onDelete: SetNull)
   computerSwitching Boolean           @default(false)
+  browserEgress     Json?
   voiceId           String?
   autoSpeak         Boolean           @default(false)
   modelProvider     String?
@@ -1399,10 +1416,13 @@ model Bot {
   assignedTickets   Ticket[]          @relation("TicketAssigneeBot")
   createdTickets    Ticket[]          @relation("TicketCreatorBot")
   ticketComments    TicketComment[]   @relation("TicketCommentAuthorBot")
+  createdCollections Collection[]     @relation("CollectionCreatedByBot")
+  createdCollectionRecords CollectionRecord[] @relation("CollectionRecordCreatedByBot")
 
   externalConversations ExternalConversation[]
   emailAddress      BotEmailAddress?
   emailMessages     BotEmailMessage[]
+  emailLabels       EmailLabel[]
   phoneCalls        PhoneCall[]
 
   @@unique([spaceId, spawnKey])
@@ -1691,6 +1711,8 @@ model Run {
   leaseExpiresAt       DateTime?
   // Set when the current worker claims the computer; reset on a new attempt.
   computerUseStartedAt DateTime?
+  browserEgressRoute   String?
+  browserEgressDeviceId String?
   // Original run for delegated work; authorization is recovered from its user message.
   delegatedFromRunId   String?
   checkpoint           String?
@@ -2092,10 +2114,46 @@ model BotEmailMessage {
   attachments Json      @default("[]")
   receivedAt  DateTime  @default(now())
   searchTokens Int[]
+  threadId     String?
+  readAt       DateTime?
+  archivedAt   DateTime?
+  handledRunId String?
+  labels       BotEmailMessageLabel[]
 
   @@unique([botId, key])
   @@index([botId, receivedAt])
+  @@index([botId, threadId, receivedAt])
+  @@index([botId, messageId])
   @@map("bot_email_messages")
+}
+
+model EmailLabel {
+  id        String                 @id @default(cuid())
+  spaceId   String
+  space     Space                  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId     String
+  bot       Bot                    @relation(fields: [botId], references: [id], onDelete: Cascade)
+  name      String
+  color     String?
+  createdAt DateTime               @default(now())
+  messages  BotEmailMessageLabel[]
+
+  @@unique([botId, name])
+  @@index([spaceId, botId])
+  @@map("email_labels")
+}
+
+model BotEmailMessageLabel {
+  messageId String
+  message   BotEmailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  labelId   String
+  label     EmailLabel      @relation(fields: [labelId], references: [id], onDelete: Cascade)
+  runId     String?
+  createdAt DateTime        @default(now())
+
+  @@id([messageId, labelId])
+  @@index([labelId])
+  @@map("bot_email_message_labels")
 }
 
 /// One email a bot sent, for the daily send limits. Kept apart from the bot and its Space, so
@@ -2421,6 +2479,11 @@ model Computer {
   homeStorageId           String?                  @unique
   homeStorageKey          String?
   homeStorageRevision     String?
+  /// Remote disk storage (e.g. Archil): provider id, durable disk id, and the active mount
+  /// session's revocation handle (never the mount secret itself).
+  homeDiskProvider        String?
+  homeDiskId              String?                  @unique
+  homeDiskMountTokenId    String?
   kind                    String
   providerRef             String?
   state                   String                   @default("stopped")
@@ -2617,11 +2680,133 @@ model Page {
   readerStates   PageReaderState[]
   images         PageImage[]
   apps           PageApp[]
+  sidebarPins    SidebarPin[]
 
   @@index([spaceId, userId, updatedAt])
   @@index([botId])
   @@index([groupId])
   @@map("pages")
+}
+
+model SidebarPin {
+  id           String      @id @default(cuid())
+  spaceId      String
+  space        Space       @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pageId       String?
+  page         Page?       @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  collectionId String?
+  collection   Collection? @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  position     Float
+  createdAt    DateTime    @default(now())
+
+  @@unique([userId, pageId])
+  @@unique([userId, collectionId])
+  @@index([spaceId, userId, position])
+  @@map("sidebar_pins")
+}
+
+model Collection {
+  id              String                @id @default(cuid())
+  spaceId         String
+  space           Space                 @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  name            String
+  icon            String?
+  iconColor       String?
+  createdByBotId  String?
+  createdByBot    Bot?                  @relation("CollectionCreatedByBot", fields: [createdByBotId], references: [id], onDelete: SetNull)
+  createdByUserId String?
+  createdByUser   User?                 @relation("CollectionCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  memberUserId    String?
+  kind            String?
+  fields          Json
+  views           Json
+  archivedAt      DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  records         CollectionRecord[]
+  keys            CollectionRecordKey[]
+  pins            SidebarPin[]
+
+  @@index([spaceId, archivedAt, updatedAt])
+  @@map("collections")
+}
+
+model CollectionRecord {
+  id                String                       @id @default(cuid())
+  collectionId      String
+  collection        Collection                   @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  spaceId           String
+  space             Space                        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  values            Json
+  startsAt          DateTime?
+  endsAt            DateTime?
+  allDay            Boolean                      @default(false)
+  searchTokens      Int[]                        @default([])
+  createdByBotId    String?
+  createdByBot      Bot?                         @relation("CollectionRecordCreatedByBot", fields: [createdByBotId], references: [id], onDelete: SetNull)
+  createdByUserId   String?
+  createdByUser     User?                        @relation("CollectionRecordCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  archivedAt        DateTime?
+  createdAt         DateTime                     @default(now())
+  updatedAt         DateTime                     @updatedAt
+  keys              CollectionRecordKey[]
+  outgoingRelations CollectionRecordRelation[]   @relation("CollectionRecordRelationFrom")
+  incomingRelations CollectionRecordRelation[]   @relation("CollectionRecordRelationTo")
+  activities        CollectionRecordActivity[]
+
+  @@index([collectionId, archivedAt, updatedAt])
+  @@index([spaceId, startsAt])
+  @@map("collection_records")
+}
+
+model CollectionRecordKey {
+  id           String           @id @default(cuid())
+  spaceId      String
+  space        Space            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  collectionId String
+  collection   Collection       @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  recordId     String
+  record       CollectionRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  kind         String
+  value        String
+
+  @@unique([collectionId, kind, value])
+  @@index([spaceId, kind, value])
+  @@index([recordId])
+  @@map("collection_record_keys")
+}
+
+model CollectionRecordRelation {
+  spaceId      String
+  space        Space            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  fromRecordId String
+  fromRecord   CollectionRecord @relation("CollectionRecordRelationFrom", fields: [fromRecordId], references: [id], onDelete: Cascade)
+  fieldId      String
+  toRecordId   String
+  toRecord     CollectionRecord @relation("CollectionRecordRelationTo", fields: [toRecordId], references: [id], onDelete: Cascade)
+
+  @@id([fromRecordId, fieldId, toRecordId])
+  @@index([toRecordId])
+  @@map("collection_record_relations")
+}
+
+model CollectionRecordActivity {
+  id           String           @id @default(cuid())
+  spaceId      String
+  space        Space            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  recordId     String
+  record       CollectionRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  memberUserId String?
+  kind         String
+  sourceId     String
+  occurredAt   DateTime
+  createdAt    DateTime         @default(now())
+
+  @@unique([recordId, kind, sourceId])
+  @@index([recordId, occurredAt])
+  @@map("collection_record_activities")
 }
 
 model PageVersion {
@@ -2872,6 +3057,10 @@ model McpServer {
   headers       Json              @default("{}")
   secretId      String?
   secret        Secret?           @relation(fields: [secretId], references: [id], onDelete: SetNull)
+  /// Another account of `accountOf`: its own credentials and sign-in at the same address.
+  accountOfId   String?
+  accountOf     McpServer?        @relation("McpServerAccounts", fields: [accountOfId], references: [id], onDelete: SetNull)
+  accounts      McpServer[]       @relation("McpServerAccounts")
   installId     String?
   install       CapabilityInstall? @relation(fields: [installId], references: [id], onDelete: Cascade)
   enabled       Boolean           @default(true)
@@ -2895,6 +3084,7 @@ model McpServer {
   @@unique([organizationId, slug])
   @@index([spaceId, userId])
   @@index([installId])
+  @@index([accountOfId])
   @@map("mcp_servers")
 }
 
@@ -3690,6 +3880,8 @@ model MeetingSession {
   recordingId  String?
   transcriptId String?
   transcript   String?   @db.Text
+  /// Who the provider saw in the call (MeetingAttendance JSON), kept and deleted with the transcript.
+  attendees    String?   @db.Text
   shareTranscript Boolean @default(false)
   sharedArtifact Artifact?
   error        String?

@@ -1,6 +1,11 @@
 import type { Message, Prisma, PrismaClient } from "@rakazo/db";
 import { mayBeChannelMessage } from "@rakazo/db";
-import { meetingTranscriptText, readMeetingTurns } from "./meeting-transcript.js";
+import {
+  meetingAttendeesForModel,
+  meetingTranscriptText,
+  readMeetingAttendance,
+  readMeetingTurns,
+} from "./meeting-transcript.js";
 
 type MeetingChat = { spaceId: string; botId: string };
 type EarlierMeetingCursor = { ended_at: string; meeting_id: string };
@@ -114,13 +119,16 @@ export async function readChatMeeting(
 ) {
   const meeting = await prisma.meetingSession.findFirst({
     where: { ...completedMeetings(chat), id, status: "ready" },
-    select: { id: true, transcript: true },
+    select: { id: true, transcript: true, attendees: true },
   });
   if (meeting?.transcript == null) return null;
   const transcript = meetingTranscriptText(readMeetingTurns(meeting.id, meeting.transcript));
   const end = offset + 8_000;
+  // Only the first page, so reading on does not repeat the list.
+  const attendance = offset === 0 ? readMeetingAttendance(meeting.id, meeting.attendees) : null;
   return {
     transcript: transcript.slice(offset, end),
     next_offset: end < transcript.length ? end : null,
+    ...(attendance && meetingAttendeesForModel(attendance)),
   };
 }

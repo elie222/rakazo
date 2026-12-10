@@ -139,13 +139,22 @@ export async function deploymentModelAccess(
   actor: Actor,
   settings: SavedDeploymentModel | null,
 ) {
-  const funding = deps.billing ? await deps.billing.status(actor) : null;
-  const creditsAvailable = modelCreditsUsd(funding) !== null;
+  let creditsAvailable = false;
+  let creditPurchasesEnabled = false;
+  if (deps.billing?.modelFundingAccess) {
+    const access = await deps.billing.modelFundingAccess(actor);
+    creditsAvailable = access.creditsAvailable;
+    creditPurchasesEnabled = access.creditPurchasesEnabled;
+  } else if (deps.billing) {
+    const funding = await deps.billing.status(actor);
+    creditsAvailable = modelCreditsUsd(funding) !== null;
+    creditPurchasesEnabled = Boolean(funding?.creditPurchasesEnabled);
+  }
   return {
     creditsAvailable,
     hasDeployment:
       (Boolean(deps.env.deploymentModelConfigured) || Boolean(adminDeploymentModel(settings))) &&
-      (!funding?.creditPurchasesEnabled || creditsAvailable),
+      (!creditPurchasesEnabled || creditsAvailable),
   };
 }
 

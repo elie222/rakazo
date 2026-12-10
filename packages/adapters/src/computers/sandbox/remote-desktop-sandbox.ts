@@ -575,7 +575,9 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   ): AsyncIterable<ProcessEvent> {
     const request = onBotScreen(requested, context, DISPLAY_START);
     const result = await this.run(computer, sandboxCommandArgv(request).map(shellQuote).join(" "), {
-      cwd: workspaceCwd(REMOTE_WORKSPACE, request.cwd, ["/home/user"]),
+      cwd: request.outsideWorkspace
+        ? "/tmp"
+        : workspaceCwd(REMOTE_WORKSPACE, request.cwd, ["/home/user"]),
       envs: request.env,
       signal: context.signal,
       timeoutMs: boundedSandboxCommandTimeoutMs(request.timeoutMs),

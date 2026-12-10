@@ -3,7 +3,8 @@ import { z } from "zod";
 import { isMediaModelId } from "../../../media/images-api.js";
 import type { MediaModelOption } from "../../../media/media-models.js";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
-import { VIDEO_SECONDS } from "./openrouter-media.js";
+
+export const VIDEO_SECONDS = 4;
 
 const API = "https://openrouter.ai/api/v1";
 const TIMEOUT_MS = 10_000;
@@ -73,7 +74,16 @@ async function readCatalog(kind: "images" | "video", fetcher: typeof fetch) {
     .parse(JSON.parse(new TextDecoder().decode(await readBodyCapped(response, MAX_BYTES, signal))));
   return body.data.flatMap((entry) => {
     const model = makesFromPrompt[kind](entry);
-    return model ? [{ id: model.id, label: model.name }] : [];
+    if (!model) return [];
+    const acceptsImages =
+      "architecture" in model && model.architecture.input_modalities.includes("image");
+    return [
+      {
+        id: model.id,
+        label: model.name,
+        ...(kind === "images" ? { acceptsImages } : {}),
+      },
+    ];
   });
 }
 

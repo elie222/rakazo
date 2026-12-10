@@ -27,6 +27,7 @@ export const ROSTER_PROCEDURES: Record<string, RosterScope> = {
   "botAvatars.createDesigner": actorSpace,
   "bots.importCreate": actorSpace,
   "bots.importMany": actorSpace,
+  "bots.importGroups": actorSpace,
   "bots.createFromTemplate": actorSpace,
   "bots.duplicate": actorSpace,
   "bots.reorder": actorSpace,

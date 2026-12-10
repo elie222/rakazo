@@ -21,7 +21,7 @@ export function useMemberNotify({
   revisions: MutableRefObject<{ notifyOnFinish: number }>;
   setNotifyOnFinish: Dispatch<SetStateAction<boolean>>;
 }) {
-  // compat-shim(after v0.20.0): a server that predates `muted` only sends the shared switch.
+  // compat-shim(after v0.25.0): a server that predates `muted` only sends the shared switch.
   const memberNotify = !memberMuted(bot);
   const memberNotifyRef = useRef(memberNotify);
   memberNotifyRef.current = memberNotify;

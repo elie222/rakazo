@@ -20,6 +20,12 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),
+  FormActions: ({ children, destructive }: { children?: ReactNode; destructive?: ReactNode }) => (
+    <div>
+      {destructive}
+      {children}
+    </div>
+  ),
   Input: (props: ComponentProps<"input">) => <input {...props} />,
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,
   SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,

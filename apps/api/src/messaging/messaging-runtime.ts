@@ -68,6 +68,7 @@ export async function workspaceChannelBot(
 export function messagingRouterStatus(
   messaging: MessagingSurface | undefined,
   openSignup: boolean,
+  channelBotId?: string,
 ) {
   return {
     enabled: Boolean(messaging),
@@ -82,6 +83,13 @@ export function messagingRouterStatus(
     },
     resolveAddresses: messaging?.resolveAddresses?.bind(messaging),
     openSignup,
+    ...(channelBotId && {
+      channelBot: {
+        botId: channelBotId,
+        carries: (provider: string) =>
+          prefersTeamChatSurface({ provider, isDirect: false }, channelBotId),
+      },
+    }),
   };
 }
 

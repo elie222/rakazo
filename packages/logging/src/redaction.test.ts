@@ -61,6 +61,9 @@ describe("redaction", () => {
       redactBindings({
         requestedMaxTokens: 2048,
         configuredMaxTokens: 32768,
+        fixedTokens: 5000,
+        protectedTokens: 2000,
+        protectedToolStepTokens: 1000,
         nested: { effective_max_tokens: 512 },
         items: [{ effectiveMaxTokens: 0, accessToken: 1234 }],
         token: 1234,
@@ -69,6 +72,9 @@ describe("redaction", () => {
     ).toEqual({
       requestedMaxTokens: 2048,
       configuredMaxTokens: 32768,
+      fixedTokens: 5000,
+      protectedTokens: 2000,
+      protectedToolStepTokens: 1000,
       nested: { effective_max_tokens: 512 },
       items: [{ effectiveMaxTokens: 0, accessToken: "[Redacted]" }],
       token: "[Redacted]",

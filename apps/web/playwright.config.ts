@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { isRealSandboxProvider } from "./e2e/helpers/helpers";
 
@@ -5,80 +7,57 @@ const webPort = Number(process.env.WEB_PORT ?? 5173);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${webPort}`;
 const realSandbox = isRealSandboxProvider();
 const boatSandbox = process.env.SANDBOX_PROVIDER === "boat";
-// Pull-request CI leaves visual and edge-case coverage to the nightly run: these whole files, plus
-// any test tagged @nightly. Unit and Postgres suites already cover their behavior.
+// Pull-request CI runs a focused smoke suite of core user journeys to keep PR feedback around
+// two minutes; all remaining feature, visual, and edge-case specs (plus any test tagged @nightly)
+// run every night in nightly-verification.yml.
 const skipNightly = Boolean(process.env.E2E_SKIP_NIGHTLY);
-// CI pulls these into their own jobs so they do not share a shard with each other and set the floor.
+// Nightly pulls these long specs into their own jobs so they do not share a shard and set the floor.
 const skipHeavy = process.env.E2E_SKIP_HEAVY === "1";
 const heavySpecs = ["page-browser", "pages"];
-const nightlySpecs = [
-  "activity-list",
-  "agent-connection-approval",
-  "app-marks",
-  "artifacts-tab",
-  "avatar-indicator-bounds",
-  "avatar-motion",
-  "avatar-studio",
-  "bot-organization",
-  "chart-export",
-  "chart-links",
-  "chat-header",
-  "chat-progress-messages",
-  "choice-card",
-  "collapsible-sidebar-sections",
-  "command-palette",
-  "computer-needs-you-card",
-  "computer-update",
-  "computers-unavailable",
-  "desktop-update",
-  "direct-mcp-integrations",
-  "fetch-approval-card",
-  "gallery",
-  "knowledge-panel",
-  "link-favicons",
-  "load-failure",
-  "login-card",
-  "logo-avatar-motion-conformance",
-  "logo-avatars",
-  "markdown-diagram",
-  "markdown-table",
-  "message-hover-actions",
-  "message-jump",
-  "message-quote",
-  "messaging-settings",
-  "mobile-sidebar-swipe",
-  "model-header-discovery",
-  "nav-links",
-  "new-bot-ux",
-  "readable-names",
-  "resizable-side-panel",
-  "run-failure",
-  "settings-shell",
-  "sidebar-created-bots",
-  "sidebar-density",
-  "sidebar-mini-resize",
-  "sidebar-search",
-  "subagent-card",
-  "time-separators-replies",
-  "tool-activity",
-  "ui-appearance",
-  "ui-locale",
+const prSmokeSpecs = [
+  "golden.spec.ts",
+  "account/first-account-setup.spec.ts",
+  "approvals/consequential-approval.spec.ts",
+  "bots/bot-crud.spec.ts",
+  "bots/routine-execution.spec.ts",
+  "calls/call-controls.spec.ts",
+  "chat/artifact-preview.spec.ts",
+  "chat/composer-slash.spec.ts",
+  "chat/group-chats.spec.ts",
+  "chat/peer-messages.spec.ts",
+  "chat/stop-by-message.spec.ts",
+  "computers/computer-boot-leave.spec.ts",
+  "pages/page-web-app.spec.ts",
+  "settings/integration-setup.spec.ts",
+  "shell/space-switch.spec.ts",
+  "spaces/spaces.spec.ts",
 ];
 // GitHub Actions shards the suite; each shard writes a blob that the merge job turns into one report.
+const blobOptions = process.env.E2E_SHARD_NAME
+  ? { outputDir: "../../blob-report", fileName: `report-${process.env.E2E_SHARD_NAME}.zip` }
+  : { outputDir: "../../blob-report" };
 const reporters = [
   ...(process.env.CI ? ([["github"]] as const) : []),
   ["list"] as const,
   process.env.GITHUB_ACTIONS
-    ? (["blob", { outputDir: "../../blob-report" }] as const)
+    ? (["blob", blobOptions] as const)
     : (["html", { open: "never", outputFolder: "../../playwright-report" }] as const),
 ];
 
-const ignoredSpecs = [...(skipNightly ? nightlySpecs : []), ...(skipHeavy ? heavySpecs : [])].map(
-  (name) => `**/${name}.spec.ts`,
-);
+const ignoredSpecs = skipHeavy ? heavySpecs.map((name) => `**/${name}.spec.ts`) : [];
+
+if (skipNightly) {
+  const missing = prSmokeSpecs.filter(
+    (spec) => !existsSync(path.join(import.meta.dirname, "e2e", spec)),
+  );
+  if (missing.length) {
+    throw new Error(`Missing prSmokeSpecs entries in apps/web/e2e: ${missing.join(", ")}`);
+  }
+}
 
 export default defineConfig({
   testDir: "./e2e",
+  testMatch: skipNightly ? prSmokeSpecs : undefined,
   testIgnore: ignoredSpecs.length ? ignoredSpecs : undefined,
   grepInvert: skipNightly ? /@nightly/ : undefined,
   forbidOnly: Boolean(process.env.CI),

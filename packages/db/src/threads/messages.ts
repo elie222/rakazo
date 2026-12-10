@@ -10,6 +10,26 @@ import {
 } from "../database/transaction-retry.js";
 import { markThreadReadForAuthor, markThreadUnreadForMembers } from "./thread-reads.js";
 
+/** Find a newer message that supersedes a failed reply. Saved peer updates carry no work. */
+export function findNewerReplyInput(
+  tx: Pick<Prisma.TransactionClient, "message">,
+  { threadId, afterSeq }: { threadId: string; afterSeq: number },
+) {
+  return tx.message.findFirst({
+    where: {
+      threadId,
+      role: "user",
+      seq: { gt: afterSeq },
+      NOT: {
+        runId: null,
+        authorUserId: null,
+        blocks: { array_contains: [{ kind: "bot_message_received" }] },
+      },
+    },
+    select: { id: true },
+  });
+}
+
 /** The passages a stored reply quotes, for showing it; none when the column is empty or unreadable. */
 export function storedReplyQuotes(message: { id: string; replyQuotes?: unknown }): ReplyQuote[] {
   if (message.replyQuotes == null) return [];

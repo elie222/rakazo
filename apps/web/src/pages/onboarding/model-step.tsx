@@ -299,7 +299,7 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
             className="mt-2 px-0 text-muted-foreground"
             onClick={() => {
               setManualModelId(false);
-              setModelId(probeModels[0] ?? "");
+              setModelId("");
             }}
           >
             <Trans>Use a found model</Trans>

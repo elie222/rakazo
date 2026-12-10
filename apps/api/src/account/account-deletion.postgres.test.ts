@@ -253,6 +253,34 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     }
   }
 
+  /** A collection with a record, and a lesson on the bot that stays; private when memberUserId is set. */
+  async function collectionAndLesson(userId: string, memberUserId: string | null) {
+    const collection = await system.collection.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        name: "Contacts",
+        createdByUserId: userId,
+        memberUserId,
+        fields: [],
+        views: [],
+      },
+    });
+    await system.collectionRecord.create({
+      data: { spaceId: ids.sharedSpace, collectionId: collection.id, values: {} },
+    });
+    const lesson = await system.taughtSkill.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        botId: ids.stayerBot,
+        userId,
+        memberUserId,
+        goal: "File expenses",
+        status: "saved",
+      },
+    });
+    return { collectionId: collection.id, lessonId: lesson.id };
+  }
+
   it("deletes every computer of the account and its own spaces, and only its folders elsewhere", async () => {
     const legacyKey = legacyTeamHomeKey(ids.sharedSpace);
     const legacyStorage = (
@@ -331,7 +359,7 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     );
   });
 
-  it("deletes the account's private chats in Spaces that stay, and only those", async () => {
+  it("deletes the account's private chats, collections and lessons in Spaces that stay, and only those", async () => {
     const privateChat = await system.thread.create({
       data: {
         spaceId: ids.sharedSpace,
@@ -379,6 +407,10 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
         storageKey,
       },
     });
+    await collectionAndLesson(ids.leaver, ids.leaver);
+    const stayerRows = await collectionAndLesson(ids.stayer, ids.stayer);
+    // What the leaver shared with the Space stays.
+    const sharedRows = await collectionAndLesson(ids.leaver, null);
 
     // A store outage fails the deletion with the file still listed, so the retry removes it.
     const outage = vi.fn(async () => {
@@ -400,6 +432,19 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
       0,
     );
     expect(await system.memorySuggestion.count({ where: { proposerUserId: ids.leaver } })).toBe(0);
+    const inSharedSpace = { where: { spaceId: ids.sharedSpace } };
+    const keptCollections = [stayerRows.collectionId, sharedRows.collectionId].sort();
+    expect((await system.collection.findMany(inSharedSpace)).map(({ id }) => id).sort()).toEqual(
+      keptCollections,
+    );
+    expect(
+      (await system.collectionRecord.findMany(inSharedSpace))
+        .map(({ collectionId }) => collectionId)
+        .sort(),
+    ).toEqual(keptCollections);
+    expect((await system.taughtSkill.findMany(inSharedSpace)).map(({ id }) => id).sort()).toEqual(
+      [stayerRows.lessonId, sharedRows.lessonId].sort(),
+    );
   });
 
   it("finishes on a retry after a provider fails, and a third run changes nothing", async () => {

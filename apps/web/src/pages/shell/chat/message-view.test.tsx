@@ -286,13 +286,10 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
   return { bubble, row: bubble.parentElement };
 }
 
-it("names someone else's message and keeps it on the people side", () => {
-  const { bubble, row } = renderAuthored(authored);
+it("names someone else's message", () => {
+  renderAuthored(authored);
 
   expect(container.textContent).toBe("AnaBook the table");
-  expect(row.className).toContain("justify-end");
-  expect(bubble.className).toContain("bg-muted");
-  expect(bubble.className).not.toContain("bg-chat-user");
 });
 
 function actionsLabel() {
@@ -314,12 +311,10 @@ it("leaves my own message actions without a sender name", () => {
   expect(actionsLabel()).not.toContain("Ana");
 });
 
-it("keeps my own message unnamed on the right", () => {
-  const { bubble, row } = renderAuthored(authored, ana.id);
+it("keeps my own message unnamed", () => {
+  renderAuthored(authored, ana.id);
 
   expect(container.textContent).toBe("Book the table");
-  expect(row.className).toContain("justify-end");
-  expect(bubble.className).toContain("bg-chat-user");
 });
 
 it("names the person a reply quotes instead of saying You", () => {

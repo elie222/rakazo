@@ -243,30 +243,36 @@ export async function recordEffect(
   // Only a pre-fix row can be the answer here, and the modern-key test is a cheap string
   // comparison while `stableJsonValue` serializes the whole stored request. This runs on every
   // tool call, so testing the key first keeps a long run from re-serializing its own history.
-  const prior = await deps.prisma.externalEffect.findMany({
+  // Reading the keys alone also keeps it from loading the request and result of every earlier
+  // effect of this tool, a transfer that grows with the square of the run's length.
+  const priorKeys = await deps.prisma.externalEffect.findMany({
     where: { runId: run.id, spaceId: run.spaceId, kind },
     orderBy: { createdAt: "asc" },
+    select: { id: true, idempotencyKey: true },
   });
-  const legacy =
-    expectedRequest === undefined
-      ? undefined
-      : prior.find((candidate) => {
-          if (consumedIds?.has(candidate.id)) return false;
-          if (candidate.idempotencyKey === idempotencyKey) return false;
-          if (
-            candidate.runId !== run.id ||
-            candidate.spaceId !== run.spaceId ||
-            candidate.kind !== kind
-          )
-            return false;
-          // Live later occurrences use a new modern key; do not steal an earlier modern row.
-          if (isToolEffectIdempotencyKey(candidate.idempotencyKey, run.id, kind)) return false;
-          try {
-            return stableJsonValue(candidate.request) === expectedRequest;
-          } catch {
-            return false;
-          }
+  const legacyIds = priorKeys.flatMap((candidate) => {
+    if (consumedIds?.has(candidate.id)) return [];
+    if (candidate.idempotencyKey === idempotencyKey) return [];
+    // Live later occurrences use a new modern key; do not steal an earlier modern row.
+    if (isToolEffectIdempotencyKey(candidate.idempotencyKey, run.id, kind)) return [];
+    return [candidate.id];
+  });
+  const legacyRows =
+    expectedRequest === undefined || legacyIds.length === 0
+      ? []
+      : await deps.prisma.externalEffect.findMany({
+          where: { id: { in: legacyIds }, runId: run.id, spaceId: run.spaceId, kind },
+          orderBy: { createdAt: "asc" },
         });
+  // `consumedIds` can grow while those rows load, so a parallel call's claim is honored here.
+  const legacy = legacyRows.find((candidate) => {
+    if (consumedIds?.has(candidate.id)) return false;
+    try {
+      return stableJsonValue(candidate.request) === expectedRequest;
+    } catch {
+      return false;
+    }
+  });
   if (legacy) {
     consumedIds?.add(legacy.id);
     await deps.events.append({

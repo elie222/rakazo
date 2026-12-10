@@ -11,7 +11,7 @@ import { PersonSchema } from "./person.js";
  * Bots are included so clients can keep every space visible without granting
  * those bots access to the currently active space.
  */
-export const SpaceBotSchema = ListedBotSchema.pick({
+const SpaceBotSchema = ListedBotSchema.pick({
   id: true,
   spaceId: true,
   name: true,
@@ -144,6 +144,7 @@ export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
 /** What a Space change signal tells apps to read again; each is a `notifications.subscribe` frame. */
 export const SpaceChangeKind = z.enum([
   "computerUpdates",
+  "browserRouting",
   "capabilities",
   "deploymentModel",
   "runs",
@@ -153,6 +154,9 @@ export const SpaceChangeKind = z.enum([
   "board",
   "meetingCalendar",
   "pages",
+  "pins",
+  "collections",
+  "mail",
   "nativeCalendar",
   "preferences",
   "memory",

@@ -3,6 +3,7 @@ import type { ThreadEvents } from "@rakazo/db";
 import { retryWhileDatabaseUnavailable } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { createBrowserProvider } from "../../browser/browser-provider-factory.js";
+import { createCredentialProxyProvider } from "../../credential-proxy/credential-proxy-factory.js";
 import { createMediaGenerationProvider } from "../../media/media-generation-factory.js";
 import { createPaidServiceProvider } from "../../payments/paid-services-factory.js";
 import { promptTaskCallback } from "../../tasks/task-callbacks.js";
@@ -31,6 +32,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
   const web = executorDeps.web ?? createWebProvider();
   const mediaGeneration = executorDeps.mediaGeneration ?? createMediaGenerationProvider();
   const paidServices = executorDeps.paidServices ?? createPaidServiceProvider();
+  const credentialProxy = executorDeps.credentialProxy ?? createCredentialProxyProvider();
   const browser =
     executorDeps.browser ?? createBrowserProvider(undefined, { sandbox: executorDeps.sandbox });
   const resolveConnectedModel = resolveConnectedRunModel.bind(undefined, executorDeps);
@@ -69,6 +71,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
     web,
     mediaGeneration,
     paidServices,
+    credentialProxy,
     browser,
     resolveConnectedModel,
   };

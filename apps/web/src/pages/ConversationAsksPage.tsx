@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { LoginFieldInput, MessageBlock, ThreadMessage } from "@rakazo/contracts";
 import { PAGE_WEB_APP_SPACE_PARAM } from "@rakazo/contracts";
+import { followStream } from "@rakazo/core";
 import { buttonVariants } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft } from "lucide-react";
@@ -9,7 +10,6 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AskCard } from "../components/messages/AskCard";
 import { PageLoading } from "../components/PageLoading";
 import { WindowChrome } from "../components/WindowChrome";
-import { followStream } from "../lib/query/follow-stream";
 import { useSpaceQueries } from "../lib/query/query";
 import { SpaceRpcProvider, useSpaceRpc } from "../lib/query/space-rpc";
 

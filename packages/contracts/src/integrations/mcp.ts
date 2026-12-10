@@ -171,6 +171,12 @@ export function parseMcpOAuthAuthorizationParams(value: string): Record<string, 
 export const McpSourcePresetSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** Short plain-language summary shown on the preset row and connect view. */
+  description: z.string().optional(),
+  /** Bundled icon (e.g. inline SVG data URI) so built-in presets need no external fetch. */
+  logo: z.string().optional(),
+  /** Official product site used as fallback to resolve the preset's icon. */
+  site: z.string().url().optional(),
   /** Fixed endpoint; omitted when the person enters their own. */
   url: z.string().url().optional(),
   /** Endpoint filled in for the person to keep or change, when `url` is not fixed. */
@@ -179,6 +185,8 @@ export const McpSourcePresetSchema = z.object({
   /** The server signs the person in itself (OAuth), so no token is asked for. Otherwise
    * the preset connects with a bearer token. */
   signIn: z.boolean().optional(),
+  /** A public server that takes no credential. */
+  noAuth: z.boolean().optional(),
   featured: z.boolean().optional(),
   credentialHelpUrl: z.url({ protocol: /^https$/ }).optional(),
 });
@@ -293,6 +301,21 @@ export const McpServerConfigInput = z.discriminatedUnion("transport", [
 ]);
 export type McpServerConfigInput = z.infer<typeof McpServerConfigInput>;
 
+/** Another account at a remote server's address, signed in with its own OAuth client. */
+export const McpServerAccountInput = z.object({
+  /** The server to add an account to. */
+  id: Id,
+  /** What tells this account apart, e.g. "Work". */
+  name: z.string().trim().min(1).max(60),
+  /** The account's own headers, e.g. its API key; the parent's are never copied. */
+  headers: McpHeadersSchema.default({}),
+  oauthClient: McpOAuthClientInput,
+  /** The parent address the form opened with; credentials are refused if the server moved. */
+  expectedEndpoint: z.string().url().optional(),
+  expectedTransport: z.enum(["streamable_http", "sse"]).optional(),
+});
+export type McpServerAccountInput = z.infer<typeof McpServerAccountInput>;
+
 /**
  * Last observed launch/discovery outcome of an MCP server. `installing` covers a stdio
  * package being prepared; `unknown` means nothing has tried to reach the server yet.
@@ -333,6 +356,8 @@ export const McpServerSchema = z.object({
   oauthAuthorizationServer: z.string().nullable().optional(),
   /** The canonical OAuth callback URL this deployment accepts for pre-registered clients. */
   oauthRedirectUri: z.string().url().optional(),
+  /** The server this one is another account of: same address, its own sign-in. */
+  accountOfId: Id.nullable().optional(),
   health: McpServerHealthSchema,
   enabled: z.boolean(),
   /** Keep this server's tool results whole instead of cutting them to fit context. */
