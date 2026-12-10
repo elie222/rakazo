@@ -99,8 +99,19 @@ async function conversationHistory(
     storedSourceSeq?: number;
     transcriptSeq?: number;
     compactedUpToSeq?: number | null;
+    /** A helper's result wake, continuing run-1's request. */
+    helperWake?: boolean;
   } = {},
 ) {
+  const request = { id: "run-1", sourceMessageId: options.sourceMessageId ?? "message-2" };
+  const run = options.helperWake
+    ? {
+        id: "run-wake",
+        trigger: "helper_result",
+        sourceMessageId: null,
+        delegatedFromRunId: "run-helper",
+      }
+    : { ...request, trigger: "messaging", delegatedFromRunId: null };
   const { compactedHistory } = await readThreadHistory(
     {
       deps: {
@@ -117,15 +128,12 @@ async function conversationHistory(
           },
         },
       },
-      run: {
-        id: "run-1",
-        trigger: "messaging",
-        sourceMessageId: options.sourceMessageId ?? "message-2",
-      },
+      run,
     } as unknown as ReadHistoryInput[0],
     {
       records: {
         bot: { id: "bot" },
+        conversationRun: options.helperWake ? request : run,
         historyReach: "all",
         replaysToolHistory: false,
         messages: [...messages].reverse(),
@@ -175,6 +183,23 @@ describe("team-chat conversation history", () => {
       { sourceMessageId: "message-4", transcriptSeq: 2 },
     );
     expect(history.map((message) => message.seq)).toEqual([1, 2, 4, 5]);
+  });
+
+  it("lets a helper's result wake read its request's turn and leave later requests out", async () => {
+    // 1 earlier message, 2 the request, 3 its run's reply, 4 a later request's prompt, 5 the
+    // helper's question, 6 the wake's own reply.
+    const { history } = await conversationHistory(
+      [
+        chatMessage(1, "user"),
+        chatMessage(2, "user", "run-1"),
+        chatMessage(3, "bot", "run-1"),
+        chatMessage(4, "user", "run-2"),
+        chatMessage(5, "bot", "run-helper"),
+        chatMessage(6, "bot", "run-wake"),
+      ],
+      { helperWake: true },
+    );
+    expect(history.map((message) => message.seq)).toEqual([1, 2, 3, 5, 6]);
   });
 
   it("finds a request that fell out of the loaded window", async () => {
