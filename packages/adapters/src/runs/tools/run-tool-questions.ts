@@ -79,8 +79,9 @@ async function askInRun(
       threadId: run.threadId,
     }),
   );
-  // The card stays answerable in the app if the chat app cannot be reached.
-  if (chat) await bestEffort("tool question chat", chat(message.id));
+  // The card stays answerable in the app if the chat app cannot be reached, and a slow send does
+  // not hold up the wait: buttons posted after the question closes are left off.
+  if (chat) void bestEffort("tool question chat", chat(message.id));
   const ref = { spaceId: run.spaceId, threadId: message.threadId, messageId: message.id };
   const take = async (expire: boolean): Promise<ToolQuestionAnswer | undefined> => {
     const { answer, seq } = await takeToolQuestionAnswer(deps.prisma, ref, { expire });
