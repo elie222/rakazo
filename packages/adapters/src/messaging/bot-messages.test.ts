@@ -800,7 +800,20 @@ describe("messaging another bot", () => {
     ],
   };
 
-  it.each(["result", "fyi"] as const)("links a %s to the still-open request", async (intent) => {
+  const reportFile = {
+    kind: "file" as const,
+    artifactId: "artifact-report",
+    name: "report.txt",
+    mimeType: "text/plain",
+    size: 42,
+  };
+
+  it.each([
+    { intent: "result" as const, delivery: "no files", options: {} },
+    { intent: "fyi" as const, delivery: "no files", options: {} },
+    { intent: "fyi" as const, delivery: "an attachment", options: { files: [reportFile] } },
+    { intent: "fyi" as const, delivery: "a shared path", options: { hasSharedFiles: true } },
+  ])("links a $intent with $delivery to the still-open request", async ({ intent, options }) => {
     const harness = deps({
       ...updateExchange,
       replyParentRunId: "peer-run",
@@ -827,6 +840,7 @@ describe("messaging another bot", () => {
       bot_id: "bot-target",
       message: "The appointment is on Friday.",
       intent,
+      ...options,
     });
 
     expect(harness.tx.message.create).toHaveBeenCalledWith(
@@ -1130,26 +1144,19 @@ describe("messaging another bot", () => {
 
   it("delivers a returning FYI with a file as its own receipt", async () => {
     const harness = deps(updateExchange);
-    const file = {
-      kind: "file" as const,
-      artifactId: "artifact-report",
-      name: "report.txt",
-      mimeType: "text/plain",
-      size: 42,
-    };
 
     await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
       bot_id: "bot-target",
       message: "Here is the report.",
       intent: "fyi",
-      files: [file],
+      files: [reportFile],
     });
 
     expect(harness.tx.message.create).toHaveBeenLastCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           replyToMessageId: undefined,
-          blocks: expect.arrayContaining([file]),
+          blocks: expect.arrayContaining([reportFile]),
         }),
       }),
     );

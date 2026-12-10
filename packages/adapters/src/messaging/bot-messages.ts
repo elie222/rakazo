@@ -306,9 +306,17 @@ export async function messageBot(
 
   const files = input.files ?? [];
   const hasFiles = files.length > 0 || input.hasSharedFiles === true;
-  const proposedReplyTo =
+  const quietSource = isQuietPeerUpdate(sourceContext?.intent);
+  const returningUpdate =
+    returnFrom === undefined &&
     sourceContext?.fromBotId === target.id &&
-    (intent !== "fyi" || (!hasFiles && isQuietPeerUpdate(sourceContext.intent)))
+    sourceContext.repliesToOwnUpdate &&
+    quietSource &&
+    isQuietPeerUpdate(intent);
+  const returningFyi = intent === "fyi" && returningUpdate;
+  const keepPeerReply = intent !== "fyi" || (!hasFiles && quietSource);
+  const proposedReplyTo =
+    sourceContext?.fromBotId === target.id && (keepPeerReply || returningFyi)
       ? sourceContext.returnToMessageId
       : undefined;
   const outboundBlock: MessageBlock = {
@@ -411,15 +419,7 @@ export async function messageBot(
               select: { id: true, runId: true },
             })
           : null;
-        const replyToPeer = peerReply?.id;
-        const returningUpdate =
-          returnFrom === undefined &&
-          sourceContext?.fromBotId === target.id &&
-          sourceContext.repliesToOwnUpdate &&
-          isQuietPeerUpdate(sourceContext.intent) &&
-          isQuietPeerUpdate(intent) &&
-          !hasFiles;
-        const returningFyi = intent === "fyi" && returningUpdate;
+        const replyToPeer = keepPeerReply ? peerReply?.id : undefined;
         // An FYI can only answer a request evidenced by the incoming update's own exchange.
         const peerRun =
           returningFyi && peerReply?.runId
@@ -452,6 +452,7 @@ export async function messageBot(
         // update to an update. Requests, their answers and attachments still wake the peer.
         const stopUpdateLoop =
           returningUpdate &&
+          !hasFiles &&
           inferredRequestId === undefined &&
           !(await runTurnedToUser(tx, run, {
             includeQueuedMessages: false,
