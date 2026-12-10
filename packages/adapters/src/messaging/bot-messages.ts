@@ -137,9 +137,14 @@ async function findOpenRequestTo(
   let unlinkedResults = 0;
   const priorFyiIds = new Set<string>();
   const truncated = recent.length > OPEN_REQUEST_LOOKBACK;
-  for (const message of recent.slice(0, OPEN_REQUEST_LOOKBACK)) {
-    const { blocks, intact } = readMessageBlocks(message);
-    if (!intact) return "unknown";
+  const isRequestToPeer = (block: MessageBlock) =>
+    block.kind === "bot_message_sent" &&
+    block.toBotId === peerBotId &&
+    isQuietPeerRequest(block.intent);
+  const recordPeerReceipts = (
+    message: { id: string; replyToMessageId: string | null },
+    blocks: readonly MessageBlock[],
+  ) => {
     for (const block of blocks) {
       if (block.kind === "bot_message_received" && block.fromBotId === peerBotId) {
         if (
@@ -155,35 +160,71 @@ async function findOpenRequestTo(
           if (message.replyToMessageId) answered.add(message.replyToMessageId);
           else unlinkedResults += 1;
         }
-      } else if (
-        block.kind === "bot_message_sent" &&
-        block.toBotId === peerBotId &&
-        (block.intent === undefined || block.intent === "request" || block.intent === "question")
-      ) {
-        const explicitlyAnswered = answered.has(message.id);
-        const open = !explicitlyAnswered && unlinkedResults === 0;
-        if (message.id === requestId || (requestId === undefined && open)) {
-          if (!open) return "none";
-          const priorRelay =
-            priorFyiIds.size > 0
-              ? await prisma.run.findFirst({
-                  where: {
-                    threadId,
-                    sourceMessageId: { in: [...priorFyiIds] },
-                    trigger: "bot_message",
-                    status: { in: [...ACTIVE_RUN_STATUSES, "completed"] },
-                  },
-                  select: { id: true },
-                })
-              : null;
-          return priorRelay ? "none" : { id: message.id };
-        }
-        if (!explicitlyAnswered && unlinkedResults > 0) unlinkedResults -= 1;
       }
+    }
+  };
+  let openRequestId: string | undefined;
+  for (const message of recent.slice(0, OPEN_REQUEST_LOOKBACK)) {
+    const { blocks, intact } = readMessageBlocks(message);
+    if (!intact) return "unknown";
+    recordPeerReceipts(message, blocks);
+    if (blocks.some(isRequestToPeer)) {
+      const explicitlyAnswered = answered.has(message.id);
+      const open = !explicitlyAnswered && unlinkedResults === 0;
+      if (message.id === requestId || (requestId === undefined && open)) {
+        if (!open) return "none";
+        openRequestId = message.id;
+        break;
+      }
+      if (!explicitlyAnswered && unlinkedResults > 0) unlinkedResults -= 1;
     }
     if (message.id === requestId) return "none";
   }
-  return truncated ? "unknown" : "none";
+
+  if (openRequestId === undefined) {
+    if (!truncated) return "none";
+    if (requestId === undefined) return "unknown";
+    if (answered.has(requestId)) return "none";
+    // A request linked by this exchange stays reachable after newer receipts fill the scan.
+    const request = await prisma.message.findUnique({
+      where: { id: requestId, threadId },
+      select: {
+        id: true,
+        blocks: true,
+        replies: {
+          where: { threadId, blocks: { array_contains: [{ kind: "bot_message_received" }] } },
+          orderBy: { seq: "desc" },
+          take: OPEN_REQUEST_LOOKBACK,
+          select: { id: true, blocks: true, replyToMessageId: true },
+        },
+      },
+    });
+    if (!request) return "none";
+    const { blocks, intact } = readMessageBlocks(request);
+    if (!intact) return "unknown";
+    if (!blocks.some(isRequestToPeer)) return "none";
+    for (const reply of request.replies) {
+      const receipt = readMessageBlocks(reply);
+      if (!receipt.intact) return "unknown";
+      recordPeerReceipts(reply, receipt.blocks);
+    }
+    if (answered.has(requestId)) return "none";
+    openRequestId = request.id;
+  }
+
+  const priorRelay =
+    priorFyiIds.size > 0
+      ? await prisma.run.findFirst({
+          where: {
+            threadId,
+            sourceMessageId: { in: [...priorFyiIds] },
+            trigger: "bot_message",
+            status: { in: [...ACTIVE_RUN_STATUSES, "completed"] },
+          },
+          select: { id: true },
+        })
+      : null;
+  return priorRelay ? "none" : { id: openRequestId };
 }
 
 // A first FYI is not an answer. For a later reply, its originating run can still identify

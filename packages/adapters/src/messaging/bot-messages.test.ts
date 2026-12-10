@@ -1005,6 +1005,38 @@ describe("messaging another bot", () => {
     });
   });
 
+  it.each([false, true])(
+    "checks for a prior result outside the history scan (%s)",
+    async (answered) => {
+      const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
+      harness.tx.run.findFirst.mockResolvedValueOnce({ id: run.id }).mockResolvedValueOnce({
+        sourceMessage: { replyToMessageId: originalRequest.id },
+      });
+      harness.tx.message.findMany.mockImplementation(async ({ where }) =>
+        where.runId === run.id ? [] : recentReceipts,
+      );
+      const findMessage = harness.tx.message.findUnique.getMockImplementation();
+      const priorResult = {
+        id: "previous-result",
+        blocks: [{ ...statusReceipt, intent: "result" }],
+        replyToMessageId: originalRequest.id,
+      };
+      harness.tx.message.findUnique.mockImplementation(async (args) =>
+        args.where?.id === originalRequest.id
+          ? { ...originalRequest, replies: answered ? [priorResult] : [] }
+          : findMessage?.(args),
+      );
+
+      await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+        bot_id: "bot-target",
+        message: "The appointment is on Friday.",
+        intent: "fyi",
+      });
+
+      expect(harness.tx.run.create).toHaveBeenCalledTimes(answered ? 0 : 1);
+    },
+  );
+
   it("marks a returning FYI unread when it wakes a peer and request history is incomplete", async () => {
     const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
     harness.tx.run.findFirst.mockResolvedValueOnce({ id: run.id }).mockResolvedValueOnce({
