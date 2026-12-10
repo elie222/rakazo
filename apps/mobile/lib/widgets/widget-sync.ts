@@ -5,76 +5,47 @@ import {
   snapshotSessionToken,
   subscribeSessionGeneration,
 } from "../api/session";
-import { subscribeAppState } from "../platform/app-foreground";
 import type { WidgetSnapshot } from "./widget-snapshot";
-import { widgetSnapshotContent } from "./widget-snapshot";
-
-type NativeWidgets = {
-  /** Saves the snapshot, writes the photos it names that are new, and deletes the rest. */
-  writeWidgetSnapshot?(json: string | null, images: Record<string, string>): void;
-};
+import type { InboxRead } from "./widget-writer";
+import { CHOICE_LIFETIME_MS, chosenWidgetBots, createWidgetWriter } from "./widget-writer";
 
 // Only the iOS build of the module has these, so elsewhere every call does nothing.
-const native = requireOptionalNativeModule<NativeWidgets>("RakazoNotifications");
+const native = requireOptionalNativeModule<{
+  writeWidgetSnapshot?(json: string | null, images: Record<string, string>): void;
+  widgetSnapshotPatchedAt?(): number;
+  widgetChoices?(maxAge: number): Record<string, number>;
+}>("RakazoNotifications");
 
-let written: string | null = null;
-// The last snapshot built, rewritten when the app opens: a push may have patched the saved one.
-let latest: { snapshot: WidgetSnapshot; images: ReadonlyMap<string, string> } | null = null;
-// Photos already handed over in this process; the module keeps any file it still has.
-const writtenImages = new Set<string>();
-// A snapshot built before the last sign-out must not bring the old account back.
-let clearedAt = -1;
+const writer = native?.writeWidgetSnapshot
+  ? createWidgetWriter(
+      {
+        write: (json, images) => native.writeWidgetSnapshot?.(json, images),
+        patchedAt: () => native.widgetSnapshotPatchedAt?.() ?? 0,
+      },
+      {
+        generation: currentSessionGeneration,
+        readyGeneration: currentReadySessionGeneration,
+        token: () => snapshotSessionToken(),
+        subscribe: subscribeSessionGeneration,
+      },
+    )
+  : null;
 
-/** Hands the App Group the bots the widgets draw, writing only when something they show changed. */
+/** Hands the App Group the bots the widgets draw, from an inbox read the session still owns. */
 export function syncWidgetSnapshot(
   snapshot: WidgetSnapshot,
   images: ReadonlyMap<string, string>,
-  generation: number,
+  read: InboxRead,
 ): void {
-  if (!native?.writeWidgetSnapshot || generation !== currentSessionGeneration()) return;
-  if (generation === clearedAt) return;
-  latest = { snapshot, images };
-  const content = widgetSnapshotContent(snapshot);
-  if (content === written) return;
-  written = content;
-  const fresh: Record<string, string> = {};
-  for (const [file, dataUrl] of images) {
-    if (!writtenImages.has(file)) fresh[file] = dataUrl;
-    writtenImages.add(file);
-  }
-  native.writeWidgetSnapshot(JSON.stringify(snapshot), fresh);
+  writer?.write(snapshot, images, read);
 }
 
-function clearWidgetSnapshot(): void {
-  clearedAt = currentSessionGeneration();
-  written = null;
-  latest = null;
-  writtenImages.clear();
-  native?.writeWidgetSnapshot?.(null, {});
-}
-
-/**
- * Clears the widgets, their bots and photos, when the user signs out, and writes the inbox's bots
- * again whenever the app opens, which also refreshes the times the widgets show.
- */
+/** Clears the widgets, their bots and photos, whenever the app finds itself signed out. */
 export function startWidgetSync(): () => void {
-  if (!native?.writeWidgetSnapshot) return () => undefined;
-  const sessions = subscribeSessionGeneration(() => {
-    const generation = currentSessionGeneration();
-    // Only a finished change counts; a keychain read that failed says nothing about the account.
-    if (currentReadySessionGeneration() !== generation) return;
-    void snapshotSessionToken().then((session) => {
-      if (generation !== currentSessionGeneration()) return;
-      if (session.ok && !session.value) clearWidgetSnapshot();
-    });
-  });
-  const opens = subscribeAppState((state) => {
-    if (state !== "active" || !latest) return;
-    written = null;
-    syncWidgetSnapshot(latest.snapshot, latest.images, currentSessionGeneration());
-  });
-  return () => {
-    sessions();
-    opens();
-  };
+  return writer?.start() ?? (() => undefined);
+}
+
+/** The bots widgets and the Talk to Bot control were set to show. */
+export function widgetChoices(): ReadonlySet<string> {
+  return chosenWidgetBots(native?.widgetChoices?.(CHOICE_LIFETIME_MS) ?? {}, Date.now());
 }

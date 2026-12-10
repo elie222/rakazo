@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { BOT_AVATAR_FILE_PATH } from "@rakazo/contracts";
 import { botPortrait, SHIPPED_BOT_AVATAR_SHAPE_KEYS } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
@@ -15,15 +13,8 @@ const avatar = (
   return { result, paths, images };
 };
 const photo = `data:image/png;base64,${Buffer.from("a photo").toString("base64")}`;
-// The names the notifications module writes; anything else it skips.
-const nativeName = new RegExp(
-  readFileSync(
-    join(import.meta.dirname, "../../modules/rakazo-notifications/ios/RakazoWidgetSnapshot.swift"),
-    "utf8",
-  )
-    .match(/name\.range\(of: "([^"]+)"/)![1]!
-    .replaceAll("\\\\", "\\"),
-);
+// The only names the native store writes (WidgetSnapshotStore.writeImages); it skips the rest.
+const nativeName = /^[a-z0-9-]+\.jpg$/;
 
 describe("widget avatar", () => {
   it("draws every shipped shape, the logo and organic bodies with their eyes", () => {

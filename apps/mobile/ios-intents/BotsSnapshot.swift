@@ -7,8 +7,14 @@ struct BotsSnapshot: Codable {
   enum State: String, Codable { case waiting, working, idle }
 
   /// Whether message text may show: never, only while the phone is unlocked, or always. It
-  /// follows the app's Show Previews setting for notifications.
-  enum Previews: String, Codable { case never, unlocked, always }
+  /// follows the app's Show Previews setting for notifications. Ordered from the strictest.
+  enum Previews: String, Codable, CaseIterable, Comparable {
+    case never, unlocked, always
+
+    static func < (lhs: Self, rhs: Self) -> Bool {
+      allCases.firstIndex(of: lhs)! < allCases.firstIndex(of: rhs)!
+    }
+  }
 
   struct Avatar: Codable {
     enum Kind: String, Codable { case art, image, plain }
@@ -27,6 +33,8 @@ struct BotsSnapshot: Codable {
   struct Bot: Codable, Identifiable {
     var id: String
     var spaceId: String
+    /// The chat the inbox row opens.
+    var threadId: String?
     var name: String
     var state: State
     var unread: Bool?
@@ -38,20 +46,13 @@ struct BotsSnapshot: Codable {
     var avatar: Avatar?
 
     /// Opens this bot's chat, the same link a notification opens.
-    var link: URL? {
-      var parts = URLComponents()
-      parts.scheme = "rakazo"
-      parts.host = "thread"
-      parts.queryItems = [
-        URLQueryItem(name: "botId", value: id), URLQueryItem(name: "spaceId", value: spaceId),
-      ]
-      return parts.url
-    }
+    var link: URL? { BotsSnapshot.chatLink(botId: id, spaceId: spaceId) }
   }
 
   var apiBase: String
   var userId: String
   var updatedAt: Date
+  /// Missing means unknown, which shows no text: see `allowed`.
   var previews: Previews?
   /// Bots waiting on the user, including those past the list.
   var waiting: Int
@@ -60,22 +61,36 @@ struct BotsSnapshot: Codable {
   var bots: [Bot]
 }
 
+/// The App Group the app, its widgets and its extensions share. plugins/with-app-intents.js owns
+/// the name and writes it into each target's Info.plist.
+enum AppGroup {
+  static var id: String? { Bundle.main.object(forInfoDictionaryKey: "RakazoAppGroup") as? String }
+  static var defaults: UserDefaults? { id.flatMap { UserDefaults(suiteName: $0) } }
+}
+
 extension BotsSnapshot {
   private static let key = "rakazo.widget_snapshot"
+  /// Read by the app (lib/widgets/widget-sync.ts), which keeps these bots in the snapshot.
+  private static let choicesKey = "rakazo.widget_choices"
 
-  /// The app's group is "group.<bundle id>"; the extension's id is the app's plus ".widgets".
-  static var appGroup: String? {
-    guard let bundle = Bundle.main.bundleIdentifier,
-      let app = bundle.components(separatedBy: ".widgets").first
-    else { return nil }
-    return "group.\(app)"
+  static var defaults: UserDefaults? { AppGroup.defaults }
+
+  /// A bot's chat in the app, the same link a notification opens.
+  static func chatLink(botId: String, spaceId: String?) -> URL? {
+    var parts = URLComponents()
+    parts.scheme = "rakazo"
+    parts.host = "thread"
+    parts.queryItems = [URLQueryItem(name: "botId", value: botId)]
+    if let spaceId { parts.queryItems?.append(URLQueryItem(name: "spaceId", value: spaceId)) }
+    return parts.url
   }
 
-  static var defaults: UserDefaults? { appGroup.flatMap { UserDefaults(suiteName: $0) } }
+  /// Whether message text may show; unknown shows none.
+  var allowed: Previews { previews ?? .never }
 
   /// Where the app writes the photos the snapshot names.
   static var imagesDirectory: URL? {
-    appGroup.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }?
+    AppGroup.id.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }?
       .appendingPathComponent("widget-avatars", isDirectory: true)
   }
 
@@ -96,6 +111,16 @@ extension BotsSnapshot {
       return date
     }
     return try? decoder.decode(BotsSnapshot.self, from: data)
+  }
+
+  /// Tells the app which bots a widget or the control is set to, so it keeps them in the snapshot
+  /// whatever their place in the list. The app drops marks no widget has renewed.
+  static func remember(_ chosen: [WidgetBotEntity]?) {
+    guard let chosen, !chosen.isEmpty, let defaults else { return }
+    var seen = defaults.dictionary(forKey: choicesKey) as? [String: Double] ?? [:]
+    let now = Date().timeIntervalSince1970 * 1000
+    for entity in chosen { seen[entity.botId] = now }
+    defaults.set(seen, forKey: choicesKey)
   }
 
   /// The chosen bots that still exist, in the order chosen; with none chosen, the first `count`

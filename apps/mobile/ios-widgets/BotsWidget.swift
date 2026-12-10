@@ -1,5 +1,6 @@
 import AppIntents
 import SwiftUI
+import UserNotifications
 import WidgetKit
 
 // MARK: Configuration
@@ -31,61 +32,85 @@ struct BotsEntry: TimelineEntry {
   let bots: [BotsSnapshot.Bot]
   /// The bubbles alternate between what a bot is doing and its latest message.
   let showsMessage: Bool
+  /// Set to particular bots, so an empty list means they are gone rather than none exist.
+  var chosen = false
+}
+
+extension BotsSnapshot {
+  /// The saved snapshot, showing no more text than the phone's Show Previews allows now: it can
+  /// change while the app is closed, and only the stricter of the two holds.
+  static func loadForWidget() async -> BotsSnapshot? {
+    guard var snapshot = load() else { return nil }
+    let live: Previews =
+      switch await UNUserNotificationCenter.current().notificationSettings().showPreviewsSetting {
+      case .always: .always
+      case .whenAuthenticated: .unlocked
+      default: .never
+      }
+    snapshot.previews = min(snapshot.allowed, live)
+    return snapshot
+  }
 }
 
 /// Each widget draws what the app last saved: the app rewrites it and reloads the widgets as bots
 /// change, while it is open and when a push wakes it. Entries a little apart cross-fade the
 /// summary's bubbles; after a quarter of an hour the widget reads the saved bots again.
 private func botsTimeline(
-  alternating: Bool, _ bots: (BotsSnapshot) -> [BotsSnapshot.Bot]
-) -> Timeline<BotsEntry> {
+  alternating: Bool, chosen: [WidgetBotEntity]?, count: Int
+) async -> Timeline<BotsEntry> {
   let now = Date()
-  let snapshot = BotsSnapshot.load()
-  let shown = snapshot.map(bots) ?? []
+  BotsSnapshot.remember(chosen)
+  let snapshot = await BotsSnapshot.loadForWidget()
+  let shown = snapshot?.bots(chosen, count: count) ?? []
   let alternates =
-    alternating && snapshot?.previews != .never
+    alternating && snapshot?.allowed != .never
     && shown.contains { $0.activity != nil && $0.preview != nil }
   let entries = (0..<(alternates ? 30 : 1)).map { step in
     BotsEntry(
       date: now.addingTimeInterval(Double(step) * 30), snapshot: snapshot, bots: shown,
-      showsMessage: step % 2 == 1)
+      showsMessage: step % 2 == 1, chosen: chosen?.isEmpty == false)
   }
   return Timeline(entries: entries, policy: .after(now.addingTimeInterval(15 * 60)))
 }
 
-private func botsEntry(_ bots: (BotsSnapshot) -> [BotsSnapshot.Bot], preview: Bool) -> BotsEntry {
-  let snapshot = preview ? BotsSnapshot.sample : BotsSnapshot.load()
+private func botsEntry(chosen: [WidgetBotEntity]?, count: Int, preview: Bool) async -> BotsEntry {
+  let snapshot = preview ? BotsSnapshot.sample : await BotsSnapshot.loadForWidget()
   return BotsEntry(
-    date: .now, snapshot: snapshot, bots: snapshot.map(bots) ?? [], showsMessage: false)
+    date: .now, snapshot: snapshot, bots: snapshot?.bots(chosen, count: count) ?? [],
+    showsMessage: false, chosen: !preview && chosen?.isEmpty == false)
 }
 
 struct BotsSummaryProvider: AppIntentTimelineProvider {
   func placeholder(in context: Context) -> BotsEntry {
-    botsEntry({ $0.bots(nil, count: 5) }, preview: true)
+    BotsEntry(
+      date: .now, snapshot: .sample, bots: BotsSnapshot.sample.bots(nil, count: 5),
+      showsMessage: false)
   }
 
   func snapshot(for configuration: BotsSummaryConfiguration, in context: Context) async -> BotsEntry {
-    botsEntry({ $0.bots(configuration.bots, count: 5) }, preview: context.isPreview)
+    await botsEntry(chosen: configuration.bots, count: 5, preview: context.isPreview)
   }
 
   func timeline(for configuration: BotsSummaryConfiguration, in context: Context) async -> Timeline<
     BotsEntry
   > {
-    botsTimeline(alternating: true) { $0.bots(configuration.bots, count: 5) }
+    await botsTimeline(alternating: true, chosen: configuration.bots, count: 5)
   }
 }
 
 struct BotProvider: AppIntentTimelineProvider {
   func placeholder(in context: Context) -> BotsEntry {
-    botsEntry({ $0.bots(nil, count: 1) }, preview: true)
+    BotsEntry(
+      date: .now, snapshot: .sample, bots: BotsSnapshot.sample.bots(nil, count: 1),
+      showsMessage: false)
   }
 
   func snapshot(for configuration: BotConfiguration, in context: Context) async -> BotsEntry {
-    botsEntry({ $0.bots(configuration.bot.map { [$0] }, count: 1) }, preview: context.isPreview)
+    await botsEntry(chosen: configuration.bot.map { [$0] }, count: 1, preview: context.isPreview)
   }
 
   func timeline(for configuration: BotConfiguration, in context: Context) async -> Timeline<BotsEntry> {
-    botsTimeline(alternating: false) { $0.bots(configuration.bot.map { [$0] }, count: 1) }
+    await botsTimeline(alternating: false, chosen: configuration.bot.map { [$0] }, count: 1)
   }
 }
 
@@ -95,15 +120,15 @@ extension BotsSnapshot {
     apiBase: "", userId: "", updatedAt: .now, previews: .always, waiting: 1, paths: nil,
     bots: [
       Bot(
-        id: "1", spaceId: "", name: "Planner", state: .waiting, unread: false,
+        id: "1", spaceId: "", threadId: nil, name: "Planner", state: .waiting, unread: false,
         activity: nil, preview: "Book the 9 AM train?", updatedAt: .now,
         avatar: Avatar(kind: .plain, color: "#FF9F0A")),
       Bot(
-        id: "2", spaceId: "", name: "Research", state: .working, unread: false,
+        id: "2", spaceId: "", threadId: nil, name: "Research", state: .working, unread: false,
         activity: nil, preview: "Draft is ready", updatedAt: .now,
         avatar: Avatar(kind: .plain, color: "#30B0C7")),
       Bot(
-        id: "3", spaceId: "", name: "Inbox", state: .idle, unread: true,
+        id: "3", spaceId: "", threadId: nil, name: "Inbox", state: .idle, unread: true,
         activity: nil, preview: "2 invoices paid today.", updatedAt: .now,
         avatar: Avatar(kind: .plain, color: "#AF52DE")),
     ])
@@ -156,19 +181,33 @@ private struct WidgetBackground: View {
   }
 }
 
-private struct SignedOut: View {
+/// What a widget says with no bot to draw: signed out, set to bots that are gone (archived,
+/// snoozed or deleted), or no bots at all.
+private struct NoBots: View {
+  @Environment(\.widgetFamily) private var family
+  let entry: BotsEntry
+
   var body: some View {
-    VStack(spacing: 4) {
-      Image(systemName: "bubble.left.and.bubble.right.fill").font(.title2).widgetAccentable()
-      Text("Sign in to Rakazo").font(.caption.weight(.semibold)).multilineTextAlignment(.center)
+    if family == .accessoryInline {
+      Text(message)
+    } else {
+      VStack(spacing: 4) {
+        Image(systemName: "bubble.left.and.bubble.right.fill").font(.title2).widgetAccentable()
+        Text(message).font(.caption.weight(.semibold)).multilineTextAlignment(.center)
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
+  private var message: LocalizedStringKey {
+    if entry.snapshot == nil { return "Sign in to Rakazo" }
+    return entry.chosen ? "Bot unavailable" : "No bots yet"
   }
 }
 
 extension BotsSnapshot.Bot {
   /// The bubble's words: the latest message on alternate entries, else what the bot is doing.
-  func bubble(showsMessage: Bool, previews: BotsSnapshot.Previews?) -> String? {
+  func bubble(showsMessage: Bool, previews: BotsSnapshot.Previews) -> String? {
     let message = previews == .never ? nil : preview
     if showsMessage, let message { return message }
     return activity ?? message
@@ -176,7 +215,7 @@ extension BotsSnapshot.Bot {
 
   /// Read as one: "Planner, Needs attention, Book the 9 AM train?". While the phone is locked
   /// (`redacted`), the message is read only when previews show then too.
-  func accessibilityLabel(previews: BotsSnapshot.Previews?, redacted: RedactionReasons = []) -> String {
+  func accessibilityLabel(previews: BotsSnapshot.Previews, redacted: RedactionReasons = []) -> String {
     let hidden = previews == .never || (redacted.contains(.privacy) && previews != .always)
     var parts = [name]
     if let activity { parts.append(activity) }
@@ -228,7 +267,7 @@ private struct Bubble: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let text: String
   let lines: Int
-  let previews: BotsSnapshot.Previews?
+  let previews: BotsSnapshot.Previews
 
   var body: some View {
     Text(text)
@@ -251,17 +290,14 @@ struct BotsSummaryView: View {
   let entry: BotsEntry
 
   var body: some View {
-    if let snapshot = entry.snapshot {
-      if entry.bots.isEmpty {
-        Text("No bots yet").font(.caption).foregroundStyle(.secondary)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else if family == .systemMedium {
+    if let snapshot = entry.snapshot, !entry.bots.isEmpty {
+      if family == .systemMedium {
         medium(snapshot)
       } else {
         small(snapshot)
       }
     } else {
-      SignedOut()
+      NoBots(entry: entry)
     }
   }
 
@@ -272,15 +308,15 @@ struct BotsSummaryView: View {
           VStack(spacing: 4) {
             ZStack(alignment: .top) {
               RingedAvatar(bot: bot, paths: snapshot.paths ?? [:], size: 72).padding(.top, 26)
-              if let text = bot.bubble(showsMessage: entry.showsMessage, previews: snapshot.previews) {
-                Bubble(text: text, lines: 2, previews: snapshot.previews)
+              if let text = bot.bubble(showsMessage: entry.showsMessage, previews: snapshot.allowed) {
+                Bubble(text: text, lines: 2, previews: snapshot.allowed)
               }
             }
             Text(bot.name).font(.caption).lineLimit(1)
           }
           .frame(maxWidth: .infinity)
           .accessibilityElement(children: .ignore)
-          .accessibilityLabel(bot.accessibilityLabel(previews: snapshot.previews, redacted: redactions))
+          .accessibilityLabel(bot.accessibilityLabel(previews: snapshot.allowed, redacted: redactions))
         }
       }
     }
@@ -314,7 +350,7 @@ struct BotsSummaryView: View {
   private func avatar(_ bot: BotsSnapshot.Bot, _ snapshot: BotsSnapshot) -> some View {
     RingedAvatar(bot: bot, paths: snapshot.paths ?? [:], size: 40)
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel(bot.accessibilityLabel(previews: snapshot.previews, redacted: redactions))
+      .accessibilityLabel(bot.accessibilityLabel(previews: snapshot.allowed, redacted: redactions))
   }
 }
 
@@ -336,10 +372,8 @@ struct BotView: View {
         }
       }
       .widgetURL(bot.link)
-    } else if family == .accessoryInline {
-      Text("Sign in to Rakazo")
     } else {
-      SignedOut()
+      NoBots(entry: entry)
     }
   }
 
@@ -350,8 +384,8 @@ struct BotView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .offset(y: 36)
       VStack(spacing: 2) {
-        if let text = bot.bubble(showsMessage: true, previews: snapshot.previews) {
-          Bubble(text: text, lines: 4, previews: snapshot.previews)
+        if let text = bot.bubble(showsMessage: true, previews: snapshot.allowed) {
+          Bubble(text: text, lines: 4, previews: snapshot.allowed)
         }
         // When the app last saved, so an old message reads as old.
         Text(bot.updatedAt, style: .relative).font(.caption2).foregroundStyle(.secondary)
@@ -360,7 +394,7 @@ struct BotView: View {
     }
     .dynamicTypeSize(...DynamicTypeSize.large)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(bot.accessibilityLabel(previews: snapshot.previews, redacted: redactions))
+    .accessibilityLabel(bot.accessibilityLabel(previews: snapshot.allowed, redacted: redactions))
   }
 
   private func circular(_ bot: BotsSnapshot.Bot, _ snapshot: BotsSnapshot) -> some View {
@@ -379,13 +413,13 @@ struct BotView: View {
         Text(bot.name).font(.headline).lineLimit(1).widgetAccentable()
       }
       // The Lock Screen never animates: it shows the message, or what the bot is doing.
-      if let text = bot.bubble(showsMessage: true, previews: snapshot.previews) {
-        Text(text).font(.caption).lineLimit(2).privacySensitive(snapshot.previews != .always)
+      if let text = bot.bubble(showsMessage: true, previews: snapshot.allowed) {
+        Text(text).font(.caption).lineLimit(2).privacySensitive(snapshot.allowed != .always)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(bot.accessibilityLabel(previews: snapshot.previews, redacted: redactions))
+    .accessibilityLabel(bot.accessibilityLabel(previews: snapshot.allowed, redacted: redactions))
   }
 
   private func inline(_ bot: BotsSnapshot.Bot) -> some View {

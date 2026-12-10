@@ -119,28 +119,24 @@ struct StartVoiceChatIntent: AppIntent {
   }
 }
 
-/// What the "Talk to Bot" control's first press runs, which is Start Voice Chat.
+/// The bot the Talk to Bot control calls when it runs in the app: the chosen one, or the chat
+/// opened last, as Start Voice Chat finds it.
 @MainActor
-func startControlVoiceChat(_ bot: WidgetBotEntity?) async throws {
-  try await startVoiceChat(
-    bot.map { BotEntity(botId: $0.botId, spaceId: $0.spaceId, name: $0.name) })
-}
-
-/// The control's second press: modules/rakazo-voice-chat hands it to the call, which hangs up.
-@MainActor
-func endControlVoiceChat() {
-  NotificationCenter.default.post(name: Notification.Name("RakazoEndVoiceChat"), object: nil)
+func controlVoiceChatTarget(_ bot: WidgetBotEntity?) async throws -> (
+  botId: String, spaceId: String?
+) {
+  let chosen = bot.map { BotEntity(botId: $0.botId, spaceId: $0.spaceId, name: $0.name) }
+  guard let target = try await target(chosen) else { throw MessageBotError.noBot }
+  return target
 }
 
 @MainActor
 private func startVoiceChat(_ bot: BotEntity?) async throws {
   guard let target = try await target(bot) else { throw MessageBotError.noBot }
-  let botId = target.botId
-  UserDefaults.standard.set(
-    ["botId": botId, "at": String(Date().timeIntervalSince1970)],
-    forKey: "rakazo.pending_voice_chat")
-  NotificationCenter.default.post(name: Notification.Name("RakazoPendingVoiceChat"), object: nil)
-  await openChat(botId: botId, spaceId: target.spaceId)
+  guard let link = VoiceChatRequest.call(botId: target.botId, spaceId: target.spaceId) else {
+    throw ControlVoiceChatError.unavailable
+  }
+  await UIApplication.shared.open(link)
 }
 
 /// The single record written by lib/inbox/last-bot.ts; legacy ids have no verified owner.
@@ -175,10 +171,9 @@ private func target(
 
 @MainActor
 private func openChat(botId: String, spaceId: String?) async {
-  var link = URLComponents(string: "rakazo://thread")
-  link?.queryItems = [URLQueryItem(name: "botId", value: botId)]
-  if let spaceId { link?.queryItems?.append(URLQueryItem(name: "spaceId", value: spaceId)) }
-  if let url = link?.url { await UIApplication.shared.open(url) }
+  if let url = BotsSnapshot.chatLink(botId: botId, spaceId: spaceId) {
+    await UIApplication.shared.open(url)
+  }
 }
 
 private struct Delivery {

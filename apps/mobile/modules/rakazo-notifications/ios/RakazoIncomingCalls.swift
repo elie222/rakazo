@@ -274,6 +274,10 @@ public class RakazoNotificationsModule: Module {
     Function("writeWidgetSnapshot") { (json: String?, images: [String: String]) in
       WidgetSnapshotStore.write(json, images: images)
     }
+    Function("widgetSnapshotPatchedAt") { () -> Double in WidgetSnapshotStore.patchedAt() }
+    Function("widgetChoices") { (maxAge: Double) -> [String: Double] in
+      WidgetSnapshotStore.choices(maxAge: maxAge)
+    }
     AsyncFunction("configureIncomingSession") { (base: String, headers: [String: String]) in IncomingCalls.shared.configure(base, headers: headers) }.runOnQueue(.main)
     AsyncFunction("incomingState") { () -> [String: Any] in IncomingCalls.shared.state() }.runOnQueue(.main)
     AsyncFunction("reportIncomingCall") { (call: [String: String]) in IncomingCalls.shared.report(call) }.runOnQueue(.main)

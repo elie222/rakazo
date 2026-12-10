@@ -190,6 +190,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     loadFailure,
     refreshing,
     badgeLoad,
+    inboxRead,
     inboxRequestId,
     inboxLoaded,
     creatingFirstBot,
@@ -435,7 +436,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     if (badgeCount === null || badgeLoad === null) return;
     void syncInboxAppBadge(badgeCount, badgeLoad.generation);
   }, [badgeCount, badgeLoad]);
-  useWidgetSnapshot(inboxSpaces, me?.userId ?? null);
+  useWidgetSnapshot(inboxSpaces, me?.userId ?? null, inboxRead);
   const initials = accountDisplay(me ?? {}, t`You`).initial ?? "?";
   const organizeSpace = organizeTarget
     ? organizeTarget.spaceId === me?.spaceId

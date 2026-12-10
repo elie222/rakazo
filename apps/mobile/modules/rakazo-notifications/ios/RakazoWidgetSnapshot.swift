@@ -9,12 +9,18 @@ import WidgetKit
 /// reads (ios-widgets/BotsSnapshot.swift). The JSON is built in lib/widgets/widget-snapshot.ts.
 enum WidgetSnapshotStore {
   private static let key = "rakazo.widget_snapshot"
+  /// When a push last marked a bot, so an inbox read from before it never undoes the mark.
+  private static let patchedAtKey = "rakazo.widget_snapshot_patched_at"
+  /// When each widget or the Talk to Bot control last drew the bot it was set to (BotsSnapshot.swift).
+  private static let choicesKey = "rakazo.widget_choices"
   /// The widgets draw a photo at most 72 points across, at most 120 pixels here.
   private static let maxImagePixels = 120
   private static let queue = DispatchQueue(label: "com.rakazo.widget-snapshot")
 
-  // The app's group is "group.<bundle id>", as the watch app's is.
-  private static var group: String? { Bundle.main.bundleIdentifier.map { "group.\($0)" } }
+  /// Written into Info.plist by plugins/with-app-intents.js, which owns the name.
+  private static var group: String? {
+    Bundle.main.object(forInfoDictionaryKey: "RakazoAppGroup") as? String
+  }
   private static var defaults: UserDefaults? { group.flatMap { UserDefaults(suiteName: $0) } }
   private static var imagesDirectory: URL? {
     group.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }?
@@ -32,6 +38,8 @@ enum WidgetSnapshotStore {
       } else {
         if let directory = imagesDirectory { try? FileManager.default.removeItem(at: directory) }
         defaults?.removeObject(forKey: key)
+        defaults?.removeObject(forKey: patchedAtKey)
+        defaults?.removeObject(forKey: choicesKey)
       }
       WidgetCenter.shared.reloadAllTimelines()
     }
@@ -85,55 +93,39 @@ enum WidgetSnapshotStore {
     return CGImageDestinationFinalize(destination) ? output as Data : nil
   }
 
-  /// A bot's push while the app is in the background: the bot now needs the user (help or
-  /// takeover) or has finished (completion or failure). Only its state, unread mark and time
-  /// change; the push's words may be someone else's, so the preview waits for the app.
+  /// In milliseconds since 1970, as the app's clock reads; 0 when no push has marked a bot.
+  static func patchedAt() -> Double {
+    queue.sync { defaults?.double(forKey: patchedAtKey) ?? 0 }
+  }
+
+  /// The bots widgets were set to show, by when each last drew it; older marks are dropped.
+  static func choices(maxAge: Double) -> [String: Double] {
+    queue.sync {
+      let now = Date().timeIntervalSince1970 * 1000
+      let seen = (defaults?.dictionary(forKey: choicesKey) as? [String: Double] ?? [:])
+        .filter { now - $0.value < maxAge }
+      defaults?.set(seen, forKey: choicesKey)
+      return seen
+    }
+  }
+
+  /// A bot's push while the app is in the background (WidgetSnapshotPatch.swift).
   static func apply(push userInfo: [AnyHashable: Any]) -> Bool {
     let data = userInfo["body"] as? [AnyHashable: Any] ?? userInfo
-    guard data["groupId"] == nil, let kind = data["kind"] as? String,
-      let botId = data["botId"] as? String
-    else { return false }
-    let needsYou = kind == "help" || kind == "takeover"
-    guard needsYou || kind == "completion" || kind == "failure" else { return false }
     return queue.sync { () -> Bool in
-      guard let json = defaults?.string(forKey: key), let raw = json.data(using: .utf8),
-        var snapshot = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any],
-        var bots = snapshot["bots"] as? [[String: Any]],
-        let index = bots.firstIndex(where: {
-          $0["id"] as? String == botId
-            && (data["spaceId"] == nil || $0["spaceId"] as? String == data["spaceId"] as? String)
-        })
+      guard let json = defaults?.string(forKey: key),
+        let patched = WidgetSnapshotPatch.apply(push: data, to: json)
       else { return false }
-      var bot = bots[index]
-      let wasWaiting = bot["state"] as? String == "waiting"
-      let labels = snapshot["labels"] as? [String: String]
-      bot["state"] = needsYou ? "waiting" : "idle"
-      bot["activity"] = needsYou ? labels?["waiting"] : nil
-      bot["unread"] = true
-      let now = ISO8601DateFormatter().string(from: Date())
-      bot["updatedAt"] = now
-      // The same order the app writes: needs you first, then working, then the rest.
-      bots.remove(at: index)
-      let rank = ["waiting": 0, "working": 1]
-      let mine = rank[bot["state"] as? String ?? ""] ?? 2
-      let at = bots.firstIndex { (rank[$0["state"] as? String ?? ""] ?? 2) >= mine } ?? bots.count
-      bots.insert(bot, at: at)
-      let waiting = snapshot["waiting"] as? Int ?? 0
-      snapshot["waiting"] = max(0, waiting + (needsYou ? (wasWaiting ? 0 : 1) : (wasWaiting ? -1 : 0)))
-      snapshot["bots"] = bots
-      snapshot["updatedAt"] = now
-      guard let patched = try? JSONSerialization.data(withJSONObject: snapshot),
-        let text = String(data: patched, encoding: .utf8)
-      else { return false }
-      defaults?.set(text, forKey: key)
+      defaults?.set(patched, forKey: key)
+      defaults?.set(Date().timeIntervalSince1970 * 1000, forKey: patchedAtKey)
       WidgetCenter.shared.reloadAllTimelines()
       return true
     }
   }
 }
 
-/// Marks a bot on the widgets when its push wakes the app in the background. The app's own
-/// snapshot replaces the mark when it next opens.
+/// Marks a bot on the widgets when its push wakes the app in the background. The app's next
+/// inbox read that starts after the mark replaces it (lib/widgets/widget-writer.ts).
 public class RakazoWidgetsSubscriber: ExpoAppDelegateSubscriber {
   public func application(
     _ application: UIApplication,

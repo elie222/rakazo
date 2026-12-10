@@ -2,19 +2,21 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-/// The app runs the control's toggle and opens itself, so these copies never start or end a call.
-/// They stand in for the app's, which read the keychain and open the chat through UIKit.
+/// The bot a press calls, when the control runs here. The chat opened last is in the app's
+/// keychain, which this extension cannot read, so an unset control says to choose a bot.
 @MainActor
-func startControlVoiceChat(_ bot: WidgetBotEntity?) async throws {}
-
-@MainActor
-func endControlVoiceChat() {}
+func controlVoiceChatTarget(_ bot: WidgetBotEntity?) async throws -> (
+  botId: String, spaceId: String?
+) {
+  guard let bot else { throw ControlVoiceChatError.chooseBot }
+  return (bot.botId, bot.spaceId)
+}
 
 /// A voice chat with a bot, one press from Control Center, the Lock Screen or the Action button;
 /// a second press hangs up. The call starts in the app, as Start Voice Chat does.
-@available(iOS 18.0, *)
+@available(iOS 18.2, *)
 struct TalkToBotControl: ControlWidget {
-  static let kind = "com.rakazo.control.talk-to-bot"
+  static let kind = VoiceChatRequest.talkToBotKind
 
   var body: some ControlWidgetConfiguration {
     AppIntentControlConfiguration(kind: Self.kind, provider: Provider()) { value in
@@ -41,7 +43,8 @@ struct TalkToBotControl: ControlWidget {
     }
 
     func currentValue(configuration: TalkToBotConfiguration) async throws -> Value {
-      Value(talking: VoiceChatFlag.active, bot: configuration.bot)
+      BotsSnapshot.remember(configuration.bot.map { [$0] })
+      return Value(talking: VoiceChatFlag.active, bot: configuration.bot)
     }
   }
 }

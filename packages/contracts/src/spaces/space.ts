@@ -34,6 +34,15 @@ const SpaceBotSchema = ListedBotSchema.pick({
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 
+/** A bot as another Space lists it: every field the contract names, and nothing else. */
+export function toSpaceBot(bot: SpaceBot): SpaceBot {
+  return Object.fromEntries(
+    Object.keys(SpaceBotSchema.shape).flatMap((key) =>
+      key in bot ? [[key, bot[key as keyof SpaceBot]]] : [],
+    ),
+  ) as SpaceBot;
+}
+
 export const SpaceGroupSchema = GroupSchema.pick({
   id: true,
   spaceId: true,

@@ -14,15 +14,17 @@ const status = (allowsPreviews?: number, granted = true) =>
   }) as unknown as NotificationPermissionsStatus;
 
 describe("notification previews", () => {
-  it("follows the phone's Show Previews setting, hiding text while locked when unsure", () => {
+  it("follows the phone's Show Previews setting, hiding text when unsure", () => {
     // IosAllowsPreviews: NEVER, ALWAYS, WHEN_AUTHENTICATED.
     expect(notificationPreviewsOf(status(0))).toBe("never");
     expect(notificationPreviewsOf(status(1))).toBe("always");
     expect(notificationPreviewsOf(status(2))).toBe("unlocked");
-    expect(notificationPreviewsOf(status())).toBe("unlocked");
+    expect(notificationPreviewsOf(status())).toBe("never");
+    expect(notificationPreviewsOf(status(7))).toBe("never");
   });
 
-  it("keeps the latest answer", () => {
+  it("shows no text before the phone answers, then keeps the latest answer", () => {
+    expect(currentNotificationPreviews()).toBe("never");
     rememberNotificationPreviews(status(0));
     expect(currentNotificationPreviews()).toBe("never");
     rememberNotificationPreviews(status(1));

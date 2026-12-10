@@ -3,17 +3,18 @@ import type { WidgetPreviews } from "../widgets/widget-snapshot";
 
 /**
  * The phone's Show Previews setting for this app, which decides whether message text may show
- * outside the app (the widgets follow it). Until it is known, text shows only while unlocked.
+ * outside the app (the widgets follow it). Until it is known, and for a value this app does not
+ * know, no text shows.
  */
-let previews: WidgetPreviews = "unlocked";
+let previews: WidgetPreviews = "never";
 let decided = false;
 const listeners = new Set<() => void>();
 
 export function notificationPreviewsOf(status: NotificationPermissionsStatus): WidgetPreviews {
   // IosAllowsPreviews: NEVER is 0, ALWAYS 1, WHEN_AUTHENTICATED 2.
   const allows: number | null | undefined = status.ios?.allowsPreviews;
-  if (allows === 0) return "never";
-  return allows === 1 ? "always" : "unlocked";
+  if (allows === 1) return "always";
+  return allows === 2 ? "unlocked" : "never";
 }
 
 /** Keeps what a permission answer says about previews. */

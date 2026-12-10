@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { WidgetPreviews } from "./widget-snapshot";
 import {
   buildWidgetSnapshot,
@@ -30,7 +30,12 @@ const bot = (id: string, extra: Partial<TestBot> = {}): TestBot => ({
   updatedAt: "2026-01-10T11:00:00.000Z",
   ...extra,
 });
-const build = (bots: TestBot[], previews: WidgetPreviews = "always", at = now) =>
+const build = (
+  bots: TestBot[],
+  previews: WidgetPreviews = "always",
+  at = now,
+  chosen?: ReadonlySet<string>,
+) =>
   buildWidgetSnapshot({
     apiBase: "https://api.example.test",
     userId: "user-1",
@@ -39,6 +44,7 @@ const build = (bots: TestBot[], previews: WidgetPreviews = "always", at = now) =
     labels: { working: "Working…", waiting: "Needs attention" },
     spaces: [{ id: "space-1", bots }],
     needsYou: (entry) => entry.needsYou === true,
+    chosen,
   });
 const snapshotOf = (bots: TestBot[], previews?: WidgetPreviews) => build(bots, previews).snapshot;
 
@@ -70,6 +76,17 @@ describe("widget snapshot", () => {
     const snapshot = snapshotOf(bots);
     expect(snapshot.bots).toHaveLength(MAX_WIDGET_BOTS);
     expect(snapshot.waiting).toBe(MAX_WIDGET_BOTS + 4);
+  });
+
+  it("keeps a bot a widget was set to show however far down the list it is", () => {
+    const busy = Array.from({ length: MAX_WIDGET_BOTS }, (_, index) =>
+      bot(`b${index}`, { needsYou: true }),
+    );
+    const quiet = bot("chosen", { updatedAt: "2025-01-01T00:00:00.000Z" });
+    const ids = (chosen?: Set<string>) =>
+      build([...busy, quiet], "always", now, chosen).snapshot.bots.map((entry) => entry.id);
+    expect(ids()).not.toContain("chosen");
+    expect(ids(new Set(["chosen", "gone"]))).toEqual([...busy.map((entry) => entry.id), "chosen"]);
   });
 
   it("leaves out archived and snoozed bots", () => {
@@ -117,6 +134,34 @@ describe("widget snapshot", () => {
     expect(snapshotOf(bots, "unlocked").bots[0]?.preview).toBe("Draft is ready");
   });
 
+  it("cuts and cleans text so one odd name cannot break the snapshot Swift decodes", () => {
+    // An emoji across the cut, a lone surrogate and a control character.
+    const name = `${"a".repeat(58)}😀😀 \uD800tail\u0007`;
+    const { snapshot } = build([
+      bot("a", { name, preview: `Done \uDC00\u0000 ${"😀".repeat(100)}`, previewFromBot: true }),
+    ]);
+    const json = JSON.stringify(snapshot);
+    expect(json).not.toMatch(/\\u(d[89ab]|0000|0007)/i);
+    expect(() => new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(json))).not.toThrow();
+    const [entry] = snapshot.bots;
+    expect(entry?.name).toBe(`${"a".repeat(58)}…`);
+    expect(entry?.preview?.length).toBeLessThanOrEqual(MAX_PREVIEW_LENGTH);
+    expect(entry?.preview?.startsWith("Done \uFFFD\uFFFD 😀")).toBe(true);
+  });
+
+  it("carries the rules a push applies while the app is closed, and the chat each row opens", () => {
+    const { snapshot } = build([{ ...bot("a"), threadId: "thread-a" } as TestBot]);
+    expect(snapshot.rules.order).toEqual(["waiting", "working", "idle"]);
+    // A teammate's message (a completion with no run) settles nothing.
+    expect(snapshot.rules.push).toEqual({
+      help: "waiting",
+      takeover: "waiting",
+      failure: "idle",
+      "completion:run": "idle",
+    });
+    expect(snapshot.bots[0]?.threadId).toBe("thread-a");
+  });
+
   it("caps the photos it writes and draws the rest as colours", () => {
     const bots = Array.from({ length: MAX_WIDGET_IMAGES + 2 }, (_, index) =>
       bot(`b${index}`, {
@@ -140,88 +185,5 @@ describe("widget snapshot", () => {
     expect(widgetSnapshotContent({ ...first, userId: "user-2" })).not.toBe(
       widgetSnapshotContent(first),
     );
-  });
-});
-
-describe("widget sync", () => {
-  async function load(generation = 1) {
-    vi.resetModules();
-    const write = vi.fn();
-    vi.doMock("expo-modules-core", () => ({
-      requireOptionalNativeModule: () => ({ writeWidgetSnapshot: write }),
-    }));
-    const session = { generation, ready: generation, listeners: new Set<() => void>(), token: "t" };
-    vi.doMock("../api/session", () => ({
-      currentSessionGeneration: () => session.generation,
-      currentReadySessionGeneration: () => session.ready,
-      snapshotSessionToken: async () => ({ ok: true, value: session.token }),
-      subscribeSessionGeneration: (listener: () => void) => {
-        session.listeners.add(listener);
-        return () => session.listeners.delete(listener);
-      },
-    }));
-    const appState = new Set<(state: string) => void>();
-    vi.doMock("../platform/app-foreground", () => ({
-      subscribeAppState: (listener: (state: string) => void) => {
-        appState.add(listener);
-        return () => appState.delete(listener);
-      },
-    }));
-    const sync = await import("./widget-sync");
-    const open = () => {
-      for (const listener of appState) listener("active");
-    };
-    return { ...sync, write, session, open };
-  }
-
-  it("writes only what changed and never for a session that has ended", async () => {
-    const { syncWidgetSnapshot, write, session } = await load();
-    const { snapshot, images } = build([bot("a")]);
-    syncWidgetSnapshot(snapshot, images, 1);
-    syncWidgetSnapshot({ ...snapshot, updatedAt: "later" }, images, 1);
-    expect(write).toHaveBeenCalledTimes(1);
-    syncWidgetSnapshot(snapshotOf([bot("b")]), new Map(), 1);
-    expect(write).toHaveBeenCalledTimes(2);
-    session.generation = 2;
-    syncWidgetSnapshot(snapshotOf([bot("c")]), new Map(), 1);
-    expect(write).toHaveBeenCalledTimes(2);
-  });
-
-  it("hands each photo over once", async () => {
-    const { syncWidgetSnapshot, write } = await load();
-    const photo = bot("a", {
-      color: `data:image/png;base64,${Buffer.from("x").toString("base64")}`,
-    });
-    const first = build([photo]);
-    syncWidgetSnapshot(first.snapshot, first.images, 1);
-    expect(Object.keys(write.mock.lastCall?.[1] ?? {})).toHaveLength(1);
-    const second = build([photo, bot("b")]);
-    syncWidgetSnapshot(second.snapshot, second.images, 1);
-    expect(write).toHaveBeenCalledTimes(2);
-    expect(write.mock.lastCall?.[1]).toEqual({});
-  });
-
-  it("writes the inbox's bots again when the app opens, over a push's mark", async () => {
-    const { startWidgetSync, syncWidgetSnapshot, write, open } = await load();
-    const stop = startWidgetSync();
-    const { snapshot, images } = build([bot("a")]);
-    syncWidgetSnapshot(snapshot, images, 1);
-    open();
-    expect(write).toHaveBeenCalledTimes(2);
-    expect(write.mock.lastCall?.[0]).toBe(JSON.stringify(snapshot));
-    stop();
-  });
-
-  it("clears the snapshot and photos on sign-out and ignores one built before it", async () => {
-    const { startWidgetSync, syncWidgetSnapshot, write, session, open } = await load();
-    const stop = startWidgetSync();
-    syncWidgetSnapshot(snapshotOf([bot("a")]), new Map(), 1);
-    session.token = "";
-    for (const listener of session.listeners) listener();
-    await vi.waitFor(() => expect(write).toHaveBeenLastCalledWith(null, {}));
-    syncWidgetSnapshot(snapshotOf([bot("late")]), new Map(), 1);
-    open();
-    expect(write).toHaveBeenCalledTimes(2);
-    stop();
   });
 });

@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { IOSConfig, withInfoPlist, withXcodeProject } = require("expo/config-plugins");
+const { appGroup } = require("./app-group");
 const { addPbxGroupWithOwnFiles } = require("./pbx-group");
 
 const INTENTS = path.join(__dirname, "..", "ios-intents");
@@ -32,8 +33,9 @@ const WIDGET_FILES = [
  * The app's default server is copied into Info.plist for a session that never chose one.
  *
  * The widget extension also draws the Bots widget and the Talk to Bot control. It reads the
- * bots the app saves in the App Group, which it shares with the share extension. The control's
- * button is compiled into the app too, since the app runs it.
+ * bots the app saves in the App Group, which it shares with the share extension; both targets
+ * read the group's name from the `RakazoAppGroup` Info.plist key written here. The control's
+ * intent is compiled into the app too, since iOS may run it in either.
  *
  * Record Message shows a Live Activity while it listens, and the user's bots at work show
  * one. Both need a widget extension: each activity's attributes are compiled into the code
@@ -43,6 +45,7 @@ function withAppIntents(config) {
   config = withInfoPlist(config, (config) => {
     const plist = config.modResults;
     plist.RakazoDefaultApiBase = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:3100";
+    plist.RakazoAppGroup = appGroup(config);
     plist.NSSupportsLiveActivities = true;
     // Keeps the microphone, and so the app, running while a recorded message sends.
     plist.UIBackgroundModes = [...new Set([...(plist.UIBackgroundModes ?? []), "audio"])];
@@ -89,7 +92,7 @@ function withAppIntents(config) {
     }
     fs.writeFileSync(
       path.join(widgetDir, `${WIDGET_TARGET}.entitlements`),
-      widgetEntitlements(`group.${config.ios?.bundleIdentifier}`),
+      widgetEntitlements(appGroup(config)),
     );
     setWidgetBuildSettings(config, project);
     return config;
@@ -141,6 +144,8 @@ function setWidgetBuildSettings(config, project) {
       // Record Message needs iOS 18, as does the bots-at-work card, and the widget only draws activities.
       IPHONEOS_DEPLOYMENT_TARGET: "18.0",
       MARKETING_VERSION: config.version ?? "1.0",
+      // ios-widgets/Info.plist hands it to the extension as RakazoAppGroup.
+      RAKAZO_APP_GROUP: appGroup(config),
       SWIFT_VERSION: "5.0",
       TARGETED_DEVICE_FAMILY: '"1,2"',
     });
@@ -148,14 +153,14 @@ function setWidgetBuildSettings(config, project) {
 }
 
 /** The App Group the app saves the widgets' bots in, as the share extension and watch use. */
-function widgetEntitlements(appGroup) {
+function widgetEntitlements(group) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>com.apple.security.application-groups</key>
   <array>
-    <string>${appGroup}</string>
+    <string>${group}</string>
   </array>
 </dict>
 </plist>

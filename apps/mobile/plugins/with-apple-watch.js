@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { IOSConfig, withAppDelegate, withXcodeProject } = require("expo/config-plugins");
+const { appGroup: appGroupOf } = require("./app-group");
 const { addPbxGroupWithOwnFiles } = require("./pbx-group");
 
 const TARGET = "RakazoWatch";
@@ -77,7 +78,7 @@ function addWatchTarget(project, root, name, config) {
     });
   }
 
-  const appGroup = `group.${config.ios.bundleIdentifier}`;
+  const appGroup = appGroupOf(config);
   writeEntitlements(directory, TARGET, appGroup);
   for (const build of targetBuildSettings(project, uuid)) {
     Object.assign(build, {
