@@ -528,7 +528,7 @@ async function dismissOffer(
   return true;
 }
 
-/** Every fill and offer reaches the person, in an open app and as a push, without the code. */
+/** An offer reaches the person, in an open app and as a push, without the code. */
 async function pushToOwner(
   deps: TextedCodeDeps,
   userId: string,
