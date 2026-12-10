@@ -64,7 +64,7 @@ export function chatAppApprovalText(block: AskBlock, appUrl?: string): string {
     detail &&
       (block.detailFormat === "code"
         ? // A fence inside the detail would end the block early and show the rest as formatting.
-          `\`\`\`\n${detail.replaceAll("```", "`\u200b`\u200b`")}\n\`\`\``
+          `\`\`\`\n${detail.replace(/`{3,}/g, (run) => [...run].join("\u200b"))}\n\`\`\``
         : detail),
   ]
     .filter(Boolean)
