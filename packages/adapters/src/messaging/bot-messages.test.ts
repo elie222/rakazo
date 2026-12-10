@@ -67,7 +67,7 @@ function deps(
       },
     );
   const messageFindMany = vi.fn().mockResolvedValue([]);
-  const steeringMessage = { count: vi.fn().mockResolvedValue(0) };
+  const steeringMessage = { findFirst: vi.fn().mockResolvedValue(null) };
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([{ id: "thread" }]),
     $executeRaw: vi.fn().mockResolvedValue(0),
@@ -800,6 +800,19 @@ describe("messaging another bot", () => {
     ],
   };
 
+  const statusReceipt = {
+    kind: "bot_message_received",
+    fromBotId: "bot-sender",
+    fromBotName: "Researcher",
+    text: "Still working",
+    intent: "status",
+  };
+  const previousFyi = {
+    id: "previous-fyi",
+    replyToMessageId: originalRequest.id,
+    blocks: [{ ...statusReceipt, intent: "fyi" }],
+  };
+
   const reportFile = {
     kind: "file" as const,
     artifactId: "artifact-report",
@@ -833,7 +846,7 @@ describe("messaging another bot", () => {
     });
     const newerRequest = { ...originalRequest, id: "unrelated-request" };
     harness.tx.message.findMany.mockResolvedValue(
-      intent === "fyi" ? [newerRequest, originalRequest] : [originalRequest],
+      intent === "fyi" ? [newerRequest, originalRequest] : [previousFyi, originalRequest],
     );
 
     await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
@@ -877,16 +890,54 @@ describe("messaging another bot", () => {
 
   const recentReceipts = Array.from({ length: 101 }, (_, i) => ({
     id: `receipt-${i}`,
-    blocks: [
-      {
-        kind: "bot_message_received",
-        fromBotId: "bot-sender",
-        fromBotName: "Researcher",
-        text: "Still working",
-        intent: "status",
-      },
-    ],
+    blocks: [statusReceipt],
   }));
+
+  it("keeps a returning FYI quiet when its exact reference is an update", async () => {
+    const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
+    harness.tx.run.findFirst.mockResolvedValueOnce({ id: run.id }).mockResolvedValueOnce({
+      sourceMessage: { replyToMessageId: "interim-status" },
+    });
+    harness.tx.message.findMany.mockImplementation(async ({ where }) =>
+      where.runId === run.id
+        ? []
+        : [
+            {
+              id: "interim-status",
+              blocks: [{ ...originalRequest.blocks[0], intent: "status" }],
+            },
+            ...recentReceipts,
+          ],
+    );
+
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "I noted the update.",
+      intent: "fyi",
+    });
+
+    expect(harness.tx.run.create).not.toHaveBeenCalled();
+    expect(harness.unreadMarks()).toHaveLength(0);
+  });
+
+  it("does not start a second relay for a quiet FYI on the same request", async () => {
+    const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
+    harness.tx.run.findFirst.mockResolvedValueOnce({ id: run.id }).mockResolvedValueOnce({
+      sourceMessage: { replyToMessageId: originalRequest.id },
+    });
+    harness.tx.message.findMany.mockImplementation(async ({ where }) =>
+      where.runId === run.id ? [] : [previousFyi, originalRequest],
+    );
+
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "I noted the update.",
+      intent: "fyi",
+    });
+
+    expect(harness.tx.message.create).toHaveBeenCalledTimes(2);
+    expect(harness.tx.run.create).not.toHaveBeenCalled();
+  });
 
   it("marks a returning FYI unread when it wakes a peer and request history is incomplete", async () => {
     const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
@@ -894,7 +945,7 @@ describe("messaging another bot", () => {
       sourceMessage: { replyToMessageId: originalRequest.id },
     });
     harness.tx.message.findMany.mockResolvedValue(recentReceipts);
-    harness.tx.steeringMessage.count.mockResolvedValue(1);
+    harness.tx.steeringMessage.findFirst.mockResolvedValue({ id: "claimed-steer" });
 
     await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
       bot_id: "bot-target",
@@ -904,6 +955,10 @@ describe("messaging another bot", () => {
 
     expect(harness.tx.run.create).toHaveBeenCalledOnce();
     expect(harness.unreadMarks()).toHaveLength(1);
+    expect(harness.tx.steeringMessage.findFirst).toHaveBeenCalledWith({
+      where: { runId: run.id, claimedAt: { not: null } },
+      select: { id: true },
+    });
   });
 
   it("bounds the delivery activity lookup and wakes the peer if history is incomplete", async () => {
@@ -1805,7 +1860,9 @@ describe("quiet teammate updates", () => {
     ] as never);
     await expect(peerUpdateEndsQuietly(asked.deps.prisma, delegated)).resolves.toBe(false);
     const steered = deps(update("fyi"));
-    vi.mocked(steered.deps.prisma.steeringMessage.count).mockResolvedValue(1);
+    vi.mocked(steered.deps.prisma.steeringMessage.findFirst).mockResolvedValue({
+      id: "claimed-steer",
+    } as never);
     await expect(peerUpdateEndsQuietly(steered.deps.prisma, delegated)).resolves.toBe(false);
   });
 

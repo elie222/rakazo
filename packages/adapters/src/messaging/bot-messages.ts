@@ -113,7 +113,11 @@ async function findOpenRequestTo(
   prisma: Pick<PrismaClient, "message">,
   threadId: string,
   peerBotId: string,
-  { beforeSeq, requestId }: { beforeSeq?: number; requestId?: string } = {},
+  {
+    beforeSeq,
+    requestId,
+    skipRepeatedFyi = false,
+  }: { beforeSeq?: number; requestId?: string; skipRepeatedFyi?: boolean } = {},
 ): Promise<OpenRequest> {
   const recent = await prisma.message.findMany({
     where: {
@@ -135,13 +139,20 @@ async function findOpenRequestTo(
     const { blocks, intact } = readMessageBlocks(message);
     if (!intact) return "unknown";
     for (const block of blocks) {
-      if (
-        block.kind === "bot_message_received" &&
-        block.fromBotId === peerBotId &&
-        block.intent === "result"
-      ) {
-        if (message.replyToMessageId) answered.add(message.replyToMessageId);
-        else unlinkedResults += 1;
+      if (block.kind === "bot_message_received" && block.fromBotId === peerBotId) {
+        // A linked FYI already triggered a relay, but only a result settles the request.
+        if (
+          skipRepeatedFyi &&
+          block.intent === "fyi" &&
+          requestId !== undefined &&
+          message.replyToMessageId === requestId
+        ) {
+          return "none";
+        }
+        if (block.intent === "result") {
+          if (message.replyToMessageId) answered.add(message.replyToMessageId);
+          else unlinkedResults += 1;
+        }
       } else if (
         block.kind === "bot_message_sent" &&
         block.toBotId === peerBotId &&
@@ -155,6 +166,7 @@ async function findOpenRequestTo(
         if (!explicitlyAnswered && unlinkedResults > 0) unlinkedResults -= 1;
       }
     }
+    if (message.id === requestId) return "none";
   }
   return truncated ? "unknown" : "none";
 }
@@ -444,7 +456,10 @@ export async function messageBot(
         const openRequest =
           !repliesToRequest &&
           (intent === "result" || intent === "status" || requestId !== undefined)
-            ? await findOpenRequestTo(tx, targetThreadId, sender.id, { requestId })
+            ? await findOpenRequestTo(tx, targetThreadId, sender.id, {
+                requestId,
+                skipRepeatedFyi: returningFyi && !hasFiles,
+              })
             : "none";
         const inferredRequestId = typeof openRequest === "object" ? openRequest.id : undefined;
         const replyToMessageId = inferredRequestId ?? replyToPeer;
@@ -625,10 +640,11 @@ async function runTurnedToUser(
     messageLimit?: number;
   } = {},
 ): Promise<boolean> {
-  const steered = await prisma.steeringMessage.count({
+  const steered = await prisma.steeringMessage.findFirst({
     where: { runId: run.id, claimedAt: { not: null } },
+    select: { id: true },
   });
-  if (steered > 0) return true;
+  if (steered) return true;
   const posted = await prisma.message.findMany({
     where: {
       threadId: run.threadId,
