@@ -10,6 +10,7 @@ import {
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
   teamChatAttachmentNonce,
+  teamChatBroadcastKeyPrefix,
 } from "@rakazo/adapters";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -179,33 +180,34 @@ export class TeamChatBridge {
   private async handled(externalMessageId: string): Promise<boolean> {
     const row = await this.deps.prisma.externalMessage.findUnique({
       where: { id: externalMessageId },
-      select: { status: true, runId: true },
+      select: {
+        status: true,
+        runId: true,
+        externalConversationId: true,
+        run: { select: { status: true } },
+      },
     });
     if (row?.status === "ignored" || row?.status === "cancelled") return true;
-    const key = `external-message:${externalMessageId}`;
     const count = (where: Prisma.MessagingOutboundWhereInput) =>
       this.deps.prisma.messagingOutbound.count({ where });
     if (row?.status === "delivered") {
       // Every part of the reply or failure notice, and any question still on its way.
+      const key = `external-message:${externalMessageId}`;
       const keys = { OR: [{ idempotencyKey: key }, { idempotencyKey: { startsWith: `${key}:` } }] };
       return (await count({ AND: [keys, MESSAGING_OUTBOUND_UNSENT] })) === 0;
     }
     if (!row?.runId) return false;
-    // A run waiting on its owner has answered for now once all its questions are out. A helper
-    // it started asks under the same key while the run itself may still be working.
-    const replies = await this.deps.prisma.message.findMany({
-      where: { runId: row.runId, role: "bot" },
-      select: { id: true },
+    // A run waiting on its owner is not working on a reply; its question goes to the thread.
+    if (row.run?.status === "waiting_input" || row.run?.status === "waiting_takeover") return true;
+    // A run may answer by broadcast before it ends.
+    const broadcast = await count({
+      idempotencyKey: {
+        startsWith: teamChatBroadcastKeyPrefix(row.externalConversationId, row.runId),
+      },
+      status: "sent",
+      providerHandle: { not: null },
     });
-    const asks = {
-      idempotencyKey: { startsWith: `${key}:ask:` },
-      sourceMessageId: { in: replies.map((reply) => reply.id) },
-    };
-    const [sent, unsent] = await Promise.all([
-      count({ ...asks, status: "sent", providerHandle: { not: null } }),
-      count({ AND: [asks, MESSAGING_OUTBOUND_UNSENT] }),
-    ]);
-    return sent > 0 && unsent === 0;
+    return broadcast > 0;
   }
 
   private async storeFiles(

@@ -11,6 +11,7 @@ import {
   TEAM_CHAT_ROUTING_MS,
   TeamChat,
   teamChatAttachmentNonce,
+  teamChatBroadcastKeyPrefix,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import { userTurnMessageForRun } from "@rakazo/core";
@@ -70,7 +71,6 @@ interface ThreadMessage {
   blocks: MessageBlock[];
   runId: string | null;
   seq: number;
-  role?: string;
 }
 
 function equal(a: unknown, b: unknown): boolean {
@@ -131,7 +131,6 @@ function setup(
     idempotencyKey: string;
     status: string;
     providerHandle?: string | null;
-    sourceMessageId?: string;
   }> = [];
   const jobs = new Map<string, BackgroundJob>();
   const state = { botMissing: false };
@@ -885,41 +884,18 @@ describe("TeamChatBridge receipts", () => {
     const handled = acknowledge.mock.calls[0]![2];
 
     await expect(handled()).resolves.toBe(false);
-    // A question from a helper the run started does not answer for the run.
+    // A run waiting on its owner has answered for now; a helper it started waiting does not count.
+    const run = chat.runs.get(chat.row(id)!.runId!)!;
+    run.status = "waiting_input";
+    await expect(handled()).resolves.toBe(true);
+    run.status = "running";
+    await expect(handled()).resolves.toBe(false);
+    // A run may answer by broadcast before it ends.
     chat.outbound.push({
-      idempotencyKey: `external-message:${id}:ask:helper-reply`,
+      idempotencyKey: `${teamChatBroadcastKeyPrefix(chat.row(id)!.externalConversationId, run.id)}1`,
       status: "sent",
       providerHandle: "1700.1",
-      sourceMessageId: "helper-reply",
     });
-    await expect(handled()).resolves.toBe(false);
-    // The run's own question answers for now, once every part of it is out.
-    const runId = chat.row(id)!.runId!;
-    chat.threadMessages.set("run-reply", {
-      id: "run-reply",
-      threadId: "thread",
-      clientNonce: undefined,
-      blocks: [],
-      runId,
-      seq: 99,
-      role: "bot",
-    });
-    chat.outbound.push(
-      {
-        idempotencyKey: `external-message:${id}:ask:run-reply`,
-        status: "sent",
-        providerHandle: "1700.2",
-        sourceMessageId: "run-reply",
-      },
-      {
-        idempotencyKey: `external-message:${id}:ask:run-reply:2`,
-        status: "pending",
-        sourceMessageId: "run-reply",
-      },
-    );
-    await expect(handled()).resolves.toBe(false);
-    chat.outbound[2]!.status = "sent";
-    chat.outbound[2]!.providerHandle = "1700.3";
     await expect(handled()).resolves.toBe(true);
     chat.outbound.length = 0;
     chat.change(id, { status: "delivered" });
