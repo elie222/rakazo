@@ -620,6 +620,7 @@ class AccountImporter implements ArchiveSink {
           prisma,
           { botId, spaceId: space.spaceId, userId: this.actor.userId },
           !muted,
+          { record: true },
         );
       if (space.boardId)
         await prisma.board.update({

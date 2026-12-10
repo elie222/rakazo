@@ -488,6 +488,8 @@ export async function setBotNotifyFor(
   prisma: PrismaClient,
   input: { botId: string; spaceId: string; userId: string },
   notify: boolean,
+  /** A restored preference is recorded even when it matches the chat's default. */
+  options: { record?: boolean } = {},
 ): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
     // A mode switch takes the same lock, so the chat chosen here cannot be hidden before the
@@ -522,7 +524,8 @@ export async function setBotNotifyFor(
     });
     const muted = !notify;
     // An unchanged choice stays implicit, so the member still follows the bot's own switch.
-    if (current && mutedFor(current, current.memberBot ?? current.bot) === muted) return true;
+    if (!options.record && current && mutedFor(current, current.memberBot ?? current.bot) === muted)
+      return true;
     await upsertReadStateIn(
       tx,
       { threadId, spaceId: input.spaceId, userId: input.userId },

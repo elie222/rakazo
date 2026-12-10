@@ -102,6 +102,31 @@ describe("a private bot's mute write", () => {
     expect(created).toBe(true);
     expect(saved).toEqual([{ threadId: "member-thread", muted: true }]);
   });
+
+  it("records a restored mute that matches the chat's default", async () => {
+    const saved: boolean[] = [];
+    const prisma = {
+      bot: { findUnique: async () => ({ conversationMode: "private" }) },
+      thread: {
+        findUnique: async ({ where }: { where: Record<string, unknown> }) =>
+          "memberBotId_memberUserId" in where
+            ? { id: "member-thread" }
+            : { groupId: null, bot: null, memberBot: { notifyOnFinish: false }, reads: [] },
+      },
+      $transaction: async (work: (tx: unknown) => unknown) => work(prisma),
+      $queryRaw: async () => [{ nextMessageSeq: 3 }],
+      threadRead: {
+        upsert: async (args: { create: { muted: boolean } }) => saved.push(args.create.muted),
+      },
+    } as unknown as PrismaClient;
+    const input = { botId: "bot-1", spaceId: "space-1", userId: "user-1" };
+
+    // Silent by the bot's switch, a plain mute stays implicit; a restored one is written.
+    await setBotNotifyFor(prisma, input, false);
+    expect(saved).toEqual([]);
+    await setBotNotifyFor(prisma, input, false, { record: true });
+    expect(saved).toEqual([true]);
+  });
 });
 
 describe("a private bot's mute", () => {
