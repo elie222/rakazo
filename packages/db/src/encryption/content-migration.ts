@@ -292,8 +292,9 @@ async function needsWork(
 ): Promise<boolean> {
   const ids = keyIds(table, row.values);
   if (mode === "decrypt") return ids.length > 0 || row.tokens === true;
-  const plaintext = row.values.some((value) =>
-    table.json ? jsonNeedsSealing(value) : !isCiphertext(value),
+  // An empty column has nothing to seal; rewrite() skips it as well.
+  const plaintext = row.values.some(
+    (value) => value != null && (table.json ? jsonNeedsSealing(value) : !isCiphertext(value)),
   );
   if (plaintext || row.tokens === false) return true;
   if (mode !== "reencrypt" || !row.spaceId) return false;
