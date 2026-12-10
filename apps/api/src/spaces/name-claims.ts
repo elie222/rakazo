@@ -78,7 +78,7 @@ async function applyToSkill(
 async function applyToServer(
   tx: Prisma.TransactionClient,
   actor: Pick<Actor, "userId">,
-  server: { id: string; secretId: string | null },
+  server: { id: string; secretId: string | null; groupKey?: string | null },
   home: string,
   availability: SpaceAvailability,
 ) {
@@ -92,7 +92,8 @@ async function applyToServer(
       .filter((spaceId) => spaceId !== home)
       .map((spaceId) => ({ serverId: server.id, spaceId, userId: actor.userId })),
   });
-  await settleSecret(tx, actor, server.secretId, home, availability);
+  // A group's servers share one credential, which stays on the account whatever one of them does.
+  if (!server.groupKey) await settleSecret(tx, actor, server.secretId, home, availability);
 }
 
 /**

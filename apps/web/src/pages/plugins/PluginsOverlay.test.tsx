@@ -16,7 +16,11 @@ const api = vi.hoisted(() => ({
     tools: vi.fn(),
   },
   capabilities: { list: vi.fn(), catalogSearch: vi.fn(), sourcePresets: vi.fn() },
-  mcp: { servers: { list: vi.fn() }, assignments: { list: vi.fn() } },
+  mcp: {
+    servers: { list: vi.fn() },
+    assignments: { list: vi.fn() },
+    groups: { list: vi.fn() },
+  },
   marketplace: { catalog: vi.fn() },
 }));
 
@@ -92,6 +96,28 @@ vi.mock("@rakazo/ui-web", async () => {
         ),
     ],
     [
+      "Checkbox",
+      ({
+        checked,
+        disabled,
+        onCheckedChange,
+        "aria-label": label,
+      }: {
+        checked?: boolean;
+        disabled?: boolean;
+        onCheckedChange?: (checked: boolean) => void;
+        "aria-label"?: string;
+      }) =>
+        createElement("input", {
+          type: "checkbox",
+          checked: checked ?? false,
+          disabled,
+          "aria-label": label,
+          onChange: (event: { target: { checked: boolean } }) =>
+            onCheckedChange?.(event.target.checked),
+        }),
+    ],
+    [
       "Input",
       (props: {
         value?: string;
@@ -153,6 +179,7 @@ beforeEach(() => {
     );
   api.mcp.servers.list.mockReset().mockResolvedValue([]);
   api.mcp.assignments.list.mockReset().mockResolvedValue([]);
+  api.mcp.groups.list.mockReset().mockResolvedValue([]);
   api.marketplace.catalog.mockReset().mockResolvedValue({ entries: [], unavailableRegistries: [] });
   host = document.createElement("div");
   document.body.append(host);
@@ -465,4 +492,78 @@ it("leaves no empty action row above a form that has no header actions", async (
   const close = host.querySelector('button[aria-label="Close integrations"]')!;
   expect(close.parentElement!.querySelector(":scope > div:empty")).toBeNull();
   expect(host.querySelector('button[aria-label="Add custom"]')).toBeNull();
+});
+
+it("shows an operator group above the apps and hides it while searching", async () => {
+  api.mcp.groups.list.mockResolvedValue([
+    {
+      id: "suite",
+      name: "Example Suite",
+      servers: [{ name: "Example Drive" }, { name: "Example Mail" }],
+      status: "none",
+    },
+  ]);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="mcp-server-group"]')).toBeTruthy(),
+  );
+  const group = host.querySelector('[data-testid="mcp-server-group"]')!;
+  expect(group.textContent).toContain("Example Drive");
+  expect(group.textContent).toContain("Example Mail");
+  // Every app is picked until the person unticks one.
+  const apps = () => [...group.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  expect(apps().map((app) => [app.getAttribute("aria-label"), app.checked])).toEqual([
+    ["Connect Example Drive", true],
+    ["Connect Example Mail", true],
+  ]);
+  // Unticking an app keeps Connect for the rest; unticking all of them disables it.
+  await act(async () => apps()[0]!.click());
+  expect(apps().map((app) => app.checked)).toEqual([false, true]);
+  await act(async () => apps()[1]!.click());
+  expect(
+    group.querySelector<HTMLButtonElement>('button[aria-label="Connect Example Suite"]')?.disabled,
+  ).toBe(true);
+  expect(group.querySelector('button[aria-label="Connect Example Suite"]')).toBeTruthy();
+
+  await type(searchBox(), "mail");
+  expect(host.querySelector('[data-testid="mcp-server-group"]')).toBeNull();
+});
+
+it("lists a group's matching apps with Connect or Connected while searching", async () => {
+  api.mcp.groups.list.mockResolvedValue([
+    {
+      id: "suite",
+      name: "Example Suite",
+      servers: [
+        { name: "Example Sheets", connected: true },
+        { name: "Example Smartsheet", connected: false },
+        { name: "Example Mail", connected: false },
+      ],
+      logo: null,
+      status: "connected",
+    },
+  ]);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(searchBox().disabled).toBe(false));
+  await type(searchBox(), "sheet");
+  const rows = host.querySelector('[data-testid="mcp-group-matches"]')!;
+  expect(rows.textContent).toContain("Example Sheets");
+  expect(rows.textContent).toContain("Connected");
+  expect(rows.textContent).toContain("Example Smartsheet");
+  expect(rows.querySelector('button[aria-label="Connect Example Smartsheet"]')).toBeTruthy();
+  expect(rows.textContent).not.toContain("Example Mail");
+  expect(host.textContent).not.toContain("No matches in your current catalogs.");
+  expect(host.textContent).not.toContain("No apps match your search.");
 });

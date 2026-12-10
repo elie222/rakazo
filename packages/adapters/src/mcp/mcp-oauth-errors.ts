@@ -13,6 +13,17 @@ export class McpOAuthServerMismatchError extends ClientError {
   }
 }
 
+/** A group's server signs in at a different authorization server than its operator configured. */
+export class McpGroupIssuerMismatchError extends ClientError {
+  constructor(serverName: string) {
+    super(
+      "BAD_REQUEST",
+      `${serverName} signs in at a different authorization server than this group is set up for`,
+    );
+    this.name = "McpGroupIssuerMismatchError";
+  }
+}
+
 /** The authorization server cannot register a client, so the user must enter one. */
 export class McpOAuthClientRequiredError extends ClientError {
   /** @param revision The server revision the attempt used. */

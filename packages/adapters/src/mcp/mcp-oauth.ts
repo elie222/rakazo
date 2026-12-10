@@ -32,11 +32,15 @@ import {
   isAbortError,
   mcpOAuthIssuerHint,
   readBoundedResponseBytes,
+  retry,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  availableInSpace,
+  itemSecretIn,
   personalOrOrganizationItemIn,
   runAsSystem,
+  runAsSystemInTransaction,
   serverSecretIn,
   serverSecretOwner,
 } from "@rakazo/db";
@@ -61,6 +65,7 @@ import {
   fixedMcpOAuthDefaultClients,
 } from "./mcp-oauth-default-clients.js";
 import {
+  McpGroupIssuerMismatchError,
   McpOAuthClientRequiredError,
   McpOAuthRefusedError,
   McpOAuthServerMismatchError,
@@ -112,6 +117,9 @@ export type OAuthMaterial = {
   /** Raised whenever the stored OAuth state is discarded, so a write from a flow that
    * began before the discard cannot bring its tokens back. */
   oauthGeneration?: number;
+  /** The stored grant is for a narrower scope than `oauthClient`. The next sign-in asks
+   * for the client's scope and leaves this grant in place until that sign-in finishes. */
+  pendingScope?: boolean;
 };
 
 /** `authorization_server` binds the client to the server it was first used with,
@@ -123,6 +131,8 @@ type PreRegisteredClient = OAuthClientInformation & {
   scope?: string;
   /** Extra authorization request parameters, query-string form. */
   authorization_params?: string;
+  /** The operator's configuration supplied this client, so a later change of it replaces it. */
+  adopted?: true;
 };
 
 function boundClient(
@@ -139,6 +149,7 @@ function boundClient(
     authorization_server: _bound,
     scope: _scope,
     authorization_params: _params,
+    adopted: _adopted,
     ...information
   } = client;
   return information;
@@ -166,10 +177,22 @@ function resolveClientInformation(
   };
 }
 
-type ServerRef = { id: string; endpoint: string | null; secretId: string | null };
+type ServerRef = {
+  id: string;
+  endpoint: string | null;
+  secretId: string | null;
+  groupKey?: string | null;
+};
 type ActorRef = { spaceId: string; userId: string };
 
 class McpCredentialRefusedError extends Error {}
+
+/** A group's servers or credential changed under a setup in flight; it reads them again. */
+class GroupChangedError extends McpCredentialRefusedError {
+  constructor() {
+    super("MCP credentials changed during setup; retry");
+  }
+}
 
 function isCredentialRefusal(error: unknown): boolean {
   return error instanceof McpCredentialRefusedError || error instanceof McpOAuthServerMismatchError;
@@ -333,6 +356,10 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   private served?: OAuthTokens;
   /** The grant storage held when this provider last read or wrote it. */
   private storedGrantKey: string | null;
+  /** The SDK must not refresh the held grant; this sign-in is asking for a wider scope. */
+  private withholdTokens = false;
+  /** The next tokens saved are the ones the person just consented to. */
+  private acceptConsent = false;
 
   constructor(
     readonly serverId: string,
@@ -444,11 +471,22 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
    * expiry, so the SDK's 401-driven refresh does not run. Renew from the stored
    * expiry before returning a token that has lapsed.
    */
+  /** Ask the authorization server for the client's scope without dropping the stored grant. */
+  withholdStoredTokens(): void {
+    this.withholdTokens = true;
+  }
+
+  /** A consent is about to finish, so the grant it issues replaces a pending wider scope. */
+  acceptingConsent(): void {
+    this.acceptConsent = true;
+  }
+
   async tokens({
     allowStale = true,
   }: {
     allowStale?: boolean;
   } = {}): Promise<OAuthTokens | undefined> {
+    if (this.withholdTokens) return undefined;
     if (this.options.refresh && accessTokenExpired(this.material.oauth)) {
       // Transient setup or transport failures must not discard a usable token.
       const refresh = this.renew();
@@ -543,6 +581,9 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     // The locked refresh behind `wrapFetch` already stored this grant.
     if (this.served && oauth.tokens === this.served && isDeepStrictEqual(value, this.served))
       return;
+    // A refresh of the grant the person already has must not forget that a wider scope
+    // is still waiting on consent. Only the consent itself retires that.
+    if (this.acceptConsent) delete this.material.pendingScope;
     oauth.tokens = value;
     oauth.obtainedAt = Date.now();
     await this.persist(true);
@@ -657,9 +698,14 @@ type Pending = {
   serverId: string;
   spaceId: string;
   userId: string;
-  /** The MCP endpoint, or for a stdio server (which has none) its authorization server. */
+  /** The MCP endpoint, or for a server that signs in at its issuer (stdio, or a group's) that issuer. */
   endpoint: string;
+  /** The server's own endpoint, which a stdio server does not have. */
+  serverEndpoint: string | null;
+  /** Authorizes at the issuer the client is bound to instead of at the server's own challenge. */
   stdio: boolean;
+  /** The group whose servers share this server's credential, and so its lock. */
+  groupKey: string | null;
   /** The stored authorization generation this flow began at. */
   generation: number;
   provider: StoredMcpOAuthProvider;
@@ -950,12 +996,22 @@ type MaterialSnapshot = {
   secret: { id: string; ciphertext: string } | null;
 };
 
-/** Serializes changes to one MCP server's stored credential across the API and worker. */
+/**
+ * Serializes changes to one MCP server's stored credential across the API and worker. The
+ * servers of a group share one credential, so a caller that knows its server belongs to a
+ * group passes it and they share one lock too: two of them never refresh the same rotating
+ * token at once.
+ */
 export function lockMcpOAuthMaterial(
   tx: Prisma.TransactionClient,
   serverId: string,
+  group?: { userId: string; groupKey?: string | null },
 ): Promise<unknown> {
-  return advisoryLock(tx, "mcp-oauth-material", serverId);
+  return advisoryLock(
+    tx,
+    "mcp-oauth-material",
+    group?.groupKey ? `group:${group.userId}:${group.groupKey}` : serverId,
+  );
 }
 
 /** One refresh-token grant against the stored authorization server. */
@@ -988,6 +1044,23 @@ async function requestRefresh(
   });
 }
 
+/** The operator's client as stored, bound to the issuer it was configured for. */
+function preRegisteredClient(client: {
+  clientId: string;
+  clientSecret?: string;
+  scope?: string;
+  authorizationParams?: string;
+  authorizationServer: string;
+}): PreRegisteredClient {
+  return {
+    client_id: client.clientId,
+    ...(client.clientSecret ? { client_secret: client.clientSecret } : {}),
+    ...(client.scope ? { scope: client.scope } : {}),
+    ...(client.authorizationParams ? { authorization_params: client.authorizationParams } : {}),
+    authorization_server: new URL(client.authorizationServer).href,
+  };
+}
+
 /** A first-use binding may be missing on one side; two different bindings are not the same client. */
 function sameOAuthClient(
   left: PreRegisteredClient | undefined,
@@ -1001,6 +1074,36 @@ function sameOAuthClient(
     left?.authorization_params === right?.authorization_params &&
     (!bound || left?.authorization_server === right?.authorization_server)
   );
+}
+
+/** The same registered client, even when the scope it asks for has grown. */
+export function oauthClientKeepsGrant(
+  held: PreRegisteredClient | undefined,
+  wanted: PreRegisteredClient,
+): boolean {
+  if (!held) return false;
+  const bound = Boolean(held.authorization_server && wanted.authorization_server);
+  return (
+    held.client_id === wanted.client_id &&
+    held.client_secret === wanted.client_secret &&
+    held.authorization_params === wanted.authorization_params &&
+    (!bound || held.authorization_server === wanted.authorization_server)
+  );
+}
+
+/**
+ * Whether a lone server should take the operator's client. A client the person entered,
+ * and a grant obtained some other way, stay. An operator client is replaced when that
+ * configuration changes.
+ */
+export function operatorClientAdoption(
+  held: PreRegisteredClient | undefined,
+  hasGrant: boolean,
+  wanted: PreRegisteredClient,
+): "leave" | "current" | "replace" {
+  if (held ? held.adopted !== true : hasGrant) return "leave";
+  if (held && sameOAuthClient(held, wanted)) return "current";
+  return "replace";
 }
 
 /**
@@ -1051,7 +1154,13 @@ function summarize(
   defaults: McpOAuthDefaultClients,
   endpoint: string | null,
 ): McpOAuthSummary {
-  const status = material.oauth?.tokens ? "connected" : material.oauth ? "reconnect" : "none";
+  const status = material.pendingScope
+    ? "reconnect"
+    : material.oauth?.tokens
+      ? "connected"
+      : material.oauth
+        ? "reconnect"
+        : "none";
   return {
     status,
     clientId: material.oauthClient?.client_id ?? null,
@@ -1212,8 +1321,13 @@ export class McpOAuthBroker {
     const context = { spaceId: input.spaceId, userId: input.userId };
     const loaded = await this.loadMaterial(server, context);
     // A stdio server has no MCP endpoint; OAuth runs against its authorization server.
-    const target = server.endpoint ?? loaded.material.oauthClient?.authorization_server;
+    // A group's servers sign in once, at the issuer its client is bound to.
+    const atIssuer = !server.endpoint || Boolean(server.groupKey);
+    const target = atIssuer
+      ? loaded.material.oauthClient?.authorization_server
+      : (server.endpoint ?? undefined);
     if (!target) throw new McpOAuthRefusedError("MCP server endpoint is required for OAuth");
+    if (server.groupKey) await this.assertGroupIssuer(server.groupKey, target, context);
     await this.sweepExpiredPending();
     let actorPending = 0;
     for (const pending of this.pending.values()) {
@@ -1255,17 +1369,17 @@ export class McpOAuthBroker {
     const networkFetch = oauthFetch(
       target,
       this.network,
-      server.endpoint ? loaded.material : withoutRequestCredentials(loaded.material),
+      atIssuer ? withoutRequestCredentials(loaded.material) : loaded.material,
       this.allowPrivateEndpoint,
       this.defaultClientSecrets(),
       atIssuerOnly,
     );
     let retryOnLoopback = false;
     try {
-      if (server.endpoint)
+      if (!atIssuer)
         await startRemoteAuthorization(
           provider,
-          new URL(server.endpoint),
+          new URL(target),
           networkFetch,
           () => authorizationUrl !== undefined,
         );
@@ -1275,8 +1389,16 @@ export class McpOAuthBroker {
         // user re-authorizes instead of being told it is connected.
         const tokens = await provider.tokens();
         const expiresAt = accessTokenExpiresAt(loaded.material.oauth);
-        if (!tokens || (expiresAt !== undefined && Date.now() >= expiresAt))
+        if (
+          !tokens ||
+          (expiresAt !== undefined && Date.now() >= expiresAt) ||
+          loaded.material.pendingScope
+        ) {
+          // Hide the grant from this attempt only, so the wider scope is requested and a
+          // closed window leaves the apps that already work connected.
+          if (loaded.material.pendingScope) provider.withholdStoredTokens();
           await authorizeAtIssuer(provider, target, provider.wrapFetch(networkFetch.fetch));
+        }
       }
     } catch (error) {
       if (error instanceof McpOAuthServerMismatchError) throw error;
@@ -1348,7 +1470,9 @@ export class McpOAuthBroker {
       spaceId: input.spaceId,
       userId: input.userId,
       endpoint: target,
-      stdio: !server.endpoint,
+      serverEndpoint: server.endpoint,
+      stdio: atIssuer,
+      groupKey: server.groupKey,
       generation: loaded.material.oauthGeneration ?? 0,
       provider,
       botId: input.botId ?? null,
@@ -1423,7 +1547,14 @@ export class McpOAuthBroker {
         spaceId: input.spaceId,
         userId: input.userId,
         endpoint: session.endpoint,
-        stdio: !server.endpoint,
+        // A group's servers cannot be edited, so their current endpoint is the one it began with.
+        serverEndpoint: server.groupKey
+          ? server.endpoint
+          : server.endpoint
+            ? session.endpoint
+            : null,
+        stdio: !server.endpoint || Boolean(server.groupKey),
+        groupKey: server.groupKey,
         generation: loaded.material.oauthGeneration ?? 0,
         // Its writes are held to the endpoint this sign-in began at, so a server moved since
         // never stores the old endpoint's grant.
@@ -1475,6 +1606,7 @@ export class McpOAuthBroker {
       this.allowPrivateEndpoint,
       this.defaultClientSecrets(),
     );
+    pending.provider.acceptingConsent();
     try {
       if (pending.stdio)
         await authorizeAtIssuer(pending.provider, pending.endpoint, networkFetch.fetch, input.code);
@@ -1506,21 +1638,35 @@ export class McpOAuthBroker {
       async (tx) => {
         // Policy first: a policy save can wait on a server edit that waits for the material lock.
         await input.allowServer?.(tx, pending.serverId);
-        await lockMcpOAuthMaterial(tx, pending.serverId);
+        await lockMcpOAuthMaterial(tx, pending.serverId, {
+          userId: input.userId,
+          groupKey: pending.groupKey,
+        });
       },
       async (tx) => {
-        const endpoint = pending.stdio ? null : pending.endpoint;
-        const snapshot = await this.snapshot(tx, pending.serverId, input, endpoint);
+        const snapshot = await this.snapshot(tx, pending.serverId, input, pending.serverEndpoint);
         const material = snapshot.secret
           ? await this.read(snapshot.secret.ciphertext, snapshot.secret.id)
           : {};
         if ((material.oauthGeneration ?? 0) !== pending.generation)
           throw new McpOAuthRefusedError(SESSION_INVALID);
         if (!tokens) throw new McpOAuthRefusedError("MCP OAuth authorization failed");
-        return tx.mcpServer.update({
+        const updated = await tx.mcpServer.update({
           where: { id: pending.serverId },
           data: { revision: { increment: 1 } },
         });
+        // The group's other servers run on the same grant, so their sessions rebuild too.
+        if (updated.groupKey)
+          await tx.mcpServer.updateMany({
+            where: {
+              userId: updated.userId,
+              groupKey: updated.groupKey,
+              secretId: updated.secretId,
+              id: { not: updated.id },
+            },
+            data: { revision: { increment: 1 } },
+          });
+        return updated;
       },
     );
     return { serverId: pending.serverId, revision, botId: pending.botId, card: pending.card };
@@ -1549,23 +1695,43 @@ export class McpOAuthBroker {
     spaceId: string;
     userId: string;
   }): Promise<number | undefined> {
+    const server = await this.prisma.mcpServer.findFirst({
+      where: { id: input.serverId, ...personalOrOrganizationItemIn(input) },
+    });
+    // A group's servers share one grant, so disconnecting one disconnects them all.
+    // Group rows belong to the person, so the mate lookup stays on their own servers.
+    const serverIds = server?.groupKey
+      ? (
+          await this.prisma.mcpServer.findMany({
+            where: { groupKey: server.groupKey, ...availableInSpace(input) },
+            select: { id: true },
+          })
+        ).map((row) => row.id)
+      : [input.serverId];
     // End this actor's pending sign-ins for the server too, so a callback that lands after
     // the disconnect cannot finish an authorization the user called off.
     for (const [sessionId, pending] of this.pending) {
       if (
-        pending.serverId === input.serverId &&
+        serverIds.includes(pending.serverId) &&
         pending.spaceId === input.spaceId &&
         pending.userId === input.userId
       )
         this.discardPending(sessionId, pending);
     }
     await this.prisma.mcpOAuthSession.deleteMany({
-      where: { serverId: input.serverId, spaceId: input.spaceId, userId: input.userId },
-    });
-    const server = await this.prisma.mcpServer.findFirst({
-      where: { id: input.serverId, ...personalOrOrganizationItemIn(input) },
+      where: {
+        serverId: server?.groupKey ? { in: serverIds } : input.serverId,
+        spaceId: input.spaceId,
+        userId: input.userId,
+      },
     });
     if (!server) return undefined;
+    // A connect still signing this group in compares the epoch and drops that sign-in.
+    if (server.groupKey)
+      await this.prisma.mcpServer.updateMany({
+        where: { groupKey: server.groupKey, ...availableInSpace(input) },
+        data: { disconnectEpoch: { increment: 1 } },
+      });
     // With no stored credential the generation is still raised, so a first authorization
     // still in flight cannot connect the server after the disconnect.
     const row = server.secretId
@@ -1580,6 +1746,7 @@ export class McpOAuthBroker {
     // earlier disconnect committed.
     let revision: number | undefined;
     await this.replaceMaterial(server.id, material, input, {
+      groupKey: server.groupKey,
       incrementRevision: true,
       raiseGeneration: true,
       onCommitted: (committed) => {
@@ -1587,6 +1754,206 @@ export class McpOAuthBroker {
       },
     });
     return revision;
+  }
+
+  /**
+   * Refuses a sign-in unless every server of the group publishes (RFC 9728) the issuer the
+   * operator configured, so the group's client is only ever sent to that issuer.
+   */
+  private async assertGroupIssuer(
+    groupKey: string,
+    issuer: string,
+    context: ActorRef,
+  ): Promise<void> {
+    const configured = new URL(issuer).href;
+    const members = await this.prisma.mcpServer.findMany({
+      where: { groupKey, enabled: true, endpoint: { not: null }, ...availableInSpace(context) },
+      select: { name: true, endpoint: true },
+      orderBy: { createdAt: "asc" },
+    });
+    for (const member of members) {
+      const network = oauthFetch(member.endpoint!, this.network, {}, this.allowPrivateEndpoint);
+      try {
+        const metadata = await discoverOAuthProtectedResourceMetadata(
+          new URL(member.endpoint!),
+          undefined,
+          network.fetch,
+        );
+        const advertised = (metadata.authorization_servers ?? []).flatMap((url) =>
+          URL.canParse(url) ? [new URL(url).href] : [],
+        );
+        if (!advertised.includes(configured)) throw new McpGroupIssuerMismatchError(member.name);
+      } catch (error) {
+        if (error instanceof McpGroupIssuerMismatchError) throw error;
+        throw network.publicError(error, `Could not check how ${member.name} signs in`);
+      } finally {
+        await bestEffort("close the issuer check connection", network.close());
+      }
+    }
+  }
+
+  /**
+   * Makes every server of a group hold the one credential row with the group's client and
+   * its grant. Servers added to a group that is already signed in join its grant; a changed
+   * client starts over, because a grant belongs to the client that obtained it.
+   */
+  async shareGroupClient(
+    context: ActorRef,
+    groupKey: string,
+    client: {
+      clientId: string;
+      clientSecret?: string;
+      scope?: string;
+      authorizationParams?: string;
+      authorizationServer: string;
+    },
+  ): Promise<void> {
+    const wanted = preRegisteredClient(client);
+    const memberScope = { groupKey, ...availableInSpace(context) };
+    await retry(
+      async () => {
+        const members = await this.prisma.mcpServer.findMany({
+          where: memberScope,
+          select: { id: true, secretId: true },
+          orderBy: { createdAt: "asc" },
+        });
+        if (members.length === 0) return;
+        // The credential most members already hold is the group's.
+        const counts = new Map<string, number>();
+        for (const member of members)
+          if (member.secretId) counts.set(member.secretId, (counts.get(member.secretId) ?? 0) + 1);
+        const sharedId = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+        const held = sharedId
+          ? await this.prisma.secret.findFirst({
+              where: { id: sharedId, ...itemSecretIn(context) },
+            })
+          : null;
+        const heldMaterial = held ? await this.read(held.ciphertext, held.id) : undefined;
+        const joins = Boolean(
+          held && heldMaterial?.oauthClient && sameOAuthClient(heldMaterial.oauthClient, wanted),
+        );
+        // A wider scope is still this client. Keep the grant so apps that already work
+        // stay connected when the person closes the new sign-in.
+        const widenScope = Boolean(
+          heldMaterial?.oauth?.tokens &&
+            oauthClientKeepsGrant(heldMaterial.oauthClient, wanted) &&
+            heldMaterial.oauthClient?.scope !== wanted.scope,
+        );
+        if (joins && members.every((member) => member.secretId === held!.id)) return;
+        const stored = joins
+          ? undefined
+          : await this.putMaterial(
+              widenScope
+                ? { ...heldMaterial, oauthClient: wanted, pendingScope: true }
+                : {
+                    oauthClient: wanted,
+                    // A grant of the old client must not come back from a flow still in flight.
+                    oauthGeneration: heldMaterial
+                      ? (heldMaterial.oauthGeneration ?? 0) + 1
+                      : undefined,
+                  },
+              context,
+            );
+        const targetId = joins ? held!.id : stored!.id;
+        const committed = await persistPreparedSecret(this.prisma, this.secrets, stored, () =>
+          this.prisma.$transaction(async (tx) => {
+            await lockMcpOAuthMaterial(tx, members[0]!.id, { userId: context.userId, groupKey });
+            const current = await tx.mcpServer.findMany({
+              where: memberScope,
+              select: { id: true, secretId: true },
+              orderBy: { createdAt: "asc" },
+            });
+            if (JSON.stringify(current) !== JSON.stringify(members)) return false;
+            if (joins) {
+              // The shared row may have been replaced since it was read.
+              const still = await tx.secret.findFirst({
+                where: { id: held!.id, ...itemSecretIn(context) },
+                select: { ciphertext: true },
+              });
+              if (still?.ciphertext !== held!.ciphertext) return false;
+            } else {
+              await tx.secret.create({
+                data: {
+                  id: stored!.id,
+                  userId: context.userId,
+                  spaceId: null,
+                  kind: "mcp",
+                  ciphertext: stored!.ciphertext,
+                },
+              });
+            }
+            const moving = members.filter((member) => member.secretId !== targetId);
+            await tx.mcpServer.updateMany({
+              where: { id: { in: moving.map((member) => member.id) }, userId: context.userId },
+              data: { secretId: targetId, revision: { increment: 1 } },
+            });
+            const replaced = [...new Set(moving.flatMap((member) => member.secretId ?? []))];
+            for (const id of replaced) {
+              if (await tx.mcpServer.count({ where: { secretId: id } })) continue;
+              await tx.secret.deleteMany({ where: { id, ...itemSecretIn(context) } });
+            }
+            return true;
+          }),
+        );
+        if (!committed) throw new GroupChangedError();
+      },
+      { attempts: 5, delayMs: 0, retryable: (error) => error instanceof GroupChangedError },
+    );
+  }
+
+  /**
+   * Gives a lone server (no group) the operator's client for its address, asking for that
+   * server's scopes only, so a provider without dynamic client registration signs it in
+   * directly. The server keeps a credential of its own, apart from any group's grant.
+   * A client the person entered by hand, or a grant obtained some other way, is left alone;
+   * the operator's client changed since it was given is replaced, dropping its grant.
+   * Returns the revision committed when the stored client changed, else undefined.
+   */
+  async adoptOperatorClient(
+    serverId: string,
+    context: ActorRef,
+    client: {
+      clientId: string;
+      clientSecret?: string;
+      scope?: string;
+      authorizationParams?: string;
+      authorizationServer: string;
+    },
+  ): Promise<number | undefined> {
+    const wanted = preRegisteredClient(client);
+    // A write that lost a race re-reads and tries again; GroupChangedError carries the refusal.
+    return retry(
+      async (): Promise<number | undefined> => {
+        const server = await this.prisma.mcpServer.findFirst({
+          where: { id: serverId, ...availableInSpace(context) },
+          select: { endpoint: true, groupKey: true },
+        });
+        if (!server?.endpoint || server.groupKey) return undefined;
+        const snapshot = await this.prisma.$transaction((tx) =>
+          this.snapshot(tx, serverId, context, server.endpoint),
+        );
+        const material = snapshot.secret
+          ? await this.read(snapshot.secret.ciphertext, snapshot.secret.id)
+          : {};
+        const held = material.oauthClient;
+        if (operatorClientAdoption(held, Boolean(material.oauth?.tokens), wanted) !== "replace")
+          return undefined;
+        const next: OAuthMaterial = { ...material, oauthClient: { ...wanted, adopted: true } };
+        // State from another client, or from a registration that failed, is not this client's.
+        delete next.oauth;
+        if (held || material.oauth) next.oauthGeneration = (material.oauthGeneration ?? 0) + 1;
+        const stored = await this.putMaterial(next, context);
+        const committed = await persistPreparedSecret(this.prisma, this.secrets, stored, () =>
+          this.prisma.$transaction(async (tx) => {
+            await lockMcpOAuthMaterial(tx, serverId);
+            return this.commitMaterial(tx, serverId, context, snapshot, stored, true);
+          }),
+        );
+        if (!committed) throw new GroupChangedError();
+        return committed.revision;
+      },
+      { attempts: 5, delayMs: 0, retryable: (error) => error instanceof GroupChangedError },
+    );
   }
 
   private async loadMaterial(
@@ -1616,6 +1983,7 @@ export class McpOAuthBroker {
       loaded.material,
       (material, storedGrantKey) =>
         this.replaceMaterial(server.id, material, context, {
+          groupKey: server.groupKey,
           expectedEndpoint: endpoint,
           onPersisted: options.onPersisted,
           storedGrantKey,
@@ -1629,6 +1997,7 @@ export class McpOAuthBroker {
                 holdSecretNotifications(() =>
                   this.refreshGrant(
                     server.id,
+                    server.groupKey,
                     endpoint,
                     target,
                     context,
@@ -1654,6 +2023,7 @@ export class McpOAuthBroker {
    */
   private async refreshGrant(
     serverId: string,
+    groupKey: string | null | undefined,
     endpoint: string | null,
     target: string,
     context: ActorRef,
@@ -1679,7 +2049,7 @@ export class McpOAuthBroker {
         () =>
           withRefreshLock(
             this.prisma,
-            (tx) => lockMcpOAuthMaterial(tx, serverId),
+            (tx) => lockMcpOAuthMaterial(tx, serverId, { userId: context.userId, groupKey }),
             async (tx) => {
               const snapshot = await this.snapshot(tx, serverId, context, endpoint);
               const material = snapshot.secret
@@ -1739,6 +2109,7 @@ export class McpOAuthBroker {
       let observed: TokenGrant | undefined;
       try {
         const kept = await this.replaceMaterial(serverId, rotated.material, context, {
+          groupKey,
           expectedEndpoint: endpoint,
           onPersisted,
           storedGrantKey: rotated.spent,
@@ -1774,6 +2145,8 @@ export class McpOAuthBroker {
     material: OAuthMaterial,
     context: ActorRef,
     options: {
+      /** The group whose servers share the credential being written. */
+      groupKey?: string | null;
       incrementRevision?: boolean;
       expectedEndpoint?: string | null;
       onPersisted?: ProviderOptions["onPersisted"];
@@ -1841,7 +2214,11 @@ export class McpOAuthBroker {
           } else if (storedOAuth) applyGrant(nextMaterial.oauth, kept);
           else delete nextMaterial.oauth;
         }
-      } else delete nextMaterial.oauth;
+      } else {
+        delete nextMaterial.oauth;
+        // The grant is gone, so a wider-scope consent that never finished is over too.
+        delete nextMaterial.pendingScope;
+      }
       if (options.raiseGeneration) {
         // Raised from what this attempt re-read, so a disconnect that commits after another
         // one still ends flows that began after the earlier disconnect.
@@ -1859,7 +2236,10 @@ export class McpOAuthBroker {
         stored,
         () =>
           this.prisma.$transaction(async (tx) => {
-            await lockMcpOAuthMaterial(tx, serverId);
+            await lockMcpOAuthMaterial(tx, serverId, {
+              userId: context.userId,
+              groupKey: options.groupKey,
+            });
             return this.commitMaterial(
               tx,
               serverId,
@@ -1944,6 +2324,7 @@ export class McpOAuthBroker {
         spaceId: true,
         allSpaces: true,
         organizationId: true,
+        groupKey: true,
       },
     });
     if (!server) throw new McpCredentialRefusedError("MCP server is unavailable");
@@ -1976,6 +2357,23 @@ export class McpOAuthBroker {
         ...(incrementRevision ? { revision: { increment: 1 } } : {}),
       },
     });
+    // The servers of a group hold this same credential row: they move to the new one together.
+    // The group's other servers may sit outside this space, so this is not a tenant step.
+    if (server.groupKey && server.secretId)
+      await runAsSystemInTransaction(tx, "move a server group's shared credential together", () =>
+        tx.mcpServer.updateMany({
+          where: {
+            userId: context.userId,
+            groupKey: server.groupKey,
+            secretId: server.secretId,
+            id: { not: serverId },
+          },
+          data: {
+            secretId: stored?.id ?? null,
+            ...(incrementRevision ? { revision: { increment: 1 } } : {}),
+          },
+        }),
+      );
     if (server.secretId && server.secretId !== stored?.id)
       await tx.secret.deleteMany({ where: { id: server.secretId } });
     return { revision };

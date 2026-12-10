@@ -52,6 +52,7 @@ import { selectedSpaceId } from "../../lib/api/api";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { loadLastBotId } from "../../lib/inbox/last-bot";
+import { listMcpGroups } from "../../lib/integrations/mcp-groups";
 import type { PluginParams } from "../../lib/integrations/plugin-marketplace";
 import {
   gitImportParams,
@@ -79,6 +80,11 @@ export default function Integrations() {
   const catalogColumns = width >= 480 ? 2 : 1;
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(CONNECTION_CATALOG_PAGE_SIZE);
+  /** The apps ticked per group, until a connect finishes; unset follows `pickedMcpGroupApps`. */
+  const [groupPicksState, setGroupPicksState] = useState<{
+    spaceId: string | null;
+    byGroup: Record<string, string[]>;
+  }>(() => ({ spaceId: selectedSpaceId(), byGroup: {} }));
   const [category, setCategory] = useState("");
   const [pluginCount, setPluginCount] = useState(PLUGIN_PAGE_SIZE);
   const [oauthServerId, setOauthServerId] = useState<string | null>(null);
@@ -96,6 +102,7 @@ export default function Integrations() {
     setLabelDrafts({});
   }
   const detailKey = openApp?.spaceId === spaceId ? openApp : null;
+  const groupPicks = groupPicksState.spaceId === spaceId ? groupPicksState.byGroup : {};
 
   const catalogRead = rpcQuery("connections/catalog");
   const listRead = rpcQuery("connections/list");
@@ -111,6 +118,8 @@ export default function Integrations() {
     activeOrganization(useOrganizations().data),
   );
   const serversRead = rpcQuery("mcp/servers/list");
+  const groupsBaseRead = rpcQuery("mcp/groups/list");
+  const groupsRead = { ...groupsBaseRead, queryFn: () => listMcpGroups() };
   const installsRead = rpcQuery("capabilities/list");
   const presetsRead = rpcQuery("capabilities/sourcePresets");
   const marketplaceRead = rpcQuery("marketplace/catalog", { query: "" });
@@ -123,6 +132,7 @@ export default function Integrations() {
   const catalogQuery = useScreenQuery(catalogRead);
   const connectionsQuery = useScreenQuery(connectionsRead);
   const serversQuery = useScreenQuery(serversRead);
+  const groupsQuery = useScreenQuery(groupsRead);
   const installsQuery = useScreenQuery(installsRead);
   const presetsQuery = useScreenQuery(presetsRead);
   const marketplaceQuery = useScreenQuery(marketplaceRead);
@@ -131,15 +141,22 @@ export default function Integrations() {
     catalogQuery,
     connectionsQuery,
     serversQuery,
+    groupsQuery,
     installsQuery,
     presetsQuery,
     marketplaceQuery,
   ];
   /** What any change on this screen makes out of date: every list on it, and an app's tools. */
   const stale = [
-    ...[catalogRead, listRead, serversRead, installsRead, presetsRead, marketplaceRead].map(
-      (read) => read.queryKey,
-    ),
+    ...[
+      catalogRead,
+      listRead,
+      serversRead,
+      groupsRead,
+      installsRead,
+      presetsRead,
+      marketplaceRead,
+    ].map((read) => read.queryKey),
     toolsRead.queryKey.slice(0, -1),
   ];
 
@@ -150,6 +167,7 @@ export default function Integrations() {
   );
   const catalogReady = catalogQuery.data !== undefined && connectionsQuery.data !== undefined;
   const mcpServers = serversQuery.data ?? [];
+  const mcpGroups = groupsQuery.data ?? [];
   const installs = installsQuery.data ?? [];
   const sources = installs.filter(
     (item) => item.kind === "mcp" || item.kind === "api" || item.kind === "graphql",
@@ -179,6 +197,8 @@ export default function Integrations() {
     renameAccount,
     uninstall,
     authorizeMcp,
+    connectGroup,
+    disconnectGroup,
     stopConnecting,
     resetFailures,
     pending: accountPending,
@@ -194,6 +214,12 @@ export default function Integrations() {
     setLabelDrafts,
     lastBotId,
     setLastBotId,
+    onGroupConnected: (groupId) =>
+      setGroupPicksState(({ spaceId: currentSpace, byGroup }) => {
+        if (currentSpace !== spaceId) return { spaceId, byGroup: {} };
+        const { [groupId]: _done, ...rest } = byGroup;
+        return { spaceId, byGroup: rest };
+      }),
     closeDetail,
     captureFocus,
   });
@@ -221,7 +247,11 @@ export default function Integrations() {
     failure ?? (loadFailure ? errorText(loadFailure, t`Could not load integrations`) : null);
   const mcpError =
     mcpFailure ??
-    (serversQuery.error ? errorText(serversQuery.error, t`Could not load MCP servers`) : null);
+    (serversQuery.error
+      ? errorText(serversQuery.error, t`Could not load MCP servers`)
+      : groupsQuery.error
+        ? errorText(groupsQuery.error, t`Could not load MCP servers`)
+        : null);
 
   function retry() {
     resetFailures();
@@ -291,14 +321,19 @@ export default function Integrations() {
   );
   const pluginMatches = filterPlugins(plugins, query, category || null, pluginCategoryLabel);
   const installedSources = new Set(pluginInstalls.map((install) => install.source));
+  const configuredGroupIds = new Set(mcpGroups.map((group) => group.id));
   const serverIds = new Set(mcpServers.map((server) => server.id));
-  // A server's other accounts are listed on its own screen.
-  const standaloneServers = mcpServers.filter(
-    (server) => !server.installId && !(server.accountOfId && serverIds.has(server.accountOfId)),
+  const savedServers = mcpServers.filter((server) => !server.installId);
+  // A group's apps are its row, and a server's other accounts are listed on its own screen.
+  // A server whose group was removed stays its own row.
+  const standaloneServers = savedServers.filter(
+    (server) =>
+      !(server.groupId && configuredGroupIds.has(server.groupId)) &&
+      !(server.accountOfId && serverIds.has(server.accountOfId)),
   );
   const savedServerMatches =
     query.trim() && !category
-      ? standaloneServers.filter((server) =>
+      ? savedServers.filter((server) =>
           matchesWordPrefixes(`${server.name} ${server.description}`, query),
         )
       : [];
@@ -490,6 +525,19 @@ export default function Integrations() {
                 connectedCatalog={connectedCatalog.map((item) =>
                   renderCatalogTile(item, item.name, false),
                 )}
+                groups={mcpGroups}
+                groupPicks={groupPicks}
+                onTogglePick={(groupId, picked) =>
+                  setGroupPicksState((current) => ({
+                    spaceId,
+                    byGroup: {
+                      ...(current.spaceId === spaceId ? current.byGroup : {}),
+                      [groupId]: picked,
+                    },
+                  }))
+                }
+                onConnectGroup={connectGroup}
+                onDisconnectGroup={disconnectGroup}
                 connectorPlugins={connectorPlugins}
                 mcpServers={mcpServers}
                 standaloneServers={standaloneServers}

@@ -2,7 +2,7 @@ import { MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
 import { openAuthSessionAsync } from "expo-web-browser";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { SaveSend } from "../query/query";
-import { signInToMcpServer } from "./mcp-oauth";
+import { signInToMcpGroup, signInToMcpServer } from "./mcp-oauth";
 
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: vi.fn() }));
 
@@ -11,15 +11,20 @@ const send = vi.fn();
 
 beforeEach(() => {
   vi.mocked(openAuthSessionAsync).mockReset();
-  send.mockReset().mockImplementation(async (path: string) =>
-    path === "mcp/oauth/begin"
-      ? {
-          status: "authorization_required",
-          sessionId: SESSION,
-          authorizationUrl: "https://auth.example.test/authorize",
-        }
-      : { ok: true },
-  );
+  const started = {
+    status: "authorization_required",
+    sessionId: SESSION,
+    authorizationUrl: "https://auth.example.test/authorize",
+  };
+  send
+    .mockReset()
+    .mockImplementation(async (path: string) =>
+      path === "mcp/oauth/begin"
+        ? started
+        : path === "mcp/groups/connect"
+          ? { serverId: "server-1", signIn: started }
+          : { ok: true },
+    );
 });
 
 function returnWith(params: Record<string, string>) {
@@ -76,4 +81,29 @@ it("skips the browser when the server is already signed in", async () => {
 
   await expect(signIn()).resolves.toBe("already_connected");
   expect(openAuthSessionAsync).not.toHaveBeenCalled();
+});
+
+it("signs in to only the group apps picked, and to every app when none are named", async () => {
+  returnWith({ code: "code-1", state: SESSION });
+
+  await expect(
+    signInToMcpGroup(send as unknown as SaveSend, "workspace", ["Sheets"]),
+  ).resolves.toBe("connected");
+  expect(send).toHaveBeenCalledWith("mcp/groups/connect", {
+    groupId: "workspace",
+    client: "mobile",
+    servers: ["Sheets"],
+  });
+  expect(send).toHaveBeenCalledWith("mcp/oauth/complete", {
+    sessionId: SESSION,
+    state: SESSION,
+    code: "code-1",
+  });
+
+  await signInToMcpGroup(send as unknown as SaveSend, "workspace");
+  expect(send).toHaveBeenLastCalledWith("mcp/oauth/complete", expect.anything());
+  expect(send).toHaveBeenCalledWith("mcp/groups/connect", {
+    groupId: "workspace",
+    client: "mobile",
+  });
 });

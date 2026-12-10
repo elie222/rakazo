@@ -290,6 +290,46 @@ export async function resolveMcpApprovalCards<T>(
   return committed.value;
 }
 
+/** Leaves the server with `botIds` alone among the member's active bots, reopening the cards
+ * of any bot that loses it. Returns those cards' events to send once the write commits. */
+export async function chooseMcpServerBots(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  serverId: string,
+  botIds: string[],
+  deps: McpApprovalDeps,
+) {
+  const owner = { spaceId: actor.spaceId, userId: actor.userId };
+  const requested = [...new Set(botIds)];
+  // Any bot in the Space can use the member's own servers, as assignments.replace allows.
+  const bots = await tx.bot.findMany({
+    where: { spaceId: owner.spaceId, id: { in: requested } },
+    select: { id: true, archivedAt: true },
+  });
+  if (bots.length !== requested.length) throw new IsolationError();
+  // A bot archived since the choice was loaded is no longer offered, so it gains nothing.
+  const chosen = bots.filter((bot) => !bot.archivedAt).map((bot) => bot.id);
+  // Archived bots are not offered to choose from, so their assignments stay for a restore.
+  const previous = await tx.botMcpServer.findMany({
+    where: { ...owner, serverId, bot: { archivedAt: null } },
+    select: { botId: true },
+  });
+  // A bot named in the choice is never removed, even one restored since the read above.
+  const removed = previous.map((row) => row.botId).filter((botId) => !requested.includes(botId));
+  await tx.botMcpServer.deleteMany({ where: { ...owner, serverId, botId: { in: removed } } });
+  await tx.botMcpServer.createMany({
+    data: chosen.map((botId) => ({ ...owner, botId, serverId })),
+    skipDuplicates: true,
+  });
+  return (
+    await Promise.all(
+      removed.map((botId) =>
+        revertConnectedMcpApprovals(deps, actor, { botId, serverId, status: "pending" }, tx),
+      ),
+    )
+  ).flat();
+}
+
 /** A removed assignment must not leave its card saying the server is connected.
     Pass `tx` to commit the repaint with the assignment change; otherwise this
     notifies after its own transaction. */

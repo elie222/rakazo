@@ -127,7 +127,7 @@ describe("removeMcpServerFromTool", () => {
     const tx = {
       spacePolicy: { findUnique: async () => null },
       message: { findMany: vi.fn(async () => []), update: vi.fn() },
-      mcpServer: { delete: vi.fn() },
+      mcpServer: { delete: vi.fn(), count: vi.fn(async () => 0) },
       secret: { deleteMany: vi.fn() },
     };
     const deps = {

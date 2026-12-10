@@ -37,6 +37,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
 import {
   checkMcpSignInCard,
+  chooseMcpServerBots,
   queueMcpConnectedRun,
   resolveMcpApprovalCards,
   revertConnectedMcpApprovals,
@@ -67,6 +68,8 @@ import {
 } from "../integrations/mcp-servers.js";
 import { serverAvailability } from "../spaces/name-claims.js";
 import type { RouterContext } from "./context.js";
+import { mcpGroupHelpers } from "./mcp-group-helpers.js";
+import { mcpGroupRoutes } from "./mcp-groups.js";
 import * as accounts from "./mcp-server-accounts.js";
 
 export function mcpRoutes(ctx: RouterContext) {
@@ -134,50 +137,16 @@ export function mcpRoutes(ctx: RouterContext) {
     return mcpAssignmentDto(row.assignment);
   }
 
+  const { probeGroupMates, resetDisconnectedGroupMates, adoptOperatorClient } =
+    mcpGroupHelpers(ctx);
+  const serverDto = (
+    row: Parameters<typeof mcpServerDto>[0],
+    oauth: Parameters<typeof mcpServerDto>[1],
+    viewer: Parameters<typeof mcpServerDto>[2],
+  ) => mcpServerDto(row, oauth, viewer, deps.env.mcpServerGroups);
+
   /** Leaves the server with `botIds` alone among the member's active bots, reopening the cards
    * of any bot that loses it; returns those cards' events to send once the write commits. */
-  async function chooseMcpServerBots(
-    tx: Prisma.TransactionClient,
-    actor: Actor,
-    serverId: string,
-    botIds: string[],
-  ) {
-    const owner = { spaceId: actor.spaceId, userId: actor.userId };
-    const requested = [...new Set(botIds)];
-    // Any bot in the Space can use the member's own servers, as assignments.replace allows.
-    const bots = await tx.bot.findMany({
-      where: { spaceId: owner.spaceId, id: { in: requested } },
-      select: { id: true, archivedAt: true },
-    });
-    if (bots.length !== requested.length) throw new IsolationError();
-    // A bot archived since the choice was loaded is no longer offered, so it gains nothing.
-    const chosen = bots.filter((bot) => !bot.archivedAt).map((bot) => bot.id);
-    // Archived bots are not offered to choose from, so their assignments stay for a restore.
-    const previous = await tx.botMcpServer.findMany({
-      where: { ...owner, serverId, bot: { archivedAt: null } },
-      select: { botId: true },
-    });
-    // A bot named in the choice is never removed, even one restored since the read above.
-    const removed = previous.map((row) => row.botId).filter((botId) => !requested.includes(botId));
-    await tx.botMcpServer.deleteMany({ where: { ...owner, serverId, botId: { in: removed } } });
-    await tx.botMcpServer.createMany({
-      data: chosen.map((botId) => ({ ...owner, botId, serverId })),
-      skipDuplicates: true,
-    });
-    return (
-      await Promise.all(
-        removed.map((botId) =>
-          revertConnectedMcpApprovals(
-            onboardingDeps,
-            actor,
-            { botId, serverId, status: "pending" },
-            tx,
-          ),
-        ),
-      )
-    ).flat();
-  }
-
   /** Adds a server for every bot, or for `botIds` alone when given, in one transaction; or,
    * for an organization admin, the organization's server for every member's bots. */
   async function createMcpServer(
@@ -203,7 +172,7 @@ export function mcpRoutes(ctx: RouterContext) {
         });
         await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
         // A new server has no assignments, so choosing reopens no cards.
-        if (botIds) await chooseMcpServerBots(tx, actor, row.id, botIds);
+        if (botIds) await chooseMcpServerBots(tx, actor, row.id, botIds, onboardingDeps);
         return row;
       }),
     ).catch((error: unknown) => {
@@ -232,6 +201,12 @@ export function mcpRoutes(ctx: RouterContext) {
           where: { id: input.id, ...managed },
         });
         if (!existing) throw new IsolationError();
+        // Its sign-in and client belong to the group, so a change here would split them.
+        if (existing.groupKey)
+          throw new ClientError(
+            "CONFLICT",
+            "This server is managed with its group. Disconnect or remove it instead.",
+          );
         if (expectedRevision !== undefined && existing.revision !== expectedRevision) {
           throw new ClientError(
             "CONFLICT",
@@ -447,7 +422,7 @@ export function mcpRoutes(ctx: RouterContext) {
           // Under allBots the assignments stay as they were, so choosing agents again restores them.
           const seqs =
             access && !access.allBots && !current.organizationId
-              ? await chooseMcpServerBots(tx, actor, existing.id, access.botIds)
+              ? await chooseMcpServerBots(tx, actor, existing.id, access.botIds, onboardingDeps)
               : [];
           return { updated, seqs, moved };
         }),
@@ -466,7 +441,7 @@ export function mcpRoutes(ctx: RouterContext) {
         // Saved already: a check that fails to start must not fail the save.
         const probe = beginMcpProbe(row.updated, actor, oauth);
         const shown = await bestEffort("probe a saved MCP server", probe);
-        return mcpServerDto(shown ?? row.updated, oauth, viewer);
+        return serverDto(shown ?? row.updated, oauth, viewer);
       }
     }
     throw new ORPCError("CONFLICT", { message: "MCP credentials changed; retry" });
@@ -499,6 +474,7 @@ export function mcpRoutes(ctx: RouterContext) {
       if (status === "none") return { status: "authorization_not_requested" as const };
       throw new OrganizationAdminRequiredError();
     }
+    await adoptOperatorClient(actor, input.serverId);
     try {
       return await mcpOAuth.begin({
         ...input,
@@ -549,7 +525,7 @@ export function mcpRoutes(ctx: RouterContext) {
           return filterValidMcpServerDtos(
             await Promise.all(
               rows.map(async (row) =>
-                mcpServerDto(
+                serverDto(
                   row,
                   await mcpOAuth.summaryForCiphertext(
                     row.secretId ? ciphertextById.get(row.secretId) : undefined,
@@ -611,7 +587,7 @@ export function mcpRoutes(ctx: RouterContext) {
           );
           const server = created
             ? await announceMcpServer(row, actor)
-            : mcpServerDto(
+            : serverDto(
                 row,
                 await mcpOAuth.summaryFor(row, actor),
                 await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
@@ -676,7 +652,7 @@ export function mcpRoutes(ctx: RouterContext) {
               }
               const row = await tx.mcpServer.findFirst({ where: scope });
               if (!row) throw new IsolationError();
-              return mcpServerDto(row, oauth, {
+              return serverDto(row, oauth, {
                 spaceId: actor.spaceId,
                 managedOrganizationId: organizationId,
                 oauthRedirectUri: mcpOAuthCallbackUri(deps.env.webOrigin),
@@ -741,7 +717,13 @@ export function mcpRoutes(ctx: RouterContext) {
             // Under allBots the assignments stay as they were, so choosing agents again restores them.
             const seqs = input.allBots
               ? []
-              : await chooseMcpServerBots(tx, context.actor, server.id, input.botIds);
+              : await chooseMcpServerBots(
+                  tx,
+                  context.actor,
+                  server.id,
+                  input.botIds,
+                  onboardingDeps,
+                );
             // As assignments.all reads them: an archived bot's row stays but is not listed.
             const assignments = await tx.botMcpServer.findMany({
               where: { ...owner, serverId: server.id, bot: { archivedAt: null } },
@@ -752,7 +734,7 @@ export function mcpRoutes(ctx: RouterContext) {
           for (const event of seqs) await deps.events.notify(event.threadId, event.seq);
           const oauth = await mcpOAuth.summaryFor(server, context.actor);
           return {
-            server: mcpServerDto(
+            server: serverDto(
               server,
               oauth,
               await mcpViewer(deps.prisma, context.actor, deps.env.webOrigin),
@@ -905,6 +887,7 @@ export function mcpRoutes(ctx: RouterContext) {
           return rows.map(mcpAssignmentDto);
         }),
       },
+      groups: mcpGroupRoutes(ctx, beginMcpOAuth),
       oauth: {
         begin: authed.mcp.oauth.begin.handler(async ({ context, input: { card, ...input } }) => {
           if (card)
@@ -940,17 +923,20 @@ export function mcpRoutes(ctx: RouterContext) {
             { status: "unknown", message: null },
             revision,
           );
-          // The account is connected now: check the server so it shows ok/error.
+          // The account is connected now: check the server so it shows ok/error. A group's other
+          // servers run on the same sign-in, so they are checked too.
           void (async () => {
             const server = await deps.prisma.mcpServer.findFirst({
               where: { id: serverId, revision, ...personalOrOrganizationItemIn(context.actor) },
             });
-            if (server)
-              await beginMcpProbe(
-                server,
+            const probe = async (checked: NonNullable<typeof server>) =>
+              beginMcpProbe(
+                checked,
                 context.actor,
-                await mcpOAuth.summaryFor(server, context.actor),
+                await mcpOAuth.summaryFor(checked, context.actor),
               );
+            if (server) await probe(server);
+            await probeGroupMates(context.actor, serverId, probe);
           })().catch((error) => getLogger().error("mcp server probe after oauth failed", error));
           return { ok: true as const };
         }),
@@ -978,6 +964,8 @@ export function mcpRoutes(ctx: RouterContext) {
               { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE },
               revision,
             );
+          // Disconnecting one server of a group disconnects them all.
+          await resetDisconnectedGroupMates(context.actor, input.serverId);
           return { ok: true as const };
         }),
       },

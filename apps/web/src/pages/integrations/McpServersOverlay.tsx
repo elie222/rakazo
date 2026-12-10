@@ -547,14 +547,16 @@ export function McpServersOverlay({
                 <Ellipsis />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onClick={() => startEditing(server)}>
-                  <Trans>Edit</Trans>
-                </DropdownMenuItem>
-                {mcpServerTakesAccounts(server, actingSpaceId) ? (
+                {server.groupId ? null : (
+                  <DropdownMenuItem onClick={() => startEditing(server)}>
+                    <Trans>Edit</Trans>
+                  </DropdownMenuItem>
+                )}
+                {server.groupId || !mcpServerTakesAccounts(server, actingSpaceId) ? null : (
                   <DropdownMenuItem onClick={() => startAddingAccount(server)}>
                     <Trans>Add account</Trans>
                   </DropdownMenuItem>
-                ) : null}
+                )}
                 <DropdownMenuItem
                   disabled={testing || server.health.status === "installing"}
                   onClick={() => void testServer(server)}

@@ -24,6 +24,7 @@ import { ArrowUpRight } from "lucide-react";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
 import { PluginRow, pluginSelection } from "../../components/integrations/plugin-marketplace";
 import { useSpaceQueries } from "../../lib/query/query";
+import { McpGroupMatchRows, mcpGroupMatches } from "./mcp-server-groups";
 import type { TileContext } from "./parts";
 import { CatalogTile } from "./parts";
 import type { CatalogBrowse } from "./use-catalog-browse";
@@ -104,7 +105,8 @@ export function PluginBrowse({
       : [];
   const addedEndpoints = addedMcpEndpoints(state.sources, state.mcpServers);
   const waitingForPublic = searchingPublic && publicCatalog.isFetching;
-
+  const groups = useQuery(queries.mcp.groups.list.queryOptions()).data;
+  const groupMatches = category ? [] : mcpGroupMatches(groups ?? [], query);
   const installedPlugin = (installedSource: string) =>
     pluginInstalls.find((row) => row.source === installedSource);
 
@@ -305,6 +307,7 @@ export function PluginBrowse({
       !presets.length &&
       !remoteMatches.length &&
       visible.length === 0 &&
+      groupMatches.length === 0 &&
       !showFeatured &&
       !pluginMatches.length &&
       !brandMatches.length ? (
@@ -349,6 +352,7 @@ export function PluginBrowse({
         </>
       ) : (
         <>
+          <McpGroupMatchRows matches={groupMatches} />
           {strongMatches.length > 0 && !category ? (
             <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {strongMatches.map((item) =>
