@@ -87,6 +87,8 @@ function matches(row: object, where: Where = {}): boolean {
       return equal(value, condition);
     const operator = condition as Where;
     if ("in" in operator) return (operator.in as unknown[]).includes(value);
+    if ("startsWith" in operator)
+      return typeof value === "string" && value.startsWith(operator.startsWith as string);
     if ("not" in operator) return !equal(value, operator.not);
     return value !== null && typeof value === "object" && matches(value, operator);
   });
@@ -880,6 +882,14 @@ describe("TeamChatBridge receipts", () => {
     const handled = acknowledge.mock.calls[0]![2];
 
     await expect(handled()).resolves.toBe(false);
+    // A run waiting on its owner has answered for now with what it waits on.
+    chat.outbound.push({
+      idempotencyKey: `external-message:${id}:ask:message-9`,
+      status: "sent",
+      providerHandle: "1700.1",
+    });
+    await expect(handled()).resolves.toBe(true);
+    chat.outbound.length = 0;
     chat.change(id, { status: "delivered" });
     // Claimed: marked sent before its handle is known.
     chat.outbound.push({
@@ -892,6 +902,9 @@ describe("TeamChatBridge receipts", () => {
     await expect(handled()).resolves.toBe(true);
     chat.outbound.push({ idempotencyKey: `external-message:${id}:failure`, status: "retry" });
     await expect(handled()).resolves.toBe(false);
+    // A reply that failed for good is never coming.
+    chat.outbound[1]!.status = "failed";
+    await expect(handled()).resolves.toBe(true);
     // An ambient run that chose silence records no reply.
     chat.outbound.length = 0;
     await expect(handled()).resolves.toBe(true);

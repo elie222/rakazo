@@ -10,6 +10,7 @@ import {
   isLinkedChat,
   linkedChatThread,
   MESSAGING_DM_OUTBOUND_CAP,
+  MESSAGING_OUTBOUND_UNSENT,
   messagingAttachmentClientNonce,
   messagingMessageClientNonce,
   OwnerChatMovedError,
@@ -723,8 +724,7 @@ async function deliverDirectMessage(
       const unsent = await deps.prisma.messagingOutbound.count({
         where: {
           sourceMessageId: { in: replies.map((reply) => reply.id) },
-          // Not out yet: waiting, or claimed (sent with no handle yet).
-          OR: [{ status: { not: "sent" } }, { providerHandle: null }],
+          ...MESSAGING_OUTBOUND_UNSENT,
         },
       });
       return unsent === 0;

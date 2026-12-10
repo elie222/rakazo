@@ -169,17 +169,58 @@ describe("createMessagingReceipts", () => {
     const handled = vi.fn(unhandled);
     createMessagingReceipts(messaging).acknowledge("slack:D1:", SLACK_HANDLE, handled);
 
+    await vi.advanceTimersByTimeAsync(61_000);
+    const checks = handled.mock.calls.length;
     await vi.advanceTimersByTimeAsync(180_000);
     expect(workingUpdates(messaging)).toEqual([true]);
-    // Only the delayed reaction checks the message.
-    expect(handled).toHaveBeenCalledTimes(1);
+    expect(handled).toHaveBeenCalledTimes(checks);
+  });
+
+  it("shows nothing for a message already answered", async () => {
+    const messaging = fakeMessaging({ workingStatus: true });
+    createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, async () => true);
+
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(workingUpdates(messaging)).toEqual([]);
+  });
+
+  it("clears a status set just as the reply went out", async () => {
+    const messaging = fakeMessaging({ workingStatus: true });
+    const handled = vi
+      .fn<() => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
+    createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, handled);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(workingUpdates(messaging)).toEqual([true, false]);
+  });
+
+  it("keeps the status for a thread's other unanswered message", async () => {
+    const messaging = fakeMessaging({ workingStatus: true });
+    const receipts = createMessagingReceipts(messaging);
+    let firstHandled = false;
+    let secondHandled = false;
+    receipts.acknowledge(SLACK_THREAD, SLACK_HANDLE, async () => firstHandled);
+    receipts.acknowledge(SLACK_THREAD, "1700000000.000200", async () => secondHandled);
+    await vi.advanceTimersByTimeAsync(0);
+
+    firstHandled = true;
+    await vi.advanceTimersByTimeAsync(60_000);
+    // The first reply cleared the thread's status; the other message shows it again.
+    expect(workingUpdates(messaging)).not.toContain(false);
+
+    secondHandled = true;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(workingUpdates(messaging).at(-1)).toBe(false);
   });
 
   it("stops refreshing a working status Slack refused", async () => {
     const error = vi.spyOn(getLogger(), "error");
     const messaging = fakeMessaging({ workingStatus: true });
     messaging.setWorkingStatus.mockRejectedValue(new Error("channel_not_found"));
-    createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, async () => true);
+    createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, unhandled);
 
     await vi.advanceTimersByTimeAsync(180_000);
     expect(workingUpdates(messaging)).toEqual([true]);

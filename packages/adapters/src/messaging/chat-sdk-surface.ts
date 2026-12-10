@@ -434,6 +434,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     const setWorkingStatus = mounted?.platform.setWorkingStatus;
     if (!mounted?.platform.capabilities.workingStatus || !setWorkingStatus) return false;
     await this.ensureInitialized();
+    context.signal.throwIfAborted();
     return raceWithSignal(
       setWorkingStatus(toAdapterThreadId(mounted, threadId), working),
       context.signal,

@@ -52,24 +52,43 @@ export function createMessagingReceipts(
     timers.add(timer);
   };
 
+  /** Unanswered messages per thread: a thread shows one status for all of them. */
+  const waiting = new Map<string, number>();
+  /** Stops showing one message; the status stays while the thread has others. */
+  const release = async (threadId: string, clear: boolean) => {
+    const left = (waiting.get(threadId) ?? 1) - 1;
+    if (left > 0) waiting.set(threadId, left);
+    else waiting.delete(threadId);
+    // A reply in the thread cleared the status for every message waiting there.
+    if (clear) await setWorking(threadId, left > 0);
+  };
+
   /** Shows the bot working until the message is handled; a failed update stops the refreshes. */
-  const showWorking = (threadId: string, handled: () => Promise<boolean>) => {
-    const until = Date.now() + WORKING_STATUS_MAX_MS;
-    const refresh = async () => {
-      if (stopped) return;
-      // The reply clears the status; a run that ends without one leaves it to clear here.
-      if ((await handled()) || Date.now() >= until) {
-        await setWorking(threadId, false);
-        return;
-      }
-      await setWorking(threadId, true);
-      later(WORKING_STATUS_REFRESH_MS, refresh);
+  const showWorking = async (threadId: string, handled: () => Promise<boolean>) => {
+    // A redelivered message may already be answered.
+    if (await handled()) return;
+    waiting.set(threadId, (waiting.get(threadId) ?? 0) + 1);
+    let held = true;
+    const done = async (clear: boolean) => {
+      if (!held) return;
+      held = false;
+      await release(threadId, clear);
     };
-    setWorking(threadId, true)
-      .then((shown) => {
-        if (shown) later(WORKING_STATUS_REFRESH_MS, refresh);
-      })
-      .catch(logFailure);
+    const until = Date.now() + WORKING_STATUS_MAX_MS;
+    const show = async (): Promise<void> => {
+      if (stopped) return;
+      if ((await handled()) || Date.now() >= until) return done(true);
+      if (!(await setWorking(threadId, true))) return done(false);
+      // A reply that went out while the status was being set would leave it showing.
+      if (await handled()) return done(true);
+      later(WORKING_STATUS_REFRESH_MS, showOrRelease);
+    };
+    const showOrRelease = () =>
+      show().catch(async (error: unknown) => {
+        await done(false);
+        throw error;
+      });
+    await showOrRelease();
   };
 
   return {
@@ -79,7 +98,7 @@ export function createMessagingReceipts(
       const capabilities = messaging
         .platforms()
         .find((platform) => platform.provider === provider)?.capabilities;
-      if (capabilities?.workingStatus) showWorking(threadId, handled);
+      if (capabilities?.workingStatus) showWorking(threadId, handled).catch(logFailure);
       const receipt = capabilities?.receipt;
       if (!receipt) return;
       const delay = RECEIPT_DELAY_MS[receipt];

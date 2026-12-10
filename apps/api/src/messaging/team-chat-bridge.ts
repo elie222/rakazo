@@ -6,6 +6,7 @@ import type {
 import { teamChatEngageJob } from "@rakazo/adapter-kit";
 import type { TeamChat } from "@rakazo/adapters";
 import {
+  MESSAGING_OUTBOUND_UNSENT,
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
   teamChatAttachmentNonce,
@@ -181,7 +182,18 @@ export class TeamChatBridge {
       select: { status: true },
     });
     if (row?.status === "ignored" || row?.status === "cancelled") return true;
-    if (row?.status !== "delivered") return false;
+    if (row?.status !== "delivered") {
+      // A run waiting on its owner has answered for now with what it waits on.
+      const asked = await this.deps.prisma.messagingOutbound.count({
+        where: {
+          idempotencyKey: { startsWith: `external-message:${externalMessageId}:ask:` },
+          status: "sent",
+          providerHandle: { not: null },
+        },
+        take: 1,
+      });
+      return asked > 0;
+    }
     const unsent = await this.deps.prisma.messagingOutbound.count({
       where: {
         idempotencyKey: {
@@ -190,8 +202,7 @@ export class TeamChatBridge {
             `external-message:${externalMessageId}:failure`,
           ],
         },
-        // Not out yet: waiting, or claimed (sent with no handle yet).
-        OR: [{ status: { not: "sent" } }, { providerHandle: null }],
+        ...MESSAGING_OUTBOUND_UNSENT,
       },
     });
     return unsent === 0;
