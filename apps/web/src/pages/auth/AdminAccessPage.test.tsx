@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   codes: vi.fn(),
   create: vi.fn(),
   revoke: vi.fn(),
+  copy: vi.fn(),
   toastError: vi.fn(),
 }));
 
@@ -42,17 +43,6 @@ vi.mock("../../lib/query/user-error", () => ({
     message: error instanceof Error ? error.message : fallback,
   }),
 }));
-vi.mock("../../components/CopyButton", () => ({
-  CopyButton: ({ text }: { text: string }) => <button type="button">Copy {text}</button>,
-}));
-vi.mock("../../components/ErrorNotice", () => ({
-  ErrorNotice: ({ error, children }: { error: { message: string }; children?: ReactNode }) => (
-    <div role="alert">
-      {error.message}
-      {children}
-    </div>
-  ),
-}));
 vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
 vi.mock("../../components/PageLoading", () => ({ PageLoading: () => null }));
 vi.mock("@rakazo/ui-web", () => {
@@ -67,6 +57,7 @@ vi.mock("@rakazo/ui-web", () => {
       <button type="button" {...props} />
     ),
     buttonVariants: () => "",
+    CopyTextFallback: () => null,
     Field: Pass,
     FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor}>{children}</label>
@@ -75,6 +66,7 @@ vi.mock("@rakazo/ui-web", () => {
     SectionHeading: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
     Spinner: () => <span role="status" />,
     toast: { error: api.toastError },
+    useCopyText: () => [false, api.copy, false, vi.fn(), ""] as const,
   };
 });
 
@@ -109,6 +101,7 @@ beforeEach(async () => {
   api.codes.mockReset().mockResolvedValue([creditCode]);
   api.create.mockReset();
   api.revoke.mockReset();
+  api.copy.mockReset().mockResolvedValue(true);
   api.toastError.mockReset();
   container = document.createElement("div");
   document.body.append(container);
@@ -209,7 +202,7 @@ it("says why a revoke failed", async () => {
   expect(button("Revoke").disabled).toBe(false);
 });
 
-it("lists configured credit links with their credit amount and claim count", async () => {
+it("lists configured credit links and copies the redeem URL", async () => {
   await vi.waitFor(() =>
     expect(container.querySelector('[data-testid="credit-codes"]')).toBeTruthy(),
   );
@@ -217,4 +210,6 @@ it("lists configured credit links with their credit amount and claim count", asy
   expect(section.textContent).toContain("https://app.example.test/redeem/GIFT-7QK2M9XA");
   expect(section.textContent).toMatch(/\$10|10\.00 USD/);
   expect(section.textContent).toContain("3 / 50 claimed");
+  await act(async () => button("Copy").click());
+  expect(api.copy).toHaveBeenCalledWith("https://app.example.test/redeem/GIFT-7QK2M9XA");
 });
