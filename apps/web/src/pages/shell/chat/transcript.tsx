@@ -297,10 +297,21 @@ export const Transcript = memo(function Transcript({
     [onJumpToMessage],
   );
   const reactionView = useMemo(() => projectMessageReactions(pageView.visibleMessages), [pageView]);
-  const separateAnswers = useMemo(
-    () => separateAskAnswers(reactionView.visibleMessages),
-    [reactionView.visibleMessages],
-  );
+  const committedSeparateAnswers = useRef<ReturnType<typeof separateAskAnswers>>(new Map());
+  const separateAnswers = useMemo(() => {
+    const next = separateAskAnswers(reactionView.visibleMessages);
+    const prev = committedSeparateAnswers.current;
+    for (const [id, blocks] of next) {
+      const prior = prev.get(id);
+      if (prior && prior.size === blocks.size && [...blocks].every((b) => prior.has(b))) {
+        next.set(id, prior);
+      }
+    }
+    return next;
+  }, [reactionView.visibleMessages]);
+  useLayoutEffect(() => {
+    committedSeparateAnswers.current = separateAnswers;
+  }, [separateAnswers]);
   // A reply made only of quotes has no blocks of its own to show.
   const shown = (message: ThreadMessage) =>
     messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
@@ -554,20 +565,32 @@ export const Transcript = memo(function Transcript({
     snapToEnd();
   }, [followRequest, messages, snapToEnd]);
 
+  const scrollPaddingTopRef = useRef<{
+    element: HTMLDivElement;
+    width: number;
+    value: number;
+  } | null>(null);
   useLayoutEffect(() => {
     const element = scrollRef.current;
     const replyRow =
       element && following.current
         ? firstReplyRow(element, messages, messagesBeforeReply.current)
         : null;
+    let scrollPaddingTop = 0;
+    if (element && replyRow) {
+      const width = element.clientWidth;
+      if (
+        scrollPaddingTopRef.current?.element === element &&
+        scrollPaddingTopRef.current.width === width
+      ) {
+        scrollPaddingTop = scrollPaddingTopRef.current.value;
+      } else {
+        scrollPaddingTop = Number.parseFloat(getComputedStyle(element).scrollPaddingTop) || 0;
+        scrollPaddingTopRef.current = { element, width, value: scrollPaddingTop };
+      }
+    }
     const replyTop =
-      element && replyRow
-        ? replyStartScrollTop(
-            element,
-            replyRow,
-            Number.parseFloat(getComputedStyle(element).scrollPaddingTop) || 0,
-          )
-        : null;
+      element && replyRow ? replyStartScrollTop(element, replyRow, scrollPaddingTop) : null;
     if (element && replyTop !== null) {
       // The reply no longer fits: hold its first line at the top and let the reader scroll on.
       following.current = false;

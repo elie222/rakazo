@@ -2,19 +2,12 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { CalendarEntry, CalendarEntryStatus } from "@rakazo/contracts";
 import { ClientError, followStream } from "@rakazo/core";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   Badge,
   Button,
   buttonVariants,
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Empty,
@@ -47,6 +40,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
 import {
@@ -566,14 +560,14 @@ function CreateCalendarEntryDialog({
                 rows={3}
               />
             </Field>
-            <div className="flex justify-end gap-2 pt-2">
+            <DialogFooter>
               <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
                 <Trans>Cancel</Trans>
               </Button>
               <Button type="submit" disabled={create.pending || !title.trim()}>
                 <Trans>Save</Trans>
               </Button>
-            </div>
+            </DialogFooter>
           </FieldGroup>
         </form>
       </DialogContent>
@@ -816,26 +810,14 @@ function CalendarEntryDetailDialog({
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              <Trans>Delete calendar entry?</Trans>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <Trans>This removes the entry from your calendar.</Trans>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>
-              <Trans>Cancel</Trans>
-            </AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => remove.run(undefined)}>
-              <Trans>Delete</Trans>
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirmDelete}
+        onCancel={() => setConfirmDelete(false)}
+        title={<Trans>Delete calendar entry?</Trans>}
+        description={<Trans>This removes the entry from your calendar.</Trans>}
+        confirmLabel={<Trans>Delete</Trans>}
+        onConfirm={() => remove.run(undefined)}
+      />
     </>
   );
 }

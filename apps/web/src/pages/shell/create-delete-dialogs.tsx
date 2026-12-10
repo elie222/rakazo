@@ -10,6 +10,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+  FieldTitle,
   Input,
   RadioGroup,
   RadioGroupItem,
@@ -98,9 +103,10 @@ export function NewSpaceDialog({
           </DialogHeader>
           <div data-testid="new-space-items" className="max-h-80 space-y-1 overflow-y-auto">
             {created.items.map((item) => (
-              <div
+              <Field
                 key={key(item)}
-                className="flex items-center gap-3 rounded-lg px-1 py-1.5 text-body text-foreground"
+                orientation="horizontal"
+                className="gap-3 rounded-lg px-1 py-1.5"
               >
                 <Checkbox
                   id={`new-space-item-${key(item)}`}
@@ -114,10 +120,13 @@ export function NewSpaceDialog({
                     })
                   }
                 />
-                <label htmlFor={`new-space-item-${key(item)}`} className="min-w-0 flex-1 truncate">
+                <FieldLabel
+                  htmlFor={`new-space-item-${key(item)}`}
+                  className="min-w-0 flex-1 truncate font-normal text-foreground"
+                >
                   {item.name}
-                </label>
-              </div>
+                </FieldLabel>
+              </Field>
             ))}
           </div>
           {error ? (
@@ -148,8 +157,10 @@ export function NewSpaceDialog({
             <Trans>New space</Trans>
           </DialogTitle>
         </DialogHeader>
-        <label htmlFor={nameId} className="block text-body text-foreground/75">
-          <Trans>Name</Trans>
+        <Field>
+          <FieldLabel htmlFor={nameId} className="font-normal text-foreground/75">
+            <Trans>Name</Trans>
+          </FieldLabel>
           <Input
             id={nameId}
             maxLength={60}
@@ -163,9 +174,8 @@ export function NewSpaceDialog({
               if (event.key === "Enter") create();
             }}
             placeholder={t`Customer support`}
-            className="mt-2"
           />
-        </label>
+        </Field>
         {error ? (
           <p role="alert" className="text-body text-destructive">
             {error}
@@ -221,16 +231,17 @@ export function NewBotSectionDialog({
               <Trans>Create a section and move {bot.name} into it.</Trans>
             </DialogDescription>
           </DialogHeader>
-          <label htmlFor={nameId} className="block text-body text-foreground/75">
-            <Trans>Name</Trans>
+          <Field>
+            <FieldLabel htmlFor={nameId} className="font-normal text-foreground/75">
+              <Trans>Name</Trans>
+            </FieldLabel>
             <Input
               id={nameId}
               maxLength={60}
               value={name}
               onChange={(event) => setName(event.target.value)}
-              className="mt-2"
             />
-          </label>
+          </Field>
           {error ? (
             <p role="alert" className="text-body text-destructive">
               {error}
@@ -284,17 +295,18 @@ export function RenameBotSectionDialog({
               <Trans>Rename section</Trans>
             </DialogTitle>
           </DialogHeader>
-          <label htmlFor={nameId} className="block text-body text-foreground/75">
-            <Trans>Name</Trans>
+          <Field>
+            <FieldLabel htmlFor={nameId} className="font-normal text-foreground/75">
+              <Trans>Name</Trans>
+            </FieldLabel>
             <Input
               id={nameId}
               maxLength={60}
               value={name}
               onChange={(event) => setName(event.target.value)}
-              className="mt-2"
               autoFocus
             />
-          </label>
+          </Field>
           {error ? (
             <p role="alert" className="text-body text-destructive">
               {error}
@@ -417,30 +429,32 @@ export function DeleteBotDialog({
           value={deleteMemories ? "delete" : "keep"}
           onValueChange={(value) => setDeleteMemories(value === "delete")}
         >
-          {/* biome-ignore lint/a11y/noLabelWithoutControl: the wrapped RadioGroupItem is the control. */}
-          <label className="flex cursor-pointer gap-3 rounded-lg border border-border p-3">
-            <RadioGroupItem value="keep" className="mt-0.5" />
-            <span>
-              <span className="block text-body text-foreground">
-                <Trans>Keep memories</Trans>
-              </span>
-              <span className="mt-0.5 block text-body-sm text-muted-foreground">
-                <Trans>Move them to your shared memory.</Trans>
-              </span>
-            </span>
-          </label>
-          {/* biome-ignore lint/a11y/noLabelWithoutControl: the wrapped RadioGroupItem is the control. */}
-          <label className="flex cursor-pointer gap-3 rounded-lg border border-border p-3">
-            <RadioGroupItem value="delete" className="mt-0.5" />
-            <span>
-              <span className="block text-body text-foreground">
-                <Trans>Delete memories too</Trans>
-              </span>
-              <span className="mt-0.5 block text-body-sm text-muted-foreground">
-                <Trans>This cannot be undone.</Trans>
-              </span>
-            </span>
-          </label>
+          <FieldLabel htmlFor={`${memoriesLabelId}-keep`} className="cursor-pointer">
+            <Field orientation="horizontal" className="gap-3 p-3">
+              <RadioGroupItem id={`${memoriesLabelId}-keep`} value="keep" className="mt-0.5" />
+              <FieldContent>
+                <FieldTitle className="font-normal text-foreground">
+                  <Trans>Keep memories</Trans>
+                </FieldTitle>
+                <FieldDescription className="text-body-sm">
+                  <Trans>Move them to your shared memory.</Trans>
+                </FieldDescription>
+              </FieldContent>
+            </Field>
+          </FieldLabel>
+          <FieldLabel htmlFor={`${memoriesLabelId}-delete`} className="cursor-pointer">
+            <Field orientation="horizontal" className="gap-3 p-3">
+              <RadioGroupItem id={`${memoriesLabelId}-delete`} value="delete" className="mt-0.5" />
+              <FieldContent>
+                <FieldTitle className="font-normal text-foreground">
+                  <Trans>Delete memories too</Trans>
+                </FieldTitle>
+                <FieldDescription className="text-body-sm">
+                  <Trans>This cannot be undone.</Trans>
+                </FieldDescription>
+              </FieldContent>
+            </Field>
+          </FieldLabel>
         </RadioGroup>
       </div>
     </ConfirmDialog>

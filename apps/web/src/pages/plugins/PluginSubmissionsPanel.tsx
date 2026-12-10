@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
   Disclosure,
+  SectionHeading,
   Spinner,
   Tabs,
   TabsList,
@@ -119,9 +120,9 @@ export function PluginSubmissionsPanel() {
                   site={submission.website}
                 />
                 <div className="min-w-0 flex-1 space-y-0.5 text-body-sm">
-                  <h3 className="truncate text-body-lg font-medium text-foreground">
+                  <SectionHeading variant="title" className="truncate">
                     {submission.name}
-                  </h3>
+                  </SectionHeading>
                   {submission.source ? <ExternalLink href={submission.source} /> : null}
                   {submission.claim ? (
                     <ExternalLink href={integrationPageUrl(submission.claim)} />

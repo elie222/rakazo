@@ -195,13 +195,10 @@ export function WatchTriggerCard({
             />
           ) : null}
           {watch.kind === "restock" ? (
-            <label
-              htmlFor={`${id}-variant`}
-              className="block space-y-1.5 text-body text-muted-foreground"
-            >
-              <span>
+            <Field>
+              <FieldLabel htmlFor={`${id}-variant`} className="font-normal text-muted-foreground">
                 <Trans>Variant (optional)</Trans>
-              </span>
+              </FieldLabel>
               <Input
                 id={`${id}-variant`}
                 placeholder="Blue / M"
@@ -209,7 +206,7 @@ export function WatchTriggerCard({
                 value={watch.variant}
                 onChange={(e) => onChange({ ...watch, variant: e.target.value })}
               />
-            </label>
+            </Field>
           ) : null}
           {watch.kind === "tool" ? (
             <>
@@ -233,13 +230,13 @@ export function WatchTriggerCard({
             <McpEventFields catalog={catalog} watch={watch} onChange={onChange} />
           ) : null}
           {!mcp || event ? (
-            <label
-              htmlFor={`${id}-every`}
-              className="flex items-center gap-2 text-body text-muted-foreground"
-            >
-              <Trans>Check every</Trans>
+            <Field orientation="horizontal" className="w-fit text-body text-muted-foreground">
+              <FieldLabel htmlFor={`${id}-every`} className="font-normal text-muted-foreground">
+                <Trans>Check every</Trans>
+              </FieldLabel>
               <Input
                 id={`${id}-every`}
+                aria-describedby={`${id}-every-unit`}
                 type="number"
                 min={ROUTINE_WATCH_MIN_MINUTES}
                 max={1440}
@@ -261,17 +258,16 @@ export function WatchTriggerCard({
                 }
                 className="w-20"
               />
-              <Trans>minutes</Trans>
-            </label>
+              <span id={`${id}-every-unit`}>
+                <Trans>minutes</Trans>
+              </span>
+            </Field>
           ) : null}
           {watch.kind !== "files" && watch.kind !== "mcp" && watch.kind !== "restock" ? (
-            <label
-              htmlFor={`${id}-track`}
-              className="block space-y-1.5 text-body text-muted-foreground"
-            >
-              <span>
+            <Field>
+              <FieldLabel htmlFor={`${id}-track`} className="font-normal text-muted-foreground">
                 <Trans>Fields to compare (optional)</Trans>
-              </span>
+              </FieldLabel>
               <Input
                 id={`${id}-track`}
                 placeholder="id, modifiedTime"
@@ -279,21 +275,20 @@ export function WatchTriggerCard({
                 onChange={(e) => onChange({ ...watch, track: e.target.value })}
                 className="font-mono text-body-sm"
               />
-            </label>
+            </Field>
           ) : null}
           {watch.kind !== "mcp" ? (
             <div className="flex items-center gap-2">
-              <label
-                htmlFor={`${id}-loud`}
-                className="flex items-center gap-2 text-body text-muted-foreground"
-              >
+              <Field orientation="horizontal" className="w-fit">
                 <Switch
                   id={`${id}-loud`}
                   checked={watch.loud}
                   onCheckedChange={(loud) => onChange({ ...watch, loud })}
                 />
-                <Trans>Report unchanged checks</Trans>
-              </label>
+                <FieldLabel htmlFor={`${id}-loud`} className="font-normal text-muted-foreground">
+                  <Trans>Report unchanged checks</Trans>
+                </FieldLabel>
+              </Field>
               <InfoTooltip label={t`Report unchanged checks`}>
                 {t`Post a chat message when a check finds no changes. The routine won't run.`}
               </InfoTooltip>

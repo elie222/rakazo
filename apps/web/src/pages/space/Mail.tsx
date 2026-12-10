@@ -9,14 +9,6 @@ import { MAIL_FOLDERS } from "@rakazo/contracts";
 import { followStream } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   Button,
   Empty,
   EmptyDescription,
@@ -26,9 +18,12 @@ import {
   Field,
   FieldLabel,
   Input,
+  ListSearchInput,
   OptionSelect,
   SectionHeading,
   Spinner,
+  ToggleGroup,
+  ToggleGroupItem,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -42,13 +37,13 @@ import {
   PanelLeftOpen,
   Plus,
   Rows3,
-  Search,
   Send,
   SquarePen,
   Tag,
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
 import { WindowChrome } from "../../components/WindowChrome";
@@ -617,47 +612,46 @@ export function MailPage() {
                     )}
                   </Button>
                 </IconTooltip>
-                <div className="relative min-w-0 flex-1">
-                  <Search className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    ref={searchInputRef}
-                    size="sm"
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
+                <div className="min-w-0 flex-1">
+                  <ListSearchInput
+                    inputRef={searchInputRef}
+                    query={search}
+                    setQuery={setSearch}
+                    label={t`Search mail`}
                     placeholder={t`Search mail…`}
-                    className="ps-8"
-                    aria-label={t`Search mail`}
                   />
                 </div>
-                <fieldset
-                  className="hidden items-center rounded-md border border-border p-0.5 md:flex"
+                <ToggleGroup
+                  variant="segmented"
+                  size="sm"
+                  spacing={1}
+                  className="hidden md:flex"
                   aria-label={t`Layout`}
+                  value={[layoutMode]}
+                  onValueChange={(next) => {
+                    const value = next[0];
+                    if (value === "list" || value === "split") updateLayoutMode(value);
+                  }}
                 >
                   <IconTooltip label={t`List view`}>
-                    <Button
-                      size="icon-xs"
-                      variant={layoutMode === "list" ? "secondary" : "ghost"}
+                    <ToggleGroupItem
+                      value="list"
                       aria-label={t`List view`}
-                      aria-pressed={layoutMode === "list"}
-                      onClick={() => updateLayoutMode("list")}
                       data-testid="mail-layout-list"
                     >
                       <Rows3 className="size-3.5" />
-                    </Button>
+                    </ToggleGroupItem>
                   </IconTooltip>
                   <IconTooltip label={t`Split view`}>
-                    <Button
-                      size="icon-xs"
-                      variant={layoutMode === "split" ? "secondary" : "ghost"}
+                    <ToggleGroupItem
+                      value="split"
                       aria-label={t`Split view`}
-                      aria-pressed={layoutMode === "split"}
-                      onClick={() => updateLayoutMode("split")}
                       data-testid="mail-layout-split"
                     >
                       <Columns2 className="size-3.5" />
-                    </Button>
+                    </ToggleGroupItem>
                   </IconTooltip>
-                </fieldset>
+                </ToggleGroup>
                 {activeMailbox ? (
                   <Button
                     size="icon"
@@ -796,43 +790,23 @@ export function MailPage() {
         />
       ) : null}
 
-      <AlertDialog
+      <ConfirmDialog
         open={Boolean(deletingLabel)}
-        onOpenChange={(open) => {
-          if (!open) setDeletingLabel(null);
+        onCancel={() => setDeletingLabel(null)}
+        title={<Trans>Delete label?</Trans>}
+        description={
+          <Trans>This removes the label from all conversations without deleting any emails.</Trans>
+        }
+        confirmLabel={<Trans>Delete</Trans>}
+        onConfirm={() => {
+          if (deletingLabel) {
+            labelDelete.run({
+              mailboxId: deletingLabel.mailboxId,
+              labelId: deletingLabel.id,
+            });
+          }
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              <Trans>Delete label?</Trans>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <Trans>
-                This removes the label from all conversations without deleting any emails.
-              </Trans>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>
-              <Trans>Cancel</Trans>
-            </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                if (deletingLabel) {
-                  labelDelete.run({
-                    mailboxId: deletingLabel.mailboxId,
-                    labelId: deletingLabel.id,
-                  });
-                }
-              }}
-            >
-              <Trans>Delete</Trans>
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      />
     </div>
   );
 }

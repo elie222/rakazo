@@ -19,6 +19,24 @@ vi.mock("@rakazo/ui-web", () => {
     CommandGroup: Container,
     CommandList: Container,
     CommandSeparator: () => null,
+    ListSearchInput: ({
+      query,
+      setQuery,
+      label,
+      placeholder,
+    }: {
+      query: string;
+      setQuery: (value: string) => void;
+      label: string;
+      placeholder: string;
+    }) => (
+      <input
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        aria-label={label}
+        placeholder={placeholder}
+      />
+    ),
     CommandItem: ({
       children,
       onSelect,

@@ -16,6 +16,7 @@ import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { ThreadCard } from "./ThreadCard";
 
 export function OutgoingDraftCard({
   block,
@@ -55,7 +56,7 @@ export function OutgoingDraftCard({
   const replyLink = isPost ? draft.replyLink : undefined;
 
   return (
-    <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
+    <ThreadCard surface="card" padded={false} bordered>
       <View style={styles.content}>
         <View style={styles.header}>
           <NativeSymbol
@@ -169,17 +170,11 @@ export function OutgoingDraftCard({
           {errorText(answer.error, t`Couldn’t submit the draft`)}
         </Text>
       ) : null}
-    </View>
+    </ThreadCard>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    maxWidth: 576,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: "hidden",
-  },
   content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12, gap: 12 },
   header: { flexDirection: "row", alignItems: "center", gap: 8 },
   replyLink: { marginStart: "auto", textDecorationLine: "underline" },
