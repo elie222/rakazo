@@ -90,7 +90,12 @@ export async function loadBotMessageContext(
         (await findOpenRequestTo(prisma, source.threadId, context.fromBotId, source.seq)) !==
           "none"));
   const repliesToRequest = reportUpdate || (context.intent === "fyi" && repliesToOwnRequest);
-  return { ...context, repliesToRequest, repliesToOwnRequest };
+  return {
+    ...context,
+    repliesToRequest,
+    repliesToOwnRequest,
+    repliesToOwnUpdate: isQuietPeerUpdate(repliedTo?.intent),
+  };
 }
 
 /** How many peer receipts to decrypt while holding the thread's delivery lock. */
@@ -307,7 +312,7 @@ export async function messageBot(
   let committed:
     | {
         ok: true;
-        runId: string;
+        runId: string | undefined;
         targetEventSeq: number;
         senderEventSeq: number;
       }
@@ -408,53 +413,61 @@ export async function messageBot(
             ? await findOpenRequestTo(tx, targetThreadId, sender.id)
             : "none";
         const inferredRequestId = typeof openRequest === "object" ? openRequest.id : undefined;
-        const inReplyTo =
-          repliesToRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
-        const wakePrompt = buildBotMessageWakePrompt({
-          from: sender,
-          text: message,
-          intent,
-          inReplyTo,
-          alwaysShown: openRequest === "unknown",
-        });
+        // Keep the message in both chats, but don't wake the same peer to answer an
+        // update to an update. Requests, their answers and attachments still wake the peer.
+        const stopUpdateLoop =
+          returnFrom === undefined &&
+          sourceContext?.fromBotId === target.id &&
+          sourceContext.repliesToOwnUpdate &&
+          isQuietPeerUpdate(sourceContext.intent) &&
+          isQuietPeerUpdate(intent, Boolean(inferredRequestId)) &&
+          files.length === 0;
         const inbound = await createThreadMessageInTransaction(tx, {
           threadId: targetThreadId,
           role: "user",
           blocks: [inboundBlock, ...files],
           replyToMessageId: inferredRequestId ?? replyToPeer,
           clientNonce: deliveryKey,
-          markUnread: options?.forceUnread === true,
+          markUnread:
+            options?.forceUnread === true || (stopUpdateLoop && openRequest === "unknown"),
         });
-        const task = await tx.task.create({
-          data: {
+        let nextRunId: string | undefined;
+        if (!stopUpdateLoop) {
+          const inReplyTo =
+            repliesToRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
+          const prompt = buildBotMessageWakePrompt({
+            from: sender,
+            text: message,
+            intent,
+            inReplyTo,
+            alwaysShown: openRequest === "unknown",
+          });
+          const recipient = {
             spaceId: run.spaceId,
             botId: target.id,
             threadId: targetThreadId,
             userId: run.userId,
-            prompt: wakePrompt,
             status: "queued",
-          },
-        });
-        const nextRun = await tx.run.create({
-          data: {
-            spaceId: run.spaceId,
-            botId: target.id,
-            threadId: targetThreadId,
-            taskId: task.id,
-            userId: run.userId,
-            status: "queued",
-            trigger: "bot_message",
-            sourceMessageId: inbound.id,
-          },
-          select: { id: true },
-        });
-        await tx.message.update({ where: { id: inbound.id }, data: { runId: nextRun.id } });
+          };
+          const task = await tx.task.create({ data: { ...recipient, prompt } });
+          const nextRun = await tx.run.create({
+            data: {
+              ...recipient,
+              taskId: task.id,
+              trigger: "bot_message",
+              sourceMessageId: inbound.id,
+            },
+            select: { id: true },
+          });
+          nextRunId = nextRun.id;
+          await tx.message.update({ where: { id: inbound.id }, data: { runId: nextRunId } });
+        }
         const inboundEvent = await appendEventInTransaction(tx, {
           spaceId: run.spaceId,
           threadId: targetThreadId,
           botId: target.id,
           type: "thread.message.created",
-          runId: nextRun.id,
+          runId: nextRunId,
           payload: { messageId: inbound.id, role: "user", blocks: [inboundBlock, ...files] },
         });
         const outboundEvent = await appendEventInTransaction(tx, {
@@ -469,7 +482,7 @@ export async function messageBot(
         });
         return {
           ok: true as const,
-          runId: nextRun.id,
+          runId: nextRunId,
           targetEventSeq: inboundEvent.seq,
           senderEventSeq: outboundEvent.seq,
         };
@@ -492,13 +505,19 @@ export async function messageBot(
 
   await deps.events.notify(targetThreadId, committed.targetEventSeq);
   await deps.events.notify(run.threadId, committed.senderEventSeq);
-  await wakeRun(deps.jobs, committed.runId);
+  if (committed.runId) {
+    await wakeRun(deps.jobs, committed.runId);
+  } else {
+    getLogger().info("bot_message.reply_loop_stopped", { runId: run.id, hop });
+  }
   return {
     ok: true as const,
     botId: target.id,
     name: target.name,
     delivered: message,
-    note: `Sent to ${target.name}. Delivery is async; a reply wakes you later as a new message. Continue independent work; send another update later only if it adds something new.`,
+    note: committed.runId
+      ? `Sent to ${target.name}. Delivery is async; a reply wakes you later as a new message. Continue independent work; send another update later only if it adds something new.`
+      : `Saved in ${target.name}'s chat without starting another run.`,
   };
 }
 

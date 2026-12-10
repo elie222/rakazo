@@ -638,8 +638,61 @@ describe("messaging another bot", () => {
     expect(prompt(answered)).toContain("you did not ask for, so it ends quietly");
   });
 
+  const updateExchange = {
+    hopBlocks: [
+      {
+        kind: "bot_message_received",
+        fromBotId: "bot-target",
+        fromBotName: "Coordinator",
+        text: "The report is filed.",
+        intent: "result",
+        returnToMessageId: "incoming-update",
+      },
+    ],
+    replyToBlocks: [
+      {
+        kind: "bot_message_sent",
+        toBotId: "bot-target",
+        toBotName: "Coordinator",
+        text: "I filed my notes.",
+        intent: "result",
+      },
+    ],
+  };
+
+  it("delivers the next update in a reply loop without starting another run", async () => {
+    const harness = deps(updateExchange);
+    const sent = await messageBot(
+      harness.deps,
+      { ...run, sourceMessageId: "message-source" },
+      sender,
+      { bot_id: "bot-target", message: "My notes include the report.", intent: "result" },
+    );
+
+    expect(sent).toMatchObject({ ok: true });
+    expect(harness.tx.message.create).toHaveBeenCalledTimes(2);
+    expect(harness.notify).toHaveBeenCalledTimes(2);
+    expect(harness.tx.task.create).not.toHaveBeenCalled();
+    expect(harness.tx.run.create).not.toHaveBeenCalled();
+    expect(harness.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("lets a new request start work during an update exchange", async () => {
+    const harness = deps(updateExchange);
+    const sent = await messageBot(
+      harness.deps,
+      { ...run, sourceMessageId: "message-source" },
+      sender,
+      { bot_id: "bot-target", message: "Check the figures in section two.", intent: "request" },
+    );
+
+    expect(sent.ok).toBe(true);
+    expect(harness.tx.run.create).toHaveBeenCalledOnce();
+  });
+
   it("links a result sent in reply to an update to the still-open request", async () => {
     const harness = deps({
+      ...updateExchange,
       hopBlocks: [
         {
           kind: "bot_message_received",
@@ -686,22 +739,22 @@ describe("messaging another bot", () => {
     );
   });
 
+  const recentReceipts = Array.from({ length: 101 }, (_, i) => ({
+    id: `receipt-${i}`,
+    blocks: [
+      {
+        kind: "bot_message_received",
+        fromBotId: "bot-sender",
+        fromBotName: "Researcher",
+        text: "Still working",
+        intent: "status",
+      },
+    ],
+  }));
+
   it("keeps an unlinked result visible when older requests cannot be ruled out", async () => {
     const harness = deps();
-    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue(
-      Array.from({ length: 101 }, (_, i) => ({
-        id: `receipt-${i}`,
-        blocks: [
-          {
-            kind: "bot_message_received",
-            fromBotId: "bot-sender",
-            fromBotName: "Researcher",
-            text: "Still working",
-            intent: "status",
-          },
-        ],
-      })) as never,
-    );
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue(recentReceipts as never);
     await messageBot(harness.deps, run, sender, {
       bot_id: "bot-target",
       message: "The report is ready.",
@@ -714,6 +767,20 @@ describe("messaging another bot", () => {
         }),
       }),
     );
+  });
+
+  it("marks the saved update unread when older requests cannot be ruled out", async () => {
+    const harness = deps(updateExchange);
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue(recentReceipts as never);
+
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "My notes include the report.",
+      intent: "result",
+    });
+
+    expect(harness.tx.run.create).not.toHaveBeenCalled();
+    expect(harness.unreadMarks()).toHaveLength(1);
   });
 
   it("keeps a newer request open when a result explicitly answered an older one", async () => {
