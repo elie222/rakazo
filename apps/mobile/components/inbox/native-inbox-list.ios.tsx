@@ -14,7 +14,7 @@ import {
   scrollContentBackground,
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { findNodeHandle, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AvatarViewport } from "../../lib/bots/avatar-life";
@@ -35,16 +35,19 @@ import { UnreadJumpOverlay } from "./unread-jump-overlay";
 /** Rows scrolled out of view freeze their avatars, as the list's visible rows tell it. */
 function useVisibleRows(viewport: AvatarViewport) {
   const [visible] = useState(() => new Set<string>());
-  return (key: string): ViewModifier[] => [
-    onAppear(() => {
-      visible.add(key);
-      viewport.update(visible);
-    }),
-    onDisappear(() => {
-      visible.delete(key);
-      viewport.update(visible);
-    }),
-  ];
+  return useCallback(
+    (key: string): ViewModifier[] => [
+      onAppear(() => {
+        visible.add(key);
+        viewport.update(visible);
+      }),
+      onDisappear(() => {
+        visible.delete(key);
+        viewport.update(visible);
+      }),
+    ],
+    [viewport, visible],
+  );
 }
 
 // Keys of the rows around the chats, which say which end of the list is on screen.

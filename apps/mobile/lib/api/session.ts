@@ -83,8 +83,10 @@ export async function loadVerifiedScope(): Promise<SavedVerifiedScope | null> {
   const generation = sessionGeneration;
   if (scopeInvalidated) return null;
   try {
-    const token = await snapshotSessionToken({ fresh: true });
-    const stored = await SecureStore.getItemAsync(VERIFIED_SCOPE_KEY);
+    const [token, stored] = await Promise.all([
+      snapshotSessionToken({ fresh: true }),
+      SecureStore.getItemAsync(VERIFIED_SCOPE_KEY),
+    ]);
     if (
       !token.ok ||
       !token.value ||

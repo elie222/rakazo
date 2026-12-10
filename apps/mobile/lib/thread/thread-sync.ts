@@ -177,12 +177,11 @@ export function useThreadSync({
     if (result.commit) {
       snapshotOrigin.current = scope;
       pendingSave.current = null;
-      writeSavedThread(scope, savedChatTarget(next), next);
-      // A refresh at the cursor already applied keeps a waiting_takeover its events set. The
-      // computer screen loads its own status, so the thread's copy is not reconciled here.
+      // Paint fresh messages before flushing the snapshot to disk.
       const preserveHistory = expandedHistoryThread.current === next.threadId;
       commitSnap(reconcileRefreshedThread(snapRef.current, next, null, preserveHistory).snapshot);
       setShowingSaved(false);
+      writeSavedThread(scope, savedChatTarget(next), next);
     }
     if (isCurrentTarget(targetBotId, targetGroupId)) {
       onRefreshed(targetGroupId ?? targetBotId);
