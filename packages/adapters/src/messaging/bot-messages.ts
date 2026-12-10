@@ -135,7 +135,7 @@ async function findOpenRequestTo(
   });
   const answered = new Set<string>();
   let unlinkedResults = 0;
-  let priorFyiId: string | undefined;
+  const priorFyiIds = new Set<string>();
   const truncated = recent.length > OPEN_REQUEST_LOOKBACK;
   for (const message of recent.slice(0, OPEN_REQUEST_LOOKBACK)) {
     const { blocks, intact } = readMessageBlocks(message);
@@ -148,7 +148,7 @@ async function findOpenRequestTo(
           requestId !== undefined &&
           message.replyToMessageId === requestId
         ) {
-          priorFyiId ??= message.id;
+          priorFyiIds.add(message.id);
         }
         if (block.intent === "result") {
           if (message.replyToMessageId) answered.add(message.replyToMessageId);
@@ -163,18 +163,18 @@ async function findOpenRequestTo(
         const open = !explicitlyAnswered && unlinkedResults === 0;
         if (message.id === requestId || (requestId === undefined && open)) {
           if (!open) return "none";
-          // A failed, cancelled or missing relay cannot cover the later update.
-          const priorRelay = priorFyiId
-            ? await prisma.run.findFirst({
-                where: {
-                  threadId,
-                  sourceMessageId: priorFyiId,
-                  trigger: "bot_message",
-                  status: { in: [...ACTIVE_RUN_STATUSES, "completed"] },
-                },
-                select: { id: true },
-              })
-            : null;
+          const priorRelay =
+            priorFyiIds.size > 0
+              ? await prisma.run.findFirst({
+                  where: {
+                    threadId,
+                    sourceMessageId: { in: [...priorFyiIds] },
+                    trigger: "bot_message",
+                    status: { in: [...ACTIVE_RUN_STATUSES, "completed"] },
+                  },
+                  select: { id: true },
+                })
+              : null;
           return priorRelay ? "none" : { id: message.id };
         }
         if (!explicitlyAnswered && unlinkedResults > 0) unlinkedResults -= 1;
