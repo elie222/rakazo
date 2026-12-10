@@ -579,9 +579,11 @@ async function readTool(
       ? { call: { ...call, route: tool.route }, tool }
       : await connector.resolveCall?.(call, ctx);
   } catch (error) {
-    throw new RoutineWatchToolFailure(
-      `Could not look up the integration's tool: ${errorText(error)}`,
-    );
+    getLogger().warn("routine watch tool lookup failed", {
+      "routine.id": routine.id,
+      reason: error instanceof Error ? error.name : "unknown",
+    });
+    throw new RoutineWatchToolFailure("Could not look up the integration's tool.");
   }
   // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
@@ -623,11 +625,18 @@ async function readTool(
   }
   if (failure) throw new RoutineWatchToolFailure(`${toolName} failed: ${clip(failure)}`);
   if (watch.track) return readItems(data, watch.track);
-  // The fingerprint covers the whole result; only the note the bot reads is unwrapped.
+  // The fingerprint covers the whole result but its per-call log references; only the note the
+  // bot reads is unwrapped.
   return {
-    fingerprint: sha256(stableStringify(data ?? null)),
+    fingerprint: sha256(stableStringify(withoutCallLogs(data ?? null))),
     detail: clip(toolResultText(data)),
   };
+}
+
+function withoutCallLogs(data: unknown): unknown {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+  const { logId: _logId, logIds: _logIds, ...rest } = data as Record<string, unknown>;
+  return rest;
 }
 
 function errorText(error: unknown): string {
@@ -786,7 +795,11 @@ export async function tickRoutineWatch(
         ? routineMcpEventNote(outcome.batch)
         : watch.kind === "restock"
           ? routineRestockNote(watch.variant, outcome.state.detail)
-          : routineWatchNote(describeRoutineWatch(watch), outcome.state.detail),
+          : routineWatchNote(
+              describeRoutineWatch(watch),
+              outcome.state.detail,
+              watch.kind === "tool",
+            ),
     };
   }
   if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };

@@ -25,6 +25,7 @@ import {
   validateRoutineWatch,
   watchFolder,
 } from "./routine-watch.js";
+import { ROUTINE_APP_DATA_NOTE } from "./routine-watch.prompt.js";
 import { MAX_TRACKED_ENTRIES } from "./routine-watch-reading.js";
 
 vi.mock("../computers/computer-lifecycle.js", async (original) => ({
@@ -679,6 +680,21 @@ describe("tickRoutineWatch", () => {
     const result = await checkRoutineWatch(deps, routine);
     expect(result.state.detail).toContain("Query completed.");
     expect(result.state.detail).toContain("add test note");
+  });
+
+  it("fingerprints app data without its per-call log references", async () => {
+    const first = setup({ data: { data: { messages: ["hi"] }, logId: "log_1" } });
+    const second = setup({ data: { data: { messages: ["hi"] }, logId: "log_2", logIds: [] } });
+    const read = async ({ deps, routine }: ReturnType<typeof setup>) =>
+      (await checkRoutineWatch(deps, routine)).state.fingerprint;
+    expect(await read(first)).toBe(await read(second));
+  });
+
+  it("marks a tool watch's change note as untrusted app data", async () => {
+    const { deps, routine } = setup({ data: { changes: ["new mail"] } });
+    routine.watchState = { checkedAt: "x", outcome: "unchanged", fingerprint: "old", detail: null };
+    const tick = await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(tick.run && tick.note).toContain(ROUTINE_APP_DATA_NOTE);
   });
 
   it.each([new ComputerBusyError(), new DOMException("timed out", "TimeoutError")])(
