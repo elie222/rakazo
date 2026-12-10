@@ -47,6 +47,7 @@ import { SettingsCard } from "../settings/SettingsRows";
 import { ComputerUsage } from "./ComputerUsage";
 import type { CreditAmount } from "./PlanControls";
 import { ByokIntervalToggle, ByokTierSelect, CreditAmountSelect } from "./PlanControls";
+import { IncludedUsageMeter } from "./PlanUsage";
 
 type TierOffer = NonNullable<BillingStatus["byokTiers"]>[number];
 
@@ -258,7 +259,7 @@ export function ModelCreditsSettings({
       <SettingsCard>
         <div className="flex items-center justify-between">
           <SectionHeading variant="label">
-            <Trans>Available credits</Trans>
+            {status.planUsage ? <Trans>AI usage</Trans> : <Trans>Available credits</Trans>}
           </SectionHeading>
           <Button
             size="icon"
@@ -270,16 +271,24 @@ export function ModelCreditsSettings({
             <RefreshCw />
           </Button>
         </div>
-        <p className="mt-2 text-display font-medium tabular-nums">{balance}</p>
-        <p className="mt-2 text-body text-muted-foreground">
-          {status.funding === "byok" && freeUntil ? (
-            <Trans>Using your API key. Free plan ends {freeUntil}.</Trans>
-          ) : status.funding === "byok" ? (
-            <Trans>Using your API key</Trans>
-          ) : (
-            <Trans>Monthly credits expire at renewal. Top-ups do not expire.</Trans>
-          )}
-        </p>
+        {status.planUsage ? (
+          <div className="mt-3">
+            <IncludedUsageMeter usage={status.planUsage} />
+          </div>
+        ) : (
+          <p className="mt-2 text-display font-medium tabular-nums">{balance}</p>
+        )}
+        {status.planUsage ? null : (
+          <p className="mt-2 text-body text-muted-foreground">
+            {status.funding === "byok" && freeUntil ? (
+              <Trans>Using your API key. Free plan ends {freeUntil}.</Trans>
+            ) : status.funding === "byok" ? (
+              <Trans>Using your API key</Trans>
+            ) : (
+              <Trans>Monthly credits expire at renewal. Top-ups do not expire.</Trans>
+            )}
+          </p>
+        )}
         {status.canManage ? (
           <div className="mt-5 flex flex-wrap items-center gap-3">
             {freeUntil && tiers.length > 1 ? (
@@ -323,7 +332,7 @@ export function ModelCreditsSettings({
               disabled={!status.creditPurchasesEnabled}
               onClick={() => setPurchaseOpen(true)}
             >
-              <Trans>Add credits</Trans>
+              {status.planUsage ? <Trans>Add extra usage</Trans> : <Trans>Add credits</Trans>}
             </Button>
           </div>
         ) : null}
@@ -484,7 +493,7 @@ export function ModelCreditsSettings({
       {status.canManage ? (
         <SettingsCard>
           <SectionHeading variant="label">
-            <Trans>Monthly credits</Trans>
+            <Trans>AI included</Trans>
           </SectionHeading>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <CreditAmountSelect
@@ -584,10 +593,14 @@ export function ModelCreditsSettings({
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>
-              <Trans>Add credits</Trans>
+              {status.planUsage ? <Trans>Add extra usage</Trans> : <Trans>Add credits</Trans>}
             </DialogTitle>
             <DialogDescription>
-              <Trans>One-time purchase. Credits do not expire.</Trans>
+              {status.planUsage ? (
+                <Trans>One-time purchase. Used after your monthly usage and does not expire.</Trans>
+              ) : (
+                <Trans>One-time purchase. Credits do not expire.</Trans>
+              )}
             </DialogDescription>
           </DialogHeader>
           <CreditAmountSelect

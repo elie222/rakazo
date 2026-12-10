@@ -8,6 +8,7 @@ import { asSystem } from "../database/row-security.js";
 import {
   creditAccount,
   expireModelCredits,
+  monthlyCreditUsage,
   reconcileCreditPurchase,
   reserveModelCredits,
   settleModelCredits,
@@ -261,6 +262,16 @@ dbTests("model credits ledger", () => {
       where: { organizationId, expiresAt: null },
     });
     expect(topup.availableMicros).toBe(20_000_000n);
+  });
+  it("meters only the monthly allowance, leaving top-ups out", async () => {
+    await grant("topup", 2000);
+    await grant("monthly", 1000, renewal);
+    await settleModelCredits(prisma, await reserve(5), 3, beforeRenewal);
+    expect(await monthlyCreditUsage(prisma, organizationId, beforeRenewal)).toEqual({
+      usedPercent: 30,
+      resetsAt: renewal,
+    });
+    expect(await monthlyCreditUsage(prisma, organizationId, renewal)).toBeNull();
   });
   it("expires a won dispute's monthly credits whose period already ended", async () => {
     const dispute = (disputedCents: number, now: Date) =>

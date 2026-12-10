@@ -211,7 +211,7 @@ export function ModelRoleSettings({
       billing: "",
     }),
     creditOfferingId: choice.creditOfferingId,
-    providerName: choice.creditOfferingId ? t`Rakazo credits` : choice.connectionName,
+    providerName: choice.creditOfferingId ? t`Included` : choice.connectionName,
     ...(choice.credentialId ? { credentialId: choice.credentialId } : {}),
   });
   // Grouped by the connection that runs them. Personal CLI connections can only run as the main
@@ -291,7 +291,7 @@ export function ModelRoleSettings({
       : [];
   const providerName = (choice: ModelRoleChoice) => {
     const named =
-      (choice.creditOfferingId ? t`Rakazo credits` : undefined) ||
+      (choice.creditOfferingId ? t`Included` : undefined) ||
       (choice.credentialId &&
         options.find((option) => option.credentialId === choice.credentialId)?.providerName);
     if (named) return named;

@@ -243,7 +243,16 @@ export function RoleModelPicker({
                       close();
                     }}
                   >
-                    <span className="min-w-0 truncate">{option.label}</span>
+                    {option.creditOfferingId && option.hostedIn === "US" ? (
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate">{option.label}</span>
+                        <span className="truncate text-body-sm text-muted-foreground">
+                          <Trans>Runs on US-based servers</Trans>
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="min-w-0 truncate">{option.label}</span>
+                    )}
                   </CommandItem>
                 ))}
               </CommandGroup>

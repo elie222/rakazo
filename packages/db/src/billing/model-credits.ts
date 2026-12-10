@@ -70,6 +70,30 @@ export async function unexpiredCreditAccount(
 }
 
 /**
+ * How much of the current monthly allowance is spent, from the grants that lapse at renewal, or
+ * null when none is live. Top-ups never lapse, so they stay out of the meter.
+ */
+export async function monthlyCreditUsage(
+  prisma: PrismaClient,
+  organizationId: string,
+  now = new Date(),
+): Promise<{ usedPercent: number; resetsAt: Date } | null> {
+  const lots = await prisma.modelCreditLot.findMany({
+    where: { organizationId, expiresAt: { gt: now } },
+    select: { amountMicros: true, availableMicros: true, expiresAt: true },
+  });
+  const granted = lots.reduce((sum, lot) => sum + lot.amountMicros, 0n);
+  if (granted <= 0n) return null;
+  const left = lots.reduce(
+    (sum, lot) => sum + (lot.availableMicros > 0n ? lot.availableMicros : 0n),
+    0n,
+  );
+  const resetsAt = new Date(Math.min(...lots.map((lot) => lot.expiresAt!.getTime())));
+  const usedPercent = Math.min(100, Math.max(0, 100 - Number((left * 10_000n) / granted) / 100));
+  return { usedPercent, resetsAt };
+}
+
+/**
  * Payment replay, refunds and disputes reconcile one durable grant. Refunds can never be
  * re-credited; credits an open dispute holds come back when it is won. `read` is the account's
  * read number taken before the provider read. A read older than the one that last changed this

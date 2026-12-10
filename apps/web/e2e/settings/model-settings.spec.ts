@@ -570,6 +570,7 @@ test("model funding connections", async ({ page }, testInfo) => {
     label: "Reasoning model",
     billing: "",
     creditOfferingId: "offering-example",
+    hostedIn: "US" as const,
   };
   let settings: ModelRoleSettings = {
     primary: { provider: model.provider, modelId: model.id, credentialId: "personal-example" },
@@ -601,14 +602,26 @@ test("model funding connections", async ({ page }, testInfo) => {
   await openUserSettings(page, "models");
   const main = page.getByTestId("model-role-main");
   await main.getByRole("button", { name: "Change Reasoning model", exact: true }).click();
-  await expect(page.locator("[cmdk-group]").filter({ hasText: "Rakazo credits" })).toBeVisible();
+  await expect(page.locator("[cmdk-group]").filter({ hasText: "Included" })).toBeVisible();
+  await expect(
+    page
+      .locator("[cmdk-group]")
+      .filter({ hasText: "Included" })
+      .getByText("Runs on US-based servers", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page
+      .locator("[cmdk-group]")
+      .filter({ hasText: "Example (Personal)" })
+      .getByText("Runs on US-based servers"),
+  ).toHaveCount(0);
   await captureScreenshot(page, testInfo, "model-funding-connections-picker");
   await page
     .locator("[cmdk-group]")
-    .filter({ hasText: "Rakazo credits" })
-    .getByRole("option", { name: "Reasoning model", exact: true })
+    .filter({ hasText: "Included" })
+    .getByRole("option", { name: /^Reasoning model/ })
     .click();
-  await expect(main.getByTestId("model-role-row-1")).toContainText("Rakazo credits");
+  await expect(main.getByTestId("model-role-row-1")).toContainText("Included");
   expect(settings.primary).toEqual({
     provider: model.provider,
     modelId: model.id,

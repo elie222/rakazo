@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { PlanLimits, PlanLimitWindow } from "@rakazo/contracts";
+import type { BillingStatus, PlanLimits, PlanLimitWindow } from "@rakazo/contracts";
 import { modelCreditsUsd, planUsagePercent, planWindowRemainingPercent } from "@rakazo/contracts";
 import { formatFutureTimeUntil } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
@@ -21,7 +21,14 @@ export function usePlanUsage() {
     staleTime: 60_000,
   });
   const plans = data ?? [];
-  return { plans, creditsUsd: modelCreditsUsd(status), media: status?.media };
+  const planUsage = status?.planUsage;
+  // A monthly plan shows how much of it is used; dollars stay for balances without one.
+  return {
+    plans,
+    planUsage,
+    creditsUsd: planUsage ? null : modelCreditsUsd(status),
+    media: status?.media,
+  };
 }
 
 function useFormatUsd() {
@@ -33,8 +40,9 @@ function useFormatUsd() {
 /** What the account menu shows beside Usage, or null when there is nothing to watch. */
 export function useUsageHint(): string | null {
   const { t } = useLingui();
-  const { plans, creditsUsd } = usePlanUsage();
+  const { plans, planUsage, creditsUsd } = usePlanUsage();
   const usd = useFormatUsd();
+  if (planUsage) return t`${Math.round(planUsage.usedPercent)}% used`;
   const used = planUsagePercent(plans);
   if (used !== null) return t`${Math.round(Math.max(0, 100 - used))}% left`;
   if (creditsUsd !== null) return t`${usd(creditsUsd)} left`;
@@ -135,13 +143,43 @@ function PlanLimitsCard({ plan }: { plan: PlanLimits }) {
   );
 }
 
+/** How much of this month's included AI usage is used, and when it resets. */
+export function IncludedUsageMeter({ usage }: { usage: NonNullable<BillingStatus["planUsage"]> }) {
+  const { t, i18n } = useLingui();
+  const used = Math.round(usage.usedPercent);
+  const high = used >= 90;
+  const reset = formatFutureTimeUntil(usage.resetsAt, i18n.locale);
+  return (
+    <div data-testid="included-usage">
+      <p className="text-body text-foreground">{t`${used}% of this month's usage used`}</p>
+      <Progress
+        value={used}
+        aria-label={t`AI usage this month`}
+        className={
+          high
+            ? "mt-2 [&_[data-slot=progress-indicator]]:bg-warning"
+            : "mt-2 [&_[data-slot=progress-indicator]]:bg-link"
+        }
+      />
+      {reset ? (
+        <p className="mt-2 text-body-sm text-muted-foreground">{t`Resets in ${reset}`}</p>
+      ) : null}
+    </div>
+  );
+}
+
 /** Each subscription's allowances and the credit balance; the caller frames them. */
 export function PlanUsageRows() {
   const { t } = useLingui();
-  const { plans, creditsUsd, media } = usePlanUsage();
+  const { plans, planUsage, creditsUsd, media } = usePlanUsage();
   const usd = useFormatUsd();
   return (
     <div className="divide-y divide-border">
+      {planUsage ? (
+        <div className="px-4 py-3">
+          <IncludedUsageMeter usage={planUsage} />
+        </div>
+      ) : null}
       {plans.map((plan) => (
         <PlanLimitsCard key={plan.credentialId} plan={plan} />
       ))}
@@ -171,8 +209,8 @@ export function PlanUsageRows() {
 
 /** Settings > Usage; renders nothing for a member with no subscription or credits. */
 export function PlanUsage() {
-  const { plans, creditsUsd, media } = usePlanUsage();
-  if (!plans.length && creditsUsd === null && !media) return null;
+  const { plans, planUsage, creditsUsd, media } = usePlanUsage();
+  if (!plans.length && !planUsage && creditsUsd === null && !media) return null;
   return (
     <SettingsGroup className="mb-3">
       <PlanUsageRows />

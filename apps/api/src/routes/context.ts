@@ -323,7 +323,14 @@ export function createRouterContext(deps: RouterDeps) {
             offering.modelId === entry.id &&
             fundedProviders.has(entry.provider),
         );
-        return offering ? { ...entry, creditOfferingId: offering.id } : entry;
+        return offering
+          ? {
+              ...entry,
+              creditOfferingId: offering.id,
+              ...(offering.label ? { label: offering.label } : {}),
+              ...(offering.hostedIn ? { hostedIn: offering.hostedIn } : {}),
+            }
+          : entry;
       })
       .map((entry) =>
         (

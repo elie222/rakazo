@@ -21,6 +21,10 @@ const offering = z.strictObject({
   provider: id,
   modelId: id,
   price: price.optional(),
+  /** The model's name in pickers, for a model id that pins a host and would read as one. */
+  label: z.string().trim().min(1).max(80).optional(),
+  /** Set only when every host the model id can reach is in this country. */
+  hostedIn: z.enum(["US"]).optional(),
 });
 const configuration = z
   .strictObject({
