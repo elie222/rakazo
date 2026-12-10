@@ -325,7 +325,10 @@ export async function shareBotTemplate(
     }
     const parsed = BotTemplateContentSchema.safeParse(cleaned);
     if (!parsed.success) {
-      throw new ClientError("UNPROCESSABLE_CONTENT", "Check the summary and example, then send it again.");
+      throw new ClientError(
+        "UNPROCESSABLE_CONTENT",
+        "Check the summary and example, then send it again.",
+      );
     }
     const template = parsed.data;
     assertNothingPersonal(template);
