@@ -233,7 +233,14 @@ export const Transcript = memo(function Transcript({
     for (const message of messages) {
       for (const block of message.blocks) {
         if (block.kind !== "image") continue;
-        const image = { artifactId: block.artifactId, name: block.name, target: artifactTarget };
+        const image = {
+          artifactId: block.artifactId,
+          name: block.name,
+          mimeType: block.mimeType,
+          target: artifactTarget,
+          threadId: message.threadId,
+          messageId: message.id,
+        };
         const key = galleryImageKey(image);
         if (seen.has(key)) continue;
         seen.add(key);

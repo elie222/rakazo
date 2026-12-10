@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 import { createDownloadBudget } from "../messaging/intake/download-budget.js";
+import { markUpArtifact, withMarkupRenderSlot } from "./artifact-markup.js";
 import {
   ArtifactListCursorError,
   createOwnedArtifact,
@@ -424,6 +425,117 @@ describe("deleteArtifactFamily", () => {
 const sharedBotPrisma = {
   bot: { findFirst: async () => ({ conversationMode: "shared" }) },
 } as unknown as PrismaClient;
+
+describe("withMarkupRenderSlot", () => {
+  it("lets an aborted waiter leave the queue without taking or losing a slot", async () => {
+    const release: Array<() => void> = [];
+    const held = Array.from({ length: 4 }, () =>
+      withMarkupRenderSlot(() => new Promise<void>((resolve) => release.push(resolve))),
+    );
+    const abort = new AbortController();
+    const ran = vi.fn();
+    const abandoned = withMarkupRenderSlot(async () => ran(), abort.signal);
+    const waiting = withMarkupRenderSlot(async () => "next");
+    abort.abort(new Error("gone"));
+    await expect(abandoned).rejects.toThrow("gone");
+    release[0]!();
+    await expect(waiting).resolves.toBe("next");
+    expect(ran).not.toHaveBeenCalled();
+    for (const done of release.slice(1)) done();
+    await Promise.all(held);
+    await expect(withMarkupRenderSlot(async () => "free")).resolves.toBe("free");
+  });
+});
+
+describe("markUpArtifact", () => {
+  const original = {
+    id: "photo",
+    name: "beach photo.png",
+    mimeType: "image/png",
+    storageKey: "blob-photo",
+  };
+  // A white 1x1 PNG.
+  const picture = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+    "base64",
+  );
+  function setup(
+    row: object | null,
+    maxUploadSizeBytes?: number,
+    maxAttachmentsPerMessage?: number,
+  ) {
+    const reachedStorage = new Error("reached storage");
+    const findFirst = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(row);
+    const get = vi.fn(async () => picture);
+    const put = vi.fn().mockRejectedValue(reachedStorage);
+    const deps = {
+      prisma: {
+        artifact: { findFirst },
+        bot: { findFirst: async () => ({ conversationMode: "shared" }) },
+      } as unknown as PrismaClient,
+      artifacts: { get, put } as unknown as ArtifactStore,
+      maxUploadSizeBytes,
+      maxAttachmentsPerMessage,
+    };
+    const markUp = () =>
+      markUpArtifact(deps, actor, {
+        botId: "bot-1",
+        artifactId: "photo",
+        marks: [{ kind: "pin", at: [0.5, 0.5] }],
+        clientNonce: "nonce",
+      });
+    return { markUp, findFirst, get, put, reachedStorage };
+  }
+  it("stores a marked copy beside the picture in this chat, which stays as it was", async () => {
+    const { markUp, findFirst, put, reachedStorage } = setup(original);
+    await expect(markUp()).rejects.toBe(reachedStorage);
+    expect(findFirst).toHaveBeenLastCalledWith({
+      where: {
+        id: "photo",
+        spaceId: "space-1",
+        botId: "bot-1",
+        groupId: null,
+        AND: [{ OR: [{ memberUserId: null }, { memberUserId: "user-1" }] }],
+      },
+    });
+    expect(put).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "beach photo-marked.png", mimeType: "image/png" }),
+      expect.anything(),
+    );
+  });
+  it("refuses a file that is not a picture, or one from another chat", async () => {
+    const notes = setup({ ...original, mimeType: "application/pdf" });
+    await expect(notes.markUp()).rejects.toThrow("Only a picture can be marked up.");
+    expect(notes.put).not.toHaveBeenCalled();
+    await expect(setup(null).markUp()).rejects.toBeInstanceOf(IsolationError);
+  });
+  it("keeps the marked copy within the deployment's upload limit", async () => {
+    // Neither a marked PNG nor a JPEG of the picture fits in 50 bytes.
+    const small = setup(original, 50);
+    await expect(small.markUp()).rejects.toThrow("This picture is too large to mark up.");
+    expect(small.put).not.toHaveBeenCalled();
+  });
+  it("stores nothing where a message holds one attachment, which could not carry both pictures", async () => {
+    const single = setup(original, undefined, 1);
+    await expect(single.markUp()).rejects.toThrow("one attachment per message");
+    expect(single.put).not.toHaveBeenCalled();
+  });
+  it("reads a picture only when its turn to be drawn comes, so those waiting hold none", async () => {
+    // Four are drawn at a time; these four are still reading theirs.
+    const read = deferred<typeof picture>();
+    const drawing = Array.from({ length: 4 }, () => setup(original));
+    for (const call of drawing) call.get.mockReturnValueOnce(read.promise);
+    const waiting = setup(original);
+    const calls = [...drawing, waiting].map((call) => call.markUp().catch(() => undefined));
+    await flush();
+    for (const call of drawing) expect(call.get).toHaveBeenCalledTimes(1);
+    expect(waiting.get).not.toHaveBeenCalled();
+    read.resolve(picture);
+    await Promise.all(calls);
+    expect(waiting.get).toHaveBeenCalledTimes(1);
+    expect(waiting.put).toHaveBeenCalled();
+  });
+});
 
 describe("configured artifact upload limit", () => {
   it("normalizes uploads before validation/storage", async () => {

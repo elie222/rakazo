@@ -238,6 +238,8 @@ describe("show_products", () => {
       images: ["https://images.example.test/mug.png", "https://images.example.test/mug-2.png"],
       rating: 4.5,
       reviews: 12,
+      inStock: false,
+      variant: "Blue / M",
     };
     expect(
       await show([{ title: "Kettle", images: ["http://shop.example.test/kettle.png"] }, mug]),

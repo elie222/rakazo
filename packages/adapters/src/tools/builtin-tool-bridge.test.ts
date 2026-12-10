@@ -6,7 +6,11 @@ import {
 } from "../runs/tools/run-tool-selection.js";
 import { describeToolActivity } from "../runtime/pi/tools/pi-runtime-tools.js";
 import { FIND_TOOL, USE_TOOL } from "./builtin.tool-definition.js";
-import { CORE_BUILTIN_TOOL_NAMES, findTools, partitionTools } from "./builtin-tool-bridge.js";
+import {
+  CORE_BUILTIN_TOOL_NAMES,
+  findTools,
+  partitionTools,
+} from "./builtin-tool-bridge.js";
 
 const find = async (
   deferred: ConnectorTool[],
@@ -68,9 +72,22 @@ describe("built-in tool bridge", () => {
     // search_history lists earlier tool work by kind without a keyword; message_bot is the
     // most used deferred tool, and a lookup before each message cost a step; schedule_create says
     // whether a routine runs in its chat, and takes the events (webhook, Git, chat, email) a
-    // schedule_create says a job in a teammate's area goes on that teammate; find_tool's name
-    // index lists show_products; the space file tools add only their names to the deferred index.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_400);
+    // routine can start on, saying a Git event needs no connected app, and the words that limit
+    // those events; schedule_list reaches a
+    // managed bot's routines; update_bot carries the settings its owner can change and says
+    // another bot's are read with list_fleet;
+    // update_preferences includes the chat model picker and reply streaming; remember takes a
+    // list of operations so one call can make room and add, each with the fields its action needs
+    // and an optional end, and edits
+    // the Space's shared memory too, and says what stays out of memory and how to make room
+    // without abbreviating; shell says to open the bot's screen when a graphical program
+    // finds no display; schedule_create takes an end date for a repeat or watch, so a limited
+    // stretch is one routine; find_tool also finds apps, paid services and approval rule
+    // suggestions; attach_file says to read a file the bot did not make before sending it; with
+    // create_child_routine offered, schedule_create says a job in a teammate's area goes on that
+    // teammate; find_tool's name index lists show_products; the space file tools add only their
+    // names to the deferred index; a watch can wait for a product page's restock.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_366);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",

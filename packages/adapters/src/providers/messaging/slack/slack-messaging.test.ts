@@ -15,6 +15,8 @@ const slack = vi.hoisted(() => ({
   requests: [] as SlackRequest[],
   reactionResult: { ok: true } as Record<string, unknown>,
   postMessageResponse: null as SlackResponse | null,
+  /** A method's answer for one test, in place of its usual one. */
+  results: {} as Record<string, Record<string, unknown>>,
 }));
 
 const slackResults: Record<string, () => Record<string, unknown>> = {
@@ -23,6 +25,11 @@ const slackResults: Record<string, () => Record<string, unknown>> = {
   "reactions.add": () => slack.reactionResult,
   "conversations.info": () => ({ ok: true, channel: { id: "CTEST", name: "general" } }),
   "chat.postMessage": () => ({ ok: true, ts: "1700000000.000002", channel: "CTEST" }),
+  "chat.getPermalink": () => ({
+    ok: true,
+    permalink: "https://test.slack.com/archives/CTEST/p1700000000000002",
+  }),
+  "chat.delete": () => ({ ok: true }),
 };
 
 function slackResponse(method: string): SlackResponse {
@@ -30,7 +37,8 @@ function slackResponse(method: string): SlackResponse {
   return {
     status: 200,
     headers: {},
-    data: slackResults[method]?.() ?? { ok: false, error: "unknown_method" },
+    data: slack.results[method] ??
+      slackResults[method]?.() ?? { ok: false, error: "unknown_method" },
   };
 }
 
@@ -342,4 +350,163 @@ describe("Slack sends", () => {
       await surface.shutdown();
     }
   });
+});
+
+describe("Slack thread broadcasts, links and deletes", () => {
+  beforeEach(() => {
+    slack.requests.length = 0;
+    slack.postMessageResponse = null;
+    slack.results = {};
+  });
+
+  async function withSurface(work: (surface: ChatSdkMessagingSurface) => Promise<void>) {
+    const surface = createSlackSurface();
+    try {
+      await work(surface);
+    } finally {
+      await surface.shutdown();
+    }
+  }
+
+  const requests = (method: string) => slack.requests.filter((r) => r.method === method);
+
+  it("posts a broadcast reply into its thread and the channel", () =>
+    withSurface(async (surface) => {
+      await expect(
+        surface.sendToThread(
+          {
+            threadId: "slack:CTEST:1700000000.000001",
+            body: "**Shipped**",
+            broadcastToChannel: true,
+          },
+          context,
+        ),
+      ).resolves.toEqual({ handle: "1700000000.000002" });
+      expect(requests("chat.postMessage")).toEqual([
+        {
+          method: "chat.postMessage",
+          params: expect.objectContaining({
+            channel: "CTEST",
+            thread_ts: "1700000000.000001",
+            reply_broadcast: "true",
+            markdown_text: "**Shipped**",
+          }),
+        },
+      ]);
+    }));
+
+  it("resolves mentions and emoji in a broadcast as in any reply, and shares only that post", () =>
+    withSurface(async (surface) => {
+      // A message from alice teaches the adapter her user id.
+      slack.results["users.info"] = { ok: true, user: { name: "alice", real_name: "alice" } };
+      surface.onInbound(async () => undefined);
+      await surface.handleWebhook("slack", mentionWebhook());
+      slack.requests.length = 0;
+
+      await Promise.all([
+        surface.sendToThread(
+          {
+            threadId: "slack:CTEST:1700000000.000001",
+            body: "@alice shipped {{emoji:rocket}}",
+            broadcastToChannel: true,
+          },
+          context,
+        ),
+        surface.sendToThread(
+          { threadId: "slack:CTEST:1700000000.000001", body: "In the thread only" },
+          context,
+        ),
+      ]);
+      const posts = requests("chat.postMessage").map((request) => request.params);
+      expect(posts).toHaveLength(2);
+      expect(posts.find((post) => post.markdown_text?.includes("shipped"))).toMatchObject({
+        reply_broadcast: "true",
+        markdown_text: "<@USENDER> shipped :rocket:",
+      });
+      expect(posts.find((post) => post.markdown_text === "In the thread only")).not.toHaveProperty(
+        "reply_broadcast",
+      );
+    }));
+
+  it.each([
+    ["a message outside a thread", { threadId: "slack:CTEST:" }],
+    [
+      "a file",
+      {
+        threadId: "slack:CTEST:1700000000.000001",
+        attachment: { name: "a.txt", mimeType: "text/plain", data: new Uint8Array([1]) },
+      },
+    ],
+  ])("refuses to broadcast %s for good, sending nothing", (_label, request) =>
+    withSurface(async (surface) => {
+      await expect(
+        surface.sendToThread({ ...request, body: "hi", broadcastToChannel: true }, context),
+      ).rejects.toMatchObject({ name: "MessagingSendError", permanent: true });
+      expect(requests("chat.postMessage")).toEqual([]);
+    }),
+  );
+
+  it("links a message by its channel and timestamp", () =>
+    withSurface(async (surface) => {
+      await expect(
+        surface.getMessageLink("slack:CTEST:1700000000.000001", "1700000000.000002", context),
+      ).resolves.toBe("https://test.slack.com/archives/CTEST/p1700000000000002");
+      expect(requests("chat.getPermalink")).toEqual([
+        {
+          method: "chat.getPermalink",
+          params: expect.objectContaining({ channel: "CTEST", message_ts: "1700000000.000002" }),
+        },
+      ]);
+    }));
+
+  it.each([
+    ["a message Slack cannot find", { ok: false, error: "message_not_found" }, "1700000000.000002"],
+    [
+      "a link that is not https",
+      { ok: true, permalink: "javascript:alert(1)" },
+      "1700000000.000002",
+    ],
+    ["a handle that is not a timestamp", undefined, "ephemeral:1700000000.000002:e30="],
+  ])("has no link for %s", (_label, result, handle) =>
+    withSurface(async (surface) => {
+      if (result) slack.results["chat.getPermalink"] = result;
+      await expect(surface.getMessageLink("slack:CTEST:", handle, context)).resolves.toBeNull();
+    }),
+  );
+
+  it("deletes a message by its channel and timestamp, and one already gone counts as deleted", () =>
+    withSurface(async (surface) => {
+      await expect(
+        surface.deleteMessage("slack:CTEST:1700000000.000001", "1700000000.000002", context),
+      ).resolves.toBe(true);
+      slack.results["chat.delete"] = { ok: false, error: "message_not_found" };
+      await expect(
+        surface.deleteMessage("slack:CTEST:", "1700000000.000002", context),
+      ).resolves.toBe(true);
+      expect(requests("chat.delete").map((request) => request.params)).toEqual([
+        expect.objectContaining({ channel: "CTEST", ts: "1700000000.000002" }),
+        expect.objectContaining({ channel: "CTEST", ts: "1700000000.000002" }),
+      ]);
+    }));
+
+  it("refuses for good a message the bot may not delete", () =>
+    withSurface(async (surface) => {
+      slack.results["chat.delete"] = { ok: false, error: "cant_delete_message" };
+      await expect(
+        surface.deleteMessage("slack:CTEST:", "1700000000.000002", context),
+      ).rejects.toMatchObject({ name: "MessagingSendError", permanent: true });
+    }));
+
+  it("refuses an ephemeral handle before any request, so its URL is never called", () =>
+    withSurface(async (surface) => {
+      const fetched = vi.spyOn(globalThis, "fetch");
+      const forged = `ephemeral:1700000000.000002:${btoa(JSON.stringify({ responseUrl: "https://hooks.slack.com/actions/x", userId: "U1" }))}`;
+      await expect(surface.deleteMessage("slack:CTEST:", forged, context)).rejects.toMatchObject({
+        name: "MessagingSendError",
+        permanent: true,
+      });
+      expect(slack.requests.filter((r) => r.method !== "auth.test")).toEqual([]);
+      expect(fetched).not.toHaveBeenCalled();
+      fetched.mockRestore();
+    }));
 });
