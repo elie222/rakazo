@@ -18,6 +18,7 @@ import { offerComposerText } from "../../lib/composer/composer-offer";
 import { useUiLocale } from "../../lib/i18n/i18n";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { pageActionAllowed, pageMessage, pageTapStart } from "../../lib/pages/pages";
+import { useSave } from "../../lib/query/query";
 import { SandboxedHtmlPreview } from "../media/sandboxed-html-preview";
 
 type AppBlock = Extract<MessageBlock, { kind: "app" }>;
@@ -26,6 +27,14 @@ const MIN_HEIGHT = 80;
 const MAX_HEIGHT = 560;
 /** An app that has not started by then is not shown; the bot's reply stands without it. */
 const START_TIMEOUT_MS = 15_000;
+/** Past the server's own bound on a card's tool call, which can wait on an approval. */
+const CALL_TIMEOUT_MS = 6 * 60_000;
+
+type ToolCall = {
+  name: string;
+  args: Record<string, unknown>;
+  settle: (result: Promise<Record<string, unknown>>) => void;
+};
 
 function apiHost(): string[] {
   try {
@@ -38,10 +47,18 @@ function apiHost(): string[] {
 /**
  * An MCP server's app for one tool call, as on the web: the shared shell runs it in an
  * opaque-origin frame inside a WebView with no cookies, storage or navigation, reaching only the
- * domains it declared that this app allows. A link or a message for the composer needs a tap on
- * the card first, which the page inside cannot fake; tool calls are refused.
+ * domains it declared that this app allows. A link, a message for the composer or a tool call on
+ * its own server needs a tap on the card first, which the page inside cannot fake.
  */
-export function McpAppCard({ block, target }: { block: AppBlock; target: MobileArtifactTarget }) {
+export function McpAppCard({
+  block,
+  messageId,
+  target,
+}: {
+  block: AppBlock;
+  messageId: string;
+  target: MobileArtifactTarget;
+}) {
   const tokens = useMobileTokens();
   const theme = useResolvedAppearance();
   const locale = useUiLocale();
@@ -55,6 +72,18 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
   const tappedAt = useRef<number | null>(null);
   const answer = useRef<((message: object) => void) | null>(null);
   const threadKey = "botId" in target ? target.botId : target.groupId;
+  const call = useSave<ToolCall, Record<string, unknown>>({
+    save: ({ name, args }, send) =>
+      send(
+        "threads/callAppTool",
+        { ...target, messageId, name, arguments: args },
+        { timeoutMs: CALL_TIMEOUT_MS },
+      ),
+    onSaved: (result, { settle }) => settle(Promise.resolve(result)),
+    onFailed: (error, { settle }) => settle(Promise.reject(error)),
+  });
+  const callRef = useRef(call);
+  callRef.current = call;
 
   useEffect(() => {
     let active = true;
@@ -104,6 +133,13 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
         },
         openLink,
         offerMessage: (text) => offerComposerText(threadKey, text),
+        // One call at a time: a tap while one runs is turned down.
+        callTool: latest.current.serverId
+          ? (name, args) =>
+              callRef.current.pending
+                ? Promise.reject(new Error("Another tool call is still running"))
+                : new Promise((resolve) => callRef.current.run({ name, args, settle: resolve }))
+          : undefined,
         // An app with nothing to show asks for no height: its card folds away but keeps running,
         // in case the app grows again.
         onHeight: (next) => {

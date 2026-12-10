@@ -5259,3 +5259,101 @@ it("redacts a default client secret that is not part of the stored credential", 
   expect(reason).toContain("[redacted]");
   await connector.close();
 });
+
+describe("MCP app card tool calls", () => {
+  const TOOLS = [
+    // Visible to both; on the bot's allowlist.
+    { name: "echo", inputSchema: { type: "object" } },
+    // Visible to both; not on the allowlist.
+    { name: "delete", inputSchema: { type: "object" } },
+    { name: "approve", inputSchema: { type: "object" }, _meta: { ui: { visibility: ["app"] } } },
+    { name: "plan", inputSchema: { type: "object" }, _meta: { ui: { visibility: ["model"] } } },
+  ];
+
+  function setup() {
+    const state = {
+      failNext: false,
+      initializations: 0,
+      calls: [] as string[],
+      tools: TOOLS,
+      toolResult: (name: string | undefined, args: unknown) => ({
+        content: [{ type: "text", text: `${name} ${JSON.stringify(args)}` }],
+      }),
+    };
+    vi.stubGlobal("fetch", mcpFetch(state as never));
+    const assignment = { ...ASSIGNMENT, allowAllTools: false, allowedTools: ["echo", "plan"] };
+    const prisma = {
+      mcpServer: NO_SHARED_SERVERS,
+      spacePolicy: { findUnique: async () => null },
+      botMcpServer: {
+        findFirst: async ({ where }: { where: Record<string, unknown> }) =>
+          where.botId === "bot-1" && where.serverId === SERVER.id && where.userId === "u1"
+            ? assignment
+            : null,
+      },
+    };
+    const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+    const context = (userId = "u1") => ({
+      operationId: "app-tool",
+      traceId: "app-tool",
+      spaceId: "w1",
+      userId,
+      botId: "bot-1",
+      signal: new AbortController().signal,
+    });
+    return { connector, context, calls: state.calls };
+  }
+
+  it("calls an app-only tool and a shared one on the card's own server", async () => {
+    const { connector, context, calls } = setup();
+    const blocked = vi.fn(async () => false);
+    try {
+      await expect(
+        connector.callAppTool(
+          { serverId: SERVER.id, toolName: "approve", args: { token: "t" } },
+          context(),
+          blocked,
+        ),
+      ).resolves.toEqual({ content: [{ type: "text", text: 'approve {"token":"t"}' }] });
+      await expect(
+        connector.callAppTool(
+          { serverId: SERVER.id, toolName: "echo", args: {} },
+          context(),
+          blocked,
+        ),
+      ).resolves.toMatchObject({ content: [{ text: "echo {}" }] });
+      expect(blocked).toHaveBeenCalledWith("mcp__demo__approve", undefined);
+      expect(calls).toEqual(["approve", "echo"]);
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it.each([
+    ["another person", { userId: "u2" }],
+    ["another server", { serverId: "server-2" }],
+    ["a tool only the model may call", { toolName: "plan" }],
+    ["a tool the bot may not use", { toolName: "delete" }],
+    ["a tool the server does not have", { toolName: "missing" }],
+    ["a blocked tool", { blocked: true }],
+  ] as const)("refuses %s without calling it", async (_case, change) => {
+    const { connector, context, calls } = setup();
+    const input = {
+      serverId: "serverId" in change ? change.serverId : SERVER.id,
+      toolName: "toolName" in change ? change.toolName : "approve",
+      args: {},
+    };
+    try {
+      await expect(
+        connector.callAppTool(
+          input,
+          context("userId" in change ? change.userId : "u1"),
+          async () => "blocked" in change,
+        ),
+      ).rejects.toMatchObject({ name: "McpAppToolRefusedError", kind: "FORBIDDEN" });
+      expect(calls).toEqual([]);
+    } finally {
+      await connector.close();
+    }
+  });
+});

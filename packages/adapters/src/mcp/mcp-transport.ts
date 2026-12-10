@@ -6,7 +6,7 @@ import type { StdioServerParameters } from "@modelcontextprotocol/sdk/client/std
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { CallToolResult, ListToolsResult } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, ListToolsResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { isLocalhostOrLoopbackIp, MCP_APP_READ_TIMEOUT_MS } from "@rakazo/contracts";
 import { cancelResponseBody } from "@rakazo/core";
@@ -407,6 +407,9 @@ function stdioParams(options: McpStdioOptions): StdioServerParameters {
   };
 }
 
+/** The tools the model may see, and apart from them those only the server's own app calls. */
+type McpToolList = ListToolsResult & { appTools?: Tool[] };
+
 /** A narrow seam around the official SDK, suitable for the agent tool layer. */
 export class McpSession {
   client: Client;
@@ -417,7 +420,7 @@ export class McpSession {
   private connecting?: Promise<void>;
   /** The session's last tool list, reused until the server's `ttlMs` runs out (for the life
    * of the session when it sends none) or it announces `tools/list_changed`. */
-  private toolList?: { result: ListToolsResult; freshUntil: number };
+  private toolList?: { result: McpToolList; freshUntil: number };
   /** Bumped by `tools/list_changed`, so a listing already in flight is not cached. */
   private toolListVersion = 0;
   /** Sends the server's questions to the run whose call is in flight. */
@@ -556,18 +559,18 @@ export class McpSession {
   async listTools(options?: {
     signal?: AbortSignal;
     refresh?: boolean;
-  }): Promise<ListToolsResult & { cached?: true }> {
+  }): Promise<McpToolList & { cached?: true }> {
     this.assertConnected();
     const cached = this.toolList;
     if (cached && this.open && !options?.refresh && Date.now() < cached.freshUntil)
       return { ...cached.result, cached: true };
     const version = this.toolListVersion;
-    const { tools, ttlMs } = await listMcpTools(
+    const { tools, appTools, ttlMs } = await listMcpTools(
       this.client,
       { signal: options?.signal },
       this.clientOptions.elicitation === true,
     );
-    const result = { tools };
+    const result = { tools, appTools };
     if (version === this.toolListVersion)
       this.toolList = {
         result,

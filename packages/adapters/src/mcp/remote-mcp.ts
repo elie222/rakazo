@@ -36,7 +36,7 @@ import {
 import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
-import { mcpToolAppResourceUri, mcpToolVisibleToModel } from "./mcp-app.js";
+import { mcpToolAppResourceUri, mcpToolVisibleToApp, mcpToolVisibleToModel } from "./mcp-app.js";
 import type { McpCallAsker } from "./mcp-elicitation.js";
 import {
   callMcpToolAsking,
@@ -161,16 +161,17 @@ function positiveIntegerOrDefault(value: string | undefined, fallback: number): 
 }
 
 /** Follow `tools/list` cursors within the shared caps, with the shortest `ttlMs` any page sent.
- * Tools only a server's own app may call are left out: the model never sees them. */
+ * Tools only a server's own app may call are kept apart in `appTools`: the model never sees them. */
 export async function listMcpTools(
   client: Client,
   options: RequestOptions,
   elicitation = false,
-): Promise<{ tools: Tool[]; ttlMs?: number }> {
+): Promise<{ tools: Tool[]; appTools: Tool[]; ttlMs?: number }> {
   const meta = mcpRequestMeta(elicitation);
   const maxTools = positiveIntegerOrDefault(process.env.MCP_MAX_TOOLS, DEFAULT_MAX_MCP_TOOLS);
   const maxPages = positiveIntegerOrDefault(process.env.MCP_MAX_PAGES, DEFAULT_MAX_MCP_PAGES);
   const tools: Tool[] = [];
+  const appTools: Tool[] = [];
   let ttlMs: number | undefined;
   let cursor: string | undefined;
   for (let page = 0; page < maxPages && tools.length < maxTools; page += 1) {
@@ -179,14 +180,17 @@ export async function listMcpTools(
       Object.keys(params).length > 0 ? params : undefined,
       options,
     );
-    const visible = result.tools.filter(mcpToolVisibleToModel);
-    tools.push(...visible.slice(0, maxTools - tools.length));
+    for (const tool of result.tools) {
+      if (mcpToolVisibleToModel(tool)) {
+        if (tools.length < maxTools) tools.push(tool);
+      } else if (mcpToolVisibleToApp(tool) && appTools.length < maxTools) appTools.push(tool);
+    }
     if (typeof result.ttlMs === "number" && Number.isFinite(result.ttlMs))
       ttlMs = Math.min(ttlMs ?? Number.POSITIVE_INFINITY, Math.max(0, result.ttlMs));
     cursor = result.nextCursor;
     if (!cursor) break;
   }
-  return { tools, ttlMs };
+  return { tools, appTools, ttlMs };
 }
 
 /** Call through the guarded transport, optionally projecting before the final byte limit. */

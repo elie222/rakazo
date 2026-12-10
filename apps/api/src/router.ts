@@ -163,8 +163,8 @@ export interface RouterDeps {
   mcpOAuth?: McpOAuthBroker;
   /** The default OAuth clients `mcpOAuth` reads, which admins edit. */
   mcpOAuthDefaults?: McpOAuthDefaultClientSettings;
-  /** Probes MCP server health; without it servers are never probed from here. */
-  mcp?: Pick<McpConnector, "probe">;
+  /** Probes MCP server health and makes app cards' tool calls; without it neither runs here. */
+  mcp?: Pick<McpConnector, "probe" | "callAppTool">;
   mcpEvents?: Pick<McpEventClient, "servers" | "types" | "validate">;
   connectors: ConnectorRegistry;
   remoteConnectors?: RemoteConnectorDependencies;

@@ -446,6 +446,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     toolResult: z.record(z.string(), z.any()),
     csp: McpAppCspSchema.optional(),
     prefersBorder: z.boolean().optional(),
+    /** The MCP server the card may call tools on (MCP Apps `tools/call`); unset when it may not. */
+    serverId: Id.optional(),
   }),
   z.object({
     /**

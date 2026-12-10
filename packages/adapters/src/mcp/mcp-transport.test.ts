@@ -502,7 +502,7 @@ describe("MCP transport seam", () => {
         },
       });
 
-      await expect(session.listTools()).resolves.toEqual({ tools: [] });
+      await expect(session.listTools()).resolves.toEqual({ tools: [], appTools: [] });
       expect(requests[0]?.headers.has("mcp-session-id")).toBe(false);
       expect(requests.length).toBeGreaterThanOrEqual(3);
       expect(

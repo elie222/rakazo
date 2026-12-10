@@ -28,6 +28,7 @@ import {
   resolveMcpOAuthEnv,
   resolveMcpOAuthFileTemplate,
 } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { personalOrOrganizationItemIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -56,7 +57,12 @@ import {
 } from "../tools/lazy-tool-catalog.js";
 import type { McpToolOutcome } from "./mcp-action-approval.js";
 import { lookupMcpApprovalActions, McpApprovalConnectionChanged } from "./mcp-action-approval.js";
-import { mcpToolAppResourceUri, readMcpApp } from "./mcp-app.js";
+import {
+  mcpAppViewResult,
+  mcpToolAppResourceUri,
+  mcpToolVisibleToApp,
+  readMcpApp,
+} from "./mcp-app.js";
 import { closeMcpResource } from "./mcp-close.js";
 import {
   mcpCatalogGroups,
@@ -95,6 +101,19 @@ import {
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { ConnectorRedirectError, isMcpSessionGoneError } from "./remote-mcp.js";
+
+/** A card's tool call this host will not make: the server, the tool or a Block rule refuses it. */
+export class McpAppToolRefusedError extends ClientError {
+  constructor(message = "This app can't call that tool here.") {
+    super("FORBIDDEN", message);
+    this.name = "McpAppToolRefusedError";
+  }
+}
+
+/** A call that failed on the way, as the tool result the card reads. */
+function mcpAppToolError(message: string) {
+  return { content: [{ type: "text", text: message }], isError: true };
+}
 
 /** A probe's health plus, when the server answered, the tools it listed under their approval names. */
 export type McpServerProbe = McpServerHealthUpdate & {
@@ -821,7 +840,49 @@ export class McpConnector implements ConnectorProvider {
         ),
       secrets,
     );
-    if (app) yield { type: "app", app };
+    // The card may call tools on this server, and only this one: its id goes with the app.
+    if (app) yield { type: "app", app: { ...app, serverId: server.id } };
+  }
+
+  /**
+   * A call an app card makes on its own server (MCP Apps `tools/call`), as `context.userId`. The
+   * server must still be assigned to `context.botId` for them, the server must let its app call the
+   * tool, a tool the model also sees must be one the bot may use, and `blocked` (the person's
+   * Block rules) gets the last word. The result comes back redacted, sized for the card.
+   */
+  async callAppTool(
+    call: { serverId: string; toolName: string; args: Record<string, unknown> },
+    context: AdapterContext,
+    blocked: (approvalName: string, readOnly: boolean | undefined) => Promise<boolean>,
+  ): Promise<Record<string, unknown>> {
+    const assignment = await currentMcpAssignment(this.prisma, call.serverId, context);
+    if (!assignment) throw new McpAppToolRefusedError("This app's server isn't available here.");
+    const { server } = assignment;
+    let listed: Awaited<ReturnType<McpSession["listTools"]>>;
+    try {
+      listed = await this.withSession(server, context, (session) =>
+        session.listTools({ signal: context.signal }),
+      );
+    } catch (error) {
+      return mcpAppToolError(sanitizeConnectorError(error));
+    }
+    const modelTool = listed.tools.find((tool) => tool.name === call.toolName);
+    const tool = modelTool ?? listed.appTools?.find((entry) => entry.name === call.toolName);
+    if (
+      !tool ||
+      !mcpToolVisibleToApp(tool) ||
+      (modelTool && !mcpToolAllowed(assignment, tool.name))
+    )
+      throw new McpAppToolRefusedError();
+    const endpoint = server.transport === "stdio" ? undefined : server.endpoint;
+    const { readOnly } = mcpToolFields(tool, endpoint);
+    if (await blocked(mcpToolName(server.slug, tool.name), readOnly))
+      throw new McpAppToolRefusedError("A Block rule stops this app's action.");
+    const outcome = await this.invokeMcpTool(server, context, (session) =>
+      session.callTool(tool.name, call.args, { signal: context.signal }),
+    );
+    if ("error" in outcome) return mcpAppToolError(outcome.error);
+    return mcpAppViewResult(redactConnectorPayload(outcome.result, outcome.secrets));
   }
 
   private async invokeMcpTool(

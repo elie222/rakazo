@@ -12,9 +12,9 @@ import {
  * sandbox shows, and the view-to-host protocol. Web, Electron and the native apps share it.
  *
  * The boundary is the same opaque-origin sandbox bot-made HTML runs in: no cookies, storage or
- * app DOM. This host shows an app; it does not let it act. A view can ask to open a link and to
- * put text in the composer, each only right after the person used it. Tool calls, resource reads
- * and model-context updates from a view are refused.
+ * app DOM. A view can ask to open a link, to put text in the composer and, where the surface can
+ * make the call, to call a tool on its own server, each only right after the person used it. The
+ * server decides which tools that may be. Resource reads and model-context updates are refused.
  */
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -245,11 +245,14 @@ export interface McpAppHostOptions {
   openLink(url: string): void;
   /** Puts text in the composer; the person still sends it. */
   offerMessage(text: string): void;
+  /** Calls a tool on the app's own server and answers its result; unset where none can be made. */
+  callTool?(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   onHeight(height: number): void;
 }
 
 const DENIED = -32000;
 const METHOD_NOT_FOUND = -32601;
+const INVALID_PARAMS = -32602;
 const MAX_VIEW_MESSAGE_LENGTH = 64_000;
 
 /** The height a card gives an app that reported one: null folds the card away, else clamped. */
@@ -283,6 +286,7 @@ export function createMcpAppHost(options: McpAppHostOptions) {
             openLinks: {},
             message: { text: {} },
             sandbox: { csp: options.csp ?? {} },
+            ...(options.callTool ? { serverTools: {} } : {}),
           },
           hostContext,
         });
@@ -304,8 +308,20 @@ export function createMcpAppHost(options: McpAppHostOptions) {
         options.offerMessage(text);
         return reply(id, {});
       }
+      case "tools/call": {
+        if (!options.callTool) return refuse(id, METHOD_NOT_FOUND, "Method not found");
+        const call = mcpAppToolCall(params);
+        if (!call) return refuse(id, INVALID_PARAMS, "Invalid tool call");
+        if (!options.allowAction()) return refuse(id, DENIED, "Tool call denied");
+        void options.callTool(call.name, call.arguments).then(
+          (result) => reply(id, result),
+          (error: unknown) =>
+            refuse(id, DENIED, error instanceof Error ? error.message : "Tool call failed"),
+        );
+        return;
+      }
       default:
-        // tools/call, resources/read, ui/update-model-context, sampling and anything newer.
+        // resources/read, ui/update-model-context, sampling and anything newer.
         return refuse(id, METHOD_NOT_FOUND, "Method not found");
     }
   }
@@ -356,6 +372,18 @@ export function createMcpAppHost(options: McpAppHostOptions) {
       });
     },
   };
+}
+
+/** The tool and arguments a view asked to call, or null when the request is malformed. */
+function mcpAppToolCall(
+  params: unknown,
+): { name: string; arguments: Record<string, unknown> } | null {
+  if (!params || typeof params !== "object") return null;
+  const { name, arguments: args } = params as { name?: unknown; arguments?: unknown };
+  if (typeof name !== "string" || name.length === 0 || name.length > 200) return null;
+  if (args === undefined) return { name, arguments: {} };
+  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+  return { name, arguments: args as Record<string, unknown> };
 }
 
 /** A web or mail link a view asked to open; anything else stays inside the view. */
