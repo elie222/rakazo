@@ -3,7 +3,7 @@ import { ACTIVE_RUN_STATUSES, botMessageContext, isQuietPeerRequest } from "@rak
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { readMessageBlocks } from "@rakazo/db";
 
-/** How many peer receipts to inspect per history read while holding the delivery lock. */
+/** How many rows to inspect per history read while holding the delivery lock. */
 const OPEN_REQUEST_LOOKBACK = 100;
 type OpenRequest = { id: string } | "none" | "unrelated" | "unknown";
 
@@ -18,8 +18,12 @@ export async function findOpenRequestTo(
   {
     beforeSeq,
     requestId,
-    returningFyiText,
-  }: { beforeSeq?: number; requestId?: string; returningFyiText?: string } = {},
+    repeatableUpdate,
+  }: {
+    beforeSeq?: number;
+    requestId?: string;
+    repeatableUpdate?: { intent: "fyi" | "status"; text: string };
+  } = {},
 ): Promise<OpenRequest> {
   const recent = await prisma.message.findMany({
     where: {
@@ -36,7 +40,7 @@ export async function findOpenRequestTo(
   });
   const answered = new Set<string>();
   let unlinkedResults = 0;
-  const priorFyiIds = new Set<string>();
+  const priorUpdateIds = new Set<string>();
   const oldestUnexamined = recent[OPEN_REQUEST_LOOKBACK];
   const isRequestToPeer = (block: MessageBlock) =>
     block.kind === "bot_message_sent" &&
@@ -49,13 +53,13 @@ export async function findOpenRequestTo(
     for (const block of blocks) {
       if (block.kind === "bot_message_received" && block.fromBotId === peerBotId) {
         if (
-          returningFyiText !== undefined &&
-          block.intent === "fyi" &&
-          block.text === returningFyiText &&
+          repeatableUpdate !== undefined &&
+          block.intent === repeatableUpdate.intent &&
+          block.text === repeatableUpdate.text &&
           requestId !== undefined &&
           message.replyToMessageId === requestId
         ) {
-          priorFyiIds.add(message.id);
+          priorUpdateIds.add(message.id);
         }
         if (block.intent === "result") {
           if (message.replyToMessageId) answered.add(message.replyToMessageId);
@@ -113,20 +117,19 @@ export async function findOpenRequestTo(
     if (answered.has(requestId)) return "none";
     if (unlinkedResults > 0 || request.replies.length > OPEN_REQUEST_LOOKBACK) return "unknown";
     if (request.seq < oldestUnexamined.seq) {
-      const unlinked = await prisma.message.findMany({
+      // Read the sequence range directly so the index and limit bound the work before filtering.
+      const gap = await prisma.message.findMany({
         where: {
           threadId,
-          role: "user",
           seq: { gt: request.seq, lte: oldestUnexamined.seq },
-          replyToMessageId: null,
-          blocks: { array_contains: [{ kind: "bot_message_received" }] },
         },
         orderBy: { seq: "desc" },
         take: OPEN_REQUEST_LOOKBACK + 1,
         select: { id: true, blocks: true, replyToMessageId: true },
       });
-      if (unlinked.length > OPEN_REQUEST_LOOKBACK) return "unknown";
-      for (const row of unlinked) {
+      if (gap.length > OPEN_REQUEST_LOOKBACK) return "unknown";
+      for (const row of gap) {
+        if (row.replyToMessageId !== null) continue;
         const receipt = readMessageBlocks(row);
         if (!receipt.intact) return "unknown";
         recordPeerReceipts(row, receipt.blocks);
@@ -137,11 +140,11 @@ export async function findOpenRequestTo(
   }
 
   const priorRelay =
-    priorFyiIds.size > 0
+    priorUpdateIds.size > 0
       ? await prisma.run.findFirst({
           where: {
             threadId,
-            sourceMessageId: { in: [...priorFyiIds] },
+            sourceMessageId: { in: [...priorUpdateIds] },
             trigger: "bot_message",
             status: { in: [...ACTIVE_RUN_STATUSES, "completed"] },
           },

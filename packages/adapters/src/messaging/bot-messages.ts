@@ -394,7 +394,10 @@ export async function messageBot(
           requestId !== undefined
             ? await findOpenRequestTo(tx, targetThreadId, sender.id, {
                 requestId,
-                returningFyiText: returningFyi && !hasFiles ? message : undefined,
+                repeatableUpdate:
+                  returningUpdate && !hasFiles && (intent === "fyi" || intent === "status")
+                    ? { intent, text: message }
+                    : undefined,
               })
             : "unrelated";
         const openRequest =

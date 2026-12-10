@@ -895,7 +895,7 @@ describe("messaging another bot", () => {
 
   const recentReceipts = Array.from({ length: 101 }, (_, i) => ({
     id: `receipt-${i}`,
-    seq: 103 - i,
+    seq: 203 - i,
     blocks: [statusReceipt],
   }));
 
@@ -927,31 +927,36 @@ describe("messaging another bot", () => {
   });
 
   it.each([
-    { status: "completed", wakeups: 0 },
-    { status: "failed", wakeups: 1 },
-  ])("handles a repeated FYI after $status with $wakeups wakeups", async ({ status, wakeups }) => {
-    const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
-    harness.tx.run.findFirst
-      .mockResolvedValueOnce({ id: run.id })
-      .mockResolvedValueOnce({ sourceMessage: { replyToMessageId: originalRequest.id } })
-      .mockImplementationOnce(async ({ where }) => {
-        expect(where.status.in).toContain("queued");
-        expect(where.status.in).not.toContain("cancelled");
-        return where.status.in.includes(status) ? { id: "previous-relay" } : null;
+    { intent: "fyi", status: "completed", wakeups: 0 },
+    { intent: "fyi", status: "failed", wakeups: 1 },
+    { intent: "status", status: "completed", wakeups: 0 },
+  ] as const)(
+    "handles a repeated $intent after $status with $wakeups wakeups",
+    async ({ intent, status, wakeups }) => {
+      const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
+      harness.tx.run.findFirst
+        .mockResolvedValueOnce({ id: run.id })
+        .mockResolvedValueOnce({ sourceMessage: { replyToMessageId: originalRequest.id } })
+        .mockImplementationOnce(async ({ where }) => {
+          expect(where.status.in).toContain("queued");
+          expect(where.status.in).not.toContain("cancelled");
+          return where.status.in.includes(status) ? { id: "previous-relay" } : null;
+        });
+      const previous = { ...previousFyi, blocks: [{ ...statusReceipt, intent }] };
+      harness.tx.message.findMany.mockImplementation(async ({ where }) =>
+        where.runId === run.id ? [] : [previous, originalRequest],
+      );
+
+      await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+        bot_id: "bot-target",
+        message: statusReceipt.text,
+        intent,
       });
-    harness.tx.message.findMany.mockImplementation(async ({ where }) =>
-      where.runId === run.id ? [] : [previousFyi, originalRequest],
-    );
 
-    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
-      bot_id: "bot-target",
-      message: statusReceipt.text,
-      intent: "fyi",
-    });
-
-    expect(harness.tx.message.create).toHaveBeenCalledTimes(2);
-    expect(harness.tx.run.create).toHaveBeenCalledTimes(wakeups);
-  });
+      expect(harness.tx.message.create).toHaveBeenCalledTimes(2);
+      expect(harness.tx.run.create).toHaveBeenCalledTimes(wakeups);
+    },
+  );
 
   it("keeps a repeated FYI quiet when an older relay completed before a file relay failed", async () => {
     const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
@@ -1012,6 +1017,7 @@ describe("messaging another bot", () => {
     { intent: "status", history: "linked result", wakeups: 0, unread: 0 },
     { intent: "fyi", history: "unassigned result", wakeups: 0, unread: 1 },
     { intent: "fyi", history: "older unlinked result", wakeups: 0, unread: 1 },
+    { intent: "fyi", history: "oversized gap", wakeups: 0, unread: 1 },
     { intent: "fyi", history: "truncated replies", wakeups: 0, unread: 1 },
   ] as const)(
     "handles a returning $intent for an older request with history $history",
@@ -1028,13 +1034,22 @@ describe("messaging another bot", () => {
       };
       const recent =
         history === "unassigned result"
-          ? [{ ...priorResult, seq: 104, replyToMessageId: null }, ...recentReceipts.slice(1)]
+          ? [{ ...priorResult, seq: 204, replyToMessageId: null }, ...recentReceipts.slice(1)]
           : recentReceipts;
       const unlinkedResults =
         history === "older unlinked result" ? [{ ...priorResult, replyToMessageId: null }] : [];
-      harness.tx.message.findMany.mockImplementation(async ({ where }) => {
+      const ordinaryMessages = Array.from({ length: 101 }, (_, i) => ({
+        id: `ordinary-${i}`,
+        seq: 102 - i,
+        replyToMessageId: null,
+        blocks: [{ kind: "text", text: "Ordinary chat message." }],
+      }));
+      harness.tx.message.findMany.mockImplementation(async ({ where, take }) => {
         if (where.runId === run.id) return [];
-        return where.replyToMessageId === null ? unlinkedResults : recent;
+        if (where.seq?.lte === undefined) return recent;
+        if (history === "oversized gap" && where.blocks === undefined)
+          return ordinaryMessages.slice(0, take);
+        return unlinkedResults;
       });
       const hiddenResult = [
         ...recentReceipts.map((receipt) => ({ ...receipt, replyToMessageId: originalRequest.id })),
