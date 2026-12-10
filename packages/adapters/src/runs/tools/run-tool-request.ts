@@ -55,11 +55,7 @@ import {
   vaultLoginUseOf,
 } from "../../secrets/vault/vault-card-use.js";
 import { attachFileWithScreenshot } from "../../tools/builtin-computer.tool-definition.js";
-import {
-  isFleetApprovalTool,
-  prepareFleetRequest,
-  resolveBot,
-} from "../../tools/fleet-tools.js";
+import { isFleetApprovalTool, prepareFleetRequest, resolveBot } from "../../tools/fleet-tools.js";
 import { assertConnectorToolArgs, CATALOG_EXECUTE } from "../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
 import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
