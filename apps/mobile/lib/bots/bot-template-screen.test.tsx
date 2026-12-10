@@ -51,9 +51,14 @@ vi.mock("expo-router", () => ({
   useNavigation: () => ({ isFocused: () => mocks.focused }),
   useRouter: () => mocks.router,
 }));
-vi.mock("@rakazo/chat-ui/native", () => ({
-  ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-}));
+vi.mock("@rakazo/chat-ui/native", async () => {
+  const { createContext } = await import("react");
+  return {
+    ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+    LinkFaviconsContext: createContext<unknown>(null),
+    RemoteImagesContext: createContext(false),
+  };
+});
 vi.mock("../../components/bots/bot-template-icon", () => ({ BotTemplateIcon: () => null }));
 vi.mock("../../components/integrations/connector-icon", () => ({ ConnectorIcon: () => null }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));

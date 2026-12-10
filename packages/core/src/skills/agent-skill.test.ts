@@ -9,6 +9,7 @@ import {
   mergeBuiltinSkills,
   parseSkillMd,
   renameRoutineSkillMentions,
+  renameRoutineSkills,
 } from "./agent-skill.js";
 import { formatForcedSkillPrompt, formatSkillsCatalogInstruction } from "./agent-skill.prompt.js";
 
@@ -790,4 +791,29 @@ describe("renameRoutineSkillMentions", () => {
       renameRoutineSkillMentions("Use @garden tools, then @Garden. Email@garden stays.", renames),
     ).toBe("Use @garden tools, then @garden-2. Email@garden stays.");
   });
+});
+
+describe("renameRoutineSkills", () => {
+  const renames = new Map([
+    ["garden", "garden-2"],
+    ["garden tools", "garden tools"],
+  ]);
+
+  it.each([
+    ["/Garden\nWater with @garden.", "/garden-2\nWater with @garden-2."],
+    ["  / Garden  \nWater the beds.", "  / garden-2  \nWater the beds."],
+    ["Use skill: garden\n\nWater the beds.", "Use skill: garden-2\n\nWater the beds."],
+    ["use skill: use skill", "use skill: weekly"],
+  ])("points the skill %j forces at its new name and keeps the rest", (prompt, expected) => {
+    expect(renameRoutineSkills(prompt, new Map([...renames, ["use skill", "weekly"]]))).toBe(
+      expected,
+    );
+  });
+
+  it.each(["/garden tools\nWater the beds.", "/garden and the beds", "Water the beds.\n/garden"])(
+    "leaves %j as written",
+    (prompt) => {
+      expect(renameRoutineSkills(prompt, renames)).toBe(prompt);
+    },
+  );
 });

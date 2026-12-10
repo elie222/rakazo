@@ -460,6 +460,7 @@ function statusFor(
       return { status: "joining" };
     case "in_waiting_room":
       return { status: "waiting" };
+    case "in_call_not_recording":
     case "in_call_recording":
       return { status: "joined" };
     case "recording_permission_denied":
@@ -470,7 +471,11 @@ function statusFor(
       return subCode?.includes("waiting_room")
         ? { status: "failed", error: "admission" }
         : { status: "processing" };
+    case "recording_done":
+      return { status: "processing" };
     case "done":
+    case "analysis_done":
+    case "media_expired":
       return { status: "ended" };
     default:
       return {};

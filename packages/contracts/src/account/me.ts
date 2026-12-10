@@ -49,6 +49,8 @@ export const MeSchema = z.object({
   sandboxProvider: z.string(),
   /** Whether Settings may choose where computers run. Absent from older servers. */
   computerSettingsEnabled: z.boolean().optional(),
+  /** Whether a bot can be shared as a template: this server has admins to review it. */
+  templateSharingEnabled: z.boolean().optional(),
   /** Whether this account can add stdio MCP servers here. Absent from older servers. */
   mcpStdioEnabled: z.boolean().default(false),
   avatarStyle: AvatarStyleSchema,

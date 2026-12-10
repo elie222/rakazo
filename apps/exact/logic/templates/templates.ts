@@ -36,7 +36,7 @@ export const templateSources: Pick<Sources, "botTemplates" | "createFromTemplate
       version: template.version,
       name: template.name,
       summary: template.summary,
-      sample: template.sample,
+      sample: template.sample ?? "",
       botId: template.botId ?? "",
       parts: [
         { key: "bot", title: template.name, detail: "Instructions", body: template.instructions },
