@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { Id } from "../ids.js";
+import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
@@ -116,8 +116,8 @@ export const ShareBotTemplateInput = z.strictObject({
   botId: Id,
   /** The `fingerprint` of the draft the owner reviewed. */
   fingerprint: z.string(),
-  summary: z.string().trim().min(1).max(120),
-  sample: z.string().trim().min(1).max(2000),
+  summary: z.string().trim().min(1).max(120).refine(hasNoNulByte, NO_NUL_MESSAGE),
+  sample: z.string().trim().min(1).max(2000).refine(hasNoNulByte, NO_NUL_MESSAGE),
 });
 
 export const ReviewBotTemplateShareInput = z.discriminatedUnion("decision", [
@@ -125,7 +125,7 @@ export const ReviewBotTemplateShareInput = z.discriminatedUnion("decision", [
   z.strictObject({
     id: Id,
     decision: z.literal("reject"),
-    reason: z.string().trim().min(1).max(1000),
+    reason: z.string().trim().min(1).max(1000).refine(hasNoNulByte, NO_NUL_MESSAGE),
   }),
 ]);
 export type ReviewBotTemplateShare = z.infer<typeof ReviewBotTemplateShareInput>;
