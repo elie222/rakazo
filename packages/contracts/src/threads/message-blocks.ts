@@ -496,6 +496,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     toBotName: z.string(),
     text: z.string(),
     intent: BotMessageIntent.optional(),
+    /** True when delivery explicitly left the sender's chat unread. */
+    markUnread: z.literal(true).optional(),
   }),
   z.object({
     /** Delivered into the receiving bot's own chat as the prompt that woke it. */
@@ -508,7 +510,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     returnToMessageId: Id.optional(),
     /** Links in a bot-started chain; absent when a person started it. */
     hop: z.number().int().nonnegative().optional(),
-    /** This receipt was saved unread because no run will relay it to the user. */
+    /** True when delivery explicitly left the recipient's chat unread. */
     markUnread: z.literal(true).optional(),
   }),
 ]);
@@ -517,7 +519,11 @@ export type MessageBlock = z.infer<typeof MessageBlock>;
 export function peerReceiptMarksUnread(blocks: unknown): boolean {
   return (
     Array.isArray(blocks) &&
-    blocks.some((block) => block?.kind === "bot_message_received" && block.markUnread === true)
+    blocks.some(
+      (block) =>
+        (block?.kind === "bot_message_received" || block?.kind === "bot_message_sent") &&
+        block.markUnread === true,
+    )
   );
 }
 

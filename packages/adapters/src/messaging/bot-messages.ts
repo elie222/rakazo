@@ -312,6 +312,7 @@ export async function messageBot(
     toBotName: target.name,
     text: message,
     intent,
+    ...(options?.forceUnread ? { markUnread: true } : {}),
   };
 
   let committed:
@@ -438,7 +439,7 @@ export async function messageBot(
           hop,
           intent,
           returnToMessageId: outbound.id,
-          ...(unreadWithoutRun ? { markUnread: true } : {}),
+          ...(options?.forceUnread || unreadWithoutRun ? { markUnread: true } : {}),
         };
         const inbound = await createThreadMessageInTransaction(tx, {
           threadId: targetThreadId,

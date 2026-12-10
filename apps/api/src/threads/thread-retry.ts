@@ -75,7 +75,16 @@ export async function findRetryableReplySource(
   if (!source) return null;
   const [newerMessage, busyRun] = await Promise.all([
     tx.message.findFirst({
-      where: { threadId, role: "user", seq: { gt: source.seq } },
+      where: {
+        threadId,
+        role: "user",
+        seq: { gt: source.seq },
+        NOT: {
+          runId: null,
+          authorUserId: null,
+          blocks: { array_contains: [{ kind: "bot_message_received" }] },
+        },
+      },
       select: { id: true },
     }),
     tx.run.findFirst({

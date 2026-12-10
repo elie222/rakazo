@@ -108,7 +108,19 @@ describe("unreadDividerMessageId", () => {
       text: "The review is finished.",
     };
     const latestPage = [
-      { id: "quiet", role: "user", seq: 80, blocks: [receipt] },
+      {
+        id: "quiet",
+        role: "bot",
+        seq: 80,
+        blocks: [
+          {
+            kind: "bot_message_sent",
+            toBotId: receipt.fromBotId,
+            toBotName: receipt.fromBotName,
+            text: "Please keep the report.",
+          },
+        ],
+      },
       { id: "unread", role: "user", seq: 81, blocks: [{ ...receipt, markUnread: true }] },
     ];
 

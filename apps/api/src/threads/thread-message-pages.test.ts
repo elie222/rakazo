@@ -776,6 +776,7 @@ describe("thread message pages", () => {
     ]);
     expect(page.messages[1]?.blocks[0]).toMatchObject({ markUnread: true });
     expect(page.olderCursor).toBe(2);
+    expect(findMany).toHaveBeenCalledTimes(3);
     const previous = await loadMessagePage(prisma, "thread-1", page.olderCursor ?? undefined, 2);
     expect(previous.messages.map((message) => message.seq)).toEqual([1]);
     expect(findMany).toHaveBeenLastCalledWith(

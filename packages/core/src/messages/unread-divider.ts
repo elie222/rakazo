@@ -37,10 +37,17 @@ export function unreadDividerMessageId(
     )
   )
     return null;
-  const index = messages.findIndex(
-    (message) =>
-      message.seq !== undefined && message.seq > readUpToSeq && messageUnreadFor(message, meId),
-  );
+  const index = messages.findIndex((message) => {
+    if (message.seq === undefined || message.seq <= readUpToSeq) return false;
+    if (
+      missingReadPosition &&
+      Array.isArray(message.blocks) &&
+      message.blocks.some((block) => block?.kind === "bot_message_sent")
+    ) {
+      return peerReceiptMarksUnread(message.blocks);
+    }
+    return messageUnreadFor(message, meId);
+  });
   if (index === -1 || (index === 0 && olderCursor === null)) return null;
   return messages[index]?.id ?? null;
 }

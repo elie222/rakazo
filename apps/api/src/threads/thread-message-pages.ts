@@ -83,11 +83,11 @@ export async function loadMessagePage(
         ...(cursor === undefined ? {} : { seq: { lt: cursor } }),
       },
       orderBy: { seq: "desc" },
-      take: remaining + 1,
+      take: pageSize + 1,
       include: { replyTo: { select: replySelection } },
     });
-    const hasOlder = rows.length > remaining;
-    const pageRows = rows.slice(0, remaining).reverse();
+    const hasOlder = rows.length > pageSize;
+    const pageRows = rows.slice(0, pageSize).reverse();
     const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
     const keepPage =
       includePeerReceipts ||
@@ -96,14 +96,20 @@ export async function loadMessagePage(
       visibleRows.some((row) => !isPeerReceiptBlocks(storedMessageBlocks(row)));
     // Carry saved updates across receipt-only pages without using the viewer's read state,
     // which can change while the chat opens. Each carried update uses one place in the page.
-    const pageMessages = keepPage
-      ? visibleRows
-      : visibleRows.filter((row) => peerReceiptMarksUnread(storedMessageBlocks(row)));
+    const eligible =
+      keepPage && savedUpdates.length === 0
+        ? visibleRows
+        : visibleRows.filter((row) => {
+            const blocks = storedMessageBlocks(row);
+            return !isPeerReceiptBlocks(blocks) || peerReceiptMarksUnread(blocks);
+          });
+    const pageMessages = eligible.slice(-remaining);
     if (keepPage || pageMessages.length === remaining) {
+      const oldestConsumed = eligible.length > remaining ? pageMessages[0] : pageRows[0];
       return {
         threadId,
         messages: await toThreadMessages(prisma, [...pageMessages, ...savedUpdates.reverse()]),
-        olderCursor: hasOlder ? (pageRows[0]?.seq ?? null) : null,
+        olderCursor: hasOlder || eligible.length > remaining ? (oldestConsumed?.seq ?? null) : null,
       };
     }
     savedUpdates.push(...pageMessages.reverse());

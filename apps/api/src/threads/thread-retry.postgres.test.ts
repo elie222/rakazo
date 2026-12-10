@@ -173,6 +173,28 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
     });
   });
 
+  it("keeps a failed reply retryable after a peer update is saved without a run", async () => {
+    const { run } = await failedReply();
+    await createThreadMessage(system, {
+      threadId,
+      role: "user",
+      blocks: [
+        {
+          kind: "bot_message_received",
+          fromBotId: "bot-peer",
+          fromBotName: "Reviewer",
+          text: "I filed the review.",
+        },
+      ],
+    });
+
+    const response = await call("get", { botId });
+    expect(await response.json()).toMatchObject({
+      json: { run: { id: run.id, retryable: true } },
+    });
+    expect((await retry(run.id)).status).toBe(200);
+  });
+
   it("drops retry eligibility when someone sends a newer group message", async () => {
     const groupId = await useGroupThread();
     const { run } = await failedReply();
