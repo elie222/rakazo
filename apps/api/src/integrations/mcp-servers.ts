@@ -10,26 +10,37 @@ import {
   assertNoMcpEndpointCredential,
   assertSafeRemoteUrl,
   buildMcpCredentialBlob,
+  MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
   mcpServerHealthDto,
   mcpStdioRefusal,
   recordMcpServerHealth,
   removeMcpServerInTransaction,
 } from "@rakazo/adapters";
-import type { Actor, McpServer, McpServerConfigInput, McpServerHealth } from "@rakazo/contracts";
+import type {
+  Actor,
+  McpServer,
+  McpServerConfigInput,
+  McpServerHealth,
+  SpaceAvailability,
+} from "@rakazo/contracts";
 import {
   ConnectionSetupError,
   MCP_OAUTH_CLIENT_REQUIRED,
   MCP_SERVER_IN_ORGANIZATION,
+  McpServerSchema,
   mcpOAuthEnvReferences,
 } from "@rakazo/contracts";
 import { ClientError, mcpAppLogo } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
 import {
   assertNameFreeWhereAvailable,
+  assertToolAllowed,
   managedOrganizationId,
+  mcpServerToolKeys,
   organizationServerAt,
   serverSecretIn,
   spaceAvailability,
+  ToolNotAllowedError,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { isAdmin } from "../auth/admins.js";
@@ -41,8 +52,17 @@ import { operatorClientFor } from "./mcp-groups/mcp-server-groups.js";
 import type { McpSecretMaterial } from "./mcp-material.js";
 import { legacyMcpArgs } from "./mcp-material.js";
 
-/** Who is looking: their Space, and the organization they manage there, if any. */
-export type McpViewer = { spaceId: string; managedOrganizationId: string | null };
+/** Who is looking: their Space, the organization they manage there, and this deployment's OAuth callback URL. */
+export type McpViewer = {
+  spaceId: string;
+  managedOrganizationId: string | null;
+  oauthRedirectUri: string;
+};
+
+/** The OAuth redirect URI this deployment accepts for MCP sign-ins. */
+export function mcpOAuthCallbackUri(webOrigin: string): string {
+  return new URL("/mcp/oauth/callback", webOrigin).toString();
+}
 
 export function mcpServerDto(
   row: {
@@ -62,6 +82,7 @@ export function mcpServerDto(
     headers: unknown;
     secretId: string | null;
     installId?: string | null;
+    accountOfId?: string | null;
     allSpaces?: boolean;
     availableIn?: Array<{ spaceId: string }>;
     allBots?: boolean;
@@ -102,7 +123,7 @@ export function mcpServerDto(
     slug: row.slug,
     name: row.name,
     description: row.description,
-    transport: row.transport as McpServer["transport"],
+    transport: normalizeMcpTransport(row.transport),
     endpoint: row.endpoint,
     logo: mcpAppLogo(row.endpoint),
     command: row.command,
@@ -124,6 +145,8 @@ export function mcpServerDto(
     oauthClientId: oauth.clientId,
     // Only someone who can edit the server needs its issuer, whose query may carry a value.
     oauthAuthorizationServer: manageable ? oauth.authorizationServer : null,
+    oauthRedirectUri: viewer?.oauthRedirectUri,
+    accountOfId: row.accountOfId ?? null,
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
@@ -140,6 +163,46 @@ export function mcpServerDto(
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+/**
+ * The persisted column uses the `McpTransportSchema` enum (underscores), but
+ * plugin `mcp.json`, docs and hand-edited rows commonly use the hyphenated
+ * `streamable-http` spelling; importers normalize it on write, while the read
+ * DTO used to cast the raw value and then failed the RPC output schema. The
+ * runtime connector already treats every non-`sse`/non-`stdio` transport as
+ * remote streamable HTTP, so legacy spellings normalize the same way here.
+ */
+function normalizeMcpTransport(transport: string): McpServer["transport"] {
+  if (transport === "sse" || transport === "stdio" || transport === "streamable_http") {
+    return transport;
+  }
+  return "streamable_http";
+}
+
+/**
+ * Validate list DTOs against the same `McpServerSchema` the RPC output enforces,
+ * but per row: one corrupt or unreadable row must not fail `mcp/servers/list`
+ * as a whole (which hides every healthy server and leaves the bad row
+ * unrepairable from the UI). Failing rows are logged with their id and skipped;
+ * the response shape is unchanged.
+ */
+export function filterValidMcpServerDtos(dtos: McpServer[]): McpServer[] {
+  const valid: McpServer[] = [];
+  for (const dto of dtos) {
+    const parsed = McpServerSchema.safeParse(dto);
+    if (parsed.success) {
+      valid.push(parsed.data);
+      continue;
+    }
+    getLogger().warn("Skipping MCP server row that fails the output schema", {
+      "mcp.server.id": dto.id,
+      issues: parsed.error.issues
+        .map((issue) => `${issue.path.join(".")}:${issue.code}`)
+        .join("; "),
+    });
+  }
+  return valid;
 }
 
 export const MCP_OAUTH_PENDING_MESSAGE = "Connect this server's account to check it.";
@@ -301,15 +364,43 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
         Object.keys(material.headers ?? {}).length === 0)
     );
   };
+  const uncredentialedRemote = (server: McpServerRow, oauth: McpOAuthSummary): boolean => {
+    if (server.transport === "stdio" || !server.endpoint) return false;
+    const headerKeys =
+      server.headers && typeof server.headers === "object" && !Array.isArray(server.headers)
+        ? Object.keys(server.headers)
+        : [];
+    return (
+      !oauth.hasBearerToken &&
+      oauth.clientId === null &&
+      !oauth.defaultClient &&
+      oauth.status !== "connected" &&
+      headerKeys.length === 0
+    );
+  };
   const probeMcpServer = async (
     server: McpServerRow,
     actor: Actor,
-    options?: { recordHealth?: boolean },
+    options?: { recordHealth?: boolean; oauth?: McpOAuthSummary },
   ): Promise<McpServerProbe> => {
     if (!deps.mcp) {
       return { status: "error", message: "This server cannot be checked from here." };
     }
     try {
+      const oauth = options?.oauth ?? (await mcpOAuth.summaryFor(server, actor));
+      if (server.endpoint && uncredentialedRemote(server, oauth)) {
+        const inspected = await mcpOAuth.inspectOAuthRequirements(server.endpoint);
+        if (inspected.oauthClientRequired) {
+          const required: McpServerHealthUpdate = {
+            status: "error",
+            message: MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+          };
+          if (options?.recordHealth !== false) {
+            await recordMcpServerHealth(deps.prisma, server.id, required, server.revision);
+          }
+          return required;
+        }
+      }
       return await deps.mcp.probe(server, {
         spaceId: actor.spaceId,
         userId: actor.userId,
@@ -337,6 +428,15 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     oauth: McpOAuthSummary,
   ): Promise<McpServerRow> => {
     if (!deps.mcp || !row.enabled) return row;
+    // A probe contacts the server, which a member may do only where the Space allows it.
+    const allowed = await assertToolAllowed(deps.prisma, actor, mcpServerToolKeys(row)).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof ToolNotAllowedError) return false;
+        throw error;
+      },
+    );
+    if (!allowed) return row;
     const shown = async (
       status: "unknown" | "installing",
       message: string | null,
@@ -352,7 +452,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     };
     if (await mcpAwaitsOAuth(row, actor, oauth)) return shown("unknown", MCP_OAUTH_PENDING_MESSAGE);
     const display = row.transport === "stdio" ? await shown("installing", null) : row;
-    void probeMcpServer(row, actor);
+    void probeMcpServer(row, actor, { oauth });
     return display;
   };
   const prepareMcpServer = async (actor: Actor, input: McpServerConfigInput) => {
@@ -379,40 +479,43 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       allBots?: boolean;
       organizationId?: string;
       groupKey?: string;
+      accountOfId?: string;
+      /** Where an account is available: its parent's Spaces, in place of `everywhere`. */
+      availability?: SpaceAvailability;
     } = {},
   ) => {
     const { organizationId } = options;
+    const availability = organizationId
+      ? null
+      : (options.availability ?? (options.everywhere ? userAddedAvailability(actor) : null));
+    const sharedSecret = Boolean(
+      availability && (availability.allSpaces || availability.spaceIds.length > 1),
+    );
     // An import keeps the agent's own copy; what a member adds by hand uses the organization's.
-    if ((organizationId || options.everywhere) && "endpoint" in input)
+    if ((organizationId || availability) && "endpoint" in input)
       await assertNotInOrganization(tx, actor, input.endpoint);
-    if (options.everywhere && !organizationId)
-      await assertNameFreeWhereAvailable(
-        tx,
-        "mcpServer",
-        actor,
-        input.slug,
-        userAddedAvailability(actor),
-      );
+    if (availability)
+      await assertNameFreeWhereAvailable(tx, "mcpServer", actor, input.slug, availability);
     if (stored) {
       await tx.secret.create({
         data: {
           id: stored.id,
           ...(organizationId
             ? { organizationId, userId: null, spaceId: null }
-            : { userId: actor.userId, spaceId: options.everywhere ? null : actor.spaceId }),
+            : { userId: actor.userId, spaceId: sharedSecret ? null : actor.spaceId }),
           kind: "mcp",
           ciphertext: stored.ciphertext,
         },
       });
     }
-    return tx.mcpServer.create({
+    const row = await tx.mcpServer.create({
       data: {
         ...(organizationId
           ? { organizationId, spaceId: null, userId: null, allSpaces: false, allBots: true }
           : {
               spaceId: actor.spaceId,
               userId: actor.userId,
-              allSpaces: options.everywhere ?? false,
+              allSpaces: availability?.allSpaces ?? false,
               allBots: options.allBots ?? options.everywhere ?? false,
               groupKey: options.groupKey,
             }),
@@ -433,17 +536,24 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
           ? Object.fromEntries(Object.keys(input.headers).map((key) => [key, true]))
           : {}) as Prisma.InputJsonValue,
         secretId: stored?.id,
+        accountOfId: options.accountOfId ?? null,
         enabled: input.enabled,
         verbatimResults: input.verbatimResults,
       },
     });
+    const further = (availability?.spaceIds ?? []).filter((spaceId) => spaceId !== actor.spaceId);
+    if (further.length)
+      await tx.mcpServerSpace.createMany({
+        data: further.map((spaceId) => ({ serverId: row.id, spaceId, userId: actor.userId })),
+      });
+    return { ...row, availableIn: further.map((spaceId) => ({ spaceId })) };
   };
   const announceMcpServer = async (row: McpServerRow, actor: Actor) => {
     const oauth = await mcpOAuth.summaryFor(row, actor);
     return mcpServerDto(
       await beginMcpProbe(row, actor, oauth),
       oauth,
-      await mcpViewer(deps.prisma, actor),
+      await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
       deps.env.mcpServerGroups,
     );
   };
@@ -461,10 +571,12 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
 export async function mcpViewer(
   prisma: RouterDeps["prisma"],
   actor: Pick<Actor, "spaceId" | "userId">,
+  webOrigin: string,
 ): Promise<McpViewer> {
   return {
     spaceId: actor.spaceId,
     managedOrganizationId: await managedOrganizationId(prisma, actor),
+    oauthRedirectUri: mcpOAuthCallbackUri(webOrigin),
   };
 }
 

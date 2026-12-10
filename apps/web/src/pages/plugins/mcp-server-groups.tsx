@@ -162,7 +162,7 @@ export function connectedGroupApps(groups: readonly McpServerGroup[]): string[] 
     );
 }
 
-export type McpGroupMatch = { group: McpServerGroup; name: string; connected: boolean };
+type McpGroupMatch = { group: McpServerGroup; name: string; connected: boolean };
 
 /** The apps of the owner's groups whose name matches a search, connected or not. */
 export function mcpGroupMatches(groups: readonly McpServerGroup[], query: string): McpGroupMatch[] {

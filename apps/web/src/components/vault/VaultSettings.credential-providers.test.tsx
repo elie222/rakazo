@@ -8,7 +8,6 @@ import type {
 } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -47,14 +46,6 @@ vi.mock("../../lib/query/rpc", () => {
     rpcForSpace: () => client,
     createSpaceRpc: () => client,
     selectedSpaceId: () => null,
-  };
-});
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return {
-    useLingui: () => ({ t, i18n: { locale: "en" } }),
-    Trans: ({ children }: { children: ReactNode }) => children,
   };
 });
 

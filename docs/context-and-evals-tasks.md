@@ -247,7 +247,7 @@ Relevant implementation locations:
 - `packages/adapters/src/runs/executor/executor.ts`
 - `packages/adapters/src/runtime/context/history-compaction.ts`
 - `packages/adapters/src/runtime/pi/pi-runtime.ts`
-- `packages/adapter-kit/src/types.ts`
+- `packages/adapter-kit/src/agent-runtime.ts`
 - `packages/db/src/threads/messages.ts` and `packages/db/prisma/schema.prisma`
 - `apps/api/src/content/search.ts`
 - `packages/testkit/src/evals/` and `packages/testkit/src/cli/evals.ts`

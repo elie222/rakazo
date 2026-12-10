@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
-import type { ReactNode } from "react";
 import { act, useCallback, useMemo, useRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -28,13 +27,6 @@ vi.mock("./message-view", async () => {
     }),
   };
 });
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 
 let container: HTMLDivElement;
 let root: Root;

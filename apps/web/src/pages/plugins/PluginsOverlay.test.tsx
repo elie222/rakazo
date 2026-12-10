@@ -30,20 +30,15 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => api,
   selectedSpaceId: () => null,
 }));
-vi.mock("../../lib/integrations/mcp-connect", () => ({ connectMcpOauth: vi.fn() }));
+vi.mock("../../lib/integrations/mcp-connect", () => ({
+  connectMcpOauth: vi.fn(),
+  mcpOAuthRedirectUri: () => "https://app.example.test/mcp/oauth/callback",
+}));
 vi.mock("../../components/integrations/space-availability", () => ({
   AvailabilityControl: () => null,
   AvailabilityLabel: () => null,
   reachesOtherSpaces: () => false,
   useOwnSpaces: () => [],
-}));
-vi.mock("@lingui/react/macro", () => ({
-  Plural: () => null,
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, i) => text + (i ? String(values[i - 1]) : "") + part, ""),
-  }),
 }));
 vi.mock("@rakazo/ui-web", async () => {
   const { createElement } = await import("react");
@@ -68,6 +63,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "SectionHeading",
       "Spinner",
     ].map((name) => [name, container]),
+    ["useCopyText", () => [false, () => {}]],
     [
       "DropdownMenuItem",
       ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) =>

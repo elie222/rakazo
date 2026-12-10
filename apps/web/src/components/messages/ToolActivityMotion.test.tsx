@@ -1,12 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { ToolSteps } from "./ToolActivityDisclosure";
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: unknown }) => children,
-  Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
-    (value === 1 ? one : other).replace("#", String(value)),
-}));
 
 const steps = [
   { label: "Listed folders", count: 1 },

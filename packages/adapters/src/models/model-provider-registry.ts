@@ -5,12 +5,23 @@ import type {
   ModelRoutingField,
   ThinkingLevel,
 } from "@rakazo/contracts";
-import { bestEffort } from "@rakazo/logging";
+import { GOOGLE_KEY_AUTHENTICATION_ERROR, MODEL_KEY_REJECTED_ERROR } from "@rakazo/contracts";
+import { readBoundedJsonResponse, requestDeadline } from "@rakazo/core";
+import type { PlanLimitsProvider } from "../billing/plan-limits-providers.js";
+import {
+  chatGptPlanLimitsProvider,
+  claudePlanLimitsProvider,
+} from "../billing/plan-limits-providers.js";
 import type { MediaModelList } from "../media/media-models.js";
+import { ANTIGRAVITY_SIGN_IN_COMMAND } from "../providers/agent-cli/antigravity/antigravity-agent.js";
 import {
   ANTIGRAVITY_CLI_CREDENTIAL_SOURCE,
   ANTIGRAVITY_CLI_PROVIDER_ID,
 } from "../providers/agent-cli/antigravity/provider-id.js";
+import {
+  KIMI_CODE_CLI_CREDENTIAL_SOURCE,
+  KIMI_CODE_CLI_PROVIDER_ID,
+} from "../providers/agent-cli/kimi-code/provider-id.js";
 import {
   OPENCODE_CLI_CREDENTIAL_SOURCE,
   OPENCODE_CLI_PROVIDER_ID,
@@ -25,6 +36,7 @@ import {
 } from "../providers/media/openai/openai-media.js";
 import { OpenRouterMediaGenerationProvider } from "../providers/media/openrouter/openrouter-media.js";
 import { openRouterMediaModels } from "../providers/media/openrouter/openrouter-media-models.js";
+import { groqRequestContextWindow } from "../providers/model/groq/request-budget.js";
 import { OpenRouterUsageLookup } from "./endpoints/openrouter-usage.js";
 
 /**
@@ -40,6 +52,8 @@ export interface ModelProviderDefinition {
   subscriptionNameId?: string;
   /** The model a new connection preselects; only an exact catalog id. */
   recommendedModel?: string;
+  /** A small, cheap model that checks actions in Auto when nobody chose an approval model. */
+  reviewModel?: string;
   /** What a new subscription sign-in runs, where the plan covers a stronger model than a key. */
   subscriptionModel?: { id: string; thinkingLevel: ThinkingLevel };
   /** Bundled or live-listed ids the provider refuses agent runs for every new account. */
@@ -48,7 +62,7 @@ export interface ModelProviderDefinition {
   keyCheck?: {
     url: string;
     headers(apiKey: string): Record<string, string>;
-    rejected(response: Response): Promise<boolean>;
+    rejection(response: Response, signal: AbortSignal): Promise<string | undefined>;
   };
   /** A connection needs host configuration beyond an API key. */
   requiresHostConfiguration?: true;
@@ -56,11 +70,24 @@ export interface ModelProviderDefinition {
   deployment?: { keyEnv: string; defaultModel: string };
   /** Optional authenticated recovery of a dispatched request. */
   usageLookup?: (apiKey: string) => ModelUsageLookup;
+  /** The context window to use after the provider reports a smaller account request limit. */
+  requestContextWindow?(
+    status: number | undefined,
+    diagnostic: string | undefined,
+    currentWindow: number,
+  ): number | undefined;
   /** Host credentials it can run on instead of a key, e.g. "AWS IAM". */
   hostCredentials?: {
     source: string;
     /** Resolved when a request is made, so the environment cannot report them up front. */
     resolvedAtRequest?: boolean;
+  };
+  /** Host-local personal CLI connection offered in Settings → Models on eligible personal installs. */
+  cliConnection?: {
+    displayName: string;
+    hint: string;
+    billing: string;
+    signInCommand: string;
   };
   /** Subscription sign-in Rakazo offers. */
   signIn?: {
@@ -71,6 +98,8 @@ export interface ModelProviderDefinition {
     /** A setting the account must turn on first, or the provider refuses the sign-in. */
     setup?: ModelCatalogEntry["signInSetup"];
   };
+  /** Trustworthy provider-reported subscription allowance reader for OAuth connections. */
+  planLimits?: PlanLimitsProvider;
   /** Ids each connection supplies to route its requests. */
   routingFields?: ModelRoutingField[];
   /** A connection can ask that requests only reach endpoints that keep no prompts or replies. */
@@ -91,7 +120,7 @@ export interface ModelProviderDefinition {
 
 const bearer = (apiKey: string) => ({ Authorization: `Bearer ${apiKey}` });
 const unauthorized = async (response: Response) =>
-  response.status === 401 || response.status === 403;
+  response.status === 401 || response.status === 403 ? MODEL_KEY_REJECTED_ERROR : undefined;
 
 const openAIImages: MediaModelList = {
   defaultModel: OPENAI_IMAGE_MODELS[0]!,
@@ -118,8 +147,9 @@ export const modelProviders = {
     displayName: "OpenAI Codex",
     subscriptionName: subscriptionNames.codex.message,
     subscriptionNameId: subscriptionNames.codex.id,
-    recommendedModel: "gpt-6.1-sol",
-    subscriptionModel: { id: "gpt-6.1-sol", thinkingLevel: "low" },
+    recommendedModel: "gpt-6.2-sol",
+    reviewModel: "gpt-6-luna",
+    subscriptionModel: { id: "gpt-6.2-sol", thinkingLevel: "low" },
     signIn: {
       mode: "device-code",
       loginLabel: "Sign in with ChatGPT",
@@ -132,9 +162,11 @@ export const modelProviders = {
         note: "Workspace accounts need an admin to turn this on.",
       },
     },
+    planLimits: chatGptPlanLimitsProvider,
   },
   openai: {
     recommendedModel: "gpt-6-luna",
+    reviewModel: "gpt-6-luna",
     media: {
       images: openAIImages,
       create: ({ apiKey, imageModel }) =>
@@ -147,10 +179,11 @@ export const modelProviders = {
   openrouter: {
     usageLookup: (apiKey: string) => new OpenRouterUsageLookup(apiKey),
     recommendedModel: "anthropic/claude-haiku-5.5",
+    reviewModel: "anthropic/claude-haiku-5.5",
     keyCheck: {
       url: "https://openrouter.ai/api/v1/key",
       headers: bearer,
-      rejected: unauthorized,
+      rejection: unauthorized,
     },
     deployment: { keyEnv: "OPENROUTER_API_KEY", defaultModel: "anthropic/claude-haiku-5.5" },
     dataRetentionControl: true,
@@ -168,10 +201,11 @@ export const modelProviders = {
   },
   anthropic: {
     recommendedModel: "claude-haiku-5-5",
+    reviewModel: "claude-haiku-5-5",
     subscriptionModel: { id: "claude-opus-5-5", thinkingLevel: "low" },
     subscriptionName: subscriptionNames.anthropic.message,
     subscriptionNameId: subscriptionNames.anthropic.id,
-    deployment: { keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-5" },
+    deployment: { keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-5-5" },
     signIn: {
       mode: "auth-url",
       loginLabel: "Sign in with Claude",
@@ -179,6 +213,7 @@ export const modelProviders = {
       // Button + "Or paste an API key" already explain the choices; no extra paragraph.
       billing: "",
     },
+    planLimits: claudePlanLimitsProvider,
   },
   google: {
     recommendedModel: "gemini-4-hydrogen",
@@ -187,9 +222,7 @@ export const modelProviders = {
     keyCheck: {
       url: "https://generativelanguage.googleapis.com/v1beta/models",
       headers: (apiKey) => ({ "x-goog-api-key": apiKey }),
-      // Invalid keys come back as HTTP 400 with a structured ErrorInfo reason.
-      rejected: (response) =>
-        response.status === 400 ? googleKeyWasRejected(response) : unauthorized(response),
+      rejection: googleKeyRejection,
     },
   },
   "google-vertex": {
@@ -199,11 +232,31 @@ export const modelProviders = {
   },
   // Retired, answered with "does not exist" / "no longer available".
   groq: {
+    requestContextWindow: groqRequestContextWindow,
     recommendedModel: "openai/gpt-oss-120b",
     unservedModels: ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"],
   },
   minimax: { recommendedModel: "MiniMax-M3", unservedModels: ["MiniMax-M2.7"] },
+  "minimax-cn": { recommendedModel: "MiniMax-M3" },
+  mistral: { recommendedModel: "mistral-large-latest" },
+  moonshotai: { recommendedModel: "kimi-k3.1-pro" },
+  "moonshotai-cn": { recommendedModel: "kimi-k3.1-pro" },
+  "kimi-coding": { recommendedModel: "k3.1-pro" },
+  zai: { recommendedModel: "glm-5.4" },
+  "zai-coding-cn": { recommendedModel: "glm-5.4" },
+  "vercel-ai-gateway": { recommendedModel: "anthropic/claude-haiku-5.5" },
+  "cloudflare-ai-gateway": { recommendedModel: "claude-haiku-5-5" },
+  opencode: { recommendedModel: "claude-haiku-5-5" },
+  "opencode-go": { recommendedModel: "claude-haiku-5-5" },
+  huggingface: { recommendedModel: "deepseek-ai/DeepSeek-V4.1-Flash" },
+  baseten: { recommendedModel: "deepseek-ai/DeepSeek-V4.1-Flash" },
+  nvidia: { recommendedModel: "minimaxai/minimax-m3.1-flash" },
+  "qwen-token-plan": { recommendedModel: "deepseek-v4.1-flash" },
+  "qwen-token-plan-cn": { recommendedModel: "deepseek-v4.1-flash" },
+  "qwen-token-plan-individual": { recommendedModel: "deepseek-v4.1-flash" },
+  "qwen-token-plan-individual-cn": { recommendedModel: "deepseek-v4.1-flash" },
   "github-copilot": {
+    recommendedModel: "claude-sonnet-5.5",
     // "Not available for integrator", the Copilot integration the registry identifies as.
     unservedModels: ["gemini-3.7-flash", "grok-4.5", "mai-code-1-flash-picker"],
     signIn: {
@@ -214,6 +267,7 @@ export const modelProviders = {
     },
   },
   xai: {
+    recommendedModel: "grok-4.7",
     signIn: {
       mode: "device-code",
       loginLabel: "Sign in with SuperGrok or X Premium",
@@ -222,13 +276,17 @@ export const modelProviders = {
     },
   },
   deepseek: {
-    keyCheck: { url: "https://api.deepseek.com/models", headers: bearer, rejected: unauthorized },
+    keyCheck: { url: "https://api.deepseek.com/models", headers: bearer, rejection: unauthorized },
     deployment: { keyEnv: "DEEPSEEK_API_KEY", defaultModel: "deepseek-flash" },
+    reviewModel: "deepseek-flash",
   },
   "cloudflare-workers-ai": { recommendedModel: "@cf/openai/gpt-oss-20b" },
-  azure: { displayName: "Azure OpenAI" },
+  azure: { displayName: "Azure OpenAI", recommendedModel: "gpt-6-luna" },
   // Also resolves EC2 instance roles through IMDS at request time.
-  "amazon-bedrock": { hostCredentials: { source: "AWS IAM", resolvedAtRequest: true } },
+  "amazon-bedrock": {
+    recommendedModel: "global.anthropic.claude-haiku-5-5",
+    hostCredentials: { source: "AWS IAM", resolvedAtRequest: true },
+  },
   [CLAUDE_CODE_PROVIDER_ID]: {
     hostCredentials: { source: CLAUDE_CODE_CREDENTIAL_SOURCE, resolvedAtRequest: true },
   },
@@ -237,6 +295,15 @@ export const modelProviders = {
   },
   [ANTIGRAVITY_CLI_PROVIDER_ID]: {
     hostCredentials: { source: ANTIGRAVITY_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
+    cliConnection: {
+      displayName: "Gemini (Antigravity CLI)",
+      hint: "Gemini plan (local CLI)",
+      billing: "Uses your local Antigravity CLI sign-in and Google plan. Rakazo does not pay.",
+      signInCommand: ANTIGRAVITY_SIGN_IN_COMMAND,
+    },
+  },
+  [KIMI_CODE_CLI_PROVIDER_ID]: {
+    hostCredentials: { source: KIMI_CODE_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
   },
 } satisfies Record<string, ModelProviderDefinition>;
 
@@ -246,30 +313,48 @@ export function modelProviderDefinition(id: string): ModelProviderDefinition | u
     : undefined;
 }
 
-async function googleKeyWasRejected(response: Response): Promise<boolean> {
-  const reader = response.body?.getReader();
-  if (!reader) return false;
-  try {
-    const decoder = new TextDecoder();
-    let text = "";
-    let bytes = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > 4096) return false;
-      text += decoder.decode(value, { stream: true });
+async function googleKeyRejection(
+  response: Response,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  if (response.status === 401) {
+    // The status already establishes rejection. The body only adds recovery guidance.
+    const deadline = requestDeadline(1_000, "Google key rejection details timed out.", signal);
+    try {
+      return (await googleErrorHasReason(
+        response,
+        "ACCESS_TOKEN_TYPE_UNSUPPORTED",
+        deadline.signal,
+      ))
+        ? GOOGLE_KEY_AUTHENTICATION_ERROR
+        : MODEL_KEY_REJECTED_ERROR;
+    } finally {
+      deadline.dispose();
     }
-    text += decoder.decode();
-    const body = JSON.parse(text) as { error?: { details?: Array<{ reason?: string }> } };
+  }
+  if (
+    response.status === 400 &&
+    (await googleErrorHasReason(response, "API_KEY_INVALID", signal))
+  ) {
+    return MODEL_KEY_REJECTED_ERROR;
+  }
+  return unauthorized(response);
+}
+
+async function googleErrorHasReason(
+  response: Response,
+  reason: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  try {
+    const body = await readBoundedJsonResponse<{
+      error?: { details?: Array<{ reason?: string }> };
+    }>(response, 4096, signal);
     return (
       Array.isArray(body.error?.details) &&
-      body.error.details.some((detail) => detail?.reason === "API_KEY_INVALID")
+      body.error.details.some((detail) => detail?.reason === reason)
     );
   } catch {
     return false;
-  } finally {
-    void bestEffort("cancel key check response", reader.cancel());
-    reader.releaseLock();
   }
 }

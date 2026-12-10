@@ -6,6 +6,7 @@ import type {
 } from "@modelcontextprotocol/sdk/client/auth.js";
 import {
   auth,
+  discoverAuthorizationServerMetadata,
   discoverOAuthProtectedResourceMetadata,
   refreshAuthorization,
 } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -23,12 +24,16 @@ import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { McpOAuthClientKind } from "@rakazo/contracts";
 import {
   isLocalhostOrLoopbackIp,
-  MCP_OAUTH_CLIENT_REQUIRED,
-  mcpOAuthEnvReferences,
   mcpOAuthStatePrefix,
   parseMcpOAuthAuthorizationParams,
 } from "@rakazo/contracts";
-import { ClientError, readBoundedResponseBytes, retry } from "@rakazo/core";
+import {
+  ClientError,
+  isAbortError,
+  mcpOAuthIssuerHint,
+  readBoundedResponseBytes,
+  retry,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   availableInSpace,
@@ -40,7 +45,7 @@ import {
   serverSecretOwner,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { sanitizeConnectorError } from "../integrations/connector-safety.js";
+import { combineSignals, sanitizeConnectorError } from "../integrations/connector-safety.js";
 import { isUnreachableHost } from "../integrations/connector-source.js";
 import { advisoryLock } from "../locks/advisory-lock.js";
 import { REFRESH_REQUEST_TIMEOUT_MS, withRefreshLock } from "../locks/refresh-lock.js";
@@ -59,6 +64,16 @@ import {
   deploymentClient,
   fixedMcpOAuthDefaultClients,
 } from "./mcp-oauth-default-clients.js";
+import {
+  McpGroupIssuerMismatchError,
+  McpOAuthClientRequiredError,
+  McpOAuthRefusedError,
+  McpOAuthServerMismatchError,
+  McpOAuthStoreError,
+  McpOAuthUnavailableError,
+  McpReauthorizationRequiredError,
+} from "./mcp-oauth-errors.js";
+import { oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
 import type { FailedOAuthRequest } from "./mcp-server-health.js";
 import {
   MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
@@ -106,296 +121,6 @@ export type OAuthMaterial = {
    * for the client's scope and leaves this grant in place until that sign-in finishes. */
   pendingScope?: boolean;
 };
-
-/** Values that must never appear in model-visible tool results or errors. */
-export function oauthMaterialSecrets(material: OAuthMaterial): string[] {
-  const values: string[] = [];
-  const add = (value: string | undefined) => addSecret(values, value);
-  add(material.secret);
-  add(material.oauth?.tokens?.access_token);
-  add(material.oauth?.tokens?.refresh_token);
-  add(material.oauthClient?.client_secret);
-  const client = material.oauth?.clientInformation;
-  if (client && "client_secret" in client && typeof client.client_secret === "string") {
-    add(client.client_secret);
-  }
-  for (const [key, value] of Object.entries(material.headers ?? {})) {
-    // Custom key headers can carry credentials even when their values are short.
-    if (isAuthHeaderKey(key) || /(?:^|[-_])key$/i.test(key) || isConfiguredSecret(key, value))
-      add(value.trim());
-  }
-  for (const [key, value] of Object.entries(material.env ?? {})) {
-    if (isConfiguredSecret(key, value)) add(value);
-  }
-  // A file without references is a literal credential (for example a service-account key).
-  // One that uses references is covered by the grant values it embeds.
-  for (const content of Object.values(material.files ?? {})) {
-    if (
-      mcpOAuthEnvReferences(content).fields.length === 0 &&
-      looksLikeSecretValue(content, { allowNumeric: false })
-    )
-      add(content);
-  }
-  return [...new Set(values)];
-}
-
-/** Registers a credential and, for a Bearer or Basic value, the credential on its own. */
-function addSecret(values: string[], value: string | undefined): void {
-  if (!value) return;
-  values.push(value);
-  const bearer = value.match(/^(?:Bearer|Basic)\s+(\S.*)$/i);
-  if (bearer?.[1]) values.push(bearer[1]);
-}
-
-/** Credentials in stdio launch arguments, which the process can echo in output and errors. */
-export function launchArgSecrets(args: string[]): string[] {
-  const values: string[] = [];
-  const add = (value: string | undefined) => addSecret(values, value);
-  const addAssignment = (assignment: string) => {
-    const match = assignment.match(/^([A-Za-z_][\w.-]*)=([\s\S]*)$/);
-    if (match?.[1] && match[2] && isLaunchSecret(match[1], match[2])) add(match[2]);
-  };
-  for (const [index, arg] of args.entries()) {
-    for (const url of urlsIn(arg)) values.push(...urlSecrets(url));
-    const flag = arg.match(/^--?([A-Za-z][\w.-]*)(?:=([\s\S]*))?$/);
-    if (!flag?.[1]) {
-      addAssignment(arg);
-      continue;
-    }
-    const name = flag[1];
-    const next = args[index + 1];
-    const value = flag[2] ?? (next?.startsWith("-") ? undefined : next);
-    if (!value) continue;
-    const normalized = snakeName(name);
-    if (name === "H" || normalized === "header") {
-      const header = value.match(/^([^:]+):\s*([\s\S]*)$/);
-      if (!header?.[1] || !header[2]) continue;
-      const [, headerName, headerValue] = header;
-      // `--header Authorization:Bearer <token>` splits the token into the next argument, which
-      // may itself start with "-"; only an argument shaped like a flag is not the token.
-      if (isAuthHeaderKey(headerName) && /^bearer$/i.test(headerValue)) {
-        const token = args[index + 2];
-        if (flag[2] === undefined && !/^(--|-.$)/.test(token ?? "")) add(token);
-      } else if (
-        isAuthHeaderKey(headerName) ||
-        // Custom auth headers (an API gateway's subscription key) have no standard name, so any
-        // header but the content-negotiation ones follows the configured-header rule.
-        (!/^(accept|content|user-agent|cache-control|connection|host)/i.test(headerName.trim()) &&
-          isLaunchSecret(headerName, headerValue))
-      ) {
-        add(headerValue);
-      }
-    } else if (name === "e" || normalized === "env") {
-      addAssignment(value);
-    } else if (name.length === 1) {
-      // `-y` (as in `npx -y <package>`) takes no value; what follows it is the package.
-      if (name !== "y" && looksLikeOpaqueToken(value)) add(value);
-    } else if (isCredentialArg(name, value)) {
-      add(value);
-    }
-  }
-  return [...new Set(values)];
-}
-
-/** An assignment or header value: the configured env/header rule, or a credential name. */
-function isLaunchSecret(name: string, value: string): boolean {
-  return isConfiguredSecret(snakeName(name), value) || isCredentialArg(name, value);
-}
-
-/** A flag, query, or header value under a credential name. Only explicit credential names
- * (`api_key`, `password`, `access_key`) take numeric values, so `?key=0` cannot redact every zero. */
-function isCredentialArg(name: string, value: string): boolean {
-  const normalized = snakeName(name);
-  return (
-    isCredentialName(normalized) &&
-    looksLikeSecretValue(value, {
-      allowNumeric: isExplicitCredentialKey(normalized) || NAMED_KEY.test(normalized),
-    })
-  );
-}
-
-/** Key names that say which credential they hold (`access_key`, not a bare `key`). */
-const NAMED_KEY = /(?:^|_)(access_key|private_key|secret_key)$/;
-
-/** Flag and query names that carry a credential (`api_key`, `token`, `client_auth`, `pat`). */
-function isCredentialName(normalized: string): boolean {
-  return (
-    isExplicitCredentialKey(normalized) ||
-    isAmbiguousCredentialKey(normalized) ||
-    NAMED_KEY.test(normalized) ||
-    /^(key|pat|auth)$/.test(normalized) ||
-    // `--client-auth <token>`, but not a switch such as `--no-auth`, whose next argument is not its value.
-    (/_auth$/.test(normalized) && !/^(no|disable|enable|skip|use|require)_/.test(normalized))
-  );
-}
-
-/** `apiKey`, `APIKey`, `api.key` and `api-key` → `api_key`, so they match the snake_case rules. */
-function snakeName(name: string): string {
-  return name
-    .replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g, (_, a, b, c, d) =>
-      a ? `${a}_${b}` : `${c}_${d}`,
-    )
-    .toLowerCase()
-    .replace(/[-.]/g, "_");
-}
-
-/** A one-letter flag's value is a credential only when it reads like a generated token,
- * not a word, path, or number. */
-function looksLikeOpaqueToken(value: string): boolean {
-  return /^[\w+=.-]{16,}$/.test(value) && /\d/.test(value) && /[A-Za-z]/.test(value);
-}
-
-/** Each whitespace- or quote-separated word containing `scheme://`, from the scheme on. A scan,
- * not a global regex, so a long argument cannot make matching quadratic. */
-function urlsIn(text: string): string[] {
-  const urls: string[] = [];
-  for (const word of text.split(/[\s"'<>]+/)) {
-    const separator = word.indexOf("://");
-    let start = separator;
-    while (start > 0 && /[a-z\d+.-]/i.test(word.charAt(start - 1))) start--;
-    while (start < separator && !/[a-z]/i.test(word.charAt(start))) start++;
-    if (start < separator) urls.push(word.slice(start));
-  }
-  return urls;
-}
-
-/** The userinfo of a URL (`user:password@`, or a bare token as the user) and its
- * credential-named query values. */
-function urlSecrets(text: string): string[] {
-  let url: URL;
-  try {
-    url = new URL(text);
-  } catch {
-    return [];
-  }
-  const values: string[] = [];
-  const addEncoded = (value: string) => values.push(value, decodeURIComponentSafe(value));
-  if (url.password) addEncoded(url.password);
-  // An HTTP(S) user name without a password is how a token is passed (`https://<token>@host`);
-  // otherwise, as for `ssh://git@host` or `user:password@`, it counts only when it reads like one.
-  const username = decodeURIComponentSafe(url.username);
-  if (
-    !url.password && /^https?:$/.test(url.protocol)
-      ? username.length >= MIN_NEUTRAL_SECRET_LENGTH
-      : looksLikeOpaqueToken(username)
-  )
-    addEncoded(url.username);
-  for (const pair of url.search.slice(1).split("&")) {
-    const [[key, value] = []] = new URLSearchParams(pair);
-    if (!key || !value) continue;
-    // Both the decoded value and its spelling in the argument, which the server may echo.
-    if (isCredentialArg(key, value)) {
-      addSecret(values, value);
-      values.push(pair.slice(pair.indexOf("=") + 1));
-    }
-  }
-  return values;
-}
-
-function decodeURIComponentSafe(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
-/** Redaction replaces substrings, so a short value under a neutral name would mangle output. */
-const MIN_NEUTRAL_SECRET_LENGTH = 8;
-
-/** A user can put a credential under any env or header name, so only short or ordinary
- * config values under names that do not say credential stay visible. */
-function isConfiguredSecret(key: string, value: string): boolean {
-  if (isExplicitCredentialKey(key)) return looksLikeSecretValue(value, { allowNumeric: true });
-  if (!looksLikeSecretValue(value, { allowNumeric: false })) return false;
-  return isAmbiguousCredentialKey(key) || value.trim().length >= MIN_NEUTRAL_SECRET_LENGTH;
-}
-
-/** Headers whose values are credentials even when short (e.g. Cookie, X-Session). */
-function isAuthHeaderKey(key: string): boolean {
-  const normalized = key.toLowerCase().replace(/-/g, "_");
-  return (
-    normalized === "authorization" ||
-    normalized === "proxy_authorization" ||
-    normalized === "cookie" ||
-    normalized === "set_cookie" ||
-    normalized === "x_session" ||
-    normalized === "x_api_key" ||
-    normalized === "api_key" ||
-    normalized === "x_auth_token"
-  );
-}
-
-/** Explicit credential keys (access_token, api_key, …); numeric values stay redacted. */
-function isExplicitCredentialKey(key: string): boolean {
-  const normalized = key.toLowerCase().replace(/-/g, "_");
-  if (isAuthHeaderKey(key)) return true;
-  return /(?:^|_)(secret|password|credential|access_token|refresh_token|id_token|auth_token|session_token|session_id|session_key|session_secret|api_key|api_token)$/.test(
-    normalized,
-  );
-}
-
-/** Ambiguous *_token keys where numeric-only values are usually config, not secrets. */
-function isAmbiguousCredentialKey(key: string): boolean {
-  if (isExplicitCredentialKey(key)) return false;
-  const normalized = key.toLowerCase().replace(/-/g, "_");
-  if (/(?:^|_)token$/.test(normalized)) {
-    return !/(timeout|ttl|max|count|type|mode|name)$/.test(normalized);
-  }
-  return false;
-}
-
-/**
- * Values under credential-shaped keys must look like secrets before entering
- * global substring redaction. Ordinary enums such as "production" or "oauth"
- * would otherwise corrupt unrelated tool output. Numeric-only filtering applies
- * only to ambiguous keys — explicit carriers still register OTP-like tokens.
- */
-export function looksLikeSecretValue(
-  value: string,
-  options: { allowNumeric?: boolean } = {},
-): boolean {
-  const trimmed = value.trim();
-  if (!trimmed) return false;
-  if (COMMON_CONFIG_VALUES.has(trimmed.toLowerCase())) return false;
-  if (!options.allowNumeric && /^\d+(\.\d+)?$/.test(trimmed)) return false;
-  return true;
-}
-
-const COMMON_CONFIG_VALUES = new Set([
-  "production",
-  "development",
-  "staging",
-  "test",
-  "testing",
-  "oauth",
-  "openid",
-  "true",
-  "false",
-  "yes",
-  "no",
-  "on",
-  "off",
-  "none",
-  "null",
-  "debug",
-  "info",
-  "warn",
-  "error",
-  "http",
-  "https",
-  "local",
-  "localhost",
-  "enabled",
-  "disabled",
-  "default",
-  "auto",
-  "manual",
-  "read",
-  "write",
-  "sync",
-  "async",
-]);
 
 /** `authorization_server` binds the client to the server it was first used with,
  * so an MCP server cannot later steer the secret to another one via discovery.
@@ -473,71 +198,8 @@ function isCredentialRefusal(error: unknown): boolean {
   return error instanceof McpCredentialRefusedError || error instanceof McpOAuthServerMismatchError;
 }
 
-/** Our own text, so callers may show it as is. */
-export class McpOAuthServerMismatchError extends ClientError {
-  constructor() {
-    super(
-      "BAD_REQUEST",
-      "MCP OAuth authorization server differs from the one this client was first used with; reconfigure the server's OAuth client",
-    );
-    this.name = "McpOAuthServerMismatchError";
-  }
-}
-
-/** The authorization server cannot register a client, so the user must enter one. */
-export class McpOAuthClientRequiredError extends ClientError {
-  /** @param revision The server revision the attempt used. */
-  constructor(readonly revision: number) {
-    super("BAD_REQUEST", MCP_DYNAMIC_REGISTRATION_UNSUPPORTED, MCP_OAUTH_CLIENT_REQUIRED);
-    this.name = "McpOAuthClientRequiredError";
-  }
-}
-
-/** A group's server signs in at a different authorization server than its operator configured. */
-export class McpGroupIssuerMismatchError extends ClientError {
-  constructor(serverName: string) {
-    super(
-      "BAD_REQUEST",
-      `${serverName} signs in at a different authorization server than this group is set up for`,
-    );
-    this.name = "McpGroupIssuerMismatchError";
-  }
-}
-
-/** The server's authorization server could not be reached; trying again later may work. */
-export class McpOAuthUnavailableError extends ClientError {
-  constructor(message: string, options?: ErrorOptions) {
-    super("SERVICE_UNAVAILABLE", message, "SERVICE_UNAVAILABLE", options);
-    this.name = "McpOAuthUnavailableError";
-  }
-}
-
-/** A sign-in that cannot start or finish as asked, or that the server's authorization server refused. */
-export class McpOAuthRefusedError extends ClientError {
-  constructor(message: string, options?: ErrorOptions) {
-    super("BAD_REQUEST", message, "BAD_REQUEST", options);
-    this.name = "McpOAuthRefusedError";
-  }
-}
-
-/** Saving sign-in state failed on our side: a fault to report, whatever the server last answered. */
-export class McpOAuthStoreError extends Error {
-  constructor(cause: unknown) {
-    super("Could not save MCP OAuth state", { cause });
-    this.name = "McpOAuthStoreError";
-  }
-}
-
 const SESSION_INVALID = "MCP OAuth session is invalid or expired";
 const TOO_MANY_PENDING = "Too many pending MCP authorization attempts; wait and try again";
-
-export class McpReauthorizationRequiredError extends Error {
-  readonly code = "MCP_REAUTHORIZATION_REQUIRED";
-  constructor(readonly serverId: string) {
-    super("MCP authorization expired. Reconnect this server in MCP settings.");
-    this.name = "McpReauthorizationRequiredError";
-  }
-}
 
 /** The grant a provider holds: tokens and when they were issued. */
 type TokenGrant = Pick<OAuthState, "tokens" | "obtainedAt">;
@@ -564,7 +226,7 @@ type ProviderOptions = {
   redirectUri?: string;
   state?: string;
   onAuthorization?: (url: URL) => void;
-  onPersisted?: (record: { id: string; ref: string; material: OAuthMaterial }) => void;
+  onPersisted?: (record?: { id: string; ref: string; material: OAuthMaterial }) => void;
   /** Renews the grant under the server's credential lock and returns the grant now stored. */
   refresh?: (heldRefreshToken: string) => Promise<TokenGrant>;
   /** The instance opt-in that lets OAuth URLs use plain HTTP on a private network. */
@@ -832,7 +494,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
         await bestEffort(
           "renew MCP access token",
           refresh.catch((error: unknown) => {
-            if (error instanceof Error && error.name === "AbortError") throw error;
+            if (isAbortError(error)) throw error;
             const reason =
               error instanceof OAuthError
                 ? error.errorCode
@@ -945,7 +607,12 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
         cause: error,
       });
     }
-    const extra = (this.material.oauthClient ?? this.deploymentClient())?.authorization_params;
+    const discovery = this.material.oauthClient ? this.material.oauth?.discoveryState : undefined;
+    // A client entered without parameters gets its issuer's defaults (e.g. the ones that return
+    // a refresh token); configured parameters, a deployment client's included, are used as set.
+    const extra =
+      (this.material.oauthClient ?? this.deploymentClient())?.authorization_params ||
+      mcpOAuthIssuerHint(discovery?.authorizationServerUrl)?.defaultAuthorizationParams;
     if (extra) {
       for (const [key, value] of Object.entries(parseMcpOAuthAuthorizationParams(extra)))
         if (!authorizationUrl.searchParams.has(key)) authorizationUrl.searchParams.set(key, value);
@@ -1051,6 +718,7 @@ type Pending = {
 
 const PENDING_TTL_MS = 10 * 60_000;
 const MAX_PENDING_SESSIONS = 100;
+const OAUTH_INSPECT_TIMEOUT_MS = 5_000;
 
 /**
  * Where a sign-in is sent back when the authorization server registers only loopback
@@ -1496,7 +1164,10 @@ function summarize(
   return {
     status,
     clientId: material.oauthClient?.client_id ?? null,
-    authorizationServer: material.oauthClient?.authorization_server ?? null,
+    authorizationServer:
+      material.oauthClient?.authorization_server ??
+      material.oauth?.discoveryState?.authorizationServerUrl ??
+      null,
     credential: hasCredential(material),
     hasBearerToken: Boolean(material.secret),
     defaultClient: defaultClientApplies(defaults, material, endpoint),
@@ -1520,6 +1191,75 @@ export class McpOAuthBroker {
   /** Secrets that sit outside any user's credential and must still never be shown. */
   defaultClientSecrets(): string[] {
     return this.defaultClients.secrets();
+  }
+
+  /**
+   * Inspects a remote MCP server's RFC 9728 / RFC 8414 OAuth metadata to learn whether signing in
+   * needs a pre-registered OAuth client. Degrades safely on any network, timeout or parse failure.
+   */
+  async inspectOAuthRequirements(
+    endpoint: string,
+    signal?: AbortSignal,
+  ): Promise<{ oauthClientRequired: boolean; authorizationServer: string | null }> {
+    const none = { oauthClientRequired: false, authorizationServer: null };
+    if (!URL.canParse(endpoint)) return none;
+    let networkFetch: ReturnType<typeof oauthFetch> | undefined;
+    try {
+      const serverUrl = new URL(endpoint);
+      const defaults = await this.defaultClients.load();
+      networkFetch = oauthFetch(
+        endpoint,
+        this.network,
+        {},
+        this.allowPrivateEndpoint,
+        this.defaultClientSecrets(),
+        defaultListsServer(defaults, endpoint),
+      );
+      const inspectSignal = combineSignals(signal, AbortSignal.timeout(OAUTH_INSPECT_TIMEOUT_MS));
+      const fetchFn: typeof fetch = (input, init) =>
+        networkFetch!.fetch(input, {
+          ...init,
+          signal: init?.signal ? combineSignals(inspectSignal, init.signal) : inspectSignal,
+        });
+      const resourceMetadata = await discoverOAuthProtectedResourceMetadata(
+        serverUrl,
+        undefined,
+        fetchFn,
+      );
+      const advertised = resourceMetadata.authorization_servers?.[0];
+      if (!advertised || !URL.canParse(advertised)) return none;
+      const metadata = await discoverAuthorizationServerMetadata(advertised, { fetchFn });
+      if (!metadata) return { oauthClientRequired: false, authorizationServer: advertised };
+      if (
+        defaultClientApplies(
+          defaults,
+          {
+            oauth: {
+              discoveryState: {
+                authorizationServerUrl: advertised,
+                authorizationServerMetadata: metadata,
+              },
+            },
+          },
+          endpoint,
+        )
+      ) {
+        return { oauthClientRequired: false, authorizationServer: advertised };
+      }
+      const advertisedAuthMethods = metadata.token_endpoint_auth_methods_supported;
+      const unsupportedAuthMethods =
+        Array.isArray(advertisedAuthMethods) &&
+        advertisedAuthMethods.length > 0 &&
+        !REGISTRATION_AUTH_METHODS.some((method) => advertisedAuthMethods.includes(method));
+      return {
+        oauthClientRequired: !metadata.registration_endpoint || unsupportedAuthMethods,
+        authorizationServer: advertised,
+      };
+    } catch {
+      return none;
+    } finally {
+      if (networkFetch) await bestEffort("close MCP OAuth inspection", networkFetch.close());
+    }
   }
 
   async statusFor(server: ServerRef, context: ActorRef): Promise<McpOAuthSummary["status"]> {
@@ -1668,7 +1408,10 @@ export class McpOAuthBroker {
           !networkFetch.refusedRedirect() &&
           refusedRegistration(networkFetch.failedRequest(), provider.discoveryState()))
       )
-        throw new McpOAuthClientRequiredError(server.revision);
+        throw new McpOAuthClientRequiredError(
+          server.revision,
+          provider.discoveryState()?.authorizationServerUrl,
+        );
       // A client entered by hand was registered with its own redirect; only a registration
       // this attempt made can be made again with another one.
       retryOnLoopback =
@@ -1750,6 +1493,10 @@ export class McpOAuthBroker {
     state: string;
     spaceId: string;
     userId: string;
+    /** Refuses a server the caller may no longer sign in, before the code is spent. */
+    checkServer?: (serverId: string) => Promise<void>;
+    /** Allows the server in the transaction that records the sign-in, so a failed one allows nothing. */
+    allowServer?: (tx: Prisma.TransactionClient, serverId: string) => Promise<void>;
   }): Promise<{ serverId: string; revision: number; botId: string | null; card?: McpOAuthCard }> {
     await this.sweepExpiredPending();
     if (input.state !== input.sessionId) {
@@ -1827,6 +1574,7 @@ export class McpOAuthBroker {
         expiry: undefined,
       };
     }
+    await input.checkServer?.(pending.serverId);
     // Consume the session up front so a failed token exchange cannot be
     // retried with a replayed code; the user starts a fresh flow instead.
     this.pending.delete(input.sessionId);
@@ -1887,11 +1635,14 @@ export class McpOAuthBroker {
     // default transaction timeout.
     const { revision } = await withRefreshLock(
       this.prisma,
-      (tx) =>
-        lockMcpOAuthMaterial(tx, pending.serverId, {
+      async (tx) => {
+        // Policy first: a policy save can wait on a server edit that waits for the material lock.
+        await input.allowServer?.(tx, pending.serverId);
+        await lockMcpOAuthMaterial(tx, pending.serverId, {
           userId: input.userId,
           groupKey: pending.groupKey,
-        }),
+        });
+      },
       async (tx) => {
         const snapshot = await this.snapshot(tx, pending.serverId, input, pending.serverEndpoint);
         const material = snapshot.secret
@@ -2307,7 +2058,12 @@ export class McpOAuthBroker {
               const oauth = material.oauth;
               const current = oauth?.tokens?.refresh_token;
               if (!oauth || !current || (current !== held && !accessTokenExpired(oauth)))
-                return { grant: { tokens: oauth?.tokens, obtainedAt: oauth?.obtainedAt } };
+                return {
+                  grant: { tokens: oauth?.tokens, obtainedAt: oauth?.obtainedAt },
+                  record: snapshot.secret
+                    ? { id: snapshot.secret.id, ref: snapshot.secret.ciphertext, material }
+                    : undefined,
+                };
               let grant: TokenGrant;
               try {
                 grant = {
@@ -2494,12 +2250,16 @@ export class McpOAuthBroker {
             );
           }),
         (committed) => {
-          if (committed && stored)
-            options.onPersisted?.({
-              id: stored.id,
-              ref: stored.ciphertext,
-              material: nextMaterial,
-            });
+          if (!committed) return;
+          options.onPersisted?.(
+            stored
+              ? {
+                  id: stored.id,
+                  ref: stored.ciphertext,
+                  material: nextMaterial,
+                }
+              : undefined,
+          );
         },
       );
       if (committed) {

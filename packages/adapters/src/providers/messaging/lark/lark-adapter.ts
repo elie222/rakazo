@@ -104,6 +104,9 @@ export class LarkAdapter extends LarkAdapterBase implements Adapter {
         .update((timestamp ?? "") + (nonce ?? "") + this.config.encryptKey + body)
         .digest("hex");
       if (!timestamp || !nonce || !equal(signature ?? "", expected)) return forbidden();
+      // The signature covers the timestamp, so an old delivery would stay valid forever without
+      // this: bound it the way Standard Webhooks does, as the other signed webhooks here do.
+      if (!withinSignatureWindow(timestamp)) return forbidden();
     }
     if (payload.encrypt) {
       if (!this.config.encryptKey) return forbidden();
@@ -318,6 +321,15 @@ function equal(a: string, b: string) {
 }
 function forbidden() {
   return new Response("Forbidden", { status: 403 });
+}
+
+/** How far a signed delivery's timestamp may sit from the server clock, either way. */
+const SIGNATURE_TOLERANCE_SECONDS = 5 * 60;
+
+function withinSignatureWindow(timestamp: string, nowMs = Date.now()): boolean {
+  if (!/^\d{1,12}$/.test(timestamp)) return false;
+  const age = Math.abs(Math.floor(nowMs / 1000) - Number(timestamp));
+  return age <= SIGNATURE_TOLERANCE_SECONDS;
 }
 
 function inboundText(

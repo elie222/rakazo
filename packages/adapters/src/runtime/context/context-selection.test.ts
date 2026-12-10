@@ -1,5 +1,9 @@
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
-import { MODEL_CONTEXT_TOO_SMALL_ERROR, VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR } from "@rakazo/core";
+import {
+  MODEL_CONTEXT_TOO_SMALL_ERROR,
+  MODEL_REQUIRED_CONTEXT_ERROR,
+  VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
+} from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import {
   ContextBudgetError,
@@ -27,7 +31,7 @@ describe("bounded context selection", () => {
     ).toThrow(MODEL_CONTEXT_TOO_SMALL_ERROR);
     expect(() =>
       selectContext([user("long ".repeat(2000))], { budget, strategy: "current" }),
-    ).toThrow("Required context exceeds the model context budget");
+    ).toThrow(MODEL_REQUIRED_CONTEXT_ERROR);
   });
   it("accounts for instructions, tools, images and output reserve", () => {
     expect(estimateContextTokens([{ type: "image", data: "base64" }], 1000)).toBeGreaterThan(1000);
@@ -139,7 +143,7 @@ describe("bounded context selection", () => {
         protectedIndexes: [0, 2],
         verbatimMcpServers: { ids: [], slugs: ["mail"] },
       }),
-    ).toThrow("Required context exceeds the model context budget");
+    ).toThrow(MODEL_REQUIRED_CONTEXT_ERROR);
   });
   it("keeps and shortens the unread tool step after steering", () => {
     const oldCall = {

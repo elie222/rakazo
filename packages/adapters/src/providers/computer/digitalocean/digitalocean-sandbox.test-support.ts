@@ -2,6 +2,7 @@ import type { UnreferencedMachineRecords } from "@rakazo/adapter-kit";
 import { parse } from "shell-quote";
 import { TarReader } from "../../../computers/sandbox/exec-computer.js";
 import { fakeWorkspaceArchive } from "../../../computers/sandbox/remote-desktop-sandbox.test-support.js";
+import { findEntryRecord } from "../../../computers/sandbox/workspace-shell.test-support.js";
 import {
   desktopCommandResponder,
   simpleCommand,
@@ -183,7 +184,7 @@ export class DigitalOceanEmulator {
   }
 }
 
-/** `find -printf '%y %s %m %f\0'` over the emulated files, directories implied by their paths. */
+/** `find -printf FIND_ENTRY_FORMAT` over the emulated files, directories implied by their paths. */
 function listing(session: EmulatedSession, directory: string): string {
   const entries = new Map<string, string>();
   for (const [path, file] of session.files) {
@@ -192,11 +193,11 @@ function listing(session: EmulatedSession, directory: string): string {
     entries.set(
       name!,
       rest.length
-        ? `d 4096 755 ${name}`
-        : `f ${file.content.byteLength} ${file.mode.toString(8)} ${name}`,
+        ? findEntryRecord("d", 4096, "755", name!)
+        : findEntryRecord("f", file.content.byteLength, file.mode, name!),
     );
   }
-  return [...entries.values()].map((entry) => `${entry}\0`).join("");
+  return [...entries.values()].join("");
 }
 
 function json(status: number, body: unknown) {

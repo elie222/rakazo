@@ -11,6 +11,7 @@ describe("MCP server deletion", () => {
     const deleteServer = vi.fn().mockResolvedValue({ id: "server-1" });
     const deleteSecrets = vi.fn().mockResolvedValue({ count: 0 });
     const prisma = {
+      spacePolicy: { findUnique: async () => null, findMany: async () => [] },
       space: { findUnique: async () => null },
       mcpServer: {
         findMany: vi.fn(async () => []),
@@ -93,6 +94,7 @@ describe("MCP prepared credential updates", () => {
       ],
     ]);
     const prisma = {
+      spacePolicy: { findUnique: async () => null, findMany: async () => [] },
       space: { findUnique: async () => null },
       mcpServer: {
         findMany: vi.fn(async () => []),
@@ -229,6 +231,7 @@ describe("MCP pre-registered OAuth client", () => {
       };
     }
     const prisma = {
+      spacePolicy: { findUnique: async () => null, findMany: async () => [] },
       space: { findUnique: async () => null },
       mcpServer: {
         findMany: vi.fn(async () => []),
@@ -324,6 +327,7 @@ describe("MCP pre-registered OAuth client", () => {
       oauthClientId: "client-1.apps.example.test",
       oauthStatus: "none",
       hasSecret: true,
+      oauthRedirectUri: "http://127.0.0.1:5173/mcp/oauth/callback",
     });
     expect(JSON.stringify(created)).not.toContain("client-secret");
     expect(server()?.secretId).toBe("secret-1");
@@ -981,6 +985,7 @@ describe("MCP loopback endpoints", () => {
       updatedAt: new Date(0),
     }));
     const prisma = {
+      spacePolicy: { findUnique: async () => null, findMany: async () => [] },
       space: { findUnique: async () => null },
       mcpServer: {
         findMany: vi.fn(async () => []),

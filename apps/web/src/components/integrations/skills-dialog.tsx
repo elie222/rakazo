@@ -1,6 +1,12 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, PluginMarketplaceEntry } from "@rakazo/contracts";
-import { installedPluginSelection, pluginSkillCount, skillPacks } from "@rakazo/core";
+import {
+  filterSkillDirectoryResults,
+  installedPluginSelection,
+  pluginSkillCount,
+  skillDirectoryQuery,
+  skillPacks,
+} from "@rakazo/core";
 import {
   Button,
   Dialog,
@@ -36,22 +42,41 @@ const NOT_ASSIGNED = new Set<string>();
 export function SkillsDialog({
   onClose,
   onOpenTemplates,
+  onCreateWithChat,
 }: {
   onClose: () => void;
   onOpenTemplates?: () => void;
+  onCreateWithChat?: () => void;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("");
+  const [directoryTerm, setDirectoryTerm] = useState("");
   const [selection, setSelection] = useState<PluginSelection | null>(null);
   const [importing, setImporting] = useState(false);
   const [gitSource, setGitSource] = useState("");
-  const catalog = useQuery(
-    queries.marketplace.catalog.queryOptions({ input: { query: "" }, staleTime: 60_000 }),
-  );
+  const catalog = useQuery({
+    ...queries.marketplace.catalog.queryOptions({ input: { query: "" } }),
+    staleTime: (q) => (q.state.data?.unavailableRegistries.length ? 0 : 60_000),
+    refetchOnMount: true,
+  });
+  const directorySearch = skillDirectoryQuery(query, directoryTerm);
+  const directory = useQuery({
+    ...queries.marketplace.skillDirectorySearch.queryOptions({
+      input: { query: directorySearch.term },
+    }),
+    enabled: directorySearch.requested,
+    staleTime: 60_000,
+    retry: false,
+  });
   const installs = useQuery(queries.capabilities.list.queryOptions());
   const packs = skillPacks(catalog.data?.entries ?? NO_ENTRIES, query);
+  const localSources = new Set(packs.map((entry) => entry.installedSource.toLowerCase()));
+  const directoryResults = directorySearch.requested
+    ? filterSkillDirectoryResults(directory.data?.results ?? [], localSources)
+    : [];
+  const waitingForDirectory = directorySearch.requested && directory.isFetching;
   const pluginInstalls = (installs.data ?? []).filter((row) => row.kind === "plugin");
   const skillSets = pluginInstalls.filter((row) => pluginSkillCount(row) !== 0);
   const catalogEntries = catalog.data?.entries ?? NO_ENTRIES;
@@ -139,12 +164,10 @@ export function SkillsDialog({
     return (
       <div className="space-y-8">
         <section data-testid="your-skills">
-          <h3 className="mb-2 px-2.5 text-body font-medium text-muted-foreground">
+          <h3 className="mb-2 text-body font-medium text-muted-foreground">
             <Trans>Your skills</Trans>
           </h3>
-          <div className="px-2.5">
-            <AgentSkills />
-          </div>
+          <AgentSkills onCreateWithChat={onCreateWithChat} />
         </section>
         {installs.isLoadingError ? (
           <div
@@ -163,7 +186,7 @@ export function SkillsDialog({
         ) : null}
         {skillSets.length ? (
           <section data-testid="plugin-skill-sets">
-            <h3 className="mb-2 px-2.5 text-body font-medium text-muted-foreground">
+            <h3 className="mb-2 text-body font-medium text-muted-foreground">
               <Trans>Plugins</Trans>
             </h3>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -178,7 +201,13 @@ export function SkillsDialog({
                     onClick={() => setSelection(set)}
                     className={`flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2 text-start focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${ROW_HOVER}`}
                   >
-                    <PluginLogo name={set.name} logo={set.logo} site={set.site} />
+                    <PluginLogo
+                      name={set.name}
+                      logo={set.logo}
+                      site={set.site}
+                      category={set.category}
+                      fallbackIcon="skill"
+                    />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-body-lg font-medium">{set.name}</span>
                       {install.organization || count !== null ? (
@@ -198,12 +227,12 @@ export function SkillsDialog({
           </section>
         ) : null}
         <section data-testid="skill-packs-section">
-          <h3 className="mb-2 px-2.5 text-body font-medium text-muted-foreground">
-            <Trans>Browse</Trans>
-          </h3>
           <Input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setDirectoryTerm("");
+            }}
             aria-label={t`Search skills`}
             placeholder={t`Search skills`}
             maxLength={200}
@@ -236,6 +265,8 @@ export function SkillsDialog({
                   description={entry.description}
                   logo={entry.logo}
                   site={pack.site}
+                  category={entry.category}
+                  fallbackIcon="skill"
                   installed={pluginInstalls.some((row) => row.source === entry.installedSource)}
                   onOpen={() => setSelection(pack)}
                 />
@@ -245,11 +276,76 @@ export function SkillsDialog({
           {!catalog.isPending &&
           !catalog.error &&
           !catalog.data?.unavailableRegistries.length &&
-          query.trim() !== "" &&
-          packs.length === 0 ? (
+          directorySearch.term !== "" &&
+          packs.length === 0 &&
+          directoryResults.length === 0 &&
+          !waitingForDirectory &&
+          !(directorySearch.requested && directory.isError) ? (
             <p role="status" className="text-muted-foreground/80">
               <Trans>No skills match your search.</Trans>
             </p>
+          ) : null}
+          {directorySearch.requested && directory.isError && !waitingForDirectory ? (
+            <p role="status" className="mt-4 text-center text-body text-muted-foreground">
+              <Trans>Could not search skills.sh.</Trans>
+            </p>
+          ) : null}
+          {directoryResults.length ? (
+            <div data-testid="skill-directory-results" className="mt-6">
+              <SectionHeading as="h4" className="mb-1">
+                skills.sh
+              </SectionHeading>
+              <p className="mb-2 text-body-sm text-muted-foreground">
+                <Trans>Not reviewed by Rakazo. Review the source before adding.</Trans>
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {directoryResults.map((entry) => {
+                  const existing = skillSets.find(
+                    (row) => row.source.toLowerCase() === entry.source.toLowerCase(),
+                  );
+                  return (
+                    <PluginRow
+                      key={entry.id}
+                      name={entry.name}
+                      description={entry.repository}
+                      fallbackIcon="skill"
+                      installed={Boolean(existing)}
+                      onOpen={() =>
+                        setSelection(
+                          existing
+                            ? installedSelection(existing)
+                            : {
+                                source: entry.source,
+                                installedSource: entry.source,
+                                name: entry.name,
+                              },
+                        )
+                      }
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+          {directorySearch.eligible &&
+          (!directorySearch.requested || directory.isError || waitingForDirectory) ? (
+            <div className="mt-4 flex justify-center">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={waitingForDirectory}
+                onClick={() => {
+                  if (directorySearch.requested) void directory.refetch();
+                  else setDirectoryTerm(directorySearch.term);
+                }}
+              >
+                {waitingForDirectory ? (
+                  <Trans>Searching…</Trans>
+                ) : (
+                  <Trans>Search skills.sh for “{directorySearch.term}”</Trans>
+                )}
+              </Button>
+            </div>
           ) : null}
         </section>
       </div>
@@ -264,7 +360,7 @@ export function SkillsDialog({
       }}
     >
       <DialogContent showCloseButton={false} size="xl" className="bg-card">
-        <DialogHeader className="flex-row items-start justify-between px-8 pt-7">
+        <DialogHeader className="shrink-0 flex-row items-start justify-between border-b border-border/50 px-8 pt-7 pb-4">
           <DialogTitle className="text-heading2 text-foreground">
             <Trans>Skills</Trans>
           </DialogTitle>

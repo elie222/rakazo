@@ -43,6 +43,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
       },
     },
   }),
+  bots: {
+    quitAndStopAvailable: () => ipcRenderer.invoke("desktop.bots.quitAndStopAvailable"),
+    quitAndStop: () => ipcRenderer.invoke("desktop.bots.quitAndStop"),
+  },
   computer: {
     managesHostChoice: true,
     requestAccess: () => ipcRenderer.invoke("desktop.computer.requestAccess"),
@@ -51,6 +55,8 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   },
   server: {
     change: () => ipcRenderer.invoke("desktop.server.change"),
+    saved: () => ipcRenderer.invoke("desktop.server.saved"),
+    switch: (serverUrl) => ipcRenderer.invoke("desktop.server.switch", serverUrl),
   },
   settings: {
     onOpen: (listener) => {
@@ -67,6 +73,8 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   device: {
     state: () => ipcRenderer.invoke("desktop.device.state"),
     setAllowed: (allowed) => ipcRenderer.invoke("desktop.device.setAllowed", allowed),
+    setBrowserEgress: (botId, hosts) =>
+      ipcRenderer.invoke("desktop.device.setBrowserEgress", botId, hosts),
   },
   locale: {
     set: (locale) => ipcRenderer.invoke("desktop.locale.set", locale),
@@ -84,6 +92,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   },
   passkeys: {
     rpIds: () => ipcRenderer.invoke("desktop.passkeys.rpIds"),
+  },
+  phoneAccess: {
+    state: () => ipcRenderer.invoke("desktop.phoneAccess.state"),
+    update: (config) => ipcRenderer.invoke("desktop.phoneAccess.update", config),
   },
   // Only macOS ships a system recognizer helper; elsewhere dictation keeps its provider path.
   ...(process.platform === "darwin"

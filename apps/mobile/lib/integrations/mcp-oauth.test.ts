@@ -5,9 +5,6 @@ import type { SaveSend } from "../query/query";
 import { signInToMcpGroup, signInToMcpServer } from "./mcp-oauth";
 
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: vi.fn() }));
-vi.mock("@lingui/core/macro", () => ({
-  t: (parts: TemplateStringsArray) => parts.join(""),
-}));
 
 const SESSION = "mobile-session-1";
 const send = vi.fn();

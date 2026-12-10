@@ -10,6 +10,7 @@ import {
   withConnectionName,
 } from "./model-backups.js";
 import type { ModelBackupChoice, ModelCatalogEntry, ModelCredential } from "./model-connections.js";
+import { organizationModelProviders } from "./model-connections.js";
 import { ModelRoleSettingsSchema } from "./model-roles.js";
 
 const catalog: ModelCatalogEntry[] = [
@@ -485,4 +486,24 @@ it("accepts distinct unpinned and credit-funded backups but rejects duplicate fu
   expect(
     ModelRoleSettingsSchema.safeParse({ primary: null, backups: [credit, credit] }).success,
   ).toBe(false);
+});
+
+it("hides saved CLI connections when the catalog stops offering them and excludes CLI from org providers", () => {
+  const cliCred = {
+    id: "cred-cli",
+    provider: "antigravity-cli",
+    label: "Gemini (Antigravity CLI)",
+    hasKey: true,
+    isDefault: false,
+    authKind: "cli" as const,
+    enabledModelIds: ["gemini-3-pro"],
+  };
+  expect(connectedBackupOptions([], [cliCred], false, true)).toEqual([]);
+  expect(
+    organizationModelProviders([
+      { id: "anthropic", auth: "both" },
+      { id: "antigravity-cli", auth: "cli" },
+      { id: "custom", baseUrl: "https://example.test/v1" },
+    ]),
+  ).toEqual([{ id: "anthropic", auth: "both" }]);
 });

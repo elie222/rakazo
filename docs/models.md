@@ -20,6 +20,8 @@ Use the region where your model is available; the form starts with `global`. The
 belong to each connection and are used both when checking the key and when running a bot.
 
 Connected providers are listed under **Providers** and are available in every [space](./spaces.md).
+You can connect the same provider more than once; the bot model picker lists each connection's
+models separately and runs the bot on the connection you pick.
 
 Have a ChatGPT, Claude, OpenCode, or other plan? See [Model subscriptions](./model-subscriptions.md)
 for connection options, separate API billing, and provider restrictions.
@@ -54,8 +56,10 @@ model, for example a cheaper one for a simple daily check.
 
 ## Usage
 
-On web and desktop, **Settings → Usage** shows runs, tokens and cost by model. On mobile,
-**Settings** shows a **Usage** summary. For a breakdown by model, type `/` at the start of a draft
+On web and desktop, **Settings → Usage** shows runs, tokens and cost by model, plus remaining
+allowance and reset times for connected ChatGPT and Claude subscriptions (with a refresh button per
+connection). On mobile, **Settings** shows a **Usage** summary and subscription allowances under
+**Account**. For a breakdown by model, type `/` at the start of a draft
 in a bot chat and choose **Settings: Usage**.
 
 ## Compatible server wire protocol

@@ -6,17 +6,10 @@ import { getLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import {
-  launchArgSecrets,
   lockMcpOAuthMaterial,
   MCP_LOOPBACK_REDIRECT_URI,
   McpOAuthBroker,
-  McpOAuthClientRequiredError,
-  McpOAuthRefusedError,
-  McpOAuthStoreError,
-  McpOAuthUnavailableError,
-  McpReauthorizationRequiredError,
   oauthClientKeepsGrant,
-  oauthMaterialSecrets,
   operatorClientAdoption,
   StoredMcpOAuthProvider,
 } from "./mcp-oauth.js";
@@ -25,6 +18,14 @@ import {
   fixedMcpOAuthDefaultClients,
   parseMcpOAuthDefaultClients,
 } from "./mcp-oauth-default-clients.js";
+import {
+  McpOAuthClientRequiredError,
+  McpOAuthRefusedError,
+  McpOAuthStoreError,
+  McpOAuthUnavailableError,
+  McpReauthorizationRequiredError,
+} from "./mcp-oauth-errors.js";
+import { oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
 import { MAX_AUTHORIZATION_URL_LENGTH, McpSession } from "./mcp-transport.js";
 
@@ -2589,6 +2590,7 @@ describe("MCP OAuth", () => {
         metadataReads = Number.POSITIVE_INFINITY,
         resourceScopes,
         serverScopes,
+        issuer = "https://auth.example.test",
       }: {
         challenge?: boolean;
         metadataReads?: number;
@@ -2596,6 +2598,8 @@ describe("MCP OAuth", () => {
         resourceScopes?: string[];
         /** `scopes_supported` the authorization server publishes (RFC 8414). */
         serverScopes?: string[];
+        /** The authorization server the resource advertises. */
+        issuer?: string;
       } = {},
     ) {
       let metadataServed = 0;
@@ -2634,21 +2638,21 @@ describe("MCP OAuth", () => {
             if (metadataServed > metadataReads) return new Response("unavailable", { status: 503 });
             return Response.json({
               resource: "https://mcp.example.test/mcp",
-              authorization_servers: ["https://auth.example.test"],
+              authorization_servers: [issuer],
               ...(resourceScopes ? { scopes_supported: resourceScopes } : {}),
             });
           }
-          if (url === "https://auth.example.test/.well-known/oauth-authorization-server") {
+          if (url === `${issuer}/.well-known/oauth-authorization-server`) {
             return Response.json({
-              issuer: "https://auth.example.test",
-              authorization_endpoint: "https://auth.example.test/authorize",
-              token_endpoint: "https://auth.example.test/token",
+              issuer,
+              authorization_endpoint: `${issuer}/authorize`,
+              token_endpoint: `${issuer}/token`,
               response_types_supported: ["code"],
               code_challenge_methods_supported: ["S256"],
               ...(serverScopes ? { scopes_supported: serverScopes } : {}),
             });
           }
-          if (url === "https://auth.example.test/token" && request.method === "POST") {
+          if (url === `${issuer}/token` && request.method === "POST") {
             const rejected = await onToken(request);
             if (rejected) return rejected;
             return Response.json({
@@ -3394,6 +3398,7 @@ describe("MCP OAuth", () => {
           oauthCiphertext: "session-encrypted",
           createdAt: new Date(),
         });
+        const allowServer = vi.fn(async () => undefined);
 
         await broker.complete({
           sessionId,
@@ -3401,8 +3406,10 @@ describe("MCP OAuth", () => {
           state: sessionId,
           spaceId: "workspace-1",
           userId: "user-1",
+          allowServer,
         });
 
+        expect(allowServer).toHaveBeenCalledWith(expect.anything(), "server-1");
         expect(authorization).toBe(
           `Basic ${Buffer.from("registered-client:registered-secret").toString("base64")}`,
         );
@@ -3467,6 +3474,42 @@ describe("MCP OAuth", () => {
 
         expect(error?.message).toContain("Could not complete MCP OAuth");
         expect(error?.message).not.toContain("registered-secret");
+      });
+
+      it("checks the server before a failed code exchange but allows it only once one succeeds", async () => {
+        nonRegisteringAuthServer(() => Response.json({ error: "invalid_grant" }, { status: 400 }));
+        const sessionId = "c3b2a190-8e7d-4c6b-9a5f-4e3d2c1b0a98";
+        const { broker, prisma } = brokerWithMaterial(
+          {
+            oauthClient: stdioClient,
+            oauth: { redirectUri: begin.redirectUri, codeVerifier: "verifier", discoveryState },
+          },
+          stdio,
+        );
+        prisma.mcpOAuthSession.findFirst.mockResolvedValue({
+          id: sessionId,
+          serverId: "server-1",
+          endpoint: AUTH_SERVER,
+          redirectUri: begin.redirectUri,
+          oauthCiphertext: "session-encrypted",
+          createdAt: new Date(),
+        });
+        const checkServer = vi.fn(async () => undefined);
+        const allowServer = vi.fn(async () => undefined);
+
+        await expect(
+          broker.complete({
+            sessionId,
+            code: "authorization-code",
+            state: sessionId,
+            spaceId: "workspace-1",
+            userId: "user-1",
+            checkServer,
+            allowServer,
+          }),
+        ).rejects.toThrow("Could not complete MCP OAuth");
+        expect(checkServer).toHaveBeenCalledWith("server-1");
+        expect(allowServer).not.toHaveBeenCalled();
       });
 
       it("refreshes an expired grant at the issuer", async () => {
@@ -3535,6 +3578,39 @@ describe("MCP OAuth", () => {
       expect(url.searchParams.get("prompt")).toBe("consent");
       expect(url.searchParams.get("client_id")).toBe("registered-client");
     });
+
+    it.each([
+      ["sets none", undefined, { access_type: "offline", prompt: "consent" }],
+      ["sets its own", "prompt=select_account", { access_type: null, prompt: "select_account" }],
+    ])(
+      "uses a known issuer's default parameters only when a client %s",
+      async (_, params, expected) => {
+        nonRegisteringAuthServer(() => undefined, {
+          challenge: false,
+          issuer: "https://accounts.google.com",
+        });
+        const { broker } = brokerWithMaterial({
+          oauthClient: {
+            ...oauthClient,
+            authorization_server: "https://accounts.google.com/",
+            ...(params ? { authorization_params: params } : {}),
+          },
+        });
+
+        const started = await broker.begin({
+          serverId: "server-1",
+          spaceId: "workspace-1",
+          userId: "user-1",
+          redirectUri: "https://app.example.test/mcp/oauth/callback",
+        });
+
+        const url = new URL(
+          started.status === "authorization_required" ? started.authorizationUrl : "",
+        );
+        expect(url.searchParams.get("access_type")).toBe(expected.access_type);
+        expect(url.searchParams.get("prompt")).toBe(expected.prompt);
+      },
+    );
 
     it.each([
       ["the issued link is refused", { scope: "x".repeat(MAX_AUTHORIZATION_URL_LENGTH) }],
@@ -4081,105 +4157,6 @@ describe("MCP OAuth", () => {
     });
   });
 
-  it("treats a static credential file as a secret but not one built from the grant", () => {
-    const key = '{"type":"service_account","private_key":"static-key"}';
-    const secrets = oauthMaterialSecrets({
-      files: { KEY_FILE: key, TOKEN_FILE: '{"token":"{{oauth.access_token}}"}', FLAG: "true" },
-    });
-
-    expect(secrets).toEqual([key]);
-  });
-
-  it("finds credentials in launch arguments and leaves ordinary arguments readable", () => {
-    const T = "FAKE-TOKEN-0000000000000000";
-    const credentials: string[][] = [
-      ["--api-key", T],
-      [`--api-key=${T}`],
-      ["--apiKey", T],
-      [`--accessToken=${T}`],
-      ["--key", T],
-      ["--access-key", T],
-      ["--private-key", T],
-      ["--secret-access-key", T],
-      ["--pat", T],
-      ["--auth", T],
-      ["--client-auth", T],
-      ["--basicAuth", T],
-      ["--token", T],
-      ["--password", T],
-      ["--secret", T],
-      [`-api-key=${T}`],
-      ["--APIKey", T],
-      ["--api.key", T],
-      ["-token", T],
-      ["-k", T],
-      [`apiKey=${T}`],
-      [`API_KEY=${T}`],
-      [`--env=API_KEY=${T}`],
-      ["-e", `API_KEY=${T}`],
-      ["--header", `Authorization: Bearer ${T}`],
-      ["-H", `X-API-Key: ${T}`],
-      ["--header", "Authorization:Bearer", T],
-      ["--header", `Authorization: Basic ${T}`],
-      ["--header", `Proxy-Authorization: Bearer ${T}`],
-      ["--header", `Ocp-Apim-Subscription-Key: ${T}`],
-      [`postgres://user:${T}@db.example.test/app`],
-      [`DATABASE_URL=postgres://user:${T}@db.example.test/app`],
-      [`https://${T}@git.example.test/`],
-      [`https://${T}:x-oauth-basic@git.example.test/`],
-      [`https://api.example.test/?apiKey=${T}`],
-      ["--url", `https://api.example.test/mcp?token=${T}`],
-      [`https://api.example.test/mcp?authorization=Bearer%20${T}`],
-    ];
-    for (const args of credentials) expect(launchArgSecrets(args), args.join(" ")).toContain(T);
-    // Tokens that start with "-", are lowercase, or are short still count in these positions.
-    expect(launchArgSecrets(["--header", "Authorization:Bearer", `-${T}`])).toContain(`-${T}`);
-    expect(launchArgSecrets(["-k", "sk-live-abcdefgh12345678"])).toContain(
-      "sk-live-abcdefgh12345678",
-    );
-    expect(launchArgSecrets(["https://shorttok@git.example.test/"])).toContain("shorttok");
-    expect(launchArgSecrets(["PAT=abc"])).toContain("abc");
-    for (const name of ["--access-key", "--private-key", "--secret-key"])
-      expect(launchArgSecrets([name, "123456789012"]), name).toContain("123456789012");
-    expect(launchArgSecrets(["--header", "X-Private-Key: abc"])).toContain("abc");
-    expect(launchArgSecrets(["--header", "Accept:Bearer", "/srv/data"])).toEqual([]);
-
-    const readable = [
-      "--port",
-      "3000",
-      "/srv/data",
-      "-y",
-      "@modelcontextprotocol/server-filesystem",
-      "--verbose",
-      "-y",
-      "mcp-server-sqlite2-extended",
-      "--sort-key",
-      "name",
-      "ssh://git@git.example.test/repo",
-      "ssh://deployuser@git.example.test/repo",
-      "--header",
-      "Accept: application/json",
-      "https://api.example.test/?key=0",
-      "--key",
-      "0",
-      "--no-auth",
-      "true",
-      "--no-auth",
-      "/srv/data",
-      "--disable-auth",
-      "/srv/other",
-      "--oauth",
-      "--auth-mode",
-      "basic",
-    ];
-    expect(launchArgSecrets(readable)).toEqual([]);
-    expect(launchArgSecrets(["--header", "Authorization:Bearer", "--verbose"])).toEqual([]);
-
-    // The server may echo a query value spelled as it was passed, not as it decodes.
-    for (const spelled of ["abc%2fDEF123456", "Abc+DEF123456"])
-      expect(launchArgSecrets([`https://api.example.test/?api_key=${spelled}`])).toContain(spelled);
-  });
-
   it("does not start authorization for a server that neither challenges nor publishes OAuth metadata", async () => {
     const requested: string[] = [];
     vi.stubGlobal(
@@ -4469,6 +4446,79 @@ describe("MCP OAuth", () => {
       provider.saveTokens({ access_token: "must-not-cross-origins", token_type: "bearer" }),
     ).rejects.toThrow(/endpoint changed/i);
     expect(secrets.put).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the adopted secret record to onPersisted when another process already rotated the grant", async () => {
+    const adoptedMaterial = {
+      oauth: {
+        tokens: {
+          access_token: "rotated-access",
+          refresh_token: "rotated-refresh",
+          token_type: "Bearer",
+          expires_in: 3600,
+        },
+        obtainedAt: Date.now(),
+      },
+    };
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      mcpServer: {
+        findFirst: vi.fn().mockResolvedValue({
+          endpoint: "https://mcp.example.test/mcp",
+          secretId: "secret-rotated",
+        }),
+      },
+      secret: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "secret-rotated",
+          ciphertext: "ref-rotated",
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    };
+    const secrets = {
+      load: vi.fn(async () => JSON.stringify(adoptedMaterial)),
+      put: vi.fn(),
+    };
+    const onPersisted = vi.fn();
+    const broker = new McpOAuthBroker(prisma as never, secrets as never, TEST_NETWORK);
+    const provider = await broker.providerFor(
+      {
+        id: "server-1",
+        endpoint: "https://mcp.example.test/mcp",
+        secretId: "secret-old",
+      },
+      { spaceId: "workspace-1", userId: "user-1" },
+      {
+        material: {
+          oauth: {
+            tokens: {
+              access_token: "expired-access",
+              refresh_token: "old-refresh",
+              token_type: "Bearer",
+              expires_in: 60,
+            },
+            obtainedAt: Date.now() - 120_000,
+          },
+        },
+        secretId: "secret-old",
+      },
+      onPersisted,
+    );
+    if (!provider) throw new Error("expected an OAuth provider");
+
+    const tokens = await provider.tokens();
+
+    expect(tokens?.access_token).toBe("rotated-access");
+    expect(secrets.put).not.toHaveBeenCalled();
+    expect(onPersisted).toHaveBeenCalledWith({
+      id: "secret-rotated",
+      ref: "ref-rotated",
+      material: adoptedMaterial,
+    });
   });
 
   it("rejects redirects during OAuth discovery instead of following them", async () => {
@@ -4993,5 +5043,152 @@ describe("disconnecting an organization server", () => {
     expect(where.userId).toBeUndefined();
     expect(where.OR).toEqual(expect.any(Array));
     expect(tx.mcpServer.update).toHaveBeenCalled();
+  });
+});
+
+describe("McpOAuthBroker.inspectOAuthRequirements", () => {
+  const ENDPOINT = "https://mail.example.test/mcp";
+  const ISSUER = "https://accounts.google.com";
+
+  function stubDiscovery(metadata: Record<string, unknown> | null) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = logicalHref(input, init);
+        if (url === "https://mail.example.test/.well-known/oauth-protected-resource/mcp") {
+          return Response.json({
+            resource: ENDPOINT,
+            authorization_servers: [ISSUER],
+          });
+        }
+        if (
+          url === `${ISSUER}/.well-known/oauth-authorization-server` ||
+          url === `${ISSUER}/.well-known/openid-configuration`
+        ) {
+          if (!metadata) return new Response(null, { status: 404 });
+          return Response.json(metadata);
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+  }
+
+  function makeBroker(defaultClients?: McpOAuthDefaultClients) {
+    return new McpOAuthBroker(
+      {} as never,
+      {} as never,
+      TEST_NETWORK,
+      false,
+      undefined,
+      fixedMcpOAuthDefaultClients(defaultClients),
+    );
+  }
+
+  it("reports oauthClientRequired when the authorization server lacks registration_endpoint", async () => {
+    stubDiscovery({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/authorize`,
+      token_endpoint: `${ISSUER}/token`,
+      response_types_supported: ["code"],
+    });
+    const broker = makeBroker();
+    expect(await broker.inspectOAuthRequirements(ENDPOINT)).toEqual({
+      oauthClientRequired: true,
+      authorizationServer: ISSUER,
+    });
+  });
+
+  it("reports oauthClientRequired when registration auth methods are all unsupported", async () => {
+    stubDiscovery({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/authorize`,
+      token_endpoint: `${ISSUER}/token`,
+      registration_endpoint: `${ISSUER}/register`,
+      token_endpoint_auth_methods_supported: ["private_key_jwt"],
+      response_types_supported: ["code"],
+    });
+    const broker = makeBroker();
+    expect(await broker.inspectOAuthRequirements(ENDPOINT)).toEqual({
+      oauthClientRequired: true,
+      authorizationServer: ISSUER,
+    });
+  });
+
+  it("reports oauthClientRequired false when dynamic client registration is supported", async () => {
+    stubDiscovery({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/authorize`,
+      token_endpoint: `${ISSUER}/token`,
+      registration_endpoint: `${ISSUER}/register`,
+      token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
+      response_types_supported: ["code"],
+    });
+    const broker = makeBroker();
+    expect(await broker.inspectOAuthRequirements(ENDPOINT)).toEqual({
+      oauthClientRequired: false,
+      authorizationServer: ISSUER,
+    });
+  });
+
+  it("suppresses oauthClientRequired when a deployment default client covers the server", async () => {
+    stubDiscovery({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/authorize`,
+      token_endpoint: `${ISSUER}/token`,
+      response_types_supported: ["code"],
+    });
+    const defaults = parseMcpOAuthDefaultClients(
+      JSON.stringify({
+        [ISSUER]: {
+          client_id: "default-client-id",
+          client_secret: "default-client-secret",
+          servers: ["https://mail.example.test"],
+        },
+      }),
+    );
+    const broker = makeBroker(defaults);
+    expect(await broker.inspectOAuthRequirements(ENDPOINT)).toEqual({
+      oauthClientRequired: false,
+      authorizationServer: ISSUER,
+    });
+  });
+
+  it("degrades safely without throwing on network errors or malformed URLs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("network down");
+      }),
+    );
+    const broker = makeBroker();
+    expect(await broker.inspectOAuthRequirements(ENDPOINT)).toEqual({
+      oauthClientRequired: false,
+      authorizationServer: null,
+    });
+    expect(await broker.inspectOAuthRequirements("not-a-url")).toEqual({
+      oauthClientRequired: false,
+      authorizationServer: null,
+    });
+  });
+
+  it("carries authorizationServer on McpOAuthClientRequiredError and exposes discovered issuer in summary", async () => {
+    const error = await rejectedOAuthBegin(null);
+    expect(error).toBeInstanceOf(McpOAuthClientRequiredError);
+    expect((error as McpOAuthClientRequiredError).authorizationServer).toBe(
+      "https://auth.example.test",
+    );
+    const secrets = {
+      load: vi.fn(async () =>
+        JSON.stringify({
+          oauth: {
+            discoveryState: { authorizationServerUrl: "https://accounts.google.com" },
+          },
+        }),
+      ),
+    };
+    const broker = new McpOAuthBroker({} as never, secrets as never, TEST_NETWORK);
+    const summary = await broker.summaryForCiphertext("cipher", "rec-1", ENDPOINT);
+    expect(summary.authorizationServer).toBe("https://accounts.google.com");
+    expect(summary.status).toBe("reconnect");
   });
 });

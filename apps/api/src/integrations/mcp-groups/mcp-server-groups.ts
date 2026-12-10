@@ -114,7 +114,7 @@ export function chosenServers(
 }
 
 /** The client a group would sign in with, as the OAuth broker takes it. */
-export type McpOperatorClient = {
+type McpOperatorClient = {
   clientId: string;
   clientSecret?: string;
   scope: string;

@@ -35,6 +35,7 @@ import { NativeSwitch } from "../../components/native/native-switch";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import type { MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
+import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { formRead, queryClient, targetRpcQuery, useSave } from "../../lib/query/query";
@@ -100,6 +101,7 @@ export default function ModelSettingsScreen() {
 
 function ModelSettingsForm(route: ModelRoute) {
   const { credentialId, modelId, spaceId } = route;
+  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createModelsStyles);
   const router = useRouter();
   const { t } = useLingui();
@@ -156,9 +158,28 @@ function ModelSettingsForm(route: ModelRoute) {
 
   const entry = loaded?.entry;
   const title = entry?.label ?? modelId;
-  useScreenHeader({ title: title || undefined });
+  const form = loaded ? settingsForm(loaded) : undefined;
+  useScreenHeader({
+    title: title || undefined,
+    action: form?.dirty ? { label: t`Save`, busy: pending, onPress: () => save() } : null,
+  });
 
-  if (!loaded) {
+  function settingsForm(shown: NonNullable<ModelRead>) {
+    const { credential } = shown;
+    const thinkingLevels = modelSettingsThinkingLevels(credential, shown.entry);
+    const own = credentialModelSettings(credential, modelId);
+    const saved = modelSettingsFields(own, shown.entry, {
+      level: modelDefaultThinkingLevel(credential, modelId),
+      levels: thinkingLevels,
+    });
+    const fields = draft?.on === shown ? draft.fields : saved;
+    const dirty = (Object.keys(fields) as (keyof ModelSettingsFields)[]).some(
+      (key) => fields[key] !== saved[key],
+    );
+    return { thinkingLevels, own, saved, fields, dirty };
+  }
+
+  if (!loaded || !form) {
     return (
       <SafeAreaView edges={["bottom"]} style={[styles.screen, styles.centered]}>
         {error ? (
@@ -173,16 +194,7 @@ function ModelSettingsForm(route: ModelRoute) {
   const shown = loaded;
   const { credential } = shown;
   const provider = credential.provider;
-  const thinkingLevels = modelSettingsThinkingLevels(credential, entry);
-  const own = credentialModelSettings(credential, modelId);
-  const saved = modelSettingsFields(own, entry, {
-    level: modelDefaultThinkingLevel(credential, modelId),
-    levels: thinkingLevels,
-  });
-  const fields = draft?.on === shown ? draft.fields : saved;
-  const dirty = (Object.keys(fields) as (keyof ModelSettingsFields)[]).some(
-    (key) => fields[key] !== saved[key],
-  );
+  const { thinkingLevels, own, saved, fields } = form;
   const runs = credential.modelDefaults?.[modelId];
   const defaults = modelSettingsDefaults(provider, entry, runs);
   const capabilities = modelCapabilitiesConfigurable(provider, entry);
@@ -224,6 +236,7 @@ function ModelSettingsForm(route: ModelRoute) {
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
       <ScrollView
+        style={sideInsets}
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
         keyboardDismissMode="on-drag"
@@ -277,14 +290,6 @@ function ModelSettingsForm(route: ModelRoute) {
             onChangeText={(maxImagesPerPrompt) => update({ maxImagesPerPrompt })}
             maxLength={4}
             busy={pending}
-          />
-        ) : null}
-        {dirty ? (
-          <NativeActionButton
-            disabled={pending}
-            label={pending ? t`Saving…` : t`Save`}
-            onPress={save}
-            style={{ marginTop: 12 }}
           />
         ) : null}
         {modelHasOwnSettings(credential, modelId) ? (

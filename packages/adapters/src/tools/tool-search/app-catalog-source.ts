@@ -24,6 +24,7 @@ const words = (text: string) =>
 export function appCatalogSource(
   providers: readonly ManagedConnectorProvider[],
   context: AdapterContext,
+  connectable: (slug: string) => boolean = () => true,
 ): ToolSearchSource {
   const catalog = async () => {
     const results = await Promise.all(
@@ -33,6 +34,7 @@ export function appCatalogSource(
     );
     const entries = results
       .flatMap((result) => result ?? [])
+      .filter((entry) => connectable(entry.slug))
       .map((entry) =>
         context.connectedConnections?.some(
           (account) =>

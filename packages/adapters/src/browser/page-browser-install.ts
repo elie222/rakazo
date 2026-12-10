@@ -69,7 +69,7 @@ export function installPageBrowserFilesCommand(): string {
     "set -eu",
     `if [ "$(cat /usr/local/lib/rakazo/page-browser.version 2>/dev/null)" = ${version} ]; then exit 0; fi`,
     asRoot,
-    `printf '%s' ${shellQuote(archive)} | base64 -d | $root python3 -c ${shellQuote(unpack)}`,
+    `printf '%s' ${shellQuote(archive)} | base64 -d | $root python3 -I -c ${shellQuote(unpack)}`,
   ].join("\n");
 }
 

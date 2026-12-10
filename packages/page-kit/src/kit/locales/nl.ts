@@ -39,6 +39,8 @@ export const nl: Messages = {
   asOf: "Per {date}",
   updating: "Bezig met bijwerken…",
   refreshFailed: "Vernieuwen mislukt, laatste waarde getoond",
+  refresh: "Vernieuwen",
+  notConnected: "Koppel de app om live gegevens te zien",
   noDataToChart: "Geen gegevens voor de grafiek",
   noData: "Geen gegevens",
   edge: "{from} naar {to}",
