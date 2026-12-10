@@ -126,24 +126,6 @@ it("lets the current bot owner view and withdraw a share submitted by a previous
   expect(withdrawn).toHaveBeenCalledWith({ where: { botId: "bot-1" } });
 });
 
-it("holds the bot while it checks the owner and reads the requests, so a handover waits", async () => {
-  const order: string[] = [];
-  const { db, tx } = fakeDb("Write calm digests.");
-  tx.$executeRaw.mockImplementation(async () => order.push("hold bot"));
-  tx.bot.findFirst = async () => {
-    order.push("check owner");
-    return bot("Write calm digests.");
-  };
-  tx.botTemplateShare.findMany.mockImplementation(async () => {
-    order.push("read requests");
-    return [];
-  });
-
-  await botTemplateSharing(db, actor, "bot-1");
-
-  expect(order).toEqual(["hold bot", "check owner", "read requests"]);
-});
-
 it("lets the owner stop sharing an archived bot", async () => {
   const withdrawn = vi.fn(async () => ({ count: 1 }));
   const db = {
@@ -235,7 +217,7 @@ it("leaves out a request whose stored template can no longer be read, and lists 
   ];
   const db = { botTemplateShare: { findMany } } as unknown as PrismaClient;
 
-  expect((await listBotTemplateShares(db, "pending")).items.map((share) => share.id)).toEqual([
+  expect((await listBotTemplateShares(db, "pending")).map((share) => share.id)).toEqual([
     "share-2",
   ]);
 });
@@ -326,46 +308,6 @@ it("refuses to share text holding a token the log redactor does not recognize", 
     code: "template_personal_details",
   });
   expect(tx.botTemplateShare.create).not.toHaveBeenCalled();
-});
-
-it("locks the bot before the request when reviewing, as sharing and withdrawing do", async () => {
-  const locked: string[] = [];
-  const template = {
-    name: "Digest",
-    summary: "A digest",
-    sample: "Friday",
-    description: "",
-    instructions: "Hi.",
-    skills: [],
-    routines: [],
-    apps: [],
-  };
-  const row = {
-    id: "share-1",
-    botId: "bot-1",
-    templateId: "shared-1",
-    status: "pending",
-    reason: null,
-    template,
-    createdAt: new Date("2027-01-01T00:00:00.000Z"),
-  };
-  const db = {
-    $transaction: async (work: (client: unknown) => Promise<unknown>) =>
-      work({
-        $executeRaw: async (strings: TemplateStringsArray) => {
-          locked.push(strings.join("?").includes("FROM bots") ? "bot" : "request");
-          return 0;
-        },
-        botTemplateShare: {
-          findUnique: async () => row,
-          update: async () => ({ ...row, status: "rejected" }),
-        },
-      }),
-  } as unknown as PrismaClient;
-
-  await reviewBotTemplateShare(db, { id: "share-1", decision: "reject", reason: "No." });
-
-  expect(locked).toEqual(["bot", "request"]);
 });
 
 it("resolves forced skills, skips shorter personal matches for longer visible skills, and deduplicates user skills", async () => {
@@ -483,32 +425,4 @@ it("refuses to share a bare random token such as a webhook key", async () => {
 
   await expect(refused).rejects.toMatchObject({ code: "template_personal_details" });
   expect(tx.botTemplateShare.create).not.toHaveBeenCalled();
-});
-
-it("names the longer skills a share leaves out, so their mentions are not rewritten to a shorter one", async () => {
-  const db = {
-    bot: { findFirst: async () => bot("Use @Garden Tools weekly, then @Garden") },
-    routine: { findMany: async () => [] },
-    agentSkill: {
-      findMany: async () => [
-        {
-          name: "Garden Tools",
-          source: "plugin",
-          organizationId: null,
-          content: "---\nname: Garden Tools\ndescription: Plugin\n---\nSteps",
-        },
-        {
-          name: "Garden",
-          source: "user",
-          organizationId: null,
-          content: "---\nname: Garden\ndescription: Mine\n---\nPersonal steps",
-        },
-      ],
-    },
-  } as unknown as PrismaClient;
-
-  const draft = await botTemplateDraft(db, actor, "bot-1");
-
-  expect(draft.skills.map((skill) => skill.name)).toEqual(["Garden"]);
-  expect(draft.leftOutSkills).toEqual(["Garden Tools"]);
 });

@@ -72,12 +72,6 @@ async function ownBot(
   return bot;
 }
 
-/**
- * What sharing the bot would list: its name, description and instructions, its scheduled
- * routines, and the person's own skills those mention by `@Name` or force at the start of a
- * routine prompt. Memory, chats, files, connections, keys, models and approvals have no place in a
- * template.
- */
 function hasValidRecurringCrons(crons: readonly string[]): boolean {
   const now = new Date();
   for (const cron of crons) {
@@ -91,6 +85,12 @@ function hasValidRecurringCrons(crons: readonly string[]): boolean {
   return true;
 }
 
+/**
+ * What sharing the bot would list: its name, description and instructions, its scheduled
+ * routines, and the person's own skills those mention by `@Name` or force at the start of a
+ * routine prompt. Memory, chats, files, connections, keys, models and approvals have no place in a
+ * template.
+ */
 export async function botTemplateDraft(
   prisma: DraftDb,
   actor: Actor,
@@ -152,23 +152,12 @@ export async function botTemplateDraft(
       return entry.success ? [entry.data] : [];
     })
     .slice(0, MAX_SKILLS);
-  const kept = new Set(skills.map((skill) => skill.name.toLowerCase()));
-  const leftOutSkills = [
-    ...new Map(
-      mentionedNames
-        .filter((name) => !kept.has(name.toLowerCase()))
-        .map((name) => [name.toLowerCase(), name]),
-    ).values(),
-  ]
-    .filter((name) => name.length <= 64)
-    .slice(0, 20);
   return {
     name: bot.name,
     description: bot.description,
     instructions: bot.instructions,
     skills,
     routines,
-    ...(leftOutSkills.length ? { leftOutSkills } : {}),
   };
 }
 
@@ -370,92 +359,19 @@ export async function anySharedAsTemplate(prisma: PrismaClient, botIds: string[]
   return share !== null;
 }
 
-const LIST_SHARES_PAGE_SIZE = 200;
-const LIST_SHARES_MAX_BATCHES = 10;
+const MAX_LISTED_SHARES = 200;
 
-type ShareKeysetCursor = { ts: Date; id: string };
-
-function encodeShareCursor(row: BotTemplateShareRow, status: BotTemplateShareStatus): string {
-  const ts = status === "pending" ? row.createdAt : (row.reviewedAt ?? row.createdAt);
-  return `${ts.toISOString()}|${row.id}`;
-}
-
-function decodeShareCursor(cursor: string): ShareKeysetCursor {
-  const sep = cursor.indexOf("|");
-  if (sep <= 0 || sep === cursor.length - 1) {
-    throw new ClientError("BAD_REQUEST", "Invalid pagination cursor.");
-  }
-  const ts = new Date(cursor.slice(0, sep));
-  const id = cursor.slice(sep + 1);
-  if (Number.isNaN(ts.getTime()) || !id) {
-    throw new ClientError("BAD_REQUEST", "Invalid pagination cursor.");
-  }
-  return { ts, id };
-}
-
+/** Requests waiting oldest first, so none is left behind; reviewed ones newest decision first. */
 export async function listBotTemplateShares(
   prisma: PrismaClient,
   status: BotTemplateShareStatus,
-  cursor?: string,
-): Promise<{ items: BotTemplateShare[]; nextCursor: string | null }> {
-  const orderBy =
-    status === "pending"
-      ? [{ createdAt: "asc" as const }, { id: "asc" as const }]
-      : [{ reviewedAt: "desc" as const }, { id: "asc" as const }];
-  const results: BotTemplateShare[] = [];
-  let keyset = cursor ? decodeShareCursor(cursor) : undefined;
-  let lastCursor: string | null = null;
-  let hasMore = false;
-  for (
-    let batch = 0;
-    batch < LIST_SHARES_MAX_BATCHES && results.length < LIST_SHARES_PAGE_SIZE;
-    batch += 1
-  ) {
-    const cursorWhere = keyset
-      ? status === "pending"
-        ? {
-            OR: [{ createdAt: { gt: keyset.ts } }, { createdAt: keyset.ts, id: { gt: keyset.id } }],
-          }
-        : {
-            OR: [
-              { reviewedAt: { lt: keyset.ts } },
-              { reviewedAt: keyset.ts, id: { gt: keyset.id } },
-            ],
-          }
-      : {};
-    const rows = await prisma.botTemplateShare.findMany({
-      where: { status, ...cursorWhere },
-      orderBy,
-      take: LIST_SHARES_PAGE_SIZE + 1,
-    });
-    const pageHasMore = rows.length > LIST_SHARES_PAGE_SIZE;
-    const pageRows = pageHasMore ? rows.slice(0, LIST_SHARES_PAGE_SIZE) : rows;
-    for (const row of pageRows) {
-      const parsed = readable([row], shareDto)[0];
-      lastCursor = encodeShareCursor(row, status);
-      keyset = {
-        ts: status === "pending" ? row.createdAt : (row.reviewedAt ?? row.createdAt),
-        id: row.id,
-      };
-      if (parsed) {
-        results.push(parsed);
-        if (results.length >= LIST_SHARES_PAGE_SIZE) {
-          hasMore = pageHasMore || row !== pageRows.at(-1);
-          break;
-        }
-      }
-    }
-    if (results.length >= LIST_SHARES_PAGE_SIZE) break;
-    if (!pageHasMore) {
-      hasMore = false;
-      break;
-    }
-    hasMore = true;
-  }
-  return {
-    items: results,
-    nextCursor: hasMore ? lastCursor : null,
-  };
+): Promise<BotTemplateShare[]> {
+  const rows = await prisma.botTemplateShare.findMany({
+    where: { status },
+    orderBy: status === "pending" ? { createdAt: "asc" } : { reviewedAt: "desc" },
+    take: MAX_LISTED_SHARES,
+  });
+  return readable(rows, shareDto);
 }
 
 /**

@@ -325,13 +325,8 @@ describeIntegration("bot templates", () => {
 
     const admin = await signup(app, adminEmail);
     await db.user.update({ where: { email: adminEmail }, data: { emailVerified: true } });
-    const queue = await rpc<{ items: BotTemplateShare[]; nextCursor: string | null }>(
-      app,
-      admin,
-      "bots/templateShares",
-      {},
-    );
-    expect(queue.items.map((item) => item.id)).toContain(pending.id);
+    const queue = await rpc<BotTemplateShare[]>(app, admin, "bots/templateShares", {});
+    expect(queue.map((item) => item.id)).toContain(pending.id);
     await rpc(app, admin, "bots/reviewTemplateShare", { id: pending.id, decision: "approve" });
 
     const [first] = await listed();

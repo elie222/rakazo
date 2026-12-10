@@ -52,8 +52,6 @@ export const BotTemplateSchema = z.strictObject({
     .max(5),
   /** Connection catalog slugs; the bot asks for any that are missing and works without them. */
   apps: z.array(slug).max(6),
-  /** Skills the sharer's routines mention that the template leaves out, so a shorter name never stands in for them. */
-  leftOutSkills: z.array(z.string().min(1).max(64)).max(20).optional(),
 });
 export type BotTemplate = z.infer<typeof BotTemplateSchema>;
 

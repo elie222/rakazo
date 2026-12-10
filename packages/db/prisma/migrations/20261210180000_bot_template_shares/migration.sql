@@ -18,8 +18,7 @@ CREATE TABLE "bot_template_shares" (
 
 CREATE INDEX "bot_template_shares_botId_status_idx" ON "bot_template_shares"("botId", "status");
 CREATE INDEX "bot_template_shares_templateId_status_idx" ON "bot_template_shares"("templateId", "status");
-CREATE INDEX "bot_template_shares_status_createdAt_idx" ON "bot_template_shares"("status", "createdAt");
-CREATE INDEX "bot_template_shares_userId_idx" ON "bot_template_shares"("userId");
+CREATE INDEX "bot_template_shares_status_reviewedAt_idx" ON "bot_template_shares"("status", "reviewedAt" DESC);
 
 ALTER TABLE "bot_template_shares" ADD CONSTRAINT "bot_template_shares_botId_fkey" FOREIGN KEY ("botId") REFERENCES "bots"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "bot_template_shares" ADD CONSTRAINT "bot_template_shares_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;

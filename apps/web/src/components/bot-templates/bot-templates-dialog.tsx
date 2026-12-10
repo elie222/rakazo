@@ -255,7 +255,7 @@ function TemplateDetail({
           <p className="truncate text-body text-muted-foreground">{summary}</p>
           {template.community ? (
             <p className="truncate text-body-sm text-muted-foreground">
-              <Trans>Shared on this server, version {template.version}</Trans>
+              <Trans>Shared on this server</Trans>
             </p>
           ) : null}
         </div>

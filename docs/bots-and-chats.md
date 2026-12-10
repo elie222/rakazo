@@ -37,7 +37,7 @@ approvals. A bot whose text holds keys, secrets, email addresses or home folder 
 sent; an admin still reads everything else before approving, so leave other private details out.
 
 Once an admin approves it under **Admin** > **Shared bots**, it shows for everyone on the server in
-**Bot templates** under **Shared on this server**, with its version. Send it again after a change and
+**Bot templates** under **Shared on this server**. Send it again after a change and
 the listed version stays until the new one is approved. **Stop sharing** takes it down, and archiving
 the bot hides it until you restore the bot; bots people already made from it stay.
 

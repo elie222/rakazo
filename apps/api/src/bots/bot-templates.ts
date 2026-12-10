@@ -206,13 +206,6 @@ export async function createBotFromTemplate<PreparedKey>(
           reusedRows.push(row);
         }
       }
-      // A skill the sharer used but left out keeps its own name, so a shorter exported name is
-      // never read into a routine that mentions it.
-      for (const name of template.leftOutSkills ?? []) {
-        if (!template.skills.some((skill) => skill.name.toLowerCase() === name.toLowerCase())) {
-          reused.set(name, name);
-        }
-      }
       built.plan.skills = built.plan.skills.filter((skill) => !reused.has(skill.id));
       request.selection.skills = built.plan.skills.map((skill) => skill.id);
       // Renamed in the write, in one pass with every other name, so `@garden tools` is never

@@ -5,7 +5,12 @@ import type {
   BotTemplateShareStatus,
   ReviewBotTemplateShare,
 } from "@rakazo/contracts";
-import { botTemplateInstructionsText, botTemplateSkillText, formatCron } from "@rakazo/core";
+import {
+  botTemplateInstructionsText,
+  botTemplateSkillText,
+  followStream,
+  formatCron,
+} from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import {
   Button,
@@ -23,11 +28,10 @@ import {
   Textarea,
   toast,
 } from "@rakazo/ui-web";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
-import { followStream } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorDetails, errorText } from "../../lib/query/user-error";
@@ -92,13 +96,7 @@ export function SharedBotsPanel() {
   const [status, setStatus] = useState<BotTemplateShareStatus>("pending");
   const [rejecting, setRejecting] = useState<BotTemplateShare | null>(null);
   const [reason, setReason] = useState("");
-  const shares = useInfiniteQuery(
-    queries.bots.templateShares.infiniteOptions({
-      input: (cursor: string | undefined) => ({ status, cursor }),
-      initialPageParam: undefined,
-      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    }),
-  );
+  const shares = useQuery(queries.bots.templateShares.queryOptions({ input: { status } }));
   // This page opens outside the shell, whose stream reads these again for the rest of the app.
   const subscribe = queries.notifications.subscribe.call;
   useEffect(
@@ -134,20 +132,7 @@ export function SharedBotsPanel() {
     review.run({ id: rejecting.id, decision: "reject", reason: reason.trim() });
   }
 
-  const list = shares.data?.pages.flatMap((page) => page.items) ?? [];
-  const loadError = shares.isError ? (
-    <ErrorNotice error={errorDetails(shares.error, t`Couldn't load shared bots`)}>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() =>
-          void (shares.isFetchNextPageError ? shares.fetchNextPage() : shares.refetch())
-        }
-      >
-        <Trans>Retry</Trans>
-      </Button>
-    </ErrorNotice>
-  ) : null;
+  const list = shares.data ?? [];
 
   return (
     <div data-testid="bot-template-shares" className="space-y-6">
@@ -170,7 +155,11 @@ export function SharedBotsPanel() {
           <Spinner className="size-5 text-muted-foreground" aria-label={t`Loading…`} />
         </div>
       ) : shares.isError && list.length === 0 ? (
-        loadError
+        <ErrorNotice error={errorDetails(shares.error, t`Couldn't load shared bots`)}>
+          <Button variant="outline" size="sm" onClick={() => void shares.refetch()}>
+            <Trans>Retry</Trans>
+          </Button>
+        </ErrorNotice>
       ) : list.length === 0 ? (
         <p className="text-body text-muted-foreground">
           <Trans>No shared bots</Trans>
@@ -244,21 +233,6 @@ export function SharedBotsPanel() {
           ))}
         </ul>
       )}
-      {shares.isError && list.length > 0 ? (
-        // A later read failed (Load more, or reading the list again): the requests above stay.
-        loadError
-      ) : shares.hasNextPage ? (
-        <div className="flex justify-center">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={shares.isFetchingNextPage}
-            onClick={() => void shares.fetchNextPage()}
-          >
-            {shares.isFetchingNextPage ? <Trans>Loading…</Trans> : <Trans>Load more</Trans>}
-          </Button>
-        </div>
-      ) : null}
 
       <Dialog
         open={rejecting !== null}

@@ -178,7 +178,7 @@ export default function SettingsLayout() {
       <Stack.Screen name="skills" options={glassHeaderOptions(t`Skills`)} />
       <Stack.Screen name="bot-templates" options={glassHeaderOptions(t`Bot templates`)} />
       <Stack.Screen
-        name="share-bot-template"
+        name="bot-templates/share"
         options={{
           ...glassHeaderOptions(t`Share as template`),
           contentStyle: { backgroundColor: native.groupedPage },

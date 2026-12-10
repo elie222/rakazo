@@ -44,15 +44,17 @@ export function ShareBotTemplateDialog({ botId, onClose }: { botId: string; onCl
         if (!next) onClose();
       }}
     >
-      <DialogContent size="lg" className="bg-card" data-testid="share-bot-template-dialog">
+      <DialogContent
+        className="max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-xl"
+        data-testid="share-bot-template-dialog"
+      >
         <DialogHeader>
           <DialogTitle>
             <Trans>Share as template</Trans>
           </DialogTitle>
           <DialogDescription>
             <Trans>
-              Shares the instructions, scheduled routines and the skills they mention, never chats,
-              memory, files or connections. An admin reviews it first.
+              Chats, memory, files and connections stay private. An admin reviews it first.
             </Trans>
           </DialogDescription>
         </DialogHeader>
@@ -118,7 +120,7 @@ function ShareForm({
   }
 
   return (
-    <form onSubmit={submit} className="min-h-0 space-y-5 overflow-y-auto">
+    <form onSubmit={submit} className="space-y-5">
       {latest?.status === "pending" ? (
         <Notice tone="warning">
           <Trans>Waiting for an admin to review it.</Trans>
@@ -127,10 +129,9 @@ function ShareForm({
         <Notice tone="error">
           <Trans>Not approved: {latest.reason}</Trans>
         </Notice>
-      ) : null}
-      {listed ? (
+      ) : listed ? (
         <Notice tone="success">
-          <Trans>Listed in Bot templates. Changes show once an admin approves them.</Trans>
+          <Trans>Listed in Bot templates.</Trans>
         </Notice>
       ) : null}
       <Field>
@@ -166,8 +167,8 @@ function ShareForm({
         {latest || listed ? (
           <Button
             type="button"
-            variant="ghost"
-            className="me-auto text-destructive"
+            variant="destructive-secondary"
+            className="sm:me-auto"
             disabled={pending}
             onClick={() => stop.run(botId)}
           >

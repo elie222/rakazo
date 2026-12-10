@@ -75,8 +75,8 @@ export function useBotProfileActions(
           {
             id: "share-template",
             text: t`Share as template`,
-            icon: "square.and.arrow.up.on.square",
-            onPress: () => router.push({ pathname: "/share-bot-template", params: { botId } }),
+            icon: "square.and.arrow.up.on.square" as const,
+            onPress: () => router.push({ pathname: "/bot-templates/share", params: { botId } }),
           },
         ]
       : []),

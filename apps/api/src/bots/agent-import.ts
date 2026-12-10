@@ -67,8 +67,8 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { requestDigest } from "./agent-import-digest.js";
-import { importedSkillNames, RENAMED_INSTRUCTIONS_TOO_LONG } from "./agent-import-skill-names.js";
 import type { ImportRecord } from "./agent-import-setup.js";
+import { importedSkillNames, RENAMED_INSTRUCTIONS_TOO_LONG } from "./agent-import-skill-names.js";
 
 export { agentImportSetupState } from "./agent-import-setup.js";
 

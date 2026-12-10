@@ -47,7 +47,7 @@ export function botTemplateRoutes(ctx: RouterContext) {
     }),
     templateShares: authed.bots.templateShares.handler(async ({ context, input }) => {
       await requireAdmin(deps, context.actor.userId);
-      return listBotTemplateShares(deps.prisma, input.status, input.cursor);
+      return listBotTemplateShares(deps.prisma, input.status);
     }),
     reviewTemplateShare: authed.bots.reviewTemplateShare.handler(async ({ context, input }) => {
       await requireAdmin(deps, context.actor.userId);

@@ -22,7 +22,7 @@ const UNCOVERED: Record<string, string> = {
   "model-settings": "opens only for a model the catalog cannot describe; the fixtures connect none",
   pair: "requires a desktop This computer pairing code; the catalog fixtures run without a desktop host",
   share: "Android only: iOS has no share extension yet",
-  "share-bot-template":
+  "bot-templates/share":
     "opens from a bot's own menu with its id; the catalog flow does not open one yet",
   "this-phone": "Android only: iOS has no app usage action yet",
 };

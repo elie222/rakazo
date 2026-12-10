@@ -1,4 +1,3 @@
-import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/native";
 import type { Bot, BotTemplateListing } from "@rakazo/contracts";
@@ -115,9 +114,7 @@ function TemplateDetail({
           </Text>
           <Text style={styles.secondary}>{summary}</Text>
           {template.community ? (
-            <Text style={styles.secondary}>
-              {t`Shared on this server, version ${ph({ version: template.version })}`}
-            </Text>
+            <Text style={styles.secondary}>{t`Shared on this server`}</Text>
           ) : null}
         </View>
       </View>
