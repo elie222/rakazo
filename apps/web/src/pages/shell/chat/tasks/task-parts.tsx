@@ -1,8 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { TaskThread, TaskThreadState } from "@rakazo/core";
 import { BotAvatar } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import type { ReactNode } from "react";
-import type { TaskBot, TaskThread, TaskThreadState } from "./task-model";
+import type { TaskBot } from "./task-model";
 
 /** Only a question waiting on the reader and a failure take a colour. */
 export function stateTone(state: TaskThreadState) {

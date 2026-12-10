@@ -1,16 +1,17 @@
 import { Plural, Trans } from "@lingui/react/macro";
+import type { HelperBlock, TaskThread, TaskThreadState } from "@rakazo/core";
+import { taskDisplayState, taskThreadState } from "@rakazo/core";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import type { HelperBlock, TaskThread, TaskThreadState } from "./task-model";
-import { displayState, taskThreadState, useTaskThreads } from "./task-model";
+import { useTaskThreads } from "./task-model";
 import { StateLabel, stateTone } from "./task-parts";
 
 /** The task's latest state, whichever of its cards this line sits on. */
 function rowState(block: HelperBlock, threads: ReturnType<typeof useTaskThreads>): TaskThreadState {
   const task = threads?.tasks?.get(block.agentId);
-  return displayState(
+  return taskDisplayState(
     task ?? { agentId: block.agentId, run: taskThreadState(block) },
     new Set(threads?.resolved),
   );

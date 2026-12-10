@@ -28,6 +28,7 @@ interface TableSpec {
     | "nativeCalendarRequest"
     | "routineItem"
     | "pageReaderState"
+    | "collectionRecord"
     | "task";
   /** Scans return them in this order as `values`. */
   columns: string[];
@@ -81,6 +82,20 @@ const TABLES: TableSpec[] = [
       FROM page_reader_states WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
     writePlaintext: (id, row) => Prisma.sql`
       UPDATE page_reader_states SET "values" = ${JSON.stringify(row.values)}::jsonb WHERE id = ${id}`,
+  },
+  {
+    model: "CollectionRecord",
+    delegate: "collectionRecord",
+    columns: ["values"],
+    json: true,
+    updatedAt: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array("values") AS values, "spaceId", "collectionId" AS owner,
+        "searchTokens" IS NOT NULL AS tokens
+      FROM collection_records WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) => Prisma.sql`
+      UPDATE collection_records SET "values" = ${JSON.stringify(row.values)}::jsonb,
+        "searchTokens" = ARRAY[]::INTEGER[] WHERE id = ${id}`,
   },
   {
     model: "MeetingSession",
@@ -277,8 +292,9 @@ async function needsWork(
 ): Promise<boolean> {
   const ids = keyIds(table, row.values);
   if (mode === "decrypt") return ids.length > 0 || row.tokens === true;
-  const plaintext = row.values.some((value) =>
-    table.json ? jsonNeedsSealing(value) : !isCiphertext(value),
+  // An empty column has nothing to seal; rewrite() skips it as well.
+  const plaintext = row.values.some(
+    (value) => value != null && (table.json ? jsonNeedsSealing(value) : !isCiphertext(value)),
   );
   if (plaintext || row.tokens === false) return true;
   if (mode !== "reencrypt" || !row.spaceId) return false;
@@ -523,6 +539,12 @@ export async function contentEncryptionStatus(
     SELECT 'page_reader_states', count(*), count(*) FILTER (WHERE jsonb_array_length("values") > 0
       AND NOT jsonb_exists("values"->0, '$sealed'))
       FROM page_reader_states
+    UNION ALL
+    SELECT 'collection_records', count(*), count(*) FILTER (WHERE NOT CASE jsonb_typeof("values")
+      WHEN 'object' THEN jsonb_exists("values", '$sealed')
+      WHEN 'array' THEN jsonb_array_length("values") = 0 OR jsonb_exists("values"->0, '$sealed')
+      ELSE false END)
+      FROM collection_records
     UNION ALL
     SELECT 'phone_calls', count(*), count(*) FILTER (WHERE "toNumber" NOT LIKE 'rkz1:%'
       OR "toLabel" NOT LIKE 'rkz1:%' OR goal NOT LIKE 'rkz1:%' OR outcome NOT LIKE 'rkz1:%'

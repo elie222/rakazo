@@ -1,12 +1,13 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useNow } from "@rakazo/chat-ui/hooks";
+import type { TaskThread, TaskThreadState } from "@rakazo/core";
+import { taskDisplayState } from "@rakazo/core";
 import { OptionSelect, SectionHeading } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronDown, Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ArtifactTarget } from "../../../../lib/pages/artifact-open";
-import type { TaskBot, TaskThread, TaskThreadState } from "./task-model";
-import { displayState } from "./task-model";
+import type { TaskBot } from "./task-model";
 import { BotMark, iconButton, StateLabel, stateTone, taskBot } from "./task-parts";
 import type { TaskVoice } from "./task-reply-box";
 import { TaskThreadView } from "./task-thread-view";
@@ -25,6 +26,7 @@ export type PanelProps = {
     text: string,
     files: File[],
     clientNonce: string,
+    imageHandling?: "file",
   ) => Promise<unknown>;
   onShowInChat?: (messageId: string) => void;
   /** Dictation for the reply boxes; absent where the account can't dictate. */
@@ -126,7 +128,7 @@ function TaskThreadList({
         (!needle ||
           `${task.block.name}\n${task.block.task}`.toLocaleLowerCase(locale).includes(needle)),
     )
-    .map((task) => ({ task, state: displayState(task, resolved) }))
+    .map((task) => ({ task, state: taskDisplayState(task, resolved) }))
     .sort((a, b) => stateOrder[a.state] - stateOrder[b.state]);
   // Three plain groups: what waits on the reader, what is running, and what is over, folded away.
   const needsYou = shown.filter(

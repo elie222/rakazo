@@ -14,15 +14,16 @@ import {
   Field,
   FieldGroup,
   FieldLabel,
+  FormActions,
   Input,
   OptionSelect,
-  SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { MoreHorizontal, Plus } from "lucide-react";
 import { useId, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Notice } from "../../components/Notice";
+import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
 import { SettingsCard, SettingsGroup } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
@@ -59,8 +60,7 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
   const connections = read.data?.connections ?? [];
   return (
     <div className="space-y-4" data-testid="organization-models">
-      <Button variant="ghost" onClick={onBack}>{t`Back`}</Button>
-      <SectionHeading variant="heading">{t`Models`}</SectionHeading>
+      <SettingsPageHeader title={t`Models`} onBack={onBack} />
       {read.error || catalog.error ? (
         <Notice tone="error">
           {errorText(read.error ?? catalog.error)}
@@ -172,8 +172,7 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
                   required
                 />
               </Field>
-              <div className="flex gap-2">
-                <Button type="submit" disabled={save.pending || !provider}>{t`Add model`}</Button>
+              <FormActions>
                 <Button
                   type="button"
                   variant="ghost"
@@ -183,7 +182,8 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
                     setAdding(false);
                   }}
                 >{t`Cancel`}</Button>
-              </div>
+                <Button type="submit" disabled={save.pending || !provider}>{t`Add model`}</Button>
+              </FormActions>
             </FieldGroup>
           </form>
         </SettingsCard>

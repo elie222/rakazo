@@ -132,19 +132,35 @@ export function NativeInboxList<Item>({
   const room = width - column.left - column.right;
   const [measured, setMeasured] = useState<{ row: number; room: number }>();
   const rowWidth = measured && measured.row + room - measured.room;
-  const rowInsets = listRowInsets({
-    top: 0,
-    leading: column.left - sideInsets.left,
-    bottom: 0,
-    trailing: column.right - sideInsets.right,
-  });
-  const rowModifiers = (key: string): ViewModifier[] => [
-    rowInsets,
-    listRowSeparator("hidden"),
-    listRowBackground(native.page),
-    ...visibility(key),
-  ];
-  const rowContext = (key: string) => ({ modifiers: rowModifiers(key), width: rowWidth });
+  const leadingInset = column.left - sideInsets.left;
+  const trailingInset = column.right - sideInsets.right;
+  const rowInsets = useMemo(
+    () =>
+      listRowInsets({
+        top: 0,
+        leading: leadingInset,
+        bottom: 0,
+        trailing: trailingInset,
+      }),
+    [leadingInset, trailingInset],
+  );
+  const baseRowModifiers = useMemo<ViewModifier[]>(
+    () => [rowInsets, listRowSeparator("hidden"), listRowBackground(native.page)],
+    [rowInsets],
+  );
+  const rowContextCache = useMemo(
+    () => new Map<string, { modifiers: ViewModifier[]; width: number | undefined }>(),
+    // Re-create the cache only when shared row modifiers, width, or visibility callbacks change.
+    [baseRowModifiers, rowWidth, visibility],
+  );
+  const rowContext = (key: string) => {
+    let cached = rowContextCache.get(key);
+    if (!cached) {
+      cached = { modifiers: [...baseRowModifiers, ...visibility(key)], width: rowWidth };
+      rowContextCache.set(key, cached);
+    }
+    return cached;
+  };
   // Content around the rows (the activity strip, errors, the end of the list): hosted as is.
   const hosted = (key: string, content: ReactNode) => (
     <NativeListRowContext.Provider key={key} value={rowContext(key)}>

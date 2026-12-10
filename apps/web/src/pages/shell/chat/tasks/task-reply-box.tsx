@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import { newClientId } from "@rakazo/core";
-import { toast } from "@rakazo/ui-web";
-import { CornerDownLeft, Paperclip, Plus, X } from "lucide-react";
+import { isImageInputConfirmation, newClientId } from "@rakazo/core";
+import { Button, toast } from "@rakazo/ui-web";
+import { CornerDownLeft, FileIcon, Paperclip, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useCallSession } from "../../../../lib/calls/call-session";
 import { errorText } from "../../../../lib/query/user-error";
@@ -26,7 +26,12 @@ export function ReplyBox({
   attachFiles = false,
 }: {
   placeholder: string;
-  onSend?: (text: string, files: File[], clientNonce: string) => Promise<unknown>;
+  onSend?: (
+    text: string,
+    files: File[],
+    clientNonce: string,
+    imageHandling?: "file",
+  ) => Promise<unknown>;
   testId: string;
   /** Keeps the draft while another thread is open. */
   draftKey?: string;
@@ -38,6 +43,8 @@ export function ReplyBox({
   const [text, setText] = useState(saved?.text ?? "");
   const [files, setFiles] = useState<File[]>(saved?.files ?? []);
   const [sending, setSending] = useState(false);
+  // A recipient that cannot read an image refuses the draft; the reader may send it as a file.
+  const [imageRefusal, setImageRefusal] = useState<string | null>(null);
   // One send per draft: retrying the same draft asks the server for the message it may already hold.
   const draftNonce = useRef(saved?.nonce ?? newClientId());
   useEffect(() => {
@@ -48,6 +55,7 @@ export function ReplyBox({
   // An edited draft is a different message, so it gets its own send name.
   const edited = () => {
     draftNonce.current = newClientId();
+    setImageRefusal(null);
   };
   const fileInput = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -65,20 +73,25 @@ export function ReplyBox({
     },
   });
   const empty = !text.trim() && files.length === 0;
-  async function send() {
+  async function send(imageHandling?: "file") {
     const value = text.trim();
     if ((!value && files.length === 0) || !onSend || sending) return;
     setSending(true);
     try {
       const nonce = draftNonce.current;
-      await onSend(value, files, nonce);
+      await (imageHandling
+        ? onSend(value, files, nonce, imageHandling)
+        : onSend(value, files, nonce));
       // The box may have closed while it sent, so the sent draft is dropped here, not by the effect.
       if (draftKey && drafts.get(draftKey)?.nonce === nonce) drafts.delete(draftKey);
       draftNonce.current = newClientId();
       setText("");
       setFiles([]);
+      setImageRefusal(null);
     } catch (error) {
-      toast.error(errorText(error, t`Couldn't send. Try again.`));
+      const message = errorText(error, t`Couldn't send. Try again.`);
+      if (isImageInputConfirmation(error)) setImageRefusal(message);
+      else toast.error(message);
     } finally {
       setSending(false);
     }
@@ -188,6 +201,25 @@ export function ReplyBox({
           )}
         </div>
       </div>
+      {imageRefusal ? (
+        <div
+          role="alert"
+          className="flex flex-col items-start gap-2 px-3 pt-2 text-body-sm text-muted-foreground"
+        >
+          <p>{imageRefusal}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={sending}
+            onClick={() => void send("file")}
+          >
+            <FileIcon data-icon="inline-start" aria-hidden="true" />
+            {t`Send as file`}
+          </Button>
+          <p>{t`The bot can use the file but won't see the picture.`}</p>
+        </div>
+      ) : null}
     </form>
   );
 }

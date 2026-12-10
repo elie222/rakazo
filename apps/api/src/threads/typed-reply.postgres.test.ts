@@ -106,13 +106,23 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
 
   const privateTarget = () =>
     ({ kind: "bot", botId, threadId, bot: { computer: null } }) as ThreadTarget;
-  function send(target: ThreadTarget, text = "Paris", clientNonce: string = randomUUID()) {
+  function send(
+    target: ThreadTarget,
+    text = "Paris",
+    clientNonce: string = randomUUID(),
+    replyToMessageId?: string,
+  ) {
     return runAsTenant(actor, () =>
       sendThreadMessage(
         { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
         actor,
         target,
-        { text, mentions: target.kind === "group" ? [botId] : [], clientNonce },
+        {
+          text,
+          mentions: target.kind === "group" ? [botId] : [],
+          clientNonce,
+          ...(replyToMessageId ? { replyToMessageId } : {}),
+        },
       ),
     );
   }
@@ -1267,6 +1277,55 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     });
     expect(await system.run.count({ where: { threadId: groupTarget.threadId } })).toBe(0);
   });
+
+  it.each(["bot", "group"] as const)(
+    "sends a %s chat reply that reads stop as a message when it answers a helper card",
+    async (kind) => {
+      const target = kind === "bot" ? privateTarget() : groupTarget;
+      const card = await createThreadMessage(system, {
+        threadId: target.threadId,
+        botId,
+        role: "bot",
+        blocks: [
+          {
+            kind: "subagent",
+            agentId: "helper-1",
+            name: "Flights",
+            task: "Find fares",
+            status: "running",
+          },
+        ],
+      });
+      const task = await system.task.create({
+        data: {
+          spaceId: actor.spaceId,
+          botId,
+          threadId: target.threadId,
+          userId: actor.userId,
+          prompt: "work",
+          status: "running",
+        },
+      });
+      const working = await system.run.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          botId,
+          threadId: target.threadId,
+          taskId: task.id,
+          status: "running",
+          trigger: "user",
+        },
+      });
+
+      const result = await send(target, "stop", randomUUID(), card.id);
+
+      expect(result.messageId ?? result.message?.id).toBeTruthy();
+      expect((await system.run.findUniqueOrThrow({ where: { id: working.id } })).status).not.toBe(
+        "cancelled",
+      );
+    },
+  );
 
   it("rolls back retirement if accepting the new run fails", async () => {
     const fixture = await waitingCard();

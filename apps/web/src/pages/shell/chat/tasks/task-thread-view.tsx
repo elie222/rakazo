@@ -1,6 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import { formatTimeSeparator, helperCardState } from "@rakazo/core";
+import type { TaskOutput, TaskThread } from "@rakazo/core";
+import {
+  formatTimeSeparator,
+  helperCardState,
+  isTaskOutput,
+  taskDisplayState,
+  taskMessageText,
+  taskSteps,
+} from "@rakazo/core";
 import {
   Button,
   DropdownMenu,
@@ -20,8 +28,6 @@ import { useArtifactImage } from "../../../../lib/pages/use-artifact-image";
 import { errorText } from "../../../../lib/query/user-error";
 import { useNearViewport } from "../../../../lib/use-near-viewport";
 import { Checklist, TypingDots } from "./task-checklist";
-import type { TaskOutput, TaskThread } from "./task-model";
-import { displayState, isOutput, messageText, taskSteps } from "./task-model";
 import {
   BotBubble,
   BotMark,
@@ -124,7 +130,7 @@ export function TaskThreadView({
   const { t, i18n } = useLingui();
   const openPage = useOpenPage();
   const [stopping, setStopping] = useState(false);
-  const state = displayState(task, resolved);
+  const state = taskDisplayState(task, resolved);
   const working = task.run === "working";
   const steps = taskSteps(task.block);
   const { body } = helperCardState(task.block);
@@ -182,8 +188,8 @@ export function TaskThreadView({
     const previous = task.replies[i - 1];
     const gap =
       new Date(reply.createdAt).getTime() - new Date(previous?.createdAt ?? task.cardAt).getTime();
-    const text = messageText(reply);
-    const made = reply.blocks.filter(isOutput);
+    const text = taskMessageText(reply);
+    const made = reply.blocks.filter(isTaskOutput);
     return (
       <div key={reply.id} className="flex flex-col gap-2">
         {!previous || gap > 5 * 60_000 ? (
@@ -315,7 +321,8 @@ export function TaskThreadView({
             attachFiles
             onSend={
               canReply && onReply
-                ? (text, files, clientNonce) => onReply(task, text, files, clientNonce)
+                ? (text, files, clientNonce, imageHandling) =>
+                    onReply(task, text, files, clientNonce, imageHandling)
                 : undefined
             }
           />

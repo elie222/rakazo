@@ -119,7 +119,8 @@ export function useHoldToTalk({
   }, []);
 
   const startHandsFree = useCallback(() => {
-    if (disabled || recordingRef.current) return;
+    // The dictation session is shared: another composer's recording is not ours to replace.
+    if (disabled || recordingRef.current || dictation.state.status !== "idle") return;
     start(true);
   }, [disabled, start]);
 
@@ -134,7 +135,13 @@ export function useHoldToTalk({
     startHandsFree,
     buttonProps: {
       onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
-        if (disabled || event.button !== 0 || recordingRef.current) return;
+        if (
+          disabled ||
+          event.button !== 0 ||
+          recordingRef.current ||
+          dictation.state.status !== "idle"
+        )
+          return;
         event.preventDefault();
         event.currentTarget.setPointerCapture?.(event.pointerId);
         gesture.current = { startY: event.clientY, startedAt: Date.now() };

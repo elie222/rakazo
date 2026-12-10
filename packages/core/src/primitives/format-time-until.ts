@@ -10,3 +10,14 @@ export function formatTimeUntil(iso: string | null, locale: string, now = Date.n
   if (hours < 24) return `${unit(hours, "hour")} ${unit(minutes % 60, "minute")}`;
   return `${unit(Math.floor(hours / 24), "day")} ${unit(hours % 24, "hour")}`;
 }
+
+/** Like `formatTimeUntil`, but empty once `iso` is in the past so expired reset windows hide. */
+export function formatFutureTimeUntil(
+  iso: string | null,
+  locale: string,
+  now = Date.now(),
+): string {
+  const at = iso ? Date.parse(iso) : Number.NaN;
+  if (!Number.isFinite(at) || at <= now) return "";
+  return formatTimeUntil(iso, locale, now);
+}

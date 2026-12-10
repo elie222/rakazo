@@ -76,12 +76,14 @@ export const ID_MESSAGES: Record<string, string> = {
   // Computer access
   "Allow local computer access?": "Izinkan akses komputer lokal?",
   "Allow bots to use this computer?": "Izinkan bot menggunakan komputer ini?",
+  "Let a bot browse through this computer?": "Izinkan bot menjelajah web melalui komputer ini?",
+  "Approved sites": "Situs yang disetujui",
   Cancel: "Batal",
   Allow: "Izinkan",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Bot di {host} dapat menjalankan perintah, membaca dan mengubah file, serta membuka aplikasi dengan izin akun Anda. Anda dapat mencabut akses di Pengaturan.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Bot di instans lokal ini dapat menjalankan perintah, membaca dan mengubah file, serta membuka aplikasi dengan izin akun Anda. Anda dapat mencabut akses dari menu aplikasi.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Bot di instans lokal ini dapat menjalankan perintah, membaca dan mengubah file, serta membuka aplikasi dengan izin akun Anda. Anda dapat mematikannya di Pengaturan.",
   "Local computer access requires an app-managed local instance.":
     "Akses komputer lokal memerlukan instans lokal yang dikelola aplikasi.",
   "Local server is unavailable": "Server lokal tidak tersedia",

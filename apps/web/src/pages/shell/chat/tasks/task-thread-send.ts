@@ -1,7 +1,8 @@
 import type { Bot, Group } from "@rakazo/contracts";
+import type { TaskThread } from "@rakazo/core";
 import { newClientId } from "@rakazo/core";
 import type { RpcClient } from "../../../../lib/query/rpc";
-import type { TaskBot, TaskThread } from "./task-model";
+import type { TaskBot } from "./task-model";
 
 type Target = { botId: string } | { groupId: string };
 
@@ -21,7 +22,13 @@ const uploadIds = new WeakMap<File, string>();
 export async function sendTaskMessage(
   rpc: RpcClient,
   target: Target,
-  input: { text: string; files: readonly File[]; replyToMessageId?: string; clientNonce: string },
+  input: {
+    text: string;
+    files: readonly File[];
+    replyToMessageId?: string;
+    clientNonce: string;
+    imageHandling?: "file";
+  },
   upload: (file: File, clientNonce: string) => Promise<{ id: string }>,
 ) {
   const artifactIds: string[] = [];
@@ -35,8 +42,8 @@ export async function sendTaskMessage(
     text: input.text,
     ...(artifactIds.length ? { artifactIds } : {}),
     ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
-    // As from the composer: a recipient that cannot read an image refuses it before it is sent.
-    imageHandling: "confirm",
+    // As from the composer: a recipient that cannot read an image refuses it unless sent as a file.
+    imageHandling: input.imageHandling ?? "confirm",
     clientNonce: input.clientNonce,
   });
 }

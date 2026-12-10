@@ -1,6 +1,7 @@
 import type { ToolkitConnectionState } from "@composio/core";
 import type {
   AdapterContext,
+  ConnectedConnector,
   ConnectorCall,
   ConnectorEvent,
   ConnectorTool,
@@ -89,6 +90,7 @@ const composioSdkState = vi.hoisted(() => ({
   failTools: null as null | string[],
   repeatToolCursor: false,
   rawToolQueries: [] as Array<{ toolkit_slug: string; limit: number; cursor?: string }>,
+  retrievedTools: [] as string[],
   logIds: null as null | string[],
   connectedAccounts: {
     list: async (_query?: Record<string, unknown>) => ({ items: [] as Array<{ id: string }> }),
@@ -146,6 +148,20 @@ vi.mock("@composio/core", () => ({
                 input_parameters: { type: "object", properties: { query: { type: "string" } } },
               })),
               next_cursor: composioSdkState.repeatToolCursor ? "0" : end < 250 ? String(end) : null,
+            };
+          },
+          retrieve: async (slug: string) => {
+            composioSdkState.retrievedTools.push(slug);
+            if (slug === "GMAIL_FORBIDDEN")
+              throw Object.assign(new Error("Forbidden"), { status: 403, headers: {} });
+            if (slug === "GMAIL_OUTAGE")
+              throw Object.assign(new Error("Unavailable"), { status: 503, headers: {} });
+            if (!slug.startsWith("GMAIL_"))
+              throw Object.assign(new Error("Tool not found"), { status: 404, headers: {} });
+            return {
+              slug,
+              description: "An action",
+              ...(slug === "GMAIL_FETCH_EMAILS" ? { tags: ["readOnlyHint", "openWorldHint"] } : {}),
             };
           },
         },
@@ -284,6 +300,82 @@ describe("composio app tools", () => {
     expect(tools).toHaveLength(250);
     expect(tools.at(-1)?.name).toBe("GMAIL_ACTION_249");
     expect(composioSdkState.rawToolQueries.at(-1)?.toolkit_slug.toLowerCase()).toBe("gmail");
+  });
+
+  it("resolves a bare action of an app with one personal account, with its read-only tag", async () => {
+    const gmail: ConnectedConnector = {
+      id: "gmail-1",
+      connectorId: "composio",
+      externalId: "gmail",
+      displayName: "Gmail",
+    };
+    const context = (connectedConnections: ConnectedConnector[]) => ({
+      operationId: "composio-app-call",
+      traceId: "composio-app-call",
+      spaceId: "workspace",
+      userId: "user-1",
+      signal: new AbortController().signal,
+      connectedConnections,
+    });
+    const connector = new ComposioConnector();
+    const call = (tool: string) => ({ tool, args: {}, executionId: tool });
+
+    const resolved = await connector.resolveCall(call("GMAIL_FETCH_EMAILS"), context([gmail]));
+    expect(resolved?.tool).toMatchObject({ name: "GMAIL_FETCH_EMAILS", readOnly: true });
+    expect(resolved?.call.route).toEqual({
+      connectorId: "composio",
+      toolName: "GMAIL_FETCH_EMAILS",
+    });
+    expect(
+      (await connector.resolveCall(call("GMAIL_SEND_EMAIL"), context([gmail])))?.tool.readOnly,
+    ).toBeUndefined();
+
+    const before = composioSdkState.retrievedTools.length;
+    // An app that isn't connected, a routed or account-bound call, and an app with two accounts.
+    expect(
+      await connector.resolveCall(call("SLACK_LIST_CHANNELS"), context([gmail])),
+    ).toBeUndefined();
+    expect(
+      await connector.resolveCall(
+        {
+          ...call("GMAIL_FETCH_EMAILS"),
+          route: {
+            connectorId: "composio",
+            toolName: "GMAIL_FETCH_EMAILS",
+            connectionId: "gmail-1",
+          },
+        },
+        context([gmail]),
+      ),
+    ).toBeUndefined();
+    expect(
+      await connector.resolveCall(
+        { ...call("GMAIL_FETCH_EMAILS"), connectionId: "gmail-1" },
+        context([gmail]),
+      ),
+    ).toBeUndefined();
+    expect(
+      await connector.resolveCall(
+        call("GMAIL_FETCH_EMAILS"),
+        context([gmail, { ...gmail, id: "gmail-2", providerRef: "ca_second" }]),
+      ),
+    ).toBeUndefined();
+    // A longer app with two accounts owns its actions, even beside a shorter single-account app.
+    const mcp = { ...gmail, id: "mcp-1", externalId: "gmail_mcp" };
+    expect(
+      await connector.resolveCall(
+        call("GMAIL_MCP_LIST_THREADS"),
+        context([gmail, mcp, { ...mcp, id: "mcp-2", providerRef: "ca_second" }]),
+      ),
+    ).toBeUndefined();
+    expect(composioSdkState.retrievedTools).toHaveLength(before);
+    // An outage surfaces instead of reading as an unknown action.
+    await expect(connector.resolveCall(call("GMAIL_OUTAGE"), context([gmail]))).rejects.toThrow(
+      "Unavailable",
+    );
+    await expect(connector.resolveCall(call("GMAIL_FORBIDDEN"), context([gmail]))).rejects.toThrow(
+      "Forbidden",
+    );
   });
 });
 

@@ -12,6 +12,7 @@ import {
   abortableDelay,
   createMessagingLinkGuard,
   isRetryableError,
+  isTelegramProvider,
   messagingChatApps,
   messagingLinkUrl,
   messagingRequests,
@@ -39,6 +40,7 @@ import type { ReactElement, ReactNode } from "react";
 import { cloneElement, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 
 import { Notice } from "../../components/Notice";
+import { QrCode } from "../../components/QrCode";
 import { SettingsCard, SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { providerLabel } from "../../lib/integrations/messaging";
 import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
@@ -191,7 +193,7 @@ export function MessagingSettingsPanel() {
   );
   const externalConversations = spaces.flatMap((space) => space.externalConversations);
   const installationStatus = installationsQuery.data ?? NO_INSTALLATIONS;
-  // A workspace answers as one of the user's own bots in the Space it is connected from.
+  // A workspace answers as one of the user's own bots, from any of their Spaces.
   const workspaceBots = installationStatus.bots ?? [];
   // A failed refresh is shown even over cached settings.
   const loadFailed = [
@@ -415,6 +417,9 @@ export function MessagingSettingsPanel() {
             {workspaceBots.map((bot) => (
               <DropdownMenuItem key={bot.id} onClick={() => installSlack(bot.id)}>
                 {bot.name}
+                {bot.spaceName ? (
+                  <span className="text-muted-foreground">{bot.spaceName}</span>
+                ) : null}
               </DropdownMenuItem>
             ))}
           </DropdownMenuGroup>
@@ -545,37 +550,54 @@ export function MessagingSettingsPanel() {
     const app = providerLabel(linkRequest.provider);
     const address = status?.addresses?.[linkRequest.provider];
     const url = address ? messagingLinkUrl(linkRequest.provider, address, code) : null;
+    const isTelegram = isTelegramProvider(linkRequest.provider);
+    const openInNewTab = url ? url.startsWith("http://") || url.startsWith("https://") : false;
     return (
       <>
         {url ? (
-          <a
-            className={buttonVariants({ variant: "secondary", className: "mt-2" })}
-            href={url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <Trans>Open {app}</Trans>
-          </a>
-        ) : null}
-        <p className="mt-2 text-body text-foreground/75" data-testid="messaging-link-code">
-          {url ? (
-            <Trans>
-              Tap Start within 10 minutes, or send{" "}
-              <span className="font-mono text-foreground">{code}</span> to{" "}
-              <span className="text-foreground">{address}</span>.
-            </Trans>
-          ) : address ? (
-            <Trans>
-              Send <span className="font-mono text-foreground">{code}</span> to{" "}
-              <span className="text-foreground">{address}</span> from {app} within 10 minutes.
-            </Trans>
-          ) : (
-            <Trans>
-              Send <span className="font-mono text-foreground">{code}</span> from {app} within 10
-              minutes.
-            </Trans>
-          )}
-        </p>
+          <div className="mt-3 flex flex-wrap items-center gap-4">
+            <QrCode value={url} label={t`QR code to open ${app}`} />
+            <div className="min-w-0 flex-1">
+              <a
+                className={buttonVariants({ variant: "secondary" })}
+                href={url}
+                target={openInNewTab ? "_blank" : undefined}
+                rel={openInNewTab ? "noreferrer" : undefined}
+              >
+                <Trans>Open {app}</Trans>
+              </a>
+              <p className="mt-2 text-body text-foreground/75" data-testid="messaging-link-code">
+                {isTelegram ? (
+                  <Trans>
+                    Tap Start within 10 minutes, or send{" "}
+                    <span className="font-mono text-foreground">{code}</span> to{" "}
+                    <span className="text-foreground">{address}</span>.
+                  </Trans>
+                ) : (
+                  <Trans>
+                    Scan or open {app} to send{" "}
+                    <span className="font-mono text-foreground">{code}</span> to{" "}
+                    <span className="text-foreground">{address}</span> within 10 minutes.
+                  </Trans>
+                )}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <p className="mt-2 text-body text-foreground/75" data-testid="messaging-link-code">
+            {address ? (
+              <Trans>
+                Send <span className="font-mono text-foreground">{code}</span> to{" "}
+                <span className="text-foreground">{address}</span> from {app} within 10 minutes.
+              </Trans>
+            ) : (
+              <Trans>
+                Send <span className="font-mono text-foreground">{code}</span> from {app} within 10
+                minutes.
+              </Trans>
+            )}
+          </p>
+        )}
         {linkRequest.shared ? (
           <p className="mt-1 text-body-sm text-muted-foreground">
             <Trans>Everyone in this bot's space can read the chats it gets from {app}.</Trans>

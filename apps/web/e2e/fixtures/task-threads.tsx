@@ -1,6 +1,6 @@
 import { I18nProvider } from "@lingui/react";
 import type { Bot, Group, ThreadMessage } from "@rakazo/contracts";
-import { foldPeerReplies } from "@rakazo/core";
+import { chatTaskLayout, collectTaskThreads, foldPeerReplies, needsYouCount } from "@rakazo/core";
 import { ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createRef, useMemo, useRef, useState } from "react";
@@ -14,13 +14,7 @@ import { rpc } from "../../src/lib/query/rpc";
 import { ChatColumn } from "../../src/pages/shell/chat/chat-column";
 import { ChatHeader } from "../../src/pages/shell/chat/chat-header";
 import type { TaskBot } from "../../src/pages/shell/chat/tasks/task-model";
-import {
-  chatTaskLayout,
-  collectTaskThreads,
-  needsYouCount,
-  TaskThreadsContext,
-  useResolvedTasks,
-} from "../../src/pages/shell/chat/tasks/task-model";
+import { TaskThreadsContext, useResolvedTasks } from "../../src/pages/shell/chat/tasks/task-model";
 import { TaskThreadsPanel } from "../../src/pages/shell/chat/tasks/task-threads-panel";
 import { Transcript } from "../../src/pages/shell/chat/transcript";
 import { Composer } from "../../src/pages/shell/composer/composer";

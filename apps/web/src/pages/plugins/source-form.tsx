@@ -1,9 +1,20 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { IntegrationCatalogSurface, McpSourcePreset } from "@rakazo/contracts";
-import { Button, Field, FieldDescription, FieldLabel, Input, OptionSelect } from "@rakazo/ui-web";
+import { presetAuth } from "@rakazo/core";
+import {
+  Button,
+  Field,
+  FieldDescription,
+  FieldLabel,
+  Input,
+  OptionSelect,
+  SectionHeading,
+} from "@rakazo/ui-web";
 import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
+import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { McpRedirectUriField } from "../../components/integrations/McpOAuthClientSetup";
+import { PluginLogo } from "../../components/integrations/plugin-marketplace";
 import { mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
 import { ViewTitle } from "./parts";
 
@@ -37,7 +48,7 @@ export function useSourceForm() {
     setSourceName(preset?.name ?? "");
     setSourceUrl(preset?.url ?? preset?.defaultUrl ?? "");
     setCredential("");
-    setAuthType(preset?.signIn ? "oauth" : preset ? "bearer" : "none");
+    setAuthType(presetAuth(preset));
     setAuthName("x-api-key");
     setOauthClientId("");
     setOauthClientSecret("");
@@ -154,20 +165,55 @@ export function SourceFormView({
   );
   return (
     <div data-testid="integrations-source-form" className="max-w-xl space-y-6">
-      <ViewTitle
-        title={
-          sourcePreset ? (
-            sourcePreset.name
-          ) : sourceKind === "mcp" ? (
-            <Trans>MCP server</Trans>
-          ) : sourceKind === "graphql" ? (
-            "GraphQL"
-          ) : (
-            "OpenAPI"
-          )
-        }
-        onBack={onBack}
-      />
+      {sourcePreset ? (
+        <>
+          <div className="flex items-start gap-4">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="mt-3.5 -ms-2 text-muted-foreground"
+              aria-label={t`Back`}
+              disabled={installing}
+              onClick={onBack}
+            >
+              <ArrowLeft className="rtl:rotate-180" />
+            </Button>
+            <PluginLogo
+              name={sourcePreset.name}
+              logo={sourcePreset.logo}
+              site={sourcePreset.site}
+              large
+            />
+            <div className="min-w-0 flex-1 pt-1">
+              <SectionHeading as="h2" variant="heading" className="truncate">
+                {sourcePreset.name}
+              </SectionHeading>
+              {sourcePreset.url ? (
+                <p className="truncate text-body text-muted-foreground">{sourcePreset.url}</p>
+              ) : null}
+            </div>
+          </div>
+          {sourcePreset.description ? (
+            <p className="text-body-lg leading-6 text-muted-foreground">
+              {sourcePreset.description}
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <ViewTitle
+          title={
+            sourceKind === "mcp" ? (
+              <Trans>MCP server</Trans>
+            ) : sourceKind === "graphql" ? (
+              "GraphQL"
+            ) : (
+              "OpenAPI"
+            )
+          }
+          onBack={onBack}
+        />
+      )}
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -241,7 +287,7 @@ export function SourceFormView({
             />
           </Field>
         ) : null}
-        {(!custom || authType !== "none") && authType !== "oauth" ? (
+        {authType === "bearer" || authType === "header" ? (
           <Field>
             <FieldLabel htmlFor="source-credential">
               {sourcePreset?.credentialHelpUrl ? (

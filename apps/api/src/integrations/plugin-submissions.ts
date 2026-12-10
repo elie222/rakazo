@@ -21,6 +21,7 @@ import type {
   IntegrationClaim,
   PluginMarketplaceEntry,
   PluginSubmission,
+  PluginSubmissionCounts,
   PluginSubmissionReview,
   PluginSubmissionStatus,
 } from "@rakazo/contracts";
@@ -144,8 +145,10 @@ export function withListedServers(
   prisma: PrismaClient,
   fetcher: PluginRepoFetcher,
 ): PluginRepoFetcher {
-  return async (ref, signal) => {
-    if (!ref.gitUrl.startsWith(LISTED_SERVER_SOURCE)) return fetcher(ref, signal);
+  return async (ref, signal, options) => {
+    if (!ref.gitUrl.startsWith(LISTED_SERVER_SOURCE)) {
+      return options ? fetcher(ref, signal, options) : fetcher(ref, signal);
+    }
     const row = await prisma.pluginSubmission.findFirst({
       where: {
         id: ref.gitUrl.slice(LISTED_SERVER_SOURCE.length),
@@ -576,6 +579,23 @@ export async function listPluginSubmissions(
     include: submissionRelations,
   });
   return rows.map(pluginSubmissionDto);
+}
+
+export async function countPluginSubmissions(
+  prisma: PrismaClient,
+): Promise<PluginSubmissionCounts> {
+  const rows = await prisma.pluginSubmission.groupBy({
+    by: ["status"],
+    where: { status: { in: ["pending", "approved", "rejected"] } },
+    _count: { _all: true },
+  });
+  const counts: PluginSubmissionCounts = { pending: 0, approved: 0, rejected: 0 };
+  for (const row of rows) {
+    if (row.status === "pending" || row.status === "approved" || row.status === "rejected") {
+      counts[row.status] = row._count._all;
+    }
+  }
+  return counts;
 }
 
 export async function reviewPluginSubmission(

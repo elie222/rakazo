@@ -590,6 +590,8 @@ export async function sendThreadMessage(
       let replyPreview: ReplyPreview | null | undefined;
       let repliedBotId: string | undefined;
       let repliedQuestionRunId: string | undefined;
+      // A reply in a helper task thread is that task's message, even when it reads "stop".
+      let repliedHelperCard = false;
       if (replyToMessageIdInput) {
         const reply = await tx.message.findFirst({
           where: { id: replyToMessageIdInput, threadId: target.threadId },
@@ -613,6 +615,8 @@ export async function sendThreadMessage(
           const parsed = MessageBlockSchema.array().safeParse(reply.blocks);
           replyPreview = null;
           if (parsed.success) {
+            repliedHelperCard =
+              reply.role === "bot" && parsed.data.some((block) => block.kind === "subagent");
             if (
               reply.role === "bot" &&
               parsed.data.some(
@@ -732,6 +736,7 @@ export async function sendThreadMessage(
           activeRuns.length > 0 &&
           !routineRuns.length &&
           !input.replyQuotes &&
+          !repliedHelperCard &&
           isStopMessage(input);
         if (input.noModel && !stopping) {
           throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
@@ -988,7 +993,7 @@ export async function sendThreadMessage(
       // A bare "stop" while any member, or a helper it started, works is the Stop button,
       // as in a bot's own chat.
       const working =
-        !routineRuns.length && !input.replyQuotes && isStopMessage(input)
+        !routineRuns.length && !input.replyQuotes && !repliedHelperCard && isStopMessage(input)
           ? await tx.run.findFirst({
               where: {
                 OR: [

@@ -144,6 +144,11 @@ export async function listSpaceRuns(
     threadId: row.threadId,
     status: row.status as RunActivityRow["status"],
     trigger: row.trigger as RunActivityRow["trigger"],
+    browserEgressRoute:
+      row.userId === actor.userId &&
+      (row.browserEgressRoute === "desktop" || row.browserEgressRoute === "cloud")
+        ? row.browserEgressRoute
+        : undefined,
     notificationsEnabled: activityNotificationsEnabled(row.thread.groupId, row.bot.notifyOnFinish),
     ...activityPreview({
       trigger: row.trigger,

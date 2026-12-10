@@ -7,7 +7,16 @@ import {
 } from "@rakazo/contracts";
 import type { ChatModelChoice } from "@rakazo/core";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
-import { Button, OptionSelect, SectionHeading, Switch, Textarea, Toggle } from "@rakazo/ui-web";
+import {
+  Button,
+  Field,
+  FieldLabel,
+  OptionSelect,
+  SectionHeading,
+  Switch,
+  Textarea,
+  Toggle,
+} from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { useState } from "react";
@@ -80,13 +89,12 @@ export function SwitchRow({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label
-      htmlFor={id}
-      className="flex min-h-12 cursor-pointer items-center justify-between gap-3 text-body text-foreground"
-    >
-      {label}
+    <Field orientation="horizontal" className="min-h-12 justify-between gap-3">
+      <FieldLabel htmlFor={id} className="cursor-pointer font-normal text-foreground">
+        {label}
+      </FieldLabel>
       <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
-    </label>
+    </Field>
   );
 }
 
@@ -119,7 +127,6 @@ export function ModelRow({
   thinkingLevel: ThinkingLevel;
   onThinkingLevelChange: (level: string) => void;
 }) {
-  const { t } = useLingui();
   return (
     <>
       <div ref={containerRef}>
@@ -133,11 +140,10 @@ export function ModelRow({
         />
       </div>
       {thinkingOptions.length && locked === undefined ? (
-        <label
-          htmlFor={`${ids}-thinking`}
-          className="flex min-h-12 items-center justify-between gap-3 text-body text-foreground"
-        >
-          <Trans>Thinking</Trans>
+        <Field orientation="horizontal" className="min-h-12 justify-between gap-3">
+          <FieldLabel htmlFor={`${ids}-thinking`} className="font-normal text-foreground">
+            <Trans>Thinking</Trans>
+          </FieldLabel>
           <OptionSelect
             id={`${ids}-thinking`}
             className="w-fit max-w-2/3"
@@ -148,7 +154,7 @@ export function ModelRow({
               label: thinkingLevelLabel(level),
             }))}
           />
-        </label>
+        </Field>
       ) : null}
     </>
   );
@@ -168,11 +174,10 @@ export function VoiceRow({
 }) {
   const { t } = useLingui();
   return (
-    <label
-      htmlFor={`${ids}-voice`}
-      className="flex min-h-12 items-center justify-between gap-3 text-body text-foreground"
-    >
-      <Trans>Voice</Trans>
+    <Field orientation="horizontal" className="min-h-12 justify-between gap-3">
+      <FieldLabel htmlFor={`${ids}-voice`} className="font-normal text-foreground">
+        <Trans>Voice</Trans>
+      </FieldLabel>
       <OptionSelect
         id={`${ids}-voice`}
         className="w-fit max-w-2/3"
@@ -183,7 +188,7 @@ export function VoiceRow({
           ...voices.map((voice) => ({ value: voice.id, label: voice.label })),
         ]}
       />
-    </label>
+    </Field>
   );
 }
 
@@ -204,11 +209,10 @@ export function ConversationModeRow({
   const [confirming, setConfirming] = useState<ConversationMode | null>(null);
   return (
     <div className="py-2">
-      <label
-        htmlFor={`${ids}-conversations`}
-        className="flex min-h-10 items-center justify-between gap-3 text-body text-foreground"
-      >
-        <Trans>Conversations</Trans>
+      <Field orientation="horizontal" className="min-h-10 justify-between gap-3">
+        <FieldLabel htmlFor={`${ids}-conversations`} className="font-normal text-foreground">
+          <Trans>Conversations</Trans>
+        </FieldLabel>
         <OptionSelect
           id={`${ids}-conversations`}
           className="w-fit max-w-2/3"
@@ -222,7 +226,7 @@ export function ConversationModeRow({
             { value: "private", label: t`Private per member` },
           ]}
         />
-      </label>
+      </Field>
       {confirming ? (
         <ConfirmDialog
           variant="default"

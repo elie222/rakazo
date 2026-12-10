@@ -7,13 +7,13 @@ import {
   replyLabel,
   replyLineLabel,
 } from "@rakazo/core";
-import { cn } from "@rakazo/ui-web";
+import { cn, SectionHeading } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { useNearViewport } from "../../../lib/use-near-viewport";
-import { useTaskThreads } from "./tasks/task-model";
+import { hiddenTaskFor, useTaskThreads } from "./tasks/task-model";
 
 function ReplyThumbnail({
   attachment,
@@ -50,12 +50,13 @@ function ReplyThumbnail({
 export function TimeSeparator({ createdAt, locale }: { createdAt: string; locale: string }) {
   const { t } = useLingui();
   return (
-    <h3
+    <SectionHeading
+      variant="label"
       data-testid="time-separator"
-      className="mt-5 select-none text-center text-label font-normal text-muted-foreground"
+      className="mt-5 select-none text-center font-normal"
     >
       {formatTimeSeparator(createdAt, locale, { today: t`Today`, yesterday: t`Yesterday` })}
-    </h3>
+    </SectionHeading>
   );
 }
 
@@ -186,11 +187,7 @@ export function ReplyLine({
           const id = message.replyToMessageId;
           if (!id) return;
           // A task card the chat leaves out has no row to scroll to, so its task opens instead.
-          const task = taskThreads?.layout?.hidden.has(id)
-            ? [...(taskThreads.tasks?.values() ?? [])].find(
-                (item) => item.messageId === id || item.cardMessageIds?.includes(id),
-              )
-            : undefined;
+          const task = hiddenTaskFor(taskThreads, id);
           if (task && taskThreads) taskThreads.open(task.agentId);
           else onJump?.(id);
         }}

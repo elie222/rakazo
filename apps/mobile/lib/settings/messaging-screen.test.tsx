@@ -26,9 +26,11 @@ vi.mock("../api/api", () => ({
   }),
 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => foreground.active }));
+vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
@@ -148,7 +150,10 @@ vi.mock("../../components/ui/menu-picker", () => {
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
-    Platform: { OS: "ios" },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
     View,
     ScrollView: View,
     Text: View,
@@ -327,13 +332,23 @@ it("answers requests and manages conversations by their own ids, then refreshes"
   expect(listCalls()).toBe(before + 6);
 });
 
-it("says which line to send a link code to", async () => {
+it("says which line to send a link code to and offers a one-tap deep link", async () => {
   await act(async () => root.render(<MessagingSettings />));
   await press("iMessage", "Connect");
   expect(rpc).toHaveBeenCalledWith("messaging/link/start", { botId: "bot-1" }, expect.anything());
   expect(container.textContent).toContain(
     "Send ABCD-2345 to +15550001111 from iMessage within 10 minutes.",
   );
+  const openButton = [...container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === "Open iMessage",
+  );
+  if (!openButton) throw new Error("Missing Open iMessage button");
+  await act(async () => openButton.click());
+  expect(Linking.openURL).toHaveBeenCalledWith("sms:+15550001111?&body=ABCD-2345");
+
+  vi.mocked(Linking.openURL).mockRejectedValueOnce(new Error("No handler"));
+  await act(async () => openButton.click());
+  expect(container.textContent).toContain("Couldn't open iMessage. Send the code manually.");
 });
 
 it("asks which bot a chat app links to when there are several", async () => {

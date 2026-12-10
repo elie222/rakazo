@@ -25,3 +25,12 @@ export const AccessGrantSchema = z.object({
   appliedAt: z.string().nullable(),
 });
 export type AccessGrant = z.infer<typeof AccessGrantSchema>;
+
+export const CreditCodeSummarySchema = z.object({
+  code: z.string(),
+  url: z.string(),
+  creditCents: z.number().int(),
+  claims: z.number().int(),
+  maxClaims: z.number().int().nullable(),
+});
+export type CreditCodeSummary = z.infer<typeof CreditCodeSummarySchema>;

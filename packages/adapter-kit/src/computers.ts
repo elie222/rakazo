@@ -1,4 +1,18 @@
 import type { ComputerSize, SandboxKind } from "@rakazo/contracts";
+import type { AdapterContext } from "./types.js";
+
+export interface BrowserEgressRoute {
+  relay: string;
+  ticket: string;
+  hosts: readonly string[];
+}
+
+/** Installs the run's browser-only route on an image that supports it. */
+export type ConfigureBrowserEgress = (
+  computer: ComputerRef,
+  route: BrowserEgressRoute,
+  context: AdapterContext,
+) => Promise<boolean>;
 
 /**
  * A provider machine no stored computer points at: one a start created and has not stored, or a
@@ -9,6 +23,17 @@ export interface UnreferencedMachine {
   provider: string;
   machineId: string;
   homeKey?: string;
+}
+
+/**
+ * Where a provider records machines that can be deleted later if no stored computer claims them.
+ * Supplied when providers are built. A provider built without it only deletes and logs.
+ */
+export interface UnreferencedMachineRecords {
+  /** Records the machine, or moves its record: it is deleted at `deleteAt` unless a computer stores it first. */
+  record(machine: UnreferencedMachine, deleteAt: Date): Promise<void>;
+  /** Drops the record of a machine that is gone. */
+  clear(machine: UnreferencedMachine): Promise<void>;
 }
 
 export interface PortableFile {
@@ -49,6 +74,8 @@ export interface ComputerRef {
    * keeps the size it has, and without one a woken machine keeps it too.
    */
   startSize?: ComputerSize;
+  /** True when the owning organization is on a free trial (providers may pick a smaller tier). */
+  trial?: boolean;
   /** Runs on a provider account its owner connected, which pays for it instead of the deployment. */
   ownConnection?: boolean;
 }
@@ -61,6 +88,8 @@ export type WorkspaceDirectoryRequest =
 export interface CommandRequest {
   argv: string[];
   cwd?: string;
+  /** Run outside the workspace mount (for mount/unmount maintenance) so provider wrappers do not hold it busy. */
+  outsideWorkspace?: boolean;
   env?: Record<string, string>;
   /** Remove these variables after all environment overlays, including inherited values. */
   unsetEnv?: string[];
@@ -204,8 +233,30 @@ export interface SandboxKindCapabilities {
   sizedUsage?: boolean;
   /** On the desktop app's own server, the person may give bots the host machine instead. */
   offersHostComputer?: boolean;
+  /** Whether a remote home disk (e.g. Archil) can be FUSE-mounted inside the sandbox. */
+  remoteDiskMount?: "in-guest" | "none";
   /** No sandbox host backs this kind, so every computer operation fails closed. */
   unavailable?: boolean;
+}
+
+export interface RemoteDiskCapabilities {
+  /** Reads files directly from the disk without waking a stopped computer. */
+  readStoppedFiles: boolean;
+  /** Mounts into compatible Linux sandboxes across different compute providers. */
+  crossProviderMount: boolean;
+}
+
+/** Per-session mount instructions and disk-scoped credentials for mounting a remote home disk. */
+export interface RemoteDiskMount {
+  diskId: string;
+  /** Opaque handle used to revoke this mount session's credential on stop or replace. */
+  tokenId: string;
+  /** Secret mount credentials passed via command env, never in argv or script text. */
+  env: Record<string, string>;
+  /** Idempotent Linux shell script that mounts the disk at `$1` (caller runs from `/`). */
+  mountScript: string;
+  /** Idempotent Linux shell script that flushes and unmounts `$1` (caller runs from `/`). */
+  unmountScript: string;
 }
 
 export interface SandboxCapabilities {

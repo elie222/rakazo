@@ -41,13 +41,13 @@ export function ShellTasksPanel({
           ? rpc.threads.stopHelper({ ...target, messageId: task.messageId })
           : Promise.resolve();
       }}
-      onReply={async (task, text, files, clientNonce) => {
+      onReply={async (task, text, files, clientNonce, imageHandling) => {
         const target = taskTarget(chat, task);
         if (!target) return;
         await sendTaskMessage(
           rpc,
           target,
-          { text, files, replyToMessageId: task.messageId, clientNonce },
+          { text, files, replyToMessageId: task.messageId, clientNonce, imageHandling },
           (file, uploadNonce) => uploadAttachment(target, file, uploadNonce, spaceId),
         );
         await bestEffort("refresh the chat after a task reply", onRefresh());

@@ -139,6 +139,8 @@ export interface AgentRunModel {
   maxTokens?: number;
   /** Generic connection context window, overriding catalog limits when configured. */
   contextWindow?: number;
+  /** Live provider token pricing (USD per 1M tokens) for compatible endpoints. */
+  cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
   /** Preferred thinking effort for reasoning models; clamped to the model’s supported set. */
   thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | null;
   /** In-process OAuth credential from the encrypted store for this run. */
@@ -174,6 +176,10 @@ export interface AgentRunRequest {
   contextStrategy?: AgentContextStrategy;
   /** Assembly already selected recent owner turns and routine results for this history. */
   recentRoutineHistory?: boolean;
+  /** Input tokens each model call stays under when that is less than the model's window. */
+  contextBudgetTokens?: number;
+  /** Tool calls after which the run is told to finish with what it has; later calls are refused. */
+  wrapUpAfterToolCalls?: number;
   /**
    * MCP servers that must return tool results whole. Direct tools match `slugs`
    * (`mcp__<slug>__<tool>`); catalog calls match `ids` (`<server id>:<tool>`).
@@ -229,8 +235,8 @@ export interface AgentRunRequest {
   model: AgentRunModel;
   /** Optional explicitly authenticated vision target for same-run computer mode. */
   computerModel?: AgentRunModel;
-  /** Ordered, user-selected models eligible after provider unavailability. */
-  fallbackModels?: Array<Pick<AgentRunModel, "provider" | "id" | "connectionId">>;
+  /** Ordered backups. Thinking effort here is an explicit choice, separate from connection defaults. */
+  fallbackModels?: Array<Pick<AgentRunModel, "provider" | "id" | "connectionId" | "thinkingLevel">>;
   /** Resolve one configured backup lazily so healthy primary turns do no extra auth work. */
   resolveFallbackModel?: (
     provider: string,

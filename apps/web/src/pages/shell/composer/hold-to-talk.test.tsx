@@ -17,8 +17,10 @@ import {
 const watchers = new Set<(snapshot: DictationSnapshot) => void>();
 let onFinal: ((text: string) => void) | null = null;
 let transcript = "";
+let status: DictationSnapshot["status"] = "idle";
 
 function emit(snapshot: DictationSnapshot) {
+  status = snapshot.status;
   for (const watcher of [...watchers]) watcher(snapshot);
 }
 
@@ -43,7 +45,9 @@ vi.mock("../../../lib/calls/dictation", () => ({
       onFinal = null;
       emit({ status: "idle", transcript: "" });
     }),
-    state: { status: "listening", transcript: "" },
+    get state() {
+      return { status, transcript: "" };
+    },
   },
 }));
 
@@ -67,6 +71,7 @@ describe("hold to talk", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.clearAllMocks();
     transcript = "";
+    status = "idle";
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -158,6 +163,17 @@ describe("hold to talk", () => {
 
     expect(dictation.listen).toHaveBeenCalledOnce();
     expect(button("Send recording")).toBeTruthy();
+  });
+
+  it("leaves a recording another composer holds alone", () => {
+    act(() => emit({ status: "listening", transcript: "" }));
+    pointer(button("Hold to talk"), "pointerdown");
+    act(() => {
+      button("Hold to talk").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+    });
+
+    expect(dictation.listen).not.toHaveBeenCalled();
+    expect(dictation.stop).not.toHaveBeenCalled();
   });
 
   it("keeps the solid red under the held pointer in both themes", () => {

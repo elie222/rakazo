@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import type { ThreadMessage } from "@rakazo/contracts";
+import type { TaskThread } from "@rakazo/core";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fetchArtifactBlob } from "../../../lib/pages/artifact-open";
-import { ComposerReplyPreview, ReplyLine, TimeSeparator, UnreadDivider } from "./chat-context";
-import type { TaskThread } from "./tasks/task-model";
+import { ComposerReplyPreview, ReplyLine, TimeSeparator } from "./chat-context";
 import { TaskThreadsContext } from "./tasks/task-model";
 
 vi.mock("../../../lib/pages/artifact-open", () => ({ fetchArtifactBlob: vi.fn() }));
@@ -41,23 +41,6 @@ it("renders an unselectable semantic separator", () => {
     ),
   );
   expect(container.querySelector("h3")?.textContent).toContain("4:05 PM");
-  expect(container.querySelector("h3")?.className).toContain("select-none");
-});
-it("marks new messages with a visible New and a spoken New messages", () => {
-  act(() => root.render(<UnreadDivider />));
-  const divider = container.querySelector('[data-testid="unread-divider"]');
-  expect(divider?.querySelector('[aria-hidden="true"]:not(.h-px)')?.textContent).toBe("New");
-  expect(divider?.querySelector(".sr-only")?.textContent).toBe("New messages");
-  expect(divider?.className).toContain("select-none");
-  const label = divider?.querySelector(".sr-only")?.parentElement;
-  expect(label?.className).toContain("text-unread");
-  expect(label?.className).not.toContain("opacity-50");
-  for (const line of divider?.querySelectorAll(".h-px") ?? [])
-    expect(line.className).toContain("bg-unread");
-});
-it("avoids extra top spacing after a time separator", () => {
-  act(() => root.render(<UnreadDivider afterSeparator />));
-  expect(container.querySelector('[data-testid="unread-divider"]')?.className).toContain("pt-0");
 });
 it("shows a compact composer quote and dismisses it", () => {
   const onDismiss = vi.fn();

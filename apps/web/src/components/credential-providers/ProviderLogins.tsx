@@ -8,9 +8,11 @@ import {
   Field,
   FieldGroup,
   FieldLabel,
+  FormActions,
   Input,
   OptionSelect,
 } from "@rakazo/ui-web";
+import { Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { useSave } from "../../lib/query/query";
@@ -268,7 +270,7 @@ function ProviderLoginPage({
               />
             </Field>
           </FieldGroup>
-          <div className="flex justify-end gap-2">
+          <FormActions>
             <Button
               type="button"
               variant="ghost"
@@ -288,7 +290,7 @@ function ProviderLoginPage({
             >
               {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
             </Button>
-          </div>
+          </FormActions>
         </form>
       ) : (
         <div>
@@ -317,7 +319,15 @@ function ProviderLoginPage({
           <p className="text-body-sm text-foreground">
             <Trans>Remove {secretName}? Bots will no longer be able to use it.</Trans>
           </p>
-          <div className="flex gap-2">
+          <FormActions>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={locked}
+              onClick={() => setConfirmingRemove(false)}
+            >
+              <Trans>Cancel</Trans>
+            </Button>
             <Button
               type="button"
               variant="destructive"
@@ -331,18 +341,23 @@ function ProviderLoginPage({
             >
               <Trans>Remove</Trans>
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={locked}
-              onClick={() => setConfirmingRemove(false)}
-            >
-              <Trans>Cancel</Trans>
-            </Button>
-          </div>
+          </FormActions>
         </div>
       ) : editing ? null : (
-        <div className="flex gap-2">
+        <FormActions
+          destructive={
+            <Button
+              type="button"
+              variant="destructive-secondary"
+              data-testid="vault-item-remove"
+              disabled={locked}
+              onClick={() => setConfirmingRemove(true)}
+            >
+              <Trash2 data-icon="inline-start" />
+              <Trans>Remove</Trans>
+            </Button>
+          }
+        >
           <Button
             type="button"
             variant="secondary"
@@ -352,18 +367,7 @@ function ProviderLoginPage({
           >
             <Trans>Edit</Trans>
           </Button>
-          <span className="flex-1" />
-          <Button
-            type="button"
-            variant="ghost"
-            className="text-destructive hover:text-destructive"
-            data-testid="vault-item-remove"
-            disabled={locked}
-            onClick={() => setConfirmingRemove(true)}
-          >
-            <Trans>Remove</Trans>
-          </Button>
-        </div>
+        </FormActions>
       )}
     </div>
   );
@@ -549,7 +553,7 @@ function ProviderLoginNewPage({
           {error}
         </p>
       ) : null}
-      <div className="mt-1 flex justify-end">
+      <FormActions className="mt-1">
         <Button
           type="submit"
           data-testid="vault-provider-login-create"
@@ -557,7 +561,7 @@ function ProviderLoginNewPage({
         >
           {busy ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
         </Button>
-      </div>
+      </FormActions>
     </form>
   );
 }

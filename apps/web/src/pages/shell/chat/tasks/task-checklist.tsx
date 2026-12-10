@@ -1,8 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { TaskStep } from "@rakazo/core";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { Check, ChevronDown } from "lucide-react";
 import { useState } from "react";
-import type { TaskStep } from "./task-model";
 
 /** Spinning arcs and dots, still when the reader asks for less motion. */
 function StepIcon({ state }: { state: "done" | "current" | "next" }) {

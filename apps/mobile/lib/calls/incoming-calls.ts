@@ -23,6 +23,7 @@ import {
   registerSessionDiskCache,
 } from "../api/session";
 import { registerCallPushToken } from "../notifications/push";
+import { loadDeviceVoiceEnabled } from "../voice/device-voice";
 import {
   autoLanguageNeedsTranscription,
   setupWithCallAutoLanguage,
@@ -292,12 +293,15 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
       const {
         autoLanguage,
         autoLanguageChoices,
-        result: voiceForAutomaticLanguage,
-      } = await setupWithCallAutoLanguage(async (autoLanguage) =>
-        autoLanguage ? await rpc("voice/status", {}, { requestContext: context }) : undefined,
+        result: [voice, deviceVoice],
+      } = await setupWithCallAutoLanguage(() =>
+        Promise.all([
+          rpc("voice/status", {}, { requestContext: context }),
+          loadDeviceVoiceEnabled().catch(() => true),
+        ]),
       );
-      if (voiceForAutomaticLanguage?.transcribe === false)
-        throw new Error(autoLanguageNeedsTranscription());
+      if (autoLanguage && !voice.transcribe) throw new Error(autoLanguageNeedsTranscription());
+      if (!voice.ready && !deviceVoice) throw new Error(t`Add a voice provider in Voice settings.`);
       if (generation !== currentSessionGeneration())
         throw new Error(t`Something went wrong. Try again.`);
       if (nativeEnded.has(target.callId)) throw new Error(t`This call is no longer ringing.`);
@@ -307,10 +311,6 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
       answered = true;
       // The session changed mid-answer: rpc drops the hang-up below locally, because its
       // context belongs to the old generation, so the server keeps the call answered.
-      if (generation !== currentSessionGeneration())
-        throw new Error(t`Something went wrong. Try again.`);
-      const voice =
-        voiceForAutomaticLanguage ?? (await rpc("voice/status", {}, { requestContext: context }));
       if (generation !== currentSessionGeneration())
         throw new Error(t`Something went wrong. Try again.`);
       if (nativeEnded.has(target.callId)) throw new Error(t`This call is no longer ringing.`);

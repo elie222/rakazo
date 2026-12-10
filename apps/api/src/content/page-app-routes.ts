@@ -4,8 +4,10 @@ import {
   PAGE_APP_API_PATH,
   PAGE_STATE_MAX_BYTES,
   PageAppAbilitiesBodySchema,
+  PageAppSourceBodySchema,
   PageAppStateBodySchema,
   PageAskInputSchema,
+  pageSourceErrorOf,
 } from "@rakazo/contracts";
 import { abortableDelay, ClientError } from "@rakazo/core";
 import { assertSpaceNotPaused, IsolationError, pageChangesScope, runAsTenant } from "@rakazo/db";
@@ -15,6 +17,7 @@ import { clientErrorStatus } from "../client-error-status.js";
 import { readBoundedBody } from "../http/http-body.js";
 import { throttleKey, windowCounter } from "../http/window-counter.js";
 import type { RouterDeps } from "../router.js";
+import { HEARTBEAT, withHeartbeats } from "../routes/shared.js";
 import type { PageAppAccess } from "./page-apps.js";
 import {
   pageAppFromToken,
@@ -24,6 +27,12 @@ import {
 } from "./page-apps.js";
 import { askFromPage } from "./page-ask.js";
 import { getPageImage, savePageReaderState } from "./page-collaboration.js";
+import {
+  followPageSource,
+  pageSourceReader,
+  pageSourceTickSeconds,
+  storedPageBinding,
+} from "./page-source.js";
 import { mountPageWebApp, PAGE_APP_HEADERS } from "./page-web-app.js";
 import { getPage } from "./pages.js";
 
@@ -150,6 +159,64 @@ export function mountPageAppRoutes(
         200,
         PAGE_APP_HEADERS,
       );
+    }),
+  );
+
+  app.post(`${PAGE_APP_API_PATH}/source`, (c) =>
+    withApp(c, async (access) => {
+      const body = PageAppSourceBodySchema.safeParse(await jsonBody(c, SMALL_BODY_BYTES));
+      if (!body.success) return c.json({ error: "Invalid source" }, 400, PAGE_APP_HEADERS);
+      try {
+        // The app's owner is the viewer: their apps, their rules, only this app's page.
+        const reading = await pageSourceReader(deps)(access.actor, {
+          ...body.data,
+          pageId: access.pageId,
+        });
+        return c.json(reading, 200, PAGE_APP_HEADERS);
+      } catch (error) {
+        // A reading that could not be had is an answer, with a code and no detail.
+        if (error instanceof ClientError)
+          return c.json({ error: pageSourceErrorOf(error.code) }, 200, PAGE_APP_HEADERS);
+        throw error;
+      }
+    }),
+  );
+
+  /**
+   * The signals of one live source of the app's page, for the app's owner alone: a content-free
+   * tick at the interval the page declares, and a heartbeat in between. The app reads the source
+   * again through `/source` on each tick. A source that is not live is refused before the stream.
+   */
+  app.post(`${PAGE_APP_API_PATH}/source/follow`, (c) =>
+    withApp(c, async (access, stillAuthorized) => {
+      const body = PageAppSourceBodySchema.safeParse(await jsonBody(c, SMALL_BODY_BYTES));
+      if (!body.success) return c.json({ error: "Invalid source" }, 400, PAGE_APP_HEADERS);
+      const input = { ...body.data, pageId: access.pageId };
+      const binding = storedPageBinding(deps.prisma);
+      await pageSourceTickSeconds(binding, access.actor, input);
+      const frames = withHeartbeats({ signal: c.req.raw.signal, stillAuthorized }, (signal) =>
+        followPageSource(binding, access.actor, input, signal),
+      );
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          // Each step reads as the app's owner, like the first.
+          const next = await runAsTenant(access.actor, () => frames.next());
+          if (next.done) return controller.close();
+          const frame = next.value === HEARTBEAT ? { type: "heartbeat" } : next.value;
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+        },
+        async cancel() {
+          await frames.return(undefined);
+        },
+      });
+      return new Response(stream, {
+        headers: {
+          ...PAGE_APP_HEADERS,
+          "content-type": "text/event-stream; charset=utf-8",
+          connection: "keep-alive",
+        },
+      });
     }),
   );
 

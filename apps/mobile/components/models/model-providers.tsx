@@ -82,13 +82,20 @@ export function ModelProviders({
     <SettingsGroup accessibilityLabel={t`Providers`} label={t`Providers`}>
       {rows.map(({ credential, name, detail }) => {
         const actions: MenuAction[] = [
-          ...(Platform.OS === "ios" ? [{ id: "rename", title: t`Rename` }] : []),
+          ...(Platform.OS === "ios"
+            ? [{ id: "rename", title: t`Rename`, image: "pencil" as const }]
+            : []),
           ...(credential.authKind !== "oauth"
-            ? [{ id: "manage", title: t`Replace API key` }]
+            ? [{ id: "manage", title: t`Replace API key`, image: "key" as const }]
             : credential.reconnectRequired
-              ? [{ id: "manage", title: t`Sign in again` }]
+              ? [{ id: "manage", title: t`Sign in again`, image: "arrow.clockwise" as const }]
               : []),
-          { id: "disconnect", title: t`Disconnect`, attributes: { destructive: true } },
+          {
+            id: "disconnect",
+            title: t`Disconnect`,
+            image: "minus.circle",
+            attributes: { destructive: true },
+          },
         ];
         return (
           <RowMenu

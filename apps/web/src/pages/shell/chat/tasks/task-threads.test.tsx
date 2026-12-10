@@ -14,18 +14,18 @@ beforeEach(() => {
   toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
 });
 
-import { SubagentCard } from "../../../../components/messages/SubagentCard";
-import type { TaskBot, TaskThread } from "./task-model";
+import type { TaskThread } from "@rakazo/core";
 import {
   chatTaskLayout,
   collectTaskThreads,
-  displayState,
   needsYouCount,
-  TaskThreadsContext,
+  taskDisplayState,
   taskSteps,
-  useResolvedTasks,
   withoutTaskMessages,
-} from "./task-model";
+} from "@rakazo/core";
+import { SubagentCard } from "../../../../components/messages/SubagentCard";
+import type { TaskBot } from "./task-model";
+import { TaskThreadsContext, useResolvedTasks } from "./task-model";
 import { TaskThreadsPanel } from "./task-threads-panel";
 
 type HelperBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
@@ -177,8 +177,8 @@ describe("taskSteps", () => {
       message("m", helper({ status: "completed", result: "Ok" })),
     ]);
     if (!task) throw new Error("no task");
-    expect(displayState(task, none)).toBe("review");
-    expect(displayState(task, new Set(["agent-1"]))).toBe("done");
+    expect(taskDisplayState(task, none)).toBe("review");
+    expect(taskDisplayState(task, new Set(["agent-1"]))).toBe("done");
   });
 });
 
@@ -483,7 +483,7 @@ describe("task threads with several bots", () => {
     const byId = new Map(both.map((task) => [task.agentId, task]));
     expect(byId.get("dinner")?.ask).toBeDefined();
     expect(byId.get("flights")?.ask).toBeUndefined();
-    expect(displayState(byId.get("dinner") as TaskThread, none)).toBe("input");
+    expect(taskDisplayState(byId.get("dinner") as TaskThread, none)).toBe("input");
     const crowded = collectTaskThreads([
       card(chief, "c-1", "one"),
       card(chief, "c-2", "two"),

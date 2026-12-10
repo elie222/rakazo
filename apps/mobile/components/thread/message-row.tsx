@@ -86,6 +86,8 @@ export type MessageRowActions = {
   previewImage: (
     target: ImageArtifactPreviewTarget,
     gallery?: readonly ImageArtifactPreviewTarget[],
+    /** The message the picture is shown in, which a markup of it replies to. */
+    messageId?: string,
   ) => void;
   jump: (messageId: string) => void;
   dismissChoice: (messageId: string, question: string) => void;
@@ -193,6 +195,10 @@ export const MessageRow = memo(function MessageRow({
     (question: string) => actions.dismissChoice(message.id, question),
     [actions, message.id],
   );
+  const onPreviewImage = useCallback<MessageRowActions["previewImage"]>(
+    (target, gallery) => actions.previewImage(target, gallery, message.id),
+    [actions, message.id],
+  );
   const onLayout = useMemo(
     () =>
       enableJump
@@ -248,7 +254,11 @@ export const MessageRow = memo(function MessageRow({
     const react = (reaction: MessageReaction) => actions.react(message, reaction);
     const markUnread = () => actions.markUnread(message);
     // VoiceOver reads the bubble as one element and can't reach a code block's copy button.
-    const codeBlocks = message.role === "user" ? [] : markdownCodeBlocks(blockText(message));
+    // Skip JS markdown parsing on streaming progress messages to keep token updates off the JS thread.
+    const codeBlocks =
+      message.role === "user" || message.id.startsWith("progress:")
+        ? []
+        : markdownCodeBlocks(blockText(message));
     const copyCode = () => {
       if (codeBlocks[0]) void Clipboard.setStringAsync(codeBlocks[0]).catch(() => undefined);
     };
@@ -587,7 +597,7 @@ export const MessageRow = memo(function MessageRow({
                   onOpenComputer={actions.openComputer}
                   onChoiceDismissed={onChoiceDismissed}
                   onPreviewFile={actions.previewFile}
-                  onPreviewImage={actions.previewImage}
+                  onPreviewImage={onPreviewImage}
                   imageStackMaxWidth={layout.menuMaxWidth - selectionInset}
                   peerExchange={peerExchange}
                   onOpenPeerChat={actions.openPeerChat}

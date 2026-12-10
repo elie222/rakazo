@@ -1,14 +1,14 @@
 import type { Bot, Group, ThreadMessage } from "@rakazo/contracts";
-import { useMemo, useState } from "react";
-import type { Panel } from "../../right-panel-state";
-import type { TaskBot, TaskThreadsValue } from "./task-model";
 import {
   chatTaskLayout,
   collectTaskThreads,
   needsYouCount,
-  useResolvedTasks,
   withoutTaskMessages,
-} from "./task-model";
+} from "@rakazo/core";
+import { useMemo, useState } from "react";
+import type { Panel } from "../../right-panel-state";
+import type { TaskBot, TaskThreadsValue } from "./task-model";
+import { useResolvedTasks } from "./task-model";
 import { groupTaskBots } from "./task-thread-send";
 
 /**
