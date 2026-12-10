@@ -624,10 +624,10 @@ async function readTool(
       failure = toolResultText(result.error ?? data);
   }
   if (failure) throw new RoutineWatchToolFailure(`${toolName} failed: ${clip(failure)}`);
-  if (watch.track) return readItems(data, watch.track);
-  // The fingerprint covers the whole result, less Composio's per-call log references; only the
-  // note the bot reads is unwrapped.
+  // Strip Composio's per-call log references before tracking or fingerprinting; only the note the
+  // bot reads is unwrapped.
   const compared = resolved.call.route?.connectorId === "composio" ? withoutCallLogs(data) : data;
+  if (watch.track) return readItems(compared, watch.track);
   return {
     fingerprint: sha256(stableStringify(compared ?? null)),
     detail: clip(toolResultText(data)),
@@ -885,10 +885,21 @@ export async function validateRoutineWatch(
   const ctx = deps.prisma ? await toolContext(deps.prisma, routine) : context(routine);
   const name = watch.tool ?? "";
   const args = resolveWatchArgs(watch.args ?? {}, new Date());
-  const tool =
-    (await deps.connector.discoverTools(ctx)).find((tool) => tool.name === name) ??
-    (await deps.connector.resolveCall?.({ tool: name, args, executionId: ctx.operationId }, ctx))
-      ?.tool;
+  let tool = (await deps.connector.discoverTools(ctx)).find((item) => item.name === name);
+  if (!tool && deps.connector.resolveCall) {
+    try {
+      tool = (
+        await deps.connector.resolveCall({ tool: name, args, executionId: ctx.operationId }, ctx)
+      )?.tool;
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      getLogger().warn("routine watch tool lookup failed during validation", {
+        tool: name,
+        error: error instanceof Error ? error.name : "Error",
+      });
+      throw new RoutineWatchError("Could not look up the integration's tool.");
+    }
+  }
   if (!tool) throw new RoutineWatchError(`No connected integration has a tool named ${name}.`);
   assertWatchToolReadOnly(name, declaredRead(tool));
 }

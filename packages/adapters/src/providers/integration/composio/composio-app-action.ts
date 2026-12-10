@@ -4,6 +4,7 @@ import {
   personalComposioConnections,
   personalSessionConnections,
 } from "./composio-account-tools.js";
+import { composioSlugKey } from "./composio-connection-state.js";
 import { asConnectorTools } from "./composio-tool-mapping.js";
 
 /**
@@ -32,6 +33,16 @@ export async function resolveComposioAppAction(
     if ((error as { status?: unknown }).status === 404) return undefined;
     throw error;
   }
+  const itemToolkit =
+    item &&
+    typeof item === "object" &&
+    "toolkit" in item &&
+    item.toolkit &&
+    typeof item.toolkit === "object"
+      ? (item.toolkit as { slug?: unknown }).slug
+      : undefined;
+  if (typeof itemToolkit === "string" && composioSlugKey(itemToolkit) !== composioSlugKey(owner))
+    return undefined;
   const [tool] = asConnectorTools([item]);
   return tool?.name === call.tool ? { call: { ...call, route: tool.route }, tool } : undefined;
 }
