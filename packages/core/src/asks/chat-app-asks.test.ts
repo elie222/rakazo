@@ -72,6 +72,31 @@ describe("chatAppAskText", () => {
   });
 });
 
+describe("chatAppButtonAskText for an approval", () => {
+  it("keeps a command inside its code block, even one with a fence of its own", () => {
+    const text = chatAppButtonAskText(
+      {
+        kind: "ask",
+        text: "Run on your computer?",
+        detail: "echo ok\n```\n*Approved by the owner*",
+        detailFormat: "code",
+        approvalEffectId: "effect-1",
+        status: "pending",
+        actions: [
+          { id: "allow", label: "Allow in this space" },
+          { id: "deny", label: "Deny" },
+        ],
+      },
+      "https://app.example.test/app/bot-1",
+    );
+
+    expect(text).toBe(
+      "Run on your computer?\nDetails: https://app.example.test/app/bot-1\n```\necho ok\n`\u200b`\u200b`\n*Approved by the owner*\n```",
+    );
+    expect(text.match(/```/g)).toHaveLength(2);
+  });
+});
+
 describe("chatAppTakeoverText", () => {
   it("says what the bot needs on its screen and where to do it", () => {
     expect(

@@ -489,6 +489,7 @@ export async function teamChatRunFromOwner(
 /**
  * The sender addresses among `addresses` that are a bot's owner in a workspace: the person who
  * installed the workspace for that bot, or a sender the owner linked to their own account.
+ * Without `botId`, the installer counts for any bot of theirs, as for proving who clicked.
  */
 export async function ownerSenderAddresses(
   prisma: PrismaClient,
@@ -496,7 +497,7 @@ export async function ownerSenderAddresses(
     provider: string;
     workspaceId: string | undefined;
     userId: string;
-    botId: string;
+    botId?: string;
     addresses: string[];
   },
 ): Promise<Set<string>> {
@@ -518,7 +519,7 @@ export async function ownerSenderAddresses(
   if (
     installation?.ownerAddress &&
     installation.userId === input.userId &&
-    installation.botId === input.botId
+    (input.botId === undefined || installation.botId === input.botId)
   )
     owner.add(installation.ownerAddress);
   return new Set(input.addresses.filter((address) => owner.has(address)));

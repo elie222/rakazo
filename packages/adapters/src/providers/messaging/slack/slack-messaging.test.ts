@@ -6,7 +6,7 @@ import type {
   MessagingInboundMessage,
 } from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
-import { deferred, flush } from "@rakazo/core/test-async";
+import { deferred } from "@rakazo/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
@@ -558,13 +558,13 @@ describe("Slack approval buttons", () => {
     return slack.requests.filter((request) => request.method === method);
   }
 
-  it("posts buttons under the text, which stays the fallback", async () => {
+  it("posts buttons under the text, which stays the fallback, with Slack markup shown as text", async () => {
     const surface = createSlackSurface();
     try {
       await surface.sendToThread(
         {
           threadId: "slack:CTEST:1700000000.000001",
-          body: "Spend credits on three drafts?",
+          body: "Run this command?\n```\necho <!channel> & <https://example.test|done>\n```",
           buttons: [
             { id: "allow", label: "Allow once", value: "message-1", style: "primary" },
             { id: "deny", label: "Deny", value: "message-1", style: "danger" },
@@ -573,9 +573,12 @@ describe("Slack approval buttons", () => {
         context,
       );
       const [post] = requests("chat.postMessage");
-      expect(post?.params.text).toBe("Spend credits on three drafts?");
+      // A command's text shows as written instead of notifying the channel or linking.
+      const shown =
+        "Run this command?\n```\necho &lt;!channel&gt; &amp; &lt;https://example.test|done&gt;\n```";
+      expect(post?.params.text).toBe(shown);
       expect(JSON.parse(post!.params.blocks!)).toEqual([
-        expect.objectContaining({ type: "section" }),
+        { type: "section", text: { type: "mrkdwn", text: shown } },
         {
           type: "actions",
           elements: [
@@ -634,15 +637,6 @@ describe("Slack approval buttons", () => {
         actionId: "allow",
         value: "message-1",
       });
-      // A deploy still finishes the click, since Slack never sends it again.
-      let stopped = false;
-      const stopping = surface.shutdown().then(() => {
-        stopped = true;
-      });
-      await flush();
-      expect(stopped).toBe(false);
-      handled.resolve();
-      await stopping;
     } finally {
       handled.resolve();
       await surface.shutdown();

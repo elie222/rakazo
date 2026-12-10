@@ -85,6 +85,7 @@ function setup(ask: Record<string, unknown> = pending, runStatus = "waiting_inpu
       ),
     },
     user: { findUnique: vi.fn(async () => ({ deactivatedAt: null })) },
+    space: { findUnique: vi.fn(async () => ({ pausedAt: null as Date | null })) },
   };
   const deps = {
     prisma: prisma as unknown as PrismaClient,
@@ -135,6 +136,51 @@ describe("approval buttons in a chat app", () => {
       ]);
     },
   );
+
+  it("lets the installer answer for another of their bots, such as one a channel moved to", async () => {
+    const { deps, click } = setup();
+    vi.mocked(deps.prisma.messagingInstallation.findUnique).mockResolvedValueOnce({
+      ownerAddress: "T1:UINSTALLER",
+      userId: "user-1",
+      botId: "bot-default",
+    } as never);
+    await answerMessagingButton(deps, click("T1:UINSTALLER"));
+
+    expect(deps.events.answerRunInput).toHaveBeenCalledOnce();
+  });
+
+  it("takes no answer in a paused space, as the app does not", async () => {
+    const { deps, click, replies } = setup();
+    vi.mocked(deps.prisma.space.findUnique).mockResolvedValueOnce({
+      pausedAt: new Date(),
+    } as never);
+    await answerMessagingButton(deps, click("T1:ULINKED"));
+
+    expect(deps.events.answerRunInput).not.toHaveBeenCalled();
+    expect(replies()).toEqual([
+      {
+        body: "Run this command?\nThis request is no longer waiting for an answer.",
+        replace: true,
+      },
+    ]);
+  });
+
+  it("does not show an approval that expired unanswered as denied", async () => {
+    const { deps, click, replies } = setup({
+      ...pending,
+      status: "answered",
+      answer: "deny",
+      expired: true,
+    });
+    await answerMessagingButton(deps, click("T1:ULINKED"));
+
+    expect(replies()).toEqual([
+      {
+        body: "Run this command?\nThis request is no longer waiting for an answer.",
+        replace: true,
+      },
+    ]);
+  });
 
   it("tells anyone else only they cannot answer, and leaves the buttons for the owner", async () => {
     const { deps, click, replies } = setup();

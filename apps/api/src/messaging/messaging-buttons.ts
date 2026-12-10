@@ -14,6 +14,7 @@ import {
   accountDeactivated,
   answerToolQuestion,
   ownerSenderAddresses,
+  spacePaused,
   storedMessageBlocks,
 } from "@rakazo/db";
 
@@ -29,7 +30,14 @@ type Deps = {
   messaging: Pick<MessagingSurface, "answerAction">;
 };
 
-type ClickedMessage = { id: string; threadId: string; runId: string; spaceId: string };
+type ClickedMessage = {
+  id: string;
+  threadId: string;
+  runId: string;
+  spaceId: string;
+  /** A paused space takes no answers in the app either. */
+  paused: boolean;
+};
 
 /**
  * Answers a request from its button in a chat app as its card in the app would: an approval, the
@@ -67,7 +75,7 @@ export async function answerMessagingButton(
   const run = message?.runId
     ? await deps.prisma.run.findUnique({
         where: { id: message.runId },
-        select: { userId: true, botId: true },
+        select: { userId: true },
       })
     : null;
   const owner =
@@ -76,8 +84,8 @@ export async function answerMessagingButton(
       await ownerSenderAddresses(deps.prisma, {
         provider: action.provider,
         workspaceId: action.workspaceId,
+        // The installer owns any bot of theirs a channel is assigned to, not only the default.
         userId: run.userId,
-        botId: run.botId,
         addresses: [action.from],
       })
     ).has(action.from) &&
@@ -91,6 +99,7 @@ export async function answerMessagingButton(
     threadId: message.threadId,
     runId: message.runId,
     spaceId: message.thread.spaceId,
+    paused: await spacePaused(deps.prisma, message.thread.spaceId),
   };
   const block = storedMessageBlocks(message).find(
     (entry) => entry.kind === "ask" || entry.kind === "tool_question",
@@ -114,7 +123,7 @@ async function answerAsk(
     return;
   }
   let answered = false;
-  if (ask.status !== "answered") {
+  if (ask.status !== "answered" && !message.paused) {
     try {
       answered = await deps.events.answerRunInput({
         spaceId: message.spaceId,
@@ -126,7 +135,7 @@ async function answerAsk(
       });
     } catch (error) {
       // Another answer won the race; the card below shows that one.
-      if (!(error instanceof ClientError)) throw error;
+      if (!(error instanceof ClientError && error.code === "CONFLICT")) throw error;
     }
   }
   if (answered) await wakeRun(deps.jobs, message.runId);
@@ -137,7 +146,8 @@ async function answerAsk(
   });
   const current = saved && storedMessageBlocks(saved).find((entry) => entry.kind === "ask");
   const shown =
-    current?.kind === "ask" && current.status === "answered"
+    // An approval that expired unanswered is saved as Deny, but nobody chose it.
+    current?.kind === "ask" && current.status === "answered" && !current.expired
       ? (resolveAskChoice(current.answer ?? "", current.actions)?.label ?? "")
       : undefined;
   await reply(
@@ -168,19 +178,21 @@ async function answerToolQuestionButton(
     return;
   }
   let answered = false;
-  try {
-    const committed = await answerToolQuestion(deps.prisma, {
-      spaceId: message.spaceId,
-      threadId: message.threadId,
-      messageId: message.id,
-      userId,
-      ...button.answer,
-    });
-    answered = true;
-    if (committed) await deps.events.notify(committed.threadId, committed.seq);
-  } catch (error) {
-    // Answered elsewhere first, or no longer open: the card below says which.
-    if (!(error instanceof ClientError)) throw error;
+  if (!message.paused) {
+    try {
+      const committed = await answerToolQuestion(deps.prisma, {
+        spaceId: message.spaceId,
+        threadId: message.threadId,
+        messageId: message.id,
+        userId,
+        ...button.answer,
+      });
+      answered = true;
+      if (committed) await deps.events.notify(committed.threadId, committed.seq);
+    } catch (error) {
+      // Answered elsewhere first, or no longer open: the card below says which.
+      if (!(error instanceof ClientError && error.code === "CONFLICT")) throw error;
+    }
   }
   const saved = answered
     ? undefined

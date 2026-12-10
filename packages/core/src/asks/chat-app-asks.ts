@@ -83,15 +83,23 @@ export function chatAppAskButtons(block: AskBlock): ChatAppButton[] {
 }
 
 /**
- * The request as a chat app with buttons posts it. A question shows its detail; an approval only
- * its title and where to see its detail, which can hold a command, a diff or tool input.
+ * The request as a chat app with buttons posts it. A question shows its detail. An approval shows
+ * its title, where to see it in full, then its detail (a command, a diff, tool input or the change
+ * it makes), so the answer is never given blind; the link comes first, so a chat app that cuts a
+ * long detail short still shows it.
  */
 export function chatAppButtonAskText(block: AskBlock, appUrl?: string): string {
-  return (
-    isApprovalAskBlock(block)
-      ? [block.text.trim(), appUrl && `Details: ${appUrl}`]
-      : [block.text.trim(), block.detail?.trim()]
-  )
+  const detail = block.detail?.trim();
+  if (!isApprovalAskBlock(block)) return [block.text.trim(), detail].filter(Boolean).join("\n");
+  return [
+    block.text.trim(),
+    appUrl && `Details: ${appUrl}`,
+    detail &&
+      (block.detailFormat === "code"
+        ? // A fence inside the detail would end the block early and show the rest as formatting.
+          `\`\`\`\n${detail.replaceAll("```", "`\u200b`\u200b`")}\n\`\`\``
+        : detail),
+  ]
     .filter(Boolean)
     .join("\n");
 }

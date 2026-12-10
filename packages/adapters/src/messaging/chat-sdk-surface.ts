@@ -110,6 +110,8 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    * never retries them (Slack button clicks). Their failures are logged, not returned.
    */
   answerFirst?: (request: Request, body: string) => boolean;
+  /** Writes plain text as this platform reads a card's text, which may treat some as markup. */
+  cardText?: (text: string) => string;
   /** Send errors that retrying cannot fix (unknown channel, blocked bot, revoked token). */
   isPermanentSendError?: (error: unknown) => boolean;
   /**
@@ -207,8 +209,6 @@ interface MountedPlatform {
  */
 export class ChatSdkMessagingSurface implements MessagingSurface {
   private readonly byProvider = new Map<string, MountedPlatform>();
-  /** Webhooks answered before their work finished, which shutdown still waits for. */
-  private readonly answeredEarly = new Set<Promise<unknown>>();
   private sink: ((event: MessagingInboundEvent) => Promise<void>) | undefined;
   private initialized: Promise<void> | undefined;
   private receiving = true;
@@ -398,7 +398,9 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       const sent = request.broadcastToChannel
         ? await postBroadcast!(threadId, text)
         : buttons && !attachment
-          ? await mounted.chat.thread(threadId).post(buttonCard(request.body, buttons))
+          ? await mounted.chat
+              .thread(threadId)
+              .post(buttonCard(request.body, buttons, mounted.platform.cardText))
           : postOnce && request.idempotencyKey && !attachment
             ? await postOnce(threadId, text, request.idempotencyKey)
             : await mounted.chat
@@ -426,7 +428,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     context.signal.throwIfAborted();
     const threadId = toAdapterThreadId(mounted, action.threadId);
     // A card with no buttons: an edit without blocks would keep the old ones.
-    const card = buttonCard(reply.body, []);
+    const card = buttonCard(reply.body, [], mounted.platform.cardText);
     try {
       await raceWithSignal(
         reply.replace
@@ -561,7 +563,6 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
    * adapter.disconnect(), which Telegram does not implement.
    */
   async shutdown(): Promise<void> {
-    await Promise.allSettled([...this.answeredEarly]);
     const pending = this.initialized;
     this.initialized = undefined;
     if (pending) await pending.catch(() => undefined);
@@ -647,13 +648,9 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         },
       });
       const done = Promise.all(drain.pending);
-      if (answerFirst) {
-        const work = done.catch((error: unknown) =>
-          getLogger().error("messaging webhook failed", error),
-        );
-        this.answeredEarly.add(work);
-        void work.finally(() => this.answeredEarly.delete(work));
-      } else await done;
+      if (answerFirst)
+        void done.catch((error: unknown) => getLogger().error("messaging webhook failed", error));
+      else await done;
       return adapterResponse;
     });
     const payload = parseJson(body);
