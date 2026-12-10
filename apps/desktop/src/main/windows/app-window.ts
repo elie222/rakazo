@@ -39,6 +39,7 @@ import {
   bundledRendererCandidates,
   bundledRendererHeaders,
   forwardedRendererRequestInit,
+  immutableRendererAsset,
   isRendererAssetMiss,
 } from "./renderer-assets.js";
 import { installRendererRecovery } from "./renderer-recovery.js";
@@ -341,7 +342,11 @@ function rememberWindowBounds(win: BrowserWindow) {
   });
   win.once("closed", () => clearTimeout(timer));
 }
-export function createWindow(url: string, partition: string | null) {
+export function createWindow(
+  url: string,
+  partition: string | null,
+  options?: { waitForMount?: boolean },
+) {
   markOnce("rk:main:window-create-start");
   const icon = windowIcon();
   // A window being replaced may have moved within the save delay; record it so this one opens there.
@@ -514,7 +519,7 @@ export function createWindow(url: string, partition: string | null) {
   win.webContents.once("did-finish-load", () => markOnce("rk:main:did-finish-load"));
   win.webContents.once("did-stop-loading", () => markOnce("rk:main:did-stop-loading"));
   markOnce("rk:main:load-url-start");
-  const loaded = loadAppUrl(win, url).then(
+  const loaded = loadAppUrl(win, url, options?.waitForMount ?? true).then(
     (state) => {
       installRendererRecovery(win, () => desktop.quitting);
       markOnce("rk:main:load-url-resolved");
@@ -564,7 +569,11 @@ export async function probeDocument(url: string): Promise<ServerUnavailable | nu
  * failures, renderer crashes during load, HTTP 4xx/5xx main-frame responses, and
  * shells that never mount application content.
  */
-function loadAppUrl(win: BrowserWindow, url: string): Promise<AppDocumentState> {
+function loadAppUrl(
+  win: BrowserWindow,
+  url: string,
+  waitForMount = true,
+): Promise<AppDocumentState> {
   const contents = win.webContents;
   const targetSession = contents.session;
   let mainStatus: number | undefined;
@@ -597,6 +606,20 @@ function loadAppUrl(win: BrowserWindow, url: string): Promise<AppDocumentState> 
             t("The server answered with HTTP {status}.", { status: mainStatus }),
           ),
         );
+        return;
+      }
+      if (!waitForMount) {
+        contents.removeListener("render-process-gone", onGone);
+        if (contents.isCrashed()) {
+          reject(
+            withDetail(
+              new Error("Renderer stopped after load."),
+              t("Renderer stopped after load."),
+            ),
+          );
+          return;
+        }
+        resolve("ready");
         return;
       }
       void waitForMountedAppDocument(contents, APP_MOUNT_TIMEOUT_MS)
@@ -671,6 +694,9 @@ export async function installBundledRenderer(
   const installationKey = `${partition ?? "default"}:${webUrl.protocol}`;
   if (bundledRendererInstallations.has(installationKey)) return;
   const root = path.join(process.resourcesPath, "web");
+  const IMMUTABLE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+  const assetCache = new Map<string, { body: Buffer; headers: [string, string][] }>();
+  let cachedBytes = 0;
 
   await targetSession.protocol.handle(webUrl.protocol.slice(0, -1), async (request) => {
     const forward = () => {
@@ -687,6 +713,12 @@ export async function installBundledRenderer(
     const candidates = bundledRendererCandidates(root, request.url, webUrl.origin, acceptsHtml);
     if (!candidates) return forward();
     for (const file of candidates) {
+      const cached = assetCache.get(file);
+      if (cached) {
+        return new Response(request.method === "HEAD" ? null : cached.body, {
+          headers: cached.headers,
+        });
+      }
       let body: Buffer | null = null;
       try {
         if (request.method === "HEAD") {
@@ -698,7 +730,18 @@ export async function installBundledRenderer(
         if (isRendererAssetMiss(error)) continue;
         throw error;
       }
-      return new Response(body, { headers: bundledRendererHeaders(file, request.url) });
+      const headers = bundledRendererHeaders(file, request.url);
+      if (body && immutableRendererAsset(file) && body.byteLength <= IMMUTABLE_CACHE_MAX_BYTES) {
+        while (cachedBytes + body.byteLength > IMMUTABLE_CACHE_MAX_BYTES && assetCache.size > 0) {
+          const oldest = assetCache.keys().next().value;
+          if (oldest === undefined) break;
+          cachedBytes -= assetCache.get(oldest)?.body.byteLength ?? 0;
+          assetCache.delete(oldest);
+        }
+        assetCache.set(file, { body, headers: [...headers.entries()] });
+        cachedBytes += body.byteLength;
+      }
+      return new Response(body, { headers });
     }
     return forward();
   });
