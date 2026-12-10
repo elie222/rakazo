@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   addToSearchInbox: vi.fn(),
   openFromSettingsSheet: vi.fn(),
 }));
+vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
@@ -57,9 +58,13 @@ vi.mock("../../components/bots/bot-template-icon", () => ({ BotTemplateIcon: () 
 vi.mock("../../components/integrations/connector-icon", () => ({ ConnectorIcon: () => null }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/integrations/skill-symbol", () => ({ SkillSymbol: () => null }));
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children }: { children?: ReactNode }) => <section>{children}</section>,
   SettingsRow: ({ title }: { title: string }) => <div>{title}</div>,
+  useStackedSettings: () => false,
 }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({

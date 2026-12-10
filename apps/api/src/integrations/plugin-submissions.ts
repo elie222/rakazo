@@ -144,8 +144,10 @@ export function withListedServers(
   prisma: PrismaClient,
   fetcher: PluginRepoFetcher,
 ): PluginRepoFetcher {
-  return async (ref, signal) => {
-    if (!ref.gitUrl.startsWith(LISTED_SERVER_SOURCE)) return fetcher(ref, signal);
+  return async (ref, signal, options) => {
+    if (!ref.gitUrl.startsWith(LISTED_SERVER_SOURCE)) {
+      return options ? fetcher(ref, signal, options) : fetcher(ref, signal);
+    }
     const row = await prisma.pluginSubmission.findFirst({
       where: {
         id: ref.gitUrl.slice(LISTED_SERVER_SOURCE.length),

@@ -154,8 +154,18 @@ export function ModelRoleSettings({
     role === "main" ? connectedBackupOptions(localizedCatalog, credentials, false, true) : options;
   const optionFor = (choice: ModelRoleChoice) =>
     primaryOptions.find((option) => backupChoiceKey(option) === backupChoiceKey(choice));
+  // What runs when the member chose no first model; named in the empty row.
+  const deployment = state.settings?.deploymentPrimary ?? null;
+  const usesOfferingLabel = (choice: ModelRoleChoice) =>
+    Boolean(
+      choice.creditOfferingId ||
+        (choice === deployment && (role === "main" || state.settings?.deploymentIncluded)),
+    );
   const modelLabel = (choice: ModelRoleChoice) =>
-    entryFor(choice)?.label ?? optionFor(choice)?.label ?? choice.modelId;
+    (usesOfferingLabel(choice) ? entryFor(choice)?.offeringLabel : undefined) ??
+    entryFor(choice)?.label ??
+    optionFor(choice)?.label ??
+    choice.modelId;
   const providerNameFallback = (choice: ModelRoleChoice) =>
     optionFor(choice)?.providerName ??
     providers.find((provider) => provider.id === choice.provider)?.name ??
@@ -172,13 +182,11 @@ export function ModelRoleSettings({
       ),
       choice.credentialId ? connectionFor(choice) : undefined,
     );
-  // What runs when the member chose no first model; named in the empty row.
-  const deployment = state.settings?.deploymentPrimary ?? null;
   const deploymentName = deployment ? modelLabel(deployment) : null;
   // The deployment pays for its default, so it reads as included rather than as a provider bill.
   const included = state.settings?.deploymentIncluded ? t`Included` : undefined;
   const connectionName = (choice: ModelRoleChoice) =>
-    choice.creditOfferingId ? t`Rakazo credits` : namesFor(choice).connectionName;
+    choice.creditOfferingId ? t`Included` : namesFor(choice).connectionName;
   const isPrimarySlot = (slot: Slot) => slot === "empty" || (slot === 0 && primary !== null);
 
   const organizationRead = rpcQuery("models/organizationConnections/available", undefined, spaceId);
@@ -337,10 +345,10 @@ export function ModelRoleSettings({
             key: modelRoleChoiceKey(option),
             label: withConnectionName(
               option.label,
-              option.creditOfferingId ? t`Rakazo credits` : option.connectionName,
+              option.creditOfferingId ? t`Included` : option.connectionName,
             ),
             modelLabel: option.label,
-            providerLabel: option.creditOfferingId ? t`Rakazo credits` : option.connectionName,
+            providerLabel: option.creditOfferingId ? t`Included` : option.connectionName,
             provider: option.provider,
             modelId: option.modelId,
           })),

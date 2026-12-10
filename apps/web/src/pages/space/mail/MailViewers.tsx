@@ -6,6 +6,7 @@ import {
   Checkbox,
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Field,
@@ -365,7 +366,7 @@ export function ComposeMailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="md">
+      <DialogContent className="max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-[600px]">
         <DialogHeader>
           <DialogTitle>
             <Trans>New email</Trans>
@@ -442,21 +443,19 @@ export function ComposeMailDialog({
                 required
               />
             </Field>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-                <Trans>Cancel</Trans>
-              </Button>
-              <Button
-                type="submit"
-                disabled={
-                  sendSave.pending || toList.length === 0 || !subject.trim() || !text.trim()
-                }
-              >
-                <Send className="size-3.5" data-icon="inline-start" />
-                <Trans>Send</Trans>
-              </Button>
-            </div>
           </FieldGroup>
+          <DialogFooter className="mt-4">
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              <Trans>Cancel</Trans>
+            </Button>
+            <Button
+              type="submit"
+              disabled={sendSave.pending || toList.length === 0 || !subject.trim() || !text.trim()}
+            >
+              <Send className="size-3.5" data-icon="inline-start" />
+              <Trans>Send</Trans>
+            </Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

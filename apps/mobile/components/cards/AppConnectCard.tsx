@@ -9,12 +9,13 @@ import { AppState, Linking, Text, View } from "react-native";
 import { rpc } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { appConnectPresentation } from "../../lib/cards/app-connect";
-import { native, useMobileTokens } from "../../lib/native/native";
+import { useMobileTokens } from "../../lib/native/native";
 import { refreshRpcQueries, rpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { ConnectorIcon } from "../integrations/connector-icon";
 import { NativeActionButton } from "../native/native-action-button";
+import { ThreadCard } from "./ThreadCard";
 
 export function AppConnectCard({
   botId,
@@ -93,16 +94,10 @@ export function AppConnectCard({
   }
 
   return (
-    <View
+    <ThreadCard
+      sizing="fill"
+      gap={8}
       accessibilityLabel={t`${ph({ name: block.name })} connection`}
-      style={{
-        width: "100%",
-        borderRadius: 18,
-        backgroundColor: native.fill,
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        gap: 8,
-      }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         <ConnectorIcon name={block.name} logo={block.logo} size={40} />
@@ -144,6 +139,6 @@ export function AppConnectCard({
       {error ? (
         <Text style={{ color: tokens.destructive, ...typeScale.caption }}>{error}</Text>
       ) : null}
-    </View>
+    </ThreadCard>
   );
 }

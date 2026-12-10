@@ -237,7 +237,6 @@ async function readWithViewerThreads<
   userId: string,
   read: () => Promise<Row[]>,
 ): Promise<Row[]> {
-  await ensureViewerMemberThreads(prisma, where, userId);
   const rows = await read();
   if (!rows.some((row) => isPrivateBot(row) && row.memberThreads.length === 0)) return rows;
   await ensureViewerMemberThreads(prisma, where, userId);
@@ -351,42 +350,47 @@ export function createRepos(
         },
         orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
       });
-    const rows = await readWithViewerThreads(prisma, where, actor.userId, read);
-    const bots = await withLatestBotRuns(prisma, rows.map(withViewerThread));
-    const spaceOwner =
-      bots.some((bot) => bot.userId !== actor.userId) && (await isSpaceOwner(prisma, actor));
-    const threadIds = bots.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
-    const callMessages =
-      capabilities.phoneCallsEnabled && threadIds.length
-        ? await prisma.message.findMany({
-            where: {
-              threadId: { in: threadIds },
-              createdAt: {
-                gt: new Date(
-                  Date.now() -
-                    (capabilities.phoneCallRingSeconds ??
-                      phoneCallSettings().phoneCallRingSeconds) *
-                      1000,
-                ),
+    const rows = (await readWithViewerThreads(prisma, where, actor.userId, read)).map(
+      withViewerThread,
+    );
+    const threadIds = rows.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
+    const profile = options.botId && rows[0]?.avatarSetPinned ? rows[0] : undefined;
+    const [bots, spaceOwner, callMessages, { previews, newestAt }, avatarOwner] = await Promise.all(
+      [
+        withLatestBotRuns(prisma, rows),
+        rows.some((bot) => bot.userId !== actor.userId)
+          ? isSpaceOwner(prisma, actor)
+          : Promise.resolve(false),
+        capabilities.phoneCallsEnabled && threadIds.length
+          ? prisma.message.findMany({
+              where: {
+                threadId: { in: threadIds },
+                createdAt: {
+                  gt: new Date(
+                    Date.now() -
+                      (capabilities.phoneCallRingSeconds ??
+                        phoneCallSettings().phoneCallRingSeconds) *
+                        1000,
+                  ),
+                },
+                role: "bot",
+                clientNonce: { startsWith: "call:", endsWith: ":request" },
               },
-              role: "bot",
-              clientNonce: { startsWith: "call:", endsWith: ":request" },
-            },
-            orderBy: { seq: "desc" },
-            distinct: ["threadId"],
-            select: { threadId: true, role: true, blocks: true },
-          })
-        : [];
+              orderBy: { seq: "desc" },
+              distinct: ["threadId"],
+              select: { threadId: true, role: true, blocks: true },
+            })
+          : Promise.resolve([]),
+        botThreadPreviews(prisma, threadIds),
+        profile
+          ? prisma.user.findUnique({
+              where: { id: profile.userId },
+              select: { botAvatarSet: true },
+            })
+          : Promise.resolve(undefined),
+      ],
+    );
     const callsByThread = new Map(callMessages.map((message) => [message.threadId, message]));
-    const profile = options.botId && bots[0]?.avatarSetPinned ? bots[0] : undefined;
-    const [{ previews, newestAt }, avatarOwner] = await Promise.all([
-      botThreadPreviews(prisma, threadIds),
-      profile &&
-        prisma.user.findUnique({
-          where: { id: profile.userId },
-          select: { botAvatarSet: true },
-        }),
-    ]);
     return bots.map((bot) => {
       const threadId = bot.thread?.id;
       const activeRun = primaryActiveRun(bot.runs);
