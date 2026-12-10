@@ -4,6 +4,7 @@ import type { PluginSubmissionReview } from "@rakazo/contracts";
 import { PluginSubmissionReviewSchema } from "@rakazo/contracts";
 import { configuredEmailProvider } from "../../email/email.js";
 import {
+  resendPluginApprovalEmail,
   reviewPluginSubmission,
   withListedServers,
 } from "../../integrations/plugin-submissions.js";
@@ -54,3 +55,22 @@ async function reviewPlugin(
     throw error;
   }
 }
+
+/** Sends an approved plugin's email again, such as after the email gains something to share. */
+export const pluginResendApprovalCommand: AdminCommand = {
+  path: ["plugin", "resend-approval"],
+  usage: "<submissionId>",
+  flags: [],
+  parse: ([id, ...extra]) =>
+    id && !extra.length
+      ? async (context) => {
+          const email = configuredEmailProvider(context.env);
+          await resendPluginApprovalEmail(
+            { prisma: context.prisma, env: routerEnv(context.env), email },
+            id,
+          );
+          await email?.drain?.();
+          return { text: `${id}: sent`, json: { id, sent: true } };
+        }
+      : null,
+};
