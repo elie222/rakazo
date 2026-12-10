@@ -291,7 +291,7 @@ export function CreditChoice({
               onChange={(next) => setAmount(ModelCreditAmountSchema.parse(next))}
             />
           }
-          detail={<Trans>No API key needed. AI usage included every month.</Trans>}
+          detail={<Trans>No API key needed. AI usage included.</Trans>}
           features={features}
           action={
             <Button

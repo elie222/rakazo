@@ -558,7 +558,7 @@ export default function Paywall() {
                   </MenuView>
                 ),
               }}
-              detail={t`No API key needed. AI usage included every month.`}
+              detail={t`No API key needed. AI usage included.`}
             />
           )}
         </View>

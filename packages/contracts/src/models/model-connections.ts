@@ -480,8 +480,6 @@ export const ModelCatalogEntrySchema = z.object({
   creditOfferingId: Id.optional(),
   /** The included model's name, which the deployment may set apart from the catalog's. */
   offeringLabel: z.string().optional(),
-  /** Where the deployment says an included model's servers are. */
-  hostedIn: z.enum(["US"]).optional(),
   provider: z.string(),
   providerName: z.string().optional(),
   /** What a signed-in connection is called, by the plan people pay for. */

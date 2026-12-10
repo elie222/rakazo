@@ -157,6 +157,8 @@ export function IncludedUsageMeter({
   const used = Math.round(usage.usedPercent);
   const high = used >= 90;
   const reset = formatFutureTimeUntil(usage.resetsAt, i18n.locale);
+  const resetText = reset ? (ending ? t`Ends in ${reset}` : t`Resets in ${reset}`) : null;
+  const extraText = usage.extraUsd ? t`${usd(usage.extraUsd)} extra usage left` : null;
   return (
     <div data-testid="included-usage">
       <p className="text-body text-foreground">{t`${used}% of this month's usage used`}</p>
@@ -169,15 +171,11 @@ export function IncludedUsageMeter({
             : "mt-2 [&_[data-slot=progress-indicator]]:bg-link"
         }
       />
-      {reset ? (
-        <p className="mt-2 text-body-sm text-muted-foreground">
-          {ending ? t`Ends in ${reset}` : t`Resets in ${reset}`}
-        </p>
-      ) : null}
-      {usage.extraUsd ? (
-        <p className="mt-1 text-body-sm text-muted-foreground">
-          {t`${usd(usage.extraUsd)} of extra usage left`}
-        </p>
+      {resetText || extraText ? (
+        <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-body-sm text-muted-foreground">
+          {resetText ? <span>{resetText}</span> : null}
+          {extraText ? <span className="tabular-nums">{extraText}</span> : null}
+        </div>
       ) : null}
     </div>
   );

@@ -134,7 +134,9 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap"));
   let status = billingStatus({
     creditPurchasesEnabled: true,
-    byokPriceCents: 1000,
+    byokPriceCents: 1500,
+    byokAnnualPriceCents: 14400,
+    byokTiers: tiers,
     funding: null,
     balanceUsd: 0,
     monthlyAmountCents: null,
@@ -142,7 +144,9 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   await page.route("**/rpc/billing/status", (route) => route.fulfill({ json: { json: status } }));
   await page.reload();
   await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toBeVisible();
-  await expect(page.getByText("$10 / month", { exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Plan", exact: true })).toContainText(
+    "$12 / month",
+  );
   await expect(
     page.getByText("Works with your ChatGPT or Claude plan.", { exact: true }),
   ).toBeVisible();
@@ -169,7 +173,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   await page.keyboard.press("Escape");
   await expect(page.getByRole("heading", { name: "AI included", exact: true })).toBeVisible();
   await expect(
-    page.getByText("No API key needed. AI usage included every month.", { exact: true }),
+    page.getByText("No API key needed. AI usage included.", { exact: true }),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "billing-credit-choice");
   const desktop = page.viewportSize()!;
@@ -257,7 +261,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   expect(purchase).toEqual({ amountCents: 5000, monthly: false });
   const usage = await openUserSettings(page, "usage");
   await expect(usage.getByTestId("included-usage")).toContainText("38% of this month's usage used");
-  await expect(usage.getByTestId("included-usage")).toContainText("$5.00 of extra usage left");
+  await expect(usage.getByTestId("included-usage")).toContainText("$5.00 extra usage left");
   await captureScreenshot(page, testInfo, "plan-usage-meter");
 
   status = billingStatus({

@@ -328,7 +328,6 @@ export function createRouterContext(deps: RouterDeps) {
               ...entry,
               creditOfferingId: offering.id,
               ...(offering.label ? { offeringLabel: offering.label } : {}),
-              ...(offering.hostedIn ? { hostedIn: offering.hostedIn } : {}),
             }
           : entry;
       })

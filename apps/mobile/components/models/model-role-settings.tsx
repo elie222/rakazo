@@ -349,9 +349,6 @@ export function ModelRoleSettings({
             ),
             modelLabel: option.label,
             providerLabel: option.creditOfferingId ? t`Included` : option.connectionName,
-            ...(option.creditOfferingId && entryFor(option)?.hostedIn === "US"
-              ? { detail: t`Runs on US-based servers` }
-              : {}),
             provider: option.provider,
             modelId: option.modelId,
           })),
