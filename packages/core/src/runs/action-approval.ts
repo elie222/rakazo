@@ -115,6 +115,7 @@ const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   "place_call",
   "respond_agent_connection",
   "set_child_instructions",
+  "suggest_approval_rule",
 ]);
 
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;

@@ -234,6 +234,26 @@ describe("auto review", () => {
     expect(client.actionAutoReviewPreference.upsert).not.toHaveBeenCalled();
   });
 
+  it("locks the account's approvals after the member's settings and before writing its mode", async () => {
+    const client = confirmationsClient();
+
+    await saveAutoReviewPreference(
+      client.prisma,
+      scope,
+      { skipApprovals: true },
+      { enabled: false, skipApprovals: false },
+    );
+
+    const locks = vi.mocked(client.prisma.$queryRaw).mock;
+    const locked = (text: string) =>
+      locks.calls.findIndex((call) => JSON.stringify(call[0]).includes(text));
+    expect(locked("space_members")).toBeGreaterThanOrEqual(0);
+    expect(locked("space_members")).toBeLessThan(locked("approval-account"));
+    expect(locks.invocationCallOrder[locked("approval-account")]).toBeLessThan(
+      client.userActionAutoReviewPreference.upsert.mock.invocationCallOrder[0]!,
+    );
+  });
+
   it("writes the Space's own choice when asked for the Space", async () => {
     const client = confirmationsClient();
 
