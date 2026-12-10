@@ -206,7 +206,9 @@ export default function BillingScreen() {
               : plan === "byok"
                 ? t`Your subscription or API key`
                 : plan === "credits"
-                  ? t`AI included`
+                  ? status.planUsage
+                    ? t`AI included`
+                    : t`Rakazo credits`
                   : t`None`
           }
         />
@@ -373,17 +375,30 @@ export default function BillingScreen() {
           label={status.planUsage ? t`AI usage` : t`Credits`}
           footer={
             status.planUsage
-              ? t`Resets ${ph({ date: formatDate(status.planUsage.resetsAt) })}`
+              ? status.cancelAtPeriodEnd
+                ? t`Ends ${ph({ date: formatDate(status.planUsage.resetsAt) })}`
+                : t`Resets ${ph({ date: formatDate(status.planUsage.resetsAt) })}`
               : recurring
                 ? t`Monthly credits expire at renewal. Top-ups do not expire.`
                 : undefined
           }
         >
           {status.planUsage ? (
-            <SettingsRow
-              title={t`Used this month`}
-              value={t`${ph({ percent: Math.round(status.planUsage.usedPercent) })}%`}
-            />
+            <>
+              <SettingsRow
+                title={t`Used this month`}
+                value={t`${ph({ percent: Math.round(status.planUsage.usedPercent) })}%`}
+              />
+              {status.planUsage.extraUsd ? (
+                <SettingsRow
+                  title={t`Extra usage left`}
+                  value={new Intl.NumberFormat(locale, {
+                    style: "currency",
+                    currency: "USD",
+                  }).format(status.planUsage.extraUsd)}
+                />
+              ) : null}
+            </>
           ) : (
             <SettingsRow
               title={t`Available credits`}

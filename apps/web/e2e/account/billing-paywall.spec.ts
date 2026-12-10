@@ -200,7 +200,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
       funding: "credits",
       balanceUsd: 12.4,
       monthlyAmountCents: 2000,
-      planUsage: { usedPercent: 38, resetsAt: "2030-02-15T12:00:00.000Z" },
+      planUsage: { usedPercent: 38, resetsAt: "2030-02-15T12:00:00.000Z", extraUsd: 5 },
       state: "active",
       hasCustomer: true,
       price: { ...price, amount: 2000 },

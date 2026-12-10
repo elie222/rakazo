@@ -269,6 +269,7 @@ dbTests("model credits ledger", () => {
     await settleModelCredits(prisma, await reserve(5), 3, beforeRenewal);
     expect(await monthlyCreditUsage(prisma, organizationId, beforeRenewal)).toEqual({
       usedPercent: 30,
+      leftMicros: 7_000_000n,
       resetsAt: renewal,
     });
     expect(await monthlyCreditUsage(prisma, organizationId, renewal)).toBeNull();

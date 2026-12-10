@@ -747,8 +747,15 @@ export function createBillingService(deps: {
           monthlyAmountCents: account?.creditAmountCents ?? null,
           ...(credits.mode === "credits" &&
             account?.creditAmountCents &&
+            hasBillingAccess(subscriptionStatus) &&
             usage && {
-              planUsage: { usedPercent: usage.usedPercent, resetsAt: usage.resetsAt.toISOString() },
+              planUsage: {
+                usedPercent: usage.usedPercent,
+                resetsAt: usage.resetsAt.toISOString(),
+                // Top-ups stay outside the meter, so what is left of them is shown beside it.
+                extraUsd:
+                  Math.max(0, Number(credits.balanceMicros - usage.leftMicros)) / MICROS_PER_DOLLAR,
+              },
             }),
           ...(isOwner && provider.setMonthlyCredits && { canChangeMonthlyCredits: true as const }),
           creditPurchasesEnabled: deps.managedModelsAvailable ?? true,

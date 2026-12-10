@@ -273,7 +273,7 @@ export function ModelCreditsSettings({
         </div>
         {status.planUsage ? (
           <div className="mt-3">
-            <IncludedUsageMeter usage={status.planUsage} />
+            <IncludedUsageMeter usage={status.planUsage} ending={status.cancelAtPeriodEnd} />
           </div>
         ) : (
           <p className="mt-2 text-display font-medium tabular-nums">{balance}</p>

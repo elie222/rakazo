@@ -77,7 +77,7 @@ export async function monthlyCreditUsage(
   prisma: PrismaClient,
   organizationId: string,
   now = new Date(),
-): Promise<{ usedPercent: number; resetsAt: Date } | null> {
+): Promise<{ usedPercent: number; leftMicros: bigint; resetsAt: Date } | null> {
   const lots = await prisma.modelCreditLot.findMany({
     where: { organizationId, expiresAt: { gt: now } },
     select: { amountMicros: true, availableMicros: true, expiresAt: true },
@@ -90,7 +90,7 @@ export async function monthlyCreditUsage(
   );
   const resetsAt = new Date(Math.min(...lots.map((lot) => lot.expiresAt!.getTime())));
   const usedPercent = Math.min(100, Math.max(0, 100 - Number((left * 10_000n) / granted) / 100));
-  return { usedPercent, resetsAt };
+  return { usedPercent, leftMicros: left, resetsAt };
 }
 
 /**

@@ -26,6 +26,7 @@ export function usePlanUsage() {
   return {
     plans,
     planUsage,
+    planEnding: status?.cancelAtPeriodEnd === true,
     creditsUsd: planUsage ? null : modelCreditsUsd(status),
     media: status?.media,
   };
@@ -143,9 +144,16 @@ function PlanLimitsCard({ plan }: { plan: PlanLimits }) {
   );
 }
 
-/** How much of this month's included AI usage is used, and when it resets. */
-export function IncludedUsageMeter({ usage }: { usage: NonNullable<BillingStatus["planUsage"]> }) {
+/** How much of this month's included AI usage is used, and when it resets or, renewal off, ends. */
+export function IncludedUsageMeter({
+  usage,
+  ending,
+}: {
+  usage: NonNullable<BillingStatus["planUsage"]>;
+  ending: boolean;
+}) {
   const { t, i18n } = useLingui();
+  const usd = useFormatUsd();
   const used = Math.round(usage.usedPercent);
   const high = used >= 90;
   const reset = formatFutureTimeUntil(usage.resetsAt, i18n.locale);
@@ -162,7 +170,14 @@ export function IncludedUsageMeter({ usage }: { usage: NonNullable<BillingStatus
         }
       />
       {reset ? (
-        <p className="mt-2 text-body-sm text-muted-foreground">{t`Resets in ${reset}`}</p>
+        <p className="mt-2 text-body-sm text-muted-foreground">
+          {ending ? t`Ends in ${reset}` : t`Resets in ${reset}`}
+        </p>
+      ) : null}
+      {usage.extraUsd ? (
+        <p className="mt-1 text-body-sm text-muted-foreground">
+          {t`${usd(usage.extraUsd)} of extra usage left`}
+        </p>
       ) : null}
     </div>
   );
@@ -171,13 +186,13 @@ export function IncludedUsageMeter({ usage }: { usage: NonNullable<BillingStatus
 /** Each subscription's allowances and the credit balance; the caller frames them. */
 export function PlanUsageRows() {
   const { t } = useLingui();
-  const { plans, planUsage, creditsUsd, media } = usePlanUsage();
+  const { plans, planUsage, planEnding, creditsUsd, media } = usePlanUsage();
   const usd = useFormatUsd();
   return (
     <div className="divide-y divide-border">
       {planUsage ? (
         <div className="px-4 py-3">
-          <IncludedUsageMeter usage={planUsage} />
+          <IncludedUsageMeter usage={planUsage} ending={planEnding} />
         </div>
       ) : null}
       {plans.map((plan) => (

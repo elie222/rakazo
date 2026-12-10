@@ -211,6 +211,7 @@ export function ModelRoleSettings({
       billing: "",
     }),
     creditOfferingId: choice.creditOfferingId,
+    ...(choice.creditOfferingId ? { label: choice.label } : {}),
     providerName: choice.creditOfferingId ? t`Included` : choice.connectionName,
     ...(choice.credentialId ? { credentialId: choice.credentialId } : {}),
   });
@@ -309,7 +310,10 @@ export function ModelRoleSettings({
       ? t`Included`
       : providerName(deployment)
     : undefined;
-  const modelLabel = (choice: ModelBackupChoice) => entryFor(choice)?.label ?? choice.modelId;
+  const modelLabel = (choice: ModelBackupChoice & { creditOfferingId?: string }) =>
+    (choice.creditOfferingId ? entryFor(choice)?.offeringLabel : undefined) ??
+    entryFor(choice)?.label ??
+    choice.modelId;
   const busy = state.busy || state.stale || !settings;
   // Picks build their change from the settings loaded when they save, so a reload in flight
   // does not lock them; moves and removals use the rows on screen and wait for it.

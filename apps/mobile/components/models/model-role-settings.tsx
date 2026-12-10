@@ -155,7 +155,10 @@ export function ModelRoleSettings({
   const optionFor = (choice: ModelRoleChoice) =>
     primaryOptions.find((option) => backupChoiceKey(option) === backupChoiceKey(choice));
   const modelLabel = (choice: ModelRoleChoice) =>
-    entryFor(choice)?.label ?? optionFor(choice)?.label ?? choice.modelId;
+    (choice.creditOfferingId ? entryFor(choice)?.offeringLabel : undefined) ??
+    entryFor(choice)?.label ??
+    optionFor(choice)?.label ??
+    choice.modelId;
   const providerNameFallback = (choice: ModelRoleChoice) =>
     optionFor(choice)?.providerName ??
     providers.find((provider) => provider.id === choice.provider)?.name ??

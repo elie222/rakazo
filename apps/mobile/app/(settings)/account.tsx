@@ -106,6 +106,7 @@ export default function Account() {
   const [plans, setPlans] = useState<PlanLimits[]>([]);
   const [creditsUsd, setCreditsUsd] = useState<number | null>(null);
   const [planUsage, setPlanUsage] = useState<BillingStatus["planUsage"]>();
+  const [planEnding, setPlanEnding] = useState(false);
   const [media, setMedia] = useState<BillingStatus["media"]>();
   // Messaging appears only on servers that have a chat app connected, as on web.
   const [messagingEnabled, setMessagingEnabled] = useState(false);
@@ -167,6 +168,7 @@ export default function Account() {
     void rpc("billing/status")
       .then((status) => {
         setPlanUsage(status.planUsage);
+        setPlanEnding(status.cancelAtPeriodEnd);
         setCreditsUsd(status.planUsage ? null : modelCreditsUsd(status));
         setMedia(status.media);
       })
@@ -220,9 +222,11 @@ export default function Account() {
       accessible
       title={t`AI usage`}
       detail={
-        formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale))
-          ? t`Resets in ${ph({ reset: formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale)) })}`
-          : undefined
+        !formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale))
+          ? undefined
+          : planEnding
+            ? t`Ends in ${ph({ reset: formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale)) })}`
+            : t`Resets in ${ph({ reset: formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale)) })}`
       }
       value={t`${ph({ percent: Math.round(planUsage.usedPercent) })}% used`}
     />
