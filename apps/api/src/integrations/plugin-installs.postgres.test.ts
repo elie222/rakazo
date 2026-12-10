@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import {
   EncryptedSecretStore,
+  McpOAuthBroker,
   previewPluginInstall,
   skillReadFromTool,
   withSecretPersistence,
@@ -66,6 +67,13 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
         prisma,
         secrets,
         pluginRepoFetcher: fetcher,
+        // Plugin servers are not reachable offline.
+        mcpOAuth: Object.assign(new McpOAuthBroker(prisma, secrets), {
+          inspectOAuthRequirements: async () => ({
+            oauthClientRequired: false,
+            authorizationServer: null,
+          }),
+        }),
         remoteConnectors: {
           resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
         },

@@ -64,6 +64,9 @@ export function asSystem<T extends object>(client: T, reason = "test fixture"): 
 
 type SqlClient = Pick<PrismaClient, "$queryRaw">;
 
+// Transactions whose connection already has `app.rls_bypass` turned on by an outer call.
+const activeSystemTransactions = new WeakSet<object>();
+
 /**
  * runAsSystem for a step inside an interactive transaction a tenant opened: the
  * transaction's connection keeps the settings it was checked out with, so this
@@ -74,6 +77,9 @@ export async function runAsSystemInTransaction<T>(
   reason: string,
   fn: () => Promise<T>,
 ): Promise<T> {
+  if (activeSystemTransactions.has(tx)) {
+    return within({ kind: "system", reason }, fn);
+  }
   const [previous] = await tx.$queryRaw<
     Array<{ bypass: string | null; key: string | null; login: string }>
   >`SELECT current_setting('app.rls_bypass', true) AS bypass,
@@ -83,14 +89,17 @@ export async function runAsSystemInTransaction<T>(
       set_config('app.rls_bypass_key', ${previous?.key ?? ""}, true)`;
   await tx.$queryRaw`SELECT set_config('app.rls_bypass', 'on', true),
     set_config('app.rls_bypass_key', ${bypassKeys.get(previous?.login ?? "") ?? ""}, true)`;
+  activeSystemTransactions.add(tx);
   let result: T;
   try {
     result = await within({ kind: "system", reason }, fn);
   } catch (error) {
+    activeSystemTransactions.delete(tx);
     // A failed statement aborts the transaction, which drops the local setting anyway.
     await restore().catch(() => undefined);
     throw error;
   }
+  activeSystemTransactions.delete(tx);
   await restore();
   return result;
 }
@@ -127,6 +136,9 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "NativeCalendarRequest",
   "DeviceInvocation",
   "MemoryRevision",
+  "MemberMemoryDocument",
+  "MemberMemoryRevision",
+  "MemorySuggestion",
   "Artifact",
   "Secret",
   "BotSecret",
@@ -156,6 +168,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "Task",
   "TaskCallback",
   "Routine",
+  "RoutineItem",
   "Connection",
   "McpServer",
   "McpServerSpace",
@@ -173,6 +186,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "MessagingInstallation",
   "MessagingInstallSession",
   "MessagingOutbound",
+  "MessagingDeliveryReceipt",
   "ExternalConversation",
   "ExternalMessage",
   "SteeringMessage",
@@ -180,9 +194,12 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "SpeechCost",
   "ScratchpadItem",
   "BotEmailMessage",
+  "EmailLabel",
+  "BotEmailMessageLabel",
   "BotEmailSend",
   "ActionApprovalRule",
   "SpaceModelRoleChoice",
+  "SpacePolicy",
   "SpaceSettingOverride",
   "UserModelRoleChoice",
   "UserModelPreference",
@@ -199,6 +216,12 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "PageReaderState",
   "PageApp",
   "PageRevisionRequest",
+  "SidebarPin",
+  "Collection",
+  "CollectionRecord",
+  "CollectionRecordKey",
+  "CollectionRecordRelation",
+  "CollectionRecordActivity",
 ]);
 
 /**
@@ -261,7 +284,15 @@ async function applySettings(client: PoolClient, settings: Settings): Promise<vo
  * connection only gets a round trip when its settings change, and a checkout
  * with no context clears what an earlier one left behind.
  */
-export function installDbContext(pool: Pool): void {
+export function installDbContext(
+  pool: Pool,
+  onCheckout?: (
+    startedAt: number,
+    result:
+      | { acquiredAt: number; client: PoolClient; sessionFailed: boolean }
+      | { acquireError: unknown },
+  ) => void,
+): void {
   const { connectionString } = pool.options;
   const bypassKey = rlsBypassKey(connectionString);
   if (bypassKey) bypassKeys.set(credentials(connectionString).user, bypassKey);
@@ -279,20 +310,41 @@ export function installDbContext(pool: Pool): void {
   function connect(callback: ConnectCallback): void;
   function connect(callback?: ConnectCallback): Promise<PoolClient> | undefined {
     const settings = settingsFor(storage.getStore(), bypassKey);
-    if (!callback) {
-      return originalConnect().then(async (client) => {
-        try {
-          await applySettings(client, settings);
-          return client;
-        } catch (error) {
-          client.release(error as Error);
+    const startedAt = onCheckout ? performance.now() : 0;
+    const applyContext = (client: PoolClient) => {
+      if (!onCheckout) return applySettings(client, settings);
+      const acquiredAt = performance.now();
+      return applySettings(client, settings).then(
+        () => onCheckout(startedAt, { acquiredAt, client, sessionFailed: false }),
+        (error: unknown) => {
+          onCheckout(startedAt, { acquiredAt, client, sessionFailed: true });
           throw error;
-        }
-      });
+        },
+      );
+    };
+    if (!callback) {
+      return originalConnect().then(
+        async (client) => {
+          try {
+            await applyContext(client);
+            return client;
+          } catch (error) {
+            client.release(error as Error);
+            throw error;
+          }
+        },
+        (error: unknown) => {
+          onCheckout?.(startedAt, { acquireError: error });
+          throw error;
+        },
+      );
     }
     originalConnect((err, client, done) => {
-      if (err || !client) return callback(err, client, done);
-      applySettings(client, settings).then(
+      if (err || !client) {
+        onCheckout?.(startedAt, { acquireError: err });
+        return callback(err, client, done);
+      }
+      applyContext(client).then(
         () => callback(undefined, client, done),
         (error: Error) => {
           done(error);

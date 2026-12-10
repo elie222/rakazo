@@ -26,10 +26,12 @@ import {
   createChatHistoryPruner,
   createRetentionPruner,
   createSecurityEventPruner,
+  pruneRoutineItems,
   securityEventRetentionDays,
 } from "@rakazo/db";
 import { cliModelRuntime } from "../../cli-models/runtime.js";
 import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js";
+import { browserEgressRouteIssuer } from "../../computers/browser-egress-run.js";
 import { createIdleComputerSweeper } from "../../computers/computer-idle.js";
 import { reconcileComputerUpdates } from "../../computers/computer-update.js";
 import { createConnectorStack } from "../../integrations/connector-registry.js";
@@ -273,6 +275,7 @@ export function createConnectorRuntime(
 export type ConnectorRuntime = ReturnType<typeof createConnectorRuntime>;
 
 type SetByRunRuntime =
+  | "browserEgress"
   | "connector"
   | "connectors"
   | "mcpEvents"
@@ -357,6 +360,12 @@ export function createRunRuntime(
   const executor = createRunExecutor({
     ...executorDeps,
     runtime,
+    browserEgress: browserEgressRouteIssuer(
+      deps.prisma,
+      deps.userDevices,
+      env.webOrigin,
+      env.encryptionKey,
+    ),
     maxUploadSizeBytes: env.maxUploadSizeBytes,
     maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
     connector: connectors.stack.connector,
@@ -406,6 +415,7 @@ export function createRunRuntime(
     prisma: deps.prisma,
     sandbox: deps.sandbox,
     home: deps.home,
+    dataDir: env.dataDir,
     artifacts: deps.artifacts,
     jobs: deps.jobs,
     events: deps.events,
@@ -503,6 +513,11 @@ export function createRunReconciler(
     reconcileNativeCalendarRetention: createRetentionPruner(
       "native_calendar_requests",
       (now) => pruneExpiredNativeCalendarRequests(prisma, now),
+      { intervalMs: 60_000 },
+    ),
+    reconcileRoutineItemRetention: createRetentionPruner(
+      "routine_items",
+      (now) => pruneRoutineItems(prisma, now),
       { intervalMs: 60_000 },
     ),
     reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),

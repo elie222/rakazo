@@ -67,12 +67,14 @@ export const TH_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "เข้าถึงเซิร์ฟเวอร์อัปเดตไม่สำเร็จ",
   "Allow local computer access?": "อนุญาตให้เข้าถึงคอมพิวเตอร์ในเครื่องไหม",
   "Allow bots to use this computer?": "อนุญาตให้บอทใช้คอมพิวเตอร์เครื่องนี้ไหม",
+  "Let a bot browse through this computer?": "อนุญาตให้บอทท่องเว็บผ่านคอมพิวเตอร์เครื่องนี้ไหม",
+  "Approved sites": "เว็บไซต์ที่อนุญาต",
   Cancel: "ยกเลิก",
   Allow: "อนุญาต",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "บอทบน {host} สามารถรันคำสั่ง อ่านและแก้ไขไฟล์ และเปิดแอปด้วยสิทธิ์ของบัญชีคุณ คุณสามารถยกเลิกการเข้าถึงได้ในการตั้งค่า",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "บอทในอินสแตนซ์ในเครื่องนี้สามารถรันคำสั่ง อ่านและแก้ไขไฟล์ และเปิดแอปด้วยสิทธิ์ของบัญชีคุณ คุณสามารถยกเลิกการเข้าถึงได้จากเมนูแอป",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "บอทในอินสแตนซ์ในเครื่องนี้สามารถรันคำสั่ง อ่านและแก้ไขไฟล์ และเปิดแอปด้วยสิทธิ์ของบัญชีคุณ คุณสามารถปิดได้ในการตั้งค่า",
   "Local computer access requires an app-managed local instance.":
     "การเข้าถึงคอมพิวเตอร์ในเครื่องต้องมีอินสแตนซ์ในเครื่องที่แอปจัดการ",
   "Local server is unavailable": "เซิร์ฟเวอร์ในเครื่องไม่พร้อมใช้งาน",

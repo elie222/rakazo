@@ -1,13 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Button, buttonVariants } from "@rakazo/ui-web";
-import { MessagesSquare, SquareKanban } from "lucide-react";
+import type { WorkspaceAppDescriptor, WorkspaceAppId } from "@rakazo/contracts";
+import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
+import { Button, buttonVariants, cn } from "@rakazo/ui-web";
+import { Calendar, Mail, MessagesSquare, SquareKanban, Table2 } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { createContext, Suspense, use, useLayoutEffect, useMemo, useRef } from "react";
-import { Link, Outlet, useMatch } from "react-router-dom";
+import { Link, matchPath, Outlet, useLocation } from "react-router-dom";
 import { IconTooltip } from "../../components/IconTooltip";
 import { PageLoading } from "../../components/PageLoading";
 import { WindowChrome } from "../../components/WindowChrome";
-import { desktopBridge } from "../../lib/platform/desktop";
+import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { useQueryUserId } from "../../lib/query/query";
 import type { Organization } from "../../lib/spaces/organizations";
 import { switchOrganization, useOrganizations } from "../../lib/spaces/organizations";
@@ -37,13 +39,14 @@ export function useRailSpaceSwitch(openSpaceChat: OpenSpaceChat) {
 }
 
 /**
- * Chats and Board share one frame, so switching between them keeps the rail in place. The rail
- * shows with the board, or for someone in more than one organization.
+ * Chats and workspace apps share one frame, so switching between them keeps the rail in place.
+ * The rail shows when at least one workspace app is enabled, or for someone in more than one
+ * organization.
  */
-export function AppRailLayout({ boardEnabled }: { boardEnabled: boolean }) {
+export function AppRailLayout({ apps }: { apps: readonly WorkspaceAppDescriptor[] }) {
   const { organizations, activeOrganizationId } = useOrganizations();
   const showOrganizations = organizations.length > 1;
-  const shown = boardEnabled || showOrganizations;
+  const shown = apps.length > 0 || showOrganizations;
   const openSpaceChat = useRef<OpenSpaceChat | undefined>(undefined);
   const context = useMemo(() => ({ shown, openSpaceChat }), [shown]);
   // The same tree either way, so the rail appearing never remounts the page beside it.
@@ -52,7 +55,7 @@ export function AppRailLayout({ boardEnabled }: { boardEnabled: boolean }) {
       <div className="flex h-full min-w-0">
         {shown ? (
           <AppRail
-            boardEnabled={boardEnabled}
+            apps={apps}
             organizations={showOrganizations ? organizations : []}
             activeOrganizationId={activeOrganizationId}
             openSpaceChat={openSpaceChat}
@@ -69,29 +72,41 @@ export function AppRailLayout({ boardEnabled }: { boardEnabled: boolean }) {
   );
 }
 
+/** Matches the mini sidebar's tiles so both rails align vertically and share one hover box. */
+const RAIL_TILE = "app-no-drag size-12 rounded-xl";
+
 /** As wide as the macOS window controls, which sit at its top on desktop. */
 function AppRail({
-  boardEnabled,
+  apps,
   organizations,
   activeOrganizationId,
   openSpaceChat,
 }: {
-  boardEnabled: boolean;
+  apps: readonly WorkspaceAppDescriptor[];
   organizations: Organization[];
   activeOrganizationId: string | null;
   openSpaceChat: RefObject<OpenSpaceChat | undefined>;
 }) {
   const { t } = useLingui();
   const userId = useQueryUserId();
-  // Matched like the route itself, so a trailing slash still marks the Board.
-  const onBoard = useMatch("/app/board") !== null;
+  const { pathname } = useLocation();
+  const hasWindowChrome = windowChromeKind(desktopBridge()) !== "none";
+  const hasApps = apps.length > 0;
+  const appMeta: Record<WorkspaceAppId, { label: string; icon: ReactNode }> = {
+    mail: { label: workspaceAppLabel("mail"), icon: <Mail strokeWidth={1.75} /> },
+    calendar: { label: workspaceAppLabel("calendar"), icon: <Calendar strokeWidth={1.75} /> },
+    board: { label: workspaceAppLabel("board"), icon: <SquareKanban strokeWidth={1.75} /> },
+    collections: { label: workspaceAppLabel("collections"), icon: <Table2 strokeWidth={1.75} /> },
+  };
+  const activeAppId =
+    apps.find((app) => matchPath({ path: app.webPath, end: false }, pathname) !== null)?.id ?? null;
   return (
     <nav
       data-testid="app-rail"
       aria-label={t`Sections`}
-      className="app-drag hidden w-18 shrink-0 flex-col items-center gap-2 overflow-y-auto border-e border-sidebar-border bg-sidebar pt-5 pb-3 md:flex"
+      className={`app-drag hidden w-18 shrink-0 flex-col items-center gap-1 overflow-y-auto border-e border-sidebar-border bg-sidebar pb-3 md:flex ${hasWindowChrome ? "pt-5" : "pt-0.5"}`}
     >
-      {desktopBridge() ? <WindowChrome className="mb-2" /> : null}
+      {hasWindowChrome ? <WindowChrome className="mb-2" /> : null}
       {organizations.map((organization) => (
         <OrganizationButton
           key={organization.id}
@@ -100,17 +115,27 @@ function AppRail({
           onSwitch={() => void switchOrganization(userId, organization, openSpaceChat.current)}
         />
       ))}
-      {organizations.length > 0 && boardEnabled ? (
-        <div className="my-1 w-8 border-t border-sidebar-border" />
+      {organizations.length > 0 && hasApps ? (
+        <div className="my-1 w-12 border-t border-sidebar-border" />
       ) : null}
-      {boardEnabled ? (
+      {hasApps ? (
         <>
-          <RailLink to="/app" label={t`Chats`} active={!onBoard}>
+          <RailLink to="/app" label={t`Chats`} active={activeAppId === null}>
             <MessagesSquare strokeWidth={1.75} />
           </RailLink>
-          <RailLink to="/app/board" label={t`Board`} active={onBoard}>
-            <SquareKanban strokeWidth={1.75} />
-          </RailLink>
+          {apps.map((app) => {
+            const meta = appMeta[app.id as WorkspaceAppId];
+            return (
+              <RailLink
+                key={app.id}
+                to={app.webPath}
+                label={meta.label}
+                active={activeAppId === app.id}
+              >
+                {meta.icon}
+              </RailLink>
+            );
+          })}
         </>
       ) : null}
     </nav>
@@ -133,12 +158,12 @@ function OrganizationButton({
         variant="ghost"
         size="icon-lg"
         aria-current={current ? "true" : undefined}
-        className={`app-no-drag relative ${current ? "bg-sidebar-accent" : ""}`}
+        className={`${RAIL_TILE} relative ${current ? "bg-sidebar-accent" : ""}`}
         onClick={current ? undefined : onSwitch}
       >
         <span
           aria-hidden="true"
-          className={`flex size-7 items-center justify-center rounded-md text-body font-medium ${current ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}
+          className={`flex size-8 items-center justify-center rounded-lg text-body font-medium ${current ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}
         >
           {Array.from(organization.name.trim())[0]?.toUpperCase() ?? ""}
         </span>
@@ -148,7 +173,7 @@ function OrganizationButton({
             <span
               aria-hidden="true"
               data-organization-unread-dot
-              className="absolute end-0.5 top-0.5 size-2 rounded-full bg-unread ring-2 ring-sidebar"
+              className="absolute end-1.5 top-1.5 size-2 rounded-full bg-unread ring-2 ring-sidebar"
             />
             <span className="sr-only">
               <Trans> (unread)</Trans>
@@ -177,11 +202,11 @@ function RailLink({
         to={to}
         aria-label={label}
         aria-current={active ? "page" : undefined}
-        className={buttonVariants({
-          variant: "ghost",
-          size: "icon-lg",
-          className: `app-no-drag ${active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-muted-foreground"}`,
-        })}
+        className={cn(
+          buttonVariants({ variant: "ghost", size: "icon-lg" }),
+          RAIL_TILE,
+          active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-muted-foreground",
+        )}
       >
         {children}
       </Link>

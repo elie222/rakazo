@@ -12,11 +12,11 @@ import {
   approvalRuleApplies,
   approvalRuleChoices,
   approvalRuleEffectChoices,
-  approvalRuleLabel,
   approvalRulePath,
   withSavedApprovalRule,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
+import { approvalRuleTitle } from "@rakazo/i18n/approval-action";
 import {
   Button,
   Command,
@@ -195,7 +195,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
                     return (
                       <SettingsRow
                         key={rule.id}
-                        label={approvalRuleLabel(rule)}
+                        label={approvalRuleTitle(rule)}
                         control={
                           <RuleControls
                             rule={rule}
@@ -307,7 +307,7 @@ function RuleControls({
   onRemove: () => void;
 }) {
   const { t } = useLingui();
-  const label = approvalRuleLabel(rule);
+  const label = approvalRuleTitle(rule);
   const effects = approvalRuleEffectChoices(rule);
   const options: Record<ActionApprovalRule["effect"], string> = {
     always_allow: t`Allow`,

@@ -134,7 +134,7 @@ export async function retryThreadRun(
       const source = await findRetryableReplySource(tx, failed, actor.userId);
       if (!source) throw new StaleRetryError();
       if (target.kind === "bot") {
-        await assertTeachingSendAllowed(tx, actor.spaceId, botId);
+        await assertTeachingSendAllowed(tx, actor, botId);
       }
       const task = await tx.task.create({
         data: {

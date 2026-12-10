@@ -133,6 +133,26 @@ describe("object artifacts", () => {
       }),
     ).toThrow("content encryption keys");
   });
+
+  it("streams sealed artifacts through ObjectArtifactStore and DeploymentArtifactStore", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "artifact-stream-routing-"));
+    dirs.push(root);
+    const local = new LocalArtifactStore(root);
+    const { store: remote } = setup();
+    const router = new DeploymentArtifactStore(local, remote);
+    const chunks = async function* () {
+      yield new TextEncoder().encode("chunk-one-");
+      yield new TextEncoder().encode("chunk-two");
+    };
+    const saved = await router.putStream(
+      { name: "audio.m4a", mimeType: "audio/mp4", bytes: chunks() },
+      context(),
+    );
+    expect(saved.id.startsWith("object:")).toBe(true);
+    const out: Uint8Array[] = [];
+    for await (const chunk of router.getStream(saved.id, context())) out.push(chunk);
+    expect(Buffer.concat(out).toString()).toBe("chunk-one-chunk-two");
+  });
 });
 
 function body(bytes: Buffer) {

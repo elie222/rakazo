@@ -9,15 +9,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSpaceQueries } from "../../lib/query/query";
 import { ComputerProviderSettings } from "./ComputerProviderSettings";
 
-vi.mock("@lingui/react/macro", () => {
-  // Stable like Lingui's own, since the form reloads when it changes.
-  const t = (strings: TemplateStringsArray, ...values: unknown[]) =>
-    strings.reduce((text, part, index) => text + part + (values[index] ?? ""), "");
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-  };
-});
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   toast,
@@ -27,6 +18,12 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
     <label htmlFor={htmlFor}>{children}</label>
+  ),
+  FormActions: ({ children, destructive }: { children?: ReactNode; destructive?: ReactNode }) => (
+    <div>
+      {destructive}
+      {children}
+    </div>
   ),
   Input: (props: ComponentProps<"input">) => <input {...props} />,
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,

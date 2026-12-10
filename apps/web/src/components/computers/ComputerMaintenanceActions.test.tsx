@@ -1,17 +1,13 @@
 // @vitest-environment jsdom
 import type { ComputerStatus, ComputerUpdate } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { computerUpdates } from "../../lib/computers/computer-updates";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { ComputerMaintenanceActions } from "./ComputerMaintenanceActions";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => ({
   Button: (props: ComponentProps<"button">) => <button {...props} />,
 }));

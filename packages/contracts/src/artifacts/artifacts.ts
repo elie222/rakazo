@@ -28,8 +28,6 @@ export const ArtifactVersionSchema = z.object({
   size: z.number().int().nonnegative().optional(),
 });
 
-export type ArtifactVersion = z.infer<typeof ArtifactVersionSchema>;
-
 export const ArtifactWithContentSchema = ArtifactSchema.extend({
   contentBase64: z.string(),
 });

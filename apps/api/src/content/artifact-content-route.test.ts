@@ -22,10 +22,13 @@ const row = {
   size: 4,
 };
 
-function appFor(options?: { row?: typeof row | null; open?: () => AsyncGenerator<Uint8Array> }) {
+function appFor(options?: {
+  row?: typeof row | null;
+  getStream?: () => AsyncGenerator<Uint8Array>;
+}) {
   const bytes = new Uint8Array([1, 2, 3, 4]);
-  const open = vi.fn(
-    options?.open ??
+  const getStream = vi.fn(
+    options?.getStream ??
       async function* () {
         yield bytes;
       },
@@ -37,15 +40,15 @@ function appFor(options?: { row?: typeof row | null; open?: () => AsyncGenerator
         findFirst: vi.fn(async () => (options?.row === undefined ? row : options.row)),
       },
     } as unknown as Pick<PrismaClient, "artifact">,
-    artifacts: { open, get: vi.fn() } as never,
+    artifacts: { getStream, get: vi.fn() } as never,
     sessionActor: async (request) => (request.headers.get("x-test-user") === "no" ? null : actor),
     env: { webOrigin: "https://app.example" } as never,
   });
-  return { app, open };
+  return { app, getStream };
 }
 
 it("streams a member's file and keeps the download name inside the header", async () => {
-  const { app, open } = appFor();
+  const { app, getStream } = appFor();
   const response = await app.request("/api/artifacts/art-1/content?botId=bot-1", {
     headers: { "x-rakazo-space-id": "space-1" },
   });
@@ -55,7 +58,7 @@ it("streams a member's file and keeps the download name inside the header", asyn
   const disposition = response.headers.get("content-disposition") ?? "";
   expect(disposition).not.toMatch(/[\r\n]/);
   expect(disposition).toContain("filename*=UTF-8''");
-  expect(open).toHaveBeenCalledOnce();
+  expect(getStream).toHaveBeenCalledOnce();
 });
 
 it("refuses a cookie download that names no space, and a missing session", async () => {
@@ -79,8 +82,8 @@ it("refuses a cookie download that names no space, and a missing session", async
 it("does not read a screenshot or a file from another space", async () => {
   const hidden = appFor({ row: { ...row, mimeType: "image/png;profile=step-screenshot" } });
   expect((await hidden.app.request("/api/artifacts/art-1/content?botId=bot-1")).status).toBe(404);
-  expect(hidden.open).not.toHaveBeenCalled();
+  expect(hidden.getStream).not.toHaveBeenCalled();
   const missing = appFor({ row: null });
   expect((await missing.app.request("/api/artifacts/art-1/content?botId=bot-1")).status).toBe(404);
-  expect(missing.open).not.toHaveBeenCalled();
+  expect(missing.getStream).not.toHaveBeenCalled();
 });

@@ -5,13 +5,18 @@ import {
   ACCOUNT_IMPORT_PAGE_PATH,
   attachmentMaxBytes,
 } from "@rakazo/contracts";
-import { IsolationError, LISTED_ARTIFACT } from "@rakazo/db";
-import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
-import { MEDIA_OPERATION_KINDS, readUsageBreakdown } from "../billing/usage-breakdown.js";
-import { exportBotManifest } from "../bots/bot-export.js";
+import { AttachmentValidationError, ClientError } from "@rakazo/core";
 import {
-  beginDirectUpload,
-  completeDirectUpload,
+  IsolationError,
+  LISTED_ARTIFACT,
+  MEDIA_OPERATION_KINDS,
+  memberVisibleWhere,
+  readUsageBreakdown,
+} from "@rakazo/db";
+import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
+import { exportBotManifest } from "../bots/bot-export.js";
+import { beginDirectUpload, completeDirectUpload } from "../content/artifact-upload.js";
+import {
   createOwnedArtifact,
   deleteArtifactFamily,
   getOwnedArtifact,
@@ -21,6 +26,7 @@ import {
   listSpaceArtifacts,
 } from "../content/artifacts.js";
 import { querySpaceSearch } from "../content/search.js";
+import { assertShownThread } from "../threads/chat-moved.js";
 import { listSpaceRuns } from "../threads/runs.js";
 import type { RouterContext } from "./context.js";
 
@@ -46,6 +52,7 @@ export function contentRoutes(ctx: RouterContext) {
             botId: input.botId,
             groupId: null,
             spaceId: context.actor.spaceId,
+            AND: [memberVisibleWhere(context.actor.userId)],
             ...LISTED_ARTIFACT,
           },
         });
@@ -70,12 +77,24 @@ export function contentRoutes(ctx: RouterContext) {
         return listArtifactVersions(deps, context.actor, input);
       }),
       create: authed.artifacts.create.handler(async ({ context, input }) => {
-        const botId = await artifactTargetBotId(context.actor, input);
-        return createOwnedArtifact(
-          { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
-          context.actor,
-          { ...input, botId },
-        );
+        const target = input.botId
+          ? await repos.getBot(context.actor, input.botId)
+          : await groupRepos.getGroupTarget(context.actor, input.groupId!);
+        const botId = "members" in target ? target.members[0]?.bot.id : target.id;
+        if (!botId) throw new IsolationError();
+        assertShownThread({ threadId: target.thread?.id ?? "" }, input.expectedThreadId);
+        try {
+          return await createOwnedArtifact(
+            { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
+            context.actor,
+            { ...input, botId },
+          );
+        } catch (error) {
+          if (error instanceof AttachmentValidationError) {
+            throw new ClientError("BAD_REQUEST", error.message);
+          }
+          throw error;
+        }
       }),
       createUpload: authed.artifacts.createUpload.handler(async ({ context, input }) => {
         const botId = await artifactTargetBotId(context.actor, input);
@@ -162,13 +181,20 @@ export function contentRoutes(ctx: RouterContext) {
           createdAt: row.createdAt.toISOString(),
         }));
       }),
-      limits: authed.usage.limits.handler(({ context }) =>
+      limits: authed.usage.limits.handler(({ context, input }) =>
         readMemberPlanLimits(
           deps.prisma,
           deps.secrets,
           context.actor.userId,
           deps.planLimits ?? planLimitsReader,
           (secretId, provider) => refreshExpiredCredential(context.actor, secretId, provider),
+          input
+            ? {
+                refresh: input.refresh,
+                credentialId: input.credentialId,
+                includeUnavailable: input.includeUnavailable,
+              }
+            : undefined,
         ),
       ),
       summary: authed.usage.summary.handler(async ({ context }) => {

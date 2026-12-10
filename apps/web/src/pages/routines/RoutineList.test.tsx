@@ -1,21 +1,12 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import type { Routine } from "@rakazo/contracts";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RoutineList, routineTriggerSummary } from "./RoutineList";
-
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    i18n: { locale: "en" },
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, index) => `${text}${values[index - 1] ?? ""}${part}`),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 function routine(index: number): Routine {
   return {

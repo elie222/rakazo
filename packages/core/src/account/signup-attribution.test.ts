@@ -1,11 +1,17 @@
 import {
+  ANALYTICS_VISITOR_COOKIE,
   PARTNER_CLICK_COOKIE,
   SIGNUP_ATTRIBUTION_COOKIE,
   SIGNUP_SURFACE_HEADER,
 } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { rememberPartnerClick, rememberSignupAttribution } from "./browser-signup-attribution.js";
 import {
+  rememberAnalyticsVisitorId,
+  rememberPartnerClick,
+  rememberSignupAttribution,
+} from "./browser-signup-attribution.js";
+import {
+  analyticsVisitorIdFromHeaders,
   partnerClickFromHeaders,
   signupAttributionFromCookie,
   signupAttributionFromHeaders,
@@ -174,6 +180,32 @@ describe("partner link clicks", () => {
     }
     expect(
       partnerClickFromHeaders(new Headers({ cookie: `${PARTNER_CLICK_COOKIE}=bad value` })),
+    ).toBeUndefined();
+  });
+});
+
+describe("analytics visitor id", () => {
+  it("stores an opaque visitor id across subdomains and reads it back at signup", () => {
+    const page = browser("https://www.example.com/");
+    const visitorId = "0196e5a2-3b7c-7f1e-9a4b-1234567890ab";
+    rememberAnalyticsVisitorId(page, visitorId);
+    expect(page.writes[0]).toContain(`${ANALYTICS_VISITOR_COOKIE}=${visitorId};`);
+    expect(page.writes[0]).toContain("Domain=example.com");
+    expect(analyticsVisitorIdFromHeaders(new Headers({ cookie: page.document.cookie }))).toBe(
+      visitorId,
+    );
+  });
+
+  it("ignores emails, short values, and malformed visitor ids", () => {
+    for (const bad of [null, undefined, "short", "person@example.test", "bad value"]) {
+      const page = browser("https://example.com/");
+      rememberAnalyticsVisitorId(page, bad);
+      expect(page.writes).toHaveLength(0);
+    }
+    expect(
+      analyticsVisitorIdFromHeaders(
+        new Headers({ cookie: `${ANALYTICS_VISITOR_COOKIE}=person@example.test` }),
+      ),
     ).toBeUndefined();
   });
 });

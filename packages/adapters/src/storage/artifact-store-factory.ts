@@ -5,6 +5,7 @@ import type {
   AdapterContext,
   ArtifactPut,
   ArtifactStore,
+  ArtifactStreamPut,
   DirectArtifactUpload,
   ObjectStorage,
 } from "@rakazo/adapter-kit";
@@ -31,7 +32,7 @@ const UPLOAD_ID = /^[0-9a-f-]{36}$/;
 /** How long a browser has to send a file after asking for its address. */
 const UPLOAD_WINDOW_SECONDS = 60 * 60;
 /** The most a direct upload may hold: 200 MiB. */
-export const DIRECT_UPLOAD_MAX_BYTES = 200 * 1024 * 1024;
+const DIRECT_UPLOAD_MAX_BYTES = 200 * 1024 * 1024;
 /** Unfinished uploads one person may have open at once, counting reservations and arrived files. */
 export const DIRECT_UPLOAD_MAX_OPEN = 8;
 
@@ -182,20 +183,29 @@ export class ObjectArtifactStore implements ArtifactStore {
     return `artifacts/${spaceId}/${match[1]}`;
   }
 
-  async put(artifact: ArtifactPut, context: AdapterContext) {
+  put(artifact: ArtifactPut, context: AdapterContext) {
+    return this.putStream({ ...artifact, bytes: Readable.from([artifact.bytes]) }, context);
+  }
+
+  async putStream(artifact: ArtifactStreamPut, context: AdapterContext) {
     context.signal.throwIfAborted();
     const id = `object:${randomUUID()}`;
     const key = await this.keys.current(context.spaceId);
-    await this.storage.put(
-      this.key(id, context.spaceId),
-      sealArtifact(key, id, Readable.from([artifact.bytes])),
-    );
-    return { id, hash: String(artifact.bytes.byteLength) };
+    let size = 0;
+    const counted = async function* () {
+      for await (const chunk of artifact.bytes) {
+        context.signal.throwIfAborted();
+        size += chunk.byteLength;
+        yield chunk;
+      }
+    };
+    await this.storage.put(this.key(id, context.spaceId), sealArtifact(key, id, counted()));
+    return { id, hash: String(size) };
   }
 
-  async *open(id: string, context: AdapterContext): AsyncGenerator<Uint8Array> {
+  async *getStream(id: string, context: AdapterContext): AsyncGenerator<Uint8Array> {
     context.signal.throwIfAborted();
-    yield* openArtifact(
+    for await (const part of openArtifact(
       async (keyId) => {
         const key = await this.keys.byId(keyId);
         if (key.spaceId !== context.spaceId)
@@ -204,11 +214,14 @@ export class ObjectArtifactStore implements ArtifactStore {
       },
       id,
       this.storage.get(this.key(id, context.spaceId)),
-    );
+    )) {
+      context.signal.throwIfAborted();
+      yield part;
+    }
   }
 
   async get(id: string, context: AdapterContext) {
-    const bytes = await buffer(this.open(id, context));
+    const bytes = await buffer(this.getStream(id, context));
     return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
@@ -230,15 +243,15 @@ export class DeploymentArtifactStore implements ArtifactStore {
   get directUpload() {
     return this.object?.directUpload;
   }
-  async *open(id: string, context: AdapterContext): AsyncGenerator<Uint8Array> {
-    if (id.startsWith("object:") && this.object?.open) {
-      yield* this.object.open(id, context);
-      return;
-    }
-    yield await this.get(id, context);
-  }
   put(artifact: ArtifactPut, context: AdapterContext) {
     return (this.object ?? this.local).put(artifact, context);
+  }
+  putStream(artifact: ArtifactStreamPut, context: AdapterContext) {
+    return (this.object ?? this.local).putStream(artifact, context);
+  }
+  async *getStream(id: string, context: AdapterContext): AsyncGenerator<Uint8Array> {
+    if (id.startsWith(MEETING_TRANSCRIPT_STORAGE_PREFIX)) yield await this.get(id, context);
+    else yield* this.forId(id).getStream(id, context);
   }
   private forId(id: string): ArtifactStore {
     if (!id.startsWith("object:")) return this.local;

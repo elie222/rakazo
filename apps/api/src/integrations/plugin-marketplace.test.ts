@@ -39,6 +39,13 @@ function setup(approvedRows: (typeof approved)[] = [], pluginRepoFetcher?: Plugi
     } as never,
     pluginMarketplaceRead: read,
     pluginRepoFetcher,
+    // Plugin servers are not reachable offline.
+    mcpOAuth: {
+      inspectOAuthRequirements: async () => ({
+        oauthClientRequired: false,
+        authorizationServer: null,
+      }),
+    } as never,
     env: {
       webOrigin: "http://localhost:5173",
       defaultProvider: "fake",

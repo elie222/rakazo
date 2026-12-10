@@ -75,6 +75,7 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
       create: vi.fn(async () => ({ id: "task-1" })),
       deleteMany: vi.fn(async () => ({ count: 1 })),
     },
+    thread: { findUnique: vi.fn(async () => null) },
   };
   const prisma = {
     user: { findUnique: vi.fn(async () => null) },
@@ -109,6 +110,7 @@ describe("recurring routine catch-up", () => {
       where: {
         routineId: "routine-1",
         userId: "user-1",
+        threadId: "thread-1",
         trigger: "routine",
         status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
         clientNonce: { startsWith: "routine-timer:routine-1:" },

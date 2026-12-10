@@ -80,11 +80,6 @@ vi.mock("expo-notifications", () => ({
   getPermissionsAsync: vi.fn(async () => ({ status: "granted" })),
 }));
 // The real sign-out flow runs in one test; its store and caches need these.
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
 vi.mock("../api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
@@ -154,6 +149,7 @@ vi.mock("expo-router", () => {
     useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
     useIsFocused: () => true,
     useLocalSearchParams: () => ({}),
+    useNavigation: () => ({ isFocused: () => true }),
     useRouter: () => router,
   };
 });
@@ -323,6 +319,7 @@ vi.mock("../appearance/app-icon", () => ({
 vi.mock("../appearance/appearance", () => ({
   getCachedAppearancePreference: () => "system",
   mobileTokens: () => ({}),
+  resolveMobileAppearance: () => "light",
   setAppearancePreference: vi.fn(),
 }));
 vi.mock("../inbox/archived/archived-chats", () => ({
@@ -905,11 +902,12 @@ it.each([false, true])(
         "Approvals",
         "Vault",
         "Computers",
+        "Spaces",
         "Memory",
         "Voice",
         "Messaging",
         "Labs",
-        "Spaces",
+        "Changelog",
       ];
       expect(titles).toEqual(["tester@example.test", "Usage", ...links]);
       const artifacts = view.button("Artifacts")!;
@@ -924,8 +922,13 @@ it.each([false, true])(
       events.length = 0;
       await view.press("Pages shared with you");
       expect(events).toEqual(["close", "/shared-pages"]);
+      // The account row opens a menu; its first action leads to the profile.
+      events.length = 0;
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>('[data-menu-action="account-settings"]')?.click(),
+      );
+      expect(events).toEqual(["/profile"]);
       for (const [title, href] of [
-        ["tester@example.test", "/profile"],
         ["General", "/general"],
         ["Models", "/models"],
         ["Vault", "/vault"],
@@ -1035,8 +1038,12 @@ it("shows the Board shortcut only to accounts that turned it on in Labs", async 
   expect(titles(off)).not.toContain("Board");
   act(() => root?.unmount());
 
-  account.me = { ...account.me, labs: ["board"] };
-  expect(titles(await renderAccount())).toContain("Board");
+  account.me = { ...account.me, labs: ["mail", "calendar", "board", "collections"] };
+  const on = titles(await renderAccount());
+  expect(on).toEqual(expect.arrayContaining(["Mail", "Calendar", "Board", "CRM"]));
+  expect(on).not.toContain("mail");
+  expect(on).not.toContain("calendar");
+  expect(on).not.toContain("collections");
 });
 
 it.each([{ available: [] }, { available: ["future_lab"] }])(
@@ -1069,7 +1076,11 @@ it("holds a Labs switch while it saves, then reads the account again", async () 
   const { saving, reads } = holdPreferenceSave();
   const before = reads();
   await act(async () => board().click());
-  expect(rpc).toHaveBeenCalledWith("preferences/update", { labs: ["board"] }, expect.anything());
+  expect(rpc).toHaveBeenCalledWith(
+    "preferences/update",
+    { labToggle: { feature: "board", enabled: true } },
+    expect.anything(),
+  );
   expect(board().getAttribute("aria-checked")).toBe("true");
   expect(board().disabled).toBe(true);
   account.me = { ...account.me, labs: ["board"] };
@@ -1087,7 +1098,11 @@ it("turns a Labs switch back and releases it when the save fails", async () => {
     view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Board"]')!;
   const { saving } = holdPreferenceSave();
   await act(async () => board().click());
-  expect(rpc).toHaveBeenLastCalledWith("preferences/update", { labs: [] }, expect.anything());
+  expect(rpc).toHaveBeenLastCalledWith(
+    "preferences/update",
+    { labToggle: { feature: "board", enabled: false } },
+    expect.anything(),
+  );
   expect(board().getAttribute("aria-checked")).toBe("false");
   await act(async () => saving.reject(new Error("offline")));
   await act(flush);
@@ -1162,13 +1177,24 @@ it("shows subscription allowances and credits only for members who have them", a
       credentialId: "c1",
       name: "Claude",
       label: "Claude",
+      status: "ok",
+      fetchedAt: "2026-11-10T12:00:00.000Z",
       windows: [{ period: "session", usedPercent: 37.6, resetsAt: null }],
+    },
+    {
+      credentialId: "c2",
+      name: "ChatGPT",
+      label: "work@example.com",
+      status: "unavailable",
+      fetchedAt: null,
+      windows: [],
     },
   ];
   account.billing = { funding: "credits", balanceUsd: 12.5 };
   view = await renderAccount();
   titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
   expect(titles).toContain("Session");
-  expect(view.button("Session")!.dataset.value).toBe("38% used");
+  expect(titles).toContain("Allowance unavailable right now.");
+  expect(view.button("Session")!.dataset.value).toBe("62% left");
   expect(view.button("Credits")!.dataset.value).toBe("$12.50 left");
 });

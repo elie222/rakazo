@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { DesktopSetup, DesktopStackProbeResponse } from "@rakazo/contracts";
 import { parseServerHeaders } from "@rakazo/contracts";
 import { isLoopbackHost, normalizeServerUrl } from "@rakazo/contracts/network-host";
+import { isAbortError, isTimeoutError } from "@rakazo/core";
 import { t } from "../i18n.js";
 
 /** Managed desktop origin; development keeps its usual web/API ports. */
@@ -187,8 +188,7 @@ export function resolveStartupTarget(input: {
 
 /** Turns a network failure into something a person can act on. */
 export function probeFailureMessage(error: unknown): string {
-  const name = error instanceof Error ? error.name : "";
-  if (name === "TimeoutError" || name === "AbortError") {
+  if (isTimeoutError(error) || isAbortError(error)) {
     return t("Timed out reaching that address.");
   }
 
@@ -229,8 +229,11 @@ export function sessionPartitionForServerUrl(targetUrl: string): string | null {
   }
 }
 
-/** External pages are opened by the OS, never in a privileged Electron child window. */
+const SAFE_SMS_URL = /^sms:\+[1-9]\d{6,14}(?:\?&?body=[A-Za-z0-9%._-]+)?$/;
+
+/** External pages and strict E.164 SMS drafts open via the OS, never in a privileged Electron window. */
 export function safeExternalUrl(targetUrl: string): string | null {
+  if (SAFE_SMS_URL.test(targetUrl)) return targetUrl;
   try {
     const url = new URL(targetUrl);
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;

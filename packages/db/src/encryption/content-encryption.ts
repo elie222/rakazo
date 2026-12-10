@@ -82,6 +82,12 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "thread",
   },
+  RoutineItem: {
+    table: "routine_items",
+    fields: { itemKey: { hidden: true } },
+    space: { column: "spaceId" },
+    ownerRelation: "routine",
+  },
   NativeCalendarRequest: {
     table: "native_calendar_requests",
     fields: {
@@ -123,6 +129,25 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { parent: "memory_documents" },
     ownerRelation: "document",
   },
+  MemberMemoryDocument: {
+    table: "member_memory_documents",
+    fields: { content: {} },
+    space: { column: "spaceId" },
+    ownerRelation: "bot",
+  },
+  MemberMemoryRevision: {
+    table: "member_memory_revisions",
+    fields: { content: {} },
+    space: { parent: "member_memory_documents" },
+    ownerRelation: "document",
+  },
+  /** Written from a member's private chat, so it is sealed like their private memory. */
+  MemorySuggestion: {
+    table: "memory_suggestions",
+    fields: { content: {} },
+    space: { column: "spaceId" },
+    ownerRelation: "bot",
+  },
   /** The compacted summary of older history is derived message content. */
   Thread: {
     table: "threads",
@@ -143,6 +168,13 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
+  CollectionRecord: {
+    table: "collection_records",
+    fields: { values: { plainKeys: NO_PLAINTEXT_KEYS } },
+    space: { column: "spaceId" },
+    ownerRelation: "collection",
+    searchTokens: "prefix",
+  },
   /** A bot's inbox. Recipients and file names stay plaintext; `key` and `messageId` are lookups. */
   BotEmailMessage: {
     table: "bot_email_messages",
@@ -157,6 +189,7 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
 const PARENT_SOURCES: Record<string, SpaceSource> = {
   Thread: "threads",
   MemoryDocument: "memory_documents",
+  MemberMemoryDocument: "member_memory_documents",
   Event: "events",
 };
 

@@ -211,8 +211,10 @@ a worker killed sooner leaves a run mid-turn waiting for its lease to expire.
 Chat runs execute in the API container that receives the message, and routines and other
 background runs execute in the worker, so both hold live agent turns. In the production Compose
 file, `RAKAZO_API_MEMORY_LIMIT` and `RAKAZO_WORKER_MEMORY_LIMIT` cap them (Compose sizes such as
-`2g` or `3072m`, default `2g` each). Raise them on a larger host. Deploys briefly run the old and
-new container of each side by side, so leave room for both. The containers never swap: a process
+`2g` or `3072m`, default `2g` each); `CADDY_MEMORY_LIMIT` caps the Caddy proxy (default `512m`).
+The published images Compose file reads `RAKAZO_API_MEMORY_LIMIT` and `RAKAZO_WORKER_MEMORY_LIMIT`
+(defaults `1536m` and `2g`). Raise them on a larger host. Deploys briefly run the old and
+new container of each side by side, so leave room for both. The production Compose file disables swap for both containers: a process
 that outgrows its cap restarts instead of stalling every request, so give it room above its
 usual peak.
 
@@ -236,9 +238,10 @@ the owner (`POSTGRES_USER`) and restart Postgres. Otherwise a deploy fails some 
 The production Compose file sizes Postgres for an 8 GB host: `POSTGRES_MEMORY_LIMIT` caps the
 container (default `2560m`), `POSTGRES_SHARED_BUFFERS` sets its cache (default `1GB`, which counts
 against that cap) and `POSTGRES_EFFECTIVE_CACHE_SIZE` tells the planner how much data stays cached
-(default `2GB`). On a smaller host, lower them along with the API and worker caps above. Changing
-them restarts Postgres. Postgres never swaps, so leave room under the cap beyond `shared_buffers` for
-its connections and some file cache.
+(default `2GB`). The published images Compose file reads `POSTGRES_MEMORY_LIMIT` too (default
+`2g`), but not the other two. On a smaller host, lower them along with the API and worker caps
+above. Changing them restarts Postgres. The production Compose file disables swap for Postgres, so leave
+room under the cap beyond `shared_buffers` for its connections and some file cache.
 
 ## Listening addresses
 
@@ -248,6 +251,10 @@ When another API instance or worker reaches the socket-owning API through a sepa
 listener, set `USER_DEVICE_FORWARD_ORIGIN` on that API to the listener's HTTP(S) origin.
 Set it in that instance's process environment, such as a Compose override for a dedicated API
 service. Each configured address must reach exactly one API instance, which holds the WebSocket.
+In production Compose, set this shared value only when the API service runs on a single instance.
+During a rolling replacement, the private listener must wait until it can reach a single instance.
+Forwarding sends a server credential and desktop command data. Use HTTPS across hosts unless the
+listener is reached entirely through an authenticated, encrypted tunnel such as Tailscale.
 
 The published-images stack publishes the web app on `127.0.0.1:5173` and the API on
 `127.0.0.1:3100`; set `RAKAZO_WEB_PORT` or `RAKAZO_API_PORT` to use other host ports.

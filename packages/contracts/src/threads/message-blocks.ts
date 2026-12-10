@@ -190,6 +190,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     sharedBrowser: z.literal(true).optional(),
     /** On a fetch approval, the site an "always" answer allows. */
     site: z.string().optional(),
+    /** On a fetch approval, the card may also be answered to allow every site. */
+    anySite: z.literal(true).optional(),
     status: z.enum(["pending", "answered"]).optional(),
     answer: z.string().optional(),
     /** Composer message that durably records this answer; absent on older or card-only replies. */

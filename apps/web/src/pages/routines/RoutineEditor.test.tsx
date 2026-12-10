@@ -4,7 +4,6 @@ import { I18nProvider } from "@lingui/react";
 import type { Routine } from "@rakazo/contracts";
 import { ONCE_ROUTINE_CRON } from "@rakazo/core";
 import { QueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act, useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { spaceQueries } from "../../lib/query/query";
@@ -18,10 +17,6 @@ import {
 import { RoutineEditor } from "./RoutineEditor";
 
 // The test alias for the macro package has no Trans, so it renders its children as the web build does.
-vi.mock("@lingui/react/macro", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@lingui/react/macro")>()),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("./routine-editor/model-settings", () => ({ RoutineModelSettings: () => null }));
 vi.mock("./RoutineRunHistory", () => ({ RoutineRunHistory: () => null }));
 vi.mock("../../lib/query/rpc", () => {

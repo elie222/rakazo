@@ -70,11 +70,7 @@ async function* openArtifactBytes(
   storageKey: string,
   context: AdapterContext,
 ): AsyncGenerator<Uint8Array> {
-  if (artifacts.open) {
-    yield* artifacts.open(storageKey, context);
-    return;
-  }
-  yield await artifacts.get(storageKey, context);
+  yield* artifacts.getStream(storageKey, context);
 }
 
 function byteStream(source: AsyncIterable<Uint8Array>): ReadableStream<Uint8Array> {

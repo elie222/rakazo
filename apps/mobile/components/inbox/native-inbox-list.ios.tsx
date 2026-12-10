@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AvatarViewport } from "../../lib/bots/avatar-life";
 import type { InboxSignal } from "../../lib/inbox/offscreen-unreads";
 import { offscreenUnreads } from "../../lib/inbox/offscreen-unreads";
+import { readableGutters } from "../../lib/layout/adaptive-layout";
 import { useFloatingHeaderInset, useTopBarInset } from "../../lib/layout/floating-header";
 import { native } from "../../lib/native/native";
 import { canScrollNativeList, scrollNativeListToRow } from "../../lib/native/native-list-scroll";
@@ -110,8 +111,7 @@ export function NativeInboxList<Item>({
   header,
   empty,
   footer,
-  gutters,
-  column,
+  sideInsets,
   width,
   avatarViewport,
   onRefresh,
@@ -123,20 +123,20 @@ export function NativeInboxList<Item>({
   const openSwipe = useRef<OpenSwipe | null>(null);
   const floatingHeader = useFloatingHeaderInset() > 0;
   const headerInset = useTopBarInset();
-  const { bottom, left, right } = useSafeAreaInsets();
+  const { bottom } = useSafeAreaInsets();
   const visibility = useVisibleRows(avatarViewport);
-  // Hosted content sizes its row, so it is given the width the list gives a row: the width of
-  // the last spacer, which fills its row. That spacer reports only while it is on screen, so a
-  // resize after it scrolls away (dragging the split divider) moves the measured width by the
-  // change in the room the rows get.
-  const room = width - left - right - gutters.left - gutters.right;
+  const column = readableGutters(width, sideInsets);
+  // The last spacer measures the native row width while it is visible. When it scrolls out of
+  // view, use the change in the inbox column's usable width. A status bar on the chat side can
+  // change the window's safe area during rotation without taking space from this pane.
+  const room = width - column.left - column.right;
   const [measured, setMeasured] = useState<{ row: number; room: number }>();
   const rowWidth = measured && measured.row + room - measured.room;
   const rowInsets = listRowInsets({
     top: 0,
-    leading: gutters.left,
+    leading: column.left - sideInsets.left,
     bottom: 0,
-    trailing: gutters.right,
+    trailing: column.right - sideInsets.right,
   });
   const rowModifiers = (key: string): ViewModifier[] => [
     rowInsets,

@@ -6,21 +6,11 @@ import type { ComposerMention } from "@rakazo/core";
 import { MODEL_REQUIRED_SEND_ERROR, resolveComposerSendPlan } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act, createRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-
-vi.mock("@lingui/react/macro", async () => {
-  const { i18n } = await import("@lingui/core");
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return {
-    useLingui: () => ({ t, i18n }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-  };
-});
 
 const billing = vi.hoisted(() => ({ status: null as BillingStatus | null }));
 vi.mock("../../../components/billing/SubscriptionGate", () => ({
@@ -32,6 +22,7 @@ import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
 import { createPageSession, PagesProvider } from "../../../lib/pages/pages";
 import { Composer, LARGE_PASTE_THRESHOLD } from "./composer";
 import { FileDropZoneContext } from "./use-composer-file-drop";
+import { COMPOSER_GROW_TIMING } from "./use-composer-layout";
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -2902,4 +2893,57 @@ it("preserves mixed file and text paste without offering to attach the text agai
   expect(onAttachmentPick).toHaveBeenCalledWith([file]);
   expect(textarea.value).toBe(text);
   expect(container!.querySelector('[aria-label="Large paste"]')).toBeNull();
+});
+
+describe("composer growth motion", () => {
+  function stubGrowth(reducedMotion: boolean) {
+    const animate = vi.fn(() => ({ playState: "finished", cancel() {} }));
+    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: () => ({ matches: reducedMotion, addEventListener() {}, removeEventListener() {} }),
+    });
+    // jsdom has no layout: a second line reads as a taller scroll height.
+    Object.defineProperty(HTMLTextAreaElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => 60,
+    });
+    onTestFinished(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, "animate");
+      Reflect.deleteProperty(window, "matchMedia");
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, "scrollHeight");
+    });
+    return animate;
+  }
+
+  it("eases the bar's height and the field's position over the shared growth timing", () => {
+    const animate = stubGrowth(false);
+    const textarea = renderComposer(async () => true);
+    const bar = container!.querySelector('[data-testid="composer-bar"]');
+    expect(bar?.getAttribute("data-expanded")).toBe("false");
+    type(textarea, "a second line of text");
+    expect(bar?.getAttribute("data-expanded")).toBe("true");
+    expect(animate).toHaveBeenCalledTimes(2);
+    for (const [, timing] of animate.mock.calls as unknown as [unknown, unknown][]) {
+      expect(timing).toEqual(COMPOSER_GROW_TIMING);
+    }
+  });
+
+  it("eases the bar's corner radius in the same animation as its height", () => {
+    const animate = stubGrowth(false);
+    const textarea = renderComposer(async () => true);
+    type(textarea, "a second line of text");
+    const [keyframes] = animate.mock.calls[0] as unknown as [Keyframe[]];
+    expect(keyframes.map((frame) => frame.borderRadius)).toEqual(["26px", "18px"]);
+  });
+
+  it("jumps straight to the grown bar under reduced motion", () => {
+    const animate = stubGrowth(true);
+    const textarea = renderComposer(async () => true);
+    type(textarea, "a second line of text");
+    expect(
+      container!.querySelector('[data-testid="composer-bar"]')?.getAttribute("data-expanded"),
+    ).toBe("true");
+    expect(animate).not.toHaveBeenCalled();
+  });
 });

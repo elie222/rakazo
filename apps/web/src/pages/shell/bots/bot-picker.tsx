@@ -15,6 +15,7 @@ import { IconTooltip } from "../../../components/IconTooltip";
 
 export function BotCreatePicker({
   bots,
+  createLocked = false,
   onCreateBot,
   onImportAgent,
   onOpenBot,
@@ -22,6 +23,8 @@ export function BotCreatePicker({
   onCreateSpace,
 }: {
   bots: Bot[];
+  /** The Space keeps creating bots to its owners. */
+  createLocked?: boolean;
   onCreateBot: () => void;
   /** The other way to get a bot: bring one over from another assistant. */
   onImportAgent: () => void;
@@ -77,6 +80,7 @@ export function BotCreatePicker({
               <CommandItem
                 value="create-new-bot"
                 data-testid="create-new-bot"
+                disabled={createLocked}
                 onSelect={() => onCreateBot()}
                 className="gap-2"
               >
@@ -90,6 +94,7 @@ export function BotCreatePicker({
               <CommandItem
                 value="import-agent"
                 data-testid="create-import-agent"
+                disabled={createLocked}
                 onSelect={() => onImportAgent()}
                 className="gap-2"
               >
