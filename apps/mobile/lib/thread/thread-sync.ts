@@ -103,7 +103,7 @@ export function useThreadSync({
   }
 
   /** Shows the chat's saved copy until live data for it arrives; never under a search jump. */
-  function showSavedThread(signal: AbortSignal) {
+  function showSavedThread(signal: AbortSignal): Promise<void> {
     const target = savedChatTarget({ botId, groupId });
     // Another chat's messages must never stay on screen under this chat's name.
     if (snapRef.current && !matchesSavedChat(snapRef.current, target, chatThreadId)) {
@@ -124,9 +124,9 @@ export function useThreadSync({
     const known = currentSavedChatsScope();
     if (known) {
       show(known);
-      return;
+      return Promise.resolve();
     }
-    void savedChatsScope().then((scope) => {
+    return savedChatsScope().then((scope) => {
       if (!signal.aborted && scope) show(scope);
     });
   }
