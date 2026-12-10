@@ -6,6 +6,7 @@ import {
   accountFromAction,
   accountToDropForNew,
   otherAccounts,
+  REMOVE_SERVER_PREFIX,
   serverMenuActions,
   serverMenuEntries,
   serverMenuTarget,
@@ -14,7 +15,11 @@ import {
 import type { ParkedAccount } from "./server-sessions";
 
 describe("server menu", () => {
-  const titles = { addServer: "Add server…", addAccount: "Add account…" };
+  const titles = {
+    addServer: "Add server…",
+    addAccount: "Add account…",
+    removeServer: "Remove server",
+  };
   const saved: SavedServer[] = [
     { apiBase: "https://rakazo.example.com", headers: {} },
     { apiBase: "https://other.example.net", headers: { "x-a": "1" } },
@@ -40,7 +45,7 @@ describe("server menu", () => {
     expect(showsServerTitle(current, serverMenuEntries(current, saved))).toBe(true);
   });
 
-  it("checks the current server, keeps organizations, and ends with Add server", () => {
+  it("checks the current server, keeps organizations, and ends with Add server and Remove server", () => {
     const entries = serverMenuEntries("https://rakazo.example.com", saved);
     const organizations = [{ id: "organization:o1", title: "Team", state: "on" as const }];
     const actions = serverMenuActions("https://rakazo.example.com", entries, organizations, titles);
@@ -53,7 +58,32 @@ describe("server menu", () => {
     expect(actions.slice(2)).toMatchObject([
       { id: "add-account", title: "Add account…" },
       { id: "add-server", title: "Add server…" },
+      { id: "remove-servers", title: "Remove server" },
     ]);
+  });
+
+  it("offers removing saved servers other than the one in use and the default", () => {
+    const current = "https://rakazo.example.com";
+    const actions = serverMenuActions(current, serverMenuEntries(current, saved), [], titles);
+    const remove = actions.find((action) => action.id === "remove-servers");
+    expect(remove?.subactions).toEqual([
+      {
+        id: `${REMOVE_SERVER_PREFIX}https://other.example.net`,
+        title: "other.example.net",
+        attributes: { destructive: true },
+      },
+    ]);
+  });
+
+  it("leaves out Remove server when only the server in use is saved", () => {
+    const current = "https://rakazo.example.com";
+    const actions = serverMenuActions(
+      current,
+      serverMenuEntries(current, saved.slice(0, 1)),
+      [],
+      titles,
+    );
+    expect(actions.map((action) => action.id)).not.toContain("remove-servers");
   });
 
   const me = { userId: "u1", email: "me@example.com" };
