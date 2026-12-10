@@ -216,15 +216,41 @@ describe("createMessagingReceipts", () => {
     expect(workingUpdates(messaging).at(-1)).toBe(false);
   });
 
-  it("stops refreshing a working status Slack refused", async () => {
+  it("stops refreshing a working status that failed, and clears it in case it landed late", async () => {
     const error = vi.spyOn(getLogger(), "error");
     const messaging = fakeMessaging({ workingStatus: true });
-    messaging.setWorkingStatus.mockRejectedValue(new Error("channel_not_found"));
+    messaging.setWorkingStatus.mockRejectedValue(new Error("timed out"));
     createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, unhandled);
 
     await vi.advanceTimersByTimeAsync(180_000);
-    expect(workingUpdates(messaging)).toEqual([true]);
+    expect(workingUpdates(messaging)).toEqual([true, false]);
     expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a thread's status updates in order, each as the thread stands", async () => {
+    const messaging = fakeMessaging({ workingStatus: true });
+    const receipts = createMessagingReceipts(messaging);
+    let firstHandled = false;
+    let secondHandled = false;
+    receipts.acknowledge(SLACK_THREAD, SLACK_HANDLE, async () => firstHandled);
+    receipts.acknowledge(SLACK_THREAD, "1700000000.000200", async () => secondHandled);
+    await vi.advanceTimersByTimeAsync(0);
+    const sent: boolean[] = [];
+    // The next write is slow, so an unordered one sent after it would land first.
+    messaging.setWorkingStatus.mockImplementationOnce(async (_thread, working) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      sent.push(working);
+      return true;
+    });
+    messaging.setWorkingStatus.mockImplementation(async (_thread, working) => {
+      sent.push(working);
+      return true;
+    });
+
+    firstHandled = true;
+    secondHandled = true;
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(sent.at(-1)).toBe(false);
   });
 
   it("starts the send timeout when the delayed reaction goes out", async () => {

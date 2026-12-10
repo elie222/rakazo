@@ -70,6 +70,7 @@ interface ThreadMessage {
   blocks: MessageBlock[];
   runId: string | null;
   seq: number;
+  role?: string;
 }
 
 function equal(a: unknown, b: unknown): boolean {
@@ -81,6 +82,7 @@ function matches(row: object, where: Where = {}): boolean {
   const record = row as Record<string, unknown>;
   return Object.entries(where).every(([key, condition]) => {
     if (key === "OR") return (condition as Where[]).some((branch) => matches(row, branch));
+    if (key === "AND") return (condition as Where[]).every((branch) => matches(row, branch));
     if (!(key in record) && key.includes("_")) return matches(row, condition as Where);
     const value = record[key];
     if (condition === null || typeof condition !== "object" || condition instanceof Date)
@@ -129,6 +131,7 @@ function setup(
     idempotencyKey: string;
     status: string;
     providerHandle?: string | null;
+    sourceMessageId?: string;
   }> = [];
   const jobs = new Map<string, BackgroundJob>();
   const state = { botMissing: false };
@@ -882,12 +885,41 @@ describe("TeamChatBridge receipts", () => {
     const handled = acknowledge.mock.calls[0]![2];
 
     await expect(handled()).resolves.toBe(false);
-    // A run waiting on its owner has answered for now with what it waits on.
+    // A question from a helper the run started does not answer for the run.
     chat.outbound.push({
-      idempotencyKey: `external-message:${id}:ask:message-9`,
+      idempotencyKey: `external-message:${id}:ask:helper-reply`,
       status: "sent",
       providerHandle: "1700.1",
+      sourceMessageId: "helper-reply",
     });
+    await expect(handled()).resolves.toBe(false);
+    // The run's own question answers for now, once every part of it is out.
+    const runId = chat.row(id)!.runId!;
+    chat.threadMessages.set("run-reply", {
+      id: "run-reply",
+      threadId: "thread",
+      clientNonce: undefined,
+      blocks: [],
+      runId,
+      seq: 99,
+      role: "bot",
+    });
+    chat.outbound.push(
+      {
+        idempotencyKey: `external-message:${id}:ask:run-reply`,
+        status: "sent",
+        providerHandle: "1700.2",
+        sourceMessageId: "run-reply",
+      },
+      {
+        idempotencyKey: `external-message:${id}:ask:run-reply:2`,
+        status: "pending",
+        sourceMessageId: "run-reply",
+      },
+    );
+    await expect(handled()).resolves.toBe(false);
+    chat.outbound[2]!.status = "sent";
+    chat.outbound[2]!.providerHandle = "1700.3";
     await expect(handled()).resolves.toBe(true);
     chat.outbound.length = 0;
     chat.change(id, { status: "delivered" });
@@ -902,9 +934,12 @@ describe("TeamChatBridge receipts", () => {
     await expect(handled()).resolves.toBe(true);
     chat.outbound.push({ idempotencyKey: `external-message:${id}:failure`, status: "retry" });
     await expect(handled()).resolves.toBe(false);
-    // A reply that failed for good is never coming.
+    // A reply that failed for good is never coming, but its other parts may still be.
     chat.outbound[1]!.status = "failed";
     await expect(handled()).resolves.toBe(true);
+    chat.outbound.push({ idempotencyKey: `external-message:${id}:failure:2`, status: "retry" });
+    await expect(handled()).resolves.toBe(false);
+    chat.outbound.pop();
     // An ambient run that chose silence records no reply.
     chat.outbound.length = 0;
     await expect(handled()).resolves.toBe(true);

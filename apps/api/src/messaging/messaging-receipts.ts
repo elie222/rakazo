@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { MessagingReceipt, MessagingSurface } from "@rakazo/adapter-kit";
 import { providerOfThreadId } from "@rakazo/adapters";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 
 // A reaction stays on the message, so it only goes on a late one: a fast reply
 // is its own acknowledgement.
@@ -54,13 +54,26 @@ export function createMessagingReceipts(
 
   /** Unanswered messages per thread: a thread shows one status for all of them. */
   const waiting = new Map<string, number>();
+  /** Each thread's latest status write, so the next one goes after it. */
+  const writes = new Map<string, Promise<boolean>>();
+  /** Writes the thread's status after its earlier writes, as it stands when the write starts. */
+  const update = (threadId: string) => {
+    const next = () => setWorking(threadId, waiting.has(threadId));
+    const write = writes.get(threadId)?.then(next, next) ?? next();
+    writes.set(threadId, write);
+    const forget = () => {
+      if (writes.get(threadId) === write) writes.delete(threadId);
+    };
+    write.then(forget, forget);
+    return write;
+  };
   /** Stops showing one message; the status stays while the thread has others. */
   const release = async (threadId: string, clear: boolean) => {
     const left = (waiting.get(threadId) ?? 1) - 1;
     if (left > 0) waiting.set(threadId, left);
     else waiting.delete(threadId);
     // A reply in the thread cleared the status for every message waiting there.
-    if (clear) await setWorking(threadId, left > 0);
+    if (clear) await update(threadId);
   };
 
   /** Shows the bot working until the message is handled; a failed update stops the refreshes. */
@@ -78,14 +91,15 @@ export function createMessagingReceipts(
     const show = async (): Promise<void> => {
       if (stopped) return;
       if ((await handled()) || Date.now() >= until) return done(true);
-      if (!(await setWorking(threadId, true))) return done(false);
+      if (!(await update(threadId))) return done(false);
       // A reply that went out while the status was being set would leave it showing.
       if (await handled()) return done(true);
       later(WORKING_STATUS_REFRESH_MS, showOrRelease);
     };
     const showOrRelease = () =>
       show().catch(async (error: unknown) => {
-        await done(false);
+        // A write that timed out may still land after the reply, so clear it to be sure.
+        await bestEffort("clear the working status", done(true));
         throw error;
       });
     await showOrRelease();

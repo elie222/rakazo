@@ -179,33 +179,33 @@ export class TeamChatBridge {
   private async handled(externalMessageId: string): Promise<boolean> {
     const row = await this.deps.prisma.externalMessage.findUnique({
       where: { id: externalMessageId },
-      select: { status: true },
+      select: { status: true, runId: true },
     });
     if (row?.status === "ignored" || row?.status === "cancelled") return true;
-    if (row?.status !== "delivered") {
-      // A run waiting on its owner has answered for now with what it waits on.
-      const asked = await this.deps.prisma.messagingOutbound.count({
-        where: {
-          idempotencyKey: { startsWith: `external-message:${externalMessageId}:ask:` },
-          status: "sent",
-          providerHandle: { not: null },
-        },
-        take: 1,
-      });
-      return asked > 0;
+    const key = `external-message:${externalMessageId}`;
+    const count = (where: Prisma.MessagingOutboundWhereInput) =>
+      this.deps.prisma.messagingOutbound.count({ where });
+    if (row?.status === "delivered") {
+      // Every part of the reply or failure notice, and any question still on its way.
+      const keys = { OR: [{ idempotencyKey: key }, { idempotencyKey: { startsWith: `${key}:` } }] };
+      return (await count({ AND: [keys, MESSAGING_OUTBOUND_UNSENT] })) === 0;
     }
-    const unsent = await this.deps.prisma.messagingOutbound.count({
-      where: {
-        idempotencyKey: {
-          in: [
-            `external-message:${externalMessageId}`,
-            `external-message:${externalMessageId}:failure`,
-          ],
-        },
-        ...MESSAGING_OUTBOUND_UNSENT,
-      },
+    if (!row?.runId) return false;
+    // A run waiting on its owner has answered for now once all its questions are out. A helper
+    // it started asks under the same key while the run itself may still be working.
+    const replies = await this.deps.prisma.message.findMany({
+      where: { runId: row.runId, role: "bot" },
+      select: { id: true },
     });
-    return unsent === 0;
+    const asks = {
+      idempotencyKey: { startsWith: `${key}:ask:` },
+      sourceMessageId: { in: replies.map((reply) => reply.id) },
+    };
+    const [sent, unsent] = await Promise.all([
+      count({ ...asks, status: "sent", providerHandle: { not: null } }),
+      count({ AND: [asks, MESSAGING_OUTBOUND_UNSENT] }),
+    ]);
+    return sent > 0 && unsent === 0;
   }
 
   private async storeFiles(
