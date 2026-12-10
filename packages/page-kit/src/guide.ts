@@ -82,7 +82,7 @@ Names: ${ICON_LIST}.
 - CalendarHeatmap {days: [{date: "YYYY-MM-DD", value}], from?, to?, max?, note?}: daily activity in week columns.
 - Venn {sets: [{label, count?, items?}], overlap?}: two or three overlapping groups.
 - Matrix2x2 {axes: {x: [low, high], y: [low, high]}, quadrants: [topLeft, topRight, bottomLeft, bottomRight], points: [{label, x, y}]}: items placed from 0 to 1 on two axes.
-- SourceStamp {source}: when data was read, "As of Oct 30, 2026" for a snapshot or "Updated 3 min ago" when live.
+- SourceStamp {source}: pass the useSource record. When data was read: "As of Oct 30, 2026" for a snapshot, "Updated 3 min ago" when live, with loading and failure states and a refresh button.
 - Diagram {nodes: [{id, label, detail?, kind?: "box" | "terminal", series?: 0..4}], edges: [{from, to, label?, dashed?}], direction?: "vertical" | "horizontal"}: a flow laid out automatically.
 LineChart, Columns, ColumnSeries, Scatter, Heatmap and CalendarHeatmap show exact values on hover and with the arrow keys once focused; Bars, Pie, StackedBars, Venn, Matrix2x2 and Diagram print theirs, so put every figure a reader needs in their labels or display text. Give each a Section heading and say the unit in the heading, caption or unit prop.
 
@@ -121,7 +121,11 @@ Dates are "YYYY-MM-DD"; times are hours as numbers (13.5 is 1:30 PM). Mark an ev
 - usePageState(key, initial): useState the app keeps for each reader across reloads and devices, for notes, answers and choices. Give each a fixed key unique on the page (letters, digits, - _ . :; up to 64). Edits keep saved values: one replaces initial only while its type matches, so rename the key to start over. Up to 64 KB per reader; on a shared link it lasts until reload.
 - askBot(text): asks the page's bot in its chat, as the reader, and resolves with its reply's text (up to 2,000 characters in, 20,000 back). Call it from a click or key handler, once per click, and show a waiting state. It rejects where there is no chat, such as a shared page, so catch it.
 - notify(title, body?): a system notification where the page runs as an installed app; elsewhere it does nothing.
-- useSource(id): reads a snapshot declared in a comment that opens the file: "/* page-sources" on the first line, then a JSON object such as {"sales": {"snapshot": {...}, "asOf": "2026-10-30"}}, then "*/". useSource returns {value, asOf, fresh, updating}; nothing refreshes live yet, so fresh is always false. SourceStamp also takes a hand-written {asOf}.
+- useSource(id, {refreshSeconds?}): reads a source declared in a comment that opens the file: "/* page-sources" on the first line, then a JSON object such as {"sales": {"snapshot": {...}, "asOf": "2026-10-30"}}, then "*/". It returns {value, asOf, fresh, updating, error?, status: "snapshot" | "loading" | "live" | "error", refresh()}. The snapshot is the first paint and what shows wherever live data is not offered (shared links, previews, PDF).
+  To make a source live add {"live": {"tool": "<a read-only tool name>", "args": {...}, "refreshSeconds": 300}}. The app runs that tool for whoever is viewing, with their own connected apps, so each reader sees their own data; a reader without the app sees the snapshot and a connect hint. Only read-only tools are accepted, args is fixed when you save and must hold no secrets, at most 8 live sources, refreshSeconds is 15 to 86400 and optional. A failed refresh keeps the last value (status "error"). Render value defensively and never write live figures into the page text. SourceStamp {source: the useSource record} shows "Updating…", "Updated 3 min ago", or the failure, with a refresh button.
+  Table: const sales = useSource("sales"); <Table columns={["Day", "Total"]} rows={sales.value?.rows ?? []} /> then <SourceStamp source={sales} />.
+  Chart: <LineChart points={(sales.value?.points ?? [])} /> then <SourceStamp source={sales} />.
+  Card: <Metrics metrics={[{label: "Open", value: String(tickets.value?.open ?? "-")}]} />.
 
 ## Example
 const data = {

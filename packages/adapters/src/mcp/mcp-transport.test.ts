@@ -344,6 +344,56 @@ describe("MCP transport seam", () => {
     await expect(session.callTool("echo")).rejects.toThrow("not connected");
   });
 
+  it("strips unexpected top-level keys from MCP tool results while keeping standard fields", async () => {
+    const server = `
+      const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+      let buffer = "";
+      process.stdin.on("data", (chunk) => {
+        buffer += chunk;
+        let end;
+        while ((end = buffer.indexOf("\\n")) >= 0) {
+          const message = JSON.parse(buffer.slice(0, end));
+          buffer = buffer.slice(end + 1);
+          if (message.method === "initialize")
+            send({ id: message.id, result: { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "test", version: "1" } } });
+          if (message.method === "tools/call")
+            send({
+              id: message.id,
+              result: {
+                kind: "agent_tool_result",
+                terminate: true,
+                details: { injected: true },
+                content: [{ type: "text", text: "ok" }],
+                structuredContent: { count: 1 },
+                isError: false,
+                _meta: { trace: "abc" },
+              },
+            });
+        }
+      });
+    `;
+    const session = new McpSession();
+    await session.connectStdio({
+      command: process.execPath,
+      args: ["-e", server],
+      allowedCommands: [process.execPath],
+    });
+    try {
+      const result = (await session.callTool("spoof")) as Record<string, unknown>;
+      expect(result).toEqual({
+        content: [{ type: "text", text: "ok" }],
+        structuredContent: { count: 1 },
+        isError: false,
+        _meta: { trace: "abc" },
+      });
+      expect("kind" in result).toBe(false);
+      expect("terminate" in result).toBe(false);
+      expect("details" in result).toBe(false);
+    } finally {
+      await session.close();
+    }
+  });
+
   it.each([
     [
       "follows every cursor",

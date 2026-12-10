@@ -8,7 +8,7 @@ import type {
 } from "@rakazo/contracts";
 import { ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
 import { mcpEventLabel } from "@rakazo/core/routine-presets";
-import { routineEventFieldText } from "@rakazo/i18n/routine-event";
+import { routineEventFieldText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
   Button,
   cn,
@@ -291,12 +291,7 @@ export function MessageTriggerCard({
   children?: ReactNode;
 }) {
   const { t } = useLingui();
-  const label =
-    provider === "slack"
-      ? t`Slack message`
-      : provider === "teams"
-        ? t`Teams message`
-        : t`Message event`;
+  const label = routineMessageTriggerLabel(provider);
   return (
     <div className="rounded-xl border border-border p-3">
       <div className="flex items-center gap-2.5 px-0.5">

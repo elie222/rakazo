@@ -1,10 +1,16 @@
 import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
 import type { OutboundLane } from "@rakazo/adapters";
-import { wakeRun } from "@rakazo/adapters";
+import { isLinkedChat, linkedChatThread, wakeRun } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import { displayName, sanitizeMessagingLabel } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { accountDeactivated, createThreadMessage, spacePaused } from "@rakazo/db";
+import {
+  accountDeactivated,
+  createThreadMessage,
+  isSharedBotIdentity,
+  SendClaimLostError,
+  spacePaused,
+} from "@rakazo/db";
 import { droppedWhileDeleting } from "./intake/direct-intake.js";
 import type { IdentityRow, MessagingInboundDeps } from "./messaging-inbound.js";
 import { wakeMessageRoutines } from "./messaging-routine-wakes.js";
@@ -105,9 +111,12 @@ export async function handleChannelEvent(
       });
     }
     for (const address of participants) {
-      const identity = await tx.messagingIdentity.findUnique({
+      const linked = await tx.messagingIdentity.findUnique({
         where: { provider_address: { provider: event.provider, address } },
       });
+      // A private bot joins no group, so its link counts as none until the bot is shared again;
+      // the roster after that attaches it and invites its owner.
+      const identity = linked && (await isSharedBotIdentity(tx, linked)) ? linked : null;
       // A paused Space's member keeps their place untouched; a roster after resume updates it.
       if (identity && (await spacePaused(tx, identity.spaceId))) continue;
       const member = await tx.messagingChannelMember.findUnique({
@@ -235,8 +244,10 @@ export async function handleChannelEvent(
     });
     if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) continue;
     if (await spacePaused(deps.prisma, identity.spaceId)) continue;
-    const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
-    if (!thread) continue;
+    // A group never reaches a private bot: its chats are each one member's own.
+    if (!(await isSharedBotIdentity(deps.prisma, identity))) continue;
+    const thread = await linkedChatThread(deps.prisma, identity);
+    if (!thread || thread.memberUserId) continue;
     const target = {
       spaceId: identity.spaceId,
       userId: identity.userId,
@@ -258,11 +269,14 @@ export async function handleChannelEvent(
         prompt,
         trigger: "messaging",
         clientNonce: `messaging:${event.provider}:${event.handle}`,
+        // Read again under the bot's lock: a switch to private chats since then keeps it out.
+        claim: (tx) => isLinkedChat(tx, target),
       });
       if (sent.runId) {
         await wakeRun(deps.jobs, sent.runId);
       }
     } catch (error) {
+      if (error instanceof SendClaimLostError) continue;
       droppedWhileDeleting(error);
     }
   }
@@ -300,7 +314,7 @@ async function announceInvite(
   identity: IdentityRow,
 ): Promise<void> {
   const name = channel.name ?? "a group chat";
-  const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
+  const thread = await linkedChatThread(deps.prisma, identity);
   if (thread) {
     const note = await createThreadMessage(deps.prisma, {
       threadId: thread.id,

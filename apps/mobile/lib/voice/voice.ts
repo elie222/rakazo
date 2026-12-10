@@ -26,8 +26,10 @@ import { subscribeConfirmedSpaceSwitch } from "../api/api-server";
 import { fetchServer } from "../api/server-headers";
 import { subscribeSessionGeneration } from "../api/session";
 import { errorText, voiceAccountErrorText } from "../api/user-error";
+import { loadSpeechRate, speechRate, subscribeSpeechRate } from "../calls/speech-rate-preference";
 import { promptAiConsent } from "../settings/ai-consent";
 import { botVoiceChoices, voiceForBot } from "./bot-voices";
+import { loadExpoSpeech, speakOneUtterance } from "./device-speech";
 import { loadDeviceVoiceEnabled, subscribeDeviceVoiceChoice } from "./device-voice";
 
 /** Who is speaking, for the dock: it is mounted outside any one thread's bot list. */
@@ -500,10 +502,13 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
       engineChoices = botVoiceChoices();
       engine = undefined;
     }
-    engine ??= loadExpoSpeech().then(async (Speech) => ({
-      Speech,
-      voice: opts.botId ? await voiceForBot(opts.botId).catch(() => undefined) : undefined,
-    }));
+    engine ??= loadExpoSpeech().then(async (Speech) => {
+      void loadSpeechRate();
+      return {
+        Speech,
+        voice: opts.botId ? await voiceForBot(opts.botId).catch(() => undefined) : undefined,
+      };
+    });
     return engine;
   };
   // The device voice plays an utterance itself; a hosted voice plays the audio rendered for it.
@@ -527,7 +532,8 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
       signal.addEventListener("abort", stop, { once: true });
       try {
         if (typeof clip !== "string") await playSpeechClip(clip, session);
-        else if (device) await speakOneUtterance(device.Speech, clip, device.voice);
+        else if (device)
+          await speakOneUtterance(device.Speech, clip, device.voice, () => !signal.aborted);
       } finally {
         signal.removeEventListener("abort", stop);
       }
@@ -578,6 +584,7 @@ async function speakOnDevice(
   const Speech = await loadExpoSpeech();
   // Each bot keeps its own offline voice; without one the engine's default speaks.
   const voice = botId ? await voiceForBot(botId).catch(() => undefined) : undefined;
+  void loadSpeechRate();
   if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
   await Speech.stop();
   await enterReadAloudAudio();
@@ -615,41 +622,22 @@ async function speakOnDevice(
   setPlayback({ status: "playing", botId, messageId, canPause }, control);
   let finished = false;
   try {
+    const current = () => isCurrentDeviceSpeechSession(session) && isCurrentSpeech(mine);
     for (const utterance of utterances) {
-      if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
-      await speakOneUtterance(Speech, utterance, voice);
+      if (!current()) return true;
+      await speakOneUtterance(
+        Speech,
+        utterance,
+        voice,
+        current,
+        () => playback.status === "paused",
+      );
     }
     finished = isCurrentDeviceSpeechSession(session) && isCurrentSpeech(mine);
     return true;
   } finally {
     releasePlayback(mine, isCurrentDeviceSpeechSession(session), finished);
   }
-}
-
-async function loadExpoSpeech(): Promise<typeof ExpoSpeech> {
-  let Speech: Partial<typeof ExpoSpeech>;
-  try {
-    Speech = await import("expo-speech");
-  } catch (error) {
-    throw error instanceof Error ? error : new Error(t`Could not play that clip.`);
-  }
-  if (typeof Speech.speak !== "function" || typeof Speech.stop !== "function") {
-    throw new Error(t`Could not play that clip.`);
-  }
-  return Speech as typeof ExpoSpeech;
-}
-
-function speakOneUtterance(Speech: typeof ExpoSpeech, text: string, voice?: string): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    // Only offline voices are assigned; without one, use the engine default.
-    Speech.speak(text, {
-      ...(voice ? { voice } : {}),
-      onDone: () => resolve(),
-      // Speech.stop() reports onStopped, not onDone.
-      onStopped: () => resolve(),
-      onError: (error) => reject(error instanceof Error ? error : new Error(String(error))),
-    });
-  });
 }
 
 export async function speakUtterance(
@@ -788,6 +776,8 @@ export function speechClipType(bytes: Uint8Array): { mimeType: string; extension
 }
 
 export async function playSpeechClip(bytes: Uint8Array, session?: HostedSession): Promise<void> {
+  // Playback never waits on storage: a saved speed that loads late reaches the clip as it plays.
+  void loadSpeechRate();
   const AudioCtor = (globalThis as { Audio?: typeof Audio }).Audio;
   if (typeof AudioCtor === "function") {
     await playWithHtmlAudio(AudioCtor, bytes, session);
@@ -804,8 +794,17 @@ async function playWithHtmlAudio(
   if (session?.isStopped) return;
   const blob = new Blob([new Uint8Array(bytes)], { type: speechClipType(bytes).mimeType });
   const url = URL.createObjectURL(blob);
+  let unsubscribe = () => {};
   try {
     const audio = new AudioCtor(url);
+    const applyHtmlRate = () => {
+      const rate = speechRate();
+      audio.defaultPlaybackRate = rate;
+      audio.playbackRate = rate;
+    };
+    applyHtmlRate();
+    // A speed picked while the clip plays applies to it at once.
+    unsubscribe = subscribeSpeechRate(applyHtmlRate);
     await new Promise<void>((resolve, reject) => {
       let settled = false;
       const finish = (error?: Error) => {
@@ -843,6 +842,7 @@ async function playWithHtmlAudio(
       }
     });
   } finally {
+    unsubscribe();
     URL.revokeObjectURL(url);
   }
 }
@@ -863,10 +863,22 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
   file.create({ overwrite: true });
   file.writeSync(bytesToBase64(bytes), { encoding: "base64" });
   const player = createAudioPlayer({ uri: file.uri }, { keepAudioSessionActive: onCall });
+  // The playing clip's own watchdog, so a slower speed re-arms it before it can end the clip.
+  let rearmPlaybackWatchdog: (() => void) | undefined;
+  let unsubscribe: () => void = () => undefined;
+  const applySpeechRate = () => {
+    player.setPlaybackRate(speechRate(), "high");
+    rearmPlaybackWatchdog?.();
+  };
   try {
+    applySpeechRate();
+    // A speed picked while the clip plays applies to it at once.
+    unsubscribe = subscribeSpeechRate(applySpeechRate);
     await new Promise<void>((resolve, reject) => {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      // The clip length the playback watchdog is pacing, for a speed change mid-clip.
+      let playedSeconds = 0;
       const finish = (error?: Error) => {
         if (settled) return;
         settled = true;
@@ -879,6 +891,18 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
       const armStartupWatchdog = () => {
         timer = setTimeout(() => finish(new Error(t`Could not play that clip.`)), CLIP_START_MS);
       };
+      // A slower speed takes longer than the clip's own length to play. Until a moving
+      // position shows the clip started, the startup deadline stays the one that applies.
+      const armPlaybackWatchdog = () => {
+        if (settled || session?.isPaused || playedSeconds <= 0) return;
+        clearTimeout(timer);
+        const rate = speechRate();
+        timer = setTimeout(
+          () => finish(new Error(t`Could not play that clip.`)),
+          Math.min(120_000, Math.ceil((playedSeconds * 1000) / rate) + 8_000),
+        );
+      };
+      rearmPlaybackWatchdog = armPlaybackWatchdog;
       const sub = player.addListener("playbackStatusUpdate", (status) => {
         if (status.error) {
           finish(new Error(status.error));
@@ -895,11 +919,8 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
         // Android reports playing while it is still buffering, so only a moving position shows
         // the clip has started.
         if (status.playing && status.currentTime > 0 && status.duration > 0 && !session?.isPaused) {
-          clearTimeout(timer);
-          timer = setTimeout(
-            () => finish(new Error(t`Could not play that clip.`)),
-            Math.min(120_000, Math.ceil(status.duration * 1000) + 8_000),
-          );
+          playedSeconds = status.duration;
+          armPlaybackWatchdog();
         }
       });
       session?.setPlayer({
@@ -932,6 +953,7 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
       }
     });
   } finally {
+    unsubscribe();
     player.release();
     try {
       file.delete();

@@ -39,6 +39,8 @@ export const vi: Messages = {
   asOf: "Tính đến {date}",
   updating: "Đang cập nhật…",
   refreshFailed: "Làm mới thất bại. Đang hiện giá trị gần nhất",
+  refresh: "Làm mới",
+  notConnected: "Kết nối ứng dụng để xem dữ liệu trực tiếp",
   noDataToChart: "Không có dữ liệu để vẽ biểu đồ",
   noData: "Không có dữ liệu",
   edge: "{from} đến {to}",

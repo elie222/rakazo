@@ -11,6 +11,7 @@ import { AiConsentQuerySchema, AiConsentStatusSchema } from "./ai-consent.js";
 import { AnalyticsModelSignInStepInput, AnalyticsScreenInput } from "./analytics.js";
 import { AuditEventListInputSchema, AuditEventPageSchema } from "./audit-events.js";
 import { AppBootstrapSchema, MeSchema, SignupSurveySchema } from "./me.js";
+import { OnboardingChecklistSchema } from "./onboarding-checklist.js";
 import {
   AccountChatPreferencesPatchSchema,
   AppLocaleSchema,
@@ -92,8 +93,8 @@ export const accountRpc = {
             timezone: TimeZoneSchema.nullable().optional(),
             /** The language the app runs in, so emails can be written in it. */
             locale: AppLocaleSchema.optional(),
-            /** Replaces the account's Labs list. */
-            labs: z.array(LabFeatureSchema).optional(),
+            /** Toggles one Labs feature without disturbing other stored lab keys. */
+            labToggle: z.object({ feature: LabFeatureSchema, enabled: z.boolean() }).optional(),
           })
           .refine(
             (input) =>
@@ -102,7 +103,7 @@ export const accountRpc = {
               input.chatPreferences !== undefined ||
               input.timezone !== undefined ||
               input.locale !== undefined ||
-              input.labs !== undefined,
+              input.labToggle !== undefined,
             { message: "Nothing to update" },
           ),
       )
@@ -124,6 +125,8 @@ export const accountRpc = {
   onboarding: {
     /** Record the optional signup survey; an empty submission marks it skipped. */
     signupSurvey: oc.input(SignupSurveySchema).output(z.object({ ok: z.literal(true) })),
+    /** Getting-started checklist progress and Cloud credit rewards for new accounts. */
+    checklist: oc.output(OnboardingChecklistSchema),
     /**
      * The Space's first-run bot, created and greeted when the Space has never held a chat; null
      * once it has (or had) other bots, so deleting them never brings it back.

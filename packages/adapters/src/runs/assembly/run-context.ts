@@ -4,6 +4,9 @@ import type {
   BrowserProvider,
   ComputerRef,
   ConnectorTool,
+  CredentialProxyProvider,
+  CredentialProxySession,
+  CredentialProxySignUp,
   MediaGenerationProvider,
   PaidServiceProvider,
   SandboxProvider,
@@ -270,6 +273,15 @@ export interface RunState {
    */
   pageUrlUncertain?: boolean;
   vaultUses: Set<string>;
+  /** What this attempt opened with the credential proxy, made on first use. */
+  credentialProxy?: {
+    /** By credential. A failed one is dropped, so the next command tries again. */
+    sessions: Map<string, Promise<CredentialProxySession>>;
+    /** The setup of each computer this attempt used, by its reference id and credential. */
+    setUp: Map<string, Promise<void>>;
+    /** A sign-up the bot started and has not finished waiting on. */
+    signUp?: CredentialProxySignUp;
+  };
   handedOff: boolean;
   terminalCheckpointComplete: boolean;
 }
@@ -339,6 +351,8 @@ export interface RunProviders {
   /** Where this run's images and videos come from. */
   media: RunMediaSources;
   paidServices: PaidServiceProvider | undefined;
+  /** Adds kept keys to the HTTPS calls of shell commands, for bots whose vault holds a credential. */
+  credentialProxy: CredentialProxyProvider | undefined;
   browser: BrowserProvider;
   cloudAgent: ExecutorDeps["cloudAgent"];
 }
@@ -358,6 +372,8 @@ export interface RunContext {
   attempt: { id: string };
   bot: Bot & { computer: Computer | null };
   thread: Thread;
+  /** The member this chat is private to (a background helper inherits it), or null when shared. */
+  privateMemberUserId: string | null;
   task: Task;
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
@@ -386,6 +402,7 @@ export interface RunContext {
   state: RunState;
   settleRunningHelpers: () => Promise<void>;
   stopHeartbeatAfterCompletion: () => void;
+  pauseComputerLeaseRenewal: () => Promise<void>;
 }
 
 export async function settleRunningHelpers(
@@ -729,13 +746,22 @@ export function conversationGroupId(ctx: Pick<RunContext, "fleetRun" | "thread">
   return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
 }
 
-/** The pages and files a bot reaches in a chat: its own, and its group's when the chat has one. */
+/**
+ * The pages and files a bot reaches in a chat: its own, and its group's when the chat has one.
+ * One made in a member's private chat is reached only from that private chat.
+ */
 export function chatResourceScope(owner: {
   spaceId: string;
   userId: string;
   botId: string;
   groupId: string | null;
+  memberUserId: string | null;
 }) {
-  const { spaceId, userId, botId, groupId } = owner;
-  return { spaceId, userId, OR: groupId ? [{ botId }, { groupId }] : [{ botId }] };
+  const { spaceId, userId, botId, groupId, memberUserId } = owner;
+  return {
+    spaceId,
+    userId,
+    OR: groupId ? [{ botId }, { groupId }] : [{ botId }],
+    AND: [{ OR: [{ memberUserId: null }, ...(memberUserId ? [{ memberUserId }] : [])] }],
+  };
 }

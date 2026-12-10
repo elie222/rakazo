@@ -24,8 +24,20 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn(async () => []),
     },
     me: vi.fn(async () => ({})),
+    spacePolicy: {
+      get: vi.fn(async () => ({
+        model: null,
+        membersCreateBots: true,
+        allowedTools: null,
+        canEdit: true,
+      })),
+    },
     // This server receives no email, so the panel offers no address.
-    bots: { emailAddress: vi.fn(async () => null), get: vi.fn(async () => bot) },
+    bots: {
+      browserEgress: vi.fn(async () => ({ available: false, setting: null })),
+      emailAddress: vi.fn(async () => null),
+      get: vi.fn(async () => bot),
+    },
   };
   return {
     rpc,
@@ -76,6 +88,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   PopoverContent: () => null,
   ListSearchInput: () => null,
 }));
+vi.mock("./memory-suggestions-section", () => ({ MemorySuggestionsSection: () => null }));
 vi.mock("../../space/ScratchpadSection", () => ({ ScratchpadSection: () => null }));
 vi.mock("../../space/KnowledgeSection", () => ({ KnowledgeSection: () => null }));
 vi.mock("./avatar-studio-popover", () => ({

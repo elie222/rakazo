@@ -371,8 +371,11 @@ describe("computer terminal and file transfer", () => {
     const prisma = {
       spaceMember: { count: vi.fn(async () => 1) },
       bot: {
+        findUnique: vi.fn(async () => prisma.bot.findFirst({} as never)),
         findFirst: vi.fn().mockResolvedValue({
           id: "bot-1",
+          spaceId: "workspace-1",
+          archivedAt: null,
           screenGeneration: 2,
           thread: { id: "thread-1" },
           computer: {
@@ -837,6 +840,20 @@ describe("computer terminal and file transfer", () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  it("answers 400 when a stopped computer's path is a directory", async () => {
+    const home = new LocalAgentHomeStore(tmpdir());
+    vi.spyOn(home, "readFile").mockRejectedValueOnce(
+      Object.assign(new Error("EISDIR: illegal operation on a directory, read"), {
+        code: "EISDIR",
+      }),
+    );
+    const { call } = setup({ state: "stopped" }, undefined, home);
+    await expect(call("readFile", { path: "subdir" })).resolves.toMatchObject({
+      status: 400,
+      body: { json: { code: "BAD_REQUEST", message: "path is a directory" } },
+    });
   });
 
   it("answers 400 when a stopped computer's file is too large to preview", async () => {

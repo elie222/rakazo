@@ -32,6 +32,10 @@ export class TransferFiles {
       keys.add(`artifacts/${spaceId}/${id}`);
       this.artifacts.set(spaceId, keys);
     } else if (table === "computers") {
+      if (typeof row.homeDiskId === "string")
+        throw new TransferError(
+          `Computer ${String(row.id)} uses a remote home disk (${String(row.homeDiskProvider ?? "remote")}): space transfer cannot move remote disks directly`,
+        );
       if (typeof row.homeStorageId === "string")
         this.homes.push({
           storageId: row.homeStorageId,

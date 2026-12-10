@@ -716,6 +716,7 @@ export async function sendThreadMessage(
           actor,
           target.botId,
           input.artifactIds,
+          target.bot.thread?.memberUserId ?? null,
         );
         const connectorNames = await resolveOwnedConnectorDisplayNames(
           tx,

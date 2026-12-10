@@ -15,7 +15,9 @@ import type {
 } from "@rakazo/contracts";
 import {
   backupChoiceKey,
+  canMoveModelRoleRow,
   connectedBackupOptions,
+  filterRoleConnectProviders,
   MAX_MODEL_BACKUPS,
   modelConnectionNames,
   modelRoleChoiceKey,
@@ -56,7 +58,7 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 
-export type ConnectableProvider = { id: string; name: string; baseUrl?: string };
+export type ConnectableProvider = { id: string; name: string; baseUrl?: string; auth?: string };
 
 export type ModelConnectIntent = {
   /** Only the main model's empty first slot takes the new connection's model on connect. */
@@ -146,13 +148,12 @@ export function ModelRoleSettings({
   const busy = state.busy || state.stale || !settings;
   const entryFor = (choice: ModelRoleChoice) =>
     catalogEntryFor(state.catalog, choice.provider, choice.modelId);
-  const options = connectedBackupOptions(
-    state.catalog.map(localizeModelEntry),
-    credentials,
-    role === "computer",
-  );
+  const localizedCatalog = state.catalog.map(localizeModelEntry);
+  const options = connectedBackupOptions(localizedCatalog, credentials, role === "computer", false);
+  const primaryOptions =
+    role === "main" ? connectedBackupOptions(localizedCatalog, credentials, false, true) : options;
   const optionFor = (choice: ModelRoleChoice) =>
-    options.find((option) => backupChoiceKey(option) === backupChoiceKey(choice));
+    primaryOptions.find((option) => backupChoiceKey(option) === backupChoiceKey(choice));
   const modelLabel = (choice: ModelRoleChoice) =>
     entryFor(choice)?.label ?? optionFor(choice)?.label ?? choice.modelId;
   const providerNameFallback = (choice: ModelRoleChoice) =>
@@ -267,13 +268,17 @@ export function ModelRoleSettings({
 
   function pickerRequest(slot: Slot, narrowed?: Narrowed): ModelPickerRequest {
     const primarySlot = isPrimarySlot(slot);
+    const includeCli = role === "main" && primarySlot;
     const all = narrowed
       ? connectedBackupOptions(
           narrowed.catalog.map(localizeModelEntry),
           narrowed.credentials,
           role === "computer",
+          includeCli,
         )
-      : options;
+      : includeCli
+        ? primaryOptions
+        : options;
     const pool = all.filter(
       (option) => !narrowed || option.credentialId === narrowed.choice.credentialId,
     );
@@ -352,7 +357,7 @@ export function ModelRoleSettings({
       ],
       connectChoices: narrowed
         ? undefined
-        : providers.map((provider) => ({
+        : filterRoleConnectProviders(providers, state.catalog, includeCli).map((provider) => ({
             key: connectKey(provider),
             label: provider.name,
             modelLabel: provider.name,
@@ -462,7 +467,14 @@ export function ModelRoleSettings({
           <RowMenuButton
             title={organizationName}
             connection={organizationChoice ? t`Organization` : ""}
-            actions={[{ id: "remove", title: t`Remove`, attributes: { destructive: true } }]}
+            actions={[
+              {
+                id: "remove",
+                title: t`Remove`,
+                image: "minus.circle",
+                attributes: { destructive: true },
+              },
+            ]}
             disabled={locked}
             onAction={() => selectOrganization.run(null)}
           />
@@ -488,6 +500,7 @@ export function ModelRoleSettings({
               {
                 id: "thinking",
                 title: t`Thinking`,
+                image: "brain",
                 subactions: [null, ...thinkingLevels].map((level) => ({
                   // MenuView reports an empty id as the title, so keep a prefix.
                   id: `thinking:${level ?? ""}`,
@@ -498,15 +511,28 @@ export function ModelRoleSettings({
             ]
           : [];
         const connection = connectionFor(choice);
+        const isCliChoice = (row: ModelRoleChoice) =>
+          connectionFor(row)?.authKind === "cli" || entryFor(row)?.auth === "cli";
         const actions: MenuAction[] = [
           ...thinkingMenu,
-          ...(index > hiddenPrimaryCount ? [{ id: "moveUp", title: t`Move up` }] : []),
-          ...(index < rows.length - 1 ? [{ id: "moveDown", title: t`Move down` }] : []),
-          ...(connection && modelSettingsEditable(connection, entryFor(choice), choice.modelId)
-            ? [{ id: "manageModel", title: t`Manage model` }]
+          ...(canMoveModelRoleRow(rows, index, index - 1, hiddenPrimaryCount, isCliChoice)
+            ? [{ id: "moveUp", title: t`Move up`, image: "arrow.up" as const }]
             : []),
-          ...(connection ? [{ id: "manage", title: t`Manage provider` }] : []),
-          { id: "remove", title: t`Remove`, attributes: { destructive: true } },
+          ...(canMoveModelRoleRow(rows, index, index + 1, hiddenPrimaryCount, isCliChoice)
+            ? [{ id: "moveDown", title: t`Move down`, image: "arrow.down" as const }]
+            : []),
+          ...(connection && modelSettingsEditable(connection, entryFor(choice), choice.modelId)
+            ? [{ id: "manageModel", title: t`Manage model`, image: "slider.horizontal.3" as const }]
+            : []),
+          ...(connection
+            ? [{ id: "manage", title: t`Manage provider`, image: "gearshape" as const }]
+            : []),
+          {
+            id: "remove",
+            title: t`Remove`,
+            image: "minus.circle",
+            attributes: { destructive: true },
+          },
         ];
         const accessibilityActions = actions.flatMap((action) =>
           action.subactions

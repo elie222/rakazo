@@ -13,7 +13,9 @@ import {
   contentEncryptionOf,
   INDEXED_MESSAGE,
   LISTED_ARTIFACT,
+  memberVisibleWhere,
   Prisma,
+  routineActorVisibleWhere,
   storedMessageBlocks,
   UNINDEXED_MESSAGE,
 } from "@rakazo/db";
@@ -139,7 +141,16 @@ async function findArtifactMessages(
   target: "bot" | "group",
 ): Promise<Map<string, { id: string; seq: number }>> {
   if (artifacts.length === 0) return new Map();
-  const targetColumn = target === "bot" ? Prisma.sql`t."botId"` : Prisma.sql`t."groupId"`;
+  const targetColumn =
+    target === "bot" ? Prisma.sql`COALESCE(t."botId", t."memberBotId")` : Prisma.sql`t."groupId"`;
+  // The chat a bot hit opens is the one its mode shows the member, so the message must be there.
+  const shownChat =
+    target === "bot"
+      ? Prisma.sql`EXISTS (
+          SELECT 1 FROM bots b WHERE b.id = candidate."targetId"
+            AND ((t."botId" IS NOT NULL AND b."conversationMode" = 'shared')
+              OR (t."memberUserId" = ${actor.userId} AND b."conversationMode" = 'private')))`
+      : Prisma.sql`t."memberUserId" IS NULL`;
   const candidates = Prisma.join(
     artifacts.map(({ id, targetId }) => Prisma.sql`(${id}, ${targetId})`),
   );
@@ -153,6 +164,7 @@ async function findArtifactMessages(
         INNER JOIN threads t ON t.id = m."threadId"
         WHERE t."spaceId" = ${actor.spaceId}
           AND ${targetColumn} = candidate."targetId"
+          AND ${shownChat}
           AND m.blocks::text ILIKE ('%' || candidate."artifactId" || '%')
         ORDER BY m."createdAt" DESC
         LIMIT 1
@@ -271,6 +283,7 @@ export async function querySpaceSearch(
       botId: { not: null },
       name: { contains: likeQuery, mode: "insensitive" },
       bot: { archivedAt: null },
+      AND: [memberVisibleWhere(actor.userId)],
       ...LISTED_ARTIFACT,
     },
     include: { bot: { select: { name: true } } },
@@ -356,6 +369,8 @@ export async function querySpaceSearch(
         { prompt: { contains: likeQuery, mode: "insensitive" } },
       ],
       bot: { archivedAt: null },
+      // As each bot's routine list shows them: never another member's private routines.
+      AND: [routineActorVisibleWhere(actor.userId)],
     },
     include: { bot: { select: { name: true } } },
     take: SEARCH_LIMIT,
@@ -385,8 +400,11 @@ export async function querySpaceSearch(
       from: Prisma.sql`
         FROM messages m
         INNER JOIN threads t ON t.id = m."threadId"
-        INNER JOIN bots b ON b.id = t."botId" AND b."spaceId" = t."spaceId"
-        WHERE t."spaceId" = ${actor.spaceId} AND b."archivedAt" IS NULL AND ${NOT_DELIVERY}`,
+        INNER JOIN bots b ON b.id = COALESCE(t."botId", t."memberBotId") AND b."spaceId" = t."spaceId"
+        WHERE t."spaceId" = ${actor.spaceId} AND b."archivedAt" IS NULL AND ${NOT_DELIVERY}
+          -- The chat each member sees: a private bot's is their own, never the shared one.
+          AND ((t."botId" IS NOT NULL AND b."conversationMode" = 'shared')
+            OR (t."memberUserId" = ${actor.userId} AND b."conversationMode" = 'private'))`,
     },
     {
       destination: Prisma.sql`g.id AS "groupId", g.name AS "groupName"`,

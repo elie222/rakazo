@@ -271,10 +271,13 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     ).toBeVisible();
     await page.getByRole("button", { name: "Use a found model" }).click();
     const discoveredModels = page.getByRole("combobox", { name: "Models from server" });
-    await expect(discoveredModels).toHaveText(LOCAL_MODEL_ID);
+    // Nothing is chosen for the user.
+    await expect(discoveredModels).toContainText("Choose a model");
     await chooseOption(discoveredModels, "Other model…");
     await expect(page.getByLabel("Model id")).toBeVisible();
     await page.getByRole("button", { name: "Use a found model" }).click();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await chooseOption(discoveredModels, LOCAL_MODEL_ID);
     await expect(discoveredModels).toHaveText(LOCAL_MODEL_ID);
     await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
     await captureScreenshot(page, testInfo, "openai-compatible-model-discovery");

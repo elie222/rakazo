@@ -115,7 +115,12 @@ export function isBlockedHostname(hostname: string): boolean {
   return ipVersion(host) !== 0 && isNonPublicAddress(host);
 }
 
-type SafeWebResponse<Body> = { url: string; body: Body; contentType: string | null };
+type SafeWebResponse<Body> = {
+  url: string;
+  status: number;
+  body: Body;
+  contentType: string | null;
+};
 
 export async function fetchSafeWebText(
   url: string,
@@ -363,7 +368,12 @@ async function followRedirects(
     ? await readBodyPrefix(response, state.maxBytes, state.signal)
     : await readBodyCapped(response, state.maxBytes, state.signal);
 
-  return { url: validated.href, body, contentType: response.headers.get("content-type") };
+  return {
+    url: validated.href,
+    status: response.status,
+    body,
+    contentType: response.headers.get("content-type"),
+  };
 }
 
 async function cancelResponseBody(response: Response, signal: AbortSignal): Promise<void> {

@@ -57,7 +57,11 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     userId: "test",
     signal: new AbortController().signal,
   };
-  const deleteAccount = (userId: string, secrets?: SpaceDeletionDeps["secrets"]) =>
+  const deleteAccount = (
+    userId: string,
+    secrets?: SpaceDeletionDeps["secrets"],
+    remove: ArtifactStore["remove"] = vi.fn(),
+  ) =>
     runAsSystem("account deletion test", () =>
       deleteAccountContent(
         {
@@ -67,7 +71,7 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
           sandbox: sandbox as unknown as SandboxProvider,
           home,
           jobs: { cancel: vi.fn() } as unknown as JobPublisher,
-          artifacts: { remove: vi.fn() } as unknown as ArtifactStore,
+          artifacts: { remove } as unknown as ArtifactStore,
           events: createThreadEvents(prisma),
           dataDir: root,
         },
@@ -249,6 +253,34 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     }
   }
 
+  /** A collection with a record, and a lesson on the bot that stays; private when memberUserId is set. */
+  async function collectionAndLesson(userId: string, memberUserId: string | null) {
+    const collection = await system.collection.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        name: "Contacts",
+        createdByUserId: userId,
+        memberUserId,
+        fields: [],
+        views: [],
+      },
+    });
+    await system.collectionRecord.create({
+      data: { spaceId: ids.sharedSpace, collectionId: collection.id, values: {} },
+    });
+    const lesson = await system.taughtSkill.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        botId: ids.stayerBot,
+        userId,
+        memberUserId,
+        goal: "File expenses",
+        status: "saved",
+      },
+    });
+    return { collectionId: collection.id, lessonId: lesson.id };
+  }
+
   it("deletes every computer of the account and its own spaces, and only its folders elsewhere", async () => {
     const legacyKey = legacyTeamHomeKey(ids.sharedSpace);
     const legacyStorage = (
@@ -324,6 +356,94 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     ).toEqual([staying]);
     expect(secrets.delete.mock.calls.map(([ref]) => ref).sort()).toEqual(
       ["member", "personal", "solo"].map((name) => `ref-${name}-${suffix}`),
+    );
+  });
+
+  it("deletes the account's private chats, collections and lessons in Spaces that stay, and only those", async () => {
+    const privateChat = await system.thread.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        userId: ids.leaver,
+        memberBotId: ids.stayerBot,
+        memberUserId: ids.leaver,
+      },
+    });
+    const stayerChat = await system.thread.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        userId: ids.stayer,
+        memberBotId: ids.stayerBot,
+        memberUserId: ids.stayer,
+      },
+    });
+    await system.memberMemoryDocument.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        botId: ids.stayerBot,
+        memberUserId: ids.leaver,
+        path: "MEMORY.md",
+        content: "private note",
+      },
+    });
+    await system.memorySuggestion.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        botId: ids.stayerBot,
+        proposerUserId: ids.leaver,
+        content: "private suggestion",
+      },
+    });
+    const storageKey = `fake/${suffix}/leaver-private.pdf`;
+    await system.artifact.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        botId: ids.stayerBot,
+        userId: ids.leaver,
+        memberUserId: ids.leaver,
+        name: "leaver-private.pdf",
+        mimeType: "application/pdf",
+        size: 1,
+        hash: "fake-hash",
+        storageKey,
+      },
+    });
+    await collectionAndLesson(ids.leaver, ids.leaver);
+    const stayerRows = await collectionAndLesson(ids.stayer, ids.stayer);
+    // What the leaver shared with the Space stays.
+    const sharedRows = await collectionAndLesson(ids.leaver, null);
+
+    // A store outage fails the deletion with the file still listed, so the retry removes it.
+    const outage = vi.fn(async () => {
+      throw new Error("store unavailable");
+    });
+    await expect(deleteAccount(ids.leaver, undefined, outage)).rejects.toThrow("store unavailable");
+    expect(await system.artifact.count({ where: { storageKey } })).toBe(1);
+    const remove = vi.fn(async () => undefined);
+    await deleteAccount(ids.leaver, undefined, remove);
+    expect(remove).toHaveBeenCalledWith(storageKey, expect.anything());
+    expect(await system.artifact.count({ where: { storageKey } })).toBe(0);
+
+    expect(
+      (
+        await system.thread.findMany({ where: { id: { in: [privateChat.id, stayerChat.id] } } })
+      ).map(({ id }) => id),
+    ).toEqual([stayerChat.id]);
+    expect(await system.memberMemoryDocument.count({ where: { memberUserId: ids.leaver } })).toBe(
+      0,
+    );
+    expect(await system.memorySuggestion.count({ where: { proposerUserId: ids.leaver } })).toBe(0);
+    const inSharedSpace = { where: { spaceId: ids.sharedSpace } };
+    const keptCollections = [stayerRows.collectionId, sharedRows.collectionId].sort();
+    expect((await system.collection.findMany(inSharedSpace)).map(({ id }) => id).sort()).toEqual(
+      keptCollections,
+    );
+    expect(
+      (await system.collectionRecord.findMany(inSharedSpace))
+        .map(({ collectionId }) => collectionId)
+        .sort(),
+    ).toEqual(keptCollections);
+    expect((await system.taughtSkill.findMany(inSharedSpace)).map(({ id }) => id).sort()).toEqual(
+      [stayerRows.lessonId, sharedRows.lessonId].sort(),
     );
   });
 
