@@ -23,7 +23,7 @@ import {
   BYOK_TIERS,
   ByokTierSchema,
   HeldCreditAmountSchema,
-  ModelCreditAmountSchema,
+  ModelCreditRequestAmountSchema,
 } from "@rakazo/contracts";
 import { readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
@@ -226,7 +226,7 @@ export class StripeBillingProvider implements BillingProvider {
   }
 
   async createCreditCheckout(input: BillingCreditCheckoutRequest) {
-    if (!ModelCreditAmountSchema.safeParse(input.amountCents).success)
+    if (!ModelCreditRequestAmountSchema.safeParse(input.amountCents).success)
       throw new Error("Invalid credit amount");
     if (input.monthly) {
       await this.expireOpenCheckouts(input.customerId);
@@ -278,7 +278,7 @@ export class StripeBillingProvider implements BillingProvider {
   }
 
   async setMonthlyCredits(customerId: string, amountCents: number) {
-    if (!ModelCreditAmountSchema.safeParse(amountCents).success)
+    if (!ModelCreditRequestAmountSchema.safeParse(amountCents).success)
       throw new Error("Invalid credit amount");
     const subscription = (await this.listSubscriptions(customerId)).find(
       (s) =>

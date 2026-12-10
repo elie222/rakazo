@@ -2,9 +2,14 @@ import * as z from "zod";
 import type { ComputerSize } from "../computers/computer.js";
 import { ComputerSizeSchema } from "../computers/computer.js";
 
-export const MODEL_CREDIT_AMOUNTS = [2000, 3000, 5000, 10000, 20000] as const;
+export const MODEL_CREDIT_AMOUNTS = [2000, 5000, 10000, 20000] as const;
 /** Amounts no longer offered that existing purchases and subscriptions may still carry. */
-export const RETIRED_MODEL_CREDIT_AMOUNTS = [1000, 50000] as const;
+export const RETIRED_MODEL_CREDIT_AMOUNTS = [1000, 3000, 50000] as const;
+
+/** How many times the smallest plan's usage an amount buys, e.g. 2.5 for $50. */
+export function planUsageMultiple(amountCents: number): number {
+  return amountCents / MODEL_CREDIT_AMOUNTS[0];
+}
 
 /**
  * The allowance rate for historical runs and providers that cannot confirm their machine size.
@@ -114,9 +119,17 @@ export const ByokPlanQuoteSchema = z.object({
   nextAmountCents: z.number().int().positive(),
 });
 export type ByokPlanQuote = z.infer<typeof ByokPlanQuoteSchema>;
-export const DEFAULT_MONTHLY_CREDIT_AMOUNT = 3000;
+export const DEFAULT_MONTHLY_CREDIT_AMOUNT = MODEL_CREDIT_AMOUNTS[0];
 export const ModelCreditAmountSchema = z.union(
   MODEL_CREDIT_AMOUNTS.map((amount) => z.literal(amount)),
+);
+/**
+ * What checkout and plan changes accept: the offered amounts, plus $30 that apps released before
+ * it was retired still offer and preselect.
+ */
+// compat-shim(after v0.24.0): drop 3000 once those apps are no longer supported.
+export const ModelCreditRequestAmountSchema = z.union(
+  [...MODEL_CREDIT_AMOUNTS, 3000].map((amount) => z.literal(amount)),
 );
 /** An amount a purchase or monthly plan may already carry, retired ones included. */
 export const HeldCreditAmountSchema = z.union(
@@ -156,6 +169,15 @@ export const BillingStatusSchema = z.object({
   funding: z.enum(["byok", "credits"]).nullable().optional(),
   balanceUsd: z.number().optional(),
   monthlyAmountCents: z.number().int().positive().nullable().optional(),
+  /** How much of the monthly plan's allowance is spent; only on a live monthly plan. */
+  planUsage: z
+    .object({
+      usedPercent: z.number().min(0).max(100),
+      resetsAt: z.string(),
+      /** Purchased extra usage left, in dollars; it is spent after the monthly allowance. */
+      extraUsd: z.number().nonnegative().optional(),
+    })
+    .optional(),
   /** The server accepts a quoted amount and checks it before changing a monthly plan. */
   canChangeMonthlyCredits: z.literal(true).optional(),
   creditPurchasesEnabled: z.boolean().optional(),

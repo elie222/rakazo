@@ -12,7 +12,7 @@ import {
 } from "@rakazo/contracts";
 import { canDeleteOrganization } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
-import { formatBillingAmount } from "@rakazo/i18n/billing";
+import { formatBillingAmount, planUsageLabel } from "@rakazo/i18n/billing";
 import { botColors, botEyeColor, typeScale } from "@rakazo/ui-tokens";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps, ReactNode } from "react";
@@ -518,17 +518,22 @@ export default function Paywall() {
             <PlanCard
               selected={plan === "credits"}
               onPress={() => setPlan("credits")}
-              title={t`Credits`}
+              title={t`AI included`}
               badge={subscribed === "credits" ? t`Current plan` : undefined}
               price={{
                 label: t`${ph({ price: creditPrice })} / month`,
                 control: (
                   <MenuView
-                    actions={MODEL_CREDIT_AMOUNTS.map((value) => ({
-                      id: String(value),
-                      title: t`${ph({ price: usd(value) })} / month`,
-                      state: amount === value ? ("on" as const) : ("off" as const),
-                    }))}
+                    actions={MODEL_CREDIT_AMOUNTS.map((value) => {
+                      const usage = planUsageLabel(value, dateLocale);
+                      return {
+                        id: String(value),
+                        title: usage
+                          ? t`${ph({ price: usd(value) })} / month, ${ph({ usage })}`
+                          : t`${ph({ price: usd(value) })} / month`,
+                        state: amount === value ? ("on" as const) : ("off" as const),
+                      };
+                    })}
                     onPressAction={({ nativeEvent }) => {
                       setAmount(ModelCreditAmountSchema.parse(Number(nativeEvent.event)));
                       setPlan("credits");
@@ -553,7 +558,7 @@ export default function Paywall() {
                   </MenuView>
                 ),
               }}
-              detail={t`All ${ph({ price: creditPrice })} goes to model usage.`}
+              detail={t`No API key needed. AI usage included.`}
             />
           )}
         </View>

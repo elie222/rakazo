@@ -105,6 +105,8 @@ export default function Account() {
   // Subscription allowances and a credit balance show only for members who have them.
   const [plans, setPlans] = useState<PlanLimits[]>([]);
   const [creditsUsd, setCreditsUsd] = useState<number | null>(null);
+  const [planUsage, setPlanUsage] = useState<BillingStatus["planUsage"]>();
+  const [planEnding, setPlanEnding] = useState(false);
   const [media, setMedia] = useState<BillingStatus["media"]>();
   // Messaging appears only on servers that have a chat app connected, as on web.
   const [messagingEnabled, setMessagingEnabled] = useState(false);
@@ -165,7 +167,9 @@ export default function Account() {
       .catch(() => undefined);
     void rpc("billing/status")
       .then((status) => {
-        setCreditsUsd(modelCreditsUsd(status));
+        setPlanUsage(status.planUsage);
+        setPlanEnding(status.cancelAtPeriodEnd);
+        setCreditsUsd(status.planUsage ? null : modelCreditsUsd(status));
         setMedia(status.media);
       })
       .catch(() => undefined);
@@ -212,15 +216,28 @@ export default function Account() {
       value={cost(usage?.costUsd)}
     />
   );
-  const creditsRow =
-    creditsUsd !== null ? (
-      <SettingsRow
-        key="credits"
-        accessible
-        title={t`Credits`}
-        value={t`${ph({ amount: usd.format(creditsUsd) })} left`}
-      />
-    ) : null;
+  const creditsRow = planUsage ? (
+    <SettingsRow
+      key="credits"
+      accessible
+      title={t`AI usage`}
+      detail={
+        !formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale))
+          ? undefined
+          : planEnding
+            ? t`Ends in ${ph({ reset: formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale)) })}`
+            : t`Resets in ${ph({ reset: formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale)) })}`
+      }
+      value={t`${ph({ percent: Math.round(planUsage.usedPercent) })}% used`}
+    />
+  ) : creditsUsd !== null ? (
+    <SettingsRow
+      key="credits"
+      accessible
+      title={t`Credits`}
+      value={t`${ph({ amount: usd.format(creditsUsd) })} left`}
+    />
+  ) : null;
   const mediaRow = media ? (
     <SettingsRow
       key="media"

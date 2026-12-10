@@ -1,5 +1,6 @@
 import { i18n } from "@lingui/core";
 import type { BillingStatus } from "@rakazo/contracts";
+import { planUsageMultiple } from "@rakazo/contracts";
 import { billingDate, formatMinorAmount } from "@rakazo/core";
 
 /**
@@ -32,6 +33,17 @@ export function formatMonthlyPrice(cents: number, locale: string): string {
     { amount: cents, currency: "usd", interval: "month", intervalCount: 1 },
     locale,
   );
+}
+
+/** "2.5× usage" beside a monthly plan, against the smallest one; none for the smallest. */
+export function planUsageLabel(cents: number, locale: string): string | null {
+  const multiple = planUsageMultiple(cents);
+  if (multiple <= 1) return null;
+  return i18n._({
+    id: "B9XMpo",
+    message: "{multiple}× usage",
+    values: { multiple: new Intl.NumberFormat(locale).format(multiple) },
+  });
 }
 
 function billingPeriod(interval: Price["interval"], count: number): string {
