@@ -20,11 +20,17 @@ const prisma = {
 
 describe("bindSkillManageRequest", () => {
   it("pins a name-only delete to the skill it names now", async () => {
-    const request = { name: "skill_delete", args: { name: "Invoices" } };
+    const request = {
+      name: "skill_delete",
+      args: { name: "Invoices" } as Record<string, unknown>,
+      effectRequest: { name: "Invoices" } as unknown,
+    };
 
     await bindSkillManageRequest(prisma as never, owner, request);
 
     expect(request.args).toEqual({ name: "Invoices", skillId: "skill-1" });
+    // An approved replay runs the stored request, so it must not fall back to the name.
+    expect(request.effectRequest).toEqual(request.args);
   });
 
   it("refuses a delete whose name no longer exists", async () => {
@@ -43,6 +49,7 @@ describe("bindSkillManageRequest", () => {
     const request = {
       name: "skill_manage",
       args: { operations: [{ action: "patch", name: "Invoices", content: "New body" }] },
+      effectRequest: undefined as unknown,
     };
 
     await bindSkillManageRequest(prisma as never, owner, request);
@@ -50,5 +57,6 @@ describe("bindSkillManageRequest", () => {
     expect(request.args.operations).toEqual([
       { action: "patch", name: "Invoices", content: "New body", skillId: "skill-1" },
     ]);
+    expect(request.effectRequest).toEqual(request.args);
   });
 });

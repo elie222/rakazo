@@ -49,7 +49,12 @@ async function bindSkillManageOperations(
 export async function bindSkillManageRequest(
   prisma: Pick<Prisma.TransactionClient, "agentSkill">,
   run: SkillOwner,
-  request: { name: string; nextApprovedTool?: string; args: Record<string, unknown> },
+  request: {
+    name: string;
+    nextApprovedTool?: string;
+    args: Record<string, unknown>;
+    effectRequest?: unknown;
+  },
 ): Promise<{ error: string } | undefined> {
   if (request.nextApprovedTool === request.name) return undefined;
   if (request.name === "skill_delete") {
@@ -59,11 +64,14 @@ export async function bindSkillManageRequest(
     // A name that names nothing now must not reach approval: a later skill could take it.
     if (!row) return refusal("skill_management_request_invalid", `No skill named "${name}".`);
     request.args = { ...request.args, skillId: row.id };
+    // The stored request is what an approved replay runs, so it carries the bound id too.
+    request.effectRequest = request.args;
     return undefined;
   }
   if (request.name !== "skill_manage") return undefined;
   const bound = await bindSkillManageOperations(prisma, run, request.args.operations);
   if ("error" in bound) return refusal("skill_management_request_invalid", bound.error);
   request.args = { ...request.args, operations: bound.operations };
+  request.effectRequest = request.args;
   return undefined;
 }
