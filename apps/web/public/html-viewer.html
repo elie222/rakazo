@@ -17,7 +17,7 @@ function guard() {
 }
 addEventListener("message", (event) => {
   const preview = document.getElementById("preview");
-  // A page asks the app to open a link, offer a reply, ask its bot, copy text, save what the reader set or make room for its height; only those pass up.
+  // A page asks the app to open a link, offer a reply, ask its bot, copy text, save what the reader set, read a live source or make room for its height; only those pass up.
   if (event.source === preview.contentWindow && parent !== window) {
     const data = event.data;
     // A click or key in the page also activates this shell, which the page cannot fake; the guard
@@ -46,6 +46,9 @@ addEventListener("message", (event) => {
       parent.postMessage({ type: data.type, id: data.id, text: data.text, gesture: fresh }, "*");
     } else if (data && data.type === "rakazo-page:copy" && typeof data.id === "string" && typeof data.text === "string") {
       parent.postMessage({ type: data.type, id: data.id, text: data.text, gesture: fresh }, "*");
+    } else if (data && data.type === "rakazo-page:source-fetch" && typeof data.id === "string" && data.id.length > 0 && data.id.length <= 64) {
+      // Only the source's id goes up. The tool and arguments are in the stored page, never in this message.
+      parent.postMessage({ type: data.type, id: data.id }, "*");
     } else if (data && data.type === "rakazo-page:state" && data.values && typeof data.values === "object") {
       parent.postMessage({ type: data.type, values: data.values }, "*");
     } else if (data && data.type === "rakazo-page:height" && Number.isFinite(data.height)) {
@@ -80,6 +83,23 @@ addEventListener("message", (event) => {
     const ok = event.data.ok === true && typeof event.data.text === "string";
     const answer = { type: event.data.type, id: String(event.data.id), ok };
     if (ok) answer.text = event.data.text.slice(0, 20000);
+    preview.contentWindow.postMessage(answer, "*");
+    return;
+  }
+  // A live reading of one source: its value and time, or one known error code, rebuilt field by field.
+  if (event.data && event.data.type === "rakazo-page:source") {
+    const answer = { type: event.data.type, id: String(event.data.id) };
+    let size = Infinity;
+    try { size = new TextEncoder().encode(JSON.stringify(event.data.value) ?? "").length; } catch {}
+    if (event.data.ok === true && "value" in event.data && size <= 262144) {
+      answer.ok = true;
+      answer.value = event.data.value;
+      if (typeof event.data.asOf === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(event.data.asOf)) answer.asOf = event.data.asOf;
+    } else {
+      answer.ok = false;
+      const known = ["not_connected", "forbidden", "too_large", "rate_limited", "failed"];
+      answer.error = event.data.ok === true && size > 262144 ? "too_large" : known.includes(event.data.error) ? event.data.error : "failed";
+    }
     preview.contentWindow.postMessage(answer, "*");
     return;
   }

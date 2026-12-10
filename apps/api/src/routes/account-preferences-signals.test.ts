@@ -65,7 +65,10 @@ describe("preferences realtime signals", () => {
       { context: { actor } },
     );
 
-    await client.preferences.update({ labs: ["board"], locale: "fr" });
+    await client.preferences.update({
+      labToggle: { feature: "board", enabled: true },
+      locale: "fr",
+    });
 
     expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith(
       accountPreferencesChangesScope(actor.userId),

@@ -522,12 +522,16 @@ export async function checkpointRunComputerWorkspace(
   computerRecord: { id: string; homeKey: string; scope: string; spaceId: string },
   computer: ComputerRef,
   context: AdapterContext,
+  /** Saves only while no person has the screen, and lets nobody take it until the save ends. */
+  options: { requireNoUserControl?: boolean } = {},
 ): Promise<string | undefined> {
-  if (computerRecord.scope !== "team")
+  const shared = computerRecord.scope === "team";
+  if (!shared && !options.requireNoUserControl)
     return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
   const { home, prisma } = deps;
   const { id, homeKey } = computerRecord;
   if (
+    shared &&
     home instanceof LocalAgentHomeStore &&
     (await homeIsMounted(home, deps.sandbox, computer, context))
   ) {
@@ -584,23 +588,26 @@ export async function checkpointRunComputerWorkspace(
       id: computerRecord.id,
       state: "running",
       providerRef: computer.providerRef,
-      executionLeases: {
-        none: {
-          expiresAt: { gt: now },
-          ...(ownLease ? { NOT: { runId: ownLease.ownerId, fence: ownLease.fence } } : {}),
-        },
-      },
+      ...(shared
+        ? {
+            executionLeases: {
+              none: {
+                expiresAt: { gt: now },
+                ...(ownLease ? { NOT: { runId: ownLease.ownerId, fence: ownLease.fence } } : {}),
+              },
+            },
+          }
+        : {}),
       OR: [
         { controlHolder: { not: "user" } },
         { controlLeaseId: null },
         { controlLeaseExpiresAt: null },
         { controlLeaseExpiresAt: { lte: now } },
-        ...(context.botId ? [{ controlBotId: context.botId }] : []),
       ],
     },
     data: { state: "suspending", updatedAt: now },
   });
-  // The last finishing run or the already scheduled idle job will checkpoint the shared home.
+  // The last finishing run or the already scheduled idle job will checkpoint the home.
   if (claimed.count !== 1) return undefined;
   try {
     return await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);

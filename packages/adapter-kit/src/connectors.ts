@@ -24,13 +24,22 @@ export interface ConnectorTool {
   appResourceUri?: string;
 }
 
-export interface OutgoingDraftDescriptor {
-  kind: "email" | "message";
+export type OutgoingDraftDescriptor = {
   source: string;
-  keys: { to: string; body: string; subject?: string };
   defaults?: Record<string, string | boolean>;
-  recipientAlias?: string;
-}
+} & (
+  | {
+      kind: "email" | "message";
+      keys: { to: string; body: string; subject?: string };
+      recipientAlias?: string;
+    }
+  | {
+      kind: "post";
+      keys: { body: string; replyTo?: string };
+      /** A post's https page before its id, so a reply's card can open the post it answers. */
+      postLink?: string;
+    }
+);
 
 /**
  * Where a batch tool's arguments name the actions it runs: `args[items][i][action]`, each with

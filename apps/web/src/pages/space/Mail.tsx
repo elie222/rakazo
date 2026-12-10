@@ -6,6 +6,8 @@ import type {
   MailThreadSummaryDto,
 } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
+import { followStream } from "@rakazo/core";
+import { writeSaved } from "@rakazo/core/query";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -51,7 +53,6 @@ import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { followStream } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
@@ -228,8 +229,19 @@ export function MailPage() {
   });
 
   const threadLabelsSave = useSave({
-    save: (input: { mailboxId: string; threadId: string; labelIds: string[] }, client) =>
-      client.mail.labels.setOnThread(input),
+    save: async (input: { mailboxId: string; threadId: string; labelIds: string[] }, client) => {
+      const labels = await client.mail.labels.setOnThread(input);
+      // The server replaces the whole set, so the next change has to start from what this one
+      // confirmed. It goes to the conversation it was made on, whichever one is open by now.
+      await writeSaved(
+        queryClient,
+        queries.mail.thread.queryKey({
+          input: { mailboxId: input.mailboxId, threadId: input.threadId },
+        }),
+        (detail) => (detail ? { ...detail, labels } : undefined),
+      );
+      return labels;
+    },
     failed: t`Couldn't update labels`,
     onSaved: () => invalidateMail(),
   });

@@ -96,6 +96,14 @@ export const spacesRpc = {
       remove: oc
         .input(z.object({ organizationId: Id, userId: Id }))
         .output(z.object({ ok: z.literal(true) })),
+      /** Owner and admins. Members stay; pending invitations to other domains are refused. */
+      addAllowedDomain: oc
+        .input(z.object({ organizationId: Id, domain: z.string().max(300) }))
+        .output(z.object({ allowedDomains: z.array(z.string()) })),
+      /** Owner and admins. */
+      removeAllowedDomain: oc
+        .input(z.object({ organizationId: Id, domain: z.string().max(300) }))
+        .output(z.object({ allowedDomains: z.array(z.string()) })),
     },
     invitations: {
       /** Owner and admins. Inviting the same address again renews its invitation. */

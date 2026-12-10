@@ -39,6 +39,8 @@ export const ko: Messages = {
   asOf: "{date} 기준",
   updating: "업데이트 중…",
   refreshFailed: "새로 고치지 못해 마지막 값을 표시합니다",
+  refresh: "새로 고침",
+  notConnected: "실시간 데이터를 보려면 앱을 연결하세요",
   noDataToChart: "차트로 표시할 데이터가 없습니다",
   noData: "데이터 없음",
   edge: "{from}에서 {to}(으)로",

@@ -135,6 +135,11 @@ export interface ThreadEvents {
   ): AsyncGenerator<ChatAlert>;
   publishRosterChange?(change: RosterChange): Promise<void>;
   followRosterChanges?(userId: string, signal?: AbortSignal): AsyncGenerator<void>;
+  followSpaceRosterChanges?(
+    spaceId: string,
+    userId: string,
+    signal?: AbortSignal,
+  ): AsyncGenerator<void>;
   publishSpaceChange?(spaceId: string, kind: SpaceChangeKind): Promise<void>;
   followSpaceChanges?(spaceId: string, signal?: AbortSignal): AsyncGenerator<SpaceChangeKind>;
   publishOrganizationChange?(
@@ -286,6 +291,13 @@ export function createThreadEvents(
     ...(realtime && {
       followRosterChanges: (userId, signal) =>
         followRosterChanges(realtime, userId, () => loadRosterScope(prisma, userId), signal),
+      followSpaceRosterChanges: (spaceId, userId, signal) =>
+        followRosterChanges(
+          realtime,
+          userId,
+          async () => ({ spaceIds: [spaceId], threadIds: [] }),
+          signal,
+        ),
       followSpaceChanges: (spaceId, signal) => followSpaceChanges(realtime, spaceId, signal),
       followOrganizationChanges: (userId, signal) =>
         followOrganizationChanges(realtime, userId, signal),

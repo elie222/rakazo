@@ -112,6 +112,28 @@ not fall back to metadata served by the MCP server itself, so the issuer's metad
 reachable from the API and worker. That is what keeps the client secret at the issuer the entry is
 keyed by.
 
+### Servers that need your own OAuth client
+
+Most servers offered under **Browse MCP servers** sign in with one click. These need an OAuth
+client you create in the provider's console first. In each, register
+`<your web origin>/mcp/oauth/callback` as the redirect URL, then paste the client ID and secret
+when Rakazo asks, or add them once for everyone under **Admin → Server defaults → MCP OAuth
+clients** with the issuer and servers below.
+
+| Server                                              | Issuer                        | Servers to list                                          | Create the client                                                                                                                                                                                                                          |
+| --------------------------------------------------- | ----------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Gmail, Google Calendar, Drive, Docs, Sheets, Slides | `https://accounts.google.com` | `https://gmailmcp.googleapis.com` and the others you use | [Google Cloud console](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true): a **Web application** client; set **Authorization parameters** to `access_type=offline&prompt=consent` |
+| Slack                                               | `https://mcp.slack.com`       | `https://mcp.slack.com`                                  | [Slack apps](https://api.slack.com/apps): an app internal to your workspace, with the redirect URL under **OAuth & Permissions** and the user scopes for the tools you want ([guide](https://docs.slack.dev/ai/slack-mcp-server))          |
+| HubSpot                                             | `https://mcp.hubspot.com`     | `https://mcp.hubspot.com`                                | [MCP connectors](https://app.hubspot.com/l/mcp-auth-apps/): **Create MCP connector** ([guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector))                                       |
+| Asana                                               | `https://app.asana.com`       | `https://mcp.asana.com`                                  | [My apps](https://app.asana.com/0/my-apps): **Create new app**, type **MCP app**, and under **Manage distribution** allow your workspace ([guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server))                   |
+
+Any other server that asks for a client works the same way: its provider's documentation names
+the console, and the issuer is the authorization server the setup form shows.
+
+Composio's own MCP server is offered only while Composio is not set up as this server's
+integration provider, and an offered server is hidden when the connected-app catalog already has
+the same app.
+
 Other providers register clients themselves but only for redirect addresses they know, plus the
 loopback addresses desktop apps use, and refuse `<your web origin>/mcp/oauth/callback` with
 `invalid_redirect_uri`. Connect those from the desktop app: it signs in on a loopback address

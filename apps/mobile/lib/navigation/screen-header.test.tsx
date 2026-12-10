@@ -34,6 +34,10 @@ vi.mock("expo-router", () => {
   const navigation = { setOptions: (options: unknown) => state.setOptions(options) };
   return { useNavigation: () => navigation };
 });
+vi.mock("../../components/native/header-action-group", () => ({
+  HeaderActionGroup: ({ children }: { children?: ReactNode }) =>
+    createElement("div", null, children),
+}));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({
     label,
@@ -278,4 +282,49 @@ it("sets nothing when the screen leaves", () => {
   render({ title: "Notes", action: save() });
   act(() => root.render(null));
   expect(state.setOptions).toHaveBeenCalledTimes(1);
+});
+
+it("renders multiple trailing actions with native menu selection states and icon buttons", () => {
+  state.ios26 = true;
+  const onSelect = vi.fn();
+  const onAdd = vi.fn();
+  render({
+    title: "Board",
+    actions: [
+      {
+        kind: "menu",
+        label: "Filter tickets",
+        symbol: "line.3.horizontal.decrease.circle",
+        items: [
+          { id: "board", label: "All tickets", selected: true },
+          { id: "open", label: "Open tickets", selected: false },
+        ],
+        onSelect,
+        Fallback: () => null,
+      },
+      { kind: "icon", label: "New ticket", symbol: "plus", onPress: onAdd, Fallback: () => null },
+    ],
+  });
+
+  const items = options().unstable_headerRightItems?.() ?? [];
+  expect(items).toHaveLength(2);
+  expect(items[0]).toMatchObject({
+    type: "menu",
+    label: "Filter tickets",
+    menu: {
+      items: [
+        { type: "action", label: "All tickets", state: "on" },
+        { type: "action", label: "Open tickets", state: "off" },
+      ],
+    },
+  });
+  expect(items[1]).toMatchObject({
+    type: "button",
+    label: "New ticket",
+    icon: { type: "sfSymbol", name: "plus" },
+  });
+  items[0]?.menu?.items[1]?.onPress();
+  items[1]?.onPress();
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("open");
+  expect(onAdd).toHaveBeenCalledTimes(1);
 });

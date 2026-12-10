@@ -10,6 +10,7 @@ import {
   RemoteImagesContext,
 } from "@rakazo/chat-ui/native";
 import { analyticsScreen } from "@rakazo/core";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   DarkTheme,
   Stack,
@@ -692,10 +693,7 @@ function LayoutContent() {
                         options={glassHeaderOptions(t`Calendar`)}
                       />
                       <Stack.Screen name="board" options={glassHeaderOptions(t`Board`)} />
-                      <Stack.Screen
-                        name="collections/index"
-                        options={glassHeaderOptions(t`Collections`)}
-                      />
+                      <Stack.Screen name="collections/index" options={glassHeaderOptions(t`CRM`)} />
                       <Stack.Screen name="computer" options={{ title: t`Computer` }} />
                       <Stack.Screen
                         name="image"
@@ -739,7 +737,9 @@ export default function Layout() {
   return (
     <I18nProvider i18n={i18n}>
       <AppErrorBoundary>
-        <LayoutContent />
+        <QueryClientProvider client={queryClient}>
+          <LayoutContent />
+        </QueryClientProvider>
       </AppErrorBoundary>
     </I18nProvider>
   );

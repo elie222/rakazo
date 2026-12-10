@@ -31,7 +31,7 @@ import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { AgentAccess } from "../../components/integrations/agent-access";
 import { AgentAccessControl } from "../../components/integrations/agent-access";
 import {
-  McpOAuthIssuerLink,
+  McpOAuthClientLinks,
   McpRedirectUriField,
 } from "../../components/integrations/McpOAuthClientSetup";
 import { mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
@@ -610,7 +610,7 @@ export function McpOAuthClientFields({
         id="mcp-oauth-redirect-uri"
         value={redirectUri ?? mcpOAuthRedirectUri()}
       />
-      <McpOAuthIssuerLink hint={mcpOAuthIssuerHint(authorizationServer)} />
+      <McpOAuthClientLinks hint={mcpOAuthIssuerHint(authorizationServer)} />
       <Field>
         <FieldLabel htmlFor="mcp-oauth-client-id">
           <Trans>OAuth client ID (optional)</Trans>

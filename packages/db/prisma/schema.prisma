@@ -725,6 +725,8 @@ model Organization {
   logo         String?
   createdAt    DateTime
   metadata     String?
+  /// Email domains new members must be on; empty lets anyone in.
+  allowedDomains String[]          @default([])
   members      Member[]
   invitations  Invitation[]
   spaces       Space[]
@@ -1085,6 +1087,7 @@ model SpaceKey {
 
   @@unique([spaceId, version])
   @@index([masterKeyId])
+  @@index([masterKeyId, id])
   @@map("space_keys")
 }
 
@@ -1161,6 +1164,8 @@ model DeploymentSettings {
   deploymentModelId               String?
   deploymentModelCredentialCipher String?
   computerHost                    String?
+  /// When host access last turned on. Null while it is off; other settings writes do not move it.
+  computerHostEnabledAt           DateTime?
   /// Provider id for new computers chosen in Settings; null keeps SANDBOX_PROVIDER.
   computerProvider                String?
   computerProviderCipher          String?
@@ -1368,6 +1373,7 @@ model Bot {
   computerId        String?
   computer          Computer?         @relation(fields: [computerId], references: [id], onDelete: SetNull)
   computerSwitching Boolean           @default(false)
+  browserEgress     Json?
   voiceId           String?
   autoSpeak         Boolean           @default(false)
   modelProvider     String?
@@ -1700,6 +1706,8 @@ model Run {
   leaseExpiresAt       DateTime?
   // Set when the current worker claims the computer; reset on a new attempt.
   computerUseStartedAt DateTime?
+  browserEgressRoute   String?
+  browserEgressDeviceId String?
   // Original run for delegated work; authorization is recovered from its user message.
   delegatedFromRunId   String?
   checkpoint           String?

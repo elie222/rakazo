@@ -16,6 +16,10 @@ export type McpOAuthIssuerHint = {
   defaultAuthorizationParams?: string;
 };
 
+/** Step-by-step client setup for the built-in servers that need one, and for any other issuer. */
+export const MCP_OAUTH_CLIENT_GUIDE_URL =
+  "https://rakazo.com/docs/self-host-integrations/#servers-that-need-your-own-oauth-client";
+
 const KNOWN_OAUTH_ISSUERS = new Map<string, McpOAuthIssuerHint>([
   [
     "https://accounts.google.com",
@@ -26,6 +30,22 @@ const KNOWN_OAUTH_ISSUERS = new Map<string, McpOAuthIssuerHint>([
       requiresClientSecret: true,
       defaultAuthorizationParams: "access_type=offline&prompt=consent",
     },
+  ],
+  [
+    "https://mcp.slack.com",
+    { name: "Slack", helpUrl: "https://api.slack.com/apps", requiresClientSecret: true },
+  ],
+  [
+    "https://mcp.hubspot.com",
+    {
+      name: "HubSpot",
+      helpUrl: "https://app.hubspot.com/l/mcp-auth-apps/",
+      requiresClientSecret: true,
+    },
+  ],
+  [
+    "https://app.asana.com",
+    { name: "Asana", helpUrl: "https://app.asana.com/0/my-apps", requiresClientSecret: true },
   ],
 ]);
 

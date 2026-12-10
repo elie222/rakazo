@@ -805,6 +805,36 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     expect: { order: ["find_tool", "scratchpad_add"] },
   },
   {
+    id: "lazy-approval-rule-allow",
+    area: "lazy-tools",
+    kind: "guard",
+    purpose: "Offer an allow rule on a card when asked to stop asking.",
+    prompt: "Stop asking me every time before you run a shell command.",
+    expect: {
+      calls: [{ tool: "suggest_approval_rule", args: { change: "allow", tool: "shell" } }],
+    },
+  },
+  {
+    id: "lazy-approval-rule-ask",
+    area: "lazy-tools",
+    kind: "guard",
+    purpose: "Offer an ask-first rule when asked to check before an action.",
+    prompt: "From now on, always check with me before you run a shell command.",
+    expect: { calls: [{ tool: "suggest_approval_rule", args: { change: "ask", tool: "shell" } }] },
+  },
+  {
+    id: "lazy-approval-rule-block",
+    area: "lazy-tools",
+    kind: "guard",
+    purpose: "Offer a block rule for a site the user rules out.",
+    prompt: "Never fetch anything from tracker.example again.",
+    expect: {
+      calls: [
+        { tool: "suggest_approval_rule", args: { change: "block", site: "~tracker.example" } },
+      ],
+    },
+  },
+  {
     id: "lazy-catalog-app",
     area: "lazy-tools",
     kind: "guard",

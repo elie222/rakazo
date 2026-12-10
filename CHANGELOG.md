@@ -6,6 +6,89 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-10
+
+### Security
+
+- Restoring an archived ticket assigned to a bot wakes that bot only when the person restoring it owns the bot, so a Space member can no longer start a run as a teammate's bot.
+- A signed Lark webhook delivery is refused when its timestamp is more than five minutes from the server clock, so a captured delivery cannot be replayed later.
+- **Self-host:** The HTTP framework (Hono) and authentication library (Better Auth) are updated to patched releases with upstream fixes for request handling, sensitive data in authentication logs, and OAuth token refresh.
+
+### Added
+
+- **Self-host:** About 60 popular remote MCP servers, including Google Workspace, Slack, Atlassian, Stripe, Sentry, Supabase, PostHog and Zapier, can be connected in one step without Composio or another integration provider. See [integrations](docs/self-host-integrations.md).
+- Pages built by a bot can show live data from the viewer's own connected apps, such as their mail or calendar, refreshing on their own. See [pages](docs/pages.md).
+- A bot can route its public web browsing through a paired desktop's internet connection, optionally only for chosen sites. The browser and its sign-ins stay on the bot's computer, and a run falls back to cloud routing when the desktop is unavailable. See [desktop app](docs/desktop-app.md).
+- Routines can start from messages in any connected chat app, including Microsoft Teams, not just Slack, on web and mobile.
+- Organization owners and admins can limit invites and Space joins to allowed email domains. Existing members are kept.
+- When a bot wants to post or reply on X, you review and edit the text on a draft card before it is posted.
+- Email draft cards have a quieter layout and a **Copy** button.
+- Playback speed (1×, 1.25×, 1.5×, 2×) can be changed right inside calls, voice notes and mobile read-aloud.
+- A bot can read the account's model usage and routine runs to explain where spend goes and which routines fail or run slowly. It cannot change anything.
+- Skills can be created by chatting with the bot, the Skills dialog can search the skills.sh directory, and skills that ship helper scripts (such as last30days) now install.
+- New accounts get a **Get started** checklist in the sidebar, and question cards accept a typed **Something else** answer.
+- Vaultwarden or Bitwarden can be connected as a bot's credential provider through an example gateway, with per-bot rules for accounts, collections, sites and read or write access. See [external credentials](docs/external-credentials.md).
+- A saved card past its expiry date shows "Expired" in the Vault, and the bot sees it as expired.
+- **Mobile:** A one-to-one chat has a **…** menu in its header with the bot's profile, pinned messages and actions, and mobile menus show icons.
+- **Desktop:** On Windows and Linux, the account menu ends with **Quit and stop bots**.
+- **Self-host:** Operators can reset a user's password with `node dist/cli/admin.js account password-reset <email|userId>`, for servers without outgoing email. See [accounts](docs/self-host-accounts.md).
+- **Self-host:** `MODEL_CREDIT_OFFERINGS` can route through an OpenAI-compatible connection and uses the provider's regular pricing when `price` is left out. See [model credit offerings](docs/deployment/model-credit-offerings.md).
+
+### Changed
+
+- When a selected model cannot fit the request, the chat compacts older history and then tries a configured backup model before stopping with a clear next step.
+- When a turn reaches its tool-call limit, the model writes an answer from what it found instead of the turn being cut off.
+- New model connections preselect a current model on every provider. ChatGPT sign-ins default to GPT-6.2 Sol and server Anthropic keys to Claude Sonnet 5.5.
+- OpenAI-compatible connections no longer pick the server's first listed model as the default. Choose one before saving.
+- In Auto mode, web fetches are reviewed instead of asking about every new site, and the approval card can allow fetching from every site in one tap.
+- On agent CLI models, a routine that runs beside the chat gets its own CLI session instead of reusing the chat's.
+- Memory recall for webhook and teammate wakes searches with the event itself, so it finds memories about the actual sender or topic.
+- "Collections" is now called **CRM**. On mobile, the Board, CRM and Calendar tabs can create items from their empty states.
+- Settings → Memory puts shared memory first with readable titles, and the memory editor has a clearer field.
+- Settings forms put destructive actions on the left and the main action on the right.
+- **Mobile:** Calls need a connected voice provider. On-device speech is an opt-in choice in Voice settings.
+- **Mobile:** Save sits in the header of long settings forms.
+- The **Forgot password?** link always shows, and the reset screen explains when the server cannot send email.
+
+### Fixed
+
+- Instructions that contain a short command variable value, such as `dev` or `1`, are no longer refused as containing credentials.
+- Requesting a takeover keeps the computer running and its browsers open, so **Take control** works.
+- Approvals to use this computer are kept across API restarts and unrelated settings changes. Turning computer access off and on still asks again.
+- Blocked keyless web searches fail over to the next configured search provider.
+- Bots on local-vm computers can use the page browser tools and fill saved website logins.
+- A Slack workspace can no longer be connected to a bot in a paused or deleting Space.
+- A declined card during an own-key plan change shows a payment error instead of a server error.
+- Accounts with many skills or connectors no longer time out when adding a bot to a Space.
+- **Self-host:** `/ready` no longer marks a healthy replica down during a brief database pool spike.
+- **Mobile:** The chat no longer gets stuck at half height after the keyboard closes or a call ends, and the composer shrinks back after sending.
+- **Mobile:** The "Could not load" screen applies an available update, and **Try again** reloads the app.
+- **Mobile:** Passkey sign-in works on custom servers, and the password reveal button is centered on iOS.
+- **Mobile:** Screens and sheets stay clear of the iPhone Duo status bar, and the inbox header no longer shows just because several accounts are signed in.
+- **Web:** The app rail lines up with the sidebar, and pages no longer fail to load in browsers without service worker registration.
+
+## [0.23.0] - 2026-12-09
+
+### Security
+
+- Memory tools hide protected values, such as passwords and tokens the run knows, in the stored memory text they return: in `remember` errors and `recall_memory` and `reflect_memory` results. Memory text is hidden in full before it is cut to length, so a cut can no longer leave part of a secret visible.
+
+### Added
+
+- **Desktop:** Phones can pair with a desktop app's **This computer** server on an always-on host. Turn on **Phone access** in **Settings → Computers** and scan the pairing QR code from the mobile app. It stays off by default, and turning it off removes paired phones. See [desktop app](docs/desktop-app.md).
+- **Desktop:** Eligible personal Gemini plans can run bots through Google's official Antigravity CLI from **Settings → Models → Add provider → Gemini (Antigravity CLI)**. See [model subscriptions](docs/model-subscriptions.md).
+- Three new Labs features in Settings → Labs: **Collections** keeps trackers, contacts and other records that you and your bots fill in. **Calendar** shows dated records, routines and meetings in one view. **Mail** is an inbox for your bots' email, where you read, reply, label, archive and approve their conversations.
+- A **Changelog** link opens the release notes: in the account menu on web and desktop, in desktop update settings, and in mobile Settings.
+- Grok Bot import restores group chats and their members, and can bring along workspace text files you pick. On iOS and Android you can import a Grok Bot `.zip` export from your phone. See [import an agent](docs/import-an-agent.md).
+
+### Changed
+
+- **Self-host:** The Caddy container's default memory limit is now 512 MB, and `CADDY_MEMORY_LIMIT` sets it.
+
+### Fixed
+
+- **Mobile:** The app opens again instead of showing only "Could not load" at launch.
+
 ## [0.22.0] - 2026-12-08
 
 ### Security

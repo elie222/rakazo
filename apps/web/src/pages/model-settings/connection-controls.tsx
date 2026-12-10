@@ -1,5 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Button, Disclosure, Input, Label, OptionSelect, Spinner, Switch } from "@rakazo/ui-web";
+import {
+  Button,
+  Disclosure,
+  FormActions,
+  Input,
+  Label,
+  OptionSelect,
+  Spinner,
+  Switch,
+} from "@rakazo/ui-web";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
@@ -140,6 +149,7 @@ export function ConnectionControls({
             onPasteCodeChange={setPasteCode}
             onSubmitCode={() => void submitOAuthCode()}
             onPageOpened={() => reportSignInStep("page_opened")}
+            endAligned
           />
         </div>
       ) : null}
@@ -255,7 +265,7 @@ export function ConnectionControls({
               />
             </div>
           ) : null}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <FormActions className="mt-3">
             <Button
               type="button"
               variant="secondary"
@@ -271,7 +281,7 @@ export function ConnectionControls({
                 <Trans>Connect API key</Trans>
               )}
             </Button>
-          </div>
+          </FormActions>
         </div>
       ) : null}
 
@@ -322,35 +332,35 @@ export function ConnectionControls({
               />
             </label>
           ) : null}
-          <div className="flex flex-wrap items-center gap-2">
-            {cliModels.length > 0 ? (
-              <>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={busy || cliProbing || !modelId}
-                  onClick={() => void connectKey()}
-                >
-                  {pending === "connect" ? (
-                    <Trans>Saving…</Trans>
-                  ) : credential ? (
-                    <Trans>Save</Trans>
-                  ) : (
-                    <Trans>Connect</Trans>
-                  )}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy || cliProbing}
-                  onClick={() => void probeCli()}
-                >
-                  {cliProbing ? <Trans>Checking…</Trans> : <Trans>Refresh models</Trans>}
-                </Button>
-              </>
-            ) : !cliProbing ? (
+          {cliModels.length > 0 ? (
+            <FormActions>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy || cliProbing}
+                onClick={() => void probeCli()}
+              >
+                {cliProbing ? <Trans>Checking…</Trans> : <Trans>Refresh models</Trans>}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={busy || cliProbing || !modelId}
+                onClick={() => void connectKey()}
+              >
+                {pending === "connect" ? (
+                  <Trans>Saving…</Trans>
+                ) : credential ? (
+                  <Trans>Save</Trans>
+                ) : (
+                  <Trans>Connect</Trans>
+                )}
+              </Button>
+            </FormActions>
+          ) : !cliProbing ? (
+            <FormActions>
               <Button
                 type="button"
                 variant="secondary"
@@ -360,8 +370,8 @@ export function ConnectionControls({
               >
                 <Trans>Verify</Trans>
               </Button>
-            ) : null}
-          </div>
+            </FormActions>
+          ) : null}
         </div>
       ) : null}
 

@@ -366,14 +366,14 @@ it("asks which bot a chat app links to when there are several", async () => {
   expect(appRow("Telegram").textContent).toContain("ABCD-2345");
 });
 
-it("connects Slack to the bot the user picks", async () => {
+it("connects Slack to the bot the user picks, named with its Space", async () => {
   messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
   messaging.installations.list.mockResolvedValue({
     available: true,
     installations: [],
     bots: [
-      { id: "bot-1", name: "Chief" },
-      { id: "bot-2", name: "Scout" },
+      { id: "bot-1", name: "Chief", spaceName: "Home" },
+      { id: "bot-2", name: "Scout", spaceName: "Work" },
     ],
   } as never);
   const popup = { opener: window, location: { href: "about:blank" }, close: vi.fn() };
@@ -381,7 +381,7 @@ it("connects Slack to the bot the user picks", async () => {
   messaging.installations.start.mockResolvedValue({ url: "https://slack.example.test/authorize" });
   try {
     await renderOverlay();
-    await act(async () => rowButton("Slack", "Scout").click());
+    await act(async () => rowButton("Slack", "ScoutWork").click());
     expect(messaging.installations.start).toHaveBeenCalledWith({ botId: "bot-2" });
   } finally {
     open.mockRestore();

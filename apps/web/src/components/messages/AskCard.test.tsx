@@ -906,17 +906,22 @@ it("leaves a typed reply in its message and marks a sent draft", async () => {
   expect(container.textContent).toContain("Sent");
 });
 
-it("dims every option of a question closed without a choice, a typed answer included", async () => {
-  await render({
-    kind: "ask",
-    text: "Which city?",
-    status: "answered",
-    answer: "Paris",
-    actions: [
-      { id: "berlin", label: "Berlin" },
-      { id: "seoul", label: "Seoul" },
-    ],
-  });
+it("dims every option of a question answered separately in chat", async () => {
+  await render(
+    {
+      kind: "ask",
+      text: "Which city?",
+      status: "answered",
+      answer: "Paris",
+      actions: [
+        { id: "berlin", label: "Berlin" },
+        { id: "seoul", label: "Seoul" },
+      ],
+    },
+    undefined,
+    undefined,
+    true,
+  );
   expect(container.querySelector('[data-testid="ask-answer"]')).toBeNull();
   expect(container.textContent).not.toContain("Paris");
   expect(button("ABerlin")!.getAttribute("aria-pressed")).toBe("false");
@@ -932,6 +937,42 @@ it("dims every option of a question closed without a choice, a typed answer incl
   });
   expect(container.querySelector('[data-testid="ask-answer"]')).toBeNull();
   expect(button("ASeoulYour answer")!.getAttribute("aria-pressed")).toBe("true");
+});
+
+it("lets the user submit a custom answer via Something else", async () => {
+  const onAnswer = vi.fn(async () => undefined);
+  await render(
+    {
+      kind: "ask",
+      text: "Which city?",
+      status: "pending",
+      actions: [
+        { id: "berlin", label: "Berlin" },
+        { id: "seoul", label: "Seoul" },
+      ],
+    },
+    undefined,
+    onAnswer,
+  );
+
+  const otherButton = button("CSomething else");
+  expect(otherButton).toBeDefined();
+  await act(async () => otherButton!.click());
+
+  const input = container.querySelector<HTMLInputElement>('input[aria-label="Something else"]');
+  expect(input).not.toBeNull();
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, "Tokyo");
+    input!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    input!.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+
+  expect(onAnswer).toHaveBeenCalledWith("Tokyo");
+  expect(button("CTokyoYour answer")!.getAttribute("aria-pressed")).toBe("true");
+  expect(button("ABerlin")).toBeUndefined();
 });
 
 it("undoes a settings change from chat while it still holds", async () => {

@@ -3,7 +3,7 @@ import type { ModelHeaderRow } from "@rakazo/contracts";
 import { serverHeadersFromRows } from "@rakazo/contracts";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { HeaderRowsEditor } from "../components/integrations/header-rows-editor";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -215,40 +215,49 @@ export default function ServerScreen() {
               {error}
             </Text>
           ) : null}
-          <SettingsGroup>
-            <SettingsRow
-              accessibilityRole="button"
-              title={t`Pair with computer`}
-              disabled={pending}
-              dimmed={pending}
-              chevron="right"
-              onPress={() => router.push("/pair")}
-            />
-          </SettingsGroup>
-          <SettingsGroup label={t`Recent servers`}>
-            {saved
-              .filter((entry) => entry.apiBase !== current)
-              .map((entry) => (
-                <LongPressMenu
-                  key={entry.apiBase}
-                  colorScheme={colorScheme}
-                  title={displaySavedServer(entry.apiBase)}
-                  actions={[{ id: "remove", title: t`Remove`, attributes: { destructive: true } }]}
-                  onPressAction={() => void forget(entry.apiBase)}
-                >
-                  {(onLongPress) => (
-                    <SettingsRow
-                      accessibilityRole="button"
-                      title={displaySavedServer(entry.apiBase)}
-                      disabled={pending}
-                      dimmed={pending}
-                      onPress={() => void save(entry)}
-                      onLongPress={onLongPress}
-                    />
-                  )}
-                </LongPressMenu>
-              ))}
-          </SettingsGroup>
+          <View style={{ marginTop: 28, gap: 28 }}>
+            <SettingsGroup>
+              <SettingsRow
+                accessibilityRole="button"
+                title={t`Pair with computer`}
+                disabled={pending}
+                dimmed={pending}
+                chevron="right"
+                onPress={() => router.push("/pair")}
+              />
+            </SettingsGroup>
+            <SettingsGroup label={t`Recent servers`}>
+              {saved
+                .filter((entry) => entry.apiBase !== current)
+                .map((entry) => (
+                  <LongPressMenu
+                    key={entry.apiBase}
+                    colorScheme={colorScheme}
+                    title={displaySavedServer(entry.apiBase)}
+                    actions={[
+                      {
+                        id: "remove",
+                        title: t`Remove`,
+                        image: "trash",
+                        attributes: { destructive: true },
+                      },
+                    ]}
+                    onPressAction={() => void forget(entry.apiBase)}
+                  >
+                    {(onLongPress) => (
+                      <SettingsRow
+                        accessibilityRole="button"
+                        title={displaySavedServer(entry.apiBase)}
+                        disabled={pending}
+                        dimmed={pending}
+                        onPress={() => void save(entry)}
+                        onLongPress={onLongPress}
+                      />
+                    )}
+                  </LongPressMenu>
+                ))}
+            </SettingsGroup>
+          </View>
           {usesCustomApiBase(current) || draft.trim() !== current ? (
             <NativeActionButton
               disabled={pending}

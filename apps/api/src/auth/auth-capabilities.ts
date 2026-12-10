@@ -1,6 +1,6 @@
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import type { Auth } from "@rakazo/auth";
-import { publicSignInProviders } from "@rakazo/auth";
+import { MOBILE_PASSKEY_SIGN_IN_PATH, publicSignInProviders } from "@rakazo/auth";
 import type { AuthCapabilities } from "@rakazo/contracts";
 import type { Db } from "@rakazo/db";
 import type { Hono } from "hono";
@@ -47,6 +47,9 @@ export function mountAuthCapabilities(
       billing: Boolean(billing),
       passkeyRpId: auth.passkeyRpId,
       nativePasskeys: nativePasskeys(env, auth.passkeyRpId),
+      passkeySignInUrl: auth.passkeyRpId
+        ? new URL(MOBILE_PASSKEY_SIGN_IN_PATH, env.webOrigin).href
+        : null,
       crispWebsiteId: billing ? (env.crispWebsiteId ?? null) : null,
       demoAccount: env.demoAccount ?? null,
     } satisfies AuthCapabilities);

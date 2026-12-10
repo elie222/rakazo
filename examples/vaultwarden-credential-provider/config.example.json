@@ -1,0 +1,33 @@
+{
+  "accounts": [
+    {
+      "id": "infra",
+      "server": "https://vault.example.internal",
+      "sessionEnv": "VW_SESSION_INFRA",
+      "dataDir": "./.bw-data/infra"
+    },
+    {
+      "id": "shop",
+      "server": "https://vault.example.internal",
+      "sessionEnv": "VW_SESSION_SHOP",
+      "dataDir": "./.bw-data/shop"
+    }
+  ],
+  "rules": [
+    {
+      "account": "infra",
+      "bots": ["bot_infra"],
+      "mode": "rw",
+      "collections": ["00000000-0000-0000-0000-000000000001"],
+      "saveOrganizationId": "00000000-0000-0000-0000-000000000010",
+      "saveCollectionId": "00000000-0000-0000-0000-000000000001"
+    },
+    {
+      "account": "shop",
+      "bots": ["bot_shop"],
+      "mode": "ro",
+      "collections": ["00000000-0000-0000-0000-000000000002"],
+      "sites": ["https://vendor.example.test"]
+    }
+  ]
+}

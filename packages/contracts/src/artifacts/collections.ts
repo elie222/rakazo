@@ -170,3 +170,35 @@ export const ArchiveCollectionRecordInput = z.object({
   archived: z.boolean().default(true),
 });
 export type ArchiveCollectionRecordInput = z.infer<typeof ArchiveCollectionRecordInput>;
+
+/** Default fields for a new CRM list created from web or mobile. */
+export function defaultCollectionFields(
+  labels: {
+    title: string;
+    status: string;
+    open: string;
+    inProgress: string;
+    done: string;
+    notes: string;
+  },
+  withStatus: boolean,
+): CollectionField[] {
+  return [
+    { id: "title", name: labels.title, type: "text", primary: true, required: true },
+    ...(withStatus
+      ? [
+          {
+            id: "status",
+            name: labels.status,
+            type: "select" as const,
+            options: [
+              { id: "open", label: labels.open },
+              { id: "in_progress", label: labels.inProgress },
+              { id: "done", label: labels.done },
+            ],
+          },
+        ]
+      : []),
+    { id: "notes", name: labels.notes, type: "text" },
+  ];
+}

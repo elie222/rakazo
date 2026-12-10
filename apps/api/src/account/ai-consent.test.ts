@@ -252,6 +252,26 @@ describe("consent grants", () => {
       }),
     );
   });
+  it("discloses the service a bot's picture edits go to, which no chat purpose names", async () => {
+    const { deps, actor } = setup();
+    deps.env.agentRuntime = "pi";
+    vi.mocked(deps.prisma.userModelCredential.findMany).mockResolvedValue([
+      {
+        id: "image-credential",
+        provider: "openai",
+        label: "fixture",
+        secretId: "image-secret",
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+      },
+    ] as never);
+
+    const status = await aiConsentStatus(deps, actor, { uses: ["model"] });
+
+    expect(status.recipients).toEqual([
+      expect.objectContaining({ name: "OpenAI", use: "model", allowed: false, optional: true }),
+    ]);
+  });
   it("includes every purpose's selected models in the provider-sharing disclosure until each is allowed", async () => {
     const { deps, actor } = setup();
     deps.env.agentRuntime = "pi";
