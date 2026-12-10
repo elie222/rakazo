@@ -20,8 +20,9 @@ export const queryClient = new QueryClient({
     queries: {
       staleTime: 30_000,
       gcTime: 30 * 60_000,
-      // Respect staleTime on mount; live notifications invalidate changed data as it mutates.
-      refetchOnMount: true,
+      // Screens refresh every time they open, even over a recent read; live updates and
+      // polling keep open ones current.
+      refetchOnMount: "always",
       refetchOnWindowFocus: false,
       retry: (failures, error) => failures < 1 && isRetryableError(error),
       retryDelay: (_failures, error) => retryDelayMs(error, 1_000),

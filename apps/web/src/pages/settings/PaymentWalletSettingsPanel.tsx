@@ -31,7 +31,6 @@ export function PaymentWalletSettingsPanel({
   // Each read of an open sign-in advances it, so polling stops as soon as it settles.
   const statusQuery = useQuery({
     ...statusOptions,
-    refetchOnMount: "always",
     refetchInterval: (query) =>
       query.state.data?.status === "connecting" ? PAYMENT_WALLET_POLL_MS : false,
   });
