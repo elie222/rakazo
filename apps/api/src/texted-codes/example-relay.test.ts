@@ -45,7 +45,8 @@ describe.skipIf(process.platform === "win32")("the example relay's inbox", () =>
     const { inbox } = scratch();
     writeFileSync(inbox, "");
     chmodSync(inbox, 0o644);
-    const { child } = relay(["text", "--inbox", inbox, "ExampleBank", "Your code is 482913"]);
+    const { child } = relay(["text", "--inbox", inbox, "ExampleBank"]);
+    child.stdin.end("Your code is 482913\n");
     expect((await once(child, "exit"))[0]).toBe(0);
     expect(statSync(inbox).mode & 0o777).toBe(0o600);
   });

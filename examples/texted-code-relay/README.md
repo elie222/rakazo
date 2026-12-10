@@ -31,10 +31,12 @@ connected.
 ## Send a code
 
 Save a login for a site that texts a code, and ask a bot to sign in. When its code card appears,
-add the text in a second terminal:
+add the text in a second terminal: name the sender, then paste the text and press Ctrl-D. The text
+is read in rather than typed on the command line, so the code stays out of the shell's history.
 
 ```sh
-node relay.ts text ExampleBank "Your sign-in code is 482913"
+node relay.ts text ExampleBank
+Your sign-in code is 482913
 ```
 
 The relay prints what happened, never the code:
@@ -47,14 +49,15 @@ The relay prints what happened, never the code:
 
 A text in the WebOTP form is typed only on the site it names:
 
-```sh
-node relay.ts text ExampleBank "Your code is 482913
+```text
+Your code is 482913
 
-@login.example.com #482913"
+@login.example.com #482913
 ```
 
-A text that mentions a payment, a transfer or an account change sends only a notice: the card
-waits for you. A warning not to share or transfer the code doesn't count.
+A text that mentions a payment, a transfer or an account change stays on the relay, which prints
+`kept for you to read`: the card waits for you. A warning not to share or transfer the code doesn't
+count.
 
 ## What a real relay adds
 

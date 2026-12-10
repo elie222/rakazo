@@ -299,9 +299,12 @@ async function pair() {
 }
 
 function addText() {
-  const [, sender, ...words] = positionals;
-  if (!sender || !words.length) throw new Error("Usage: node relay.ts text <sender> <message>");
-  const text: Text = { sender, text: words.join(" "), at: new Date().toISOString() };
+  const [, sender, ...rest] = positionals;
+  if (!sender || rest.length) throw new Error("Usage: node relay.ts text <sender> < message");
+  // Read in, not given as an argument, so the code stays out of the shell's history.
+  const message = readFileSync(0, "utf8").trim();
+  if (!message) throw new Error("No text: type or paste it, then press Ctrl-D.");
+  const text: Text = { sender, text: message, at: new Date().toISOString() };
   privateInbox();
   appendFileSync(options.inbox, `${JSON.stringify(text)}\n`);
 }
@@ -325,7 +328,7 @@ async function serve() {
 const commands: Record<string, () => unknown> = { pair, serve, text: addText };
 const command = commands[positionals[0] ?? ""];
 if (!command) {
-  console.error("Usage: node relay.ts pair <server URL> | serve | text <sender> <message>");
+  console.error("Usage: node relay.ts pair <server URL> | serve | text <sender>");
   process.exit(1);
 }
 try {
