@@ -1,5 +1,6 @@
 import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
 import {
+  ACTIVE_RUN_STATUSES,
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
@@ -110,7 +111,7 @@ type OpenRequest = { id: string } | "none" | "unknown";
  * requests; each older unlinked result settles at most one preceding request.
  */
 async function findOpenRequestTo(
-  prisma: Pick<PrismaClient, "message">,
+  prisma: Pick<PrismaClient, "message" | "run">,
   threadId: string,
   peerBotId: string,
   {
@@ -134,20 +135,20 @@ async function findOpenRequestTo(
   });
   const answered = new Set<string>();
   let unlinkedResults = 0;
+  let priorFyiId: string | undefined;
   const truncated = recent.length > OPEN_REQUEST_LOOKBACK;
   for (const message of recent.slice(0, OPEN_REQUEST_LOOKBACK)) {
     const { blocks, intact } = readMessageBlocks(message);
     if (!intact) return "unknown";
     for (const block of blocks) {
       if (block.kind === "bot_message_received" && block.fromBotId === peerBotId) {
-        // A linked FYI already triggered a relay, but only a result settles the request.
         if (
           skipRepeatedFyi &&
           block.intent === "fyi" &&
           requestId !== undefined &&
           message.replyToMessageId === requestId
         ) {
-          return "none";
+          priorFyiId ??= message.id;
         }
         if (block.intent === "result") {
           if (message.replyToMessageId) answered.add(message.replyToMessageId);
@@ -161,7 +162,20 @@ async function findOpenRequestTo(
         const explicitlyAnswered = answered.has(message.id);
         const open = !explicitlyAnswered && unlinkedResults === 0;
         if (message.id === requestId || (requestId === undefined && open)) {
-          return open ? { id: message.id } : "none";
+          if (!open) return "none";
+          // A failed, cancelled or missing relay cannot cover the later update.
+          const priorRelay = priorFyiId
+            ? await prisma.run.findFirst({
+                where: {
+                  threadId,
+                  sourceMessageId: priorFyiId,
+                  trigger: "bot_message",
+                  status: { in: [...ACTIVE_RUN_STATUSES, "completed"] },
+                },
+                select: { id: true },
+              })
+            : null;
+          return priorRelay ? "none" : { id: message.id };
         }
         if (!explicitlyAnswered && unlinkedResults > 0) unlinkedResults -= 1;
       }
