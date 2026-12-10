@@ -10,13 +10,11 @@ import {
   attachmentSizeLabel,
   isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
-  isAttachmentImageMimeType,
   isStepScreenshotMimeType,
   STEP_SCREENSHOT_MIME_TYPES,
 } from "@rakazo/contracts";
 import {
   AttachmentValidationError,
-  attachmentExtensionForMimeType,
   attachmentStoredName,
   ClientError,
   decodeAttachmentBase64,
@@ -39,6 +37,7 @@ import {
   Prisma,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
+import { matchesIfNoneMatch } from "../http/conditional-request.js";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 
@@ -497,17 +496,19 @@ export async function openArtifactStream(
     groupId?: string;
     contextBotId: string;
     signal: AbortSignal;
+    ifNoneMatch?: string;
   },
 ) {
   const row = await findClientArtifact(deps.prisma, actor, input);
+  const etag = `"${row.hash || row.id}"`;
+  if (input.ifNoneMatch && matchesIfNoneMatch(input.ifNoneMatch, etag))
+    return { artifact: createdArtifact(row), etag, stream: null };
   const context = {
     ...createAdapterContext(actor, input.contextBotId, `artifact-get:${row.id}`),
     signal: input.signal,
   };
-  return {
-    artifact: createdArtifact(row),
-    stream: deps.artifacts.getStream(row.storageKey, context),
-  };
+  const stream = deps.artifacts.getStream(row.storageKey, context);
+  return { artifact: createdArtifact(row), etag, stream };
 }
 
 // Trace with the row's own bot; space and user authorize the read.

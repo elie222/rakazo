@@ -41,6 +41,11 @@ export function mountRpcRoute(
     }),
   );
   const limitRpcBody = rpcBodyLimit(env.maxUploadSizeBytes);
+  // Coalesce concurrent SSE stream auth rechecks for the same session+space within a short window
+  // (shorter than SESSION_RECHECK_MS) so 2-3 open streams per client share one DB round-trip.
+  const AUTH_RECHECK_CACHE_MS = 5_000;
+  const authRecheckCache = new Map<string, { ok: boolean; expiresAt: number }>();
+  const authRecheckInFlight = new Map<string, Promise<boolean>>();
   app.use("/rpc/*", async (c, next) => {
     if (crossSiteCookieRequest(c.req.raw, env)) {
       return c.json({ error: "Request origin is not allowed." }, 403);
@@ -52,10 +57,13 @@ export function mountRpcRoute(
     if (actor) {
       enrichLogContext({ "user.id": actor.userId, "space.id": actor.spaceId });
     }
+    const recheckKey =
+      actor && session?.sessionId ? `${session.sessionId}:${actor.spaceId}` : undefined;
     const { matched, response } = await rpc.handle(c.req.raw, {
       prefix: "/rpc",
       context: {
         actor,
+        spacePaused: session?.spacePaused,
         sessionId: session?.sessionId,
         browserSessionCookie: c.req.header("authorization") ? undefined : c.req.header("cookie"),
         nativeSessionId:
@@ -67,10 +75,33 @@ export function mountRpcRoute(
         // Same user in the same space, so leaving the space also ends a stream.
         // A database failure rejects this check; only a missing membership is unauthorized.
         stillAuthorized: async () => {
-          const current = (await requestSession(c.req.raw, true))?.actor;
-          return Boolean(
-            actor && current?.userId === actor.userId && current.spaceId === actor.spaceId,
-          );
+          if (!actor) return false;
+          const now = Date.now();
+          if (recheckKey) {
+            const cached = authRecheckCache.get(recheckKey);
+            if (cached && cached.expiresAt > now) return cached.ok;
+            const inFlight = authRecheckInFlight.get(recheckKey);
+            if (inFlight) return inFlight;
+          }
+          const check = (async () => {
+            const current = (await requestSession(c.req.raw, true))?.actor;
+            const ok = Boolean(
+              current?.userId === actor.userId && current.spaceId === actor.spaceId,
+            );
+            if (recheckKey) {
+              if (authRecheckCache.size > 10_000) authRecheckCache.clear();
+              authRecheckCache.set(recheckKey, {
+                ok,
+                expiresAt: Date.now() + AUTH_RECHECK_CACHE_MS,
+              });
+            }
+            return ok;
+          })();
+          if (recheckKey) {
+            authRecheckInFlight.set(recheckKey, check);
+            void check.finally(() => authRecheckInFlight.delete(recheckKey));
+          }
+          return check;
         },
       },
     });
