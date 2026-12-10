@@ -1,7 +1,6 @@
 {
   "apps/web/src/components/account/SignupSurvey.tsx": 3,
   "apps/web/src/components/computers/ComputerHomeVersions.tsx": 1,
-  "apps/web/src/components/messages/OutgoingDraftCard.tsx": 1,
   "apps/web/src/components/pages/SharePopover.tsx": 2,
   "apps/web/src/pages/onboarding/model-step.tsx": 4,
   "apps/web/src/pages/shell/bots/agent-import-plan.tsx": 1,
