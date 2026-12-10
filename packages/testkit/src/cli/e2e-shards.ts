@@ -76,6 +76,15 @@ function collectListedFiles(suite: PlaywrightListSuite, out: Set<string>) {
   }
 }
 
+export function toPlaywrightSpecFilter(file: string): string {
+  const escaped = file
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("[/\\\\]");
+  return `(?:^|[/\\\\])e2e[/\\\\]${escaped}$`;
+}
+
 /**
  * Uses `playwright test --list --reporter=json` so playwright.config.ts remains the single
  * source of truth for `testIgnore` (nightly/heavy specs) and `grepInvert`, then balances
@@ -98,7 +107,9 @@ export async function selectBalancedE2eShard(
   const report = JSON.parse(raw.slice(jsonStart)) as PlaywrightListSuite;
   const files = new Set<string>();
   collectListedFiles(report, files);
-  if (files.size === 0) return [];
+  // Fall back to Playwright's native test-level sharding when there are fewer spec files
+  // than shards, so every shard runs and emits a blob report for CI merge.
+  if (files.size < parsed.total) return null;
 
   const e2eDir = path.join(webDir, "e2e");
   const weighted: WeightedSpec[] = [...files].sort().map((file) => {
@@ -107,5 +118,5 @@ export async function selectBalancedE2eShard(
     return { file: file.replace(/\\/g, "/"), weight: estimateSpecWeight(source) };
   });
 
-  return packShardSpecs(weighted, parsed.index, parsed.total);
+  return packShardSpecs(weighted, parsed.index, parsed.total).map(toPlaywrightSpecFilter);
 }

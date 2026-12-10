@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { estimateSpecWeight, packShardSpecs, parseShard } from "./e2e-shards.js";
+import {
+  estimateSpecWeight,
+  packShardSpecs,
+  parseShard,
+  toPlaywrightSpecFilter,
+} from "./e2e-shards.js";
 
 describe("e2e balanced sharding", () => {
   it("parses valid shards and rejects out-of-range inputs", () => {
@@ -25,6 +30,14 @@ describe("e2e balanced sharding", () => {
     for (const shard of shards) {
       expect(shard.filter((f) => f.includes("heavy"))).toHaveLength(1);
     }
+  });
+
+  it("anchors spec filters so root filenames do not match nested suffix look-alikes", () => {
+    const rootGallery = new RegExp(toPlaywrightSpecFilter("gallery.spec.ts"));
+    expect(rootGallery.test("/repo/apps/web/e2e/gallery.spec.ts")).toBe(true);
+    expect(rootGallery.test("C:\\repo\\apps\\web\\e2e\\gallery.spec.ts")).toBe(true);
+    expect(rootGallery.test("/repo/apps/web/e2e/chat/image-gallery.spec.ts")).toBe(false);
+    expect(rootGallery.test("/repo/apps/web/e2e/pages/page-gallery.spec.ts")).toBe(false);
   });
 
   it("weights browser-heavy specs higher than short in-process specs", () => {

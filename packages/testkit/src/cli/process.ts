@@ -7,9 +7,20 @@ export function capturePnpm(args: string[], env: NodeJS.ProcessEnv): Promise<str
     const chunks: Buffer[] = [];
     child.stdout?.on("data", (chunk: Buffer) => chunks.push(chunk));
     child.on("error", reject);
-    child.on("exit", (code) => {
-      if (code === 0) resolve(Buffer.concat(chunks).toString("utf8"));
-      else reject(new Error(`pnpm ${args.join(" ")} exited ${code}`));
+    child.on("close", (code) => {
+      const output = Buffer.concat(chunks).toString("utf8");
+      if (code === 0) {
+        resolve(output);
+        return;
+      }
+      const detail = output.trim().slice(0, 4000);
+      reject(
+        new Error(
+          detail
+            ? `pnpm ${args.join(" ")} exited ${code}:\n${detail}`
+            : `pnpm ${args.join(" ")} exited ${code}`,
+        ),
+      );
     });
   });
 }

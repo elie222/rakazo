@@ -57,7 +57,7 @@ jobs:
           cache-from: |
             type=gha,scope=pr-${{ github.event.pull_request.number }}-preview-server
             type=gha,scope=app-amd64
-          cache-to: ${{ github.event.pull_request.head.repo.full_name == github.repository && format('type=gha,mode=max,scope=pr-{0}-preview-server', github.event.pull_request.number) || '' }}
+          cache-to: ${{ github.event.pull_request.head.repo.full_name == github.repository && format('type=gha,mode=max,ignore-error=true,scope=pr-{0}-preview-server', github.event.pull_request.number) || '' }}
       - name: Build preview image
         run: |
           docker build --build-arg SERVER_IMAGE=rakazo-server:preview -t rakazo-preview:pr \

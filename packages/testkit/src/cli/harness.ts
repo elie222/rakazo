@@ -261,25 +261,23 @@ async function main() {
         };
         const balancedSpecs =
           shard && !e2eSpec && !e2eGrep ? await selectBalancedE2eShard(shard, playwrightEnv) : null;
-        if (!balancedSpecs || balancedSpecs.length > 0) {
-          await runProcess(
-            "pnpm",
-            [
-              "--filter",
-              "@rakazo/web",
-              "exec",
-              "playwright",
-              "test",
-              ...(e2eSpec ? [e2eSpec] : []),
-              ...(e2eGrep ? ["--grep", e2eGrep] : []),
-              ...(balancedSpecs ? balancedSpecs : shard ? ["--shard", shard] : []),
-            ],
-            {
-              ...playwrightEnv,
-              ...(balancedSpecs && shard ? { E2E_SHARD_NAME: shard.replace("/", "-of-") } : {}),
-            },
-          );
-        }
+        await runProcess(
+          "pnpm",
+          [
+            "--filter",
+            "@rakazo/web",
+            "exec",
+            "playwright",
+            "test",
+            ...(e2eSpec ? [e2eSpec] : []),
+            ...(e2eGrep ? ["--grep", e2eGrep] : []),
+            ...(balancedSpecs ? balancedSpecs : shard ? ["--shard", shard] : []),
+          ],
+          {
+            ...playwrightEnv,
+            ...(balancedSpecs && shard ? { E2E_SHARD_NAME: shard.replace("/", "-of-") } : {}),
+          },
+        );
       } catch (error) {
         const failedRuns = await handles.prisma.run.findMany({
           where: { status: "failed" },
