@@ -41,7 +41,7 @@ export const MeetingTurnSchema = z.object({
 export type MeetingTurn = z.infer<typeof MeetingTurnSchema>;
 
 /** Someone the meeting provider saw in the call, whether or not they spoke. */
-export const MeetingAttendeeSchema = z.object({
+const MeetingAttendeeSchema = z.object({
   name: z.string().max(256),
   host: z.boolean().optional(),
   /** Times in the call, from the start of the recording; an open interval had no leave. */
