@@ -359,7 +359,6 @@
   "packages/adapters/src/models/endpoints/cloudflare-ai-gateway.ts:cloudflareGatewayRouting",
   "packages/adapters/src/models/endpoints/cloudflare-ai-gateway.ts:isCloudflareAiGatewayProvider",
   "packages/adapters/src/models/endpoints/token-pacer.ts:LOCAL_TOKENS_PER_MINUTE_ENV",
-  "packages/adapters/src/models/model-ai-recipient.ts:declinedAiRecipientKeys",
   "packages/adapters/src/models/model-choice.ts:ModelChoiceResult",
   "packages/adapters/src/models/model-connect-check.ts:MODEL_CONNECT_CHECK_TIMEOUT_MS",
   "packages/adapters/src/models/model-connect.ts:BuildModelConnectOptions",
