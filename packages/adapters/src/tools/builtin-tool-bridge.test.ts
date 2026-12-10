@@ -6,7 +6,12 @@ import {
 } from "../runs/tools/run-tool-selection.js";
 import { describeToolActivity } from "../runtime/pi/tools/pi-runtime-tools.js";
 import { FIND_TOOL, USE_TOOL } from "./builtin.tool-definition.js";
-import { CORE_BUILTIN_TOOL_NAMES, findTools, partitionTools } from "./builtin-tool-bridge.js";
+import {
+  CORE_BUILTIN_TOOL_NAMES,
+  findTools,
+  isDeferredTool,
+  partitionTools,
+} from "./builtin-tool-bridge.js";
 
 const find = async (
   deferred: ConnectorTool[],
