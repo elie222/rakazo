@@ -44,7 +44,6 @@ interface ExternalMessageRow {
   engagementReason: string | null;
   judgedAt: Date | null;
   batchContext: string | null;
-  batchPrompt: string | null;
   threadMessageId: string | null;
   runId: string | null;
   createdAt: Date;
@@ -331,7 +330,6 @@ function setup(
       engagementReason: null,
       judgedAt: null,
       batchContext: null,
-      batchPrompt: null,
       threadMessageId: null,
       runId: null,
       createdAt: new Date(Date.now() - 60_000 + recorded),
@@ -934,7 +932,6 @@ describe("TeamChat.ambientJob", () => {
       messageIds: judged.map(({ id }) => id),
       prompt,
     });
-    expect(chat.row(question.id)?.batchPrompt).toBeNull();
     expect(chat.runSends()).toEqual([expect.objectContaining({ prompt })]);
     expect(chat.continued()).toEqual([chat.row(question.id)?.runId]);
     expect(chat.jobs.has(teamChatEngageJobKey(question.id))).toBe(false);
@@ -967,16 +964,59 @@ describe("TeamChat.ambientJob", () => {
         reason,
         messages,
       });
-    // The words go only to the encrypted prompt; the batch keeps what the previous release reads.
-    // The judge's reason can quote them, so it goes there alone too.
+    // Voice note words stay out of the plaintext batch and reason columns; the live run gets them
+    // in memory, and recovery rebuilds them from `batchContext.messageIds` + `voiceTranscripts`.
     const spoken = prompt(heard, "They asked: Ready?");
-    expect(chat.row(voice.id)).toMatchObject({ batchPrompt: spoken, engagementReason: null });
+    expect(chat.row(voice.id)).toMatchObject({ engagementReason: null });
     expect(JSON.parse(chat.row(voice.id)?.batchContext ?? "{}")).toEqual({
       messageIds: [voice.id],
       prompt: prompt([{ ...heard[0]!, content: "" }]),
     });
     expect(chat.row(voice.id)?.batchContext).not.toContain("Ready?");
     expect(chat.runSends()).toEqual([expect.objectContaining({ prompt: spoken })]);
+  });
+
+  it("rebuilds an ambient voice-note prompt from voiceTranscripts on recovery", async () => {
+    const chat = setup();
+    const note = { name: "voice.ogg", mimeType: "audio/ogg", size: 9, transcript: "Ship Friday" };
+    const voice = chat.record({
+      kind: "ambient",
+      status: "received",
+      content: "",
+      voiceTranscripts: [{ artifactId: "file-1", ...note }],
+    });
+    chat.change(voice.id, {
+      batchContext: JSON.stringify({
+        messageIds: [voice.id],
+        prompt: teamChatAmbientPrompt({
+          provider: "slack",
+          channelId: "slack:C-1",
+          channelName: "launch",
+          rules: "Help with launches.",
+          messages: [{ senderId: voice.senderId, senderName: voice.senderName, content: "" }],
+        }),
+      }),
+    });
+
+    await chat.teamChat.engageJob(voice.id);
+
+    expect(chat.runSends()).toEqual([
+      expect.objectContaining({
+        prompt: teamChatAmbientPrompt({
+          provider: "slack",
+          channelId: "slack:C-1",
+          channelName: "launch",
+          rules: "Help with launches.",
+          messages: [
+            {
+              senderId: voice.senderId,
+              senderName: voice.senderName,
+              content: promptTextForAttachments("", [note]),
+            },
+          ],
+        }),
+      }),
+    ]);
   });
 
   it("judges a voice note by the words a mirror kept after its batch was read", async () => {

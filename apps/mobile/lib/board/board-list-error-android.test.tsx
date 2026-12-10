@@ -8,7 +8,6 @@ import { BoardList } from "./board-list";
 
 const { announce } = vi.hoisted(() => ({ announce: vi.fn() }));
 
-vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: String.raw }) }));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));

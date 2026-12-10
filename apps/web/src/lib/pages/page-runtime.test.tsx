@@ -9,10 +9,6 @@ import { queryClient } from "../query/query";
 import type { PageContent } from "./pages";
 import { usePageDocument } from "./pages";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ i18n: { locale: "en" }, t: String.raw }),
-}));
-
 afterEach(() => {
   vi.unstubAllGlobals();
   queryClient.clear();

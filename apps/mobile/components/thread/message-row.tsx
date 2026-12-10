@@ -21,6 +21,7 @@ import {
   speechFromBlocks,
 } from "@rakazo/core";
 import { imageSkipActionLabel, skippedImageLabel } from "@rakazo/i18n/image-skip";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { typeScale } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -85,6 +86,8 @@ export type MessageRowActions = {
   previewImage: (
     target: ImageArtifactPreviewTarget,
     gallery?: readonly ImageArtifactPreviewTarget[],
+    /** The message the picture is shown in, which a markup of it replies to. */
+    messageId?: string,
   ) => void;
   jump: (messageId: string) => void;
   dismissChoice: (messageId: string, question: string) => void;
@@ -192,6 +195,10 @@ export const MessageRow = memo(function MessageRow({
     (question: string) => actions.dismissChoice(message.id, question),
     [actions, message.id],
   );
+  const onPreviewImage = useCallback<MessageRowActions["previewImage"]>(
+    (target, gallery) => actions.previewImage(target, gallery, message.id),
+    [actions, message.id],
+  );
   const onLayout = useMemo(
     () =>
       enableJump
@@ -226,6 +233,7 @@ export const MessageRow = memo(function MessageRow({
       message.role === "bot" && !onCall && Boolean(speechFromBlocks(message.blocks));
     const includeSelect = messageText.trim().length > 0;
     const includeSelectMessages = canSelectMessage(message);
+    const includeCopyId = canMarkMessageUnread(message);
     // Any sent message can be marked unread; the next open starts New at the first reply from it.
     const includeUnread = !readOnly && !markedUnread && canMarkMessageUnread(message);
     const reply = () => actions.reply(message);
@@ -242,10 +250,15 @@ export const MessageRow = memo(function MessageRow({
       const text = copyableMessageText(message);
       if (text) void Clipboard.setStringAsync(text).catch(() => undefined);
     };
+    const copyId = () => void bestEffort("copy message id", Clipboard.setStringAsync(message.id));
     const react = (reaction: MessageReaction) => actions.react(message, reaction);
     const markUnread = () => actions.markUnread(message);
     // VoiceOver reads the bubble as one element and can't reach a code block's copy button.
-    const codeBlocks = message.role === "user" ? [] : markdownCodeBlocks(blockText(message));
+    // Skip JS markdown parsing on streaming progress messages to keep token updates off the JS thread.
+    const codeBlocks =
+      message.role === "user" || message.id.startsWith("progress:")
+        ? []
+        : markdownCodeBlocks(blockText(message));
     const copyCode = () => {
       if (codeBlocks[0]) void Clipboard.setStringAsync(codeBlocks[0]).catch(() => undefined);
     };
@@ -294,6 +307,7 @@ export const MessageRow = memo(function MessageRow({
       ...(includeSelectMessages
         ? [{ name: "selectMessages", text: t`Select messages`, onPress: selectMessages }]
         : []),
+      ...(includeCopyId ? [{ name: "copyId", text: t`Copy id`, onPress: copyId }] : []),
       ...(codeBlocks.length === 1
         ? [{ name: "copyCode", text: t`Copy code`, onPress: copyCode }]
         : []),
@@ -309,6 +323,7 @@ export const MessageRow = memo(function MessageRow({
         select: t`Select text`,
         selectMessages: t`Select messages`,
         unread: t`Mark as unread`,
+        copyId: t`Copy id`,
       },
       pin: pinAction,
       reactions: MESSAGE_REACTIONS,
@@ -320,6 +335,7 @@ export const MessageRow = memo(function MessageRow({
         select: includeSelect,
         selectMessages: includeSelectMessages,
         unread: includeUnread,
+        copyId: includeCopyId,
       },
     });
     menu.push(...imageActions.map(({ name, text }) => ({ id: name, title: text })));
@@ -396,6 +412,16 @@ export const MessageRow = memo(function MessageRow({
                   },
                 ]
               : []),
+            ...(includeCopyId
+              ? [
+                  {
+                    name: "copyId",
+                    text: t`Copy id`,
+                    icon: "finger-print-outline" as const,
+                    onPress: copyId,
+                  },
+                ]
+              : []),
           ],
         ],
       });
@@ -424,6 +450,7 @@ export const MessageRow = memo(function MessageRow({
         }
         if (id === "reply") reply();
         if (id === "copy") copy();
+        if (id === "copyId") copyId();
         if (id === "quote") quote();
         if (id === "speak") speakMessage();
         if (id === "select") select();
@@ -570,7 +597,7 @@ export const MessageRow = memo(function MessageRow({
                   onOpenComputer={actions.openComputer}
                   onChoiceDismissed={onChoiceDismissed}
                   onPreviewFile={actions.previewFile}
-                  onPreviewImage={actions.previewImage}
+                  onPreviewImage={onPreviewImage}
                   imageStackMaxWidth={layout.menuMaxWidth - selectionInset}
                   peerExchange={peerExchange}
                   onOpenPeerChat={actions.openPeerChat}

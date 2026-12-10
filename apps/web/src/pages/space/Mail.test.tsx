@@ -1,0 +1,336 @@
+// @vitest-environment jsdom
+
+import type { MailLabelDto, MailThreadDetailDto, MailThreadSummaryDto } from "@rakazo/contracts";
+import type { Deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => ({
+  notifications: { subscribe: vi.fn() },
+  mail: {
+    mailboxes: vi.fn(),
+    threads: vi.fn(),
+    thread: vi.fn(),
+    setThreadState: vi.fn(),
+    labels: { list: vi.fn(), setOnThread: vi.fn() },
+  },
+}));
+vi.mock("../../lib/query/rpc", () => ({
+  rpc: api,
+  rpcForSpace: () => api,
+  createSpaceRpc: () => api,
+  selectedSpaceId: () => null,
+}));
+vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
+
+import { MailPage } from "./Mail";
+
+const labelA: MailLabelDto = {
+  id: "label-a",
+  mailboxId: "mailbox-1",
+  name: "Alpha",
+  color: null,
+  createdAt: "2026-12-01T10:00:00.000Z",
+};
+const labelB: MailLabelDto = { ...labelA, id: "label-b", name: "Beta" };
+
+function conversation(id: string, subject: string): MailThreadSummaryDto {
+  return {
+    id,
+    mailboxId: "mailbox-1",
+    subject,
+    snippet: "Numbers attached",
+    fromAddress: "sender@example.com",
+    fromName: "Sender",
+    participants: ["sender@example.com"],
+    lastMessageId: `message-${id}`,
+    lastMessageAt: "2026-12-01T10:00:00.000Z",
+    messageCount: 1,
+    unread: false,
+    archived: false,
+    hasSent: false,
+    hasAttachments: false,
+    labelIds: [],
+  };
+}
+const first = conversation("thread-1", "Quarterly report");
+const second = conversation("thread-2", "Yearly plan");
+
+function opened(summary: MailThreadSummaryDto, labels: MailLabelDto[]): MailThreadDetailDto {
+  return {
+    id: summary.id,
+    mailboxId: summary.mailboxId,
+    subject: summary.subject,
+    labels,
+    messages: [
+      {
+        id: summary.lastMessageId,
+        threadId: summary.id,
+        mailboxId: summary.mailboxId,
+        messageId: `<${summary.id}@example.com>`,
+        references: [],
+        fromAddress: summary.fromAddress,
+        fromName: summary.fromName,
+        to: ["bot@example.com"],
+        cc: [],
+        subject: summary.subject,
+        text: "Numbers attached.",
+        sent: false,
+        verified: true,
+        readAt: "2026-12-01T10:05:00.000Z",
+        archivedAt: null,
+        receivedAt: summary.lastMessageAt,
+        attachments: [],
+        labelIds: labels.map((label) => label.id),
+      },
+    ],
+  };
+}
+
+/** Query results reach components on a timer. */
+async function settle() {
+  await act(async () => {
+    await flush();
+  });
+}
+
+let client: QueryClient;
+let container: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  api.notifications.subscribe.mockReset().mockResolvedValue({
+    [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => {}) }),
+  });
+  api.mail.mailboxes.mockReset().mockResolvedValue([
+    {
+      id: "mailbox-1",
+      provider: "bot",
+      address: "bot@example.com",
+      displayName: "Reports",
+      unreadCount: 0,
+    },
+  ]);
+  api.mail.labels.list.mockReset().mockResolvedValue([labelA, labelB]);
+  api.mail.threads.mockReset().mockResolvedValue({ threads: [first, second] });
+  api.mail.thread
+    .mockReset()
+    .mockImplementation(async ({ threadId }: { threadId: string }) =>
+      opened(threadId === first.id ? first : second, []),
+    );
+  api.mail.labels.setOnThread.mockReset();
+  api.mail.setThreadState.mockReset().mockResolvedValue(undefined);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+async function renderMail() {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <MailPage />
+      </QueryClientProvider>,
+    ),
+  );
+  await onScreen(() => container.querySelector("li"));
+}
+
+/** Waits inside `act` until something is on screen. */
+async function onScreen(find: () => Element | null) {
+  await act(async () => {
+    await vi.waitFor(() => expect(find()).not.toBeNull());
+  });
+}
+
+async function click(find: () => Element | null | undefined) {
+  const element = find();
+  if (!element) throw new Error("Nothing to click");
+  await act(async () => (element as HTMLElement).click());
+}
+
+async function openConversation(subject: string) {
+  await onScreen(() => container.querySelector("li"));
+  await click(() =>
+    Array.from(container.querySelectorAll<HTMLButtonElement>("li > button")).find((button) =>
+      button.textContent?.includes(subject),
+    ),
+  );
+  // The conversation is on screen once its header actions are.
+  await onScreen(() => container.querySelector('button[aria-label="Labels"]'));
+}
+
+async function openLabels() {
+  await click(() => container.querySelector('button[aria-label="Labels"]'));
+  await onScreen(popover);
+}
+
+function popover() {
+  return document.querySelector<HTMLElement>('[data-slot="popover-content"]');
+}
+
+/** The checkbox a person ticks for a label in the open Labels popover. */
+function checkbox(name: string) {
+  const text = Array.from(popover()!.querySelectorAll("label")).find(
+    (node) => node.textContent === name,
+  );
+  return text!.parentElement!.querySelector<HTMLElement>('[role="checkbox"]')!;
+}
+
+async function tick(name: string) {
+  await click(() => checkbox(name));
+}
+
+/** Answers a label change with the labels it named, once `saving` lets it through. */
+function labelChangesWaitFor(saving: Deferred<void>) {
+  api.mail.labels.setOnThread.mockImplementation(async (input: { labelIds: string[] }) => {
+    await saving.promise;
+    return input.labelIds.map((id) => [labelA, labelB].find((label) => label.id === id));
+  });
+}
+
+/** No read of a conversation answers from now on, so only a save can change what is shown. */
+function conversationsStopAnswering() {
+  api.mail.thread.mockImplementation(() => new Promise(() => {}));
+}
+
+const labelsSent = () => api.mail.labels.setOnThread.mock.calls.map(([input]) => input.labelIds);
+
+it("sends every saved label with the next one ticked before the conversation reads again", async () => {
+  const saving = deferred<void>();
+  labelChangesWaitFor(saving);
+  await renderMail();
+  await openConversation(first.subject);
+  await openLabels();
+  conversationsStopAnswering();
+
+  await tick("Alpha");
+  await act(async () => saving.resolve());
+  await settle();
+  await tick("Beta");
+
+  expect(labelsSent()).toEqual([["label-a"], ["label-a", "label-b"]]);
+});
+
+it("holds the label checkboxes while a change saves, so a click in between is not dropped", async () => {
+  const saving = deferred<void>();
+  labelChangesWaitFor(saving);
+  await renderMail();
+  await openConversation(first.subject);
+  await openLabels();
+
+  await tick("Alpha");
+  expect(checkbox("Alpha").getAttribute("aria-disabled")).toBe("true");
+  expect(checkbox("Beta").getAttribute("aria-disabled")).toBe("true");
+
+  // The popover stays open, and a click on a held checkbox sends nothing.
+  expect(popover()).not.toBeNull();
+  await tick("Beta");
+  expect(labelsSent()).toEqual([["label-a"]]);
+
+  await act(async () => saving.resolve());
+  await settle();
+  expect(checkbox("Alpha").getAttribute("aria-disabled")).toBeNull();
+  expect(checkbox("Beta").getAttribute("aria-disabled")).toBeNull();
+});
+
+it("keeps a saved label change with the conversation it was made on", async () => {
+  const saving = deferred<void>();
+  labelChangesWaitFor(saving);
+  await renderMail();
+  await openConversation(first.subject);
+  await openLabels();
+  await tick("Alpha");
+  await click(() => container.querySelector('button[aria-label="Back"]'));
+  await openConversation(second.subject);
+  conversationsStopAnswering();
+
+  await act(async () => saving.resolve());
+  await settle();
+  await openLabels();
+  expect(checkbox("Alpha").getAttribute("aria-checked")).toBe("false");
+
+  await click(() => container.querySelector('button[aria-label="Back"]'));
+  await openConversation(first.subject);
+  expect(container.querySelector("main")?.textContent).toContain("Alpha");
+});
+
+/** Holds every conversation state change until the test lets it through. */
+function stateChangesWaitFor(saving: Deferred<void>) {
+  api.mail.setThreadState.mockImplementation(() => saving.promise);
+}
+
+const stateChangesSent = () => api.mail.setThreadState.mock.calls.map(([input]) => input);
+
+function rowButton(subject: string, label: string) {
+  return Array.from(container.querySelectorAll("li"))
+    .find((row) => row.textContent?.includes(subject))
+    ?.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+}
+
+async function press(key: string) {
+  await act(async () => {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+}
+
+/** Opens an unread conversation, whose read receipt then stays saving. */
+async function openUnread() {
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  stateChangesWaitFor(deferred<void>());
+  await renderMail();
+  await openConversation(first.subject);
+}
+
+const readThenArchived = (threadId: string) => [
+  expect.objectContaining({ threadId: first.id, read: true }),
+  expect.objectContaining({ threadId, archived: true }),
+];
+
+it("archives an open conversation with e while its read receipt is still saving", async () => {
+  await openUnread();
+
+  await press("e");
+
+  expect(stateChangesSent()).toEqual(readThenArchived(first.id));
+});
+
+it("archives an open conversation from its header while its read receipt is still saving", async () => {
+  await openUnread();
+
+  await click(() => container.querySelector('main button[aria-label="Archive"]'));
+
+  expect(stateChangesSent()).toEqual(readThenArchived(first.id));
+});
+
+it("archives another conversation from the list while a read receipt is still saving", async () => {
+  await openUnread();
+  await click(() => container.querySelector('button[aria-label="Back"]'));
+  await onScreen(() => container.querySelector("li"));
+
+  await click(() => rowButton(second.subject, "Archive"));
+
+  expect(stateChangesSent()).toEqual(readThenArchived(second.id));
+});
+
+it("stays on a conversation when e is pressed while its archive is still saving", async () => {
+  stateChangesWaitFor(deferred<void>());
+  await renderMail();
+  await openConversation(second.subject);
+  await click(() => container.querySelector('main button[aria-label="Archive"]'));
+
+  await press("e");
+
+  expect(api.mail.setThreadState).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('button[aria-label="Back"]')).not.toBeNull();
+});

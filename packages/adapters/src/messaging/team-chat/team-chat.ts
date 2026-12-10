@@ -70,6 +70,7 @@ type Conversation = {
   spaceId: string;
   botId: string;
   userId: string;
+  teamChatRules?: string | null;
   thread: { id: string } | null;
 };
 
@@ -83,7 +84,7 @@ type TeamChatMessage = {
   voiceTranscripts: Prisma.JsonValue | null;
   status: string;
   batchContext: string | null;
-  batchPrompt: string | null;
+  engagementReason?: string | null;
   threadMessageId: string | null;
   externalConversation: Conversation;
 };
@@ -147,6 +148,7 @@ const CONVERSATION = {
   spaceId: true,
   botId: true,
   userId: true,
+  teamChatRules: true,
   thread: { select: { id: true } },
 } as const;
 
@@ -346,7 +348,11 @@ export class TeamChat {
    * transaction, so a routine wake that claims it first rolls this back and the other way round.
    * A Space being deleted takes no run: the message is dropped and its transcript stays.
    */
-  async startAgentRun(externalMessageId: string, from: string[]): Promise<void> {
+  async startAgentRun(
+    externalMessageId: string,
+    from: string[],
+    options?: { prompt?: string },
+  ): Promise<void> {
     const message = await this.load(externalMessageId);
     if (!message || !from.includes(message.status)) return;
     const conversation = message.externalConversation;
@@ -363,10 +369,7 @@ export class TeamChat {
     }
     await this.mirrorTranscript(message);
     const batch = readBatchContext(message.batchContext);
-    const prompt =
-      message.batchPrompt ??
-      batch?.prompt ??
-      teamChatPrompt(conversation.provider, message.senderName, said(message));
+    const prompt = options?.prompt ?? (await this.promptFor(message, batch));
     const transcripts = await this.deps.prisma.message.findMany({
       where: {
         threadId: thread.id,
@@ -701,9 +704,9 @@ export class TeamChat {
           content: read(message),
         })),
       });
-    // Voice note words go only to the encrypted prompt column. The batch keeps the typed text,
-    // which the previous release still reads during a deploy. The judge's reason can quote the
-    // words, so it stays out of the plaintext columns too; a configured sender's reason cannot.
+    // Voice note words stay out of the plaintext batch and reason columns; the live run gets the
+    // spoken prompt in memory, and recovery rebuilds it from `batchContext.messageIds` + encrypted
+    // `voiceTranscripts`. A configured sender's reason never quotes message words.
     const heard = judged.some((message) => voiceTranscriptsOf(message).length > 0);
     const plainReason = heard && !actionable ? undefined : decision.reason;
     const promoted = await this.deps.prisma.$transaction(async (tx) => {
@@ -715,9 +718,8 @@ export class TeamChat {
           engagementReason: plainReason ?? null,
           batchContext: JSON.stringify({
             messageIds: judged.map(({ id }) => id),
-            prompt: batchPrompt((message) => message.content, heard ? undefined : decision.reason),
+            prompt: batchPrompt((message) => message.content, plainReason),
           }),
-          ...(heard ? { batchPrompt: batchPrompt(said, decision.reason) } : {}),
         },
       });
       if (claimed.count !== 1) return false;
@@ -734,7 +736,10 @@ export class TeamChat {
       });
       return true;
     });
-    if (promoted) await this.startAgentRun(trigger.id, ["received"]);
+    if (promoted)
+      await this.startAgentRun(trigger.id, ["received"], {
+        prompt: heard ? batchPrompt(said, decision.reason) : undefined,
+      });
   }
 
   /**
@@ -801,6 +806,50 @@ export class TeamChat {
     return this.deps.ambientDebounceMs ?? DEFAULT_AMBIENT_DEBOUNCE_MS;
   }
 
+  /**
+   * Builds the prompt for a run: direct messages from `said(message)`, and ambient batches from
+   * `batchContext`, rebuilding with encrypted `voiceTranscripts` when a recovered batch held audio.
+   */
+  private async promptFor(
+    message: TeamChatMessage,
+    batch: { prompt: string; messageIds: string[] } | undefined,
+  ): Promise<string> {
+    const conversation = message.externalConversation;
+    if (!batch) return teamChatPrompt(conversation.provider, message.senderName, said(message));
+    if (batch.messageIds.length === 0) return batch.prompt;
+    const rows = await this.deps.prisma.externalMessage.findMany({
+      where: { id: { in: batch.messageIds } },
+      select: { id: true, senderId: true, senderName: true, content: true, voiceTranscripts: true },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const ordered = batch.messageIds.flatMap((id) => {
+      const row = byId.get(id);
+      return row ? [row] : [];
+    });
+    if (!ordered.some((row) => voiceTranscriptsOf(row).length > 0)) return batch.prompt;
+    const rules =
+      conversation.teamChatRules ||
+      (
+        await this.deps.prisma.bot.findFirst({
+          where: { id: conversation.botId },
+          select: { teamChatRules: true },
+        })
+      )?.teamChatRules ||
+      "";
+    return teamChatAmbientPrompt({
+      provider: conversation.provider,
+      channelId: conversation.conversationId,
+      channelName: conversation.displayName,
+      rules,
+      reason: message.engagementReason ?? undefined,
+      messages: ordered.map((row) => ({
+        senderId: row.senderId,
+        senderName: row.senderName,
+        content: said(row),
+      })),
+    });
+  }
+
   private load(externalMessageId: string): Promise<TeamChatMessage | null> {
     return this.deps.prisma.externalMessage.findUnique({
       where: { id: externalMessageId },
@@ -814,7 +863,7 @@ export class TeamChat {
         voiceTranscripts: true,
         status: true,
         batchContext: true,
-        batchPrompt: true,
+        engagementReason: true,
         threadMessageId: true,
         externalConversation: { select: CONVERSATION },
       },

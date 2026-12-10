@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserProvider, ComputerObservation, SandboxProvider } from "@rakazo/adapter-kit";
+import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
 import type { ComputerCommand } from "@rakazo/contracts";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
@@ -43,6 +45,7 @@ import {
   unchangedVisualStreakAfterPageBrowser,
 } from "../../computers/screens/computer-tools.js";
 import { providerCodeFor, providerFillFor } from "../../credential-providers/external-login-use.js";
+import { credentialProxyEnvironment } from "../../credential-proxy/credential-proxy-shell.js";
 import { purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import {
   resolvePurchaseCardFill,
@@ -76,7 +79,7 @@ import { settleMsArg } from "../turn/tool-text.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { screenOpeningTool } from "./run-tool-selection.js";
-import { shellNoDisplayNotice } from "./run-tools-computer.prompt.js";
+import { shellCwdMissingError, shellNoDisplayNotice } from "./run-tools-computer.prompt.js";
 
 function appendComputerCommand(ctx: RunContext, payload: ComputerCommand) {
   const { deps, run, runId, bot, thread } = ctx;
@@ -162,7 +165,10 @@ function formatObservation(
  */
 async function screenBlocked(ctx: RunContext, look = false): Promise<string | undefined> {
   if (ctx.computer.heldForTakeover) return DESKTOP_HELD_FOR_TAKEOVER_MESSAGE;
-  if (await getActiveTeachingSession(ctx.deps.prisma, ctx.run.spaceId, ctx.run.botId)) {
+  // A member's own computer is held only by that member's lesson.
+  const { stored } = ctx.computer;
+  const teacher = stored.scope === "member" ? stored.userId : null;
+  if (await getActiveTeachingSession(ctx.deps.prisma, ctx.run.spaceId, ctx.run.botId, teacher)) {
     return "Teaching is in progress. Stop teaching before using the computer.";
   }
   const { signal } = ctx.context;
@@ -254,24 +260,15 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   // Where the page is, from the browser's own result: page text the run hides is never a URL to match.
   // A refused step reports no address, which leaves the last one the run saw.
   const raw = ctx.providers.browser;
-  const origins = new Set<string>();
-  ctx.state.resultOrigins ??= new Map();
-  ctx.state.resultOrigins.set(call.executionId, origins);
   const seen = <T extends { url?: string; ok?: boolean; uncertain?: boolean; error?: string }>(
     result: T,
   ) => {
-    // What a step shows without naming its page, and what a failed one shows (such as a dialog's
-    // message), may come from the page shown before it: an unknown site when the run never saw it.
-    const before = ctx.state.pageUrlUncertain ? "" : (ctx.state.pageUrl ?? "");
     // A failed or unsure step may have moved the page, and reports the page it asked for, not the
     // one the browser shows; only a step that went through says where the page now is.
     const unsure = result.ok === false || result.uncertain === true;
     if (result.url) ctx.state.pageUrl = result.url;
     if (unsure) ctx.state.pageUrlUncertain = true;
     else if (result.url) ctx.state.pageUrlUncertain = false;
-    const failed = unsure || result.error !== undefined;
-    for (const page of [result.url || before, ...(failed ? [before] : [])])
-      if (page !== "about:blank") origins.add(URL.canParse(page) ? new URL(page).origin : "");
     return result;
   };
   const pageUrlTrackingBrowser: BrowserProvider = {
@@ -641,6 +638,10 @@ export const computerTools: ToolHandlers = {
         (sandboxKindCapabilities(computer.kind).nativeShell
           ? await deps.sandbox.environment?.(computer, context)
           : undefined);
+      // Only a Linux shell goes through the credential proxy, never a person's own desktop.
+      const proxied = shellEnvironment
+        ? { env: commandEnvironment.env }
+        : await credentialProxyEnvironment(ctx, computer, commandEnvironment.env);
       // The computer is sent the command with its variables here, so each is a use from then on,
       // recorded once the command answers, fails or runs on. One stopped before this got none.
       const observed = await observeShellCommand(
@@ -662,8 +663,7 @@ export const computerTools: ToolHandlers = {
                   command,
                 ],
             cwd,
-            env:
-              Object.keys(commandEnvironment.env).length > 0 ? commandEnvironment.env : undefined,
+            env: Object.keys(proxied.env).length > 0 ? proxied.env : undefined,
             unsetEnv: commandEnvironment.unsetEnv,
             timeoutMs: sandboxCommandTimeoutMs(),
           },
@@ -705,7 +705,7 @@ export const computerTools: ToolHandlers = {
           stderr: observed.result.stderr,
           code: null,
           running: true,
-          notice: SHELL_STILL_RUNNING_NOTICE,
+          notice: [SHELL_STILL_RUNNING_NOTICE, proxied.notice].filter(Boolean).join(" "),
         });
         if (isRunningShellCommand(returned)) observer?.onShellStillRunning?.(completion);
         return returned;
@@ -722,11 +722,20 @@ export const computerTools: ToolHandlers = {
         redacted.code && NO_DISPLAY_OUTPUT.test(`${redacted.stderr}\n${redacted.stdout}`)
           ? screenOpeningTool(ctx.tools.offered)
           : undefined;
-      return call.finish(
-        screenTool ? { ...redacted, notice: shellNoDisplayNotice(screenTool) } : redacted,
-      );
+      const notice = [screenTool && shellNoDisplayNotice(screenTool), proxied.notice]
+        .filter(Boolean)
+        .join(" ");
+      return call.finish(notice ? { ...redacted, notice } : redacted);
     } catch (error) {
       await recordFailure(error);
+      if (error instanceof SandboxCwdMissingError) {
+        const home =
+          ctx.computer.mode === "team"
+            ? path.posix.join(error.workspace, teamBotWorkspaceDirectory(bot.id))
+            : error.workspace;
+        const requested = redactSecrets(String(args.cwd ?? "."), ctx.secrets);
+        return call.finish({ error: shellCwdMissingError(requested, home) });
+      }
       throw error;
     }
   },

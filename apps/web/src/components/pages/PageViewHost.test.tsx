@@ -11,10 +11,6 @@ import { createPageSession, PagesProvider } from "../../lib/pages/pages";
 import { PageNotice } from "./PageNotice";
 import { PageViewHost } from "./PageViewHost";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ i18n: { locale: "en" }, t: String.raw }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("../../lib/query/query", () => ({
   useSave: () => ({ pending: false, error: null }),
   useSpaceQueries: () => ({

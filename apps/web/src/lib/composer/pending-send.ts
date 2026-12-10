@@ -4,6 +4,8 @@ import type { ReplyQuote, ThreadMessage } from "@rakazo/contracts";
 export type PendingSend = {
   /** The bot or group id the send went to. */
   threadKey: string;
+  /** The bot's chat it was sent in, so a bot that moves this person shows it in that chat only. */
+  threadId?: string;
   clientNonce: string;
   text: string;
   /** The chat's newest message seq when the send began. */
@@ -94,7 +96,9 @@ export function withPendingSends(
   threadId: string | undefined,
   meId: string | undefined,
 ): ThreadMessage[] {
-  const inChat = pending.filter((send) => send.threadKey === threadKey);
+  const inChat = pending.filter(
+    (send) => send.threadKey === threadKey && (!send.threadId || send.threadId === threadId),
+  );
   if (!inChat.length || !threadId) return messages;
   const unmatched = unmatchedSends(messages, inChat, meId);
   if (!unmatched.length) return messages;

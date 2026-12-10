@@ -19,6 +19,7 @@ import {
   splitToolHistory,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { assertBotChatOpen } from "../bots/member-threads.js";
 import type { RosterChange } from "../bots/roster-changes.js";
 import {
   followRosterChanges,
@@ -38,6 +39,12 @@ import {
 import { contentEncryptionOf, loadSpaceContentKeys } from "../encryption/content-encryption.js";
 import { cancelRunsInTransaction, conversationRunsWhere } from "../runs/cancel-runs.js";
 import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
+import type { RoutineItemNote } from "../runs/routine-items.js";
+import {
+  finalizeRoutineItems,
+  lockRoutineItemScope,
+  prepareRoutineItemCommit,
+} from "../runs/routine-items.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
 import { isRunResponse, readRunTimingFields } from "../runs/run-timing.js";
 import { RUN_TURN_CHECKPOINT_KIND } from "../runs/run-turn-checkpoint.js";
@@ -128,6 +135,11 @@ export interface ThreadEvents {
   ): AsyncGenerator<ChatAlert>;
   publishRosterChange?(change: RosterChange): Promise<void>;
   followRosterChanges?(userId: string, signal?: AbortSignal): AsyncGenerator<void>;
+  followSpaceRosterChanges?(
+    spaceId: string,
+    userId: string,
+    signal?: AbortSignal,
+  ): AsyncGenerator<void>;
   publishSpaceChange?(spaceId: string, kind: SpaceChangeKind): Promise<void>;
   followSpaceChanges?(spaceId: string, signal?: AbortSignal): AsyncGenerator<SpaceChangeKind>;
   publishOrganizationChange?(
@@ -146,7 +158,9 @@ export interface ThreadEvents {
   /** Tells followers about a committed event. Never rejects: failures are only logged. */
   notify(threadId: string, seq: number, firstResponseRunId?: string): Promise<void>;
   pauseRunForInput(input: PauseRunForInput): Promise<FinalizeRunResult | false>;
-  pauseRunForTakeover(input: PauseRunForTakeover): Promise<boolean | { continuationRunId: string }>;
+  pauseRunForTakeover(
+    input: PauseRunForTakeover,
+  ): Promise<boolean | { continuationRunId: string; waiting?: true }>;
   sendUserMessage(input: SendUserMessageInput): Promise<SendUserMessageResult>;
   follow(threadId: string, cursor: number, signal?: AbortSignal): AsyncGenerator<ProductEvent>;
 }
@@ -157,6 +171,8 @@ export interface ClearThreadInput {
   /** Event author and the bot-scoped target for one-to-one chats. */
   botId: string;
   groupId?: string;
+  /** The member whose private chat with the bot this is; only they clear it. */
+  memberUserId?: string;
 }
 
 export interface ClearThreadResult {
@@ -189,6 +205,7 @@ export type FinalizeRunInput = FinalizeRunBase &
         /** Steps may carry their tool and kept calls; they are stored apart from the blocks. */
         blocks: MessageBlock[];
         markUnread?: boolean;
+        routineItemNotes?: readonly RoutineItemNote[];
         /** The runtime's record of the turn as sent, kept with the reply's tool history. */
         transcript?: string;
       }
@@ -274,6 +291,13 @@ export function createThreadEvents(
     ...(realtime && {
       followRosterChanges: (userId, signal) =>
         followRosterChanges(realtime, userId, () => loadRosterScope(prisma, userId), signal),
+      followSpaceRosterChanges: (spaceId, userId, signal) =>
+        followRosterChanges(
+          realtime,
+          userId,
+          async () => ({ spaceIds: [spaceId], threadIds: [] }),
+          signal,
+        ),
       followSpaceChanges: (spaceId, signal) => followSpaceChanges(realtime, spaceId, signal),
       followOrganizationChanges: (userId, signal) =>
         followOrganizationChanges(realtime, userId, signal),
@@ -316,7 +340,11 @@ export async function clearThread(
       where: {
         id: input.threadId,
         spaceId: input.spaceId,
-        ...(input.groupId ? { groupId: input.groupId } : { botId: input.botId }),
+        ...(input.groupId
+          ? { groupId: input.groupId }
+          : input.memberUserId
+            ? { memberBotId: input.botId, memberUserId: input.memberUserId }
+            : { botId: input.botId }),
       },
       // Takes the thread's row lock, as every message writer does; nothing in it changes.
       data: { nextMessageSeq: { increment: 0 } },
@@ -528,6 +556,7 @@ export async function sendUserMessage(
                 trigger: true,
                 status: true,
                 userId: true,
+                leaseFence: true,
                 sourceMessage: { select: { id: true, blocks: true } },
               },
             })
@@ -614,6 +643,19 @@ export async function sendUserMessage(
               : {}),
           },
         });
+        if (!held && input.trigger === "messaging" && busy.status === "waiting_takeover") {
+          // A fresh same-conversation chat reply can run a screen-restricted turn while the user
+          // still holds the screen; preserve any existing retry delay and never answer takeover.
+          await tx.run.updateMany({
+            where: {
+              id: busy.id,
+              status: "waiting_takeover",
+              leaseFence: busy.leaseFence,
+              wakeAt: null,
+            },
+            data: { wakeAt: new Date() },
+          });
+        }
         await tx.message.update({ where: { id: message.id }, data: { runId: busy.id } });
       }
       if (
@@ -621,6 +663,8 @@ export async function sendUserMessage(
         !(await input.claim(tx, { messageId: message.id, runId: run?.id ?? busy?.id ?? null }))
       )
         throw new SendClaimLostError();
+      // After the claim, so a caller's own chat check reports a move first.
+      await assertBotChatOpen(tx, input.threadId);
       const event = await appendEventInTransaction(tx, {
         spaceId: input.spaceId,
         threadId: input.threadId,
@@ -826,7 +870,13 @@ async function finalizeRunOnce(
   firstResponse: boolean;
 } | null> {
   await loadSpaceContentKeys(prisma, input.spaceId);
+  const routineItems = await prepareRoutineItemCommit(
+    prisma,
+    input.spaceId,
+    input.outcome === "completed" ? input.routineItemNotes : undefined,
+  );
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const itemScope = routineItems ? await lockRoutineItemScope(tx, input.runId) : undefined;
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     let writableRun: { startedAt: Date | null; userId: string } | undefined;
     try {
@@ -925,6 +975,8 @@ async function finalizeRunOnce(
       });
       firstResponse = response.firstResponse;
     }
+    if (itemScope && routineItems)
+      await finalizeRoutineItems(tx, itemScope, routineItems, replyBlocks, now);
     const lastEvent = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
       threadId: input.threadId,

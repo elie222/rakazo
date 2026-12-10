@@ -62,7 +62,6 @@ interface ExternalMessageRow {
   engagementReason: string | null;
   judgedAt: Date | null;
   batchContext: string | null;
-  batchPrompt: string | null;
   threadMessageId: string | null;
   runId: string | null;
   createdAt: Date;
@@ -203,7 +202,6 @@ function setup(
       engagementReason: null,
       judgedAt: null,
       batchContext: null,
-      batchPrompt: null,
       voiceTranscripts: null,
       threadMessageId: null,
       runId: null,

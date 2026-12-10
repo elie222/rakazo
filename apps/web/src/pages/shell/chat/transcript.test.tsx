@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ThreadMessage } from "@rakazo/contracts";
 import { foldPeerReplies } from "@rakazo/core";
-import type { ComponentProps, ReactNode, RefObject } from "react";
+import type { ComponentProps, RefObject } from "react";
 import { act } from "react";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
@@ -10,19 +10,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
 import { useShellShortcuts } from "../shell-shortcuts";
 import { Transcript } from "./transcript";
-
-const stableT = (strings: TemplateStringsArray, ...values: unknown[]) =>
-  String.raw(strings, ...values);
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({ t: stableT }),
-}));
-
-vi.mock("@lingui/core/macro", () => ({
-  plural: (count: number, forms: { one: string; other: string }) =>
-    (count === 1 ? forms.one : forms.other).replace("#", String(count)),
-}));
 
 vi.mock("../../../lib/query/rpc", () => ({ rpc: {} }));
 

@@ -10,7 +10,6 @@ import {
   RunHistoryWriteError,
 } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
 import {
   loadBotMessageContext,
@@ -18,10 +17,12 @@ import {
   returnBotMessageOutcome,
   returnDelegatedReplyQuietly,
 } from "../../messaging/bot-messages.js";
+import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import type * as ModelVisionModule from "../../models/model-vision.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
   messagesModeReplyGuidance,
+  replyGuidanceForOfferedTools,
 } from "../assembly/run-replies.prompt.js";
 import { PEER_NOTHING_NEW_REPLY } from "../assembly/silent-reply.js";
 import type * as RunNotificationsModule from "../lifecycle/run-notifications.js";
@@ -29,13 +30,11 @@ import { notifyRun } from "../lifecycle/run-notifications.js";
 import { userProgressClientNonce } from "../lifecycle/user-progress.js";
 import { createJobReconciler } from "../wakeups/job-reconciler.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal),
+);
 
 const vision = vi.hoisted(() => ({ seesImages: false }));
 vi.mock("../../models/model-vision.js", async (importOriginal) => ({
@@ -104,6 +103,11 @@ async function runTurn(
     repliesToRequest?: boolean;
     /** The run is in the bot's own chat, where a delegated request's answer can stay quiet. */
     ownThread?: boolean;
+    /**
+     * The run answers a team chat thread through a stub chat app that accepts `sends` posts
+     * (all by default); `earlierBroadcast` is a broadcast an attempt before a restart sent.
+     */
+    teamChat?: { sends?: number; earlierBroadcast?: boolean };
   } = {},
 ) {
   vi.mocked(loadBotMessageContext).mockResolvedValue({
@@ -115,6 +119,7 @@ async function runTurn(
     hop: 1,
     repliesToRequest: options.repliesToRequest ?? false,
     repliesToOwnRequest: options.repliesToRequest ?? false,
+    repliesToOwnUpdate: false,
   });
   const run = {
     id: "run-1",
@@ -170,6 +175,26 @@ async function runTurn(
   });
   const messages: { blocks: MessageBlock[] }[] = [];
   const savedEvents: AppendEventInput[] = [];
+  const teamChatConversation = options.teamChat
+    ? { id: "conv-1", provider: "team", conversationId: "team:C1", thread: { id: run.threadId } }
+    : null;
+  const teamChatPosts: { id: string; idempotencyKey: string; providerHandle: string }[] = [];
+  let teamChatSendsLeft = options.teamChat?.sends ?? Number.POSITIVE_INFINITY;
+  const teamChatSurface = {
+    platforms: () => [
+      {
+        provider: "team",
+        capabilities: { direct: true, groups: true, receipt: null, broadcastReply: true },
+        // Parts of at most 10 characters, so a longer reply splits.
+        outbound: { split: (body: string) => body.match(/.{1,10}/g) ?? [] },
+      },
+    ],
+    sendToThread: vi.fn(async () => {
+      if (teamChatSendsLeft <= 0) throw new Error("chat app unavailable");
+      teamChatSendsLeft -= 1;
+      return { handle: "2.001" };
+    }),
+  };
   let failMessage = options.failMessageOnce;
   const prisma = {
     space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
@@ -221,8 +246,10 @@ async function runTurn(
         nextMessageSeq: messages.length + 1,
         nextEventSeq: savedEvents.length + 1,
       })),
+      findUnique: vi.fn(async () => ({ externalConversationId: teamChatConversation?.id ?? null })),
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.threadId,
+        externalConversationId: teamChatConversation?.id ?? null,
         botId: options.ownThread ? run.botId : null,
         groupId: options.group ? "group-1" : null,
         historyCompactionSummary: null,
@@ -312,11 +339,41 @@ async function runTurn(
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
+    externalConversation: {
+      findFirst: vi.fn(async () => teamChatConversation),
+      findUnique: vi.fn(async () => null),
+    },
+    externalMessage: {
+      findFirst: vi.fn(async () =>
+        teamChatConversation
+          ? {
+              id: "external-1",
+              providerEventId: "1.001",
+              replyThreadId: "1.001",
+              kind: "mention",
+              senderId: "member-1",
+              senderIsBot: false,
+            }
+          : null,
+      ),
+    },
+    messagingOutbound: {
+      findMany: vi.fn(async ({ where }: { where: { idempotencyKey: { in: string[] } } }) =>
+        teamChatPosts.filter((post) => where.idempotencyKey.in.includes(post.idempotencyKey)),
+      ),
+      upsert: vi.fn(async ({ create }: { create: { idempotencyKey: string } }) => {
+        const post = { id: `out-${teamChatPosts.length + 1}`, providerHandle: "2.001", ...create };
+        teamChatPosts.push(post);
+        return post;
+      }),
+    },
     externalEffect: {
+      count: vi.fn(async () => (options.teamChat?.earlierBroadcast ? 1 : 0)),
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
       findUnique: vi.fn(async () => null),
@@ -359,47 +416,46 @@ async function runTurn(
     deliverRun: vi.fn(async (_runId: string, _options?: { progress?: boolean }) => undefined),
   };
   vision.seesImages = options.graphical ?? false;
-  const executor = createRunExecutor({
-    deploymentModelKey: "fixture-model-key",
-    prisma,
-    runtime: {
-      describe: () => ({ capabilities: { scripted: false } }),
-      run: runtimeRun,
-    },
-    sandbox: {
-      describe: () => ({ capabilities: { graphical: options.graphical ?? false } }),
-      observe: async () => ({
-        frameId: "frame-1",
-        width: 1,
-        height: 1,
-        image: new Uint8Array([0]),
-      }),
-      writeFile: vi.fn(async () => undefined),
-      async *exportWorkspace() {
-        yield* [];
+  const executor = createRunExecutor(
+    executorDeps({
+      deploymentModelKey: "fixture-model-key",
+      prisma,
+      runtime: fakeRuntime(runtimeRun),
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: options.graphical ?? false } }),
+        observe: async () => ({
+          frameId: "frame-1",
+          width: 1,
+          height: 1,
+          image: new Uint8Array([0]),
+        }),
+        writeFile: vi.fn(async () => undefined),
+        async *exportWorkspace() {
+          yield* [];
+        },
       },
-    },
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    events: { append, finalizeRun, pauseRunForInput, notify: vi.fn(async () => undefined) },
-    jobs,
-    messagingDelivery,
-    secrets,
-    ...(options.graphical
-      ? {
-          browser: {
-            describe: () => ({ capabilities: { page: true } }),
-            snapshot: async () => ({
-              url: "https://example.test/",
-              title: "Example",
-              tree: "",
-              elements: [],
-            }),
-          },
-        }
-      : {}),
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+      events: { append, finalizeRun, pauseRunForInput, notify: vi.fn(async () => undefined) },
+      jobs,
+      messagingDelivery,
+      secrets,
+      ...(options.teamChat
+        ? { messaging: { hasIdentity: async () => false, surface: teamChatSurface } }
+        : {}),
+      ...(options.graphical
+        ? {
+            browser: {
+              describe: () => ({ capabilities: { page: true } }),
+              snapshot: async () => ({
+                url: "https://example.test/",
+                title: "Example",
+                tree: "",
+                elements: [],
+              }),
+            },
+          }
+        : {}),
+    }),
+  );
 
   await executor.continueRun(run.id, "worker-1");
   expect(runtimeRun).toHaveBeenCalled();
@@ -415,6 +471,7 @@ async function runTurn(
     runtimeRun,
     run,
     messagingDelivery,
+    teamChatSurface,
   };
 }
 
@@ -1200,6 +1257,15 @@ describe("messages mode", () => {
     expect(instructions(chat)).not.toContain(messagesModeReplyGuidance());
   });
 
+  it("sends long answers as messages when the bot cannot save pages", () => {
+    const guidance = replyGuidanceForOfferedTools(
+      messagesModeReplyGuidance(),
+      new Set(["save_page"]),
+    );
+    expect(guidance).not.toContain("save_page");
+    expect(guidance).toContain("as separate messages");
+  });
+
   it("keeps text before and between steps on the steps, even on a long turn", async () => {
     const { finalizeRun, messages } = await runTurn(
       "All done.",
@@ -1299,6 +1365,32 @@ describe("messages mode", () => {
     });
     expect(sentTexts(messages)).toEqual(["The total is 4."]);
     expect(finalText(finalizeRun)).toBe("");
+  });
+
+  it("drops a final text that repeats the last message the person got", async () => {
+    const { finalizeRun, messages } = await runTurn("", false, undefined, [], "fyi", {
+      ...messagesMode,
+      runtime: async function* (request) {
+        yield { type: "tool", name: "message_user", args: {}, executionId: "call-1" };
+        await request.executeTool!("message_user", { message: "The total is 4." }, "call-1");
+        yield { type: "text", text: "The total is 4.\n" };
+        yield { type: "done", text: "" };
+      },
+    });
+    expect(sentTexts(messages)).toEqual(["The total is 4."]);
+    expect(finalText(finalizeRun)).toBe("");
+
+    const asked = await runTurn("", false, undefined, [], "fyi", {
+      ...messagesMode,
+      runtime: async function* (request) {
+        yield { type: "tool", name: "message_user", args: {}, executionId: "call-1" };
+        await request.executeTool!("message_user", { message: "The total is 4." }, "call-1");
+        yield { type: "steered", fromRunUser: true };
+        yield { type: "text", text: "The total is 4." };
+        yield { type: "done", text: "" };
+      },
+    });
+    expect(finalText(asked.finalizeRun)).toBe("The total is 4.");
   });
 
   it("stays silent when the model chose silence", async () => {
@@ -2033,14 +2125,237 @@ describe("a stray NO_RESPONSE on runs that must reply", () => {
     },
   );
 
-  it("leaves a sentinel-only user reply as it is today", async () => {
+  const broadcastThenSentinel = (message: string): AgentRuntimeEvent[] => [
+    { type: "tool", name: BROADCAST_TEAM_CHAT_REPLY, args: { message }, executionId: "call-1" },
+    { type: "text", text: "NO_RESPONSE" },
+    { type: "done", text: "NO_RESPONSE" },
+  ];
+  const streamedSentinel = (append: Awaited<ReturnType<typeof runTurn>>["append"]) =>
+    JSON.stringify(
+      append.mock.calls.map(([event]) => event).filter((event) => event.type === "thread.progress"),
+    ).includes("NO_RESPONSE");
+
+  it.each([
+    ["shared its answer to the channel", "Shipped", undefined, 1],
+    [
+      "shared the first part of its answer before a later part failed",
+      "Shipped it all today",
+      1,
+      2,
+    ],
+  ])("ends silently on the sentinel after the run %s", async (_label, message, sends, posts) => {
+    const { finalizeRun, append, teamChatSurface } = await runTurn(
+      "",
+      false,
+      undefined,
+      [],
+      "fyi",
+      {
+        trigger: "messaging",
+        directChat: true,
+        executeTools: true,
+        teamChat: { sends },
+        runtimeEvents: broadcastThenSentinel(message),
+      },
+    );
+    expect(teamChatSurface.sendToThread).toHaveBeenCalledTimes(posts);
+    expect(savedText(finalizeRun)).toBe("");
+    expect(streamedSentinel(append)).toBe(false);
+  });
+
+  it("ends silently on the sentinel when an attempt before a restart shared the answer", async () => {
     const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      trigger: "messaging",
+      directChat: true,
+      teamChat: { earlierBroadcast: true },
       runtimeEvents: [
         { type: "text", text: "NO_RESPONSE" },
         { type: "done", text: "NO_RESPONSE" },
       ],
     });
-    expect(savedText(finalizeRun)).toBe("NO_RESPONSE");
+    expect(savedText(finalizeRun)).toBe("");
+  });
+
+  it.each(["user", "follow_up", "helper_result"] as const)(
+    "never persists or streams a bare NO_RESPONSE sentinel on %s runs",
+    async (trigger) => {
+      const { finalizeRun, append } = await runTurn("", false, undefined, [], "fyi", {
+        trigger,
+        runtimeEvents: [
+          { type: "text", text: "NO_RESPONSE" },
+          { type: "done", text: "NO_RESPONSE" },
+        ],
+      });
+      expect(savedText(finalizeRun)).not.toContain("NO_RESPONSE");
+      expect(
+        append.mock.calls.filter(
+          ([event]) =>
+            event.type === "thread.progress" && JSON.stringify(event).includes("NO_RESPONSE"),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it("drops a trailing bare NO_RESPONSE with no extra bubble after a mid-turn message", async () => {
+    const { finalizeRun } = await runTurn("", false, "", [], "fyi", {
+      trigger: "helper_result",
+      priorProgressText: "All three summaries are ready.",
+      runtimeEvents: [
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "done", text: "NO_RESPONSE" },
+      ],
+    });
+    expect(finalizeRun).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "completed", blocks: [] }),
+    );
+  });
+
+  it("still posts a short completed answer like NO before a steered follow-up", async () => {
+    const { messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Let me explain why." },
+        { type: "done", text: "Let me explain why." },
+      ],
+    });
+    expect(messages).toEqual([expect.objectContaining({ blocks: [{ kind: "text", text: "NO" }] })]);
+    expect(savedText(finalizeRun)).toBe("Let me explain why.");
+  });
+
+  it("consumes bare NO_RESPONSE on steering so it does not leak into live progress or later interim messages", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 10_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "First real answer." },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Second real answer." },
+        { type: "done", text: "Second real answer." },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([
+      expect.objectContaining({ blocks: [{ kind: "text", text: "First real answer." }] }),
+    ]);
+    expect(savedText(finalizeRun)).toBe("Second real answer.");
+  });
+
+  it.each([
+    [
+      "before an answer",
+      [
+        { type: "text" as const, text: "NO_RESPONSE" },
+        { type: "turn" as const },
+        { type: "text" as const, text: "Actual answer." },
+        { type: "done" as const, text: "Actual answer." },
+      ],
+    ],
+    [
+      "after an answer",
+      [
+        { type: "text" as const, text: "Actual answer." },
+        { type: "turn" as const },
+        { type: "text" as const, text: "NO_RESPONSE" },
+        { type: "done" as const, text: "NO_RESPONSE" },
+      ],
+    ],
+  ])(
+    "does not flash bare NO_RESPONSE in live progress %s across a turn boundary",
+    async (_label, runtimeEvents) => {
+      let now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+      const { savedEvents, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+        runtimeEvents,
+      }).finally(() => clock.mockRestore());
+
+      const progressTexts = savedEvents
+        .filter((event) => event.type === "thread.progress")
+        .map((event) => JSON.stringify(event.payload));
+      expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+      expect(savedText(finalizeRun)).toBe("Actual answer.");
+    },
+  );
+
+  it("does not save bare NO_RESPONSE as a mid-turn interim message before a tool call", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO_RESPONSE" },
+        {
+          type: "tool",
+          name: "read_file",
+          args: { path: "notes.md" },
+          executionId: "tool-1",
+        },
+        { type: "done", text: "" },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([]);
+    expect(savedText(finalizeRun)).toBe("");
+    expect(JSON.stringify(finalizeRun.mock.calls)).not.toContain("NO_RESPONSE");
+  });
+
+  it("drops a bare NO_RESPONSE turn between two real answers and before steering", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 10_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "First answer." },
+        { type: "turn" },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "turn" },
+        { type: "text", text: "Second answer." },
+        { type: "turn" },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Follow-up answer." },
+        { type: "done", text: "Follow-up answer." },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([
+      expect.objectContaining({
+        blocks: [{ kind: "text", text: "First answer.\n\nSecond answer." }],
+      }),
+    ]);
+    expect(savedText(finalizeRun)).toBe("Follow-up answer.");
+  });
+
+  it("records explicitNoResponse when consuming NO_RESPONSE at a turn boundary so routines do not post stale held notes", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      trigger: "routine",
+      runtimeEvents: [
+        { type: "text", text: "Checking data" },
+        {
+          type: "tool",
+          name: "read_file",
+          args: { path: "notes.md" },
+          executionId: "tool-1",
+        },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "turn" },
+        { type: "done", text: "Checking dataNO_RESPONSE" },
+      ],
+    });
+    expect(savedText(finalizeRun)).toBe("");
+    expect(JSON.stringify(finalizeRun.mock.calls)).not.toContain("Checking data");
   });
 });
 

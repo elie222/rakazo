@@ -1,7 +1,12 @@
 import path from "node:path";
-import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ComputerFileEntry,
+  ComputerRef,
+  SandboxProvider,
+} from "@rakazo/adapter-kit";
 import { isSandboxProviderOutage, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
-import type { ComputerMode } from "@rakazo/contracts";
+import type { ComputerMode, MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
 import { inferAttachmentMimeType, redactSecrets } from "@rakazo/core";
 import { PLOT_TOOL_GUIDE, searchChartCatalog } from "@rakazo/core/plot-catalog";
@@ -13,7 +18,7 @@ import {
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
 import { imageToolResult, isToolImage, TOOL_IMAGE_MAX_BYTES } from "../media/tool-result-image.js";
-import { publishMessage } from "../runs/assembly/run-messages.js";
+import { publishOrReplaceRunBlock } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import { attachWorkspaceFileToThread } from "../storage/thread-artifacts.js";
@@ -206,14 +211,14 @@ export async function listFilesFromTool(
   sandbox: SandboxProvider,
   workspace: RunWorkspace,
   args: Record<string, unknown>,
+  listStoppedFiles?: (storedPath: string) => Promise<ComputerFileEntry[] | undefined>,
 ) {
   const { botId, computerMode, computer, context, runSecrets } = workspace;
   const requestedPath = String(args.path ?? "");
-  const entries = await sandbox.listFiles(
-    await computer(),
-    resolveBotWorkspacePath(computerMode, botId, requestedPath),
-    context,
-  );
+  const storedPath = resolveBotWorkspacePath(computerMode, botId, requestedPath);
+  const entries =
+    (await listStoppedFiles?.(storedPath)) ??
+    (await sandbox.listFiles(await computer(), storedPath, context));
   return {
     path: requestedPath,
     entries: entries.map((entry) => ({
@@ -275,6 +280,99 @@ export async function readFileFromTool(
   return readFileRangeResult(filePath, redactSecrets(decoded, runSecrets), args);
 }
 
+const PLOTTED_CHANNELS = ["x", "x1", "x2", "y", "y1", "y2", "fx", "fy"] as const;
+const SERIES_CHANNELS = ["fill", "stroke", "z", "r", "symbol"] as const;
+
+function normalizedChartTitle(spec: unknown): string | undefined {
+  if (!spec || typeof spec !== "object" || !("title" in spec)) return undefined;
+  const title = (spec as { title?: unknown }).title;
+  if (typeof title !== "string") return undefined;
+  const normalized = title.trim().replace(/\s+/g, " ").toLowerCase();
+  return normalized || undefined;
+}
+
+function rowColumns(data: unknown): Set<string> {
+  const columns = new Set<string>();
+  if (!Array.isArray(data)) return columns;
+  for (const row of data) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+    for (const key of Object.keys(row as Record<string, unknown>)) {
+      columns.add(key);
+    }
+  }
+  return columns;
+}
+
+function chartPlottedFields(spec: unknown, data?: unknown): string | undefined {
+  if (!spec || typeof spec !== "object" || !("marks" in spec)) return undefined;
+  const marks = (spec as { marks?: unknown }).marks;
+  if (!Array.isArray(marks)) return undefined;
+  const columns = rowColumns(data);
+  const fields = new Set<string>();
+  for (const mark of marks) {
+    if (!mark || typeof mark !== "object" || !("options" in mark)) continue;
+    const options = (mark as { options?: unknown }).options;
+    if (!options || typeof options !== "object") continue;
+    for (const channel of PLOTTED_CHANNELS) {
+      const value = (options as Record<string, unknown>)[channel];
+      if (typeof value === "string" && value.trim()) {
+        fields.add(`${channel}:${value.trim()}`);
+      }
+    }
+    // Include series/grouping channels only when bound to a data column, so static color
+    // tweaks (e.g. "steelblue" -> "#2563eb") still match as visual redraws.
+    for (const channel of SERIES_CHANNELS) {
+      const value = (options as Record<string, unknown>)[channel];
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (trimmed && columns.has(trimmed)) {
+          fields.add(`${channel}:${trimmed}`);
+        }
+      }
+    }
+  }
+  if (fields.size === 0) return undefined;
+  return [...fields].sort().join("|");
+}
+
+function chartDataKey(data: unknown): string | undefined {
+  if (!Array.isArray(data) || data.length === 0) return undefined;
+  return JSON.stringify(data);
+}
+
+/**
+ * Whether an earlier chart block in the same run represents the same chart being redrawn.
+ * Matches only `chart` blocks (never ordinary `image` attachments) by normalized title,
+ * explicit filename, or identical non-empty data and plotted axis/facet/series fields.
+ */
+export function matchesRunChart(
+  existing: MessageBlock,
+  target: {
+    name: string;
+    explicitName: boolean;
+    title?: string;
+    dataKey?: string;
+    plottedFields?: string;
+  },
+): boolean {
+  if (existing.kind !== "chart") return false;
+  if (target.title !== undefined && normalizedChartTitle(existing.spec) === target.title) {
+    return true;
+  }
+  if (target.explicitName && existing.name === target.name) {
+    return true;
+  }
+  if (
+    target.dataKey !== undefined &&
+    target.plottedFields !== undefined &&
+    chartPlottedFields(existing.spec, existing.data) === target.plottedFields &&
+    chartDataKey(existing.data) === target.dataKey
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /** render_plot: returns the chart guide or catalog, or renders a chart into the workspace and chat. */
 export async function renderPlotFromTool(
   deps: ExecutorDeps,
@@ -325,8 +423,9 @@ export async function renderPlotFromTool(
     const svg = renderPlotSpecToSvg(args.spec as PlotSpec, rows, new JSDOM("").window.document);
     checkingSpec = false;
     const png = await plotSvgToPng(svg);
-    const outPath =
-      typeof args.path === "string" && args.path ? args.path : `charts/plot-${Date.now()}.png`;
+    const explicitPath =
+      typeof args.path === "string" && args.path.trim() ? args.path.trim() : undefined;
+    const outPath = explicitPath ?? `charts/plot-${Date.now()}.png`;
     workspace.markDirty();
     await deps.sandbox.writeFile(
       await computer(),
@@ -337,24 +436,34 @@ export async function renderPlotFromTool(
       context,
     );
     let attached = false;
-    const chartName = outPath.split("/").pop() ?? "chart";
+    const chartName = path.posix.basename(outPath.replace(/\\/g, "/")) || "chart";
     const chartRows = rows ?? (args.spec as { data?: unknown[] }).data ?? [];
     const chartSpec = { ...(args.spec as Record<string, unknown>) };
     delete chartSpec.data;
+    const chartTarget = {
+      name: chartName,
+      explicitName: explicitPath !== undefined,
+      title: normalizedChartTitle(chartSpec),
+      dataKey: chartDataKey(chartRows),
+      plottedFields: chartPlottedFields(chartSpec, chartRows),
+    };
     const chartFits =
       Array.isArray(chartRows) &&
       JSON.stringify({ spec: chartSpec, data: chartRows }).length <= 200_000;
     if (args.attach !== false && chartFits) {
       // Live inline chart: the client re-renders the validated spec
       // and the PNG stays on disk as the exportable copy.
-      await publishMessage(deps, run, "bot", [
+      await publishOrReplaceRunBlock(
+        deps,
+        run,
         {
           kind: "chart",
           name: chartName,
           spec: chartSpec,
           data: chartRows,
         },
-      ]);
+        (existing) => matchesRunChart(existing, chartTarget),
+      );
       attached = true;
     } else if (args.attach !== false && deps.artifacts) {
       const result = await attachWorkspaceFileToThread(
@@ -375,7 +484,9 @@ export async function renderPlotFromTool(
           operationId: executionId,
         },
       );
-      await publishMessage(deps, run, "bot", [result.block]);
+      await publishOrReplaceRunBlock(deps, run, result.block, (existing) =>
+        matchesRunChart(existing, chartTarget),
+      );
       attached = true;
     }
     return finish({ ok: true, path: outPath, attached });

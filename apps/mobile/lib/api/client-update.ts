@@ -7,6 +7,7 @@ import {
   formatClientBuild,
   IOS_APP_STORE_URL,
 } from "@rakazo/contracts";
+import { requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import * as Updates from "expo-updates";
@@ -16,6 +17,14 @@ import { configureClientBuild } from "./api";
 
 /** Foreground returns closer together than this reuse the last update check. */
 export const FOREGROUND_UPDATE_CHECK_MS = 15 * 60_000;
+
+/** Maximum time an update check/fetch may block error recovery or a required store fallback. */
+const UPDATE_CHECK_TIMEOUT_MS = 5_000;
+
+type DownloadOutcome = "update" | "rollback" | "none";
+
+let downloading: Promise<DownloadOutcome> | null = null;
+let reloading: Promise<boolean> | null = null;
 
 /**
  * The running JavaScript bundle's build: when its update (embedded or downloaded) was created.
@@ -36,13 +45,78 @@ export function clientBuildHeaders(): Record<string, string> {
   return build ? { [CLIENT_BUILD_HEADER]: formatClientBuild("mobile", build) } : {};
 }
 
-/** Download a newer update; expo-updates runs it on the next launch unless the app reloads. */
-async function downloadUpdate(): Promise<boolean> {
+/** Download a newer update or rollback; expo-updates runs it on the next launch unless reloaded. */
+function downloadUpdate(): Promise<DownloadOutcome> {
+  if (!Updates.isEnabled) return Promise.resolve("none");
+  if (downloading) return downloading;
+  const run = (async (): Promise<DownloadOutcome> => {
+    const check = await Updates.checkForUpdateAsync();
+    if (!check.isAvailable && !check.isRollBackToEmbedded) return "none";
+    const fetched = await Updates.fetchUpdateAsync();
+    if (fetched.isNew) return "update";
+    if (fetched.isRollBackToEmbedded) return "rollback";
+    return "none";
+  })().finally(() => {
+    if (downloading === run) downloading = null;
+  });
+  downloading = run;
+  return run;
+}
+
+/** Bound how long an interactive caller waits without canceling or detaching the native check. */
+async function waitForDownload(
+  label: string,
+  timeoutMs: number,
+): Promise<DownloadOutcome | undefined> {
+  const deadline = requestDeadline(timeoutMs, "Update check timed out.");
+  try {
+    return await bestEffort(label, withAbort(downloadUpdate(), deadline.signal));
+  } finally {
+    deadline.dispose();
+  }
+}
+
+async function reloadBundle(): Promise<boolean> {
   if (!Updates.isEnabled) return false;
-  const check = await Updates.checkForUpdateAsync();
-  if (!check.isAvailable) return false;
-  await Updates.fetchUpdateAsync();
-  return true;
+  if (reloading) return reloading;
+  const run = bestEffort(
+    "reload app",
+    Updates.reloadAsync().then(() => true),
+  ).then((reloaded) => reloaded === true);
+  reloading = run;
+  try {
+    return await run;
+  } finally {
+    if (reloading === run) reloading = null;
+  }
+}
+
+export function canReloadForRecovery(): boolean {
+  return Updates.isEnabled;
+}
+
+/**
+ * Check for and apply a newer OTA update or rollback when the app hits its root error boundary.
+ * Only reloads when a different bundle was fetched, so a broken latest bundle cannot loop.
+ */
+export async function applyAvailableUpdate(
+  shouldReload: () => boolean = () => true,
+): Promise<boolean> {
+  if (!Updates.isEnabled) return false;
+  const outcome = await bestEffort("check for recovery update", downloadUpdate());
+  if (!outcome || outcome === "none" || !shouldReload()) return false;
+  return reloadBundle();
+}
+
+/**
+ * Recover from a root render failure by fetching any newer OTA update (up to `timeoutMs`) and
+ * reloading the JS runtime, matching a manual app restart. Returns false when expo-updates is
+ * disabled or reload fails so the caller can fall back to re-rendering in place.
+ */
+export async function reloadAppForRecovery(timeoutMs = UPDATE_CHECK_TIMEOUT_MS): Promise<boolean> {
+  if (!Updates.isEnabled) return false;
+  await waitForDownload("check for recovery update", timeoutMs);
+  return reloadBundle();
 }
 
 async function androidUpdateUrl(): Promise<string> {
@@ -66,16 +140,10 @@ async function androidUpdateUrl(): Promise<string> {
   });
 }
 
-/** Apply an over-the-air update now if one exists; otherwise send the user to the store. */
-export async function applyRequiredUpdate(): Promise<void> {
-  try {
-    if (await downloadUpdate()) {
-      await Updates.reloadAsync();
-      return;
-    }
-  } catch {
-    // An unreachable update server falls through to the store.
-  }
+/** Apply a newer over-the-air update now if one exists; otherwise send the user to the store. */
+export async function applyRequiredUpdate(timeoutMs = UPDATE_CHECK_TIMEOUT_MS): Promise<void> {
+  const outcome = await waitForDownload("check for required update", timeoutMs);
+  if (outcome === "update" && (await reloadBundle())) return;
   const url =
     Platform.OS === "android"
       ? await androidUpdateUrl()

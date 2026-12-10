@@ -98,7 +98,8 @@ export function buildApprovalAskBlock(
         : undefined,
       status: "pending",
       actions: [
-        { id: "allow", label: "Send" },
+        // The label is what a chat's history and export record as the answer.
+        { id: "allow", label: draft.values.kind === "post" ? "Post" : "Send" },
         { id: "deny", label: "Discard" },
       ],
     };
@@ -140,7 +141,10 @@ export function buildApprovalAskBlock(
               // button names the action instead of a generic allow.
               {
                 id: "allow",
-                label: toolName === "set_child_instructions" ? "Apply now" : "Allow once",
+                label:
+                  toolName === "set_child_instructions" || toolName === "suggest_approval_rule"
+                    ? "Apply now"
+                    : "Allow once",
               },
               { id: "deny", label: "Deny" },
             ]
@@ -267,6 +271,11 @@ export function buildApprovalAskBlock(
     ),
     detail: safeDetail,
     ...(fetchSite ? { site: fetchSite } : {}),
+    // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
+    // flag rather than an action, so apps that predate it keep showing the usual card.
+    ...(toolName === "web_fetch" && fetchSite && !onceOnly && fullScopeShown
+      ? { anySite: true as const }
+      : {}),
     status: "pending",
     actions:
       toolName === "create_space"
@@ -382,7 +391,7 @@ function formatApprovalDetail(
       toolName === "attach_file" && args.screenshot === true
         ? ["name", "description"]
         : SITE_SENDING_TOOLS.has(toolName)
-          ? ["url", "method", "body"]
+          ? ["url", "method", "headers", "body"]
           : undefined,
     );
   const value = batch ? args[batch.items] : undefined;
@@ -400,7 +409,12 @@ function formatApprovalDetail(
       const entry = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
       const action = entry[batch.action];
       const raw = typeof action === "string" ? action.trim() : "";
-      const entryArgs = objectArguments(entry[batch.arguments]);
+      // Arguments the card cannot parse may still be read by the provider, so they show as written.
+      const unparsed = unparsedArguments(item, batch);
+      const entryArgs =
+        unparsed === undefined
+          ? objectArguments(entry[batch.arguments])
+          : { "arguments (unreadable)": redactWritten(unparsed, secrets) };
       // The raw entry, as sent: arguments that cannot be shown all read as none.
       const key = JSON.stringify(item) ?? "";
       const previous = entries.at(-1);
@@ -533,6 +547,39 @@ function objectArguments(value: unknown): Record<string, unknown> {
     : {};
 }
 
+/**
+ * A batch entry, or its arguments, when present but not an object even after parsing: what the
+ * provider makes of it is unknown, so the card shows it as written. Undefined when readable or
+ * empty.
+ */
+function unparsedArguments(item: unknown, batch: ToolBatch): unknown {
+  if (item == null) return undefined;
+  if (typeof item !== "object" || Array.isArray(item)) return item;
+  const value = (item as Record<string, unknown>)[batch.arguments];
+  if (value == null || (typeof value === "string" && !value.trim())) return undefined;
+  if (Array.isArray(value)) return value.length ? value : undefined;
+  if (typeof value === "object") return undefined;
+  if (typeof value === "string") {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return undefined;
+    } catch {
+      // Not JSON: shown as written.
+    }
+  }
+  return value;
+}
+
+/** Unparsed text can hold a secret as written or escaped the way JSON writes it. */
+function redactWritten(value: unknown, secrets: string[]): string {
+  const forms = secrets.flatMap((secret) => {
+    const escaped = JSON.stringify(secret).slice(1, -1);
+    return [secret, escaped, escaped.replaceAll("/", "\\/")];
+  });
+  const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+  return redactSecrets(text, [...new Set(forms)]);
+}
+
 function pickScopeLabel(args: Record<string, unknown>): string | undefined {
   for (const key of ["to", "title", "collection", "subject", "amount"]) {
     const value = args[key];
@@ -591,16 +638,27 @@ function outgoingDraftForApproval(
   return undefined;
 }
 
+function draftKeys(
+  descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
+  args: Record<string, unknown>,
+): OutgoingDraft["keys"] {
+  if (descriptor.kind === "post") {
+    // A new post has no reply key at all, so editing it can never add one.
+    const { replyTo, ...keys } = descriptor.keys;
+    return replyTo && Object.hasOwn(args, replyTo) ? { ...keys, replyTo } : keys;
+  }
+  return descriptor.recipientAlias && !Object.hasOwn(args, descriptor.keys.to)
+    ? { ...descriptor.keys, to: descriptor.recipientAlias }
+    : descriptor.keys;
+}
+
 function previewOutgoingDraft(
   descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
   args: Record<string, unknown>,
   secrets: string[],
 ) {
-  const { kind, source, defaults = {}, recipientAlias } = descriptor;
-  const keys =
-    recipientAlias && !Object.hasOwn(args, descriptor.keys.to)
-      ? { ...descriptor.keys, to: recipientAlias }
-      : descriptor.keys;
+  const { kind, source, defaults = {} } = descriptor;
+  const keys = draftKeys(descriptor, args);
   const editable = new Set(Object.values(keys));
   // Attachments, extra recipients, formatting and other options stay on the full approval card.
   if (
@@ -612,9 +670,10 @@ function previewOutgoingDraft(
     return undefined;
   const values = {
     kind,
-    to: args[keys.to],
+    ...(keys.to ? { to: args[keys.to] } : {}),
     body: kind === "email" && !Object.hasOwn(args, keys.body) ? "" : args[keys.body],
     ...(keys.subject ? { subject: args[keys.subject] } : {}),
+    ...(keys.replyTo ? { replyTo: args[keys.replyTo] } : {}),
   };
   // A redacted preview must never stand in for the exact message the person reviews.
   if (
@@ -623,5 +682,10 @@ function previewOutgoingDraft(
     )
   )
     return undefined;
-  return OutgoingDraft.safeParse({ source, keys, values }).data;
+  const replyLink =
+    descriptor.kind === "post" && descriptor.postLink && typeof values.replyTo === "string"
+      ? `${descriptor.postLink}${encodeURIComponent(values.replyTo)}`
+      : undefined;
+  return OutgoingDraft.safeParse({ source, keys, values, ...(replyLink ? { replyLink } : {}) })
+    .data;
 }

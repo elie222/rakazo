@@ -4,7 +4,10 @@ import { toTeamChatInbound } from "@rakazo/adapters";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { MessagingInboundDeps } from "./messaging-inbound.js";
-import { teamChatSenderCanWakeMessageRoutines, wakeMessageRoutines } from "./messaging-inbound.js";
+import {
+  teamChatSenderCanWakeMessageRoutines,
+  wakeMessageRoutines,
+} from "./messaging-routine-wakes.js";
 import type { TeamChatBridge } from "./team-chat-bridge.js";
 
 /**

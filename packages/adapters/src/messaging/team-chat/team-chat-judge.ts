@@ -438,6 +438,18 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
         },
       };
     }
+    if (parsed.kind === "cli") {
+      if (!(parsed.enabledModelIds ?? []).includes(modelId)) return null;
+      return {
+        model: {
+          provider,
+          id: modelId,
+          billing,
+          ...limit,
+          ...context,
+        },
+      };
+    }
     return {
       model: {
         provider,

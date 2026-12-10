@@ -11,6 +11,21 @@ export type ComputerMode = z.infer<typeof ComputerModeSchema>;
 export const ComputerSizeSchema = z.enum(["standard", "large", "xlarge"]);
 export type ComputerSize = z.infer<typeof ComputerSizeSchema>;
 
+/**
+ * Every state a stored computer row can be in. `suspending` is a claim while it stops or is
+ * replaced, and `quarantined` holds a machine whose stop was never confirmed until it is replaced.
+ */
+const ComputerStateSchema = z.enum([
+  "stopped",
+  "booting",
+  "running",
+  "suspending",
+  "suspended",
+  "quarantined",
+  "error",
+]);
+export type ComputerState = z.infer<typeof ComputerStateSchema>;
+
 export const COMPUTER_UPDATE_STAGES = [
   "preparing",
   "saving",
@@ -45,7 +60,7 @@ export const ComputerStatusSchema = z.object({
   computerId: Id.optional(),
   mode: ComputerModeSchema,
   kind: SandboxKind,
-  state: z.enum(["stopped", "booting", "running", "suspended", "error"]),
+  state: ComputerStateSchema.extract(["stopped", "booting", "running", "suspended", "error"]),
   controlHolder: z.enum(["bot", "user", "none"]),
   controlBotId: Id.nullable(),
   takeoverRequested: z.boolean(),
@@ -127,6 +142,21 @@ export const ComputerProviderUpdateSchema = z.object({
   values: z.record(z.string().max(64), z.string().trim().max(4096)).default({}),
 });
 export type ComputerProviderUpdate = z.infer<typeof ComputerProviderUpdateSchema>;
+
+/** Messages authored by the server before it accepts a computer connection. */
+export const computerProviderProblems = {
+  unknownProvider: "Unknown computer provider",
+  verificationFailed: "Could not verify computer settings",
+  accountSettingsUnavailable: "This deployment cannot use account computer settings",
+} as const;
+
+const safeComputerProviderProblems = new Set<string>(Object.values(computerProviderProblems));
+
+export function safeComputerProviderProblem(message: string): string {
+  return safeComputerProviderProblems.has(message)
+    ? message
+    : "Could not save the computer provider.";
+}
 /** The web page a computer provider sends a sign-in back to: its registered redirect URI. */
 export const COMPUTER_SIGN_IN_CALLBACK_PATH = "/computers/sign-in/callback";
 export const ComputerSignInCompleteSchema = z.object({

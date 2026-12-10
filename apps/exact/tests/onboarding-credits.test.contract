@@ -37,7 +37,7 @@ test "A new credit plan finishes setup after the payment is confirmed"
   clock data
   tap "welcome-credit-use"
   clock data
-  type "welcome-credit-amount" "3000"
+  type "welcome-credit-amount" "2000"
   tap "welcome-credit-checkout"
   clock data
   tap "@browser" opened
@@ -88,7 +88,7 @@ test "Credits remain available while the provider list fails"
   expect tree has "welcome-model-retry"
   expect tree has "welcome-credits"
 
-test "A billing read can be retried from model setup"
+test "A billing read can be retried before model setup"
   answer fetch "https://rakazo.test/rpc/billing/status" with 500 {"json":{"message":"Unavailable"}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -96,9 +96,9 @@ test "A billing read can be retried from model setup"
   tap "sign-in-submit"
   clock data
   clock settle
-  expect tree has "welcome-credits-retry"
+  expect tree has "welcome-plan-retry"
   answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"credits","state":"active","hasCustomer":true,"balanceUsd":10,"canManage":true,"creditPurchasesEnabled":true}}
-  tap "welcome-credits-retry"
+  tap "welcome-plan-retry"
   clock data
   clock settle
   expect tree has "welcome-credits"

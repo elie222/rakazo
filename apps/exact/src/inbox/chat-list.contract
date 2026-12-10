@@ -7,6 +7,7 @@ use IconButton from "../ui/buttons.contract"
 use PlugIcon, SidebarCollapseIcon, SidebarExpandIcon from "../ui/icons.contract"
 use SearchBox from "../ui/fields.contract"
 use AppsEntry from "../apps/apps-entry.contract"
+use OrganizationChoice from "../organizations/shapes.contract"
 
 // The list as a route of its own, under the platform's navigation bar (a phone).
 component ChatList
@@ -28,7 +29,9 @@ component ChatList
     chooseSpace: action
     pick: action
     appsRevision: number
+    organizationRevision: number
     openApps: action
+    editProfile: action
     pin: action
     markUnread: action
     snooze: action
@@ -54,8 +57,16 @@ component ChatList
       header display="flex" align-items="center" gap=8 padding="8px 16px"
         link href="/settings" target=(page.platform == "macos" ? "settings" : "_self") aria-keyshortcuts="Meta+, Control+," aria-label="Settings" testId="open-settings"
           image "symbol:person"
-        text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) role="heading" aria-level=2 flex=1
-          contextPopover="space-menu" testId="space-name"
+        if page.platform == "ios"
+          text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) role="heading" aria-level=2 flex=1
+            contextPopover="space-menu" testId="space-name"
+        else
+          row role="heading" aria-level=2 flex=1 min-width=0
+            button popovertarget="space-menu" aria-label=`${inbox.spaceName == "" ? "Rakazo" : inbox.spaceName}, switch Space`
+              display="flex" align-items="center" gap=4 min-width=0 padding=0 border="none" background-color="transparent"
+              color="foreground" overflow="hidden" testId="spaces"
+              text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) testId="space-name"
+              image "symbol:chooser" aria-hidden="true"
         button press=toggleSearch aria-label="Search" testId="toggle-search"
           image "symbol:search"
         link href="/activity" aria-label="Activity" testId="open-activity"
@@ -69,12 +80,12 @@ component ChatList
       if searching and page.platform != "ios"
         SearchField(query=query, search=search)
       ChatRows(inbox=inbox, selected="", loading=loading, failed=failed, query=query, time=time, routed=true, mini=false,
-        pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze, move=move, dropBot=dropBot,
+        pick=pick, reload=reload, openNew=openNew, editProfile=editProfile, pin=pin, markUnread=markUnread, snooze=snooze, move=move, dropBot=dropBot,
         archive=archive, archived=archived, collapsed=collapsed, toggleSection=toggleSection,
           createSection=createSection, renameSection=renameSection, deleteSection=deleteSection,
           duplicate=duplicate, clear=clear, remove=remove, restore=restore, openHit=openHit)
       AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=true, open=openApps)
-      SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
+      SpaceMenu(inbox=inbox, revision=organizationRevision, chooseSpace=chooseSpace)
       CreateMenu(openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace)
 
 // The list as the first pane of a window. It runs to the top, beside the window's controls.
@@ -100,7 +111,9 @@ component Sidebar
     chooseSpace: action
     pick: action
     appsRevision: number
+    organizationRevision: number
     openApps: action
+    editProfile: action
     pin: action
     markUnread: action
     snooze: action
@@ -156,7 +169,7 @@ component Sidebar
         SearchField(query=query, search=search)
       column flex=1 min-height=0 position="relative"
         ChatRows(inbox=inbox, selected=selected, loading=loading, failed=failed, query=(mini ? "" : query), time=time,
-          routed=false, mini=mini, pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze,
+          routed=false, mini=mini, pick=pick, reload=reload, openNew=openNew, editProfile=editProfile, pin=pin, markUnread=markUnread, snooze=snooze,
           move=move, dropBot=dropBot, archive=archive, archived=archived, collapsed=collapsed, toggleSection=toggleSection,
             createSection=createSection, renameSection=renameSection, deleteSection=deleteSection,
             duplicate=duplicate, clear=clear, remove=remove, restore=restore, openHit=openHit)
@@ -182,7 +195,7 @@ component Sidebar
           else
             column flex=1 min-width=0 pointer-events="auto"
               AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=false, open=openApps)
-      SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
+      SpaceMenu(inbox=inbox, revision=organizationRevision, chooseSpace=chooseSpace)
       CreateMenu(openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace)
 
 component SearchField
@@ -211,14 +224,26 @@ component CreateMenu
 component SpaceMenu
   props
     inbox: Inbox
+    revision: number
     chooseSpace: action
+  resource organizations = organizationChoices(inbox.spaceId) with revision as shape OrganizationChoice[] else empty()
+  action chooseOrganization(spaceId: string, active: bool)
+    if not active
+      chooseSpace(spaceId)
   view
-    column id="space-menu" popover="auto" role="menu"
+    column id="space-menu" popover="auto" role="menu" aria-label=(organizations.length > 1 ? "Spaces and organizations" : "Spaces")
       for s in inbox.spaces key=s.id
         button press=chooseSpace(s.id) popovertarget="space-menu" popovertargetaction="hide" testId=`space-${s.id}`
           if s.id == inbox.spaceId
             image "symbol:checkmark"
           text s.name
+      if current(organizations) and organizations.length > 1
+        hr
+        text "Organizations" font="-exact-footnote" color="muted-foreground" padding="4px 10px"
+        for organization in organizations key=organization.id
+          button role="menuitemradio" aria-checked=organization.active press=chooseOrganization(organization.spaceId, organization.active)
+            popovertarget="space-menu" popovertargetaction="hide" testId=`switch-organization-${organization.id}`
+            text organization.title
 
 // The rows, or what stands in their place. `routed` rows are links to the chat's route; the
 // others select the chat for the pane beside them, and mark the one `selected`. Without a search
@@ -237,6 +262,7 @@ component ChatRows
     pick: action
     reload: action
     openNew: action
+    editProfile: action
     pin: action
     markUnread: action
     snooze: action
@@ -505,7 +531,7 @@ component ChatRows
                 text searchError color="destructive" font="-exact-footnote" text-align="center"
                 button press=retrySearch testId="search-retry"
                   text "Try again"
-      ChatMenu(inbox=inbox, chat=aimedChat, pin=pin, markUnread=markUnread, snooze=snooze,
+      ChatMenu(inbox=inbox, chat=aimedChat, editProfile=editProfile, pin=pin, markUnread=markUnread, snooze=snooze,
         duplicate=duplicate, askClear=askClear, archive=archive, askDelete=askDelete)
       MoveMenu(inbox=inbox, chat=aimedChat, move=move, askNew=askNewSection, askRename=askRenameSection)
       SnoozeMenu(chat=aimedChat, snooze=snooze)
@@ -574,7 +600,7 @@ component ChatRows
 
 fn foldKey(space: string, key: string): string = `${space}:${key}`
 
-fn chatNamed(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
+fn chatNamed(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(frame="", eyes=[], path="", color="", eye="page", tilt=0, offset=0, photo="", photoUrl=""), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
 
 // A heading that folds what follows it: its name, and how many chats it holds.
 component FoldHeading
@@ -610,6 +636,7 @@ component ChatMenu
   props
     inbox: Inbox
     chat: Chat
+    editProfile: action
     pin: action
     markUnread: action
     snooze: action
@@ -620,6 +647,9 @@ component ChatMenu
   derive asleep = chat.wake > 0 and not chat.woke
   view
     column id="chat-menu" popover="auto" role="menu" aria-label=chat.name
+      if chat.kind == "bot" and chat.id != ""
+        button press=editProfile(chat.id) popovertarget="chat-menu" popovertargetaction="hide" testId="organize-edit-profile"
+          text "Edit profile"
       button press=pin(chat.kind, chat.id, not chat.pinned) popovertarget="chat-menu" popovertargetaction="hide"
         testId="organize-pin"
         text (chat.pinned ? "Unpin" : "Pin")
@@ -770,6 +800,9 @@ component ChatEntry
     pin: action
     markUnread: action
     archive: action
+  inject
+    sidebarDensity: string
+  derive compact = sidebarDensity == "compact"
   view
     if swipes
       scroll swipeContent=`row-${chat.id}` swipeLeading=`read-${chat.id}`
@@ -779,7 +812,7 @@ component ChatEntry
           box-sizing="border-box" scroll-snap-align="start" padding="9px 8px" border-radius="radius.card"
           text-decoration="none" color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu"
           testId=`chat-${chat.id}`
-          ChatRow(chat=chat, time=time, size=48, snoozed=snoozed)
+          ChatRow(chat=chat, time=time, size=48, snoozed=snoozed, compact=false)
         button id=`read-${chat.id}` press=markUnread(chat.kind, chat.id, not chat.unread) flex-shrink=0
           scroll-snap-align="start" accent-color="-exact-system-blue" testId=`swipe-read-${chat.id}`
           text (chat.unread ? "Read" : "Unread")
@@ -793,10 +826,10 @@ component ChatEntry
       link href=path("chat", chat.kind, chat.id) display="flex" padding="9px 8px" border-radius="radius.card"
         text-decoration="none" color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu"
         testId=`chat-${chat.id}`
-        ChatRow(chat=chat, time=time, size=48, snoozed=snoozed)
+        ChatRow(chat=chat, time=time, size=48, snoozed=snoozed, compact=false)
     else
       button press=pick(chat.id) hover=point(chat.id) appearance="none" display="flex" width="100%"
-        box-sizing="border-box" margin="0 0 2px" padding=(mini ? "4px" : "8px 10px") border-radius="radius.row"
+        box-sizing="border-box" margin="0 0 2px" padding=(mini ? "4px" : compact ? "6px 10px" : "8px 10px") border-radius="radius.row"
         justify-content=(mini ? "center" : "start") text-align="start"
         color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu" testId=`chat-${chat.id}`
         background-color=(chat.id == selected ? (mini ? "accent" : "sidebar-accent") : chat.id == pointed ? (mini ? "sidebar-accent" : "accent") : "transparent")
@@ -811,7 +844,7 @@ component ChatEntry
               box position="absolute" top=0 right=0 width=8 height=8 border-radius="radius.full" background-color="unread"
                 box-shadow="0 0 0 2px sidebar" aria-hidden="true"
         else
-          ChatRow(chat=chat, time=time, size=40, snoozed=snoozed)
+          ChatRow(chat=chat, time=time, size=(compact ? 28 : 40), snoozed=snoozed, compact=compact)
 
 // A search result beyond the chats named: what it is, where it is, and the words that matched.
 component SearchResult
@@ -902,6 +935,7 @@ component ChatRow
     time: Time
     size: number
     snoozed: bool
+    compact: bool
   view
     row flex=1 min-width=0 gap=12 align-items="center"
       ChatAvatar(chat=chat, size=size)
@@ -917,7 +951,7 @@ component ChatRow
             box width=8 height=8 border-radius="radius.full" flex-shrink=0 background-color="unread" aria-label="Unread"
         if chat.working
           text "Working…" line-clamp=1 font="-exact-subheadline" font-weight=600 color="status-working"
-        else if chat.preview != ""
+        else if not compact and chat.preview != ""
           text chat.preview white-space="nowrap" overflow="hidden" text-overflow="ellipsis" font="-exact-subheadline"
             color=(chat.unread ? "foreground" : "muted-foreground") testId=`preview-${chat.id}`
 
@@ -925,6 +959,10 @@ members App
   action dropRosterBotChosen(space: string, source: string, kind: string, target: string, side: string)
     if space == inbox.spaceId and session.signedIn and not pending(spaceChosen)
       send organized = dropRosterBot(space, source, kind, target, side)
+  state sidebarDensity = "comfortable" persist
+  action setSidebarDensity(value: string)
+    if value == "comfortable" or value == "compact"
+      sidebarDensity = value
   state sidebarCollapsed = false persist
   action toggleSidebar
     sidebarCollapsed = not sidebarCollapsed

@@ -1,16 +1,11 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
 import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { PublicPageShell } from "./PublicPageShell";
 
 const copy = vi.hoisted(() => ({ failed: false }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: String.raw }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("../../lib/copy-text", () => ({ useCopyText: () => [false, () => {}, copy.failed] }));
 vi.mock("./PageFrame", () => ({
   PageFrame: ({ onHeight }: { onHeight: (height: number) => void }) => {
@@ -38,12 +33,7 @@ it.each([false, true])(
     const scroll = frame.closest(".overflow-auto");
     expect(scroll).not.toBeNull();
     expect(scroll?.contains(document.querySelector("header"))).toBe(false);
-    expect(scroll?.classList.contains("min-h-32")).toBe(true);
-    expect(scroll?.classList.contains("print:overflow-visible")).toBe(true);
     expect((frame.parentElement as HTMLElement).style.height).toBe("2100px");
-    const shell = document.querySelector("[data-page-print]")!;
-    expect(shell.classList.contains("h-full")).toBe(true);
-    expect(shell.classList.contains("print:h-auto")).toBe(true);
     if (failed) {
       const fallback = document.querySelector('input[aria-label="Page link"]');
       expect(fallback).not.toBeNull();

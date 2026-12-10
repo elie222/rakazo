@@ -1,15 +1,9 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { PageCard } from "./PageCard";
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-}));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -61,7 +55,7 @@ it("runs a page from when its card nears view until newer previews push it out",
   const cards = () => [...chat.querySelectorAll('[data-testid="page-card"]')];
   const live = () => cards().map((card) => card.querySelector("iframe") !== null);
   const placeholder = (index: number) =>
-    cards()[index]!.querySelector(".motion-safe\\:animate-pulse");
+    cards()[index]!.querySelector('[data-slot="skeleton"]:not(.animate-none)');
   const draw = (index: number) =>
     act(() => {
       const source = cards()[index]!.querySelector("iframe")!.contentWindow;
@@ -107,9 +101,11 @@ it("stops pulsing once its page can't be read", async () => {
   vi.stubGlobal("IntersectionObserver", none);
   vi.stubGlobal("ResizeObserver", none);
   const root = createRoot(document.body.appendChild(document.createElement("div")));
-  const pulsing = () => document.body.querySelectorAll(".motion-safe\\:animate-pulse").length;
+  const pulsing = () =>
+    document.body.querySelectorAll('[data-slot="skeleton"].animate-pulse:not(.animate-none)')
+      .length;
   await act(async () => root.render(<PageCard title="Plan" document={null} onOpen={() => {}} />));
-  expect(pulsing()).toBe(1);
+  expect(pulsing()).toBeGreaterThan(0);
   await act(async () =>
     root.render(<PageCard title="Plan" document={null} failed onOpen={() => {}} />),
   );

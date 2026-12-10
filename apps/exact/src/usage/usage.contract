@@ -3,6 +3,7 @@ use SpaceRow from "../inbox/shapes.contract"
 use ModelAllowance, NamedUsage, UsageLine, UsageModelLine, UsageModelRef, UsageReport from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsError, SettingsButton, ActionRow from "../ui/settings.contract"
 use IconButton from "../ui/buttons.contract"
+use UsageEntry, UsageHistoryChart from "./history-chart.contract"
 
 component UsagePane
   props
@@ -184,22 +185,4 @@ component UsagePane
             ActionRow(label=(historyOpen ? "Hide usage history" : "Usage over time"), destructive=false,
               busy=false, first=true, press=toggleHistory, testId="usage-history")
             if historyOpen
-              for row in usage.history key=row.key
-                UsageEntry(line=row, first=false, testId="usage-history-row")
-
-component UsageEntry
-  props
-    line: UsageLine
-    first: bool
-    testId: string
-  view
-    column testId=testId
-      if not first
-        box height=1 background-color="border"
-      row padding="8px 16px" gap=12 align-items="center"
-        column flex=1 min-width=0 gap=3
-          text line.label testId=`${testId}-label`
-          if line.detail != ""
-            text line.detail color="muted-foreground" font="-exact-footnote"
-          text line.count color="muted-foreground" font="-exact-footnote"
-        SettingsValue(value=line.cost, testId="")
+              UsageHistoryChart(points=usage.history)

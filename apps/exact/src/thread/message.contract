@@ -11,6 +11,7 @@ use KeyIcon from "../ui/icons.contract"
 use MessageQuotes from "./quote-selection.contract"
 use McpAppCard from "./mcp-app-card.contract"
 use ChartCard from "./chart.contract"
+use ProductCards from "./product-cards.contract"
 use ComputerRequestCard from "./computer-request.contract"
 
 component Message
@@ -133,15 +134,17 @@ component Message
                 ConnectCard(row=row, busy=busy, signing=(signing == row.id), answer=answer, signIn=signIn)
             if pointer and row.messageId != ""
               MessageActions(row=row, shown=hovered, aimMessage=aimMessage, replyTo=replyTo)
-        else if row.kind == "ask" or row.kind == "form" or row.kind == "steps" or row.kind == "table" or row.kind == "chart" or row.kind == "app"
+        else if row.kind == "ask" or row.kind == "form" or row.kind == "steps" or row.kind == "table" or row.kind == "chart" or row.kind == "products" or row.kind == "app"
           // A message of cards alone carries its actions on its first card.
           row align-items="center" gap=6 hover=hoverMessage(row.messageId)
             focusin=focusMessage(row.messageId, true) focusout=focusMessage(row.messageId, false)
             contextmenu=aimMessage(row.messageId, row.copy, row.reactable) contextPopover=(row.messageId == "" ? "" : "message-menu")
             // A question card takes the width it would beside nothing, which its own 100% cannot say here.
-            column flex-shrink=1 min-width=0 width=(row.kind == "ask" or row.kind == "form" ? "26.25rem" : row.kind == "chart" or row.kind == "app" ? "34.5rem" : "auto") max-width=(pointer and row.messageId != "" ? "calc(100% - 96px)" : "100%")
+            column flex-shrink=1 min-width=0 width=(row.kind == "ask" or row.kind == "form" ? "26.25rem" : row.kind == "chart" or row.kind == "products" or row.kind == "app" ? "34.5rem" : "auto") max-width=(pointer and row.messageId != "" ? "calc(100% - 96px)" : "100%")
               if row.kind == "chart"
-                ChartCard(row=row, frames=chartFrames, visible=chartVisible, retry=retryCharts)
+                ChartCard(rowId=row.id, title=row.text, frames=chartFrames, visible=chartVisible, retry=retryCharts)
+              else if row.kind == "products"
+                ProductCards(products=row.products)
               else if row.kind == "app"
                 McpAppCard(row=row, frames=appFrames, presentations=appPresentations, visible=appVisible, hear=appMessage, closed=appClosed, retry=retryApp, retrying=retryingApp)
               else if row.kind == "ask" or row.kind == "form"

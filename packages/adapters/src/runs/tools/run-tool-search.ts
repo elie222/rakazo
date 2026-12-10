@@ -1,4 +1,6 @@
 import type { ToolSearchRequest, ToolSearchResult } from "@rakazo/adapter-kit";
+import { mcpPresetCatalogItems } from "../../integrations/connect-app.js";
+import { connectableApps, withAllowedConnections } from "../../integrations/connection-context.js";
 import { PAID_SERVICE_SEARCH_LIMIT } from "../../payments/paid-service-tools.js";
 import { appCatalogSource } from "../../tools/tool-search/app-catalog-source.js";
 import { connectorCatalogSource } from "../../tools/tool-search/connector-catalog-source.js";
@@ -17,7 +19,7 @@ export async function searchRunTools(
   ctx: RunContext,
   request: ToolSearchRequest,
 ): Promise<ToolSearchResult> {
-  const sources = runSearchSources(ctx, request.source);
+  const sources = await runSearchSources(ctx, request.source);
   if (request.source === "paid_services" && !sources.length)
     return { hits: [], unavailableSources: ["paid services"] };
   const result = await searchToolSources(
@@ -34,11 +36,12 @@ export async function searchRunTools(
   return result;
 }
 
-function runSearchSources(
+async function runSearchSources(
   ctx: RunContext,
   source: ToolSearchRequest["source"],
-): ToolSearchSource[] {
-  const { deps, context, runId } = ctx;
+): Promise<ToolSearchSource[]> {
+  const { deps, runId } = ctx;
+  const context = await withAllowedConnections(deps.prisma, ctx.context);
   const offered = (name: string) => ctx.tools.offered.some((tool) => tool.name === name);
   const paid = ctx.providers.paidServices;
   const paidSource =
@@ -53,7 +56,18 @@ function runSearchSources(
       connectorCatalogSource(deps.connector, context, ctx.tools.offered, `find-tool:${runId}`),
     );
   const apps = deps.connectors?.managedProviders?.() ?? [];
-  if (apps.length && offered("connect_app")) sources.push(appCatalogSource(apps, context));
+  const loadPresets = deps.mcpSourcePresets;
+  if ((apps.length || loadPresets) && offered("connect_app"))
+    sources.push(
+      appCatalogSource(
+        apps,
+        context,
+        await connectableApps(deps.prisma, context),
+        loadPresets
+          ? async () => mcpPresetCatalogItems(deps.prisma, context, await loadPresets())
+          : undefined,
+      ),
+    );
   if (paidSource) sources.push(paidSource);
   return sources;
 }

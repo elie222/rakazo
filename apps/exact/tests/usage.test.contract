@@ -9,6 +9,41 @@ answer fetch "https://rakazo.test/rpc/usage/breakdown" with 200 {"json":{"range"
 
 answer fetch "https://rakazo.test/rpc/usage/limits" with 200 {"json":[]}
 
+test "Usage history bars show the values for the selected period"
+  answer fetch "https://rakazo.test/rpc/usage/breakdown" with 200 {"json":{"range":"30d","totals":{"runs":2,"totalTokens":940,"costUsd":0.04},"bots":[],"modelOptions":[],"models":[],"routines":[],"overTimeUnit":"day","overTime":[{"date":"2026-01-01","totalTokens":240,"costUsd":0.01},{"date":"2026-01-02","totalTokens":700,"costUsd":0.03}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/usage"
+  clock data
+  clock settle
+  tap "usage-history"
+  expect text "usage-period-label" == "Jan 2"
+  tap "usage-bar-0"
+  expect text "usage-period-label" == "Jan 1"
+  tap "usage-history-values"
+  expect tree missing "usage-period"
+  expect tree has "usage-history-row"
+
+test "A narrow usage chart offers a date picker" on web
+  size 320x844
+  answer fetch "https://rakazo.test/rpc/usage/breakdown" with 200 {"json":{"range":"30d","totals":{"runs":8,"totalTokens":360,"costUsd":0.36},"bots":[],"modelOptions":[],"models":[],"routines":[],"overTimeUnit":"day","overTime":[{"date":"2026-01-01","totalTokens":10,"costUsd":0.01},{"date":"2026-01-02","totalTokens":20,"costUsd":0.02},{"date":"2026-01-03","totalTokens":30,"costUsd":0.03},{"date":"2026-01-04","totalTokens":40,"costUsd":0.04},{"date":"2026-01-05","totalTokens":50,"costUsd":0.05},{"date":"2026-01-06","totalTokens":60,"costUsd":0.06},{"date":"2026-01-07","totalTokens":70,"costUsd":0.07},{"date":"2026-01-08","totalTokens":80,"costUsd":0.08}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/usage"
+  clock data
+  clock settle
+  tap "usage-history"
+  expect text "usage-period-count" == "80 tokens"
+  type "usage-period-picker" "2026-01-02"
+  expect text "usage-period-count" == "20 tokens"
+
+
 test "Usage opens from settings and shows model usage with sub-cent spend"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"

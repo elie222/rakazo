@@ -23,7 +23,10 @@ import {
 } from "./integration-settings.js";
 import {
   BotMcpServerSchema,
+  McpDefaultOAuthClientInput,
+  McpDefaultOAuthClientsSchema,
   McpRemoteEndpointSchema,
+  McpServerAccountInput,
   McpServerConfigInput,
   McpServerSchema,
   McpSourcePresetSchema,
@@ -41,9 +44,11 @@ import {
   PluginMarketplaceCatalogSchema,
   PluginPartSchema,
   PluginPreviewSchema,
+  PluginSubmissionCountsSchema,
   PluginSubmissionReviewSchema,
   PluginSubmissionSchema,
   PluginSubmissionStatusSchema,
+  SkillDirectoryEntrySchema,
 } from "./plugins.js";
 
 const McpOAuthBeginSchema = z.discriminatedUnion("status", [
@@ -67,6 +72,12 @@ const McpCardDecisionInput = z.object({
 const McpServerAccessInput = z.object({
   allBots: z.boolean(),
   botIds: z.array(Id).max(500).default([]),
+});
+
+const McpServerEditInput = z.object({
+  id: Id,
+  config: McpServerConfigInput,
+  expectedRevision: z.number().int().nonnegative().optional(),
 });
 
 const approvalWriteInput = settingsScopeInput.extend({
@@ -97,10 +108,15 @@ export const integrationsRpc = {
     catalog: oc
       .input(z.object({ query: z.string().trim().max(200).default("") }))
       .output(PluginMarketplaceCatalogSchema),
+    skillDirectorySearch: oc
+      .input(z.object({ query: z.string().trim().min(2).max(100) }))
+      .output(z.object({ results: z.array(SkillDirectoryEntrySchema) })),
     /** Admins only. */
     submissions: oc
       .input(z.object({ status: PluginSubmissionStatusSchema.default("pending") }))
       .output(z.array(PluginSubmissionSchema)),
+    /** Admins only. */
+    submissionCounts: oc.output(PluginSubmissionCountsSchema),
     /** Admins only. */
     review: oc.input(PluginSubmissionReviewSchema).output(PluginSubmissionSchema),
   },
@@ -178,17 +194,16 @@ export const integrationsRpc = {
           }),
         )
         .output(z.object({ server: McpServerSchema, signIn: McpOAuthBeginSchema })),
+      /** Adds another account to a personal remote server, with the same bots as it. */
+      addAccount: oc.input(McpServerAccountInput).output(McpServerSchema),
       update: oc
         .input(
-          z.union([
-            z.object({ id: Id, config: McpServerConfigInput }),
-            z.object({ id: Id, secret: z.string().min(1).max(16384) }),
-          ]),
+          z.union([McpServerEditInput, z.object({ id: Id, secret: z.string().min(1).max(16384) })]),
         )
         .output(McpServerSchema),
       /** `update` with which agents can use the server, saved in one transaction. */
       save: oc
-        .input(z.object({ id: Id, config: McpServerConfigInput, access: McpServerAccessInput }))
+        .input(McpServerEditInput.extend({ access: McpServerAccessInput }))
         .output(McpServerSchema),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
       /** Launch the server once (installing a stdio package if needed), list its tools, close it. */
@@ -199,6 +214,14 @@ export const integrationsRpc = {
       agents: oc
         .input(z.object({ id: Id }).merge(McpServerAccessInput))
         .output(z.object({ server: McpServerSchema, assignments: z.array(BotMcpServerSchema) })),
+    },
+    /** Admin-only: OAuth clients every user's remote servers can sign in with. */
+    defaultClients: {
+      get: oc.output(McpDefaultOAuthClientsSchema),
+      save: oc.input(McpDefaultOAuthClientInput).output(McpDefaultOAuthClientsSchema),
+      remove: oc
+        .input(z.object({ issuer: z.string().min(1).max(2048) }))
+        .output(McpDefaultOAuthClientsSchema),
     },
     assignments: {
       list: oc.input(botId).output(z.array(BotMcpServerSchema)),
@@ -271,12 +294,14 @@ export const integrationsRpc = {
   messaging: {
     installations: {
       list: oc.output(MessagingInstallationsStatusSchema),
-      /** Without a bot, the workspace answers as the first bot in the user's default space. */
+      /** Connects to the chosen bot's Space; without one, to the first bot in the current Space. */
       start: oc.input(z.object({ botId: Id.optional() })).output(z.object({ url: z.string() })),
       complete: oc
         .input(z.object({ state: z.string().max(64), code: z.string().max(4096) }))
         .output(z.object({ ok: z.literal(true) })),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+      /** Answer in the workspace as another of the owner's bots in its Space. */
+      setBot: oc.input(z.object({ id: Id, botId: Id })).output(z.object({ ok: z.literal(true) })),
     },
     status: oc
       .input(z.object({ includeLinkableBots: z.boolean().optional() }).optional())

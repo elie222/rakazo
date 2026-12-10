@@ -39,6 +39,8 @@ export const tr: Messages = {
   asOf: "{date} itibarıyla",
   updating: "Güncelleniyor…",
   refreshFailed: "Yenilenemedi, son değer gösteriliyor",
+  refresh: "Yenile",
+  notConnected: "Canlı verileri görmek için uygulamayı bağlayın",
   noDataToChart: "Grafik için veri yok",
   noData: "Veri yok",
   edge: "{from} → {to}",

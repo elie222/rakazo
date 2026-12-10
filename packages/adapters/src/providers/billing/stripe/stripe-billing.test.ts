@@ -8,7 +8,6 @@ import {
   encodeStripeForm,
   mapStripeSubscriptionStatus,
   parseStripeWebhook,
-  STRIPE_API_VERSION,
   StripeBillingProvider,
   signStripeWebhook,
   stripeBillingConfigFromEnv,
@@ -65,8 +64,7 @@ describe("Stripe billing HTTP boundary", () => {
 
     await provider.createCheckout({ customerId, seats: 4, ...urls });
     const plain = wire.requests.at(-1)!;
-    expect(STRIPE_API_VERSION).toBe("2026-09-30.endive");
-    expect(plain.headers.get("stripe-version")).toBe(STRIPE_API_VERSION);
+    expect(plain.headers.get("stripe-version")).toBe("2026-09-30.endive");
     expect(plain.form["subscription_data[billing_mode][type]"]).toBe("classic");
     expect(plain.headers.get("content-type")).toBe("application/x-www-form-urlencoded");
     expect(plain.form).toMatchObject({

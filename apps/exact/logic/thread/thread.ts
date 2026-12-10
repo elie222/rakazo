@@ -249,10 +249,25 @@ export const threadSources: Pick<
 > = {
   // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
   // patch the cached snapshot in place.
-  thread: async ([kind, id, utcOffset, botName, showToolActivity, revealedToolMessage], store) => {
+  thread: async (
+    [kind, id, utcOffset, botName, showToolActivity, revealedToolMessage, rosterSpace, groupRoster],
+    store,
+  ) => {
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
-    return threadView(thread, utcOffset, viewer(), botName, showToolActivity, revealedToolMessage);
+    const memberLooks =
+      kind === "group" && rosterSpace === thread.snapshot?.spaceId
+        ? new Map(groupRoster.map((bot) => [bot.id, bot]))
+        : undefined;
+    return threadView(
+      thread,
+      utcOffset,
+      viewer(),
+      botName,
+      showToolActivity,
+      revealedToolMessage,
+      memberLooks,
+    );
   },
 
   replyTarget: ([kind, id, messageId, botName]) => ({
@@ -609,11 +624,11 @@ export const threadSources: Pick<
     }),
 
   // An app or server card's sign-in, opened in the browser when it needs one.
-  cardSignIn: async ([kind, id, rowId], store) => {
+  cardSignIn: async ([kind, id, rowId, native], store) => {
     let started = { url: "", connectionId: "" };
     const answer = await reply(async () => {
       const card = rowCard(store, kind, id, rowId);
-      started = await beginCardSignIn(card);
+      started = await beginCardSignIn(card, native);
       card.thread.seq += 1;
     });
     return { ...answer, ...started };

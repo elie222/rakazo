@@ -26,7 +26,7 @@ import {
   sendUserMessage as sendUserMessageTo,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { wakeMessageRoutines } from "./messaging-inbound.js";
+import { wakeMessageRoutines } from "./messaging-routine-wakes.js";
 import { TeamChatBridge } from "./team-chat-bridge.js";
 
 const databaseUrl = process.env.DATABASE_URL;

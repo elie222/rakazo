@@ -2,9 +2,9 @@ import { Trans } from "@lingui/react/macro";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "@rakazo/core";
-import { Badge } from "@rakazo/ui-web/components/ui/badge";
-import { Card, CardContent } from "@rakazo/ui-web/components/ui/card";
+import { Badge } from "@rakazo/ui-web";
 import type { MouseEvent } from "react";
+import { BuiCard } from "../ai/primitives";
 
 export function CloudAgentCard({
   block,
@@ -20,46 +20,47 @@ export function CloudAgentCard({
     if (href) open(href);
   };
   const content = (
-    <Card size="sm" className="w-80 max-w-full" data-testid="cloud-agent-card">
-      <CardContent className="flex flex-col gap-2">
-        <div className="flex items-start justify-between gap-3">
-          <span className="min-w-0 font-medium wrap-anywhere" dir="auto">
-            {block.title}
-          </span>
-          <Badge
-            variant="secondary"
-            className={
-              block.status === "failed"
-                ? "text-destructive"
-                : block.status === "finished"
-                  ? "text-success"
-                  : "text-muted-foreground"
-            }
-          >
-            {block.status === "running" ? (
-              <Trans>running</Trans>
-            ) : block.status === "finished" ? (
-              <Trans>finished</Trans>
-            ) : block.status === "cancelled" ? (
-              <Trans>cancelled</Trans>
-            ) : block.status === "expired" ? (
-              <Trans>expired</Trans>
-            ) : (
-              <Trans>failed</Trans>
-            )}
-          </Badge>
-        </div>
-        {prHref ? (
-          <span className="text-muted-foreground">
-            <Trans>Pull request</Trans>
-          </span>
-        ) : block.branch ? (
-          <span className="wrap-anywhere text-muted-foreground" dir="auto">
-            {block.branch}
-          </span>
-        ) : null}
-      </CardContent>
-    </Card>
+    <BuiCard
+      className="flex w-80 max-w-full flex-col gap-2 border border-border px-4 py-3 text-body text-foreground"
+      data-testid="cloud-agent-card"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <span className="min-w-0 font-medium wrap-anywhere" dir="auto">
+          {block.title}
+        </span>
+        <Badge
+          variant="secondary"
+          className={
+            block.status === "failed"
+              ? "text-destructive"
+              : block.status === "finished"
+                ? "text-success"
+                : "text-muted-foreground"
+          }
+        >
+          {block.status === "running" ? (
+            <Trans>running</Trans>
+          ) : block.status === "finished" ? (
+            <Trans>finished</Trans>
+          ) : block.status === "cancelled" ? (
+            <Trans>cancelled</Trans>
+          ) : block.status === "expired" ? (
+            <Trans>expired</Trans>
+          ) : (
+            <Trans>failed</Trans>
+          )}
+        </Badge>
+      </div>
+      {prHref ? (
+        <span className="text-muted-foreground">
+          <Trans>Pull request</Trans>
+        </span>
+      ) : block.branch ? (
+        <span className="wrap-anywhere text-muted-foreground" dir="auto">
+          {block.branch}
+        </span>
+      ) : null}
+    </BuiCard>
   );
   return href ? (
     <>

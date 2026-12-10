@@ -56,12 +56,16 @@ export const modelsRpc = {
     organizationConnections: {
       available: oc.output(
         z.object({
-          connections: z.array(OrganizationModelConnectionSchema),
+          connections: z.array(
+            OrganizationModelConnectionSchema.extend({ supportsImages: z.boolean().optional() }),
+          ),
           selectedId: Id.nullable(),
           canManage: z.boolean(),
         }),
       ),
-      select: oc.input(z.object({ id: Id.nullable() })).output(z.object({ ok: z.literal(true) })),
+      select: oc
+        .input(z.object({ id: Id.nullable(), expectedId: Id.optional() }))
+        .output(z.object({ ok: z.literal(true) })),
       list: oc.input(z.object({})).output(z.array(OrganizationModelConnectionSchema)),
       create: oc
         .input(OrganizationModelConnectInputSchema)
@@ -148,6 +152,12 @@ export const modelsRpc = {
         }),
       )
       .output(z.object({ models: z.array(z.string()) })),
+    probeCli: oc.input(z.object({ provider: z.string().trim().min(1) })).output(
+      z.object({
+        models: z.array(z.object({ id: z.string(), label: z.string() })),
+        defaultModelId: z.string().optional(),
+      }),
+    ),
     beginOAuth: oc
       .input(
         z.object({
