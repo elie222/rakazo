@@ -25,7 +25,7 @@ import {
 } from "@rakazo/core";
 import { SubagentCard } from "../../../../components/messages/SubagentCard";
 import type { TaskBot } from "./task-model";
-import { TaskThreadsContext, useResolvedTasks } from "./task-model";
+import { TaskThreadsContext, useOpenTaskForJump, useResolvedTasks } from "./task-model";
 import { TaskThreadsPanel } from "./task-threads-panel";
 
 type HelperBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
@@ -783,6 +783,43 @@ describe("a task's cards and replies", () => {
     helper({ agentId: "a", status: "completed", result: "Booked" }),
     "2027-03-02T09:05:00.000Z",
   );
+
+  it("opens the task when a search hit or link jumps to a card the chat leaves out", () => {
+    const messages = [
+      said("ask", "user", "Plan Lisbon", "2027-03-02T09:00:00.000Z"),
+      message("msg-1", helper(), "2027-03-02T09:01:00.000Z"),
+      message("msg-2", helper({ agentId: "agent-2", name: "Hotel" }), "2027-03-02T09:01:00.000Z"),
+    ];
+    const tasks = collectTaskThreads(messages);
+    const open = vi.fn();
+    const handled = vi.fn();
+    function Jump({ id }: { id: string }) {
+      useOpenTaskForJump({ messageId: id }, handled);
+      return null;
+    }
+    const value = {
+      selectedId: null,
+      open,
+      resolved: none,
+      tasks: new Map(tasks.map((task) => [task.agentId, task])),
+      layout: chatTaskLayout(messages, tasks),
+    };
+    const view = mount(
+      <TaskThreadsContext value={value}>
+        <Jump id="msg-2" />
+      </TaskThreadsContext>,
+    );
+    expect(open).toHaveBeenCalledExactlyOnceWith("agent-2");
+    expect(handled).toHaveBeenCalledOnce();
+    // A card the chat still shows is scrolled to, not opened.
+    view.rerender(
+      <TaskThreadsContext value={value}>
+        <Jump id="msg-1" />
+      </TaskThreadsContext>,
+    );
+    expect(open).toHaveBeenCalledOnce();
+    view.unmount();
+  });
 
   it("leaves its later cards out of the chat", () => {
     const messages = [running, finished];
