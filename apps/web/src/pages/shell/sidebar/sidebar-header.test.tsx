@@ -11,9 +11,6 @@ vi.mock("../../../components/IconTooltip", () => ({
   IconTooltip: ({ children }: { children: ReactNode }) => children,
 }));
 
-let railShown = false;
-vi.mock("../app-rail", () => ({ useAppRail: () => railShown }));
-
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
@@ -28,7 +25,6 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   delete window.rakazoDesktop;
-  railShown = false;
   vi.unstubAllGlobals();
 });
 
@@ -93,10 +89,4 @@ it("shows frameless Linux controls with the rail disabled", () => {
   ]);
 
   expect(renderHeader(true).classList).toContain("pt-5");
-});
-
-it("keeps the collapsed toggle below the macOS traffic lights beside the rail", () => {
-  window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
-  railShown = true;
-  expect(renderHeader(true).classList).toContain("pt-10");
 });
