@@ -51,7 +51,7 @@ msgstr "{0, plural, other {# gambar}}"
 #. placeholder {0}: docs.length
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "{0, plural, one {# memory} other {# memories}}"
-msgstr ""
+msgstr "{0, plural, other {# memori}}"
 
 #. placeholder {0}: skills.length - shownSkills.length
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -203,7 +203,7 @@ msgstr "{0} rekaman"
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "{0} reply"
-msgstr ""
+msgstr "Balasan {0}"
 
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -301,7 +301,7 @@ msgstr "Grup {app}"
 
 #: packages/i18n/src/routine-event.ts
 msgid "{app} message"
-msgstr ""
+msgstr "Pesan {app}"
 
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "{bot} here."
@@ -1039,7 +1039,7 @@ msgstr "/ bulan"
 #. placeholder {0}: step.rewardCents
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "+{0} credits"
-msgstr ""
+msgstr "+{0} kredit"
 
 #: apps/mobile/components/integrations/connected-apps.tsx
 msgid "1 connector"
@@ -1424,7 +1424,7 @@ msgstr "Tambah kustom"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 msgid "Add domain"
-msgstr ""
+msgstr "Tambah domain"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -1675,11 +1675,11 @@ msgstr "Semua model"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "All public sites"
-msgstr ""
+msgstr "Semua situs publik"
 
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "All set"
-msgstr ""
+msgstr "Semua beres"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
@@ -1697,7 +1697,7 @@ msgstr "Semua status"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "All tickets"
-msgstr ""
+msgstr "Semua tiket"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
@@ -1739,7 +1739,7 @@ msgstr "Izinkan komunikasi bot antar-ruang"
 
 #: packages/i18n/src/approval-action.ts
 msgid "Allow every site"
-msgstr ""
+msgstr "Izinkan semua situs"
 
 #: apps/mobile/lib/cards/ask-action-label.ts
 #: apps/web/src/components/messages/AskCard.tsx
@@ -1793,12 +1793,12 @@ msgstr "Agen yang diizinkan"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Allowed domain"
-msgstr ""
+msgstr "Domain yang diizinkan"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Allowed domains"
-msgstr ""
+msgstr "Domain yang diizinkan"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -2066,7 +2066,7 @@ msgstr "Model persetujuan"
 #: apps/mobile/components/cards/AskTitle.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Approval settings…"
-msgstr ""
+msgstr "Pengaturan persetujuan…"
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
@@ -2138,11 +2138,11 @@ msgstr "Arsipkan (e)"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Archive record"
-msgstr ""
+msgstr "Arsipkan rekaman"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Archive record?"
-msgstr ""
+msgstr "Arsipkan rekaman?"
 
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
@@ -2170,7 +2170,7 @@ msgstr "Diarsipkan"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Archived records are hidden from this list."
-msgstr ""
+msgstr "Rekaman yang diarsipkan disembunyikan dari daftar ini."
 
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Arguments"
@@ -2216,7 +2216,7 @@ msgstr "Minta Bot ini di obrolan untuk menyiapkan rutinitas."
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
-msgstr ""
+msgstr "Minta bantuan administrator server Anda, atau konfigurasikan penyedia email di server untuk mengaktifkan pengaturan ulang kata sandi."
 
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -2416,7 +2416,7 @@ msgstr "Kembali ke komentar"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Back to CRM"
-msgstr ""
+msgstr "Kembali ke CRM"
 
 #: apps/mobile/app/shared-pages.tsx
 msgid "Back to first page"
@@ -2705,20 +2705,20 @@ msgstr "Telusuri server MCP"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Browse through this computer"
-msgstr ""
+msgstr "Jelajahi melalui komputer ini"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Browser routing"
-msgstr ""
+msgstr "Perutean browser"
 
 #: packages/i18n/src/activity-preview.ts
 msgid "Browsing through cloud"
-msgstr ""
+msgstr "Menjelajah melalui cloud"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/activity-preview.ts
 msgid "FrKJfi"
-msgstr ""
+msgstr "Menjelajah melalui komputer yang dipasangkan"
 
 #: apps/mobile/components/cards/feedback-receipt-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
@@ -3105,7 +3105,7 @@ msgstr "Obrolan"
 
 #: apps/mobile/components/thread/header/thread-header-right.tsx
 msgid "Chat actions"
-msgstr ""
+msgstr "Tindakan obrolan"
 
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -3128,7 +3128,7 @@ msgstr "Riwayat obrolan"
 
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "Chat message"
-msgstr ""
+msgstr "Pesan obrolan"
 
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
@@ -3396,7 +3396,7 @@ msgstr "Bersihkan"
 #. placeholder {0}: field.name
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Clear {0}"
-msgstr ""
+msgstr "Hapus {0}"
 
 #. placeholder {0}: bot.name
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -3834,7 +3834,7 @@ msgstr "Hubungkan model di Pengaturan sebelum menjalankan bot."
 
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Connect a voice provider"
-msgstr ""
+msgstr "Hubungkan penyedia suara"
 
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Connect a voice provider first."
@@ -3847,7 +3847,7 @@ msgstr "Hubungkan penyedia suara yang mendukung transkripsi, atau matikan deteks
 
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "Connect an app"
-msgstr ""
+msgstr "Hubungkan aplikasi"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Connect an MCP client"
@@ -4006,7 +4006,7 @@ msgstr "Kontak"
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Contacts, Deals, Projects"
-msgstr ""
+msgstr "Kontak, Kesepakatan, Proyek"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/import-status.ts
@@ -4477,7 +4477,7 @@ msgstr "Tidak dapat membuat entri"
 
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 msgid "Could not create event"
-msgstr ""
+msgstr "Tidak dapat membuat acara"
 
 #: apps/mobile/app/new-group.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -4492,7 +4492,7 @@ msgstr "Tidak dapat membuat tautan undangan"
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not create list"
-msgstr ""
+msgstr "Tidak dapat membuat daftar"
 
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Could not create section"
@@ -4514,7 +4514,7 @@ msgstr "Tidak dapat membuat kunci webhook"
 
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 msgid "Could not create ticket"
-msgstr ""
+msgstr "Tidak dapat membuat tiket"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Could not create your account"
@@ -4763,7 +4763,7 @@ msgstr "Tidak dapat memuat bot"
 
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 msgid "Could not load bots."
-msgstr ""
+msgstr "Tidak dapat memuat bot."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -4804,7 +4804,7 @@ msgstr "Tidak dapat memuat kredensial."
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Could not load CRM."
-msgstr ""
+msgstr "Tidak dapat memuat CRM."
 
 #: apps/mobile/lib/thread/thread-paging.ts
 msgid "Could not load earlier messages"
@@ -5308,7 +5308,7 @@ msgstr "Tidak dapat menyimpan bot"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Could not save browser routing"
-msgstr ""
+msgstr "Tidak dapat menyimpan perutean browser"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Could not save computer settings"
@@ -5434,7 +5434,7 @@ msgstr "Tidak dapat mencari katalog"
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Could not search skills.sh."
-msgstr ""
+msgstr "Tidak dapat mencari di skills.sh."
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/thread/ask-block.tsx
@@ -5624,7 +5624,7 @@ msgstr "Tidak dapat memperbarui"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Could not update allowed domains"
-msgstr ""
+msgstr "Tidak dapat memperbarui domain yang diizinkan"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -5719,7 +5719,7 @@ msgstr "Tidak dapat mengubah ikon aplikasi"
 
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "Couldn’t copy the draft"
-msgstr ""
+msgstr "Tidak dapat menyalin draf"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Couldn't copy. Select the link and copy it."
@@ -5875,12 +5875,12 @@ msgstr "Buat klien OAuth {name}"
 
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 msgid "Create a bot first to assign tickets."
-msgstr ""
+msgstr "Buat bot terlebih dahulu untuk menugaskan tiket."
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Create a list for contacts, deals, projects, or anything your bots track."
-msgstr ""
+msgstr "Buat daftar untuk kontak, kesepakatan, proyek, atau apa pun yang dilacak bot Anda."
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -5889,11 +5889,11 @@ msgstr "Buat token akses pribadi"
 
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "Create a routine"
-msgstr ""
+msgstr "Buat rutinitas"
 
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "Create a second bot"
-msgstr ""
+msgstr "Buat bot kedua"
 
 #. placeholder {0}: bot.name
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -6006,7 +6006,7 @@ msgstr "Kredit ($)"
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "CRM"
-msgstr ""
+msgstr "CRM"
 
 #: packages/i18n/src/cron.ts
 msgid "Cron"
@@ -6433,7 +6433,7 @@ msgstr "Deskripsi"
 
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 msgid "Description (optional)"
-msgstr ""
+msgstr "Deskripsi (opsional)"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
@@ -6769,7 +6769,7 @@ msgstr "Mengunduh…"
 
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "Draft copied"
-msgstr ""
+msgstr "Draf disalin"
 
 #: packages/i18n/src/page-review.ts
 msgid "Draft ready"
@@ -6859,7 +6859,7 @@ msgstr "Edit Profil"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Edit record"
-msgstr ""
+msgstr "Edit rekaman"
 
 #: apps/mobile/app/routine.tsx
 msgid "Edit routine"
@@ -6920,7 +6920,7 @@ msgstr "Email terkirim"
 
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Email setup guide"
-msgstr ""
+msgstr "Panduan penyiapan email"
 
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
@@ -7042,7 +7042,7 @@ msgstr "Masukkan kode ini di {host}"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Enter up to 20 site names such as www.example.com."
-msgstr ""
+msgstr "Masukkan hingga 20 nama situs seperti www.example.com."
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entries, daily routines, and meetings for these two weeks appear here."
@@ -7122,11 +7122,11 @@ msgstr "Setiap {n} jam pada :{minute}"
 
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Every bot in a space reads its memory and keeps it up to date."
-msgstr ""
+msgstr "Setiap bot di ruang membaca memori ruang tersebut dan terus memperbaruinya."
 
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Every bot reads this memory and keeps it up to date."
-msgstr ""
+msgstr "Setiap bot membaca memori ini dan terus memperbaruinya."
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -7157,7 +7157,7 @@ msgstr "Setiap Senin"
 
 #: packages/i18n/src/approval-action.ts
 msgid "Every site"
-msgstr ""
+msgstr "Semua situs"
 
 #: apps/web/src/components/spaces/SharedSpaceRules.tsx
 msgid "Everyone here sees its chats, bots and memory"
@@ -7213,11 +7213,11 @@ msgstr "Kedaluwarsa"
 
 #: apps/mobile/lib/vault/vault.ts
 msgid "Expired {date}"
-msgstr ""
+msgstr "Kedaluwarsa {date}"
 
 #: apps/web/src/components/vault/kinds.tsx
 msgid "Expired {expiry}"
-msgstr ""
+msgstr "Kedaluwarsa {expiry}"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -7586,7 +7586,7 @@ msgstr "Minta izin untuk merekam dan membagikan transkrip ke Ruang ini."
 
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "Get started"
-msgstr ""
+msgstr "Mulai"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Get the mobile app"
@@ -7791,7 +7791,7 @@ msgstr "Halo, ini {bot}."
 
 #: apps/web/src/pages/shell/shell-overlays.tsx
 msgid "Help me create a new skill for "
-msgstr ""
+msgstr "Bantu saya membuat keahlian baru untuk "
 
 #: apps/mobile/app/bot-settings.tsx
 msgid "Hi, I'm {name}."
@@ -7986,7 +7986,7 @@ msgstr "Jika terjadi masalah"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "If this computer is offline when a run starts, the bot browses from the cloud."
-msgstr ""
+msgstr "Jika komputer ini offline saat proses dimulai, bot akan menjelajah dari cloud."
 
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "If you heard that, voice is ready."
@@ -8094,7 +8094,7 @@ msgstr "Dalam rapat"
 
 #: apps/mobile/app/pair.tsx
 msgid "In the Rakazo desktop app, open Settings → Computers → Phone access to scan the QR code or paste a pairing link below."
-msgstr ""
+msgstr "Di aplikasi desktop Rakazo, buka Pengaturan → Komputer → Akses ponsel untuk memindai kode QR atau tempel tautan pemasangan di bawah."
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -8906,7 +8906,7 @@ msgstr "Kotak surat"
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Main memory"
-msgstr ""
+msgstr "Memori utama"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -9735,7 +9735,7 @@ msgstr "Email baru"
 #: apps/mobile/app/calendar/index.tsx
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 msgid "New event"
-msgstr ""
+msgstr "Acara baru"
 
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "New group"
@@ -9770,7 +9770,7 @@ msgstr "Label baru"
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "New list"
-msgstr ""
+msgstr "Daftar baru"
 
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -9962,7 +9962,7 @@ msgstr "Tidak ada bot yang cocok"
 
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "No chat app connected"
-msgstr ""
+msgstr "Tidak ada aplikasi obrolan yang terhubung"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -9985,7 +9985,7 @@ msgstr "Tidak ada percakapan"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "No CRM lists yet"
-msgstr ""
+msgstr "Belum ada daftar CRM"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -10285,7 +10285,7 @@ msgstr "Tidak ditinjau oleh Rakazo. Hanya tambahkan jika Anda memercayai alamat 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Not reviewed by Rakazo. Review the source before adding."
-msgstr ""
+msgstr "Tidak ditinjau oleh Rakazo. Tinjau sumbernya sebelum menambahkan."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -10336,7 +10336,7 @@ msgstr "Catatan"
 
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 msgid "Notes (optional)"
-msgstr ""
+msgstr "Catatan (opsional)"
 
 #: apps/web/src/pages/ConversationAsksPage.tsx
 msgid "Nothing is waiting on you here."
@@ -10478,7 +10478,7 @@ msgstr "Hanya aturan Blokir yang berlaku di Jangan pernah tanya."
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Only email addresses on these domains can join."
-msgstr ""
+msgstr "Hanya alamat email di domain ini yang dapat bergabung."
 
 #: apps/web/src/components/messages/SecretAskCard.tsx
 msgid "Only enter a code {codeHost} sent you."
@@ -10490,7 +10490,7 @@ msgstr "Hanya masukkan kode yang dikirimkan {host} kepada Anda."
 
 #: apps/mobile/app/pair.tsx
 msgid "Only for Rakazo running locally on your computer. If you use a server, enter its address on the previous screen instead."
-msgstr ""
+msgstr "Hanya untuk Rakazo yang berjalan secara lokal di komputer Anda. Jika Anda menggunakan server, masukkan alamatnya di layar sebelumnya."
 
 #: apps/mobile/components/routines/routine-email-trigger.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -10514,7 +10514,7 @@ msgstr "Hanya pemilik akun ini yang dapat memilih paket."
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Only these sites (optional)"
-msgstr ""
+msgstr "Hanya situs ini (opsional)"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Only this bot"
@@ -10622,7 +10622,7 @@ msgstr "Buka di browser"
 #: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open in CRM"
-msgstr ""
+msgstr "Buka di CRM"
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
@@ -10948,7 +10948,7 @@ msgstr "Pasangkan ponsel"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Pair this computer in Computers settings first."
-msgstr ""
+msgstr "Pasangkan komputer ini di pengaturan Komputer terlebih dahulu."
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/pair.tsx
@@ -10958,7 +10958,7 @@ msgstr "Pasangkan dengan komputer"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Paired computer"
-msgstr ""
+msgstr "Komputer yang dipasangkan"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Paired phone"
@@ -11014,7 +11014,7 @@ msgstr "Pemulihan kata sandi tidak dikonfigurasi untuk server ini"
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Password reset emails aren’t enabled on this server because outgoing email isn’t configured."
-msgstr ""
+msgstr "Email pengaturan ulang kata sandi tidak diaktifkan di server ini karena email keluar belum dikonfigurasi."
 
 #: packages/i18n/src/user-error.ts
 msgid "Password sign-in is turned off on this server"
@@ -11256,7 +11256,7 @@ msgstr "Putar {name}"
 #: apps/mobile/components/voice/speech-rate-button.tsx
 #: apps/web/src/components/call/SpeechRateButton.tsx
 msgid "Playback speed: {label}"
-msgstr ""
+msgstr "Kecepatan pemutaran: {label}"
 
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Playing…"
@@ -11302,7 +11302,7 @@ msgstr "Kebijakan"
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "Post"
-msgstr ""
+msgstr "Posting"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Post a chat message when a check finds no changes. The routine won't run."
@@ -11553,7 +11553,7 @@ msgstr "Dalam antrean"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Quit and stop bots"
-msgstr ""
+msgstr "Keluar dan hentikan bot"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
@@ -11967,7 +11967,7 @@ msgstr "Hapus {0}?"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Remove {allowed}"
-msgstr ""
+msgstr "Hapus {allowed}"
 
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "Remove {label}"
@@ -13046,11 +13046,11 @@ msgstr "Cari keahlian"
 #. placeholder {0}: directorySearch.term
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Search skills.sh for “{0}”"
-msgstr ""
+msgstr "Cari “{0}” di skills.sh"
 
 #: apps/mobile/app/(settings)/skills.tsx
 msgid "Search skills.sh for “{query}”"
-msgstr ""
+msgstr "Cari “{query}” di skills.sh"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -13117,7 +13117,7 @@ msgstr "Kode keamanan"
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "See original post"
-msgstr ""
+msgstr "Lihat postingan asli"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Collections.tsx
@@ -13305,7 +13305,7 @@ msgstr "Atur"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Set date"
-msgstr ""
+msgstr "Atur tanggal"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -13373,7 +13373,7 @@ msgstr "Penyiapan selesai"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Setup guide"
-msgstr ""
+msgstr "Panduan penyiapan"
 
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 msgid "Setup help"
@@ -13467,7 +13467,7 @@ msgstr "Info masuk bersama"
 
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Shared memory"
-msgstr ""
+msgstr "Memori bersama"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -13506,7 +13506,7 @@ msgstr "Tampilkan semua"
 
 #: apps/mobile/app/board.tsx
 msgid "Show all tickets"
-msgstr ""
+msgstr "Tampilkan semua tiket"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-header.tsx
 msgid "Show bots"
@@ -13873,7 +13873,7 @@ msgstr "Beberapa pengaturan tidak diimpor"
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Something else"
-msgstr ""
+msgstr "Lainnya"
 
 #: apps/mobile/app/computer.tsx
 msgid "Something went wrong while it was starting. Try again in a moment."
@@ -14361,7 +14361,7 @@ msgstr "Sistem"
 
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "System voice quality varies by device. Connect a voice provider for better calls."
-msgstr ""
+msgstr "Kualitas suara sistem bervariasi menurut perangkat. Hubungkan penyedia suara untuk panggilan yang lebih baik."
 
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Tab"
@@ -14544,7 +14544,7 @@ msgstr "Grup {names} juga akan dihapus, termasuk pesan, file, dan halamannya."
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "The model endpoint is paused. Resume it with your provider or choose another model."
-msgstr ""
+msgstr "Endpoint model sedang dijeda. Lanjutkan di penyedia Anda atau pilih model lain."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
@@ -14554,7 +14554,7 @@ msgstr "Model mencapai batas keluarannya sebelum menyelesaikan balasan."
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
-msgstr ""
+msgstr "Penyedia model menolak permintaan karena terlalu besar. Kirim lebih sedikit konten atau pilih model lain."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
@@ -14721,7 +14721,7 @@ msgstr "Akun ini dinonaktifkan"
 
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
-msgstr ""
+msgstr "Ini juga menghapus filter pesannya."
 
 #: packages/i18n/src/user-error.ts
 msgid "This app needs its own sign-in setup to connect."
@@ -15019,7 +15019,7 @@ msgstr "Ini menghapus ruang untuk semua orang."
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "This request is too large for the model. Send less content or choose a model with a larger context window."
-msgstr ""
+msgstr "Permintaan ini terlalu besar untuk model. Kirim lebih sedikit konten atau pilih model dengan jendela konteks yang lebih besar."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "This reset link is invalid or expired"
@@ -15115,7 +15115,7 @@ msgstr "Seri"
 
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 msgid "Time"
-msgstr ""
+msgstr "Waktu"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/pages/routines/RoutineSchedule.tsx
@@ -15265,7 +15265,7 @@ msgstr "Total"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
-msgstr ""
+msgstr "Lacak kontak, kesepakatan, proyek, dan daftar kustom yang terus diperbarui oleh bot Anda"
 
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Transcribing…"
@@ -15567,7 +15567,7 @@ msgstr "hingga {end}"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Untitled"
-msgstr ""
+msgstr "Tanpa judul"
 
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
@@ -15597,7 +15597,7 @@ msgstr "Sudah terbaru"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Upcoming events, daily routines, and meetings appear here."
-msgstr ""
+msgstr "Acara mendatang, rutinitas harian, dan rapat muncul di sini."
 
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
@@ -15772,7 +15772,7 @@ msgstr "Gunakan URL http atau https"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Use cloud only"
-msgstr ""
+msgstr "Gunakan cloud saja"
 
 #: apps/mobile/app/server.tsx
 msgid "Use default server"
@@ -15980,7 +15980,7 @@ msgstr "Lihat halaman"
 
 #: apps/mobile/components/thread/header/thread-header-right.tsx
 msgid "View profile"
-msgstr ""
+msgstr "Lihat profil"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -16016,7 +16016,7 @@ msgstr "Suara"
 
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Voice calls work best with a connected voice provider in Voice settings."
-msgstr ""
+msgstr "Panggilan suara bekerja paling baik dengan penyedia suara yang terhubung di pengaturan Suara."
 
 #: apps/mobile/components/calls/VoiceChatCard.tsx
 msgid "Voice chat"
@@ -16339,7 +16339,7 @@ msgstr "Tulis komentar"
 
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "Write a message"
-msgstr ""
+msgstr "Tulis pesan"
 
 #: apps/mobile/app/routine.tsx
 msgid "Write what this routine should do."

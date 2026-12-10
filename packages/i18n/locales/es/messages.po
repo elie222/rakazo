@@ -57,7 +57,7 @@ msgstr "{0, plural, one {# imagen} other {# imágenes}}"
 #. placeholder {0}: docs.length
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "{0, plural, one {# memory} other {# memories}}"
-msgstr ""
+msgstr "{0, plural, one {# memoria} other {# memorias}}"
 
 #. placeholder {0}: skills.length - shownSkills.length
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -209,7 +209,7 @@ msgstr "{0} registros"
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "{0} reply"
-msgstr ""
+msgstr "Respuesta de {0}"
 
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -307,7 +307,7 @@ msgstr "Grupo de {app}"
 
 #: packages/i18n/src/routine-event.ts
 msgid "{app} message"
-msgstr ""
+msgstr "Mensaje de {app}"
 
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "{bot} here."
@@ -1045,7 +1045,7 @@ msgstr "/ mes"
 #. placeholder {0}: step.rewardCents
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "+{0} credits"
-msgstr ""
+msgstr "+{0} créditos"
 
 #: apps/mobile/components/integrations/connected-apps.tsx
 msgid "1 connector"
@@ -1430,7 +1430,7 @@ msgstr "Agregar personalizada"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 msgid "Add domain"
-msgstr ""
+msgstr "Agregar dominio"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -1681,11 +1681,11 @@ msgstr "Todos los modelos"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "All public sites"
-msgstr ""
+msgstr "Todos los sitios públicos"
 
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "All set"
-msgstr ""
+msgstr "Todo listo"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
@@ -1703,7 +1703,7 @@ msgstr "Todos los estados"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "All tickets"
-msgstr ""
+msgstr "Todos los tickets"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
@@ -1745,7 +1745,7 @@ msgstr "Permitir la comunicación entre bots de distintos espacios"
 
 #: packages/i18n/src/approval-action.ts
 msgid "Allow every site"
-msgstr ""
+msgstr "Permitir todos los sitios"
 
 #: apps/mobile/lib/cards/ask-action-label.ts
 #: apps/web/src/components/messages/AskCard.tsx
@@ -1799,12 +1799,12 @@ msgstr "Agentes permitidos"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Allowed domain"
-msgstr ""
+msgstr "Dominio permitido"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Allowed domains"
-msgstr ""
+msgstr "Dominios permitidos"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -2072,7 +2072,7 @@ msgstr "Modelo de aprobación"
 #: apps/mobile/components/cards/AskTitle.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Approval settings…"
-msgstr ""
+msgstr "Configuración de aprobaciones…"
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
@@ -2144,11 +2144,11 @@ msgstr "Archivar (e)"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Archive record"
-msgstr ""
+msgstr "Archivar registro"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Archive record?"
-msgstr ""
+msgstr "¿Archivar registro?"
 
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
@@ -2176,7 +2176,7 @@ msgstr "Archivado"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Archived records are hidden from this list."
-msgstr ""
+msgstr "Los registros archivados no se muestran en esta lista."
 
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Arguments"
@@ -2222,7 +2222,7 @@ msgstr "Pídele a este bot en el chat que configure una rutina."
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
-msgstr ""
+msgstr "Pide ayuda al administrador del servidor o configura un proveedor de correo en el servidor para habilitar el restablecimiento de contraseñas."
 
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -2422,7 +2422,7 @@ msgstr "Volver a los comentarios"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Back to CRM"
-msgstr ""
+msgstr "Volver al CRM"
 
 #: apps/mobile/app/shared-pages.tsx
 msgid "Back to first page"
@@ -2711,20 +2711,20 @@ msgstr "Explorar servidores MCP"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Browse through this computer"
-msgstr ""
+msgstr "Navegar a través de esta computadora"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Browser routing"
-msgstr ""
+msgstr "Enrutamiento del navegador"
 
 #: packages/i18n/src/activity-preview.ts
 msgid "Browsing through cloud"
-msgstr ""
+msgstr "Navegando desde la nube"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/activity-preview.ts
 msgid "FrKJfi"
-msgstr ""
+msgstr "Navegando a través de la computadora vinculada"
 
 #: apps/mobile/components/cards/feedback-receipt-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
@@ -3111,7 +3111,7 @@ msgstr "Chat"
 
 #: apps/mobile/components/thread/header/thread-header-right.tsx
 msgid "Chat actions"
-msgstr ""
+msgstr "Acciones del chat"
 
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -3134,7 +3134,7 @@ msgstr "Historial de chat"
 
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "Chat message"
-msgstr ""
+msgstr "Mensaje de chat"
 
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
@@ -3402,7 +3402,7 @@ msgstr "Borrar"
 #. placeholder {0}: field.name
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Clear {0}"
-msgstr ""
+msgstr "Borrar {0}"
 
 #. placeholder {0}: bot.name
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -3840,7 +3840,7 @@ msgstr "Conecta un modelo en Configuración antes de ejecutar bots."
 
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Connect a voice provider"
-msgstr ""
+msgstr "Conecta un proveedor de voz"
 
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Connect a voice provider first."
@@ -3853,7 +3853,7 @@ msgstr "Conecta un proveedor de voz que transcriba o desactiva la detección aut
 
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "Connect an app"
-msgstr ""
+msgstr "Conecta una app"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Connect an MCP client"
@@ -4012,7 +4012,7 @@ msgstr "Contactos"
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Contacts, Deals, Projects"
-msgstr ""
+msgstr "Contactos, Negocios, Proyectos"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/import-status.ts
@@ -4483,7 +4483,7 @@ msgstr "No se pudo crear el evento"
 
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 msgid "Could not create event"
-msgstr ""
+msgstr "No se pudo crear el evento"
 
 #: apps/mobile/app/new-group.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -4498,7 +4498,7 @@ msgstr "No se pudo crear el enlace de invitación"
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not create list"
-msgstr ""
+msgstr "No se pudo crear la lista"
 
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Could not create section"
@@ -4520,7 +4520,7 @@ msgstr "No se pudo crear la clave de webhook"
 
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 msgid "Could not create ticket"
-msgstr ""
+msgstr "No se pudo crear el ticket"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Could not create your account"
@@ -4769,7 +4769,7 @@ msgstr "No se pudieron cargar los bots"
 
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 msgid "Could not load bots."
-msgstr ""
+msgstr "No se pudieron cargar los bots."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -4810,7 +4810,7 @@ msgstr "No se pudieron cargar las credenciales."
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Could not load CRM."
-msgstr ""
+msgstr "No se pudo cargar el CRM."
 
 #: apps/mobile/lib/thread/thread-paging.ts
 msgid "Could not load earlier messages"
@@ -5314,7 +5314,7 @@ msgstr "No se pudo guardar el bot"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Could not save browser routing"
-msgstr ""
+msgstr "No se pudo guardar el enrutamiento del navegador"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Could not save computer settings"
@@ -5440,7 +5440,7 @@ msgstr "No se pudo buscar en el catálogo"
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Could not search skills.sh."
-msgstr ""
+msgstr "No se pudo buscar en skills.sh."
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/thread/ask-block.tsx
@@ -5630,7 +5630,7 @@ msgstr "No se pudo actualizar"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Could not update allowed domains"
-msgstr ""
+msgstr "No se pudieron actualizar los dominios permitidos"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -5725,7 +5725,7 @@ msgstr "No se pudo cambiar el icono de la app"
 
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "Couldn’t copy the draft"
-msgstr ""
+msgstr "No se pudo copiar el borrador"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Couldn't copy. Select the link and copy it."
@@ -5881,12 +5881,12 @@ msgstr "Crear cliente OAuth de {name}"
 
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 msgid "Create a bot first to assign tickets."
-msgstr ""
+msgstr "Crea un bot primero para asignar tickets."
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Create a list for contacts, deals, projects, or anything your bots track."
-msgstr ""
+msgstr "Crea una lista para contactos, negocios, proyectos o cualquier cosa que sigan tus bots."
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -5895,11 +5895,11 @@ msgstr "Crear un token de acceso personal"
 
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "Create a routine"
-msgstr ""
+msgstr "Crea una rutina"
 
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "Create a second bot"
-msgstr ""
+msgstr "Crea un segundo bot"
 
 #. placeholder {0}: bot.name
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -6012,7 +6012,7 @@ msgstr "Créditos ($)"
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "CRM"
-msgstr ""
+msgstr "CRM"
 
 #: packages/i18n/src/cron.ts
 msgid "Cron"
@@ -6439,7 +6439,7 @@ msgstr "Descripción"
 
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 msgid "Description (optional)"
-msgstr ""
+msgstr "Descripción (opcional)"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
@@ -6775,7 +6775,7 @@ msgstr "Descargando…"
 
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "Draft copied"
-msgstr ""
+msgstr "Borrador copiado"
 
 #: packages/i18n/src/page-review.ts
 msgid "Draft ready"
@@ -6865,7 +6865,7 @@ msgstr "Editar perfil"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Edit record"
-msgstr ""
+msgstr "Editar registro"
 
 #: apps/mobile/app/routine.tsx
 msgid "Edit routine"
@@ -6926,7 +6926,7 @@ msgstr "Correo enviado"
 
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Email setup guide"
-msgstr ""
+msgstr "Guía de configuración de correo"
 
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
@@ -7048,7 +7048,7 @@ msgstr "Introduce este código en {host}"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Enter up to 20 site names such as www.example.com."
-msgstr ""
+msgstr "Escribe hasta 20 nombres de sitios, como www.example.com."
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entries, daily routines, and meetings for these two weeks appear here."
@@ -7128,11 +7128,11 @@ msgstr "Cada {n} horas en el minuto :{minute}"
 
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Every bot in a space reads its memory and keeps it up to date."
-msgstr ""
+msgstr "Todos los bots de un espacio leen su memoria y la mantienen actualizada."
 
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Every bot reads this memory and keeps it up to date."
-msgstr ""
+msgstr "Todos los bots leen esta memoria y la mantienen actualizada."
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -7163,7 +7163,7 @@ msgstr "Cada lunes"
 
 #: packages/i18n/src/approval-action.ts
 msgid "Every site"
-msgstr ""
+msgstr "Todos los sitios"
 
 #: apps/web/src/components/spaces/SharedSpaceRules.tsx
 msgid "Everyone here sees its chats, bots and memory"
@@ -7219,11 +7219,11 @@ msgstr "Vencido"
 
 #: apps/mobile/lib/vault/vault.ts
 msgid "Expired {date}"
-msgstr ""
+msgstr "Venció el {date}"
 
 #: apps/web/src/components/vault/kinds.tsx
 msgid "Expired {expiry}"
-msgstr ""
+msgstr "Venció el {expiry}"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -7592,7 +7592,7 @@ msgstr "Pide permiso para grabar y compartir la transcripción con este Espacio.
 
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "Get started"
-msgstr ""
+msgstr "Empezar"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Get the mobile app"
@@ -7797,7 +7797,7 @@ msgstr "Hola, soy {bot}."
 
 #: apps/web/src/pages/shell/shell-overlays.tsx
 msgid "Help me create a new skill for "
-msgstr ""
+msgstr "Ayúdame a crear una nueva habilidad para "
 
 #: apps/mobile/app/bot-settings.tsx
 msgid "Hi, I'm {name}."
@@ -7992,7 +7992,7 @@ msgstr "Si algo sale mal"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "If this computer is offline when a run starts, the bot browses from the cloud."
-msgstr ""
+msgstr "Si esta computadora está desconectada cuando empieza una ejecución, el bot navega desde la nube."
 
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "If you heard that, voice is ready."
@@ -8100,7 +8100,7 @@ msgstr "En la reunión"
 
 #: apps/mobile/app/pair.tsx
 msgid "In the Rakazo desktop app, open Settings → Computers → Phone access to scan the QR code or paste a pairing link below."
-msgstr ""
+msgstr "En la app de escritorio de Rakazo, abre Configuración → Computadoras → Acceso desde teléfonos para escanear el código QR o pega abajo un enlace de vinculación."
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -8912,7 +8912,7 @@ msgstr "Buzón"
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Main memory"
-msgstr ""
+msgstr "Memoria principal"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -9741,7 +9741,7 @@ msgstr "Nuevo correo"
 #: apps/mobile/app/calendar/index.tsx
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 msgid "New event"
-msgstr ""
+msgstr "Nuevo evento"
 
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "New group"
@@ -9776,7 +9776,7 @@ msgstr "Nueva etiqueta"
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "New list"
-msgstr ""
+msgstr "Nueva lista"
 
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -9968,7 +9968,7 @@ msgstr "Ningún bot coincide"
 
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "No chat app connected"
-msgstr ""
+msgstr "No hay ninguna app de chat conectada"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -9991,7 +9991,7 @@ msgstr "No hay conversaciones"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "No CRM lists yet"
-msgstr ""
+msgstr "Aún no hay listas del CRM"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -10291,7 +10291,7 @@ msgstr "Rakazo no lo ha revisado. Agrégalo solo si confías en esta dirección.
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Not reviewed by Rakazo. Review the source before adding."
-msgstr ""
+msgstr "Rakazo no lo ha revisado. Revisa el código fuente antes de agregarlo."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -10342,7 +10342,7 @@ msgstr "Notas"
 
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 msgid "Notes (optional)"
-msgstr ""
+msgstr "Notas (opcional)"
 
 #: apps/web/src/pages/ConversationAsksPage.tsx
 msgid "Nothing is waiting on you here."
@@ -10484,7 +10484,7 @@ msgstr "En No preguntar nunca solo se aplican las reglas de Bloquear."
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Only email addresses on these domains can join."
-msgstr ""
+msgstr "Solo pueden unirse direcciones de correo de estos dominios."
 
 #: apps/web/src/components/messages/SecretAskCard.tsx
 msgid "Only enter a code {codeHost} sent you."
@@ -10496,7 +10496,7 @@ msgstr "Introduce solo un código que te haya enviado {host}."
 
 #: apps/mobile/app/pair.tsx
 msgid "Only for Rakazo running locally on your computer. If you use a server, enter its address on the previous screen instead."
-msgstr ""
+msgstr "Solo para Rakazo ejecutándose localmente en tu computadora. Si usas un servidor, escribe su dirección en la pantalla anterior."
 
 #: apps/mobile/components/routines/routine-email-trigger.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -10520,7 +10520,7 @@ msgstr "Solo el titular de esta cuenta puede elegir un plan."
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Only these sites (optional)"
-msgstr ""
+msgstr "Solo estos sitios (opcional)"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Only this bot"
@@ -10628,7 +10628,7 @@ msgstr "Abrir en el navegador"
 #: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open in CRM"
-msgstr ""
+msgstr "Abrir en el CRM"
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
@@ -10954,7 +10954,7 @@ msgstr "Vincular teléfono"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Pair this computer in Computers settings first."
-msgstr ""
+msgstr "Primero vincula esta computadora en la configuración de Computadoras."
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/pair.tsx
@@ -10964,7 +10964,7 @@ msgstr "Vincular con la computadora"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Paired computer"
-msgstr ""
+msgstr "Computadora vinculada"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Paired phone"
@@ -11020,7 +11020,7 @@ msgstr "La recuperación de contraseña no está configurada para este servidor"
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Password reset emails aren’t enabled on this server because outgoing email isn’t configured."
-msgstr ""
+msgstr "Los correos de restablecimiento de contraseña no están habilitados en este servidor porque el correo saliente no está configurado."
 
 #: packages/i18n/src/user-error.ts
 msgid "Password sign-in is turned off on this server"
@@ -11262,7 +11262,7 @@ msgstr "Reproducir {name}"
 #: apps/mobile/components/voice/speech-rate-button.tsx
 #: apps/web/src/components/call/SpeechRateButton.tsx
 msgid "Playback speed: {label}"
-msgstr ""
+msgstr "Velocidad de reproducción: {label}"
 
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Playing…"
@@ -11308,7 +11308,7 @@ msgstr "Políticas"
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "Post"
-msgstr ""
+msgstr "Publicar"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Post a chat message when a check finds no changes. The routine won't run."
@@ -11559,7 +11559,7 @@ msgstr "En cola"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Quit and stop bots"
-msgstr ""
+msgstr "Salir y detener bots"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
@@ -11973,7 +11973,7 @@ msgstr "¿Quitar {0}?"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Remove {allowed}"
-msgstr ""
+msgstr "Quitar {allowed}"
 
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "Remove {label}"
@@ -13052,11 +13052,11 @@ msgstr "Buscar habilidades"
 #. placeholder {0}: directorySearch.term
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Search skills.sh for “{0}”"
-msgstr ""
+msgstr "Buscar “{0}” en skills.sh"
 
 #: apps/mobile/app/(settings)/skills.tsx
 msgid "Search skills.sh for “{query}”"
-msgstr ""
+msgstr "Buscar “{query}” en skills.sh"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -13123,7 +13123,7 @@ msgstr "Código de seguridad"
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "See original post"
-msgstr ""
+msgstr "Ver publicación original"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Collections.tsx
@@ -13311,7 +13311,7 @@ msgstr "Establecer"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Set date"
-msgstr ""
+msgstr "Fijar fecha"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -13379,7 +13379,7 @@ msgstr "Configuración completa"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Setup guide"
-msgstr ""
+msgstr "Guía de configuración"
 
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 msgid "Setup help"
@@ -13473,7 +13473,7 @@ msgstr "Inicios de sesión compartidos"
 
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Shared memory"
-msgstr ""
+msgstr "Memoria compartida"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -13512,7 +13512,7 @@ msgstr "Mostrar todos"
 
 #: apps/mobile/app/board.tsx
 msgid "Show all tickets"
-msgstr ""
+msgstr "Mostrar todos los tickets"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-header.tsx
 msgid "Show bots"
@@ -13879,7 +13879,7 @@ msgstr "Algunos ajustes no se importan"
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Something else"
-msgstr ""
+msgstr "Otra cosa"
 
 #: apps/mobile/app/computer.tsx
 msgid "Something went wrong while it was starting. Try again in a moment."
@@ -14367,7 +14367,7 @@ msgstr "Sistema"
 
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "System voice quality varies by device. Connect a voice provider for better calls."
-msgstr ""
+msgstr "La calidad de la voz del sistema varía según el dispositivo. Conecta un proveedor de voz para mejores llamadas."
 
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Tab"
@@ -14550,7 +14550,7 @@ msgstr "Los grupos {names} también se eliminarán, incluidos sus mensajes, arch
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "The model endpoint is paused. Resume it with your provider or choose another model."
-msgstr ""
+msgstr "El endpoint del modelo está en pausa. Reanúdalo con tu proveedor o elige otro modelo."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
@@ -14560,7 +14560,7 @@ msgstr "El modelo alcanzó su límite de salida antes de terminar la respuesta."
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
-msgstr ""
+msgstr "El proveedor del modelo rechazó la solicitud por ser demasiado grande. Envía menos contenido o elige otro modelo."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
@@ -14727,7 +14727,7 @@ msgstr "Esta cuenta está desactivada"
 
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
-msgstr ""
+msgstr "Esto también quita su filtro de mensajes."
 
 #: packages/i18n/src/user-error.ts
 msgid "This app needs its own sign-in setup to connect."
@@ -15025,7 +15025,7 @@ msgstr "Esto elimina el espacio para todos."
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "This request is too large for the model. Send less content or choose a model with a larger context window."
-msgstr ""
+msgstr "Esta solicitud es demasiado grande para el modelo. Envía menos contenido o elige un modelo con una ventana de contexto más grande."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "This reset link is invalid or expired"
@@ -15121,7 +15121,7 @@ msgstr "Corbata"
 
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 msgid "Time"
-msgstr ""
+msgstr "Hora"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/pages/routines/RoutineSchedule.tsx
@@ -15271,7 +15271,7 @@ msgstr "Total"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
-msgstr ""
+msgstr "Haz seguimiento de contactos, negocios, proyectos y listas personalizadas que tus bots mantienen actualizados"
 
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Transcribing…"
@@ -15573,7 +15573,7 @@ msgstr "hasta {end}"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Untitled"
-msgstr ""
+msgstr "Sin título"
 
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
@@ -15603,7 +15603,7 @@ msgstr "Actualizado"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Upcoming events, daily routines, and meetings appear here."
-msgstr ""
+msgstr "Aquí aparecen los próximos eventos, las rutinas diarias y las reuniones."
 
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
@@ -15778,7 +15778,7 @@ msgstr "Usa una URL http o https"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "Use cloud only"
-msgstr ""
+msgstr "Usar solo la nube"
 
 #: apps/mobile/app/server.tsx
 msgid "Use default server"
@@ -15986,7 +15986,7 @@ msgstr "Ver página"
 
 #: apps/mobile/components/thread/header/thread-header-right.tsx
 msgid "View profile"
-msgstr ""
+msgstr "Ver perfil"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -16022,7 +16022,7 @@ msgstr "Voz"
 
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Voice calls work best with a connected voice provider in Voice settings."
-msgstr ""
+msgstr "Las llamadas de voz funcionan mejor con un proveedor de voz conectado en la configuración de voz."
 
 #: apps/mobile/components/calls/VoiceChatCard.tsx
 msgid "Voice chat"
@@ -16345,7 +16345,7 @@ msgstr "Escribe un comentario"
 
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "Write a message"
-msgstr ""
+msgstr "Escribe un mensaje"
 
 #: apps/mobile/app/routine.tsx
 msgid "Write what this routine should do."
