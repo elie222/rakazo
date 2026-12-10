@@ -14,6 +14,7 @@ import { pinPage } from "./pages.js";
 import {
   listSidebarPins,
   pinSidebarPage,
+  pinSidebarTarget,
   reorderSidebarPins,
   unpinSidebarPage,
 } from "./sidebar-pins.js";
@@ -141,6 +142,65 @@ describe.skipIf(!enabled)("sidebar pins (PostgreSQL)", () => {
     });
 
     expect(publishSpaceChange).toHaveBeenCalledWith(owner.spaceId, "pins");
+  });
+
+  it("returns the winner pin when a concurrent insert wins the unique constraint", async () => {
+    const actor = actorFor(owner, "owner@rakazo.test");
+    const collection = await system.collection.create({
+      data: { spaceId: owner.spaceId, name: "Contacts", fields: [], views: [] },
+      select: { id: true },
+    });
+
+    // Hold an uncommitted pin so pinSidebarTarget misses it on its initial lookup
+    // and blocks on the unique index until this transaction commits.
+    let racing: ReturnType<typeof pinSidebarTarget> | undefined;
+    let winnerId: string;
+    try {
+      winnerId = await system.$transaction(
+        async (tx) => {
+          const winner = await tx.sidebarPin.create({
+            data: {
+              spaceId: owner.spaceId,
+              userId: owner.userId,
+              collectionId: collection.id,
+              position: 1024,
+            },
+            select: { id: true },
+          });
+          const [held] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+          racing = runAsTenant({ spaceId: owner.spaceId, userId: owner.userId }, () =>
+            pinSidebarTarget(prisma, actor, { collectionId: collection.id }),
+          );
+          // Attach a rejection handler before vi.waitFor so an early failure does not
+          // surface as an unhandled rejection; the await below still rethrows it.
+          void racing.catch(() => {});
+          await vi.waitFor(async () => {
+            const [row] = await runAsSystem(
+              "wait for concurrent pin insert to block on the uncommitted row",
+              () =>
+                prisma.$queryRaw<Array<{ waiters: number }>>`
+                SELECT count(*)::int AS waiters
+                FROM pg_stat_activity
+                WHERE datname = current_database()
+                  AND ${held!.pid}::int = ANY(pg_blocking_pids(pid))`,
+            );
+            expect(row?.waiters).toBeGreaterThanOrEqual(1);
+          });
+          return winner.id;
+        },
+        { timeout: 20_000 },
+      );
+    } catch (error) {
+      await racing?.catch(() => undefined);
+      throw error;
+    }
+
+    const pin = await racing!;
+    expect(pin.id).toBe(winnerId);
+    const listed = await runAsTenant({ spaceId: owner.spaceId, userId: owner.userId }, () =>
+      listSidebarPins(prisma, actor, { includeCollections: true }),
+    );
+    expect(listed.map((row) => row.id)).toEqual([winnerId]);
   });
 
   it("enforces space and user isolation via RLS and access checks", async () => {

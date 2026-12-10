@@ -2,7 +2,7 @@ import type { Actor, SidebarPin, SidebarPinTarget } from "@rakazo/contracts";
 import { PageIconColorSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { isUniqueViolation, signalPage } from "@rakazo/db";
+import { signalPage } from "@rakazo/db";
 
 const POSITION_STEP = 1024;
 export const MAX_SIDEBAR_PINS = 200;
@@ -172,24 +172,15 @@ export async function pinSidebarPage(
       select: { position: true },
     });
     const position = (last?.position ?? 0) + POSITION_STEP;
-    let row: PinRow;
-    try {
-      row = await tx.sidebarPin.create({
-        data: {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          pageId: page.id,
-          position,
-        },
-        select: pinSelect,
-      });
-    } catch (error) {
-      if (!isUniqueViolation(error)) throw error;
-      row = await tx.sidebarPin.findUniqueOrThrow({
-        where: { userId_pageId: { userId: actor.userId, pageId: page.id } },
-        select: pinSelect,
-      });
-    }
+    // A unique violation would abort the transaction; skipping the duplicate keeps it usable.
+    await tx.sidebarPin.createMany({
+      data: { spaceId: actor.spaceId, userId: actor.userId, pageId: page.id, position },
+      skipDuplicates: true,
+    });
+    const row = await tx.sidebarPin.findUniqueOrThrow({
+      where: { userId_pageId: { userId: actor.userId, pageId: page.id } },
+      select: pinSelect,
+    });
     if (page.pinnedAt === null) {
       await tx.page.update({ where: { id: page.id }, data: { pinnedAt: new Date() } });
     }
@@ -236,23 +227,14 @@ async function pinSidebarCollection(
       select: { position: true },
     });
     const position = (last?.position ?? 0) + POSITION_STEP;
-    try {
-      return await tx.sidebarPin.create({
-        data: {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          collectionId: collection.id,
-          position,
-        },
-        select: pinSelect,
-      });
-    } catch (error) {
-      if (!isUniqueViolation(error)) throw error;
-      return tx.sidebarPin.findUniqueOrThrow({
-        where: { userId_collectionId: { userId: actor.userId, collectionId: collection.id } },
-        select: pinSelect,
-      });
-    }
+    await tx.sidebarPin.createMany({
+      data: { spaceId: actor.spaceId, userId: actor.userId, collectionId: collection.id, position },
+      skipDuplicates: true,
+    });
+    return tx.sidebarPin.findUniqueOrThrow({
+      where: { userId_collectionId: { userId: actor.userId, collectionId: collection.id } },
+      select: pinSelect,
+    });
   });
 
   await publishPinsChanged(prisma, events, actor);
