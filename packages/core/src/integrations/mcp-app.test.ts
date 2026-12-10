@@ -240,6 +240,28 @@ describe("MCP app host", () => {
     ]);
   });
 
+  it("answers no tool call after it is torn down, for the frame may show another document", async () => {
+    const call = deferred<Record<string, unknown>>();
+    const sent: Array<Record<string, unknown>> = [];
+    const session = createMcpAppHost({
+      input: {},
+      result: { content: [] },
+      hostContext: {},
+      send: (message) => sent.push(message as Record<string, unknown>),
+      allowAction: () => true,
+      openLink: () => {},
+      offerMessage: () => {},
+      onHeight: () => {},
+      callTool: () => call.promise,
+    });
+    session.receive({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
+    session.receive({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "approve" } });
+    session.teardown();
+    call.resolve({ content: [] });
+    await flush();
+    expect(sent.filter((message) => message.id === 2)).toEqual([]);
+  });
+
   it("limits the calls a view makes without a gesture", async () => {
     const pending: Array<Deferred<Record<string, unknown>>> = [];
     const gestures: boolean[] = [];

@@ -282,6 +282,8 @@ export function createMcpAppHost(options: McpAppHostOptions) {
   let hostContext = options.hostContext;
   let sentContext: Record<string, unknown> | undefined;
   let teardowns = 0;
+  // Torn down: the frame may show another document by the time a tool answers.
+  let closed = false;
   let unpromptedRunning = 0;
   let unpromptedStarts: number[] = [];
   const reply = (id: JsonRpcId, result: object) => options.send({ jsonrpc: "2.0", id, result });
@@ -342,8 +344,9 @@ export function createMcpAppHost(options: McpAppHostOptions) {
         void options
           .callTool(call.name, call.arguments, gesture)
           .then(
-            (result) => reply(id, result),
+            (result) => closed || reply(id, result),
             (error: unknown) =>
+              closed ||
               refuse(id, DENIED, error instanceof Error ? error.message : "Tool call failed"),
           )
           .finally(() => {
@@ -393,6 +396,7 @@ export function createMcpAppHost(options: McpAppHostOptions) {
     },
     /** Tells the view it is going away; nothing waits for its answer. */
     teardown() {
+      closed = true;
       if (!initialized) return;
       teardowns += 1;
       options.send({
