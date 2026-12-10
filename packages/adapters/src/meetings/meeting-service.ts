@@ -412,7 +412,7 @@ export class MeetingService {
               const provider = this.provider();
               if (retired.externalId) {
                 const current = await provider.get(retired.externalId, signal);
-                if (current && !["ended", "processing"].includes(current.status ?? "")) {
+                if (current && !["ended", "processing", "failed"].includes(current.status ?? "")) {
                   await provider.leave(retired.externalId, signal);
                 }
                 if (current?.recordingId)
