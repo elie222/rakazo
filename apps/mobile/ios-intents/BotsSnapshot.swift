@@ -7,7 +7,8 @@ struct BotsSnapshot: Codable {
   enum State: String, Codable { case waiting, working, idle }
 
   /// Whether message text may show: never, only while the phone is unlocked, or always. It
-  /// follows the app's Show Previews setting for notifications. Ordered from the strictest.
+  /// follows the app's Show Previews setting for notifications; the widgets hide message text on
+  /// a locked phone either way. Ordered from the strictest.
   enum Previews: String, Codable, CaseIterable, Comparable {
     case never, unlocked, always
 

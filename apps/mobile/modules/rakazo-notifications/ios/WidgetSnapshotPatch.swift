@@ -6,11 +6,14 @@ import Foundation
 enum WidgetSnapshotPatch {
   /// The patched snapshot, or nil when the push changes nothing the widgets draw. A push may
   /// change a bot's state and unread mark, never its message or the time it was written: the
-  /// push's words may be someone else's, so the preview waits for the app.
+  /// push's words may be someone else's, so the preview waits for the app. Only a push for the
+  /// snapshot's account marks it, so one sent before an account switch never does.
   static func apply(push data: [AnyHashable: Any], to json: String) -> String? {
     guard data["groupId"] == nil, let kind = data["kind"] as? String,
-      let botId = data["botId"] as? String, let raw = json.data(using: .utf8),
+      let botId = data["botId"] as? String, let userId = data["userId"] as? String,
+      let raw = json.data(using: .utf8),
       var snapshot = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any],
+      snapshot["userId"] as? String == userId,
       var bots = snapshot["bots"] as? [[String: Any]],
       let rules = snapshot["rules"] as? [String: Any],
       let order = rules["order"] as? [String],

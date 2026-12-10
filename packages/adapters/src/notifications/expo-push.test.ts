@@ -190,6 +190,7 @@ describe("expo push", () => {
       threadId: "th-1",
       spaceId: "w",
       deliveryId: expect.any(String),
+      userId: "user-1",
     });
     expect(body.data.deliveryId.length).toBeGreaterThan(0);
     expect(body).not.toHaveProperty("badge");
@@ -991,7 +992,7 @@ it("carries sender identity, marks actionable notifications high priority, and b
   expect(Array.from(request.body as string)).toHaveLength(45);
 });
 
-it("wakes the iOS app for a direct chat's push but not a group chat's", async () => {
+it("wakes the iOS app for its account on a direct chat's push but not a group chat's", async () => {
   const tokens = new MemoryPushTokenStore();
   await tokens.save("user-1", "ExponentPushToken[test]");
   const fetchMock = vi.fn(async () => jsonResponse({ data: { status: "ok" } }));
@@ -1003,8 +1004,9 @@ it("wakes the iOS app for a direct chat's push but not a group chat's", async ()
   const [direct, group] = fetchMock.mock.calls.map((call) =>
     JSON.parse(String((call as unknown as [string, RequestInit])[1].body)),
   );
-  expect(direct).toHaveProperty("_contentAvailable", true);
+  expect(direct).toMatchObject({ _contentAvailable: true, data: { userId: "user-1" } });
   expect(group).not.toHaveProperty("_contentAvailable");
+  expect(group.data).not.toHaveProperty("userId");
 });
 
 it("uses data-only delivery only for Android builds that registered sender support", async () => {

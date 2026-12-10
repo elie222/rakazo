@@ -226,6 +226,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     creatingFirstBot,
     badgeLoad,
     inboxRead,
+    setInboxRead,
     inboxRequestId,
     inboxLoaded,
     loadBots,

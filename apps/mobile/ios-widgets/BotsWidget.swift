@@ -207,16 +207,19 @@ private struct NoBots: View {
 
 extension BotsSnapshot.Bot {
   /// The bubble's words: the latest message on alternate entries, else what the bot is doing.
-  func bubble(showsMessage: Bool, previews: BotsSnapshot.Previews) -> String? {
+  /// `isMessage` marks the message, which a locked phone hides; what the bot is doing stays shown.
+  func bubble(showsMessage: Bool, previews: BotsSnapshot.Previews) -> (text: String, isMessage: Bool)? {
     let message = previews == .never ? nil : preview
-    if showsMessage, let message { return message }
-    return activity ?? message
+    if showsMessage, let message { return (message, true) }
+    if let activity { return (activity, false) }
+    if let message { return (message, true) }
+    return nil
   }
 
   /// Read as one: "Planner, Needs attention, Book the 9 AM train?". While the phone is locked
-  /// (`redacted`), the message is read only when previews show then too.
+  /// (`redacted`), the message is not read.
   func accessibilityLabel(previews: BotsSnapshot.Previews, redacted: RedactionReasons = []) -> String {
-    let hidden = previews == .never || (redacted.contains(.privacy) && previews != .always)
+    let hidden = previews == .never || redacted.contains(.privacy)
     var parts = [name]
     if let activity { parts.append(activity) }
     if unread == true { parts.append(String(localized: "Unread")) }
@@ -261,13 +264,13 @@ private struct RingedAvatar: View {
   }
 }
 
-/// The rounded bubble over an avatar. Message text is hidden while the phone is locked unless
-/// the user lets notification previews show then.
+/// The rounded bubble over an avatar. A message is hidden while the phone is locked: a Show
+/// Previews setting tightened while the app is closed reaches the widgets only at their next timeline.
 private struct Bubble: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let text: String
+  let isMessage: Bool
   let lines: Int
-  let previews: BotsSnapshot.Previews
 
   var body: some View {
     Text(text)
@@ -278,7 +281,7 @@ private struct Bubble: View {
       .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
       .id(text)
       .transition(reduceMotion ? .identity : .opacity)
-      .privacySensitive(previews != .always)
+      .privacySensitive(isMessage)
   }
 }
 
@@ -308,8 +311,8 @@ struct BotsSummaryView: View {
           VStack(spacing: 4) {
             ZStack(alignment: .top) {
               RingedAvatar(bot: bot, paths: snapshot.paths ?? [:], size: 72).padding(.top, 26)
-              if let text = bot.bubble(showsMessage: entry.showsMessage, previews: snapshot.allowed) {
-                Bubble(text: text, lines: 2, previews: snapshot.allowed)
+              if let bubble = bot.bubble(showsMessage: entry.showsMessage, previews: snapshot.allowed) {
+                Bubble(text: bubble.text, isMessage: bubble.isMessage, lines: 2)
               }
             }
             Text(bot.name).font(.caption).lineLimit(1)
@@ -384,8 +387,8 @@ struct BotView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .offset(y: 36)
       VStack(spacing: 2) {
-        if let text = bot.bubble(showsMessage: true, previews: snapshot.allowed) {
-          Bubble(text: text, lines: 4, previews: snapshot.allowed)
+        if let bubble = bot.bubble(showsMessage: true, previews: snapshot.allowed) {
+          Bubble(text: bubble.text, isMessage: bubble.isMessage, lines: 4)
         }
         // When the app last saved, so an old message reads as old.
         Text(bot.updatedAt, style: .relative).font(.caption2).foregroundStyle(.secondary)
@@ -413,8 +416,8 @@ struct BotView: View {
         Text(bot.name).font(.headline).lineLimit(1).widgetAccentable()
       }
       // The Lock Screen never animates: it shows the message, or what the bot is doing.
-      if let text = bot.bubble(showsMessage: true, previews: snapshot.allowed) {
-        Text(text).font(.caption).lineLimit(2).privacySensitive(snapshot.allowed != .always)
+      if let bubble = bot.bubble(showsMessage: true, previews: snapshot.allowed) {
+        Text(bubble.text).font(.caption).lineLimit(2).privacySensitive(bubble.isMessage)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)

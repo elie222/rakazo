@@ -34,12 +34,14 @@ function subscribeActivity(listener: () => void): () => void {
 
 /**
  * Keeps the Home Screen and Lock Screen widgets in step with the inbox the user is looking at.
- * `read` is the last successful inbox read; a saved inbox never reaches the widgets.
+ * `read` is the last successful inbox read; a saved inbox never reaches the widgets. `snoozeClock`
+ * moves when the inbox's snoozed chats wake, so a woken chat comes back to the widgets with its row.
  */
 export function useWidgetSnapshot(
   spaces: Spaces,
   userId: string | null,
   read: InboxRead | null,
+  snoozeClock: number,
 ): void {
   const supported = widgetSyncSupported();
   const { t } = useLingui();
@@ -70,8 +72,10 @@ export function useWidgetSnapshot(
   const apiBase = supported ? currentApiBase() : "";
   const built = useMemo(() => {
     if (!supported || !userId || !read) return null;
-    // Reference `activity` so memo invalidates when live bot attention changes.
+    // Reference `activity` and `snoozeClock` so memo invalidates when bot attention changes or a
+    // snoozed chat wakes.
     void activity;
+    void snoozeClock;
     return buildWidgetSnapshot({
       apiBase,
       userId,
@@ -88,6 +92,7 @@ export function useWidgetSnapshot(
     apiBase,
     userId,
     read,
+    snoozeClock,
     previews,
     workingLabel,
     waitingLabel,
