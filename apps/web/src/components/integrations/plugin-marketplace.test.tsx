@@ -39,6 +39,7 @@ vi.mock("../../lib/query/rpc", () => {
       servers: { update: api.updateServer },
     },
     agentSkills: { list: api.skills, get: api.skill },
+    me: vi.fn(),
   };
   return {
     rpc,
@@ -246,7 +247,7 @@ describe("plugin detail", () => {
     expect(api.preview).not.toHaveBeenCalled();
     expect(container.textContent).toContain("notes-mcp");
     await click("Sign in");
-    expect(api.connect).toHaveBeenCalledWith(server.id);
+    expect(api.connect).toHaveBeenCalledWith(server.id, undefined);
     expect(container.querySelector("[role=alert]")?.textContent).toContain("Sign-in cancelled");
     await click("Use in this bot");
     expect(api.approve).toHaveBeenCalledWith({ botId: "bot-1", serverId: server.id });
@@ -311,24 +312,27 @@ describe("plugin detail", () => {
 
   it("connects the managed app of the same brand instead of the plugin's connector", async () => {
     const onConnect = vi.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     await act(async () =>
       root.render(
-        <PluginDetail
-          selection={{ source, installedSource: source, name: "Notes" }}
-          installs={[]}
-          servers={[]}
-          assigned={new Set()}
-          managed={{
-            name: "Notes",
-            logo: null,
-            connected: false,
-            connecting: false,
-            onConnect,
-            onManage: vi.fn(),
-          }}
-          onBack={onBack}
-          onChanged={onChanged}
-        />,
+        <QueryClientProvider client={queryClient}>
+          <PluginDetail
+            selection={{ source, installedSource: source, name: "Notes" }}
+            installs={[]}
+            servers={[]}
+            assigned={new Set()}
+            managed={{
+              name: "Notes",
+              logo: null,
+              connected: false,
+              connecting: false,
+              onConnect,
+              onManage: vi.fn(),
+            }}
+            onBack={onBack}
+            onChanged={onChanged}
+          />
+        </QueryClientProvider>,
       ),
     );
     await click("Connect");
