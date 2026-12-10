@@ -77,6 +77,7 @@ export function useHoldToTalk({
 
   useEffect(
     () => () => {
+      if (holder === me) holder = null;
       // Words already on their way to the server were meant to be kept, so only a recording
       // still listening is cancelled; `onText` decides where late words go.
       if (recordingRef.current && dictation.state.status !== "transcribing")

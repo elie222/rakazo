@@ -171,7 +171,7 @@ describe("hold to talk", () => {
     const otherRoot = createRoot(other);
     act(() => otherRoot.render(<Harness onText={vi.fn()} />));
     pointer(button("Hold to talk"), "pointerdown");
-    const second = other.querySelector<HTMLButtonElement>(button[aria-label=Hold to talk]);
+    const second = other.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
     if (!second) throw new Error("Missing second composer");
     pointer(second, "pointerdown");
     act(() => {
