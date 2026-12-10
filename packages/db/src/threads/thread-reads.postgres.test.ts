@@ -193,6 +193,12 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
       as(bea, () => markThreadReadFor(prisma, reader(bea), { displayedSeq: 2 })),
     ).resolves.toBe(1);
     expect(await stateOf(bea)).toEqual({ unread: false, lastReadSeq: 2 });
+
+    // The shared fixture keeps accumulating: the next test assumes Ada is caught up through
+    // seq 1. The seq-2 reply marked her unread as well, so clear just that flag and leave her
+    // cursor at 1, matching the state the preceding test left her in.
+    await as(ada, () => setThreadUnreadFor(prisma, reader(ada), false));
+    expect(await stateOf(ada)).toEqual({ unread: false, lastReadSeq: 1 });
   });
 
   it("keeps each person's rows to themselves", async () => {

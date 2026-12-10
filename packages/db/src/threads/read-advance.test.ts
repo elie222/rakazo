@@ -72,7 +72,31 @@ describe("resolveMarkReadAdvance", () => {
       displayedSeq: 10,
     });
     expect(decision.seq).toBe(11);
-    expect(decision.caughtUp).toBe(true);
+    // The cap itself is behind the head, so a stale acknowledgement does not clear the flag.
+    expect(decision.caughtUp).toBe(false);
+    expect(decision.clearUnread).toBe(false);
+  });
+
+  it("keeps a manual mark-unread when a stale cached client acknowledges an older frontier (#8449 review)", () => {
+    // Mark as unread from the chat list leaves the cursor at the latest sequence but unread=true.
+    const decision = resolveMarkReadAdvance({
+      latestSeq: 11,
+      read: row({ unread: true, lastReadSeq: 11 }),
+      displayedSeq: 10,
+    });
+    expect(decision.seq).toBe(11);
+    expect(decision.noop).toBe(true);
+    expect(decision.clearUnread).toBe(false);
+    expect(decision.unreadAfterSeq).toBeNull();
+
+    // Once the refreshed transcript renders the latest, the full cap clears the manual mark.
+    const caughtUp = resolveMarkReadAdvance({
+      latestSeq: 11,
+      read: row({ unread: true, lastReadSeq: 11 }),
+      displayedSeq: 11,
+    });
+    expect(caughtUp.clearUnread).toBe(true);
+    expect(caughtUp.noop).toBe(false);
   });
 
   it("returns noop/null for a reader without a row", () => {
