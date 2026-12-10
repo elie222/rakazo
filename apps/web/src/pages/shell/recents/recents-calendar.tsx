@@ -2,7 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { IsoDay, MonthCell } from "@rakazo/core";
 import { activityStep, addDays, dayDate, monthGrid, weekDays } from "@rakazo/core";
-import { cn } from "@rakazo/ui-web";
+import { cn, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@rakazo/ui-web";
 import type { KeyboardEvent } from "react";
 import { memo, useMemo } from "react";
 
@@ -164,50 +164,52 @@ function DayTable({
   }
 
   return (
-    <table
-      aria-label={label}
-      onKeyDown={onKeyDown}
-      className="-mx-1 w-[calc(100%+0.5rem)] table-fixed border-separate border-spacing-1"
-    >
-      <thead>
-        <tr>
-          {(weeks[0] ?? []).map((cell) => (
-            <th
-              key={cell.day}
-              scope="col"
-              abbr={formats.weekdayName.format(dayDate(cell.day))}
-              className="pb-0.5 text-caption font-normal text-faint-foreground"
-            >
-              {formats.weekday.format(dayDate(cell.day))}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {weeks.map((week) => (
-          <tr key={week[0]?.day}>
-            {week.map((cell) => (
-              <td key={cell.day} className="p-0">
-                {cell.inMonth ? (
-                  <DayCell
-                    day={cell.day}
-                    count={counts.get(cell.day) ?? 0}
-                    max={max}
-                    selected={cell.day === selected}
-                    today={cell.day === today}
-                    future={cell.day > today}
-                    focusable={cell.day === focusDay}
-                    label={cellLabel(cell.day, counts.get(cell.day) ?? 0)}
-                    formats={formats}
-                    onSelect={onSelect}
-                  />
-                ) : null}
-              </td>
+    <div className="-mx-1">
+      <Table
+        aria-label={label}
+        onKeyDown={onKeyDown}
+        className="table-fixed border-separate border-spacing-1"
+      >
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            {(weeks[0] ?? []).map((cell) => (
+              <TableHead
+                key={cell.day}
+                scope="col"
+                abbr={formats.weekdayName.format(dayDate(cell.day))}
+                className="h-auto px-0 pb-0.5 text-center text-caption font-normal text-faint-foreground"
+              >
+                {formats.weekday.format(dayDate(cell.day))}
+              </TableHead>
             ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {weeks.map((week) => (
+            <TableRow key={week[0]?.day} className="hover:bg-transparent">
+              {week.map((cell) => (
+                <TableCell key={cell.day} className="p-0">
+                  {cell.inMonth ? (
+                    <DayCell
+                      day={cell.day}
+                      count={counts.get(cell.day) ?? 0}
+                      max={max}
+                      selected={cell.day === selected}
+                      today={cell.day === today}
+                      future={cell.day > today}
+                      focusable={cell.day === focusDay}
+                      label={cellLabel(cell.day, counts.get(cell.day) ?? 0)}
+                      formats={formats}
+                      onSelect={onSelect}
+                    />
+                  ) : null}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   );
 }
 
