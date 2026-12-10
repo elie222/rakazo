@@ -1,7 +1,13 @@
 import type { MessageAuthor } from "@rakazo/contracts";
 import { messageUnreadFor } from "./message-replies.js";
 
-type DividerCandidate = { id: string; role: string; seq?: number; author?: MessageAuthor };
+type DividerCandidate = {
+  id: string;
+  role: string;
+  seq?: number;
+  author?: MessageAuthor;
+  blocks?: unknown;
+};
 
 /**
  * The message the "New" divider sits above: the first message after the seq the user had read

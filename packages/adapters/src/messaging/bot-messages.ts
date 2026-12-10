@@ -397,15 +397,6 @@ export async function messageBot(
           allowCancelledRun: returnFrom === "ended",
           lease: runLeaseFor(deps, run.id),
         });
-        const inboundBlock: MessageBlock = {
-          kind: "bot_message_received",
-          fromBotId: sender.id,
-          fromBotName: sender.name,
-          text: message,
-          hop,
-          intent,
-          returnToMessageId: outbound.id,
-        };
         // An interim update's link must not mask the original request the result answers.
         const repliesToRequest =
           replyToPeer !== undefined &&
@@ -426,15 +417,26 @@ export async function messageBot(
           isQuietPeerUpdate(sourceContext.intent) &&
           isQuietPeerUpdate(intent, Boolean(inferredRequestId)) &&
           files.length === 0 &&
-          !input.hasSharedFiles;
+          !input.hasSharedFiles &&
+          !(await runTurnedToUser(tx, run));
+        const unreadWithoutRun = stopUpdateLoop && openRequest === "unknown";
+        const inboundBlock: MessageBlock = {
+          kind: "bot_message_received",
+          fromBotId: sender.id,
+          fromBotName: sender.name,
+          text: message,
+          hop,
+          intent,
+          returnToMessageId: outbound.id,
+          ...(unreadWithoutRun ? { markUnread: true } : {}),
+        };
         const inbound = await createThreadMessageInTransaction(tx, {
           threadId: targetThreadId,
           role: "user",
           blocks: [inboundBlock, ...files],
           replyToMessageId: inferredRequestId ?? replyToPeer,
           clientNonce: deliveryKey,
-          markUnread:
-            options?.forceUnread === true || (stopUpdateLoop && openRequest === "unknown"),
+          markUnread: options?.forceUnread === true || unreadWithoutRun,
         });
         let nextRunId: string | undefined;
         if (!stopUpdateLoop) {
@@ -473,7 +475,13 @@ export async function messageBot(
           botId: target.id,
           type: "thread.message.created",
           runId: nextRunId,
-          payload: { messageId: inbound.id, role: "user", blocks: [inboundBlock, ...files] },
+          payload: {
+            messageId: inbound.id,
+            seq: inbound.seq,
+            role: "user",
+            blocks: [inboundBlock, ...files],
+            replyToMessageId: inferredRequestId ?? replyToPeer,
+          },
         });
         const outboundEvent = await appendEventInTransaction(tx, {
           spaceId: run.spaceId,
@@ -558,7 +566,7 @@ async function requesterBotId(
  * earlier attempt automatically returned.
  */
 async function runTurnedToUser(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "message" | "steeringMessage">,
   run: DelegatedRun,
   quietReply?: { requesterId: string; text: string },
 ): Promise<boolean> {

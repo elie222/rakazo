@@ -508,9 +508,18 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     returnToMessageId: Id.optional(),
     /** Links in a bot-started chain; absent when a person started it. */
     hop: z.number().int().nonnegative().optional(),
+    /** This receipt was saved unread because no run will relay it to the user. */
+    markUnread: z.literal(true).optional(),
   }),
 ]);
 export type MessageBlock = z.infer<typeof MessageBlock>;
+
+export function peerReceiptMarksUnread(blocks: unknown): boolean {
+  return (
+    Array.isArray(blocks) &&
+    blocks.some((block) => block?.kind === "bot_message_received" && block.markUnread === true)
+  );
+}
 
 /** One call a reply kept for the bot's later turns: what it was sent and what came back. */
 export const ToolStepCallSchema = z.object({

@@ -1,8 +1,10 @@
 import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { groupVoiceChats } from "../calls/voice-chat-groups.js";
+import { peerExchangeLines } from "../peers/peer-exchanges.js";
 import { deferred, flush } from "../primitives/async.test-support.js";
 import { messageUnreadFor } from "./message-replies.js";
+import { foldPeerReplies } from "./message-visibility.js";
 import type { ReadBoundary } from "./unread-divider.js";
 import {
   canMarkMessageUnread,
@@ -31,6 +33,40 @@ describe("unreadDividerMessageId", () => {
     expect(unreadDividerMessageId(thread, null, null)).toBeNull();
     expect(unreadDividerMessageId(thread, 4, null)).toBeNull();
     expect(unreadDividerMessageId(thread.slice(0, 3), 0, null)).toBeNull();
+  });
+
+  it("starts at a peer receipt explicitly saved unread, skipping quiet receipts", () => {
+    const receipt = {
+      kind: "bot_message_received" as const,
+      fromBotId: "bot-reviewer",
+      fromBotName: "Reviewer",
+      text: "The review is finished.",
+    };
+    const sent = {
+      id: "sent",
+      role: "bot",
+      seq: 0,
+      blocks: [
+        {
+          kind: "bot_message_sent" as const,
+          toBotId: receipt.fromBotId,
+          toBotName: receipt.fromBotName,
+          text: "The draft has been filed.",
+        },
+      ],
+    };
+    const quiet = { id: "quiet", role: "user", seq: 1, blocks: [receipt] };
+    const unread = {
+      id: "unread",
+      role: "user",
+      seq: 2,
+      replyToMessageId: sent.id,
+      blocks: [{ ...receipt, markUnread: true as const }],
+    };
+    const transcript = foldPeerReplies([sent, quiet, unread], { includePeerReceipts: true });
+    const exchanges = peerExchangeLines(transcript);
+    const shown = transcript.messages.filter((message) => exchanges.lines.has(message.id));
+    expect(unreadDividerMessageId(shown, 0, null)).toBe("unread");
   });
 
   it("starts at another member's message in a shared chat, never the viewer's own", () => {

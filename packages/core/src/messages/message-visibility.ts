@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { canReactToThreadMessage } from "@rakazo/contracts";
+import { canReactToThreadMessage, peerReceiptMarksUnread } from "@rakazo/contracts";
 import { isPeerReplyBlock } from "../peers/peer-exchanges.js";
 import { messageReaction } from "./message-reactions.js";
 
@@ -127,6 +127,7 @@ export function foldPeerReplies<T extends PresentableMessage>(
     if (
       includePeerReceipts &&
       relay &&
+      !peerReceiptMarksUnread(message.blocks) &&
       message.replyToMessageId &&
       sentReceiptIds.has(message.replyToMessageId)
     ) {

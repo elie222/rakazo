@@ -58,6 +58,7 @@ function deps(
           },
     );
   const messageFindMany = vi.fn().mockResolvedValue([]);
+  const steeringMessage = { count: vi.fn().mockResolvedValue(0) };
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([{ id: "thread" }]),
     $executeRaw: vi.fn().mockResolvedValue(0),
@@ -91,6 +92,7 @@ function deps(
       create: vi.fn().mockResolvedValue({ id: "message-1", seq: 1 }),
       update: vi.fn().mockResolvedValue({}),
     },
+    steeringMessage,
     event: { create: vi.fn().mockResolvedValue({ seq: 7 }) },
     thread: { update: vi.fn().mockResolvedValue({}) },
   };
@@ -119,7 +121,7 @@ function deps(
       findMany: vi.fn().mockResolvedValue([{ id: "thread-member", memberBotId: "bot-target" }]),
     },
     run: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-    steeringMessage: { count: vi.fn().mockResolvedValue(0) },
+    steeringMessage,
     $transaction: vi.fn(async (fn: (client: unknown) => unknown) => {
       transactionAttempts += 1;
       if (options.transactionConflictOnce && transactionAttempts === 1) {
@@ -690,6 +692,36 @@ describe("messaging another bot", () => {
     expect(harness.tx.run.create).toHaveBeenCalledOnce();
   });
 
+  it("wakes the peer when a user answered an ask in the update run", async () => {
+    const harness = deps(updateExchange);
+    harness.tx.message.findMany.mockImplementation(async ({ where }) =>
+      where.runId === run.id
+        ? [
+            {
+              id: "message-ask",
+              role: "bot",
+              blocks: [
+                {
+                  kind: "ask",
+                  text: "What should I send to the reviewer?",
+                  status: "answered",
+                  answer: "Send the final figures.",
+                },
+              ],
+            },
+          ]
+        : [],
+    );
+
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "The final total is 42.",
+      intent: "result",
+    });
+
+    expect(harness.tx.run.create).toHaveBeenCalledOnce();
+  });
+
   it("wakes the peer for a shared-computer file during an update exchange", async () => {
     const harness = deps(updateExchange);
     await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
@@ -783,7 +815,9 @@ describe("messaging another bot", () => {
 
   it("marks the saved update unread when older requests cannot be ruled out", async () => {
     const harness = deps(updateExchange);
-    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue(recentReceipts as never);
+    harness.tx.message.findMany.mockImplementation(async ({ where }) =>
+      where.runId === run.id ? [] : recentReceipts,
+    );
 
     await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
       bot_id: "bot-target",
@@ -793,6 +827,18 @@ describe("messaging another bot", () => {
 
     expect(harness.tx.run.create).not.toHaveBeenCalled();
     expect(harness.unreadMarks()).toHaveLength(1);
+    const blocks = expect.arrayContaining([
+      expect.objectContaining({ kind: "bot_message_received", markUnread: true }),
+    ]);
+    expect(harness.tx.message.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ blocks }),
+    });
+    expect(harness.tx.event.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        threadId: "thread-target",
+        payload: expect.objectContaining({ role: "user", seq: 1, blocks }),
+      }),
+    });
   });
 
   it("keeps a newer request open when a result explicitly answered an older one", async () => {
