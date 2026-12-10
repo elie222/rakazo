@@ -129,6 +129,14 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     }: Omit<ComponentProps<"button">, "onSelect"> & { value: string; onSelect: () => void }) => (
       <button type="button" role="option" data-value={value} onClick={onSelect} {...props} />
     ),
+    Field: ({ children, ...props }: ComponentProps<"div"> & { orientation?: string }) => (
+      <div {...props}>{children}</div>
+    ),
+    FieldLabel: ({ children, htmlFor, ...props }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor} {...props}>
+        {children}
+      </label>
+    ),
     ListSearchInput: () => null,
   };
 });

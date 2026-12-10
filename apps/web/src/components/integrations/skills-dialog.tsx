@@ -11,11 +11,6 @@ import {
 import {
   Badge,
   Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -28,10 +23,11 @@ import {
   Spinner,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, LayoutTemplate, Plus, Sparkles, X } from "lucide-react";
+import { ArrowLeft, LayoutTemplate, Plus, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { useSpaceQueries } from "../../lib/query/query";
 import { AgentSkills } from "../../pages/space/KnowledgeSection";
+import { OverlayDialog } from "../OverlayDialog";
 import type { PluginSelection } from "./plugin-marketplace";
 import { PluginDetail, PluginRow, pluginSelection } from "./plugin-marketplace";
 
@@ -105,7 +101,7 @@ export function SkillsDialog({
         aria-label={t`Back`}
         onClick={onBack}
       >
-        <ChevronLeft />
+        <ArrowLeft className="rtl:rotate-180" />
       </Button>
     );
   }
@@ -168,9 +164,9 @@ export function SkillsDialog({
     return (
       <div className="space-y-8">
         <section data-testid="your-skills">
-          <h3 className="mb-2 text-body font-medium text-muted-foreground">
+          <SectionHeading variant="label" className="mb-2">
             <Trans>Your skills</Trans>
-          </h3>
+          </SectionHeading>
           {skillSets.length ? (
             <div data-testid="plugin-skill-sets">
               {skillSets.map((install) => {
@@ -248,9 +244,9 @@ export function SkillsDialog({
           ) : null}
         </section>
         <section data-testid="skill-packs-section">
-          <h3 className="mb-2 text-body font-medium text-muted-foreground">
+          <SectionHeading variant="label" className="mb-2">
             <Trans>Browse</Trans>
-          </h3>
+          </SectionHeading>
           <Input
             value={query}
             onChange={(event) => {
@@ -381,62 +377,52 @@ export function SkillsDialog({
   }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+    <OverlayDialog
+      onClose={onClose}
+      size="xl"
+      headerBorder
+      title={<Trans>Skills</Trans>}
+      closeLabel={t`Close skills`}
+      bodyClassName="pt-5 pb-8"
+      headerActions={
+        !selection && !importing ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button variant="secondary" size="sm" data-testid="skills-add-menu">
+                  <Plus />
+                  <Trans>Add</Trans>
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end" className="w-48">
+              {onCreateWithChat ? (
+                <DropdownMenuItem onClick={onCreateWithChat}>
+                  <Sparkles />
+                  <Trans>Create in chat</Trans>
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem onClick={() => setCreateRequest((count) => count + 1)}>
+                {onCreateWithChat ? <Trans>Write manually</Trans> : <Trans>New skill</Trans>}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setImporting(true)}>
+                <Trans>From GitHub</Trans>
+              </DropdownMenuItem>
+              {onOpenTemplates ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem data-testid="open-bot-templates" onClick={onOpenTemplates}>
+                    <LayoutTemplate />
+                    <Trans>Bot templates</Trans>
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null
+      }
     >
-      <DialogContent showCloseButton={false} size="xl" className="bg-card">
-        <DialogHeader className="shrink-0 flex-row items-start justify-between border-b border-border/50 px-8 pt-7 pb-4">
-          <DialogTitle className="text-heading2 text-foreground">
-            <Trans>Skills</Trans>
-          </DialogTitle>
-          <div className="flex items-center gap-2">
-            {!selection && !importing ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button variant="secondary" size="sm" data-testid="skills-add-menu">
-                      <Plus />
-                      <Trans>Add</Trans>
-                    </Button>
-                  }
-                />
-                <DropdownMenuContent align="end" className="w-48">
-                  {onCreateWithChat ? (
-                    <DropdownMenuItem onClick={onCreateWithChat}>
-                      <Sparkles />
-                      <Trans>Create in chat</Trans>
-                    </DropdownMenuItem>
-                  ) : null}
-                  <DropdownMenuItem onClick={() => setCreateRequest((count) => count + 1)}>
-                    {onCreateWithChat ? <Trans>Write manually</Trans> : <Trans>New skill</Trans>}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setImporting(true)}>
-                    <Trans>From GitHub</Trans>
-                  </DropdownMenuItem>
-                  {onOpenTemplates ? (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem data-testid="open-bot-templates" onClick={onOpenTemplates}>
-                        <LayoutTemplate />
-                        <Trans>Bot templates</Trans>
-                      </DropdownMenuItem>
-                    </>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
-            <DialogClose
-              render={<Button variant="ghost" size="icon-sm" aria-label={t`Close skills`} />}
-            >
-              <X />
-            </DialogClose>
-          </div>
-        </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-8 pt-5 pb-8">{content()}</div>
-      </DialogContent>
-    </Dialog>
+      {content()}
+    </OverlayDialog>
   );
 }

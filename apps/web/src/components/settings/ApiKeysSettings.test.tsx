@@ -29,8 +29,9 @@ vi.mock("@rakazo/ui-web", () => ({
     <label htmlFor={htmlFor}>{children}</label>
   ),
   SectionHeading: ({ children }: { children: ReactNode }) => <h3>{children}</h3>,
+  CopyTextFallback: () => null,
   toast: { error: vi.fn() },
-  useCopyText: () => [false, () => undefined],
+  useCopyText: () => [false, () => Promise.resolve(true), false, () => undefined, ""],
 }));
 vi.mock("../account/ConfirmIdentityDialog", () => ({
   useIdentityConfirmation: () => ({
