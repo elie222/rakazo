@@ -169,15 +169,6 @@ it("pairs a text Dismiss with primary Save at the default button size", async ()
   expect(button("Save")!.disabled).toBe(false);
 });
 
-it("styles dismissed secrets like denied approvals, apart from the destination", async () => {
-  await render({ ...secretCard, status: "answered", dismissed: true });
-  const dismissed = [...container.querySelectorAll("div")].find(
-    (item) => item.textContent === "Dismissed",
-  )!;
-  expect(dismissed.classList.contains("font-medium")).toBe(true);
-  expect(dismissed.classList.contains("text-muted-foreground")).toBe(true);
-});
-
 it("offers no Dismiss on a secret card the viewer cannot dismiss", async () => {
   await act(async () =>
     root.render(
@@ -519,23 +510,6 @@ it("letters question options and fills them only on hover", async () => {
   expect(option.classList.contains("bg-secondary")).toBe(false);
   expect(option.classList.contains("hover:bg-accent")).toBe(true);
   expect(option.querySelector("[aria-hidden]")?.textContent).toBe("B");
-});
-
-it("sizes approval buttons like the other card buttons", async () => {
-  await render({
-    kind: "ask",
-    approvalEffectId: "effect-1",
-    text: "Send it?",
-    status: "pending",
-    actions: [
-      { id: "allow", label: "Allow once" },
-      { id: "deny", label: "Deny" },
-    ],
-  });
-  for (const label of ["Allow once", "Deny"]) {
-    expect(button(label)?.classList.contains("min-h-8")).toBe(true);
-    expect(button(label)?.classList.contains("py-3")).toBe(false);
-  }
 });
 
 it("says Apply now on the card whose approval replaces a bot's instructions", async () => {

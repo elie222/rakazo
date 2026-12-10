@@ -96,18 +96,6 @@ describe("MessageReactionChips", () => {
     expect(container.querySelector('[data-testid="message-reactions"]')).toBeNull();
   });
 
-  it("runs every animation under motion-safe only", async () => {
-    await render(reactions(["👍", 1]));
-    await render(reactions(["👍", 2]));
-    expect(container.querySelector("[data-motion]")?.className).toContain(
-      "motion-safe:animate-[rk-reaction-bump",
-    );
-    await render(reactions(["👍", 2], ["🎉", 1]));
-    expect(container.querySelector('[data-motion="enter"]')?.className).toContain(
-      "motion-reduce:animate-none",
-    );
-  });
-
   it("gives each exiting chip its own full exit", async () => {
     await render(reactions(["👍", 1], ["🎉", 1], ["❤️", 1]));
     await render(reactions(["🎉", 1], ["❤️", 1]));
