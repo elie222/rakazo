@@ -895,6 +895,7 @@ describe("messaging another bot", () => {
 
   const recentReceipts = Array.from({ length: 101 }, (_, i) => ({
     id: `receipt-${i}`,
+    seq: 103 - i,
     blocks: [statusReceipt],
   }));
 
@@ -1010,6 +1011,7 @@ describe("messaging another bot", () => {
     { intent: "result", history: "open", wakeups: 1, unread: 0 },
     { intent: "status", history: "linked result", wakeups: 0, unread: 0 },
     { intent: "fyi", history: "unassigned result", wakeups: 0, unread: 1 },
+    { intent: "fyi", history: "older unlinked result", wakeups: 0, unread: 1 },
     { intent: "fyi", history: "truncated replies", wakeups: 0, unread: 1 },
   ] as const)(
     "handles a returning $intent for an older request with history $history",
@@ -1020,16 +1022,20 @@ describe("messaging another bot", () => {
       });
       const priorResult = {
         id: "previous-result",
+        seq: 2,
         blocks: [{ ...statusReceipt, intent: "result" }],
         replyToMessageId: originalRequest.id,
       };
       const recent =
         history === "unassigned result"
-          ? [{ ...priorResult, replyToMessageId: null }, ...recentReceipts.slice(1)]
+          ? [{ ...priorResult, seq: 104, replyToMessageId: null }, ...recentReceipts.slice(1)]
           : recentReceipts;
-      harness.tx.message.findMany.mockImplementation(async ({ where }) =>
-        where.runId === run.id ? [] : recent,
-      );
+      const unlinkedResults =
+        history === "older unlinked result" ? [{ ...priorResult, replyToMessageId: null }] : [];
+      harness.tx.message.findMany.mockImplementation(async ({ where }) => {
+        if (where.runId === run.id) return [];
+        return where.replyToMessageId === null ? unlinkedResults : recent;
+      });
       const hiddenResult = [
         ...recentReceipts.map((receipt) => ({ ...receipt, replyToMessageId: originalRequest.id })),
         priorResult,
@@ -1039,6 +1045,7 @@ describe("messaging another bot", () => {
         args.where?.id === originalRequest.id
           ? {
               ...originalRequest,
+              seq: 1,
               replies:
                 history === "linked result"
                   ? [priorResult]
