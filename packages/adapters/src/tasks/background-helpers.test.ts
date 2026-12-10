@@ -64,6 +64,7 @@ function harness(
     },
     message: {
       findMany: vi.fn(async (_args: unknown): Promise<{ id: string; blocks: unknown[] }[]> => []),
+      update: vi.fn(async (_args: unknown) => ({})),
     },
     thread: { create: vi.fn(async () => ({ id: "helper-thread" })) },
     task: { create: vi.fn(async () => ({ id: "helper-task" })) },
@@ -203,10 +204,31 @@ describe("starting a background helper", () => {
     expect(sent).toEqual([[older], [newer]]);
   });
 
+  it("names the helper's run and the request it serves on its card", async () => {
+    const h = harness();
+    h.ctx.run.sourceMessageId = "user-message";
+    await startBackgroundHelper(h.ctx, START);
+    // The panel ties the helper's questions to this card by its run, and "Show in chat" goes to
+    // the request, not to whatever the person last wrote.
+    const card = expect.objectContaining({
+      kind: "subagent",
+      runId: "helper-run",
+      requestMessageId: "user-message",
+    });
+    expect(h.tx.message.update).toHaveBeenCalledWith({
+      where: { id: "card" },
+      data: { blocks: [card] },
+    });
+    const [, event] = vi.mocked(appendEventInTransaction).mock.lastCall!;
+    expect(event.payload).toMatchObject({ messageId: "card", blocks: [card] });
+  });
+
   it("keeps its card running when the turn that started it ends", async () => {
     const h = harness();
     await startBackgroundHelper(h.ctx, START);
-    const [, input] = vi.mocked(createThreadMessageInTransaction).mock.lastCall!;
+    const [, input] = vi
+      .mocked(createThreadMessageInTransaction)
+      .mock.calls.find(([, call]) => call.threadId === "chat")!;
     const [, event] = vi.mocked(appendEventInTransaction).mock.lastCall!;
     // The turn's run.completed settles that turn's helper cards on every live client.
     const card = { id: "card", runId: input.runId, blocks: input.blocks };
@@ -429,7 +451,7 @@ describe("passing a helper's result back in a shared space", () => {
             { kind: "subagent", agentId: "call-1", name: "scout", task: "t", status: "running" },
           ],
         })),
-        update: vi.fn(async () => ({})),
+        update: vi.fn(async (_args: unknown) => ({})),
       },
       spaceMember: {
         findUnique: vi.fn(async () => (overrides.member === false ? null : { id: "membership" })),
@@ -462,8 +484,39 @@ describe("passing a helper's result back in a shared space", () => {
       run,
       { status: "completed", text: "found three venues" },
     );
-    return { returned, createRun, enqueue };
+    return { returned, createRun, enqueue, update: tx.message.update };
   }
+
+  it("records on the card when it ended and where its files went", async () => {
+    const file = {
+      kind: "file",
+      artifactId: "file-1",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      size: 12,
+    };
+    vi.mocked(createThreadMessageInTransaction).mockResolvedValueOnce({ id: "output" } as never);
+    const h = shared({ attachments: [file] });
+    await h.returned;
+    const settled = h.update.mock.calls.at(-1)?.[0] as { data: { blocks: unknown[] } };
+    expect(settled.data.blocks).toEqual([
+      expect.objectContaining({
+        status: "completed",
+        outputMessageId: "output",
+        settledAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+      }),
+    ]);
+  });
+
+  it("records when it ended even when nothing comes back to the chat", async () => {
+    const h = shared({ member: false });
+    await h.returned;
+    const settled = h.update.mock.calls.at(-1)?.[0] as { data: { blocks: unknown[] } };
+    expect(settled.data.blocks).toEqual([
+      expect.objectContaining({ settledAt: expect.any(String) }),
+    ]);
+    expect(settled.data.blocks[0]).not.toHaveProperty("outputMessageId");
+  });
 
   it("returns attached files to the conversation under the result run", async () => {
     const file = {

@@ -33,12 +33,14 @@ export type TaskThread = {
   root?: ThreadMessage;
   /** The user's replies to the helper's card, oldest first. */
   replies: ThreadMessage[];
+  /** What the finished helper made, as the chat shows it. */
+  outputs: TaskOutput[];
   /** A question the running helper put to the user in the chat, still unanswered. */
   ask?: ThreadMessage;
   createdAt: string;
   /** When the card last changed: when it finished, or its latest progress. */
   cardAt: string;
-  /** When a later card message showed the task over; a card settled in place has no reliable time. */
+  /** When the task ended, as its card records it or as a later card showing it over was saved. */
   settledAt?: string;
   updatedAt: string;
 };
@@ -72,6 +74,22 @@ export function isTaskOutput(block: ThreadMessage["blocks"][number]): block is T
 }
 
 /**
+ * The person's message a helper was started for: the one a background helper's card names, or
+ * the one that started the turn an in-turn helper's card was saved with. Without either link a
+ * task has none, rather than a guess.
+ */
+function requestOf(
+  block: HelperBlock,
+  card: ThreadMessage,
+  byId: ReadonlyMap<string, ThreadMessage>,
+  byRun: ReadonlyMap<string, ThreadMessage>,
+) {
+  const named = block.requestMessageId ? byId.get(block.requestMessageId) : undefined;
+  if (block.requestMessageId) return named?.role === "user" ? named : undefined;
+  return card.runId ? byRun.get(card.runId) : undefined;
+}
+
+/**
  * Every helper in a chat, newest first. A running helper's live card and the saved message that
  * replaces it have different ids, so the agent id is what ties them together. A user message that
  * replies to a helper's card is a reply in its thread.
@@ -80,21 +98,16 @@ export function collectTaskThreads(
   messages: readonly ThreadMessage[],
   answerableAskIds?: ReadonlySet<string>,
 ): TaskThread[] {
-  const byAgent = new Map<string, TaskThread>();
-  // The user message that could have started a helper, and the runs each bot has posted from
-  // since: a helper started from a bot's second run came from something else, like a routine.
-  let lastUser: ThreadMessage | undefined;
-  const runsSince = new Map<string, Set<string>>();
+  const byId = new Map(messages.map((message) => [message.id, message]));
+  // A turn's first user message is the one that started it; later ones joined it.
+  const byRun = new Map<string, ThreadMessage>();
   for (const message of messages) {
-    if (message.role === "user") {
-      lastUser = message;
-      runsSince.clear();
-      continue;
-    }
-    const botKey = message.botId ?? "";
-    const runs = runsSince.get(botKey) ?? new Set<string>();
-    runsSince.set(botKey, runs);
-    if (message.runId) runs.add(message.runId);
+    if (message.role === "user" && message.runId && !byRun.has(message.runId))
+      byRun.set(message.runId, message);
+  }
+  const byAgent = new Map<string, TaskThread>();
+  for (const message of messages) {
+    if (message.role === "user") continue;
     for (const block of message.blocks) {
       if (block.kind !== "subagent") continue;
       const previous = byAgent.get(block.agentId);
@@ -102,6 +115,12 @@ export function collectTaskThreads(
       const savedId = message.id.startsWith("subagent:") ? undefined : message.id;
       const cardMessageIds = previous?.cardMessageIds ?? [];
       if (savedId && !cardMessageIds.includes(savedId)) cardMessageIds.push(savedId);
+      // A card settled in place says when; a later card showing the task over was saved then.
+      const settledAt =
+        block.status === "running"
+          ? undefined
+          : (block.settledAt ?? (previous ? message.createdAt : undefined));
+      const output = block.outputMessageId ? byId.get(block.outputMessageId) : undefined;
       byAgent.set(block.agentId, {
         agentId: block.agentId,
         block,
@@ -110,46 +129,35 @@ export function collectTaskThreads(
         botId: message.botId ?? previous?.botId,
         threadId: message.threadId,
         run: taskThreadState(block),
-        root: previous ? previous.root : runs.size < 2 ? lastUser : undefined,
+        root: previous?.root ?? requestOf(block, message, byId, byRun),
         replies: [],
+        outputs: output?.blocks.filter(isTaskOutput) ?? [],
         createdAt: previous?.createdAt ?? message.createdAt,
-        cardAt: message.createdAt,
-        ...(previous && block.status !== "running" ? { settledAt: message.createdAt } : {}),
-        updatedAt: message.createdAt,
+        cardAt: settledAt ?? message.createdAt,
+        ...(settledAt ? { settledAt } : {}),
+        updatedAt: settledAt ?? message.createdAt,
       });
     }
   }
   const byMessage = new Map<string, TaskThread>();
+  const byHelperRun = new Map<string, TaskThread>();
   for (const task of byAgent.values()) {
     for (const id of task.cardMessageIds) byMessage.set(id, task);
+    if (task.block.runId) byHelperRun.set(task.block.runId, task);
   }
   for (const message of messages) {
     const parent = message.replyToMessageId ? byMessage.get(message.replyToMessageId) : undefined;
-    if (message.role !== "user" || !parent) continue;
-    parent.replies.push(message);
-    if (message.createdAt > parent.updatedAt) parent.updatedAt = message.createdAt;
-  }
-  // A helper asks from its own run, which posts nothing else to this chat, so an open question
-  // from a run with no other message here is a helper's. It is matched only while exactly one of
-  // that bot's helpers was working when it came, since the question does not say which asked.
-  const turnRuns = new Set(
-    messages.flatMap((message) =>
-      message.runId && !message.blocks.every((block) => block.kind === "ask")
-        ? [message.runId]
-        : [],
-    ),
-  );
-  for (const message of messages) {
-    if (message.role !== "bot" || !message.runId || turnRuns.has(message.runId)) continue;
-    if (!hasPendingAsk(message)) continue;
+    if (message.role === "user" && parent) {
+      parent.replies.push(message);
+      if (message.createdAt > parent.updatedAt) parent.updatedAt = message.createdAt;
+      continue;
+    }
+    // A background helper's question comes from the run its card names; the newest one counts.
+    const asker =
+      message.role === "bot" && message.runId ? byHelperRun.get(message.runId) : undefined;
+    if (asker?.run !== "working" || !hasPendingAsk(message)) continue;
     if (answerableAskIds && !answerableAskIds.has(message.id)) continue;
-    const working = [...byAgent.values()].filter(
-      (task) =>
-        task.run === "working" &&
-        task.createdAt <= message.createdAt &&
-        (!message.botId || !task.botId || task.botId === message.botId),
-    );
-    if (working.length === 1 && working[0]) working[0].ask = message;
+    asker.ask = message;
   }
   // Latest activity first; among equals, the newest card.
   return [...byAgent.values()].reverse().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));

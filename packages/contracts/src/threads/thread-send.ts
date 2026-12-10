@@ -63,6 +63,13 @@ const threadSendFields = threadTarget.safeExtend({
   clientNonce: z.string().min(1).max(200).optional(),
   /** The chat the client shows; the send is refused when the bot's chat for this person moved. */
   expectedThreadId: Id.optional(),
+  /** The account that wrote the message; the send is refused when the session is another's. */
+  expectedUserId: Id.optional(),
+  /**
+   * A reply in a helper's task thread, to its card: it goes to that card's bot alone, answers the
+   * helper's open question, and is refused once the card or its bot has left the chat.
+   */
+  taskReply: z.literal(true).optional(),
 });
 
 /** A send carries something: its own words, an attachment, or a quote it picked. */
@@ -102,6 +109,13 @@ export const threadSendInput = threadSendFields.superRefine((input, ctx) => {
       code: "custom",
       message: "The message and its quote comments are too long",
       path: ["text"],
+    });
+  }
+  if (input.taskReply && (!input.replyToMessageId || input.replyQuotes)) {
+    ctx.addIssue({
+      code: "custom",
+      message: "taskReply requires replyToMessageId and no replyQuotes",
+      path: ["taskReply"],
     });
   }
   if (input.replyQuote && !input.replyToMessageId) {

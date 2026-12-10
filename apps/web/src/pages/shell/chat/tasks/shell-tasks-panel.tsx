@@ -43,7 +43,7 @@ export function ShellTasksPanel({
       }}
       onReply={async (task, text, files, clientNonce, imageHandling) => {
         const target = taskTarget(chat, task);
-        if (!target) return;
+        if (!target || !task.messageId) return;
         await sendTaskMessage(
           rpc,
           target,
@@ -54,6 +54,7 @@ export function ShellTasksPanel({
             clientNonce,
             imageHandling,
             expectedThreadId: task.threadId,
+            expectedUserId: state.userId ?? undefined,
           },
           (file, uploadNonce) =>
             uploadAttachment(

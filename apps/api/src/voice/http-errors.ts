@@ -3,12 +3,11 @@ import { VoiceAccountError } from "@rakazo/adapter-kit";
 import { NoVoiceConfigured, VoiceProviderRefusedError } from "@rakazo/adapters";
 import type { VoiceAccountErrorCode } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
-import { ClientError, isAbortError, isTimeoutError } from "@rakazo/core";
+import { ClientError, clientErrorStatus, isAbortError, isTimeoutError } from "@rakazo/core";
 import { IsolationError } from "@rakazo/db";
 import { getLogContext, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
 import type { Context } from "hono";
-import { clientErrorStatus } from "../client-error-status.js";
 
 /** Spent credit is 402; any other refusal is 403, never 401, which clients read as a lost session. */
 export function voiceAccountErrorStatus(code: VoiceAccountErrorCode | undefined) {

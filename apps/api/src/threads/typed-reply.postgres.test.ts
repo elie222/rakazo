@@ -44,6 +44,17 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     ],
   };
 
+  const helperCard = (
+    overrides: Partial<Extract<MessageBlock, { kind: "subagent" }>> = {},
+  ): MessageBlock => ({
+    kind: "subagent",
+    agentId: "helper-1",
+    name: "Flights",
+    task: "Find fares",
+    status: "running",
+    ...overrides,
+  });
+
   beforeAll(() => {
     const db = createDb(databaseUrl!);
     prisma = db.prisma;
@@ -111,6 +122,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     text = "Paris",
     clientNonce: string = randomUUID(),
     replyToMessageId?: string,
+    extra: { taskReply?: true; mentions?: string[] } = {},
   ) {
     return runAsTenant(actor, () =>
       sendThreadMessage(
@@ -119,12 +131,67 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
         target,
         {
           text,
-          mentions: target.kind === "group" ? [botId] : [],
+          // A task reply names no bot: it goes to its card's.
+          mentions: target.kind === "group" && !extra.taskReply ? [botId] : [],
           clientNonce,
           ...(replyToMessageId ? { replyToMessageId } : {}),
+          ...extra,
         },
       ),
     );
+  }
+  /** A background helper's card in a chat, the helper's own run, and its question if it waits. */
+  async function helperTask(
+    target: ThreadTarget,
+    status: "running" | "waiting_input",
+    cardBotId = botId,
+  ) {
+    const card = await createThreadMessage(system, {
+      threadId: target.threadId,
+      botId: cardBotId,
+      role: "bot",
+      blocks: [helperCard()],
+    });
+    const thread = await system.thread.create({
+      data: { spaceId: actor.spaceId, userId: actor.userId, helperBotId: cardBotId },
+    });
+    const task = await system.task.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        botId: cardBotId,
+        threadId: thread.id,
+        prompt: "Find fares",
+        status,
+      },
+    });
+    const run = await system.run.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        botId: cardBotId,
+        threadId: thread.id,
+        taskId: task.id,
+        status,
+        trigger: "helper",
+        sourceMessageId: card.id,
+        ...(status === "waiting_input" ? { checkpoint: JSON.stringify({ pending: true }) } : {}),
+      },
+    });
+    await system.message.update({
+      where: { id: card.id },
+      data: { blocks: [helperCard({ runId: run.id })] },
+    });
+    if (status === "running") return { card, run, thread };
+    await system.attempt.create({ data: { runId: run.id, fence: 1, status: "waiting_input" } });
+    const ask = await createThreadMessage(system, {
+      threadId: target.threadId,
+      botId: cardBotId,
+      runId: run.id,
+      role: "bot",
+      blocks: [{ kind: "ask", text: "Window or aisle?", status: "pending" }],
+    });
+    return { card, run, thread, ask };
   }
   it.each(["bot", "group"] as const)(
     "refuses a %s chat message in a Space that is being deleted",
@@ -1279,22 +1346,14 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
   });
 
   it.each(["bot", "group"] as const)(
-    "sends a %s chat reply to a helper card as a message that stops and answers nothing",
+    "sends a %s chat task reply as a message that stops and answers nothing",
     async (kind) => {
       const target = kind === "bot" ? privateTarget() : groupTarget;
       const card = await createThreadMessage(system, {
         threadId: target.threadId,
         botId,
         role: "bot",
-        blocks: [
-          {
-            kind: "subagent",
-            agentId: "helper-1",
-            name: "Flights",
-            task: "Find fares",
-            status: "running",
-          },
-        ],
+        blocks: [helperCard()],
       });
       const task = await system.task.create({
         data: {
@@ -1318,7 +1377,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
         },
       });
 
-      const result = await send(target, "stop", randomUUID(), card.id);
+      const result = await send(target, "stop", randomUUID(), card.id, { taskReply: true });
 
       expect(result.seq).toBeGreaterThan(0);
       expect((await system.run.findUniqueOrThrow({ where: { id: working.id } })).status).toBe(
@@ -1326,6 +1385,157 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       );
     },
   );
+
+  it("stops the chat's work when a quoted helper card comes with a bare stop from the composer", async () => {
+    const card = await createThreadMessage(system, {
+      threadId,
+      botId,
+      role: "bot",
+      blocks: [helperCard()],
+    });
+    const { run } = await waitingCard();
+
+    await send(privateTarget(), "stop", randomUUID(), card.id);
+
+    expect((await system.run.findUniqueOrThrow({ where: { id: run.id } })).status).toBe(
+      "cancelled",
+    );
+  });
+
+  it.each(["bot", "group"] as const)(
+    "answers a waiting helper's question from a %s chat task reply and resumes the helper",
+    async (kind) => {
+      const target = kind === "bot" ? privateTarget() : groupTarget;
+      const helper = await helperTask(target, "waiting_input");
+      // Another question of the same bot's stays open.
+      const other = await waitingCard(question, target.threadId);
+
+      const result = await send(target, "Aisle", randomUUID(), helper.card.id, {
+        taskReply: true,
+      });
+
+      expect(result.runId).toBe(helper.run.id);
+      expect(await system.run.findUniqueOrThrow({ where: { id: helper.run.id } })).toMatchObject({
+        status: "queued",
+      });
+      const ask = await system.message.findUniqueOrThrow({ where: { id: helper.ask!.id } });
+      expect(ask.blocks).toEqual([expect.objectContaining({ kind: "ask", status: "answered" })]);
+      expect(enqueue).toHaveBeenCalled();
+      await expectPending(other);
+      // No new turn starts in the chat for it.
+      expect(
+        await system.run.count({
+          where: { threadId: target.threadId, id: { not: other.run.id } },
+        }),
+      ).toBe(0);
+    },
+  );
+
+  it.each(["bot", "group"] as const)(
+    "hands a %s chat task reply to the helper still working on it",
+    async (kind) => {
+      const target = kind === "bot" ? privateTarget() : groupTarget;
+      const helper = await helperTask(target, "running");
+
+      const result = await send(target, "Mornings only", randomUUID(), helper.card.id, {
+        taskReply: true,
+      });
+
+      expect(result.runId).toBe(helper.run.id);
+      const steering = await system.steeringMessage.findMany({
+        where: { runId: helper.run.id },
+        include: { message: true },
+      });
+      expect(steering).toHaveLength(1);
+      expect(steering[0]?.message).toMatchObject({
+        threadId: helper.thread.id,
+        blocks: [{ kind: "text", text: "Mornings only" }],
+      });
+      expect(await system.run.count({ where: { threadId: target.threadId } })).toBe(0);
+    },
+  );
+
+  it("leaves another person's helper alone and sends the reply to its bot instead", async () => {
+    const helper = await helperTask(privateTarget(), "running");
+    const otherId = `other-${randomUUID()}`;
+    const other = await system.user.create({
+      data: { id: otherId, name: otherId, email: `${otherId}@example.com` },
+    });
+    await system.run.update({ where: { id: helper.run.id }, data: { userId: other.id } });
+    try {
+      const result = await send(privateTarget(), "Mornings only", randomUUID(), helper.card.id, {
+        taskReply: true,
+      });
+      expect(result.runId).not.toBe(helper.run.id);
+      expect(await system.steeringMessage.count({ where: { runId: helper.run.id } })).toBe(0);
+    } finally {
+      await system.run.delete({ where: { id: helper.run.id } });
+      await system.user.delete({ where: { id: other.id } });
+    }
+  });
+
+  it.each(["missing", "cleared"] as const)(
+    "refuses a task reply whose card is %s, rather than sending it to the chat",
+    async (state) => {
+      const helper = await helperTask(privateTarget(), "running");
+      if (state === "cleared") await system.message.delete({ where: { id: helper.card.id } });
+      const target = state === "missing" ? randomUUID() : helper.card.id;
+
+      await expect(
+        send(privateTarget(), "Mornings only", randomUUID(), target, { taskReply: true }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await system.message.count({ where: { threadId, role: "user" } })).toBe(0);
+    },
+  );
+
+  it("sends a group task reply to its card's bot alone, even beside a bot of the same name", async () => {
+    await system.bot.updateMany({
+      where: { id: { in: [botId, peerBotId] } },
+      data: { name: "Atlas" },
+    });
+    const card = await createThreadMessage(system, {
+      threadId: groupTarget.threadId,
+      botId: peerBotId,
+      role: "bot",
+      blocks: [helperCard({ status: "completed", result: "Three fares" })],
+    });
+
+    // A reply that names the other "Atlas" still reaches only the card's.
+    await send(groupTarget, "@Atlas book the second", randomUUID(), card.id, {
+      taskReply: true,
+      mentions: [botId],
+    });
+
+    const runs = await system.run.findMany({ where: { threadId: groupTarget.threadId } });
+    expect(runs.map((run) => run.botId)).toEqual([peerBotId]);
+  });
+
+  it("refuses a group task reply once its card's bot has left the chat", async () => {
+    const card = await createThreadMessage(system, {
+      threadId: groupTarget.threadId,
+      botId: peerBotId,
+      role: "bot",
+      blocks: [helperCard({ status: "completed", result: "Three fares" })],
+    });
+    // A group keeps at least two members, so a third joins before Beta leaves.
+    const third = await system.bot.create({
+      data: { spaceId: actor.spaceId, userId: actor.userId, name: "Gamma", color: "primary" },
+    });
+    await system.chatGroupMember.create({
+      data: { groupId: groupTarget.groupId, botId: third.id },
+    });
+    await system.chatGroupMember.deleteMany({
+      where: { groupId: groupTarget.groupId, botId: peerBotId },
+    });
+
+    await expect(
+      send(groupTarget, "Book the second", randomUUID(), card.id, { taskReply: true }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(
+      await system.message.count({ where: { threadId: groupTarget.threadId, role: "user" } }),
+    ).toBe(0);
+    expect(await system.run.count({ where: { threadId: groupTarget.threadId } })).toBe(0);
+  });
 
   it("rolls back retirement if accepting the new run fails", async () => {
     const fixture = await waitingCard();

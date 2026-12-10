@@ -1,3 +1,4 @@
+import { ClientError, clientErrorKindForStatus } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { recheckSessionOnUnauthorized, withSpaceHeaders } from "../query/rpc";
 
@@ -48,9 +49,12 @@ async function readArtifactResponse(response: Response): Promise<Response> {
   if (response.ok) return response;
   recheckSessionOnUnauthorized(response.status);
   const body = await bestEffort("read artifact error", response.json());
-  throw new Error(
-    typeof body?.error === "string" ? body.error : `Request failed (${response.status})`,
-  );
+  const message =
+    typeof body?.error === "string" ? body.error : `Request failed (${response.status})`;
+  // A refusal the route answered by kind (a file it will not take, a chat that moved) is the
+  // caller's to act on, as the same refusal over RPC would be.
+  const kind = clientErrorKindForStatus(response.status);
+  throw kind ? new ClientError(kind, message) : new Error(message);
 }
 
 export async function fetchArtifactBytes(

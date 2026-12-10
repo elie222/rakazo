@@ -5,12 +5,11 @@ import {
   attachmentSizeLabel,
   hasNoNulByte,
 } from "@rakazo/contracts";
-import { AttachmentValidationError, ClientError } from "@rakazo/core";
+import { AttachmentValidationError, ClientError, clientErrorStatus } from "@rakazo/core";
 import { createGroupRepos, createRepos, IsolationError, runAsTenant } from "@rakazo/db";
 import { getLogger, warnExpectedFailure } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
 import type { isTrustedOrigin } from "../auth/trusted-origins.js";
-import { clientErrorStatus } from "../client-error-status.js";
 import { cancelBody } from "../http/http-body.js";
 import { crossSiteCookieGet, crossSiteCookieRequest } from "../http/rpc-route.js";
 import type { RouterDeps } from "../router.js";

@@ -141,6 +141,7 @@ export async function startBackgroundHelper(
     name: input.name,
     task: input.task,
     status: "running",
+    ...(run.sourceMessageId ? { requestMessageId: run.sourceMessageId } : {}),
   };
   const committed = await deps.prisma.$transaction(async (tx) => {
     // Every start goes through this chat, so its lock makes the replay check and the cap exact
@@ -171,13 +172,6 @@ export async function startBackgroundHelper(
       blocks: [card],
       botId: bot.id,
       markUnread: false,
-    });
-    const event = await appendEventInTransaction(tx, {
-      spaceId: run.spaceId,
-      threadId: thread.id,
-      botId: bot.id,
-      type: "thread.message.created",
-      payload: { messageId: message.id, role: "bot", blocks: [card] },
     });
     // The helper's own thread: no chat list shows it, nothing sent to the bot waits behind the
     // helper, and it goes when the bot is deleted. A helper started from a private chat keeps that
@@ -216,6 +210,16 @@ export async function startBackgroundHelper(
         ...(modelProvider && modelId ? { modelProvider, modelId, modelPinned: true } : {}),
       },
       select: { id: true },
+    });
+    // The card names its run, so a question the helper posts here is known to be this task's.
+    const shown: HelperBlock = { ...card, runId: helperRun.id };
+    await tx.message.update({ where: { id: message.id }, data: { blocks: [shown] } });
+    const event = await appendEventInTransaction(tx, {
+      spaceId: run.spaceId,
+      threadId: thread.id,
+      botId: bot.id,
+      type: "thread.message.created",
+      payload: { messageId: message.id, role: "bot", blocks: [shown] },
     });
     // The originating user's files remain available even when the parent never booted
     // its computer. Keep the input on the helper's own history for restart and approval resume.
@@ -351,28 +355,39 @@ export async function returnHelperOutcome(
       outcome.status === "stopped"
         ? STOPPED_HELPER_RESULT
         : helperResultText(outcome.text.trim() || "done.", undefined, RESULT_LIMIT);
-    const settled: HelperBlock = {
-      ...helper,
-      status: outcome.status === "completed" ? "completed" : "failed",
-      progress: undefined,
-      result,
+    // The card settles in place, so it carries the time it ended and the message showing what
+    // the helper made.
+    const settle = async (outputMessageId?: string) => {
+      const settled: HelperBlock = {
+        ...helper,
+        status: outcome.status === "completed" ? "completed" : "failed",
+        progress: undefined,
+        result,
+        settledAt: new Date().toISOString(),
+        ...(outputMessageId ? { outputMessageId } : {}),
+      };
+      const next = changeMessageBlocks(card, (block) => (block === helper ? settled : block));
+      // The helper block came from this row's list, so the change always has a list to write.
+      if (!next) throw new Error("helper card has no blocks to settle");
+      await tx.message.update({ where: { id: card.id }, data: { blocks: next.stored } });
+      const event = await appendEventInTransaction(tx, {
+        spaceId: run.spaceId,
+        threadId: card.threadId,
+        botId: run.botId,
+        type: "thread.message.updated",
+        payload: { messageId: card.id, role: "bot", blocks: next.blocks },
+      });
+      return {
+        threadId: card.threadId,
+        eventSeq: event.seq,
+        wakeRunId: undefined as string | undefined,
+      };
     };
-    const next = changeMessageBlocks(card, (block) => (block === helper ? settled : block));
-    if (!next) return null;
-    const nextBlocks = next.blocks;
-    await tx.message.update({ where: { id: card.id }, data: { blocks: next.stored } });
-    const event = await appendEventInTransaction(tx, {
-      spaceId: run.spaceId,
-      threadId: card.threadId,
-      botId: run.botId,
-      type: "thread.message.updated",
-      payload: { messageId: card.id, role: "bot", blocks: nextBlocks },
-    });
     if (
       outcome.status === "stopped" ||
       (card.thread?.group && (card.thread.group.archivedAt || !card.thread.group.members.length))
     )
-      return { threadId: card.threadId, eventSeq: event.seq };
+      return settle();
     // Like the cloud-agent wake: only for a person still in the space and a bot still active
     // there. In a shared space that bot may be another member's; the turn runs as this person.
     const [member, bot] = await Promise.all([
@@ -385,7 +400,7 @@ export async function returnHelperOutcome(
         select: { id: true },
       }),
     ]);
-    if (!member || !bot) return { threadId: card.threadId, eventSeq: event.seq };
+    if (!member || !bot) return settle();
     const task = await tx.task.create({
       data: {
         spaceId: run.spaceId,
@@ -425,7 +440,7 @@ export async function returnHelperOutcome(
       },
       replies.flatMap((reply) => storedMessageBlocks(reply)),
     );
-    let eventSeq = event.seq;
+    let outputMessageId: string | undefined;
     if (attachments.length) {
       const attached = await createThreadMessageInTransaction(tx, {
         threadId: card.threadId,
@@ -434,18 +449,17 @@ export async function returnHelperOutcome(
         runId: wake.id,
         blocks: attachments,
       });
-      eventSeq = (
-        await appendEventInTransaction(tx, {
-          spaceId: run.spaceId,
-          threadId: card.threadId,
-          botId: run.botId,
-          runId: wake.id,
-          type: "thread.message.created",
-          payload: { messageId: attached.id, role: "bot", blocks: attachments },
-        })
-      ).seq;
+      await appendEventInTransaction(tx, {
+        spaceId: run.spaceId,
+        threadId: card.threadId,
+        botId: run.botId,
+        runId: wake.id,
+        type: "thread.message.created",
+        payload: { messageId: attached.id, role: "bot", blocks: attachments },
+      });
+      outputMessageId = attached.id;
     }
-    return { threadId: card.threadId, eventSeq, wakeRunId: wake.id };
+    return { ...(await settle(outputMessageId)), wakeRunId: wake.id };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!committed) return;
   await deps.events.notify(committed.threadId, committed.eventSeq);

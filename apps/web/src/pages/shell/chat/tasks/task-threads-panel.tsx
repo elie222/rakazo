@@ -115,6 +115,8 @@ function TaskThreadList({
   const [query, setQuery] = useState("");
   const [botId, setBotId] = useState("");
   const [showFinished, setShowFinished] = useState(false);
+  // A search opens the finished group on its matches; folding it again holds for that search.
+  const [foldedSearch, setFoldedSearch] = useState<string | null>(null);
   const clock = useNow(fixedNow ? null : 60_000);
   const now = useMemo(() => fixedNow ?? new Date(clock), [fixedNow, clock]);
   const locale = i18n.locale || "en";
@@ -140,7 +142,16 @@ function TaskThreadList({
   );
   const running = shown.filter(({ state }) => state === "working");
   const finished = shown.filter(({ state }) => state === "done" || state === "stopped");
-  const finishedOpen = showFinished || (Boolean(needle) && finished.length > 0);
+  const finishedOpen = needle
+    ? showFinished || (finished.length > 0 && foldedSearch !== needle)
+    : showFinished;
+  const toggleFinished = () => {
+    if (!needle) setShowFinished(!showFinished);
+    else if (finishedOpen) {
+      setShowFinished(false);
+      setFoldedSearch(needle);
+    } else setShowFinished(true);
+  };
   const canSearch = searching || tasks.length > 6;
   const row = ({ task, state }: (typeof shown)[number]) => {
     const bot = several ? taskBot(task, members) : undefined;
@@ -253,7 +264,7 @@ function TaskThreadList({
       </header>
       <div className="-mx-2.5 flex flex-1 flex-col pb-6">
         {tasks.length === 0 ? (
-          <div className="px-2.5 text-body">
+          <div data-testid="task-threads-empty" className="px-2.5 text-body">
             <p className="text-foreground">
               <Trans>Nothing running.</Trans>
             </p>
@@ -292,8 +303,9 @@ function TaskThreadList({
             <button
               type="button"
               data-testid="task-group-finished"
+              data-count={finished.length}
               aria-expanded={finishedOpen}
-              onClick={() => setShowFinished(!finishedOpen)}
+              onClick={toggleFinished}
               className="mt-4 flex w-fit cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-body-sm text-faint-foreground outline-none transition-colors hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Plural value={finished.length} one="# finished" other="# finished" />

@@ -1,6 +1,6 @@
 import type { GroupMember } from "@rakazo/contracts";
 import type { ChatTaskLayout, TaskThread } from "@rakazo/core";
-import { createContext, use, useCallback, useEffect, useState } from "react";
+import { createContext, use, useCallback, useState } from "react";
 
 /** A bot in a chat with several bots, for marking whose task is whose. */
 export type TaskBot = {
@@ -78,17 +78,6 @@ export const TaskThreadsContext = createContext<TaskThreadsValue | null>(null);
 
 export function useTaskThreads() {
   return use(TaskThreadsContext);
-}
-
-/** A jump to a card the chat leaves out, from a search hit or a message link, opens its task. */
-export function useOpenTaskForJump(request: { messageId: string } | null, handled: () => void) {
-  const threads = useTaskThreads();
-  useEffect(() => {
-    const task = request ? hiddenTaskFor(threads, request.messageId) : undefined;
-    if (!task) return;
-    threads?.open(task.agentId);
-    handled();
-  }, [request]);
 }
 
 /** The task whose card the chat leaves out, when `messageId` is one of its cards. */

@@ -317,4 +317,19 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
 
     expect(await finish(h, "stopped")).toBeNull();
   });
+
+  it("records on the saved card when the helper ended and which message holds what it made", async () => {
+    const me = await provision("helper-widgets-settled");
+    const h = await helper(me, me.threadId);
+    await post(me, h, [products]);
+    const before = Date.now();
+    await finish(h);
+
+    const card = await system.message.findUniqueOrThrow({ where: { id: h.run.sourceMessageId! } });
+    const [block] = storedMessageBlocks(card);
+    if (block?.kind !== "subagent") throw new Error("no helper card");
+    expect(Date.parse(block.settledAt ?? "")).toBeGreaterThanOrEqual(before - 1000);
+    const made = await system.message.findUniqueOrThrow({ where: { id: block.outputMessageId! } });
+    expect(made).toMatchObject({ threadId: me.threadId, blocks: [products] });
+  });
 });

@@ -10,9 +10,8 @@ import {
   MEETING_CALENDAR_RETURN_PARAM,
   MOBILE_MEETING_CALENDAR_CALLBACK_URL,
 } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, clientErrorStatus } from "@rakazo/core";
 import type { Hono } from "hono";
-import { clientErrorStatus } from "../../client-error-status.js";
 import { readBoundedBody } from "../../http/http-body.js";
 import type { RouterContext } from "../../routes/context.js";
 

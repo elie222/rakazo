@@ -4,6 +4,7 @@ import type { TaskOutput, TaskThread } from "@rakazo/core";
 import {
   formatTimeSeparator,
   helperCardState,
+  isQuestionAskBlock,
   isTaskOutput,
   otherAuthor,
   taskDisplayState,
@@ -29,6 +30,7 @@ import { useArtifactImage } from "../../../../lib/pages/use-artifact-image";
 import { errorText } from "../../../../lib/query/user-error";
 import { useNearViewport } from "../../../../lib/use-near-viewport";
 import { Checklist, TypingDots } from "./task-checklist";
+import { useTaskThreads } from "./task-model";
 import {
   BotBubble,
   BotMark,
@@ -141,6 +143,10 @@ export function TaskThreadView({
   const endRef = useRef<HTMLDivElement>(null);
   const replyCount = task.replies.length;
   const owner = taskBot(task, members);
+  // "Show in chat" goes to a row the chat draws: the request, or the card when the chat shows it.
+  const hidden = useTaskThreads()?.layout?.hidden;
+  const inChat =
+    task.root?.id ?? (task.messageId && !hidden?.has(task.messageId) ? task.messageId : undefined);
   // A thread opens on its latest message, as a chat does, and follows new replies.
   useEffect(() => {
     let scroller = endRef.current?.parentElement ?? null;
@@ -154,7 +160,11 @@ export function TaskThreadView({
   const time = (at: string) =>
     new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(new Date(at));
   const checklist = steps.length ? <Checklist steps={steps} defaultOpen={working} /> : null;
-  const question = task.ask?.blocks.find((block) => block.kind === "ask")?.text;
+  const askBlock = task.ask?.blocks.find((block) => block.kind === "ask");
+  const question = askBlock?.text;
+  // A question takes its answer in the reply box, which resumes the helper; a request for approval
+  // or for protected input is answered only on its own card in the chat.
+  const answersHere = Boolean(askBlock && isQuestionAskBlock(askBlock));
   const ask =
     state === "input" && task.ask ? (
       <div data-testid="task-thread-ask" className="flex flex-col items-start gap-2">
@@ -176,16 +186,21 @@ export function TaskThreadView({
       </div>
     ) : null;
   const result =
-    (task.run === "done" || task.run === "failed") && body ? (
+    (task.run === "done" || task.run === "failed") && (body || task.outputs.length) ? (
       <div className="flex flex-col gap-1.5">
         {task.settledAt ? (
           <p className="ps-1 text-body-sm text-faint-foreground">{time(task.settledAt)}</p>
         ) : null}
-        <BotBubble>
-          <div data-testid="task-thread-body">
-            <ChatMarkdown onOpenPage={openPage}>{body}</ChatMarkdown>
-          </div>
-        </BotBubble>
+        {body ? (
+          <BotBubble>
+            <div data-testid="task-thread-body">
+              <ChatMarkdown onOpenPage={openPage}>{body}</ChatMarkdown>
+            </div>
+          </BotBubble>
+        ) : null}
+        {task.outputs.length ? (
+          <OutputTiles outputs={task.outputs} target={artifactTarget} className="items-start" />
+        ) : null}
       </div>
     ) : null;
   const replies = task.replies.map((reply, i) => {
@@ -239,7 +254,11 @@ export function TaskThreadView({
             className="flex min-w-0 items-center gap-2 text-body-sm text-muted-foreground"
           >
             {owner ? <BotMark bot={owner} small /> : null}
-            <span data-testid="task-thread-state" className={cn("shrink-0", stateTone(state))}>
+            <span
+              data-testid="task-thread-state"
+              data-state={state}
+              className={cn("shrink-0", stateTone(state))}
+            >
               <StateLabel state={state} />
             </span>
           </p>
@@ -249,6 +268,7 @@ export function TaskThreadView({
             size="sm"
             variant={state === "done" ? "secondary" : "default"}
             data-testid="task-thread-resolve"
+            aria-pressed={state === "done"}
             className="me-1 shrink-0"
             onClick={() => onToggleResolved(task.agentId)}
           >
@@ -263,15 +283,17 @@ export function TaskThreadView({
             <Ellipsis aria-hidden size={18} strokeWidth={1.75} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-auto min-w-44">
-            {onShowInChat && (task.root?.id ?? task.messageId) ? (
+            {onShowInChat && inChat ? (
               <DropdownMenuItem
-                onClick={() => onShowInChat((task.root?.id ?? task.messageId) as string)}
+                data-testid="task-thread-show-in-chat"
+                onClick={() => onShowInChat(inChat)}
               >
                 <Trans>Show in chat</Trans>
               </DropdownMenuItem>
             ) : null}
             {working && onStop && task.messageId ? (
               <DropdownMenuItem
+                data-testid="task-thread-stop"
                 disabled={stopping}
                 onClick={() => {
                   setStopping(true);
@@ -320,8 +342,7 @@ export function TaskThreadView({
         )}
         <div ref={endRef} />
       </div>
-      {/* An open question is answered on its own card in the chat, which also takes protected input. */}
-      {ask ? null : (
+      {ask && !answersHere ? null : (
         <div className="sticky bottom-0 -mx-5 bg-background px-4 pt-2 pb-4">
           <ReplyBox
             draftKey={task.agentId}

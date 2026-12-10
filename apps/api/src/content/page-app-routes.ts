@@ -9,11 +9,10 @@ import {
   PageAskInputSchema,
   pageSourceErrorOf,
 } from "@rakazo/contracts";
-import { abortableDelay, ClientError } from "@rakazo/core";
+import { abortableDelay, ClientError, clientErrorStatus } from "@rakazo/core";
 import { assertSpaceNotPaused, IsolationError, pageChangesScope, runAsTenant } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
-import { clientErrorStatus } from "../client-error-status.js";
 import { readBoundedBody } from "../http/http-body.js";
 import { throttleKey, windowCounter } from "../http/window-counter.js";
 import type { RouterDeps } from "../router.js";

@@ -361,6 +361,14 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     status: z.enum(["running", "completed", "failed"]),
     progress: z.string().optional(),
     result: z.string().optional(),
+    /** A background helper's own run, which posts its questions to this chat. */
+    runId: z.string().optional(),
+    /** The person's message whose turn started a background helper. */
+    requestMessageId: z.string().optional(),
+    /** When a background helper ended; its card settles in place, so the message keeps its start time. */
+    settledAt: z.string().optional(),
+    /** The message that shows this chat what a finished background helper made. */
+    outputMessageId: z.string().optional(),
   }),
   z.object({
     kind: z.literal("child_bot"),

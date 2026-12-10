@@ -394,7 +394,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     rightPanel,
     meId: userId,
   });
-  const { activeSnapshot, transcript, composerRunning } = view;
+  const { activeSnapshot, composerRunning } = view;
   const { composerMentionTargets, footerLogos, setFooterLogos } = useComposerMentions({
     rpc,
     queries,
@@ -436,7 +436,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     queries,
     thread,
     commitComputer,
-    transcript,
+    view,
     active,
     inGroup,
     groupId,

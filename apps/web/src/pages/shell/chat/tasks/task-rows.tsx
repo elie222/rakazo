@@ -59,6 +59,7 @@ function TaskLine({ block, className }: { block: HelperBlock; className?: string
         </span>
         <span
           data-testid="task-thread-state"
+          data-state={state}
           className={cn("shrink-0 whitespace-nowrap text-faint-foreground", stateTone(state))}
         >
           <StateLabel state={state} />
@@ -96,6 +97,7 @@ function ClusterSummary({ states, end }: { states: TaskThreadState[]; end: React
       </span>
       <span
         data-testid="task-cluster-state"
+        data-waiting={waiting}
         className={cn("inline-flex min-w-0 items-center text-faint-foreground", tone)}
       >
         <span className="ms-2 min-w-0 truncate">

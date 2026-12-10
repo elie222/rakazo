@@ -63,6 +63,8 @@ import {
   resolveSendAttachments,
 } from "../content/artifacts.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
+import type { TaskCard } from "./task-reply.js";
+import { resumeHelperWithReply, taskReplyBots, taskReplyCard } from "./task-reply.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
 import { cancelThreadRuns, finishThreadStop, isStopMessage } from "./thread-stop.js";
@@ -538,6 +540,7 @@ export async function sendThreadMessage(
     replyQuote?: string;
     replyQuotes?: ReplyQuoteInput[];
     fromPage?: true;
+    taskReply?: true;
     clientNonce?: string;
     nativeCalendarSessionId?: string;
     nativeCalendarDeviceDigest?: string;
@@ -590,8 +593,11 @@ export async function sendThreadMessage(
       let replyPreview: ReplyPreview | null | undefined;
       let repliedBotId: string | undefined;
       let repliedQuestionRunId: string | undefined;
-      // A reply in a helper task thread is that task's message, even when it reads "stop".
-      let repliedHelperCard = false;
+      // A reply in a helper's task thread is that task's message, even when it reads "stop"; it
+      // goes to the card's bot or its helper and answers no other question.
+      let taskCard: TaskCard | undefined;
+      const repliedHelperCard = Boolean(input.taskReply);
+      if (input.taskReply && !replyToMessageIdInput) taskReplyCard(null, undefined);
       if (replyToMessageIdInput) {
         const reply = await tx.message.findFirst({
           where: { id: replyToMessageIdInput, threadId: target.threadId },
@@ -607,6 +613,7 @@ export async function sendThreadMessage(
         // A missing target must not lose the send or retain an unverified id.
         // The empty server-owned quote preserves the unavailable state after reload.
         if (!reply) {
+          if (input.taskReply) taskReplyCard(null, undefined);
           replyQuote = "";
           replyPreview = null;
         } else {
@@ -614,9 +621,8 @@ export async function sendThreadMessage(
           if (reply.role === "bot" && reply.botId) repliedBotId = reply.botId;
           const parsed = MessageBlockSchema.array().safeParse(reply.blocks);
           replyPreview = null;
+          if (input.taskReply) taskCard = taskReplyCard(reply, parsed.data ?? undefined);
           if (parsed.success) {
-            repliedHelperCard =
-              reply.role === "bot" && parsed.data.some((block) => block.kind === "subagent");
             if (
               reply.role === "bot" &&
               parsed.data.some(
@@ -731,6 +737,39 @@ export async function sendThreadMessage(
           nativeCalendarSessionId: input.nativeCalendarSessionId,
           nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
         });
+        if (taskCard && taskCard.botId !== target.botId) taskReplyBots(taskCard, [target.botId]);
+        const helperRun =
+          taskCard &&
+          (await resumeHelperWithReply(tx, actor, {
+            threadId: target.threadId,
+            card: taskCard,
+            message,
+            text,
+            blocks,
+            attachments: attachmentBlocks,
+          }));
+        if (helperRun) {
+          const event = await appendEventInTransaction(tx, {
+            spaceId: actor.spaceId,
+            threadId: target.threadId,
+            botId: target.botId,
+            type: "thread.message.created",
+            payload: {
+              messageId: message.id,
+              seq: message.seq,
+              role: "user",
+              blocks,
+              author,
+              callId,
+              runIds: [helperRun.id],
+              replyToMessageId,
+              replyQuote,
+              replyQuotes,
+              replyPreview,
+            },
+          });
+          return { message, runs: [helperRun], routineRuns, eventSeq: event.seq };
+        }
         // A bare "stop" from the owner while work is active is the Stop button, not a reply.
         const stopping =
           activeRuns.length > 0 &&
@@ -916,7 +955,9 @@ export async function sendThreadMessage(
       const members = await lockAndLoadGroupMembers(tx, actor, target);
       const memberBotIds = members.map((member) => member.botId);
       const mentionTargets = splitMentionTargets(input.mentions);
-      let { botIds: targetBotIds, namesNobody } = groupSendTargets(members, input, repliedBotId);
+      let { botIds: targetBotIds, namesNobody } = taskCard
+        ? { botIds: taskReplyBots(taskCard, memberBotIds), namesNobody: false }
+        : groupSendTargets(members, input, repliedBotId);
       const { blocks: attachmentBlocks, artifacts } = await resolveGroupSendAttachments(
         { prisma: tx, maxAttachmentsPerMessage: deps.maxAttachmentsPerMessage },
         actor,
@@ -995,6 +1036,39 @@ export async function sendThreadMessage(
         replyQuotes,
         clientNonce: input.clientNonce,
       });
+      const helperRun =
+        taskCard &&
+        (await resumeHelperWithReply(tx, actor, {
+          threadId: target.threadId,
+          card: taskCard,
+          message,
+          text,
+          blocks,
+          attachments: attachmentBlocks,
+        }));
+      if (helperRun) {
+        await touchGroupUpdatedAt(tx, target.groupId);
+        const event = await appendEventInTransaction(tx, {
+          spaceId: actor.spaceId,
+          threadId: target.threadId,
+          botId: helperRun.botId,
+          type: "thread.message.created",
+          payload: {
+            messageId: message.id,
+            seq: message.seq,
+            role: "user",
+            blocks,
+            author,
+            callId,
+            runIds: [helperRun.id],
+            replyToMessageId,
+            replyQuote,
+            replyQuotes,
+            replyPreview,
+          },
+        });
+        return { message, runs: [helperRun], routineRuns, eventSeq: event.seq };
+      }
       // A bare "stop" while any member, or a helper it started, works is the Stop button,
       // as in a bot's own chat.
       const working =

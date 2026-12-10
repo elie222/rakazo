@@ -18,17 +18,22 @@ const chatKey = (target: Target) => ("groupId" in target ? target.groupId : targ
 /** Names each file's upload, so a retried reply asks the server for the artifact it already made. */
 const uploadIds = new WeakMap<File, string>();
 
-/** Sends a reply to a task's card: its files go up first, as the chat's composer sends them. */
+/**
+ * Sends a reply to a task's card: its files go up first, as the chat's composer sends them. The
+ * server hands it to the card's bot or its helper alone, and refuses it once the card or that bot
+ * has left the chat, or when the browser has signed in to another account meanwhile.
+ */
 export async function sendTaskMessage(
   rpc: RpcClient,
   target: Target,
   input: {
     text: string;
     files: readonly File[];
-    replyToMessageId?: string;
+    replyToMessageId: string;
     clientNonce: string;
     imageHandling?: "file";
     expectedThreadId?: string;
+    expectedUserId?: string;
   },
   upload: (file: File, clientNonce: string) => Promise<{ id: string }>,
 ) {
@@ -42,11 +47,13 @@ export async function sendTaskMessage(
     ...target,
     text: input.text,
     ...(artifactIds.length ? { artifactIds } : {}),
-    ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
+    replyToMessageId: input.replyToMessageId,
+    taskReply: true,
     // As from the composer: a recipient that cannot read an image refuses it unless sent as a file.
     imageHandling: input.imageHandling ?? "confirm",
     clientNonce: input.clientNonce,
     ...(input.expectedThreadId ? { expectedThreadId: input.expectedThreadId } : {}),
+    ...(input.expectedUserId ? { expectedUserId: input.expectedUserId } : {}),
   });
 }
 

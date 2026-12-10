@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
 import type { ThreadMessage } from "@rakazo/contracts";
-import type { TaskThread } from "@rakazo/core";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fetchArtifactBlob } from "../../../lib/pages/artifact-open";
 import { ComposerReplyPreview, ReplyLine, TimeSeparator } from "./chat-context";
-import { TaskThreadsContext } from "./tasks/task-model";
 
 vi.mock("../../../lib/pages/artifact-open", () => ({ fetchArtifactBlob: vi.fn() }));
 
@@ -63,29 +61,6 @@ it("navigates a one-line authoritative quote without a loaded parent", () => {
   expect(container.textContent).toBe("↩ Helper: First line");
   act(() => container.querySelector("button")!.click());
   expect(onJump).toHaveBeenCalledWith("parent");
-});
-it("opens the task when the replied card is left out of the chat", () => {
-  const onJump = vi.fn();
-  const open = vi.fn();
-  const task = { agentId: "agent-b", messageId: "parent" } as TaskThread;
-  act(() =>
-    root.render(
-      <TaskThreadsContext
-        value={{
-          selectedId: null,
-          open,
-          resolved: new Set(),
-          tasks: new Map([[task.agentId, task]]),
-          layout: { hidden: new Set(["parent"]), lead: new Map(), clusters: new Map() },
-        }}
-      >
-        <ReplyLine message={message} author="Helper" onJump={onJump} />
-      </TaskThreadsContext>,
-    ),
-  );
-  act(() => container.querySelector("button")!.click());
-  expect(open).toHaveBeenCalledWith("agent-b");
-  expect(onJump).not.toHaveBeenCalled();
 });
 it("renders a deleted target as static unavailable text", () => {
   act(() =>
