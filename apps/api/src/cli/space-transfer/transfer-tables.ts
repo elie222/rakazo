@@ -351,6 +351,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   deployment_settings: { skip: INSTALL },
   integration_provider_configs: { skip: INSTALL },
   plugin_submissions: { skip: INSTALL },
+  bot_template_shares: {
+    skip: "a shared template is listed by the admins who reviewed it; share again on the destination",
+    ...leftWith(`"botId" IN (${SPACE_BOTS})`),
+  },
   _prisma_migrations: { skip: INSTALL },
   // Made by the migration runner only once it holds back a deferred migration.
   _deferred_migrations: { skip: INSTALL, optional: true },
