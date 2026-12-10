@@ -1,7 +1,7 @@
 import type { LabFeature } from "@rakazo/contracts";
 import { hasLab, resolveLabs } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { FILL_TO_CODE_CARD_MS } from "@rakazo/db";
+import { FILL_TO_CODE_CARD_MS, LOGIN_RECORD_RETENTION_MS } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { MAX_ACTIONS_PER_CALL } from "../runs/turn/tool-loop.js";
 
@@ -13,9 +13,6 @@ import { MAX_ACTIONS_PER_CALL } from "../runs/turn/tool-loop.js";
  * and the password on the next is typed over several calls, so their fields count together when the
  * same run typed them on the same origin within five minutes.
  */
-
-/** Longer than any card can follow a login: older records are deleted when the next is made. */
-const LOGIN_RECORD_RETENTION_MS = 60 * 60_000;
 
 /** A `type` step that is only a line break, which the page takes as pressing Enter. */
 const ENTER_ONLY = new Set(["\n", "\r\n", "\r"]);

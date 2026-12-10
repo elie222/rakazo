@@ -33,8 +33,6 @@ import {
 
 /** How far a text's time may run ahead of this server's clock. */
 const MESSAGE_CLOCK_SKEW_MS = 30_000;
-/** Used texts are remembered this long; the cards they went to are long closed by then. */
-const USE_RETENTION_MS = 24 * 60 * 60_000;
 
 /** The held code behind a card's offer. */
 const HeldCode = z.object({
@@ -82,9 +80,6 @@ export async function deliverTextedCode(
   const now = deps.now?.() ?? new Date();
   const refused = (reason: TextedCodeRefusal): DeliveryResult => ({ status: "refused", reason });
 
-  await deps.prisma.textedCodeUse.deleteMany({
-    where: { usedAt: { lt: new Date(now.getTime() - USE_RETENTION_MS) } },
-  });
   if (!relay.enabled) return refused("disabled");
   const delivery = TextedCodeDeliverySchema.safeParse(body).data;
   const sender = delivery && senderKey(delivery.senderId);

@@ -9,9 +9,17 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import { accountDeactivated, isUniqueViolation } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import {
+  accountDeactivated,
+  isUniqueViolation,
+  LOGIN_RECORD_RETENTION_MS,
+  runAsSystem,
+} from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
+import { startHourlySweep } from "../http/hourly-sweep.js";
 import { readBoundedBytes } from "../http/http-body.js";
 import { deliverTextedCode } from "./texted-code-delivery.js";
 import type { CodeWindow, RelayRow, TextedCodeDeps } from "./texted-code-gates.js";
@@ -34,6 +42,9 @@ const MAX_BODY_BYTES = 16 * 1024;
 const REQUESTS_PER_MINUTE = 30;
 /** How long `/armed` waits for a code card when the relay already has the current windows. */
 const ARMED_HOLD_MS = 25_000;
+
+/** Used texts are remembered this long; the cards they went to are long closed by then. */
+const USE_RETENTION_MS = 24 * 60 * 60_000;
 
 const sha256Hex = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 const hmacHex = (key: Uint8Array, text: string) =>
@@ -291,4 +302,31 @@ export function mountTextedCodeRoutes(app: Hono, deps: TextedCodeDeps) {
     }
     return deliverTextedCode(deps, relay, delivery, skewMs);
   });
+}
+
+/**
+ * Deletes, hourly, what texted codes keep past its time (docs/texted-codes.md, Storage), also for
+ * a person whose relay sends nothing more: used texts after a day, expired nonces, and the logins
+ * and steps a code could follow after an hour.
+ */
+export function startTextedCodeSweep(
+  prisma: Pick<
+    PrismaClient,
+    "textedCodeUse" | "textedCodeNonce" | "runLoginFill" | "runBrowserAct"
+  >,
+) {
+  return startHourlySweep(
+    () =>
+      runAsSystem("delete expired texted-code records", async () => {
+        const now = Date.now();
+        const logins = new Date(now - LOGIN_RECORD_RETENTION_MS);
+        await prisma.textedCodeUse.deleteMany({
+          where: { usedAt: { lt: new Date(now - USE_RETENTION_MS) } },
+        });
+        await prisma.textedCodeNonce.deleteMany({ where: { expiresAt: { lt: new Date(now) } } });
+        await prisma.runLoginFill.deleteMany({ where: { filledAt: { lt: logins } } });
+        await prisma.runBrowserAct.deleteMany({ where: { at: { lt: logins } } });
+      }),
+    (error) => getLogger().error("texted code records not deleted", error),
+  );
 }

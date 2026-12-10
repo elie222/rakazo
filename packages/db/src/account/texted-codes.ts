@@ -8,6 +8,8 @@ import { ChangeLatch } from "../threads/event-stream.js";
 export const CODE_CARD_OPEN_MS = 10 * 60_000;
 /** A code card may follow the login fill it belongs to by at most this long. */
 export const FILL_TO_CODE_CARD_MS = 5 * 60_000;
+/** What a login lets a code follow is kept this long, longer than any card can follow it. */
+export const LOGIN_RECORD_RETENTION_MS = 60 * 60_000;
 
 const codeCardsTopic = (userId: string) => `texted-code-cards:${userId}`;
 

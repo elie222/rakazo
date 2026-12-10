@@ -171,7 +171,7 @@ import type { SpaceDeletionDeps } from "./spaces/space-deletion.js";
 import { afterSpaceDeparture } from "./spaces/space-departure.js";
 import { cspReportRoutes } from "./telemetry/csp-report.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
-import { mountTextedCodeRoutes } from "./texted-codes/texted-code-http.js";
+import { mountTextedCodeRoutes, startTextedCodeSweep } from "./texted-codes/texted-code-http.js";
 import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
@@ -640,7 +640,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           onEmailError,
         )
       : undefined;
-
   // Self-hosted deployments without billing keep every saved home.
   const onRetentionError = emailErrorLogger("saved home retention failed");
   const stopHomeRetention =
@@ -668,6 +667,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     }),
     (error) => getLogger().error("stalled organization deletion failed", error),
   );
+  const stopTextedCodeSweep = startTextedCodeSweep(prisma);
   const meetingRuntime = new PiAgentRuntime();
   const meetingMedia =
     meetingMediaConfig &&
@@ -979,7 +979,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
         await stopHomeRetention?.();
-        await stopOrganizationDeletions();
+        await Promise.all([stopOrganizationDeletions(), stopTextedCodeSweep()]);
         await reconciler?.stop();
         await oauthTokenUpgrade;
         await mcpArgsMove;

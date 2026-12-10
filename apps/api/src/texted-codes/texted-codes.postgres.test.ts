@@ -38,6 +38,7 @@ import type { TextedCodeDeps } from "./texted-code-gates.js";
 import {
   mountTextedCodeRoutes,
   relayRequestSignature,
+  startTextedCodeSweep,
   TEXTED_CODE_RELAY_KEY_KIND,
   windowsDigest,
 } from "./texted-code-http.js";
@@ -730,6 +731,60 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     );
     expect((await rpc(ada.actor, "textedCodes/disconnect")).body).toMatchObject({ paired: false });
     expect(await system.textedCodeNonce.count({ where: { relayId: second.relayId } })).toBe(0);
+  });
+
+  it("deletes expired records hourly, with no relay sending anything", async () => {
+    const ada = await person("ada");
+    const card = await codeCard(ada);
+    const ago = (ms: number) => new Date(Date.now() - ms);
+    const use = (name: string, usedAt: Date) => ({
+      msgRef: `${name}-${suffix}-${card.run.id}`,
+      cardId: `${name}-${card.message.id}`,
+      relayId: `tcr_quiet_${suffix}`,
+      userId: ada.userId,
+      usedAt,
+    });
+    await system.textedCodeUse.createMany({
+      data: [use("old", ago(25 * 60 * MINUTE)), use("recent", ago(23 * 60 * MINUTE))],
+    });
+    await system.textedCodeNonce.create({
+      data: { relayId: `tcr_quiet_${suffix}`, nonce: "1".repeat(32), expiresAt: ago(MINUTE) },
+    });
+    // The card's own login, typed half a minute ago, stays; one from over an hour ago goes.
+    await system.runLoginFill.create({
+      data: {
+        runId: card.run.id,
+        userId: ada.userId,
+        spaceId: ada.spaceId,
+        vaultCredentialId: card.fill!.vaultCredentialId,
+        origin: ORIGIN,
+        executionId: `exec-old-${card.run.id}`,
+        filledAt: ago(61 * MINUTE),
+      },
+    });
+    await system.runBrowserAct.create({
+      data: {
+        runId: card.run.id,
+        userId: ada.userId,
+        spaceId: ada.spaceId,
+        executionId: `exec-old-${card.run.id}`,
+        kinds: ["click"],
+        at: ago(61 * MINUTE),
+      },
+    });
+    // The sweep runs once at start; stopping waits for it.
+    await startTextedCodeSweep(prisma)();
+    const relayId = `tcr_quiet_${suffix}`;
+    const executionId = `exec-old-${card.run.id}`;
+    expect(
+      (await system.textedCodeUse.findMany({ where: { relayId } })).map((row) => row.msgRef),
+    ).toEqual([use("recent", new Date()).msgRef]);
+    expect(await system.textedCodeNonce.count({ where: { relayId } })).toBe(0);
+    expect(await system.runLoginFill.count({ where: { runId: card.run.id, executionId } })).toBe(0);
+    expect(await system.runBrowserAct.count({ where: { runId: card.run.id, executionId } })).toBe(
+      0,
+    );
+    expect(await system.runLoginFill.count({ where: { runId: card.run.id } })).toBe(1);
   });
 
   it("arms only the owner's own fresh cards", async () => {
