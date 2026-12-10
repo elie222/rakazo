@@ -101,10 +101,10 @@ export async function loadBotMessageContext(
   };
 }
 
-/** How many peer receipts to decrypt while holding the thread's delivery lock. */
+/** How many peer receipts to inspect per history read while holding the delivery lock. */
 const OPEN_REQUEST_LOOKBACK = 100;
 const DELIVERY_ACTIVITY_LOOKBACK = 100;
-type OpenRequest = { id: string } | "none" | "unknown";
+type OpenRequest = { id: string } | "none" | "unrelated" | "unknown";
 
 /**
  * Find the latest outstanding request to the peer. Explicit result links settle their own
@@ -178,11 +178,11 @@ async function findOpenRequestTo(
       }
       if (!explicitlyAnswered && unlinkedResults > 0) unlinkedResults -= 1;
     }
-    if (message.id === requestId) return "none";
+    if (message.id === requestId) return "unrelated";
   }
 
   if (openRequestId === undefined) {
-    if (!truncated) return "none";
+    if (!truncated) return requestId === undefined ? "none" : "unrelated";
     if (requestId === undefined) return "unknown";
     if (answered.has(requestId)) return "none";
     // A request linked by this exchange stays reachable after newer receipts fill the scan.
@@ -194,21 +194,22 @@ async function findOpenRequestTo(
         replies: {
           where: { threadId, blocks: { array_contains: [{ kind: "bot_message_received" }] } },
           orderBy: { seq: "desc" },
-          take: OPEN_REQUEST_LOOKBACK,
+          take: OPEN_REQUEST_LOOKBACK + 1,
           select: { id: true, blocks: true, replyToMessageId: true },
         },
       },
     });
-    if (!request) return "none";
+    if (!request) return "unrelated";
     const { blocks, intact } = readMessageBlocks(request);
     if (!intact) return "unknown";
-    if (!blocks.some(isRequestToPeer)) return "none";
-    for (const reply of request.replies) {
+    if (!blocks.some(isRequestToPeer)) return "unrelated";
+    for (const reply of request.replies.slice(0, OPEN_REQUEST_LOOKBACK)) {
       const receipt = readMessageBlocks(reply);
       if (!receipt.intact) return "unknown";
       recordPeerReceipts(reply, receipt.blocks);
     }
     if (answered.has(requestId)) return "none";
+    if (unlinkedResults > 0 || request.replies.length > OPEN_REQUEST_LOOKBACK) return "unknown";
     openRequestId = request.id;
   }
 
@@ -531,9 +532,9 @@ export async function messageBot(
             })
           : null;
         const replyToPeer = peerReply?.id;
-        // An FYI can only answer a request evidenced by the incoming update's own exchange.
+        // Prefer the request evidenced by the incoming update's own exchange.
         const peerRun =
-          returningFyi && peerReply?.runId
+          returningUpdate && peerReply?.runId
             ? await tx.run.findFirst({
                 where: {
                   id: peerReply.runId,
@@ -558,14 +559,19 @@ export async function messageBot(
           (sourceContext?.intent === undefined ||
             sourceContext.intent === "request" ||
             sourceContext.intent === "question");
-        const openRequest =
-          !repliesToRequest &&
-          (intent === "result" || intent === "status" || requestId !== undefined)
+        const linkedRequest =
+          requestId !== undefined
             ? await findOpenRequestTo(tx, targetThreadId, sender.id, {
                 requestId,
                 returningFyiText: returningFyi && !hasFiles ? message : undefined,
               })
-            : "none";
+            : "unrelated";
+        const openRequest =
+          linkedRequest === "unrelated" &&
+          !repliesToRequest &&
+          (intent === "result" || intent === "status")
+            ? await findOpenRequestTo(tx, targetThreadId, sender.id)
+            : linkedRequest;
         const inferredRequestId = typeof openRequest === "object" ? openRequest.id : undefined;
         const replyToMessageId = inferredRequestId ?? replyToPeer;
         // Keep the message in both chats, but don't wake the same peer to answer an

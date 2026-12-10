@@ -1005,35 +1005,58 @@ describe("messaging another bot", () => {
     });
   });
 
-  it.each([false, true])(
-    "checks for a prior result outside the history scan (%s)",
-    async (answered) => {
+  it.each([
+    { intent: "fyi", history: "open", wakeups: 1, unread: 0 },
+    { intent: "result", history: "open", wakeups: 1, unread: 0 },
+    { intent: "status", history: "linked result", wakeups: 0, unread: 0 },
+    { intent: "fyi", history: "unassigned result", wakeups: 0, unread: 1 },
+    { intent: "fyi", history: "truncated replies", wakeups: 0, unread: 1 },
+  ] as const)(
+    "handles a returning $intent for an older request with history $history",
+    async ({ intent, history, wakeups, unread }) => {
       const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
       harness.tx.run.findFirst.mockResolvedValueOnce({ id: run.id }).mockResolvedValueOnce({
         sourceMessage: { replyToMessageId: originalRequest.id },
       });
-      harness.tx.message.findMany.mockImplementation(async ({ where }) =>
-        where.runId === run.id ? [] : recentReceipts,
-      );
-      const findMessage = harness.tx.message.findUnique.getMockImplementation();
       const priorResult = {
         id: "previous-result",
         blocks: [{ ...statusReceipt, intent: "result" }],
         replyToMessageId: originalRequest.id,
       };
+      const recent =
+        history === "unassigned result"
+          ? [{ ...priorResult, replyToMessageId: null }, ...recentReceipts.slice(1)]
+          : recentReceipts;
+      harness.tx.message.findMany.mockImplementation(async ({ where }) =>
+        where.runId === run.id ? [] : recent,
+      );
+      const hiddenResult = [
+        ...recentReceipts.map((receipt) => ({ ...receipt, replyToMessageId: originalRequest.id })),
+        priorResult,
+      ];
+      const findMessage = harness.tx.message.findUnique.getMockImplementation();
       harness.tx.message.findUnique.mockImplementation(async (args) =>
         args.where?.id === originalRequest.id
-          ? { ...originalRequest, replies: answered ? [priorResult] : [] }
+          ? {
+              ...originalRequest,
+              replies:
+                history === "linked result"
+                  ? [priorResult]
+                  : history === "truncated replies"
+                    ? hiddenResult.slice(0, args.select.replies.take)
+                    : [],
+            }
           : findMessage?.(args),
       );
 
       await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
         bot_id: "bot-target",
         message: "The appointment is on Friday.",
-        intent: "fyi",
+        intent,
       });
 
-      expect(harness.tx.run.create).toHaveBeenCalledTimes(answered ? 0 : 1);
+      expect(harness.tx.run.create).toHaveBeenCalledTimes(wakeups);
+      expect(harness.unreadMarks()).toHaveLength(unread);
     },
   );
 
