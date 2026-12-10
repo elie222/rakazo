@@ -1320,7 +1320,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
 
       const result = await send(target, "stop", randomUUID(), card.id);
 
-      expect(result.messageId ?? result.message?.id).toBeTruthy();
+      expect(result.seq).toBeGreaterThan(0);
       expect((await system.run.findUniqueOrThrow({ where: { id: working.id } })).status).not.toBe(
         "cancelled",
       );
