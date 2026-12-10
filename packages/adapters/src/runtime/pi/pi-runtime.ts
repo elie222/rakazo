@@ -62,10 +62,10 @@ import {
   isAnsweredOnResumeCall,
   isAnsweredOnResumeResult,
   isTurnEndingAfterToolBatch,
-  NEWER_MESSAGE_SKIPPED_RESULT,
   serializeCapturedTurnCheckpoint,
   shouldRecordFinishedToolCall,
 } from "./pi-runtime-checkpoint.js";
+import { NEWER_MESSAGE_SKIPPED_RESULT } from "./pi-runtime-checkpoint.prompt.js";
 import {
   assistantText,
   messageHasToolCall,
