@@ -95,8 +95,8 @@ export function McpAppCard({
   openRef.current = open;
   const draftKey = useRef(composerDraftKey(target));
   draftKey.current = composerDraftKey(target);
-  const callTarget = useRef({ ...target, messageId });
-  callTarget.current = { ...target, messageId };
+  const callTarget = useRef({ ...target, messageId, artifactId: block.artifactId });
+  callTarget.current = { ...target, messageId, artifactId: block.artifactId };
 
   // Drawn only near the screen: a long chat of apps should not run them all at once.
   useEffect(() => {

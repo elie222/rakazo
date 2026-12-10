@@ -83,7 +83,7 @@ export function McpAppCard({
         const { name, args, gesture, settle } = next;
         const result = send(
           "threads/callAppTool",
-          { ...target, messageId, name, arguments: args, gesture },
+          { ...target, messageId, artifactId: block.artifactId, name, arguments: args, gesture },
           { timeoutMs: CALL_TIMEOUT_MS },
         );
         settle(result);

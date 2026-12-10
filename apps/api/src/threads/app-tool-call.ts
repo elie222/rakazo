@@ -25,7 +25,7 @@ type AppToolCallDeps = {
 
 /**
  * A tool call an app card made on its own server. Everything is read from the stored card, never
- * the view: the server is the one that showed the app, the bot is the message's, and the caller
+ * the view: the server is the one that showed that card, the bot is the message's, and the caller
  * must be the run's own user (the card shows their call with their connection). A tool that can
  * change things runs only after a click in the card, so only their Block rules apply: an Ask rule
  * would ask for the click they just made.
@@ -36,6 +36,7 @@ export async function callAppTool(
   input: {
     threadId: string;
     messageId: string;
+    artifactId: string;
     name: string;
     arguments: Record<string, unknown>;
     gesture: boolean;
@@ -48,7 +49,9 @@ export async function callAppTool(
     select: { id: true, blocks: true, botId: true, runId: true },
   });
   const card = message
-    ? storedMessageBlocks(message).find((block) => block.kind === "app" && block.serverId)
+    ? storedMessageBlocks(message).find(
+        (block) => block.kind === "app" && block.artifactId === input.artifactId,
+      )
     : undefined;
   if (!message?.botId || card?.kind !== "app" || !card.serverId) throw new McpAppToolRefusedError();
   const run = await deps.prisma.run.findFirst({

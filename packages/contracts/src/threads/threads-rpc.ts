@@ -249,6 +249,8 @@ export const threadsRpc = {
       .input(
         threadTarget.safeExtend({
           messageId: Id,
+          /** The card making the call, as its block names its document. */
+          artifactId: Id,
           name: z.string().min(1).max(200),
           arguments: z
             .record(z.string(), z.unknown())

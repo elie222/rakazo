@@ -174,7 +174,11 @@ export async function listMcpTools(
   const appTools: Tool[] = [];
   let ttlMs: number | undefined;
   let cursor: string | undefined;
-  for (let page = 0; page < maxPages && tools.length < maxTools; page += 1) {
+  for (
+    let page = 0;
+    page < maxPages && (tools.length < maxTools || appTools.length < maxTools);
+    page += 1
+  ) {
     const params = { ...(cursor ? { cursor } : {}), ...(meta ? { _meta: meta } : {}) };
     const result = await client.listTools(
       Object.keys(params).length > 0 ? params : undefined,

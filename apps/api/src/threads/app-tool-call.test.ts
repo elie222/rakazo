@@ -11,6 +11,8 @@ const CARD = {
   toolResult: { content: [] },
   serverId: "server-1",
 };
+/** Another card in the same message, from another server. */
+const OTHER_CARD = { ...CARD, artifactId: "artifact-0", serverId: "server-0" };
 
 function setup(options: { runUserId?: string; card?: Record<string, unknown> } = {}) {
   const calls: Array<{ call: unknown; context: { userId: string; botId?: string } }> = [];
@@ -23,7 +25,7 @@ function setup(options: { runUserId?: string; card?: Record<string, unknown> } =
           where.id === "message-1" && where.threadId === "thread-1"
             ? {
                 id: "message-1",
-                blocks: [options.card ?? CARD],
+                blocks: [OTHER_CARD, options.card ?? CARD],
                 botId: "bot-1",
                 runId: "run-1",
               }
@@ -51,6 +53,7 @@ function setup(options: { runUserId?: string; card?: Record<string, unknown> } =
       {
         threadId: "thread-1",
         messageId: "message-1",
+        artifactId: "artifact-1",
         name,
         arguments: { token: "t" },
         gesture: false,
@@ -67,7 +70,7 @@ function setup(options: { runUserId?: string; card?: Record<string, unknown> } =
 }
 
 describe("app card tool calls", () => {
-  it("calls the card's own server as the run's user, with their Block rules", async () => {
+  it("calls the calling card's own server as the run's user, with their Block rules", async () => {
     const { call, calls, blockedAnswers, setRules } = setup();
     await expect(call()).resolves.toEqual({ content: [{ type: "text", text: "done" }] });
     expect(calls[0]).toMatchObject({

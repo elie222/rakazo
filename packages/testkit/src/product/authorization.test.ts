@@ -606,6 +606,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
         {
           botId: "missing-bot",
           messageId: "missing-message",
+          artifactId: "missing-artifact",
           name: "approve",
           arguments: {},
           gesture: false,
@@ -1128,6 +1129,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
         {
           botId: ownerBot.id,
           messageId: "missing-message",
+          artifactId: "missing-artifact",
           name: "approve",
           arguments: {},
           gesture: false,
