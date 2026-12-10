@@ -1,4 +1,5 @@
 import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-kit";
+import { ANY_SITE_RULE_VALUE } from "@rakazo/contracts";
 import {
   approvalEffectStatusSources,
   approvalModeFromPreference,
@@ -390,7 +391,7 @@ export async function gateToolCall(
       (rule) =>
         rule.effect === "deny" &&
         rule.matchKind === "site" &&
-        rule.matchValue.toLowerCase() === pageSite,
+        (rule.matchValue === ANY_SITE_RULE_VALUE || rule.matchValue.toLowerCase() === pageSite),
     )
       ? pageSite
       : undefined;

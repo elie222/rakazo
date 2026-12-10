@@ -197,7 +197,11 @@ describe("gateToolCall: typing into a page after outside content, in Auto", () =
 });
 
 describe("gateToolCall: opening a page on a blocked site", () => {
-  const open = (name: "browser_navigate" | "open_path", target: string) => {
+  const open = (
+    name: "browser_navigate" | "open_path",
+    target: string,
+    blockedSite = "example.com",
+  ) => {
     const args = name === "open_path" ? { path: target } : { url: target };
     const executionId = JSON.stringify(["pi-tool", "main", "call-1"]);
     const request = {
@@ -228,7 +232,7 @@ describe("gateToolCall: opening a page on a blocked site", () => {
         searchResultUrls: new Set<string>(),
         loadTrustedSites: async () => new Set<string>(),
         loadApprovalRules: async () => [
-          { effect: "deny", matchKind: "site", matchValue: "example.com" },
+          { effect: "deny", matchKind: "site", matchValue: blockedSite },
         ],
         loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
       },
@@ -247,6 +251,15 @@ describe("gateToolCall: opening a page on a blocked site", () => {
         result: { error: expect.stringContaining("is blocked in this space by the saved rule") },
       });
       expect(await open(name, "https://other.example.org/page")).toBe("asks the user");
+    },
+  );
+
+  it.each(["browser_navigate", "open_path"] as const)(
+    "refuses %s to any site when every site is blocked",
+    async (name) => {
+      expect(await open(name, "https://other.example.org/page", "*")).toEqual({
+        result: { error: expect.stringContaining("is blocked in this space by the saved rule") },
+      });
     },
   );
 });
