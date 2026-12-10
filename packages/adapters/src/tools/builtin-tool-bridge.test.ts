@@ -86,8 +86,8 @@ describe("built-in tool bridge", () => {
     // stretch is one routine; find_tool also finds apps and paid services; attach_file says to
     // read a file the bot did not make before sending it; with create_child_routine offered,
     // schedule_create says a job in a teammate's area goes on that teammate; find_tool's name
-    // index lists show_products.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_400);
+    // index lists show_products; a watch can wait for a product page's restock.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_500);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",
