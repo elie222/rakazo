@@ -58,6 +58,10 @@ export function credentialProxyNameTaken(credentialName: string): string {
   return `Another kind of item is saved as ${credentialName}, so a connection could not be saved. The user can rename or remove it in the Vault first.`;
 }
 
+export function credentialProxyWrongKind(proxy: string, credentialName: string): string {
+  return `${credentialName} holds a key that is not a ${proxy} connection, and a connection would replace it. Tell the user to move that key to another name or remove it in the Vault, then call ${CONNECT_CREDENTIAL_PROXY} again.`;
+}
+
 export function credentialProxyChangedMeanwhile(proxy: string, credentialName: string): string {
   return `${credentialName} was saved, changed or removed in the vault while the user approved, so this new connection was not saved. Tell the user to end it in ${proxy}, then call ${CONNECT_CREDENTIAL_PROXY} again if this bot still can't connect.`;
 }

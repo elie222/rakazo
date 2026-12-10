@@ -17,6 +17,11 @@ const SETUP_TIMEOUT_MS = 60_000;
  * noticed within this time, and one that runs out at its end.
  */
 const SESSION_RECHECK_MS = 60_000;
+/**
+ * How long a read that failed otherwise, the proxy unreachable for one, serves the commands after
+ * it: during an outage a command then runs at once without the proxy, and a blip costs seconds.
+ */
+const FAILED_READ_RECHECK_MS = 15_000;
 
 export function credentialProxyRunState(ctx: RunContext) {
   ctx.state.credentialProxy ??= {
@@ -31,8 +36,8 @@ export function credentialProxyRunState(ctx: RunContext) {
 /**
  * The proxy's session for a credential, read again a minute after the last answer or at the
  * session's end, as last read: a pause before that end is read again then too. Commands meanwhile
- * share the read, one still in flight or a refusal or pause too; any other failure is tried again
- * by the next command. `fresh` reads now, as connecting does, and the commands after it share that
+ * share the read, one still in flight or a refusal or pause too; any other failure is shared for
+ * a few seconds. `fresh` reads now, as connecting does, and the commands after it share that
  * answer.
  */
 export function credentialProxySession(
@@ -63,7 +68,7 @@ export function credentialProxySession(
         // A paused session can end meanwhile: once it has, it is to be connected again.
         const end = read.end !== undefined && read.end > now ? read.end : Number.POSITIVE_INFINITY;
         read.until = Math.min(now + SESSION_RECHECK_MS, end);
-      } else if (sessions.get(credential) === read) sessions.delete(credential);
+      } else read.until = now + FAILED_READ_RECHECK_MS;
     },
   );
   return read.read;

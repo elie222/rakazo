@@ -114,7 +114,7 @@ describe("shell commands through the credential proxy", () => {
     expect(session).not.toHaveBeenCalled();
   });
 
-  it("runs a command without the proxy, saying why, and tries an unreachable proxy again on the next", async () => {
+  it("runs a command without the proxy, saying why, and tries an unreachable proxy again soon", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     let failure: Error | undefined = new Error("offline");
     const { ctx, session } = setup({
@@ -127,7 +127,11 @@ describe("shell commands through the credential proxy", () => {
       env: withCredential,
       notice: expect.stringContaining("Fake Proxy could not be reached"),
     });
+    // During an outage the next commands share that answer, so none waits on the proxy again.
     failure = new CredentialProxyRefused();
+    expect((await run()).notice).toContain("Fake Proxy could not be reached");
+    expect(session).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(15_000);
     expect((await run()).notice).toContain("Fake Proxy refused the saved fake-proxy-credential");
     // A refusal is the proxy's answer, so the commands of the next minute share it.
     failure = undefined;

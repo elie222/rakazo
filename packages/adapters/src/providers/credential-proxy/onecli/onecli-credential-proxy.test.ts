@@ -3,6 +3,7 @@ import {
   CredentialProxyPaused,
   CredentialProxyRefused,
   CredentialProxySignUpEnded,
+  CredentialProxyWrongKind,
 } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCredentialProxyProvider } from "../../../credential-proxy/credential-proxy-factory.js";
@@ -98,10 +99,17 @@ describe("OneCLI sessions", () => {
   it("refuses an API key or an auth key without sending it, and a session that is over", async () => {
     const requests = serve({ "GET /v2/agent-sessions/me": () => apiError(401, "session_over") });
     for (const key of ["oc_key_fakemanagingkey", "oc_auth_fakeidentitykey"]) {
-      await expect(provider().session(key, context)).rejects.toBeInstanceOf(CredentialProxyRefused);
+      // Another kind of key, which a new connection must not replace.
+      await expect(provider().session(key, context)).rejects.toBeInstanceOf(
+        CredentialProxyWrongKind,
+      );
     }
     expect(requests).toEqual([]);
-    await expect(provider().session(TOKEN, context)).rejects.toBeInstanceOf(CredentialProxyRefused);
+    // An ended session is refused as one that a new connection replaces.
+    await expect(provider().session(TOKEN, context)).rejects.toSatisfy(
+      (error) =>
+        error instanceof CredentialProxyRefused && !(error instanceof CredentialProxyWrongKind),
+    );
   });
 
   it("tells a paused session, which works again by itself, from one that is over", async () => {

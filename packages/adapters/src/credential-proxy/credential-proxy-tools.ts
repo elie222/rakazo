@@ -3,6 +3,7 @@ import {
   CredentialProxyPaused,
   CredentialProxyRefused,
   CredentialProxySignUpEnded,
+  CredentialProxyWrongKind,
 } from "@rakazo/adapter-kit";
 import { commandVariableName } from "@rakazo/contracts";
 import type { RunContext } from "../runs/assembly/run-context.js";
@@ -34,6 +35,7 @@ import {
   credentialProxyPaused,
   credentialProxySignUpEnded,
   credentialProxySignUpStarted,
+  credentialProxyWrongKind,
 } from "./credential-proxy.prompt.js";
 import { CONNECT_CREDENTIAL_PROXY } from "./credential-proxy.tool-definition.js";
 import { credentialProxyRunState, credentialProxySession } from "./credential-proxy-shell.js";
@@ -88,7 +90,8 @@ async function savedCredentialName(ctx: RunContext, proxy: CredentialProxyProvid
 /**
  * What the proxy makes of the credential this bot may use under `name`, read now from
  * the vault this Space uses. One it refuses, or one that can never be read again, is to be
- * replaced, but only while the item stays as read here. Not reaching the proxy, or the vault's key
+ * replaced, but only while the item stays as read here. A key of another kind, such as the
+ * provider's own API key, is the owner's and is kept. Not reaching the proxy, or the vault's key
  * for now, throws, so a credential that may still work is never replaced.
  */
 async function savedCredentialState(
@@ -99,6 +102,7 @@ async function savedCredentialState(
   | { works: { expiresAt: Date | null } }
   | "paused"
   | "other"
+  | "wrongKind"
   | { replaces: { id: string; ciphertext: string } }
   | undefined
 > {
@@ -133,6 +137,7 @@ async function savedCredentialState(
     const { expiresAt } = await credentialProxySession(ctx, proxy, credential, { fresh: true });
     return { works: { expiresAt } };
   } catch (error) {
+    if (error instanceof CredentialProxyWrongKind) return "wrongKind";
     if (error instanceof CredentialProxyRefused) return replace;
     if (error instanceof CredentialProxyPaused) return "paused";
     throw error;
@@ -188,6 +193,9 @@ async function connect(
     // Saved, but no longer for this bot to use: blocked or limited away meanwhile.
     if (saved && !savedState) return { error: HIDDEN_ITEM };
     if (savedState === "other") return { error: credentialProxyNameTaken(name) };
+    if (savedState === "wrongKind") {
+      return { error: credentialProxyWrongKind(proxy.displayName, name) };
+    }
     if (typeof savedState === "object" && "works" in savedState) {
       const { expiresAt } = savedState.works;
       return { error: credentialProxyAlreadySaved(proxy.displayName, name, expiresAt) };

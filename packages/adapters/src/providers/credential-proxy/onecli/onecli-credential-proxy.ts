@@ -8,6 +8,7 @@ import {
   CredentialProxyPaused,
   CredentialProxyRefused,
   CredentialProxySignUpEnded,
+  CredentialProxyWrongKind,
 } from "@rakazo/adapter-kit";
 
 /** OneCLI caps an agent session's name at this many UTF-16 code units. */
@@ -46,7 +47,7 @@ export class OneCliCredentialProxy implements CredentialProxyProvider {
     } catch (error) {
       // Only an agent session's token is taken; an API key, an auth key or a malformed value
       // fails here, unsent.
-      throw new CredentialProxyRefused({ cause: error });
+      throw new CredentialProxyWrongKind({ cause: error });
     }
     try {
       const session = await client.sandbox({ signal: context.signal });

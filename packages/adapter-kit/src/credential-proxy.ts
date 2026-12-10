@@ -70,6 +70,17 @@ export class CredentialProxyRefused extends Error {
 }
 
 /**
+ * The value is no credential of the kind the provider takes, such as another key of its own, so it
+ * was never sent. No ended connection either: a new one would replace the owner's key.
+ */
+export class CredentialProxyWrongKind extends CredentialProxyRefused {
+  constructor(options?: ErrorOptions) {
+    super(options);
+    this.name = "CredentialProxyWrongKind";
+  }
+}
+
+/**
  * The provider holds the credential for now, such as while what started it (the person who
  * connected it, for one) cannot use its keys, and takes it again by itself once it can.
  * Connecting again does not help.

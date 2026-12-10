@@ -340,6 +340,24 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
       expect(calls.filter((call) => call === "POST /v2/agent-session-requests")).toHaveLength(
         asked,
       );
+
+      // An API key saved where the session goes is never sent, and never replaced: the user moves it.
+      const keyed = await seedOwner("keyed");
+      await rpc(keyed.cookie, "vault/put", {
+        destination: { name: "onecli-agent-credential", origin: "", auth: { type: "command" } },
+        value: "oc_key_fakeownerkey",
+      });
+      const key = await db.vaultCredential.findFirstOrThrow({
+        where: { userId: keyed.me.userId, name: "onecli-agent-credential" },
+      });
+      const keyedRun = await finishRun(keyed.me, keyed.bot.id, keyed.thread.id);
+      const keyedEffects = await db.externalEffect.findMany({ where: { runId: keyedRun } });
+      expect(JSON.stringify(keyedEffects)).toContain("holds a key that is not a OneCLI connection");
+      expect(calls.filter((call) => call === "POST /v2/agent-session-requests")).toHaveLength(
+        asked,
+      );
+      const keyKept = await db.vaultCredential.findFirstOrThrow({ where: { id: key.id } });
+      expect(keyKept.ciphertext).toBe(key.ciphertext);
     } finally {
       runtime.mockRestore();
       execute.mockRestore();
