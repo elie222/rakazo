@@ -65,8 +65,9 @@ The bot uses its memory and notes only for your own messages: the Slack account 
 workspace or linked its DMs. It answers anyone else in the workspace, including guests and other
 apps, the way it answers a group chat. When a bot needs approval, in a Slack channel or your DMs,
 it posts the request with **Allow once** and **Deny** buttons and a link to its details; only you
-can answer it. **Always allow**, a draft or change to review, and any other request are answered in
-the app.
+can answer it. A question with a few options gets a button for each, and so does a connected app's
+question answered in one click (a confirmation, a yes or no, or one choice). **Always allow**, a
+draft or change to review, a question with a form, and any other request are answered in the app.
 
 A [routine](./routines.md) can also start from a **Slack message**.
 

@@ -5,6 +5,7 @@ import { deadlineSignal, displayName, isAbortError } from "@rakazo/core";
 import { createSealedBoxKey } from "@rakazo/core/node/sealed-box";
 import { takeToolQuestionAnswer } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { toolQuestionChat } from "../../messaging/tool-question-chat.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
@@ -17,17 +18,16 @@ import { notifyRun } from "../lifecycle/run-notifications.js";
 export const TOOL_QUESTION_WAIT_MS = 10 * 60_000;
 
 /**
- * Who a tool's server may ask mid-call: the person whose own message in the app started this
- * run. Routines, webhooks and email, other bots (a spawned bot's first run included: the person
- * is not in that chat waiting on it) and chat-app channels, which cannot show the card, have
- * nobody to ask, so their questions are declined.
+ * Who a tool's server may ask mid-call: the person whose own message started this run, in the
+ * app or in a chat app. Routines, webhooks and email, other bots (a spawned bot's first run
+ * included: the person is not in that chat waiting on it) and chat-app channels shared with
+ * others have nobody to ask, so their questions are declined.
  */
 export function toolAskFor(ctx: RunContext): ToolAsk | undefined {
   if (
     !ctx.source?.ownerStartedRun ||
     ctx.source.messagingChannelRun ||
-    ctx.run.trigger === "routine" ||
-    ctx.run.trigger === "messaging"
+    ctx.run.trigger === "routine"
   )
     return undefined;
   return (question, signal) => askInRun(ctx, question, signal);
@@ -39,6 +39,17 @@ async function askInRun(
   signal: AbortSignal,
 ): Promise<ToolQuestionAnswer> {
   const { deps, run } = ctx;
+  // The owner of a chat-app run is in that chat app, which cannot show the card: they are asked
+  // there only a question one click answers, with buttons.
+  const chat =
+    run.trigger === "messaging" && deps.messagingDelivery
+      ? await toolQuestionChat(
+          { prisma: deps.prisma, delivery: deps.messagingDelivery },
+          run.id,
+          question,
+        )
+      : undefined;
+  if (run.trigger === "messaging" && !chat) return { action: "decline" };
   // Events from here on: an answer that lands before the wait starts is still heard.
   const cursor =
     (
@@ -68,6 +79,8 @@ async function askInRun(
       threadId: run.threadId,
     }),
   );
+  // The card stays answerable in the app if the chat app cannot be reached.
+  if (chat) await bestEffort("tool question chat", chat(message.id));
   const ref = { spaceId: run.spaceId, threadId: message.threadId, messageId: message.id };
   const take = async (expire: boolean): Promise<ToolQuestionAnswer | undefined> => {
     const { answer, seq } = await takeToolQuestionAnswer(deps.prisma, ref, { expire });

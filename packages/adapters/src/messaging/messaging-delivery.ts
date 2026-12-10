@@ -5,9 +5,9 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
-  chatAppApprovalText,
   chatAppAskText,
-  chatAppButtonApproval,
+  chatAppButtonAsk,
+  chatAppButtonAskText,
   chatAppTakeoverText,
   nextBotMessageHop,
   pageLink,
@@ -22,7 +22,6 @@ import {
   CrossSpaceCommunicationBlockedError,
   createThreadMessageInTransaction,
   crossSpaceCommunicationAllowed,
-  isPrivateBot,
   JsonColumnMismatchError,
   readJsonColumn,
   readMessageBlocks,
@@ -43,8 +42,8 @@ import {
   linkedChatThread,
   OwnerChatMovedError,
 } from "../threads/linked-chat-thread.js";
-import { APPROVAL_ROW_SUFFIX, messageButtonApproval } from "./approval-buttons.js";
 import { loadBotMessageContext } from "./bot-messages.js";
+import { BUTTONS_ROW_SUFFIX, messageButtonAsk } from "./chat-buttons.js";
 import type { OutboundLane, OutboundRow } from "./messaging-outbound-queue.js";
 import { lockLane, MessagingOutboundQueue } from "./messaging-outbound-queue.js";
 import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
@@ -52,6 +51,7 @@ import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { loadTeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
 import { teamChatBroadcastKeyPrefix } from "./team-chat/team-chat-tools.js";
+import { directChatIdentity } from "./tool-question-chat.js";
 
 const SteeringDeliveryProof = z.object({ externalSafe: z.boolean().optional() });
 
@@ -257,15 +257,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     onlyAsks = false,
     unsolicited = false,
   ): Promise<OutboundLane | undefined> {
-    // The linked DM is one person's chat: the owner's for a shared chat, the member's for their
-    // private chat. Another member's run on this bot, such as a reply to their message_bot, stays
-    // in the app instead of reaching that person's chat app.
-    const member = run.thread.memberUserId;
-    if (!member && isPrivateBot(run.bot)) return undefined;
-    const identity = await this.deps.prisma.messagingIdentity.findUnique({
-      where: { botId_userId: { botId: run.botId, userId: member ?? run.userId } },
-    });
-    if (!identity || identity.userId !== run.userId) return undefined;
+    const identity = await directChatIdentity(this.deps.prisma, run);
+    if (!identity) return undefined;
     const platform = await this.resolvePlatform(identity.provider);
     if (unsolicited && platform?.capabilities.replyOnly) return undefined;
     const messages = await this.deps.prisma.message.findMany({
@@ -288,7 +281,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         appUrl,
       });
       const parts = body ? splitOutboundBody(platform?.outbound, body) : [];
-      const approval = buttons ? messageButtonApproval(message) : undefined;
+      const ask = buttons ? messageButtonAsk(message) : undefined;
       return {
         parts: parts.map((part, index) => ({
           idempotencyKey: index === 0 ? `msg:${message.id}` : `msg:${message.id}:${index + 1}`,
@@ -297,15 +290,15 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           body: part,
           sourceMessageId: message.id,
         })),
-        // An approval answered by its buttons goes as its own row, after the reply's text.
+        // A request answered by its buttons goes as its own row, after the reply's text.
         files: [
-          ...(approval
+          ...(ask
             ? [
                 {
-                  idempotencyKey: `msg:${message.id}${APPROVAL_ROW_SUFFIX}`,
+                  idempotencyKey: `msg:${message.id}${BUTTONS_ROW_SUFFIX}`,
                   kind: "dm",
                   identityId: identity.id,
-                  body: chatAppApprovalText(approval, appUrl),
+                  body: chatAppButtonAskText(ask, appUrl),
                   sourceMessageId: message.id,
                 },
               ]
@@ -691,17 +684,17 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       const asks = storedMessageBlocks(reply).filter((block) => block.kind === "ask");
       const body = extractText(asks, new Set(), { asks: true, appUrl, buttons });
       const key = `external-message:${message.id}:ask:${reply.id}`;
-      const approval = buttons ? messageButtonApproval(reply) : undefined;
+      const ask = buttons ? messageButtonAsk(reply) : undefined;
       return [
         ...(body ? splitOutboundBody(outbound, body) : []).map((part, index) => ({
           idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
           body: part,
         })),
-        ...(approval
+        ...(ask
           ? [
               {
-                idempotencyKey: `${key}${APPROVAL_ROW_SUFFIX}`,
-                body: chatAppApprovalText(approval, appUrl),
+                idempotencyKey: `${key}${BUTTONS_ROW_SUFFIX}`,
+                body: chatAppButtonAskText(ask, appUrl),
               },
             ]
           : []),
@@ -915,7 +908,7 @@ function extractText(
   linkedPages: ReadonlySet<string>,
   options: {
     asks?: boolean;
-    /** Leaves out approvals that go as their own row with buttons. */
+    /** Leaves out requests that go as their own row with buttons. */
     buttons?: boolean;
     appUrl?: string | undefined;
     pageLink?: PageLinker | undefined;
@@ -929,7 +922,7 @@ function extractText(
           return [pageLinksAsTitles(block.text, options.pageLink)];
         if (block?.kind === "products") return productTextLines(block);
         if (options.asks && block?.kind === "ask") {
-          if (options.buttons && chatAppButtonApproval(block as MessageBlock)) return [];
+          if (options.buttons && chatAppButtonAsk(block as MessageBlock)) return [];
           const ask = chatAppAskText(block as MessageBlock, options.appUrl);
           return ask ? [ask] : [];
         }

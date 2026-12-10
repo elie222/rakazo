@@ -3,8 +3,12 @@ import { TAKEOVER_COMPUTER_PENDING_STATE } from "../threads/thread-message-updat
 import {
   CHAT_APP_ASK_NOTE,
   CHAT_APP_TAKEOVER_NOTE,
+  chatAppAskButtons,
   chatAppAskText,
+  chatAppButtonAsk,
+  chatAppButtonAskText,
   chatAppTakeoverText,
+  toolQuestionButtons,
 } from "./chat-app-asks.js";
 
 describe("chatAppAskText", () => {
@@ -84,5 +88,97 @@ describe("chatAppTakeoverText", () => {
 
   it("adds nothing once the request is no longer pending", () => {
     expect(chatAppTakeoverText({ kind: "computer", state: "Done", text: "x" })).toBeUndefined();
+  });
+});
+
+describe("chatAppButtonAsk", () => {
+  const question = {
+    kind: "ask" as const,
+    text: "Which day?",
+    detail: "Both work for Sam.",
+    status: "pending" as const,
+    actions: [
+      { id: "mon", label: "Monday" },
+      { id: "tue", label: "Tuesday" },
+    ],
+  };
+
+  it("answers a question with a few options by its options, showing its detail", () => {
+    const ask = chatAppButtonAsk(question)!;
+    expect(chatAppAskButtons(ask)).toEqual([
+      { id: "mon", label: "Monday" },
+      { id: "tue", label: "Tuesday" },
+    ]);
+    expect(chatAppButtonAskText(ask, "https://app.example.test")).toBe(
+      "Which day?\nBoth work for Sam.",
+    );
+  });
+
+  it("leaves to the text a question without options, with many, or already answered", () => {
+    const many = Array.from({ length: 6 }, (_, index) => ({ id: `${index}`, label: `${index}` }));
+    expect(chatAppButtonAsk({ ...question, actions: [] })).toBeUndefined();
+    expect(chatAppButtonAsk({ ...question, actions: many })).toBeUndefined();
+    expect(chatAppButtonAsk({ ...question, status: "answered" })).toBeUndefined();
+  });
+});
+
+describe("toolQuestionButtons", () => {
+  const base = { source: "Clips", message: "Spend 15 credits on this clip?" };
+
+  it("accepts or declines a plain confirmation", () => {
+    expect(
+      toolQuestionButtons({ ...base, fields: [] })?.map(({ id, answer }) => [id, answer]),
+    ).toEqual([
+      ["accept", { action: "accept", values: {} }],
+      ["decline", { action: "decline" }],
+    ]);
+  });
+
+  it("answers one yes/no or single-choice field by its value", () => {
+    expect(
+      toolQuestionButtons({
+        ...base,
+        fields: [{ name: "ok", label: "Approve", required: true, type: "boolean" }],
+      })?.map(({ label, answer }) => [label, answer]),
+    ).toEqual([
+      ["Yes", { action: "accept", values: { ok: true } }],
+      ["No", { action: "accept", values: { ok: false } }],
+    ]);
+    expect(
+      toolQuestionButtons({
+        ...base,
+        fields: [
+          {
+            name: "size",
+            label: "Size",
+            required: true,
+            type: "choice",
+            options: [{ value: "s", label: "Small" }],
+          },
+        ],
+      }),
+    ).toEqual([
+      { id: "option-0", label: "Small", answer: { action: "accept", values: { size: "s" } } },
+    ]);
+  });
+
+  it("leaves a form to the app: text, several fields", () => {
+    const text = {
+      name: "note",
+      label: "Note",
+      required: true,
+      type: "text" as const,
+      maxLength: 100,
+    };
+    expect(toolQuestionButtons({ ...base, fields: [text] })).toBeUndefined();
+    expect(
+      toolQuestionButtons({
+        ...base,
+        fields: [
+          { name: "a", label: "A", required: true, type: "boolean" },
+          { name: "b", label: "B", required: true, type: "boolean" },
+        ],
+      }),
+    ).toBeUndefined();
   });
 });

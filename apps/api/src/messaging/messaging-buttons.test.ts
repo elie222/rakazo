@@ -1,8 +1,9 @@
 import type { MessagingInboundAction } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
+import { createSealedBoxKey } from "@rakazo/core/node/sealed-box";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { answerApprovalButton } from "./messaging-approval-buttons.js";
+import { answerMessagingButton } from "./messaging-buttons.js";
 
 const pending = {
   kind: "ask",
@@ -16,8 +17,8 @@ const pending = {
   ],
 };
 
-function setup(ask: Record<string, unknown> = pending) {
-  let blocks = [ask];
+function setup(ask: Record<string, unknown> = pending, runStatus = "waiting_input") {
+  let blocks: unknown[] = [ask];
   const stored = (where: { id: string }) =>
     where.id === "message-1"
       ? {
@@ -25,9 +26,37 @@ function setup(ask: Record<string, unknown> = pending) {
           blocks,
           threadId: "thread-1",
           runId: "run-1",
+          botId: "bot-1",
           thread: { spaceId: "space-1" },
         }
       : null;
+  const run = {
+    userId: "user-1",
+    botId: "bot-1",
+    status: runStatus,
+    startedAt: null,
+    firstResponseAt: null,
+    leaseOwner: null,
+  };
+  // Just enough of a transaction for a tool question's answer to be written as the app writes it.
+  const tx = {
+    $queryRaw: vi.fn(async () => []),
+    message: {
+      findFirst: vi.fn(async ({ where }: { where: { id: string } }) => stored(where)),
+      update: vi.fn(async ({ data }: { data: { blocks: unknown[] } }) => {
+        blocks = data.blocks;
+      }),
+    },
+    run: {
+      findFirst: vi.fn(async () => run),
+      findUnique: vi.fn(async () => run),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+    },
+    thread: { update: vi.fn(async () => ({ nextEventSeq: 8 })) },
+    event: {
+      create: vi.fn(async ({ data }: { data: object }) => ({ ...data, createdAt: new Date() })),
+    },
+  };
   // Saves an answer as the app does, which may differ from the one clicked.
   const save = (answer: string) => {
     blocks = [{ ...ask, status: "answered", answer }];
@@ -37,7 +66,8 @@ function setup(ask: Record<string, unknown> = pending) {
       findFirst: vi.fn(async ({ where }: { where: { id: string } }) => stored(where)),
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => stored(where)),
     },
-    run: { findUnique: vi.fn(async () => ({ userId: "user-1", botId: "bot-1" })) },
+    run: { findUnique: vi.fn(async () => run) },
+    $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
     // The person who installed the workspace for the bot, and a Slack user who linked their DMs.
     messagingInstallation: {
       findUnique: vi.fn(async () => ({
@@ -63,6 +93,7 @@ function setup(ask: Record<string, unknown> = pending) {
         save(answer);
         return true;
       }),
+      notify: vi.fn(async () => undefined),
     },
     jobs: { enqueue: vi.fn(async () => undefined) },
     messaging: { answerAction: vi.fn(async () => undefined) },
@@ -80,7 +111,7 @@ function setup(ask: Record<string, unknown> = pending) {
   });
   const replies = () =>
     deps.messaging.answerAction.mock.calls.map((call) => (call as unknown[])[1]);
-  return { deps, click, replies, save };
+  return { deps, click, replies, save, blocks: () => blocks };
 }
 
 describe("approval buttons in a chat app", () => {
@@ -88,7 +119,7 @@ describe("approval buttons in a chat app", () => {
     "answers as the run's owner when %s clicks, wakes the run and shows the answer",
     async (owner) => {
       const { deps, click, replies } = setup();
-      await answerApprovalButton(deps, click(owner));
+      await answerMessagingButton(deps, click(owner));
 
       expect(deps.events.answerRunInput).toHaveBeenCalledExactlyOnceWith({
         spaceId: "space-1",
@@ -107,7 +138,7 @@ describe("approval buttons in a chat app", () => {
 
   it("tells anyone else only they cannot answer, and leaves the buttons for the owner", async () => {
     const { deps, click, replies } = setup();
-    await answerApprovalButton(deps, click("T1:USOMEONE"));
+    await answerMessagingButton(deps, click("T1:USOMEONE"));
 
     expect(deps.events.answerRunInput).not.toHaveBeenCalled();
     expect(replies()).toEqual([
@@ -117,7 +148,7 @@ describe("approval buttons in a chat app", () => {
 
   it("shows the answer given in the app instead of answering again", async () => {
     const { deps, click, replies } = setup({ ...pending, status: "answered", answer: "deny" });
-    await answerApprovalButton(deps, click("T1:ULINKED"));
+    await answerMessagingButton(deps, click("T1:ULINKED"));
 
     expect(deps.events.answerRunInput).not.toHaveBeenCalled();
     expect(replies()).toEqual([{ body: "Run this command?\nAnswered: Deny", replace: true }]);
@@ -125,7 +156,7 @@ describe("approval buttons in a chat app", () => {
 
   it("leaves Always allow to the app, whose card shows what the rule covers", async () => {
     const { deps, click, replies } = setup();
-    await answerApprovalButton(deps, click("T1:ULINKED", "always"));
+    await answerMessagingButton(deps, click("T1:ULINKED", "always"));
 
     expect(deps.events.answerRunInput).not.toHaveBeenCalled();
     expect(replies()).toEqual([{ body: "Answer this request in the app.", replace: false }]);
@@ -137,7 +168,7 @@ describe("approval buttons in a chat app", () => {
       save("deny");
       throw new ClientError("CONFLICT", "This request was already answered.");
     });
-    await answerApprovalButton(deps, click("T1:ULINKED", "allow"));
+    await answerMessagingButton(deps, click("T1:ULINKED", "allow"));
 
     expect(deps.jobs.enqueue).not.toHaveBeenCalled();
     expect(replies()).toEqual([{ body: "Run this command?\nAnswered: Deny", replace: true }]);
@@ -146,12 +177,87 @@ describe("approval buttons in a chat app", () => {
   it("says the request no longer waits when its run has moved on", async () => {
     const { deps, click, replies } = setup();
     deps.events.answerRunInput.mockResolvedValueOnce(false);
-    await answerApprovalButton(deps, click("T1:ULINKED", "deny"));
+    await answerMessagingButton(deps, click("T1:ULINKED", "deny"));
 
     expect(deps.jobs.enqueue).not.toHaveBeenCalled();
     expect(replies()).toEqual([
       {
         body: "Run this command?\nThis request is no longer waiting for an answer.",
+        replace: true,
+      },
+    ]);
+  });
+});
+
+describe("question buttons in a chat app", () => {
+  it("answers the bot's question with the clicked option", async () => {
+    const { deps, click, replies } = setup({
+      kind: "ask",
+      text: "Which day?",
+      status: "pending",
+      actions: [
+        { id: "mon", label: "Monday" },
+        { id: "tue", label: "Tuesday" },
+      ],
+    });
+    await answerMessagingButton(deps, click("T1:ULINKED", "tue"));
+
+    expect(deps.events.answerRunInput).toHaveBeenCalledWith(
+      expect.objectContaining({ answer: "tue", answeredByUserId: "user-1" }),
+    );
+    expect(replies()).toEqual([{ body: "Which day?\nAnswered: Tuesday", replace: true }]);
+  });
+
+  const toolQuestion = (publicKey: string) => ({
+    kind: "tool_question",
+    question: {
+      source: "Clips",
+      message: "Spend 15 credits on this clip?",
+      fields: [
+        {
+          name: "decision",
+          label: "Decision",
+          required: true,
+          type: "choice",
+          options: [
+            { value: "approve", label: "Approve" },
+            { value: "deny", label: "Deny" },
+          ],
+        },
+      ],
+    },
+    status: "pending",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    publicKey,
+  });
+
+  it("answers a tool's question with the clicked option, sealed to the waiting call", async () => {
+    const key = createSealedBoxKey();
+    const { deps, click, replies, blocks } = setup(toolQuestion(key.publicKey), "running");
+    await answerMessagingButton(deps, click("T1:ULINKED", "option-0"));
+
+    const [saved] = blocks() as [{ status: string; sealedValues: string }];
+    expect(saved.status).toBe("accepted");
+    expect(JSON.parse(key.open(saved.sealedValues)!)).toEqual({ decision: "approve" });
+    expect(deps.events.notify).toHaveBeenCalledWith("thread-1", 7);
+    expect(deps.events.answerRunInput).not.toHaveBeenCalled();
+    expect(replies()).toEqual([
+      {
+        body: "Clips asks:\nSpend 15 credits on this clip?\nDecision\nAnswered: Approve",
+        replace: true,
+      },
+    ]);
+  });
+
+  it("says a tool's question no longer waits once its call ended", async () => {
+    const key = createSealedBoxKey();
+    const { deps, click, replies } = setup(toolQuestion(key.publicKey), "completed");
+    await answerMessagingButton(deps, click("T1:ULINKED", "option-1"));
+
+    expect(deps.events.notify).not.toHaveBeenCalled();
+    expect(replies()).toEqual([
+      {
+        body: "Clips asks:\nSpend 15 credits on this clip?\nDecision\nThis request is no longer waiting for an answer.",
         replace: true,
       },
     ]);

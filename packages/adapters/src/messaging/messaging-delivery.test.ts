@@ -1320,13 +1320,42 @@ describe("deliverRun to a 1:1 chat", () => {
       { body: "One step left.", idempotencyKey: "msg:ask-1", buttons: undefined },
       {
         body: `Run it?\nDetails: ${link}`,
-        idempotencyKey: "msg:ask-1:approval",
+        idempotencyKey: "msg:ask-1:buttons",
         buttons: approvalButtons("ask-1"),
       },
       {
         body: `Send the email to Sam?\nAnswer in the app: ${link}`,
         idempotencyKey: "msg:ask-2",
         buttons: undefined,
+      },
+    ]);
+  });
+
+  it("posts a question with a few options as buttons in a chat app that has them", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    Object.assign(t.world.identities[0]!, { provider: "slack", dmThreadId: "slack:D1:" });
+    const question = {
+      kind: "ask",
+      text: "Which day?",
+      status: "pending",
+      actions: [
+        { id: "mon", label: "Monday" },
+        { id: "tue", label: "Tuesday" },
+      ],
+    };
+    addRun(t.world, { status: "waiting_input", replies: [{ id: "ask-1", blocks: [question] }] });
+    await t.delivery.deliverRun("run-1");
+
+    expect(
+      requests(t).map(({ body, idempotencyKey, buttons }) => ({ body, idempotencyKey, buttons })),
+    ).toEqual([
+      {
+        body: "Which day?",
+        idempotencyKey: "msg:ask-1:buttons",
+        buttons: [
+          { id: "mon", label: "Monday", value: "ask-1" },
+          { id: "tue", label: "Tuesday", value: "ask-1" },
+        ],
       },
     ]);
   });
@@ -2323,7 +2352,7 @@ describe("deliverRun for team chat", () => {
       {
         threadId: teamThread,
         body: `Run this command?\nDetails: ${link}`,
-        idempotencyKey: "external-message:em-1:ask:ask-1:approval",
+        idempotencyKey: "external-message:em-1:ask:ask-1:buttons",
         buttons: approvalButtons("ask-1"),
       },
     ]);

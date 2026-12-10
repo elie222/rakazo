@@ -1,4 +1,5 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, ToolQuestion } from "@rakazo/contracts";
+import { AGENT_IMPORT_ASK_ACTION_ID } from "@rakazo/contracts";
 import { isApprovalAskBlock } from "../runs/action-approval.js";
 import { TAKEOVER_COMPUTER_PENDING_STATE } from "../threads/thread-message-updates.js";
 import { isQuestionAskBlock } from "./ask-replies.js";
@@ -27,36 +28,122 @@ export function chatAppAskText(block: MessageBlock, appUrl?: string): string | u
 
 type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
 
-/**
- * The answers a chat app's buttons give. Always allow stays in the app, whose card shows which
- * connector and actions the standing rule covers.
- */
-export const CHAT_APP_APPROVAL_ANSWERS: readonly string[] = ["allow", "deny"];
+/** One button a chat app shows under a request; clicking it gives the answer `id` names. */
+type ChatAppButton = { id: string; label: string; style?: "primary" | "danger" };
 
 /**
- * A pending approval a chat app with buttons can answer in the chat, since Allow once and Deny are
- * each a whole answer. A card whose content is the decision (a draft to edit, a receipt, an
- * instruction, settings or routine change) stays in the app, where that content is shown.
+ * The answers a chat app's buttons give an approval. Always allow stays in the app, whose card
+ * shows which connector and actions the standing rule covers.
  */
-export function chatAppButtonApproval(block: MessageBlock): AskBlock | undefined {
-  return block.kind === "ask" &&
-    block.status !== "answered" &&
-    !block.outgoingDraft &&
-    !block.receipt &&
-    !block.instructionUpdate &&
-    !block.settingsUpdate &&
-    !block.routineUpdate &&
-    isApprovalAskBlock(block)
+const CHAT_APP_APPROVAL_ANSWERS: readonly string[] = ["allow", "deny"];
+
+/** Most options a question shows as buttons; one with more stays a numbered list. */
+const CHAT_APP_BUTTONS_MAX = 5;
+
+/**
+ * A pending request a chat app with buttons can answer in the chat, where one click is a whole
+ * answer: an approval (Allow once or Deny), or the bot's question with a few options. A card
+ * whose content is the decision (a draft to edit, a receipt, an instruction, settings or routine
+ * change) stays in the app, where that content is shown.
+ */
+export function chatAppButtonAsk(block: MessageBlock): AskBlock | undefined {
+  if (
+    block.kind !== "ask" ||
+    block.status === "answered" ||
+    block.outgoingDraft ||
+    block.receipt ||
+    block.instructionUpdate ||
+    block.settingsUpdate ||
+    block.routineUpdate
+  )
+    return undefined;
+  if (isApprovalAskBlock(block)) return block;
+  const options = block.actions ?? [];
+  return isQuestionAskBlock(block) &&
+    options.length > 0 &&
+    options.length <= CHAT_APP_BUTTONS_MAX &&
+    // That option opens a picker only the app has.
+    !options.some((action) => action.id === AGENT_IMPORT_ASK_ACTION_ID)
     ? block
     : undefined;
 }
 
+/** The buttons a chat app shows under a request `chatAppButtonAsk` returned. */
+export function chatAppAskButtons(block: AskBlock): ChatAppButton[] {
+  if (!isApprovalAskBlock(block))
+    return (block.actions ?? []).map(({ id, label }) => ({ id, label }));
+  return (block.actions ?? [])
+    .filter(({ id }) => CHAT_APP_APPROVAL_ANSWERS.includes(id))
+    .map(({ id, label }) => ({
+      id,
+      label,
+      ...(id === "allow" ? { style: "primary" as const } : {}),
+      ...(id === "deny" ? { style: "danger" as const } : {}),
+    }));
+}
+
 /**
- * The approval as a chat app with buttons posts it: its title, and where to see its detail, which
- * can hold a command, a diff or tool input.
+ * The request as a chat app with buttons posts it. A question shows its detail; an approval only
+ * its title and where to see its detail, which can hold a command, a diff or tool input.
  */
-export function chatAppApprovalText(block: AskBlock, appUrl?: string): string {
-  return [block.text.trim(), appUrl && `Details: ${appUrl}`].filter(Boolean).join("\n");
+export function chatAppButtonAskText(block: AskBlock, appUrl?: string): string {
+  return (
+    isApprovalAskBlock(block)
+      ? [block.text.trim(), appUrl && `Details: ${appUrl}`]
+      : [block.text.trim(), block.detail?.trim()]
+  )
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** A button under a tool's question and the answer it sends. */
+type ToolQuestionButton = ChatAppButton & {
+  answer: { action: "accept"; values: Record<string, string | boolean> } | { action: "decline" };
+};
+
+/**
+ * The buttons that answer a tool's question in one click, or undefined when it needs a form: a
+ * plain confirmation (no fields) is accepted or declined, one yes/no field answered Yes or No, and
+ * one single-choice field with a few options answered by an option, as the server labels it.
+ */
+export function toolQuestionButtons(question: ToolQuestion): ToolQuestionButton[] | undefined {
+  const [field, ...rest] = question.fields;
+  if (!field)
+    return [
+      { id: "accept", label: "Accept", style: "primary", answer: { action: "accept", values: {} } },
+      { id: "decline", label: "Decline", answer: { action: "decline" } },
+    ];
+  if (rest.length > 0) return undefined;
+  const accept = (value: string | boolean) => ({
+    action: "accept" as const,
+    values: { [field.name]: value },
+  });
+  if (field.type === "boolean")
+    return [
+      { id: "yes", label: "Yes", answer: accept(true) },
+      { id: "no", label: "No", answer: accept(false) },
+    ];
+  if (field.type !== "choice" || field.options.length > CHAT_APP_BUTTONS_MAX) return undefined;
+  return field.options.map((option, index) => ({
+    id: `option-${index}`,
+    label: option.label,
+    answer: accept(option.value),
+  }));
+}
+
+/**
+ * A tool's question as a chat app with buttons posts it: who asks, what, and the one field it
+ * asks about. All of it is the server's own text.
+ */
+export function toolQuestionChatText(question: ToolQuestion): string {
+  const field = question.fields[0];
+  return [
+    question.source && `${question.source} asks:`,
+    question.message,
+    field && [field.label, field.description].filter(Boolean).join(": "),
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** What a chat app adds to a request to take over the bot's computer screen. */
