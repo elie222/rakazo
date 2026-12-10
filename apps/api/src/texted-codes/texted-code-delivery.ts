@@ -480,11 +480,16 @@ export async function switchOffTextedCodes(deps: TextedCodeDeps, actor: Pick<Act
 /**
  * Leaving Labs, pairing again or disconnecting drops every code it holds for the
  * person's cards, and their offers, in every Space: nothing a relay read before is used later.
+ * Pairing again names the replaced relay, so a code the new one offers meanwhile stays.
  */
-export async function dropHeldCodes(deps: TextedCodeDeps, userId: string): Promise<number> {
+export async function dropHeldCodes(
+  deps: TextedCodeDeps,
+  userId: string,
+  relayId?: string,
+): Promise<number> {
   return runAsSystem("drop a person's held texted codes", async () => {
     const offered = await deps.prisma.textedCodeUse.findMany({
-      where: { userId, filledAt: null },
+      where: { userId, filledAt: null, ...(relayId ? { relayId } : {}) },
       select: { cardId: true },
     });
     let dropped = 0;
@@ -512,16 +517,25 @@ async function dismissOffer(
 ): Promise<boolean> {
   const committed = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
-    await tx.secret.deleteMany({
-      where: { userId: actor.userId, spaceId: actor.spaceId, kind: runCodeOfferKind(input.runId) },
-    });
     const message = await tx.message.findFirst({
       where: { id: input.messageId, threadId: input.threadId, runId: input.runId, role: "bot" },
       select: { botId: true },
     });
     if (!message?.botId) return null;
     const card: CardRef = { ...input, spaceId: actor.spaceId, botId: message.botId };
-    return updateCodeAsk(tx, card, ({ codeOffer, ...ask }) => (codeOffer ? ask : null));
+    const updated = await updateCodeAsk(tx, card, ({ codeOffer, ...ask }) =>
+      codeOffer ? ask : null,
+    );
+    // A run holds one offer, set with the card that shows it: a card showing none leaves another's.
+    if (updated)
+      await tx.secret.deleteMany({
+        where: {
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+          kind: runCodeOfferKind(input.runId),
+        },
+      });
+    return updated;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!committed) return false;
   await deps.events.notify(input.threadId, committed.seq);

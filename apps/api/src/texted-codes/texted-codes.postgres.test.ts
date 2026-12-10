@@ -33,6 +33,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
+import { dropHeldCodes } from "./texted-code-delivery.js";
 import type { TextedCodeDeps } from "./texted-code-gates.js";
 import {
   mountTextedCodeRoutes,
@@ -958,6 +959,42 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     expect((await system.run.findUniqueOrThrow({ where: { id: card.run.id } })).status).toBe(
       "waiting_input",
     );
+  });
+
+  it("drops an offer only with the card that shows it", async () => {
+    const ada = await person("ada");
+    const relay = await pair(ada);
+    const card = await codeCard(ada);
+    expect(await post(relay, card)).toMatchObject({ status: "offered" });
+    // Not now, sent for the card through another chat of the Space, changes nothing.
+    const other = await codeCard(ada, { fill: false, cardAgoMs: 0 });
+    const wrongThread = await rpc(ada.actor, "textedCodes/answerOffer", {
+      botId: other.bot.id,
+      runId: card.run.id,
+      messageId: card.message.id,
+      use: false,
+    });
+    expect(wrongThread.status).toBe(409);
+    expect((await ask(card)).codeOffer).toBeDefined();
+    expect(await offerSecret(ada, card)).not.toBeNull();
+    // Once the card's offer is gone, cleaning up after its relay leaves the run's newer offer.
+    await rpc(ada.actor, "textedCodes/answerOffer", {
+      botId: card.bot.id,
+      runId: card.run.id,
+      messageId: card.message.id,
+      use: false,
+    });
+    await system.secret.create({
+      data: {
+        id: randomUUID(),
+        userId: ada.userId,
+        spaceId: ada.spaceId,
+        kind: runCodeOfferKind(card.run.id),
+        ciphertext: "fixture",
+      },
+    });
+    expect(await dropHeldCodes(deps, ada.userId, relay.relayId)).toBe(0);
+    expect(await offerSecret(ada, card)).not.toBeNull();
   });
 
   it("checks the gates again when the person taps Use", async () => {

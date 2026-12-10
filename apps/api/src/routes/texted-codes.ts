@@ -35,8 +35,6 @@ async function relayStatus(prisma: PrismaClient, userId: string): Promise<Texted
 export function textedCodeRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
 
-  /** A relay replaced or disconnected leaves no held code behind. */
-  const dropCodes = (actor: Actor) => dropHeldCodes(deps, actor.userId);
   /**
    * A relay was replaced or disconnected: a request it holds is answered now, and a
    * retired relay's nonces go, since it can no longer ask and so never clears them itself.
@@ -105,7 +103,7 @@ export function textedCodeRoutes(ctx: RouterContext) {
         );
         await relayChanged(actor, retired);
         // A new pairing replaces the old relay, and with it every code the old one held.
-        await dropCodes(actor);
+        if (retired) await dropHeldCodes(deps, actor.userId, retired);
         await recordSecurityEvent({
           type: "texted_code.relay.paired",
           userId: actor.userId,
@@ -157,7 +155,7 @@ export function textedCodeRoutes(ctx: RouterContext) {
         });
         if (revoked) {
           await relayChanged(actor, revoked);
-          await dropCodes(actor);
+          await dropHeldCodes(deps, actor.userId);
           await recordSecurityEvent({
             type: "texted_code.relay.disconnected",
             userId: actor.userId,
