@@ -386,8 +386,18 @@ export function botsRoutes(ctx: RouterContext) {
           input.conversationMode !== conversationModeOf(existing);
         await assertCanChangeBot(deps.prisma, context.actor, existing, { modeChange });
         const expectedTools = input.expectedDisabledBuiltinTools;
+        // The write is guarded by the stored list as written, which can hold retired names the
+        // bot read model shows as their replacement.
+        const storedTools = expectedTools
+          ? ((
+              await deps.prisma.bot.findUnique({
+                where: { id: existing.id },
+                select: { disabledBuiltinTools: true },
+              })
+            )?.disabledBuiltinTools ?? [])
+          : undefined;
         if (expectedTools) {
-          const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
+          const current = disabledBuiltinToolSet(storedTools);
           if (
             expectedTools.length !== current.size ||
             expectedTools.some((tool) => !current.has(tool))
@@ -458,7 +468,7 @@ export function botsRoutes(ctx: RouterContext) {
           expectedUserAvatarSet: owner
             ? { userId: existing.userId, botAvatarSet: owner.botAvatarSet }
             : undefined,
-          expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
+          expectedDisabledBuiltinTools: storedTools,
           data: {
             name: input.name,
             description: input.description,

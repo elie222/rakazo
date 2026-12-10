@@ -3,6 +3,7 @@ import {
   BUILTIN_TOOL_NAMES,
   DisabledBuiltinToolsSchema,
   disabledBuiltinToolSet,
+  withRetiredBuiltinToolNames,
 } from "./builtin-tools.js";
 
 describe("merged built-in tool names", () => {
@@ -24,5 +25,17 @@ describe("merged built-in tool names", () => {
     expect(DisabledBuiltinToolsSchema.parse([...BUILTIN_TOOL_NAMES])).toHaveLength(
       BUILTIN_TOOL_NAMES.length,
     );
+  });
+});
+
+describe("stored disabled tools", () => {
+  it("keeps the retired names beside skill_manage for the release still running", () => {
+    expect(withRetiredBuiltinToolNames(["skill_manage", "web_fetch"]).sort()).toEqual([
+      "skill_create",
+      "skill_manage",
+      "skill_update",
+      "web_fetch",
+    ]);
+    expect(withRetiredBuiltinToolNames(["web_fetch"])).toEqual(["web_fetch"]);
   });
 });
