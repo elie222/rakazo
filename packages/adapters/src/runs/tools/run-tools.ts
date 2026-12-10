@@ -66,6 +66,7 @@ import { phoneCallTools } from "./run-tools-phone-calls.js";
 import { preferenceTools } from "./run-tools-preferences.js";
 import { purchaseTools } from "./run-tools-purchases.js";
 import { secretTools } from "./run-tools-secrets.js";
+import { spaceFileTools } from "./run-tools-space-files.js";
 import { taskTools } from "./run-tools-tasks.js";
 import {
   USER_COMPUTER_ACT_TOOL,
@@ -109,6 +110,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(teamChatTools),
   ...Object.entries(phoneCallTools),
   ...Object.entries(secretTools),
+  ...Object.entries(spaceFileTools),
   ...Object.entries(credentialProxyTools),
   ...Object.entries(fleetTools),
   ["user_computer_list", userComputerList],

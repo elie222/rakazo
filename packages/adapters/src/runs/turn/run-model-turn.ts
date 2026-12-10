@@ -8,6 +8,7 @@ import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
 import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
+import { SPACE_FILE_TOOL_NAMES } from "../../tools/builtin-files.tool-definition.js";
 import { promptVersion } from "../assembly/prompt-version.js";
 import { snapshotReply } from "../assembly/reply-snapshot.js";
 import type { AssembledTurn } from "../assembly/run-assembly.js";
@@ -260,6 +261,9 @@ function modelTurnRequest(
             ? disabledBuiltinTools
             : new Set([...disabledBuiltinTools, ...COMPUTER_TOOL_NAMES]),
       offeredFleetTools: offeredFleetTools(strategicBuiltins),
+      offeredSpaceFileTools: tools
+        .map((tool) => tool.name)
+        .filter((name) => (SPACE_FILE_TOOL_NAMES as readonly string[]).includes(name)),
       followUpsOffered: followUpsOffered(strategicBuiltins, ownerStartedRun, run.trigger),
       backgroundHelpersAllowed: backgroundHelpersAllowed({
         trigger: run.trigger,

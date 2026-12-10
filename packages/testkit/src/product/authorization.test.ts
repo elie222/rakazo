@@ -721,6 +721,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["artifacts/get"],
       ["artifacts/getById"],
       ["artifacts/remove"],
+      ["artifacts/share"],
+      ["artifacts/setShare"],
       ["artifacts/markUp"],
       ["pageReviews/list"],
       ["pageReviews/get"],
@@ -1150,6 +1152,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
         },
       ],
       ["artifacts/get", { botId: ownerBot.id, artifactId: ownerArtifact.id }],
+      ["artifacts/share", { artifactId: ownerArtifact.id }],
+      ["artifacts/setShare", { artifactId: ownerArtifact.id, shared: true }],
       [
         "artifacts/markUp",
         {

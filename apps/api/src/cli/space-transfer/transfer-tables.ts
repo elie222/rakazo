@@ -203,6 +203,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   memory_suggestions: bySpace,
   artifacts: bySpace,
+  artifact_shares: bySpace,
   pages: bySpace,
   sidebar_pins: bySpace,
   collections: bySpace,

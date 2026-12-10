@@ -56,6 +56,7 @@ import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { FileSharePopover } from "../../components/files/FileSharePopover";
 import { IconTooltip } from "../../components/IconTooltip";
 import { VideoPreview } from "../../components/messages/ArtifactFileCard";
 import { PdfViewer } from "../../components/messages/PdfViewer";
@@ -997,6 +998,7 @@ function PreviewPane({
               text={copyFailedText}
               label={t`Copy ${state.artifact.name}`}
             />
+            <FileSharePopover artifactId={artifactId} name={state.artifact.name} />
             <Button
               variant="outline"
               size="sm"

@@ -123,7 +123,7 @@ import { mountScreenTarget } from "./computers/screen-proxy.js";
 import { mountArtifactHttpRoutes } from "./content/artifact-routes.js";
 import { storeInboundAttachment } from "./content/artifacts.js";
 import { mountPageAppRoutes } from "./content/page-app-routes.js";
-import { mountSharedPages } from "./content/shared-pages.js";
+import { mountPublicLinks } from "./content/shared-files.js";
 import { appUserDevices } from "./devices/app-user-devices.js";
 import { apiEmail, emailErrorLogger } from "./email/email.js";
 import { mountEmailInboundRoute } from "./email/email-inbound.js";
@@ -441,9 +441,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     media: meetingMediaConfig,
     meetings,
     calendar: meetingCalendar,
-  } = await createMeetingServices({ prisma, jobs, events, webOrigin: env.webOrigin });
-  // Every Space deletion, from account deletion, the organization sweep or an import rollback,
-  // tears down the same bots, computers, meetings and secrets.
+  } = await createMeetingServices({ prisma, jobs, events, secrets, webOrigin: env.webOrigin });
+  // Account deletion, the organization sweep and import rollback share this teardown.
   const spaceDeletionDeps: SpaceDeletionDeps = {
     prisma,
     sandbox,
@@ -569,6 +568,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       memoryProviders,
       home,
       artifacts,
+      webOrigin: env.webOrigin,
       secretStore: secrets,
       secretHttp: remoteConnectors,
       notifications,
@@ -816,7 +816,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountScreenTarget(app, prisma, env.screenProxySecret);
   mountScriptAssets(app);
   mountBotAvatarFiles(app, prisma, async (request) => (await readSession(request, true))?.user.id);
-  mountSharedPages(app, { prisma, artifacts }, requestClientIp);
+  mountPublicLinks(app, { prisma, artifacts }, requestClientIp);
   mountPageAppRoutes(app, { ...routerDeps, sessionActor }, requestClientIp);
   const auditAuthResponse = createAuthResponseAudit();
   for (const [path, reason] of SYSTEM_CONTEXT_PATHS) {

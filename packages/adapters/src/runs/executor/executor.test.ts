@@ -1726,6 +1726,41 @@ describe("userTurnInstructions", () => {
     ]);
   });
 
+  it("names only the space-file tools the run was offered", () => {
+    const text = (offeredSpaceFileTools?: readonly string[]) =>
+      userTurnInstructions({
+        backgroundHelpersAllowed: true,
+        ...base,
+        groupContext: undefined,
+        messagingContext: undefined,
+        redactedMemoryContext: undefined,
+        redactedScratchpadContext: undefined,
+        hasHistoricalContext: false,
+        agentEnvironmentInstruction: undefined,
+        botDirectory: undefined,
+        pluginLine: undefined,
+        agentSkillsLine: undefined,
+        taughtSkillsLine: undefined,
+        offeredSpaceFileTools,
+      })
+        .filter(Boolean)
+        .join("\n");
+    expect(text()).not.toContain("list_space_files");
+    expect(text([])).not.toContain("share_file_link");
+    const both = text(["list_space_files", "open_space_file", "share_file_link"]);
+    expect(both).toContain(
+      "find it with list_space_files and copy it to your computer with open_space_file",
+    );
+    expect(both).toContain("make a download link with share_file_link");
+    const listed = text(["list_space_files", "open_space_file"]);
+    expect(listed).toContain("open_space_file");
+    expect(listed).not.toContain("share_file_link");
+    const linksOnly = text(["list_space_files", "share_file_link"]);
+    expect(linksOnly).toContain("use list_space_files");
+    expect(linksOnly).not.toContain("open_space_file");
+    expect(linksOnly).toContain("share_file_link");
+  });
+
   it("omits paired history guidance when either history tool is disabled", () => {
     for (const name of ["search_history", "read_history"]) {
       const text = userTurnInstructions({

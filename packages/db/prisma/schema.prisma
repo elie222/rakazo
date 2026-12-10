@@ -967,6 +967,7 @@ model Member {
 model Space {
   meetingSessions MeetingSession[]
   meetingAllowanceUses MeetingAllowanceUse[]
+  artifactShares       ArtifactShare[]
   aiDataConsents              AiDataConsent[]
   aiDataDeclines              AiDataDecline[]
   id                          String                       @id
@@ -2633,6 +2634,8 @@ model Artifact {
   clientNonce    String?
   /// Set on files from a member's private chat; only that member sees them.
   memberUserId   String?
+  /// The family's download link, kept on its root row.
+  share          ArtifactShare?
 
   @@unique([spaceId, userId, clientNonce])
   @@index([spaceId, botId])
@@ -2643,6 +2646,25 @@ model Artifact {
   @@map("artifacts")
 }
 
+/// "Anyone with the link" for a file: one per family, on the root artifact, serving its latest version.
+model ArtifactShare {
+  id             String    @id @default(cuid())
+  spaceId        String
+  space          Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  rootArtifactId String    @unique
+  rootArtifact   Artifact  @relation(fields: [rootArtifactId], references: [id], onDelete: Cascade)
+  /// sha256 of the link token; the public download looks the file up by it.
+  tokenHash      String    @unique
+  /// The link token itself, sealed in the secret store so a person can copy the link again.
+  secretId       String?   @unique
+  secret         Secret?   @relation(fields: [secretId], references: [id], onDelete: SetNull)
+  createdAt      DateTime  @default(now())
+
+  @@index([spaceId])
+  @@map("artifact_shares")
+}
+
+/// A page a bot built: a report, dashboard or tracker the user opens from chat and can share.
 model Page {
   id             String        @id @default(cuid())
   spaceId        String
@@ -3022,6 +3044,7 @@ model Secret {
   spaceMemoryConfig SpaceMemoryConfig?
   agentSecret       AgentSecret?
   pageShare         Page?
+  artifactShare     ArtifactShare?
 
   @@index([userId, spaceId])
   @@index([organizationId])

@@ -9,7 +9,6 @@ import { FIND_TOOL, USE_TOOL } from "./builtin.tool-definition.js";
 import {
   CORE_BUILTIN_TOOL_NAMES,
   findTools,
-  isDeferredTool,
   partitionTools,
 } from "./builtin-tool-bridge.js";
 
@@ -86,9 +85,9 @@ describe("built-in tool bridge", () => {
     // stretch is one routine; find_tool also finds apps, paid services and approval rule
     // suggestions; attach_file says to read a file the bot did not make before sending it; with
     // create_child_routine offered, schedule_create says a job in a teammate's area goes on that
-    // teammate; find_tool's name index lists show_products; a watch can wait for a product page's
-    // restock.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_540);
+    // teammate; find_tool's name index lists show_products; the space file tools add only their
+    // names to the deferred index; a watch can wait for a product page's restock.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_366);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",

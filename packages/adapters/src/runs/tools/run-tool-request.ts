@@ -81,6 +81,7 @@ import {
 import { currentModelNames } from "./run-tools-fleet.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
 import { preparePlaceCall } from "./run-tools-phone-calls.js";
+import { holdFileShare } from "./run-tools-space-files.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
 import { USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
 
@@ -140,13 +141,8 @@ async function ownerDeviceRefusal(
   return `${joined} joined this run, so the user's ${device} is off until the run ends.`;
 }
 
-/** A prepare-step refusal: a plain error, or a result that ends the turn on a repeat. */
 type PrepareRefusal = ToolError | TerminatingToolResult;
 
-/**
- * Resolve catalog and bound connector routes, and line the call up with the next approved
- * effect this attempt must replay.
- */
 export async function resolveToolRequest(
   ctx: RunContext,
   name: string,
@@ -635,6 +631,10 @@ export async function prepareToolRequest(
     const refused = await holdSharedPageSave(ctx, request);
     if (refused) return refused;
     args = request.args;
+  }
+  if (name === "share_file_link" || name === "stop_file_link") {
+    const refused = await holdFileShare(ctx, deps.webOrigin, request);
+    if (refused) return refused;
   }
   if (name === "update_bot" && !argumentGiven(args.bot_id)) {
     const refused = await prepareOwnBotUpdate(ctx, request);

@@ -320,6 +320,10 @@ export function narrateTool(toolName: string): string | null {
     [/^delete_shared_memory$/, "deleting shared memory"],
     [/^suggest_team_learning$/, "suggesting a team learning"],
     [/^attach_file$/, "attaching a file"],
+    [/^list_space_files$/, "looking through your files"],
+    [/^open_space_file$/, "opening a file"],
+    [/^share_file_link$/, "making a download link"],
+    [/^stop_file_link$/, "turning off a download link"],
     [/^request_takeover$/, "asking you to take over"],
   ];
   for (const [pattern, phrase] of verbs) {

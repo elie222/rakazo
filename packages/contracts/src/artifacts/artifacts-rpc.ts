@@ -39,6 +39,7 @@ import {
   SaveCollectionRecordInput,
   UpdateCollectionInput,
 } from "./collections.js";
+import { FileShareSchema } from "./file-shares.js";
 import { ImageMarksSchema } from "./image-markup.js";
 import {
   CreateMailLabelInput,
@@ -154,6 +155,13 @@ export const artifactsRpc = {
       )
       .output(ArtifactSchema),
     remove: oc.input(z.object({ artifactId: Id })).output(z.object({ ok: z.literal(true) })),
+    /** The file's download link, or null while it is off; any version of the file names it. */
+    share: oc.input(z.object({ artifactId: Id })).output(FileShareSchema),
+    /**
+     * Turning the link on returns the file's live link, or a new one when it has none it can
+     * read; turning it off breaks the old link, so the next turn-on issues a new one.
+     */
+    setShare: oc.input(z.object({ artifactId: Id, shared: z.boolean() })).output(FileShareSchema),
   },
   /** Review pages the caller owns or has been granted access to. */
   pageReviews: {

@@ -249,6 +249,10 @@ export function describeToolActivity(
     return record.screenshot === true
       ? "Attaching a screenshot"
       : `Attaching ${detail(record.path)}`;
+  if (toolName === "list_space_files") return "Looking through the space's files";
+  if (toolName === "open_space_file") return "Opening a space file";
+  if (toolName === "share_file_link") return "Making a download link";
+  if (toolName === "stop_file_link") return "Turning off a download link";
   if (toolName === "open_path") return `Opening ${detail(record.path)}`;
   if (toolName === "render_plot") return "Rendering a chart";
   if (toolName === "show_products") return "Showing products";

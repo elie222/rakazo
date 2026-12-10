@@ -373,6 +373,7 @@ export * from "./server/server-foundation.js";
 export * from "./storage/artifact-store-factory.js";
 export * from "./storage/artifacts.js";
 export { createObjectStorage } from "./storage/create-object-storage.js";
+export * from "./storage/file-shares.js";
 export * from "./storage/home.js";
 export * from "./storage/home-object-store.js";
 export { RemoteDiskAgentHomeStore } from "./storage/home-remote-disk.js";

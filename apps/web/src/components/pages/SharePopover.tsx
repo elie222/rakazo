@@ -218,7 +218,7 @@ export function SharePopover({
 }
 
 /** The link, selected, for when the browser would not copy it: the user copies it by hand. */
-export function ManualCopy({ url }: { url: string }) {
+export function ManualCopy({ url, label }: { url: string; label?: string }) {
   const { t } = useLingui();
   return (
     <label className="flex flex-col gap-1 text-label text-foreground/70">
@@ -228,7 +228,7 @@ export function ManualCopy({ url }: { url: string }) {
       <input
         readOnly
         value={url}
-        aria-label={t`Page link`}
+        aria-label={label ?? t`Page link`}
         // biome-ignore lint/a11y/noAutofocus: shown only once copying failed, to copy by hand
         autoFocus
         onFocus={(event) => event.currentTarget.select()}

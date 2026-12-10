@@ -389,6 +389,7 @@ export function createRunRuntime(
     phoneCallRingSeconds: env.phoneCallRingSeconds,
     phoneCallCooldownMinutes: env.phoneCallCooldownMinutes,
     inboundEmailDomain: env.inboundEmailDomain,
+    webOrigin: env.webOrigin,
     messaging: messaging
       ? {
           ...createMessagingContextLoader(deps.prisma),

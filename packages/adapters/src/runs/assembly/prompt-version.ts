@@ -13,6 +13,7 @@ import { HISTORY_FORMAT_VERSION } from "../../runtime/pi/pi-runtime-history.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { attachFileWithScreenshot } from "../../tools/builtin-computer.tool-definition.js";
+import { SPACE_FILE_TOOL_NAMES } from "../../tools/builtin-files.tool-definition.js";
 import { searchHistoryThisChat } from "../../tools/builtin-memory.tool-definition.js";
 import { messageToAgentHistoryText } from "./reply-context.js";
 import {
@@ -128,6 +129,9 @@ export function promptVersionParts() {
             replyGuidance: runReplyGuidance("user"),
             disabledBuiltinTools,
             offeredFleetTools: FLEET_WRITE_TOOL_NAMES,
+            offeredSpaceFileTools: SPACE_FILE_TOOL_NAMES.filter(
+              (name) => !disabledBuiltinTools?.has(name),
+            ),
             followUpsOffered: true,
             backgroundHelpersAllowed: true,
             userComputer,
