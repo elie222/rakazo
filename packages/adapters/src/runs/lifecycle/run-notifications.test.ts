@@ -28,7 +28,7 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
     ),
 }));
 
-async function suggest() {
+async function suggest(notifyOnFinish = true) {
   const { value, send } = deps();
   (value.prisma as unknown as { bot: unknown }).bot = {
     findFirst: async () => ({
@@ -38,7 +38,7 @@ async function suggest() {
       avatarSet: "",
       userId: "user-2",
       conversationMode: "private",
-      notifyOnFinish: false,
+      notifyOnFinish,
     }),
   };
   await notifyMemorySuggestion(value, {
@@ -50,11 +50,17 @@ async function suggest() {
   return send;
 }
 
-it("tells a reviewer about a memory suggestion as news, even from a bot that is silent by default", async () => {
+it("tells a reviewer about a memory suggestion as news", async () => {
   expect(await suggest()).toHaveBeenCalledWith(
     expect.objectContaining({ kind: "completion", threadId: "member-thread" }),
     expect.anything(),
   );
+});
+
+it("holds a memory suggestion from a bot that is silent by default until the reviewer unmutes it", async () => {
+  expect(await suggest(false)).not.toHaveBeenCalled();
+  muted.set("user-1", false);
+  expect(await suggest(false)).toHaveBeenCalled();
 });
 
 it("holds a memory suggestion for a reviewer who muted the bot", async () => {

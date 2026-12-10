@@ -329,7 +329,8 @@ export async function notifyMemorySuggestion(
         },
         groupId: null,
         bot,
-        mutedByDefault: false,
+        // As every other notice from the bot, and as the reviewer's own app shows the chat.
+        mutedByDefault: chatMutedByDefault(bot, null),
       });
     };
     await Promise.all(

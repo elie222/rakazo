@@ -271,6 +271,15 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(shown()).toHaveLength(1);
   });
 
+  it("alerts for a queued-run reminder in the open chat only when the window is in the background", async () => {
+    await open({ botId: "bot-b" });
+    await send({ kind: "help", attention: false });
+    expect(shown()).toEqual([]);
+    visible = false;
+    await send({ kind: "help", attention: false });
+    expect(shown()).toHaveLength(1);
+  });
+
   it("stays silent until notifications are allowed", async () => {
     FakeNotification.permission = "default";
     await open({ botId: "bot-a" });

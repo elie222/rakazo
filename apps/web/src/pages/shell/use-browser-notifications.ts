@@ -147,13 +147,13 @@ export function useBrowserNotifications(
       const desktop = Boolean(desktopBridge());
       const playSound = desktop && soundEnabled.current && asksOwner;
       const hidden = document.visibilityState !== "visible" || !document.hasFocus();
-      // Leave the open chat to its thread stream, except for takeovers and opted-in sounds
-      // while the window is in the background. Only the server alert can request a sound. A
-      // muted chat has no thread-stream notification, so its owner-only alert stands in.
+      // Takeovers and queued-run reminders have no thread-stream notification.
+      const serverOnly = alert.kind === "takeover" || (alert.kind === "help" && !asksOwner);
+      // Leave the open chat to its thread stream, except for server-only alerts and opted-in
+      // sounds while the window is in the background. Only the server alert can request a sound.
+      // A muted chat has no thread-stream notification, so its owner-only alert stands in.
       const threadHandles =
-        isOpen &&
-        !(chatMuted && asksOwner && hidden) &&
-        (!(alert.kind === "takeover" || playSound) || !hidden);
+        isOpen && !(chatMuted && asksOwner && hidden) && (!(serverOnly || playSound) || !hidden);
       if (Notification.permission !== "granted") {
         // The open thread will show it, so holding it only replays a duplicate after a grant.
         if (threadHandles) return;
