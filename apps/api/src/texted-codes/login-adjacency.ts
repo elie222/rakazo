@@ -262,7 +262,7 @@ async function otherRunOnComputer(
   });
   if (active) return true;
   const used = async (gte: Date, lt: Date | undefined, lte: Date | undefined) => {
-    const [calls, acts] = await Promise.all([
+    const [calls, acts, leases] = await Promise.all([
       db.event.findMany({
         where: {
           botId: { in: sharing },
@@ -285,8 +285,20 @@ async function otherRunOnComputer(
         distinct: ["runId"],
         take: 50,
       }),
+      // A bot that took a team computer and has since moved off it: its expired lease stays as a
+      // tombstone, changed when it last took or gave up the computer.
+      db.computerExecutionLease.findMany({
+        where: {
+          computerId,
+          botId: { notIn: sharing },
+          runId: { not: fill.runId },
+          updatedAt: { gte, lt, lte },
+        },
+        select: { runId: true },
+        take: 50,
+      }),
     ]);
-    return [...new Set([...calls.map((e) => e.runId), ...acts.map((e) => e.runId)])];
+    return [...new Set([...calls, ...acts, ...leases].map((entry) => entry.runId))];
   };
   // Since the login's first call, any other run's call or act counts, whatever its state.
   if ((await used(from, undefined, to)).length) return true;

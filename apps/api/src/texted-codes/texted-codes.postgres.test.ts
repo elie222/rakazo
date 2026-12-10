@@ -1494,6 +1494,35 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       }
   });
 
+  it("counts another bot that took the team computer during the sign-in and has moved off it", async () => {
+    const ada = await person("ada");
+    const relay = await pair(ada);
+    const card = await codeCard(ada);
+    // A bot on a computer of its own now, whose expired lease on the card's computer stays.
+    const moved = await codeCard(ada, { fill: false, cardAgoMs: 0 });
+    const lease = await system.computerExecutionLease.create({
+      data: {
+        computerId: card.computerId,
+        botId: moved.bot.id,
+        runId: moved.run.id,
+        expiresAt: new Date(0),
+        updatedAt: new Date(card.fill!.filledAt.getTime() - 30 * MINUTE),
+      },
+    });
+    // Last on it long before the login: it does not count.
+    expect(await post(relay, card)).toMatchObject({ status: "offered" });
+    // It took the computer again after the login, and gave it up.
+    const later = await codeCard(ada);
+    await system.computerExecutionLease.update({
+      where: { id: lease.id },
+      data: { computerId: later.computerId, updatedAt: new Date() },
+    });
+    expect(await post(relay, later)).toMatchObject({
+      status: "refused",
+      reason: "computer_busy",
+    });
+  });
+
   it("judges a private chat's run on its member's own computer for the bot", async () => {
     /** A card whose run signed in on its member's own computer, while another bot works on the bot's. */
     const privateCard = async (owner: Person) => {
