@@ -2,6 +2,7 @@ import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import {
   redactConnectorPayload,
+  redactedAsk,
   redactKeptToolText,
   sanitizeConnectorError,
 } from "./connector-safety.js";
@@ -92,4 +93,38 @@ describe("sanitizeConnectorError", () => {
     expect(sanitizeConnectorError(new TypeError(""))).toBe("TypeError without a message");
     expect(sanitizeConnectorError("")).toBe("unknown error");
   });
+});
+
+it("redacts a server's credential from the question it asks, but not the answers it reads back", async () => {
+  const secret = "fake-credential-0123456789";
+  let shown: Parameters<NonNullable<ReturnType<typeof redactedAsk>>>[0] | undefined;
+  const ask = redactedAsk(
+    async (question) => {
+      shown = question;
+      return { action: "decline" };
+    },
+    () => [secret],
+  );
+  await ask?.(
+    {
+      source: "Example app",
+      message: `Use key ${secret}?`,
+      fields: [
+        {
+          name: "pick",
+          label: `Key ${secret}`,
+          description: secret,
+          required: true,
+          type: "choice",
+          options: [{ value: secret, label: secret }],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+  const field = shown?.fields[0];
+  const option = field?.type === "choice" ? field.options[0] : undefined;
+  const visible = [shown?.message, field?.label, field?.description, option?.label].join(" ");
+  expect(visible).not.toContain(secret);
+  expect(option?.value).toBe(secret);
 });

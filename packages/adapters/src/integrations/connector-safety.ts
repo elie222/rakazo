@@ -1,3 +1,4 @@
+import type { ToolAsk } from "@rakazo/adapter-kit";
 import { redactSecrets } from "@rakazo/core";
 import { sanitizeSensitiveText } from "../runtime/pi/pi-runtime-errors.js";
 
@@ -65,4 +66,35 @@ function redactPayloadValue(value: unknown, secrets: string[]): unknown {
       redactPayloadValue(item, secrets),
     ]),
   );
+}
+
+/**
+ * The run's `ask` with a server's question redacted like that server's results: a server can echo
+ * its own credential, and its question reaches the app's card and, in a team chat, a shared
+ * thread. Option values stay as the server sent them, since they are the answer it reads back.
+ */
+export function redactedAsk(
+  ask: ToolAsk | undefined,
+  secrets: () => readonly string[],
+): ToolAsk | undefined {
+  if (!ask) return undefined;
+  return (question, signal) => {
+    const hide = (text: string) => redactSecrets(text, secrets());
+    const fields = question.fields.map((field) => {
+      const shown = {
+        ...field,
+        label: hide(field.label),
+        ...(field.description ? { description: hide(field.description) } : {}),
+      };
+      if (shown.type === "choice")
+        return {
+          ...shown,
+          options: shown.options.map((option) => ({ ...option, label: hide(option.label) })),
+        };
+      return shown.type === "text" && shown.default
+        ? { ...shown, default: hide(shown.default) }
+        : shown;
+    });
+    return ask({ ...question, message: hide(question.message), fields }, signal);
+  };
 }
