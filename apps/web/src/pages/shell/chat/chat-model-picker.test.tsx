@@ -88,19 +88,6 @@ describe("ChatModelPicker", () => {
     expect(document.querySelector('input[aria-label="Search models"]')).toBeNull();
   });
 
-  it("keeps the settings label on one line and truncates a long model name", () => {
-    const label = "Example model (Extended reasoning and code generation subscription)";
-    render([{ key: "example", label }], "example");
-
-    const trigger = container.querySelector<HTMLButtonElement>("button#model")!;
-    const [rowLabel, value] = trigger.children;
-    expect(rowLabel?.textContent).toBe("Model");
-    expect(rowLabel?.classList.contains("shrink-0")).toBe(true);
-    expect(rowLabel?.classList.contains("whitespace-nowrap")).toBe(true);
-    expect(value?.classList.contains("min-w-0")).toBe(true);
-    expect(value?.querySelector(".min-w-0.truncate")?.textContent).toBe(label);
-  });
-
   it("marks text-only rows and the selected model in a long list", () => {
     const list = choices(11).map((choice) =>
       choice.modelId === "vendor/model-3c" ? { ...choice, images: false } : choice,

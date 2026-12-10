@@ -834,11 +834,6 @@ describe("thread message pages", () => {
     const page = await loadMessagePage(prisma, "thread-1", 6, 2);
 
     expect(findMany).toHaveBeenCalledWith({
-      include: {
-        replyTo: {
-          select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
-        },
-      },
       where: { threadId: "thread-1", seq: { lt: 6 } },
       orderBy: { seq: "desc" },
       take: 3,
@@ -898,11 +893,6 @@ describe("thread message pages", () => {
       select: { id: true },
     });
     expect(findMany).toHaveBeenCalledWith({
-      include: {
-        replyTo: {
-          select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
-        },
-      },
       where: { threadId: "thread-1", seq: { gte: Math.max(0, target - 2), lte: target + 2 } },
       orderBy: { seq: "asc" },
       take: 4,
@@ -980,29 +970,31 @@ describe("authoritative reply previews", () => {
       blocks: [{ kind: "text", text: "My reply" }],
     };
     const parent = {
+      id: "older-parent",
       threadId: "thread-1",
       role: "bot",
       botId: "bot-1",
       blocks: [{ kind: "text", text: "**First** line\n\nSecond line" }],
     };
-    const findMany = vi.fn().mockResolvedValue([
-      {
-        ...base,
-        id: "reply-2",
-        seq: 2,
-        replyToMessageId: null,
-        replyQuote: "First line",
-        replyTo: null,
-      },
-      {
-        ...base,
-        id: "reply-1",
-        seq: 1,
-        replyToMessageId: "older-parent",
-        replyQuote: null,
-        replyTo: parent,
-      },
-    ]);
+    const findMany = vi.fn().mockImplementation(async (args?: { where?: { id?: unknown } }) => {
+      if (args?.where?.id) return [parent];
+      return [
+        {
+          ...base,
+          id: "reply-2",
+          seq: 2,
+          replyToMessageId: null,
+          replyQuote: "First line",
+        },
+        {
+          ...base,
+          id: "reply-1",
+          seq: 1,
+          replyToMessageId: "older-parent",
+          replyQuote: null,
+        },
+      ];
+    });
     const page = await loadMessagePage(
       { message: { findMany } } as unknown as PrismaClient,
       "thread-1",
@@ -1018,11 +1010,11 @@ describe("authoritative reply previews", () => {
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { threadId: "thread-1" },
-        include: {
-          replyTo: {
-            select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
-          },
-        },
+      }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { threadId: "thread-1", id: { in: ["older-parent"] } },
       }),
     );
   });
@@ -1038,15 +1030,21 @@ describe("authoritative reply previews", () => {
       createdAt: new Date(),
       replyToMessageId: "foreign",
       replyQuote: null,
-      replyTo: {
-        threadId: "other",
-        role: "bot",
-        botId: "other-bot",
-        blocks: [{ kind: "text", text: "Private text" }],
-      },
     };
+    const foreignParent = {
+      id: "foreign",
+      threadId: "other",
+      role: "bot",
+      botId: "other-bot",
+      blocks: [{ kind: "text", text: "Private text" }],
+    };
+    const findMany = vi
+      .fn()
+      .mockImplementation(async (args?: { where?: { id?: unknown } }) =>
+        args?.where?.id ? [foreignParent] : [row],
+      );
     const page = await loadMessagePage(
-      { message: { findMany: vi.fn().mockResolvedValue([row]) } } as unknown as PrismaClient,
+      { message: { findMany } } as unknown as PrismaClient,
       "thread-1",
       undefined,
       100,
@@ -1093,11 +1091,21 @@ describe("reply target validation", () => {
       createdAt: new Date("2026-10-08T12:00:00Z"),
       replyToMessageId: "older-parent",
       replyQuote: null,
-      replyTo: { id: "older-parent", threadId: "thread-1", role: "bot", botId: "bot-1", blocks },
+    };
+    const parent = {
+      id: "older-parent",
+      threadId: "thread-1",
+      role: "bot",
+      botId: "bot-1",
+      blocks,
     };
     const prisma = {
       message: {
-        findMany: vi.fn().mockResolvedValue([row]),
+        findMany: vi
+          .fn()
+          .mockImplementation(async (args?: { where?: { id?: unknown } }) =>
+            args?.where?.id ? [parent] : [row],
+          ),
         findFirst: vi.fn().mockResolvedValue(null),
       },
     } as unknown as PrismaClient;
@@ -1124,10 +1132,16 @@ it("derives attachment metadata from a validated parent outside the loaded page"
     createdAt: new Date(),
     replyToMessageId: "parent",
     replyQuote: null,
-    replyTo: { threadId: "thread", role: "user", botId: null, blocks: [image] },
   };
+  const parent = { id: "parent", threadId: "thread", role: "user", botId: null, blocks: [image] };
   const prisma = {
-    message: { findMany: vi.fn().mockResolvedValue([row]) },
+    message: {
+      findMany: vi
+        .fn()
+        .mockImplementation(async (args?: { where?: { id?: unknown } }) =>
+          args?.where?.id ? [parent] : [row],
+        ),
+    },
   } as unknown as PrismaClient;
   const page = await loadMessagePage(prisma, "thread", undefined, 1);
   expect(page.messages[0]?.replyPreview).toEqual({ role: "user", text: "", attachment: image });

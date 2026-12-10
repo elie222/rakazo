@@ -49,7 +49,6 @@ export async function loadMessagePage(
         where: { threadId, seq: { gte: minSeq, lte: maxSeq } },
         orderBy: { seq: "asc" },
         take: pageSize,
-        include: { replyTo: { select: replySelection } },
       });
       const truncated = rows.length >= pageSize;
       const coveredThroughSeq = truncated ? (rows[rows.length - 1]?.seq ?? maxSeq) : maxSeq;
@@ -84,7 +83,6 @@ export async function loadMessagePage(
       },
       orderBy: { seq: "desc" },
       take: pageSize + 1,
-      include: { replyTo: { select: replySelection } },
     });
     const hasOlder = rows.length > pageSize;
     const pageRows = rows.slice(0, pageSize).reverse();
@@ -134,7 +132,6 @@ export async function loadWaitingAskMessages(
   const rows = await prisma.message.findMany({
     where: { threadId, role: "bot", runId: { in: runs.map((run) => run.id) } },
     orderBy: { seq: "asc" },
-    include: { replyTo: { select: replySelection } },
   });
   return toThreadMessages(
     prisma,
@@ -313,11 +310,33 @@ type MessageRow = {
 };
 
 async function toThreadMessages(prisma: MessageDb, rows: MessageRow[]): Promise<ThreadMessage[]> {
+  // Resolve same-page reply targets in memory and batch-fetch only off-page parents.
+  const rowsById = new Map<string, MessageRow>();
+  for (const row of rows) rowsById.set(row.id, row);
+  const missingReplyIds = new Set<string>();
+  for (const row of rows) {
+    if (row.replyTo !== undefined || !row.replyToMessageId) continue;
+    if (!rowsById.has(row.replyToMessageId)) missingReplyIds.add(row.replyToMessageId);
+  }
+  const fetchedParents = new Map<string, NonNullable<MessageRow["replyTo"]>>();
+  const firstRow = rows[0];
+  if (missingReplyIds.size > 0 && firstRow) {
+    const parents = await prisma.message.findMany({
+      where: { id: { in: [...missingReplyIds] }, threadId: firstRow.threadId },
+      select: { id: true, ...replySelection },
+    });
+    for (const parent of parents) fetchedParents.set(parent.id, parent);
+  }
+  const resolvedRows = rows.map((row) => {
+    if (row.replyTo !== undefined || !row.replyToMessageId) return row;
+    const parent = rowsById.get(row.replyToMessageId) ?? fetchedParents.get(row.replyToMessageId);
+    return parent ? { ...row, replyTo: parent } : row;
+  });
   const authors = await loadMessageAuthors(
     prisma,
-    rows.flatMap((row) => [row.authorUserId, row.replyTo?.authorUserId]),
+    resolvedRows.flatMap((row) => [row.authorUserId, row.replyTo?.authorUserId]),
   );
-  return rows.map((row) => toThreadMessage(row, authors));
+  return resolvedRows.map((row) => toThreadMessage(row, authors));
 }
 
 function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): ThreadMessage {

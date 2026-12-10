@@ -23,6 +23,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAccountSwitching } from "../../components/inbox/account-switching";
 import { OrganizationRowMenu } from "../../components/inbox/organization-menu";
+import { ServerRowMenu } from "../../components/inbox/server-menu";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import {
@@ -38,8 +39,15 @@ import { SpendingLimitRow, useSpendingStatus } from "../../components/settings/s
 import { AppMark } from "../../components/ui/app-mark";
 import { RowMenu } from "../../components/ui/row-menu";
 import { currentApiBase, rpc } from "../../lib/api/api";
+import { displaySavedServer } from "../../lib/api/endpoint";
 import type { MobileMe } from "../../lib/api/mobile-types";
-import { accountSwitchActions, addAccountAction, otherAccounts } from "../../lib/api/server-menu";
+import { savedServers } from "../../lib/api/saved-servers";
+import {
+  accountSwitchActions,
+  addAccountAction,
+  otherAccounts,
+  showsServerRow,
+} from "../../lib/api/server-menu";
 import {
   currentSessionAccount,
   parkedAccounts,
@@ -89,6 +97,7 @@ export default function Account() {
   const [me, setMe] = useState<MobileMe | null>(null);
   const parked = useSyncExternalStore(subscribeParkedAccounts, parkedAccounts);
   const current = currentApiBase();
+  const servers = savedServers();
   const signedIn = useSyncExternalStore(subscribeParkedAccounts, () =>
     currentSessionAccount(current),
   );
@@ -105,6 +114,8 @@ export default function Account() {
   // Subscription allowances and a credit balance show only for members who have them.
   const [plans, setPlans] = useState<PlanLimits[]>([]);
   const [creditsUsd, setCreditsUsd] = useState<number | null>(null);
+  const [planUsage, setPlanUsage] = useState<BillingStatus["planUsage"]>();
+  const [planEnding, setPlanEnding] = useState(false);
   const [media, setMedia] = useState<BillingStatus["media"]>();
   // Messaging appears only on servers that have a chat app connected, as on web.
   const [messagingEnabled, setMessagingEnabled] = useState(false);
@@ -165,7 +176,9 @@ export default function Account() {
       .catch(() => undefined);
     void rpc("billing/status")
       .then((status) => {
-        setCreditsUsd(modelCreditsUsd(status));
+        setPlanUsage(status.planUsage);
+        setPlanEnding(status.cancelAtPeriodEnd);
+        setCreditsUsd(status.planUsage ? null : modelCreditsUsd(status));
         setMedia(status.media);
       })
       .catch(() => undefined);
@@ -212,15 +225,28 @@ export default function Account() {
       value={cost(usage?.costUsd)}
     />
   );
-  const creditsRow =
-    creditsUsd !== null ? (
-      <SettingsRow
-        key="credits"
-        accessible
-        title={t`Credits`}
-        value={t`${ph({ amount: usd.format(creditsUsd) })} left`}
-      />
-    ) : null;
+  const creditsRow = planUsage ? (
+    <SettingsRow
+      key="credits"
+      accessible
+      title={t`AI usage`}
+      detail={
+        !formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale))
+          ? undefined
+          : planEnding
+            ? t`Ends in ${ph({ reset: formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale)) })}`
+            : t`Resets in ${ph({ reset: formatFutureTimeUntil(planUsage.resetsAt, dateLocaleForUi(locale)) })}`
+      }
+      value={t`${ph({ percent: Math.round(planUsage.usedPercent) })}% used`}
+    />
+  ) : creditsUsd !== null ? (
+    <SettingsRow
+      key="credits"
+      accessible
+      title={t`Credits`}
+      value={t`${ph({ amount: usd.format(creditsUsd) })} left`}
+    />
+  ) : null;
   const mediaRow = media ? (
     <SettingsRow
       key="media"
@@ -295,7 +321,7 @@ export default function Account() {
 
   async function handleSignOut() {
     // Never alongside a switch, which is parking and adopting sessions.
-    if (signOutStarted.current || accountSwitching.switching) return;
+    if (signOutStarted.current || !accountSwitching.canAct()) return;
     signOutStarted.current = true;
     if (!(await confirmUnsentSendLoss("sign-out"))) {
       signOutStarted.current = false;
@@ -492,6 +518,32 @@ export default function Account() {
             href: "/spaces",
             icon: { ios: "square.stack", android: "layers-outline" },
           })}
+          {showsServerRow(current, servers) ? (
+            <ServerRowMenu
+              key="server"
+              current={current}
+              servers={servers}
+              switchLock={accountSwitching}
+              disabled={signingOut}
+              onAddServer={() =>
+                openFromSettingsSheet(router, { pathname: "/server", params: { mode: "add" } })
+              }
+              onSwitched={() => router.dismissTo("/")}
+            >
+              <SettingsRow
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={t`Server`}
+                accessibilityValue={{ text: displaySavedServer(current) }}
+                chevron="down"
+                dimmed={accountSwitching.switching}
+                disabled={signingOut}
+                leading={icon({ ios: "server.rack", android: "server-outline" })}
+                title={t`Server`}
+                value={displaySavedServer(current)}
+              />
+            </ServerRowMenu>
+          ) : null}
         </SettingsGroup>
 
         <SettingsGroup>

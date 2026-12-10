@@ -74,10 +74,15 @@ export function callUsesToolkit(call: ConnectorCall, toolkit: string, toolkits: 
   });
 }
 
-export function personalSessionConnections(context: AdapterContext, call?: ConnectorCall) {
-  const personal = (context.connectedConnections ?? []).filter(
+/** The viewer's own Composio accounts, not their organization's. */
+export function personalComposioConnections(context: AdapterContext) {
+  return (context.connectedConnections ?? []).filter(
     ({ connectorId, organizationId }) => connectorId === "composio" && !organizationId,
   );
+}
+
+export function personalSessionConnections(context: AdapterContext, call?: ConnectorCall) {
+  const personal = personalComposioConnections(context);
   const scoped = scopedAccounts(context).filter(({ organizationId }) => !organizationId);
   const scopedIds = new Set(scoped.map(({ id }) => id));
   const unscoped = personal.filter(({ id }) => !scopedIds.has(id));

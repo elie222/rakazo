@@ -10,7 +10,7 @@ import {
   ByokPlanQuoteSchema,
   ByokTierSchema,
   HeldCreditAmountSchema,
-  ModelCreditAmountSchema,
+  ModelCreditRequestAmountSchema,
 } from "./billing.js";
 import {
   PaymentWalletStatusSchema,
@@ -66,7 +66,7 @@ export const billingRpc = {
     purchaseCredits: oc
       .input(
         z.object({
-          amountCents: ModelCreditAmountSchema,
+          amountCents: ModelCreditRequestAmountSchema,
           monthly: z.boolean(),
           client: BillingClientSchema,
         }),
@@ -75,7 +75,7 @@ export const billingRpc = {
     setMonthlyCredits: oc
       .input(
         z.object({
-          amountCents: ModelCreditAmountSchema,
+          amountCents: ModelCreditRequestAmountSchema,
           expectedAmountCents: HeldCreditAmountSchema.optional(),
         }),
       )

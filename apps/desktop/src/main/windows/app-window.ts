@@ -116,6 +116,12 @@ function legacyDefaultSessionFlag(partition: string) {
     `legacy-default-${partition.replace(/[^a-zA-Z0-9_-]/g, "_")}.flag`,
   );
 }
+function isolatedPartitionFlag(partition: string) {
+  return path.join(
+    app.getPath("userData"),
+    `isolated-partition-${partition.replace(/[^a-zA-Z0-9_-]/g, "_")}.flag`,
+  );
+}
 /**
  * Prefer the default session when that origin already has cookies or site
  * storage there, so upgrades keep localStorage/IndexedDB. Fresh origins get
@@ -129,10 +135,15 @@ export async function resolveSessionForTarget(targetUrl: string) {
   if (existsSync(legacyDefaultSessionFlag(partition))) {
     return { partition: null, value: session.defaultSession };
   }
+  if (existsSync(isolatedPartitionFlag(partition))) {
+    return { partition, value: session.fromPartition(partition) };
+  }
   const origin = safeOrigin(targetUrl);
   if (origin !== null) {
+    let cookiesChecked = false;
     try {
       const defaultCookies = await session.defaultSession.cookies.get({ url: origin });
+      cookiesChecked = true;
       if (defaultCookies.length > 0) {
         await writeFile(legacyDefaultSessionFlag(partition), new Date().toISOString(), "utf8");
         return { partition: null, value: session.defaultSession };
@@ -163,6 +174,21 @@ export async function resolveSessionForTarget(targetUrl: string) {
         }
         return { partition: null, value: session.defaultSession };
       }
+      if (originData === "refused") {
+        // Navigation was refused, so storage was not inspected; use the isolated partition
+        // without caching the negative result.
+        return { partition, value: session.fromPartition(partition) };
+      }
+    }
+    if (cookiesChecked) {
+      try {
+        const postProbeCookies = await session.defaultSession.cookies.get({ url: origin });
+        if (postProbeCookies.length === 0) {
+          await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
+        }
+      } catch {
+        // Best-effort cache; the next launch can re-check if writing fails.
+      }
     }
   }
   return { partition, value: session.fromPartition(partition) };
@@ -191,7 +217,7 @@ function defaultSessionProfileExists() {
  */
 async function defaultSessionHasOriginData(
   origin: string,
-): Promise<"present" | "absent" | "unknown"> {
+): Promise<"present" | "absent" | "refused" | "unknown"> {
   const probe = new BrowserWindow({
     show: false,
     width: 1,
@@ -211,6 +237,8 @@ async function defaultSessionHasOriginData(
   try {
     await withAbort(probe.loadURL(origin), deadline.signal);
     if (probe.isDestroyed()) return "unknown";
+    const loadedUrl = probe.webContents.getURL?.();
+    if (loadedUrl && safeOrigin(loadedUrl) !== origin) return "unknown";
     const hasData = await withAbort(
       probe.webContents.executeJavaScript(`(async () => {
       if (localStorage.length > 0 || sessionStorage.length > 0) return true;
@@ -232,7 +260,7 @@ async function defaultSessionHasOriginData(
     );
     return hasData === true ? "present" : "absent";
   } catch {
-    return deadline.signal.aborted || probe.isDestroyed() ? "unknown" : "absent";
+    return deadline.signal.aborted || probe.isDestroyed() ? "unknown" : "refused";
   } finally {
     deadline.dispose();
     if (!probe.isDestroyed()) {
