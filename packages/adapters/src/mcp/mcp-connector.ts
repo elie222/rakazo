@@ -849,13 +849,17 @@ export class McpConnector implements ConnectorProvider {
    * server must still be assigned to `context.botId` for them, the server must let its app call the
    * tool, a tool the model also sees must be one the bot may use, a call without a gesture may only
    * read (the server marks the tool `readOnlyHint`), a batch tool is refused (its rules apply per
-   * action, which only the bot's own call checks), and `blocked` (the person's Block rules) gets
-   * the last word. The result comes back redacted, sized for the card.
+   * action, which only the bot's own call checks), and `decide` (the person's approval rules) gets
+   * the last word: Block refuses, and Ask needs the click a read-only call can do without. The
+   * result comes back redacted, sized for the card.
    */
   async callAppTool(
     call: { serverId: string; toolName: string; args: Record<string, unknown>; gesture: boolean },
     context: AdapterContext,
-    blocked: (approvalName: string, readOnly: boolean | undefined) => Promise<boolean>,
+    decide: (
+      approvalName: string,
+      readOnly: boolean | undefined,
+    ) => Promise<"allow" | "ask" | "deny">,
   ): Promise<Record<string, unknown>> {
     const assignment = await currentMcpAssignment(this.prisma, call.serverId, context);
     if (!assignment) throw new McpAppToolRefusedError("This app's server isn't available here.");
@@ -894,8 +898,11 @@ export class McpConnector implements ConnectorProvider {
     if (batch) throw new McpAppToolRefusedError();
     if (!call.gesture && readOnly !== true)
       throw new McpAppToolRefusedError("This action needs a click or tap in the card first.");
-    if (await blocked(mcpToolName(server.slug, tool.name), readOnly))
+    const decision = await decide(mcpToolName(server.slug, tool.name), readOnly);
+    if (decision === "deny")
       throw new McpAppToolRefusedError("A Block rule stops this app's action.");
+    if (decision === "ask" && !call.gesture)
+      throw new McpAppToolRefusedError("This action needs a click or tap in the card first.");
     const outcome = await this.invokeMcpTool(server, context, (session) =>
       session.callTool(tool.name, call.args, { signal: context.signal }),
     );

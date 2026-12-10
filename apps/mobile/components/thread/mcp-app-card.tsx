@@ -93,14 +93,16 @@ export function McpAppCard({
   });
   const callsRef = useRef(calls);
   callsRef.current = calls;
-  // A card that has gone starts nothing it queued; a call already sent still finishes.
-  useEffect(
-    () => () => {
+  // A card that has gone, or whose renderer failed, starts nothing it queued; a call already sent
+  // still finishes.
+  useEffect(() => {
+    const drop = () => {
       for (const { settle } of queued.current.splice(0))
         settle(Promise.reject(new Error("The card was closed")));
-    },
-    [],
-  );
+    };
+    if (failed) drop();
+    return drop;
+  }, [failed]);
 
   useEffect(() => {
     let active = true;
