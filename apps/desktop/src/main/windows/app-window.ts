@@ -39,6 +39,7 @@ import {
   bundledRendererCandidates,
   bundledRendererHeaders,
   forwardedRendererRequestInit,
+  immutableRendererAsset,
   isRendererAssetMiss,
 } from "./renderer-assets.js";
 import { installRendererRecovery } from "./renderer-recovery.js";
@@ -341,7 +342,11 @@ function rememberWindowBounds(win: BrowserWindow) {
   });
   win.once("closed", () => clearTimeout(timer));
 }
-export function createWindow(url: string, partition: string | null) {
+export function createWindow(
+  url: string,
+  partition: string | null,
+  options?: { waitForMount?: boolean },
+) {
   markOnce("rk:main:window-create-start");
   const icon = windowIcon();
   // A window being replaced may have moved within the save delay; record it so this one opens there.
@@ -514,7 +519,7 @@ export function createWindow(url: string, partition: string | null) {
   win.webContents.once("did-finish-load", () => markOnce("rk:main:did-finish-load"));
   win.webContents.once("did-stop-loading", () => markOnce("rk:main:did-stop-loading"));
   markOnce("rk:main:load-url-start");
-  const loaded = loadAppUrl(win, url).then(
+  const loaded = loadAppUrl(win, url, options?.waitForMount ?? true).then(
     (state) => {
       installRendererRecovery(win, () => desktop.quitting);
       markOnce("rk:main:load-url-resolved");
@@ -564,7 +569,11 @@ export async function probeDocument(url: string): Promise<ServerUnavailable | nu
  * failures, renderer crashes during load, HTTP 4xx/5xx main-frame responses, and
  * shells that never mount application content.
  */
-function loadAppUrl(win: BrowserWindow, url: string): Promise<AppDocumentState> {
+function loadAppUrl(
+  win: BrowserWindow,
+  url: string,
+  waitForMount = true,
+): Promise<AppDocumentState> {
   const contents = win.webContents;
   const targetSession = contents.session;
   let mainStatus: number | undefined;
@@ -597,6 +606,29 @@ function loadAppUrl(win: BrowserWindow, url: string): Promise<AppDocumentState> 
             t("The server answered with HTTP {status}.", { status: mainStatus }),
           ),
         );
+        return;
+      }
+      if (!waitForMount) {
+        contents.removeListener("render-process-gone", onGone);
+        if (contents.isDestroyed()) {
+          reject(
+            withDetail(
+              new Error("The window closed before the app loaded."),
+              t("The window closed before the app loaded."),
+            ),
+          );
+          return;
+        }
+        if (contents.isCrashed()) {
+          reject(
+            withDetail(
+              new Error("Renderer stopped after load."),
+              t("Renderer stopped after load."),
+            ),
+          );
+          return;
+        }
+        resolve("ready");
         return;
       }
       void waitForMountedAppDocument(contents, APP_MOUNT_TIMEOUT_MS)
@@ -659,6 +691,30 @@ function loadAppUrl(win: BrowserWindow, url: string): Promise<AppDocumentState> 
     );
   });
 }
+const BUNDLED_ASSET_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+const bundledAssetCache = new Map<string, Buffer>();
+let bundledAssetCacheBytes = 0;
+
+function cacheBundledAsset(file: string, body: Buffer) {
+  if (body.byteLength > BUNDLED_ASSET_CACHE_MAX_BYTES) return;
+  const existing = bundledAssetCache.get(file);
+  if (existing) {
+    bundledAssetCacheBytes -= existing.byteLength;
+    bundledAssetCache.delete(file);
+  }
+  while (
+    bundledAssetCacheBytes + body.byteLength > BUNDLED_ASSET_CACHE_MAX_BYTES &&
+    bundledAssetCache.size > 0
+  ) {
+    const oldest = bundledAssetCache.keys().next().value;
+    if (oldest === undefined) break;
+    bundledAssetCacheBytes -= bundledAssetCache.get(oldest)?.byteLength ?? 0;
+    bundledAssetCache.delete(oldest);
+  }
+  bundledAssetCache.set(file, body);
+  bundledAssetCacheBytes += body.byteLength;
+}
+
 export async function installBundledRenderer(
   targetUrl: string,
   targetSession: Session,
@@ -687,6 +743,11 @@ export async function installBundledRenderer(
     const candidates = bundledRendererCandidates(root, request.url, webUrl.origin, acceptsHtml);
     if (!candidates) return forward();
     for (const file of candidates) {
+      const cached = bundledAssetCache.get(file);
+      if (cached) {
+        const headers = bundledRendererHeaders(file, request.url);
+        return new Response(request.method === "HEAD" ? null : cached, { headers });
+      }
       let body: Buffer | null = null;
       try {
         if (request.method === "HEAD") {
@@ -698,7 +759,11 @@ export async function installBundledRenderer(
         if (isRendererAssetMiss(error)) continue;
         throw error;
       }
-      return new Response(body, { headers: bundledRendererHeaders(file, request.url) });
+      const headers = bundledRendererHeaders(file, request.url);
+      if (body && immutableRendererAsset(file)) {
+        cacheBundledAsset(file, body);
+      }
+      return new Response(body, { headers });
     }
     return forward();
   });
