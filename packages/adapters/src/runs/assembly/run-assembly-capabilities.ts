@@ -23,7 +23,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
-import { hasOwnerCliProfiles } from "../../cli-models/agent-clis.js";
+import { agentCli } from "../../cli-models/agent-clis.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-factory.js";
 import { recordComputerDisk } from "../../computers/computer-disk.js";
 import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/computer-idle.js";
@@ -168,7 +168,7 @@ export async function startTurnModel(
     !pinnedTurnModels &&
     modelChoice.modelProvider &&
     modelChoice.modelId &&
-    hasOwnerCliProfiles(modelChoice.modelProvider) &&
+    agentCli(modelChoice.modelProvider)?.forOwnerHome &&
     !overrideCredential
   ) {
     await failRunBeforeModel("Connect your CLI account before running this bot.", true);

@@ -19,7 +19,7 @@ import {
   isAutoReviewCheckerConfigured,
   resolveAutoReviewChecker,
 } from "../approvals/auto-review.js";
-import { hasOwnerCliProfiles } from "../cli-models/agent-clis.js";
+import { agentCli } from "../cli-models/agent-clis.js";
 import {
   approvedModelCreditOffering,
   cheapestModelCreditOffering,
@@ -262,7 +262,7 @@ export function selectConfiguredModel(input: {
   if (
     hasOverride &&
     bot?.modelProvider &&
-    hasOwnerCliProfiles(bot.modelProvider) &&
+    agentCli(bot.modelProvider)?.forOwnerHome &&
     !overrideCredential
   ) {
     throw new UnavailableModelForAuthError("Connect your CLI account before running this bot.");

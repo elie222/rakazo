@@ -64,7 +64,6 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
 import {
   assertCompatibleDefaultChange,
-  assertNoDanglingModelPins,
   disconnectedModelChoices,
   modelDisconnectPreview,
 } from "../bots/model-pins.js";
@@ -81,6 +80,7 @@ import {
   startModelConnect,
 } from "../models/model-connect-analytics.js";
 import {
+  assertReconnectModelPins,
   modelConnectionErrorMessage,
   modelConnectionTarget,
   persistModelCredential,
@@ -531,20 +531,13 @@ export function modelsRoutes(ctx: RouterContext) {
                           ...retained.settings,
                         };
                         if (current) {
-                          const targetScope = await modelRoleTarget(
-                            deps.prisma,
-                            actor,
-                            input.scope,
-                          );
-                          await assertNoDanglingModelPins(
+                          await assertReconnectModelPins(
                             deps,
                             actor,
+                            input,
                             current,
                             secret,
                             modelId ?? "",
-                            input.makeDefault === false
-                              ? undefined
-                              : { spaceId: targetScope.scope === "space" ? actor.spaceId : null },
                           );
                         }
                         const saved = await persistModelCredential(

@@ -230,6 +230,33 @@ function isRepairingDroppedCliMain(
   );
 }
 
+export async function assertReconnectModelPins(
+  deps: RouterDeps,
+  actor: Actor,
+  input: { scope?: SettingsScope; makeDefault?: boolean },
+  credential: { id: string; provider?: string },
+  saved: ReturnType<typeof parseModelSecret>,
+  modelId: string,
+) {
+  const target = await modelRoleTarget(deps.prisma, actor, input.scope);
+  const mainRole =
+    input.makeDefault === false && saved.kind === "cli"
+      ? await getModelRole(deps.prisma, target, "main")
+      : undefined;
+  const repairingDroppedCliMain = isRepairingDroppedCliMain(
+    mainRole?.primary,
+    credential.id,
+    saved,
+  );
+  const replacingMainDefault =
+    input.makeDefault !== false || repairingDroppedCliMain
+      ? {
+          spaceId: target.scope === "space" ? actor.spaceId : null,
+        }
+      : undefined;
+  await assertNoDanglingModelPins(deps, actor, credential, saved, modelId, replacingMainDefault);
+}
+
 async function writeModelCredential(
   tx: Prisma.TransactionClient,
   actor: Actor,
@@ -690,29 +717,13 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
       // the same connection are rejected when their source secret changes.
       const saved = parseModelSecret(plaintext);
       if (credential) {
-        const target = await modelRoleTarget(deps.prisma, actor, input.scope);
-        const mainRole =
-          input.makeDefault === false && saved.kind === "cli"
-            ? await getModelRole(deps.prisma, target, "main")
-            : undefined;
-        const repairingDroppedCliMain = isRepairingDroppedCliMain(
-          mainRole?.primary,
-          credential.id,
-          saved,
-        );
-        const replacingMainDefault =
-          input.makeDefault !== false || repairingDroppedCliMain
-            ? {
-                spaceId: target.scope === "space" ? actor.spaceId : null,
-              }
-            : undefined;
-        await assertNoDanglingModelPins(
+        await assertReconnectModelPins(
           deps,
           actor,
+          input,
           credential,
           saved,
           resolvedModelId ?? "",
-          replacingMainDefault,
         );
       }
     }
