@@ -310,8 +310,13 @@ export function ModelRoleSettings({
       ? t`Included`
       : providerName(deployment)
     : undefined;
+  const usesOfferingLabel = (choice: ModelBackupChoice & { creditOfferingId?: string }) =>
+    Boolean(
+      choice.creditOfferingId ||
+        (choice === deployment && (role === "main" || settings?.deploymentIncluded)),
+    );
   const modelLabel = (choice: ModelBackupChoice & { creditOfferingId?: string }) =>
-    (choice.creditOfferingId ? entryFor(choice)?.offeringLabel : undefined) ??
+    (usesOfferingLabel(choice) ? entryFor(choice)?.offeringLabel : undefined) ??
     entryFor(choice)?.label ??
     choice.modelId;
   const busy = state.busy || state.stale || !settings;

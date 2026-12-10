@@ -154,8 +154,15 @@ export function ModelRoleSettings({
     role === "main" ? connectedBackupOptions(localizedCatalog, credentials, false, true) : options;
   const optionFor = (choice: ModelRoleChoice) =>
     primaryOptions.find((option) => backupChoiceKey(option) === backupChoiceKey(choice));
+  // What runs when the member chose no first model; named in the empty row.
+  const deployment = state.settings?.deploymentPrimary ?? null;
+  const usesOfferingLabel = (choice: ModelRoleChoice) =>
+    Boolean(
+      choice.creditOfferingId ||
+        (choice === deployment && (role === "main" || state.settings?.deploymentIncluded)),
+    );
   const modelLabel = (choice: ModelRoleChoice) =>
-    (choice.creditOfferingId ? entryFor(choice)?.offeringLabel : undefined) ??
+    (usesOfferingLabel(choice) ? entryFor(choice)?.offeringLabel : undefined) ??
     entryFor(choice)?.label ??
     optionFor(choice)?.label ??
     choice.modelId;
@@ -175,8 +182,6 @@ export function ModelRoleSettings({
       ),
       choice.credentialId ? connectionFor(choice) : undefined,
     );
-  // What runs when the member chose no first model; named in the empty row.
-  const deployment = state.settings?.deploymentPrimary ?? null;
   const deploymentName = deployment ? modelLabel(deployment) : null;
   // The deployment pays for its default, so it reads as included rather than as a provider bill.
   const included = state.settings?.deploymentIncluded ? t`Included` : undefined;
