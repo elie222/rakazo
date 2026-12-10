@@ -826,7 +826,6 @@
   "packages/core/src/routines/inbound-routine.ts:InboundRoutine",
   "packages/core/src/routines/schedule.ts:formatSchedule",
   "packages/core/src/routines/schedule.ts:russianPluralForm",
-  "packages/core/src/runs/action-approval.ts:ActionApprovalResolved",
   "packages/core/src/runs/action-approval.ts:ActionApprovalSource",
   "packages/core/src/runs/activity-filters.ts:ActivityDateRange",
   "packages/core/src/runs/stuck-work.ts:StuckAttentionKind",
