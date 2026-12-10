@@ -214,6 +214,8 @@ describe("MCP app host", () => {
     });
     session.receive({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
     expect(sent[0]).toMatchObject({ result: { hostCapabilities: { serverTools: {} } } });
+    session.receive({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "status" } });
+    session.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
 
     session.receive({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "status" } });
     allow = true;
@@ -228,7 +230,8 @@ describe("MCP app host", () => {
       ["blocked", {}, true],
     ]);
     const approved = { content: [{ type: "text", text: "Approved" }] };
-    expect(sent.slice(1)).toEqual([
+    expect(sent.filter((message) => "id" in message).slice(1)).toEqual([
+      { jsonrpc: "2.0", id: 6, error: { code: -32000, message: "Tool call before initialize" } },
       { jsonrpc: "2.0", id: 3, error: { code: -32602, message: "Invalid tool call" } },
       { jsonrpc: "2.0", id: 2, result: approved },
       { jsonrpc: "2.0", id: 4, result: approved },
@@ -297,6 +300,9 @@ describe("MCP app host", () => {
         return call.promise;
       },
     });
+    session.receive({ jsonrpc: "2.0", id: 0, method: "ui/initialize", params: {} });
+    session.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+    sent.length = 0;
     const status = (id: number) =>
       session.receive({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "status" } });
     const tooMany = (id: number) => ({
