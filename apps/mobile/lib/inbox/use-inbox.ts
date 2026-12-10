@@ -90,7 +90,6 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
         forgetReferrals();
         setBillingReady(true);
       } else {
-        setBillingReady(false);
         // Filed under the Space it was fetched for, so a late answer never shows in another.
         const spaceId = selectedSpaceId();
         void rpc("billing/status")

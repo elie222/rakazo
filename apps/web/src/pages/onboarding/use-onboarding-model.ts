@@ -135,17 +135,16 @@ export function useOnboardingModel({
   // Subscriptions and the common API providers first; every other provider follows by name.
   const providerOptions = useMemo(() => {
     const byId = new Map(providers.map((entry) => [entry.provider, entry]));
-    // Beside the subscriptions, the key-based options say API.
-    const optionLabel = (id: string, auth?: ModelProviderAuth) => {
-      if (id === "anthropic" && auth === "key") return t`Anthropic API`;
-      if (id === "openai") return t`OpenAI API`;
-      return providerDisplayName(localizeModelEntry(byId.get(id) ?? { provider: id }), auth);
-    };
     const main = [
       ...MAIN_MODEL_PROVIDER_OPTIONS.filter((option) => byId.has(option.provider)).map(
         (option) => ({
           value: providerOptionValue(option.provider, option.auth),
-          label: optionLabel(option.provider, option.auth),
+          label:
+            option.apiLabel ??
+            providerDisplayName(
+              localizeModelEntry(byId.get(option.provider) ?? { provider: option.provider }),
+              option.auth,
+            ),
         }),
       ),
       ...(billingEnabled ? [{ value: CREDITS_OPTION, label: t`AI included with Rakazo` }] : []),

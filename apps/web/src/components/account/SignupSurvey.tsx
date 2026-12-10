@@ -1,9 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { SignupSurvey as SignupSurveyAnswers } from "@rakazo/contracts";
+import type { SignupSurvey as SignupSurveyAnswers, SignupWalkthroughStep } from "@rakazo/contracts";
 import {
+  resolveSignupWalkthroughStep,
   SIGNUP_SURVEY_TEAM_SIZES,
   signupSurveyAsksTeamSize,
   signupSurveyTeamSizeLabel,
+  signupWalkthroughSteps,
 } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
@@ -32,24 +34,6 @@ const TEAM_SIZE_OPTIONS = SIGNUP_SURVEY_TEAM_SIZES.map((value) => ({
   value,
   label: signupSurveyTeamSizeLabel(value),
 }));
-
-type WalkthroughStep = "team" | "routines" | "models" | "use" | "team-size" | "source" | "reason";
-
-const ALL_WALKTHROUGH_STEPS: readonly WalkthroughStep[] = [
-  "team",
-  "routines",
-  "models",
-  "use",
-  "team-size",
-  "source",
-  "reason",
-];
-
-function parseWalkthroughStep(raw: string | null): WalkthroughStep | null {
-  return raw && (ALL_WALKTHROUGH_STEPS as readonly string[]).includes(raw)
-    ? (raw as WalkthroughStep)
-    : null;
-}
 
 export function SignupSurvey({ onDone }: { onDone: () => void }) {
   const queries = useSpaceQueries();
@@ -179,16 +163,8 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
     onSaved: () => onDone(),
   });
 
-  const steps: WalkthroughStep[] = [
-    "team",
-    "routines",
-    "models",
-    "use",
-    ...(signupSurveyAsksTeamSize(use ?? undefined) ? (["team-size"] as const) : []),
-    "source",
-    "reason",
-  ];
-  const currentStep = parseWalkthroughStep(searchParams.get("step")) ?? "team";
+  const steps = signupWalkthroughSteps(use ?? undefined);
+  const currentStep = resolveSignupWalkthroughStep(searchParams.get("step"), use ?? undefined);
   const currentIndex = Math.max(0, steps.indexOf(currentStep));
 
   const uses: { key: Use; label: string }[] = [
@@ -197,7 +173,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
     { key: "both", label: t`Both` },
   ];
 
-  function goTo(step: WalkthroughStep) {
+  function goTo(step: SignupWalkthroughStep) {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("step", step);
     setSearchParams(nextParams);

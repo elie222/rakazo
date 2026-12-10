@@ -207,7 +207,7 @@ export async function aiConsentStatus(
               : undefined,
           defaults: deploymentAccess.hasDeployment
             ? { settings, deployment }
-            : { settings: null, deployment: null },
+            : { settings: null, deployment: null, env: {} },
         });
       }),
     );

@@ -324,13 +324,17 @@ export default function ModelConnection() {
     id: (id) => id,
     selectedIds: [modelId, ...enabledModelIds],
   });
-  const acceptsKey = selected?.auth !== "oauth" && selected?.auth !== "cli";
+  const acceptsKey =
+    selected?.auth !== "oauth" &&
+    selected?.auth !== "cli" &&
+    (Boolean(credential) || request?.auth !== "sign-in");
   const isCli = selected?.auth === "cli";
   const onCliModelsLoaded = useCallback((ids: string[], defaultModelId?: string) => {
     setEnabledModelIds(ids);
     setModelId((current) => pickCliModelId(ids, current, defaultModelId));
   }, []);
-  const subscriptionSignIn = selected?.signIn !== undefined;
+  const subscriptionSignIn =
+    selected?.signIn !== undefined && (Boolean(credential) || request?.auth !== "key");
   const busy = pending !== null || oauthPending;
   const openAiCompatibleReady = compatibleConnectionReady({
     apiKey,

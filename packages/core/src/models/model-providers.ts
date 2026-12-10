@@ -93,11 +93,13 @@ export type ModelProviderAuth = "sign-in" | "key";
 export const MAIN_MODEL_PROVIDER_OPTIONS: ReadonlyArray<{
   provider: string;
   auth?: ModelProviderAuth;
+  /** Explicit API label when shown beside a subscription option for the same vendor. */
+  apiLabel?: string;
 }> = [
   { provider: "openai-codex" },
   { provider: "anthropic", auth: "sign-in" },
-  { provider: "openai" },
-  { provider: "anthropic", auth: "key" },
+  { provider: "openai", apiLabel: "OpenAI API" },
+  { provider: "anthropic", auth: "key", apiLabel: "Anthropic API" },
   { provider: "openrouter" },
   { provider: "google" },
 ];

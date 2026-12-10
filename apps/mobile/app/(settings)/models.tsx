@@ -6,7 +6,6 @@ import {
   providerDisplayName,
   savedCompatibleEndpointMatches,
 } from "@rakazo/contracts";
-import type { ModelProviderAuth } from "@rakazo/core";
 import {
   isFirstModelConnection,
   MAIN_MODEL_PROVIDER_OPTIONS,
@@ -85,6 +84,13 @@ export default function Models() {
     noBots;
   const mediaRead = rpcQuery("models/media", { scope: target.scope }, spaceId);
   const media = useQuery({ ...mediaRead, enabled: false }, queryClient).data ?? null;
+  const organizationModelsRead = rpcQuery(
+    "models/organizationConnections/available",
+    undefined,
+    spaceId,
+  );
+  const organizationModels =
+    useQuery({ ...organizationModelsRead, enabled: false }, queryClient).data ?? null;
   const [loadError, setLoadError] = useState<string | null>(null);
   const openedRef = useRef(false);
   const pickerRequestRef = useRef<string | null>(null);
@@ -121,6 +127,15 @@ export default function Models() {
             fetchFresh(queryClient, rpcQuery("models/media", { scope: target.scope }, spaceId), {
               reuse,
             }),
+          ),
+          // Without it a member with a shared org model falls back to personal provider setup.
+          bestEffort(
+            "read available organization models",
+            fetchFresh(
+              queryClient,
+              rpcQuery("models/organizationConnections/available", undefined, spaceId),
+              { reuse },
+            ),
           ),
         ]);
         setLoadError(null);
@@ -287,20 +302,20 @@ export default function Models() {
       if (entry.auth === "cli") continue;
       if (!byId.has(entry.provider)) byId.set(entry.provider, entry);
     }
-    const labelFor = (id: string, auth?: ModelProviderAuth) => {
-      if (id === "anthropic" && auth === "key") return t`Anthropic API`;
-      if (id === "openai") return t`OpenAI API`;
-      return providerDisplayName(localizeModelEntry(byId.get(id) ?? { provider: id }), auth);
-    };
     return MAIN_MODEL_PROVIDER_OPTIONS.filter((option) => byId.has(option.provider)).map(
       (option) => ({
         key: option.auth ? `${option.provider}:${option.auth}` : option.provider,
         provider: option.provider,
         auth: option.auth,
-        label: labelFor(option.provider, option.auth),
+        label:
+          option.apiLabel ??
+          providerDisplayName(
+            localizeModelEntry(byId.get(option.provider) ?? { provider: option.provider }),
+            option.auth,
+          ),
       }),
     );
-  }, [catalog, t]);
+  }, [catalog]);
 
   function openMoreProvidersFirstTime() {
     pushModelPicker({
@@ -342,6 +357,7 @@ export default function Models() {
   const failure = error ?? loadError;
   const shownError = error ?? (me ? loadError : null);
   const firstConnection = isFirstModelConnection(target.scope, me?.needsModel, credentials.length);
+  const hasOrganizationModels = (organizationModels?.connections.length ?? 0) > 0;
   const shared = {
     credentials,
     providers,
@@ -377,7 +393,7 @@ export default function Models() {
         ) : null}
         {me ? (
           <>
-            {firstConnection && popularFirstOptions.length > 0 ? (
+            {firstConnection && !hasOrganizationModels && popularFirstOptions.length > 0 ? (
               <>
                 <SettingsGroup label={t`Connect a model`}>
                   {popularFirstOptions.map((option) => (

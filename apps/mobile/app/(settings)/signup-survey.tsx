@@ -1,9 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
-import type { SignupSurvey as SignupSurveyAnswers, SignupSurveyTeamSize } from "@rakazo/contracts";
+import type {
+  SignupSurvey as SignupSurveyAnswers,
+  SignupSurveyTeamSize,
+  SignupWalkthroughStep,
+} from "@rakazo/contracts";
 import {
+  resolveSignupWalkthroughStep,
   SIGNUP_SURVEY_TEAM_SIZE_CHOICES,
   signupSurveyAnswers,
   signupSurveyAsksTeamSize,
+  signupWalkthroughSteps,
 } from "@rakazo/contracts";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -38,22 +44,6 @@ import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { closeSettingsSheet } from "../../lib/settings/settings-sheet";
 
 type Use = NonNullable<SignupSurveyAnswers["use"]>;
-
-type OnboardingStep = "team" | "routines" | "models" | "use" | "team-size" | "source" | "reason";
-
-const ALL_STEPS: readonly OnboardingStep[] = [
-  "team",
-  "routines",
-  "models",
-  "use",
-  "team-size",
-  "source",
-  "reason",
-];
-
-function parseStep(raw: string | undefined): OnboardingStep | null {
-  return raw && (ALL_STEPS as readonly string[]).includes(raw) ? (raw as OnboardingStep) : null;
-}
 
 const BOT_ACCOUNT_MANAGER = require("../../assets/onboarding/account-manager.png");
 const BOT_CHIEF_OF_STAFF = require("../../assets/onboarding/chief-of-staff.png");
@@ -220,16 +210,8 @@ function WalkthroughSignupSurvey() {
     closesScreen: true,
   });
 
-  const steps: OnboardingStep[] = [
-    "team",
-    "routines",
-    "models",
-    "use",
-    ...(signupSurveyAsksTeamSize(use) ? (["team-size"] as const) : []),
-    "source",
-    "reason",
-  ];
-  const currentStep = parseStep(stepParam) ?? "team";
+  const steps = signupWalkthroughSteps(use);
+  const currentStep = resolveSignupWalkthroughStep(stepParam, use);
   const currentIndex = Math.max(0, steps.indexOf(currentStep));
 
   const uses: { key: Use; label: string }[] = [
@@ -238,7 +220,7 @@ function WalkthroughSignupSurvey() {
     { key: "both", label: t`Both` },
   ];
 
-  function goTo(step: OnboardingStep) {
+  function goTo(step: SignupWalkthroughStep) {
     router.setParams({ step });
   }
 

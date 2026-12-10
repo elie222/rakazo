@@ -98,6 +98,22 @@ async function main() {
       const udid = await simulatorUdid();
       const metroPort = await freeMetroPort();
       const metro = await startMetro(backend.apiUrl, outDir, metroPort);
+      const restoreSync = () => {
+        try {
+          execFileSync("xcrun", [
+            "simctl",
+            "spawn",
+            udid,
+            "defaults",
+            "delete",
+            APP_ID,
+            "RCT_jsLocation",
+          ]);
+        } catch {
+          // Already absent.
+        }
+      };
+      running.add(restoreSync);
       try {
         await pointAppAtMetro(udid, metroPort);
         sections.push(
@@ -110,6 +126,7 @@ async function main() {
           }),
         );
       } finally {
+        running.delete(restoreSync);
         metro.stop();
         await restoreAppMetro(udid);
       }
@@ -131,6 +148,7 @@ async function main() {
     if (section.error) console.log(`  ${section.error.replaceAll("\n", "\n  ")}`);
   }
   console.log(`Gallery: ${indexPath}`);
+  if (sections.some((section) => section.error)) process.exitCode = 1;
 }
 
 /**
@@ -156,6 +174,10 @@ async function startOnboardingBackend(input: {
     CLOUD_AGENT_PROVIDER: "emulator",
     RAKAZO_LIVE_MODEL_CATALOG: "off",
     COMPOSIO_API_KEY: "",
+    POSTHOG_API_KEY: "",
+    POSTHOG_HOST: "",
+    SENTRY_DSN: "",
+    INTEGRATIONS_CATALOG_URL: "",
     BETTER_AUTH_URL: apiUrl,
     WEB_ORIGIN: input.webOrigin,
     API_HOST: "127.0.0.1",
@@ -608,6 +630,11 @@ async function walk(dir: string, visit: (file: string) => Promise<void>) {
 
 async function recreateDatabase(serverUrl: string) {
   const admin = new URL(serverUrl);
+  if (!["127.0.0.1", "localhost", "::1"].includes(admin.hostname)) {
+    throw new Error(
+      `Refusing to recreate ${DATABASE} on non-local host "${admin.hostname}"; point DATABASE_URL at a local Postgres server.`,
+    );
+  }
   admin.pathname = "/postgres";
   const db = createDb(admin.toString(), { applicationName: "onboarding-gallery" });
   try {
@@ -748,22 +775,6 @@ function restoreAppMetro(udid: string) {
       APP_ID,
       "RCT_jsLocation",
     ]),
-  );
-}
-
-async function firstLaunch(udid: string, outDir: string) {
-  await runProcess(
-    "maestro",
-    [
-      "--udid",
-      udid,
-      "test",
-      "--no-ansi",
-      "--debug-output",
-      path.join(outDir, ".maestro", "first-launch"),
-      path.join(CATALOG_DIR, "subflows", "first-launch.yaml"),
-    ],
-    process.env,
   );
 }
 
