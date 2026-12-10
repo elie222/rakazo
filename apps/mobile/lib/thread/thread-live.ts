@@ -181,6 +181,7 @@ export function useThreadLiveSubscription({
       }
     });
     liveSubscribed.current = false;
+    let progressFrame: number | null = null;
     showSavedThread(abort.signal);
     void (async () => {
       // Pending search jumps load the around-page separately; avoid replacing it with latest.
@@ -262,7 +263,26 @@ export function useThreadLiveSubscription({
                 }
                 const previous = snapRef.current;
                 const reduced = reduceThreadSnapshot(previous, event);
-                if (reduced !== previous) commitSnap(reduced);
+                if (reduced !== previous) {
+                  if (
+                    event.type === "thread.progress" &&
+                    typeof requestAnimationFrame === "function"
+                  ) {
+                    snapRef.current = reduced;
+                    if (progressFrame === null) {
+                      progressFrame = requestAnimationFrame(() => {
+                        progressFrame = null;
+                        if (snapRef.current) commitSnap(snapRef.current);
+                      });
+                    }
+                  } else {
+                    if (progressFrame !== null && typeof cancelAnimationFrame === "function") {
+                      cancelAnimationFrame(progressFrame);
+                      progressFrame = null;
+                    }
+                    commitSnap(reduced);
+                  }
+                }
               }
               if (event.type === "bot.updated") {
                 void refreshMentionBots();
@@ -318,6 +338,10 @@ export function useThreadLiveSubscription({
       }
     })();
     return () => {
+      if (progressFrame !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(progressFrame);
+        progressFrame = null;
+      }
       snapshotRefresh.dispose();
       abort.abort();
     };

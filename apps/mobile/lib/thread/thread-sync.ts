@@ -275,6 +275,8 @@ export function useThreadSync({
     if (!origin) return;
     const write = () => writeSavedThread(origin, target, latest);
     pendingSave.current = write;
+    // Avoid synchronous JSON serialization + disk write on the JS thread while a reply is streaming.
+    if (latest.run?.status === "running") return;
     const timer = setTimeout(() => {
       pendingSave.current?.();
       pendingSave.current = null;
