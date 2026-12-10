@@ -581,6 +581,15 @@ function LayoutContent() {
                         }}
                       />
                       <Stack.Screen
+                        name="new-section"
+                        options={{
+                          title: t`New section`,
+                          presentation: "modal",
+                          gestureEnabled: true,
+                          headerBackVisible: false,
+                        }}
+                      />
+                      <Stack.Screen
                         name="new-space"
                         options={{
                           title: t`New private space`,

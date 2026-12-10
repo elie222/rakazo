@@ -1,5 +1,6 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { AccountItem, Bot, BotSection } from "@rakazo/contracts";
+import type { AccountItem, Bot, BotSection, Space } from "@rakazo/contracts";
+import { chooseSpaceId } from "@rakazo/core";
 import { botRemovalWarning } from "@rakazo/i18n/bot-removal";
 import {
   Button,
@@ -16,12 +17,13 @@ import {
   FieldLabel,
   FieldTitle,
   Input,
+  OptionSelect,
   RadioGroup,
   RadioGroupItem,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
@@ -196,18 +198,35 @@ export function NewSpaceDialog({
 
 export function NewBotSectionDialog({
   bot,
+  spaces,
+  currentSpaceId = null,
   onCancel,
   onConfirm,
 }: {
-  bot: Pick<Bot, "name">;
+  bot?: Pick<Bot, "name">;
+  spaces?: readonly Space[];
+  currentSpaceId?: string | null;
   onCancel: () => void;
-  onConfirm: (name: string, client: RpcClient) => Promise<void>;
+  onConfirm: (name: string, client: RpcClient, spaceId?: string) => Promise<void>;
 }) {
   const { t } = useLingui();
   const nameId = useId();
+  const spaceSelectId = useId();
   const [name, setName] = useState("");
+  const pickSpace = !bot && Boolean(spaces && spaces.length > 1);
+  const [spaceId, setSpaceId] = useState(() =>
+    spaces ? chooseSpaceId(null, spaces, currentSpaceId) : "",
+  );
+  useEffect(() => {
+    if (!spaces || spaces.length === 0) return;
+    setSpaceId((current) => chooseSpaceId(current, spaces, currentSpaceId));
+  }, [spaces, currentSpaceId]);
   // The parent closes this dialog once the section exists, so a success keeps it held.
-  const save = useSave({ save: onConfirm, closesScreen: true });
+  const save = useSave({
+    save: (input: { name: string; spaceId?: string }, client) =>
+      onConfirm(input.name, client, input.spaceId),
+    closesScreen: true,
+  });
   const saving = save.pending;
   const error = save.error && errorText(save.error, t`Could not create section`);
 
@@ -220,17 +239,33 @@ export function NewBotSectionDialog({
             event.preventDefault();
             const trimmed = name.trim();
             if (!trimmed || saving) return;
-            save.run(trimmed);
+            save.run({ name: trimmed, ...(pickSpace && spaceId ? { spaceId } : {}) });
           }}
         >
           <DialogHeader>
             <DialogTitle>
               <Trans>New section</Trans>
             </DialogTitle>
-            <DialogDescription>
-              <Trans>Create a section and move {bot.name} into it.</Trans>
-            </DialogDescription>
+            {bot ? (
+              <DialogDescription>
+                <Trans>Create a section and move {bot.name} into it.</Trans>
+              </DialogDescription>
+            ) : null}
           </DialogHeader>
+          {pickSpace && spaces ? (
+            <Field>
+              <FieldLabel htmlFor={spaceSelectId} className="font-normal text-foreground/75">
+                <Trans>Space</Trans>
+              </FieldLabel>
+              <OptionSelect
+                id={spaceSelectId}
+                value={spaceId}
+                onValueChange={setSpaceId}
+                options={spaces.map((space) => ({ value: space.id, label: space.name }))}
+                data-testid="new-section-space"
+              />
+            </Field>
+          ) : null}
           <Field>
             <FieldLabel htmlFor={nameId} className="font-normal text-foreground/75">
               <Trans>Name</Trans>

@@ -443,15 +443,17 @@ export function createRepos(
               },
               select: { id: true },
             })
-          : await tx.chatGroup.findFirst({
-              where: {
-                id: input.groupId,
-                spaceId: actor.spaceId,
-                archivedAt: null,
-              },
-              select: { id: true },
-            });
-        if (!target) throw new IsolationError();
+          : input.groupId
+            ? await tx.chatGroup.findFirst({
+                where: {
+                  id: input.groupId,
+                  spaceId: actor.spaceId,
+                  archivedAt: null,
+                },
+                select: { id: true },
+              })
+            : null;
+        if ((input.botId || input.groupId) && !target) throw new IsolationError();
 
         // Sections belong to the space: a name another member already used is the same section.
         await lockSpaceForContentCreation(tx, actor);
@@ -474,9 +476,9 @@ export function createRepos(
                 )._max.position ?? -1) + 1,
             },
           }));
-        if (input.botId) {
+        if (input.botId && target) {
           await tx.bot.update({ where: { id: target.id }, data: { sectionId: section.id } });
-        } else {
+        } else if (input.groupId && target) {
           await tx.chatGroup.update({
             where: { id: target.id },
             data: { sectionId: section.id },

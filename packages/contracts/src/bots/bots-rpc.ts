@@ -20,7 +20,6 @@ import { botId } from "../rpc/inputs.js";
 import { settingsScopeInput } from "../settings-scope.js";
 import { GroupSchema } from "../spaces/groups.js";
 import { SpaceMemoryConfigSchema } from "../spaces/space.js";
-import { threadTarget } from "../threads/thread-send.js";
 import {
   AgentSecretInputSchema,
   AgentSecretSchema,
@@ -158,7 +157,25 @@ export const botsRpc = {
   },
   botSections: {
     list: oc.output(z.array(BotSectionSchema)),
-    create: oc.input(threadTarget.safeExtend({ name: BotSectionName })).output(BotSectionSchema),
+    create: oc
+      .input(
+        z
+          .object({
+            botId: Id.optional(),
+            groupId: Id.optional(),
+            name: BotSectionName,
+          })
+          .superRefine((input, ctx) => {
+            if (input.botId && input.groupId) {
+              ctx.addIssue({
+                code: "custom",
+                message: "Provide at most one of botId or groupId",
+                path: ["botId"],
+              });
+            }
+          }),
+      )
+      .output(BotSectionSchema),
     update: oc.input(z.object({ sectionId: Id, name: BotSectionName })).output(BotSectionSchema),
     remove: oc.input(z.object({ sectionId: Id })).output(
       z.object({
