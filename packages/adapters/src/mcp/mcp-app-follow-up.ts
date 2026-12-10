@@ -3,7 +3,6 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { HELPER_RESULT_TRIGGER, truncatePlainText } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
-  appendEventInTransaction,
   changeMessageBlocks,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -31,7 +30,6 @@ const CARD_UNAVAILABLE = "This app card isn't available here.";
 type AppBlock = Extract<MessageBlock, { kind: "app" }>;
 type Deps = {
   prisma: PrismaClient;
-  events: { notify(threadId: string, seq: number): Promise<void> };
   jobs?: Pick<JobPublisher, "enqueue">;
 };
 
@@ -78,31 +76,26 @@ async function lockedCard(
   return run ? { message, botId: message.botId, app, run } : null;
 }
 
-/** Keeps what an app card last told the bot about itself; empty clears it. */
+/**
+ * Keeps what an app card last told the bot about itself; empty clears it. Only follow-up turns
+ * read it, so no thread event goes out: nothing on screen changes.
+ */
 export async function saveAppCardContext(
-  deps: Pick<Deps, "prisma" | "events">,
+  deps: Pick<Deps, "prisma">,
   actor: { spaceId: string; userId: string },
   input: { threadId: string; messageId: string; context: string },
 ): Promise<void> {
-  const committed = await deps.prisma.$transaction(async (tx) => {
+  await deps.prisma.$transaction(async (tx) => {
     const card = await lockedCard(tx, { ...actor, ...input });
     if (!card) throw new McpAppToolRefusedError(CARD_UNAVAILABLE);
     const context = input.context || undefined;
-    if (card.app.modelContext === context) return null;
+    if (card.app.modelContext === context) return;
     const next = changeMessageBlocks(card.message, (block) =>
       block === card.app ? { ...card.app, modelContext: context } : block,
     );
     if (!next) throw new McpAppToolRefusedError(CARD_UNAVAILABLE);
     await tx.message.update({ where: { id: card.message.id }, data: { blocks: next.stored } });
-    return appendEventInTransaction(tx, {
-      spaceId: actor.spaceId,
-      threadId: input.threadId,
-      botId: card.botId,
-      type: "thread.message.updated",
-      payload: { messageId: card.message.id, role: "bot", blocks: next.blocks },
-    });
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  if (committed) await deps.events.notify(input.threadId, committed.seq);
 }
 
 /**

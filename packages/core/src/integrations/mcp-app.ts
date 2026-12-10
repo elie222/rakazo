@@ -274,6 +274,12 @@ export function createMcpAppHost(options: McpAppHostOptions) {
   let sentContext: Record<string, unknown> | undefined;
   let teardowns = 0;
   let keptContext: string | undefined;
+  /**
+   * One context save at a time: the newest update waits for it, and one it replaces is answered
+   * at once, as each update overwrites the last anyway.
+   */
+  let savingContext = false;
+  let waitingContext: { id: JsonRpcId; context: string } | null = null;
   const reply = (id: JsonRpcId, result: object) => options.send({ jsonrpc: "2.0", id, result });
   const refuse = (id: JsonRpcId, code: number, message: string) =>
     options.send({ jsonrpc: "2.0", id, error: { code, message } });
@@ -333,20 +339,38 @@ export function createMcpAppHost(options: McpAppHostOptions) {
         if (!options.updateModelContext) return refuse(id, METHOD_NOT_FOUND, "Method not found");
         const context = mcpAppModelContext(params);
         if (context === null) return refuse(id, DENIED, "Invalid content format");
-        if (context === keptContext) return reply(id, {});
-        void options.updateModelContext(context).then(
-          () => {
-            keptContext = context;
-            reply(id, {});
-          },
-          () => refuse(id, DENIED, "Context update denied"),
-        );
+        if (savingContext) {
+          if (waitingContext) reply(waitingContext.id, {});
+          waitingContext = { id, context };
+          return;
+        }
+        keepContext(id, context);
         return;
       }
       default:
         // resources/read, sampling and anything newer.
         return refuse(id, METHOD_NOT_FOUND, "Method not found");
     }
+  }
+
+  function keepContext(id: JsonRpcId, context: string) {
+    if (context === keptContext || !options.updateModelContext) return reply(id, {});
+    savingContext = true;
+    void options
+      .updateModelContext(context)
+      .then(
+        () => {
+          keptContext = context;
+          reply(id, {});
+        },
+        () => refuse(id, DENIED, "Context update denied"),
+      )
+      .finally(() => {
+        savingContext = false;
+        const next = waitingContext;
+        waitingContext = null;
+        if (next) keepContext(next.id, next.context);
+      });
   }
 
   function notification(method: string, params: unknown) {

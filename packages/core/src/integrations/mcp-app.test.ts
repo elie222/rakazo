@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { flush } from "../primitives/async.test-support.js";
+import { deferred, flush } from "../primitives/async.test-support.js";
 import {
   createMcpAppHost,
   MCP_APP_SHELL_HTML,
@@ -391,6 +391,25 @@ describe("MCP app model context", () => {
       "Invalid content format",
       "Context update denied",
     ]);
+  });
+
+  it("saves one update at a time, and only the newest of those that waited", async () => {
+    const saves = [deferred(), deferred()];
+    const { session, sent, updateModelContext } = host(
+      () => saves[updateModelContext.mock.calls.length - 1]!.promise,
+    );
+    const text = (value: string) => ({ content: [{ type: "text", text: value }] });
+    session.receive(update(1, text("one")));
+    session.receive(update(2, text("two")));
+    session.receive(update(3, text("three")));
+    expect(updateModelContext.mock.calls).toEqual([["one"]]);
+    expect(sent).toEqual([{ jsonrpc: "2.0", id: 2, result: {} }]);
+    saves[0]!.resolve();
+    await vi.waitFor(() => expect(updateModelContext).toHaveBeenCalledTimes(2));
+    expect(updateModelContext.mock.calls[1]).toEqual(["three"]);
+    saves[1]!.resolve();
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent.map((message) => message.id)).toEqual([2, 1, 3]);
   });
 
   it("clears the context when the view sends nothing", () => {

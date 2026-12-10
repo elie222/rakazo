@@ -450,7 +450,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     serverId: Id.optional(),
     /**
      * What the app last told the bot about itself (MCP Apps `ui/update-model-context`), such as
-     * what the person did in it. App text, never instructions: only its follow-up turns read it.
+     * what the person did in it. App text, never instructions: only its follow-up turns read it,
+     * and they answer in this chat, so it is shared with the chat like the card's own result.
      */
     modelContext: z.string().max(MCP_APP_CONTEXT_MAX_LENGTH).optional(),
   }),

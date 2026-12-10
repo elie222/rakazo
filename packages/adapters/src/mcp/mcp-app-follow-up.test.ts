@@ -64,19 +64,12 @@ function world(
     },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "membership" })) },
     bot: { findFirst: vi.fn(async () => (overrides.botArchived ? null : { id: "bot" })) },
-    thread: {
-      findUnique: vi.fn(async () => ({ group: null })),
-      update: vi.fn(async () => ({ nextEventSeq: 10 })),
-    },
-    event: {
-      create: vi.fn(async ({ data }: { data: { seq: number; payload: unknown } }) => data),
-    },
+    thread: { findUnique: vi.fn(async () => ({ group: null })) },
   };
   const deps = {
     prisma: {
       $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
     },
-    events: { notify: vi.fn(async () => undefined) },
     jobs: { enqueue: vi.fn(async () => undefined) },
   };
   return { deps: deps as never, raw: deps, tx, created, tasks };
@@ -224,21 +217,22 @@ describe("an app card's model context", () => {
   const actor = { spaceId: "space", userId: "owner" };
   const input = { threadId: "slack-conversation", messageId: "card-message" };
 
-  it("keeps it on the card, tells clients, and writes nothing when it did not change", async () => {
+  it("keeps it on the card, and writes nothing when it did not change", async () => {
     const w = world();
     await saveAppCardContext(w.deps, actor, { ...input, context: "Approved job job-7." });
-    const event = w.tx.event.create.mock.calls[0]?.[0].data as { payload: { blocks: unknown } };
-    expect(event.payload.blocks).toEqual([
-      { kind: "text", text: "Here is the price." },
-      { ...CARD, modelContext: "Approved job job-7." },
-    ]);
-    expect(w.tx.message.update).toHaveBeenCalledTimes(1);
-    expect(w.raw.events.notify).toHaveBeenCalledWith("slack-conversation", 9);
+    expect(w.tx.message.update).toHaveBeenCalledWith({
+      where: { id: "card-message" },
+      data: {
+        blocks: [
+          { kind: "text", text: "Here is the price." },
+          { ...CARD, modelContext: "Approved job job-7." },
+        ],
+      },
+    });
 
     const same = world({ card: { modelContext: "Approved job job-7." } });
     await saveAppCardContext(same.deps, actor, { ...input, context: "Approved job job-7." });
     expect(same.tx.message.update).not.toHaveBeenCalled();
-    expect(same.raw.events.notify).not.toHaveBeenCalled();
   });
 
   it("refuses a card another person's run showed", async () => {
