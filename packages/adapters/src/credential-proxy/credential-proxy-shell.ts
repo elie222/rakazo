@@ -9,6 +9,7 @@ import {
   CredentialProxyWrongKind,
 } from "@rakazo/adapter-kit";
 import { commandVariableName } from "@rakazo/contracts";
+import { requestDeadline, withAbort } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { addRunSecrets } from "../runs/assembly/run-context.js";
@@ -26,6 +27,11 @@ const SESSION_RECHECK_MS = 60_000;
  * it: during an outage a command then runs at once without the proxy, and a blip costs seconds.
  */
 const FAILED_READ_RECHECK_MS = 15_000;
+/**
+ * The longest a session read holds the commands waiting on it. One slower counts as the proxy
+ * unreachable: the commands run without it and say why.
+ */
+const SESSION_READ_TIMEOUT_MS = 10_000;
 
 export function credentialProxyRunState(ctx: RunContext) {
   ctx.state.credentialProxy ??= {
@@ -37,12 +43,23 @@ export function credentialProxyRunState(ctx: RunContext) {
   return ctx.state.credentialProxy;
 }
 
+/** One read of the proxy's session, given up after its deadline even if the provider hangs. */
+function readSession(ctx: RunContext, proxy: CredentialProxyProvider, credential: string) {
+  const deadline = requestDeadline(
+    SESSION_READ_TIMEOUT_MS,
+    "The credential proxy did not answer in time",
+    ctx.context.signal,
+  );
+  const read = proxy.session(credential, { ...ctx.context, signal: deadline.signal });
+  return withAbort(read, deadline.signal).finally(deadline.dispose);
+}
+
 /**
  * The proxy's session for a credential, read again a minute after the last answer or at the
  * session's end, as last read: a pause before that end is read again then too. Commands meanwhile
  * share the read, one still in flight or a refusal or pause too; any other failure is shared for
- * a few seconds. `fresh` reads now, as connecting does, and the commands after it share that
- * answer.
+ * a few seconds, one past the read's deadline too. `fresh` reads now, as connecting does, and the
+ * commands after it share that answer.
  */
 export function credentialProxySession(
   ctx: RunContext,
@@ -55,7 +72,7 @@ export function credentialProxySession(
   if (!fresh && cached && Date.now() < cached.until) return cached.read;
   // Served until it answers, then for a minute from the answer.
   const read = {
-    read: proxy.session(credential, ctx.context),
+    read: readSession(ctx, proxy, credential),
     until: Number.POSITIVE_INFINITY,
     end: cached?.end,
   };

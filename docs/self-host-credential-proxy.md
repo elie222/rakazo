@@ -62,11 +62,11 @@ command's shell checks this after its profile runs, and reads only variable name
 If OneCLI refuses the credential (its session ended, for one), cannot be reached, or its setup
 fails, the command runs without it and the bot is told why. Before a command, Rakazo reads the
 session again once its last read is a minute old or its end has passed, so a session ended during
-a run is noticed within a minute. When OneCLI cannot be reached, the commands of the next 15
-seconds run without it at once rather than each waiting on it. A paused session (what started
-it, such as the person who connected it, can no longer use its vault) works again by itself once
-it can, so the bot is told not to connect again. The bot is told its calls go through OneCLI when
-a run starts with the credential saved.
+a run is noticed within a minute. When OneCLI cannot be reached, or does not answer within 10
+seconds, the commands of the next 15 seconds run without it at once rather than each waiting on
+it. A paused session (what started it, such as the person who connected it, can no longer use its
+vault) works again by itself once it can, so the bot is told not to connect again. The bot is
+told its calls go through OneCLI when a run starts with the credential saved.
 
 OneCLI Cloud's gateway is an HTTPS proxy, which `wget` and Python's `urllib` cannot use: their
 calls fail or hang. `curl`, Node `fetch` and Python `requests` work, and the bot is told to use

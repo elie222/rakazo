@@ -19,15 +19,15 @@ const PROXY_ENV = { HTTPS_PROXY: "https://x:fake@gateway.example.test:443" };
 
 function setup(
   answers: {
-    session?: () => Promise<void>;
+    session?: (signal: AbortSignal) => Promise<void>;
     setupExit?: number;
     expiresAt?: Date;
     defaultEnv?: Record<string, string>;
     defaultEnvPrefix?: string;
   } = {},
 ) {
-  const session = vi.fn(async () => {
-    await answers.session?.();
+  const session = vi.fn(async (_credential: string, context: { signal: AbortSignal }) => {
+    await answers.session?.(context.signal);
     return {
       env: PROXY_ENV,
       defaultEnv: answers.defaultEnv,
@@ -144,6 +144,41 @@ describe("shell commands through the credential proxy", () => {
     vi.advanceTimersByTime(60_000);
     expect(await run()).toEqual({ env: { ...withCredential, ...PROXY_ENV } });
     expect(session).toHaveBeenCalledTimes(3);
+  });
+
+  it("runs commands without a proxy that does not answer in time, cancelling its read", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const reads: AbortSignal[] = [];
+    const { ctx, session } = setup({
+      // A provider that never settles, whatever its signal does.
+      session: (signal) => {
+        reads.push(signal);
+        return new Promise<void>(() => undefined);
+      },
+    });
+    const run = () => credentialProxyEnvironment(ctx, computer("a"), withCredential);
+    const waiting = Promise.all([run(), run()]);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(reads[0]?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const unreachable = {
+      env: withCredential,
+      notice: expect.stringContaining("Fake Proxy could not be reached"),
+    };
+    expect(await waiting).toEqual([unreachable, unreachable]);
+    expect(reads[0]?.aborted).toBe(true);
+    // Shared like any outage, so the next command runs at once.
+    expect(await run()).toEqual(unreachable);
+    expect(session).toHaveBeenCalledOnce();
+  });
+
+  it("stops waiting for the proxy when the run is cancelled", async () => {
+    const run = new AbortController();
+    const { ctx } = setup({ session: () => new Promise<void>(() => undefined) });
+    Object.assign(ctx.context, { signal: run.signal });
+    const command = credentialProxyEnvironment(ctx, computer("a"), withCredential);
+    run.abort(new Error("run cancelled"));
+    await expect(command).rejects.toThrow("run cancelled");
   });
 
   it("reads the session again a minute later, so a session ended meanwhile is noticed", async () => {
