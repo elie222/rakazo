@@ -400,7 +400,7 @@ export async function fetchGitHubRepo(
       for (const entry of fetchableCandidates) {
         fetched++;
         if (entry.sha) companionBlobShas.set(entry.absolutePath, entry.sha);
-        if (options?.previewOnly && entry.sha) {
+        if (options?.previewOnly && entry.sha && typeof entry.size === "number") {
           contents.set(entry.absolutePath, PREVIEW_COMPANION_FILE);
         } else {
           resourceWanted.push(entry.absolutePath);

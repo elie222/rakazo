@@ -343,7 +343,7 @@ export function createAgentSkillsService(
       },
     ): Promise<AgentSkill> {
       const resolved = resolveSkillContent(input);
-      const hidden = await hiddenBuiltinSkills(actor);
+      const hidden = input.organization ? undefined : await hiddenBuiltinSkills(actor);
       if (
         builtinCatalog(hidden).some((s) => s.name.toLowerCase() === resolved.name.toLowerCase())
       ) {
@@ -405,7 +405,7 @@ export function createAgentSkillsService(
       const previousName = existing.name;
       if (
         renamed &&
-        builtinCatalog(await hiddenBuiltinSkills(actor)).some(
+        builtinCatalog(existing.organizationId ? undefined : await hiddenBuiltinSkills(actor)).some(
           (s) => s.name.toLowerCase() === resolved.name.toLowerCase(),
         )
       ) {
