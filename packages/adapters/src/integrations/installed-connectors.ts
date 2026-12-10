@@ -75,7 +75,7 @@ const McpAuthSchema = z
   })
   .default({ type: "none" });
 
-/** Applies a preset named in an MCP install: its fixed URL and bearer auth, so clients send
+/** Applies a preset named in an MCP install: its fixed URL and bearer (or no) auth, so clients send
  * only the id. A sign-in preset is saved as an MCP server instead; older clients that still
  * send its id with a token install it here. Stored configs keep only fixed-URL preset ids; the rest store as custom. */
 export function applyMcpSourcePreset(
@@ -86,7 +86,11 @@ export function applyMcpSourcePreset(
   if (!preset) return { source, config: { ...config, preset: "custom" } };
   return {
     source: preset.url ?? source,
-    config: { ...config, preset: preset.url ? preset.id : "custom", auth: { type: "bearer" } },
+    config: {
+      ...config,
+      preset: preset.url ? preset.id : "custom",
+      auth: { type: preset.noAuth ? "none" : "bearer" },
+    },
   };
 }
 

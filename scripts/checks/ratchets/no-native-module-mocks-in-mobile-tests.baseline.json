@@ -209,7 +209,6 @@
   "apps/mobile/lib/spaces/space-settings.test.tsx": 2,
   "apps/mobile/lib/spaces/spaces-settings.test.tsx": 2,
   "apps/mobile/lib/thread/scroll/thread-edges.test.tsx": 1,
-  "apps/mobile/lib/thread/scroll/thread-keyboard-offset.test.ts": 1,
   "apps/mobile/lib/thread/send/thread-feedback.test.tsx": 1,
   "apps/mobile/lib/thread/send/thread-send.test.tsx": 2,
   "apps/mobile/lib/thread/send/unsent-queue-restart.test.ts": 2,

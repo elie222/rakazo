@@ -121,6 +121,7 @@ export const Transcript = memo(function Transcript({
   onReleaseComputer,
   onOpenImportSetup,
   onOpenAgentImport,
+  onOpenApprovalSettings,
   rpc,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -181,6 +182,7 @@ export const Transcript = memo(function Transcript({
   ) => Promise<void>;
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
   onOpenAgentImport?: () => void;
+  onOpenApprovalSettings?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
 }) {
   const { t } = useLingui();
@@ -231,7 +233,14 @@ export const Transcript = memo(function Transcript({
     for (const message of messages) {
       for (const block of message.blocks) {
         if (block.kind !== "image") continue;
-        const image = { artifactId: block.artifactId, name: block.name, target: artifactTarget };
+        const image = {
+          artifactId: block.artifactId,
+          name: block.name,
+          mimeType: block.mimeType,
+          target: artifactTarget,
+          threadId: message.threadId,
+          messageId: message.id,
+        };
         const key = galleryImageKey(image);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -820,6 +829,7 @@ export const Transcript = memo(function Transcript({
                         onReleaseComputer={onReleaseComputer}
                         onOpenImportSetup={onOpenImportSetup}
                         onOpenAgentImport={onOpenAgentImport}
+                        onOpenApprovalSettings={onOpenApprovalSettings}
                         rpc={rpc}
                         showToolActivity={showToolActivity}
                         onReply={onReply}

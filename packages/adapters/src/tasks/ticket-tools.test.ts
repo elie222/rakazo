@@ -385,6 +385,23 @@ describe("ticket mutations", () => {
     expect(changes).toHaveBeenNthCalledWith(2, expect.objectContaining({ wakeAssignee: false }));
   });
 
+  it("restores another member's archived ticket without waking that member's bot", async () => {
+    const s = mutationDeps(ticket({ archivedAt: NOW }));
+    s.prisma.bot.findFirst.mockResolvedValue(null as never);
+
+    await expect(
+      updateTicket(s.deps, { spaceId: "ws", userId: "user-2", id: "t1", archived: false }),
+    ).resolves.toEqual({ ticket: expect.objectContaining({ archivedAt: null }) });
+
+    expect(s.prisma.bot.findFirst).toHaveBeenCalledWith({
+      where: { id: "bot-1", spaceId: "ws", userId: "user-2", archivedAt: null },
+      select: { id: true },
+    });
+    expect(s.changes).toHaveBeenCalledWith(
+      expect.objectContaining({ assigneeBotId: "bot-1", wakeAssignee: false }),
+    );
+  });
+
   it.each([
     ["create", "title", TICKET_TITLE_MAX_LENGTH],
     ["create", "description", TICKET_DESCRIPTION_MAX_LENGTH],

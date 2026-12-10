@@ -83,16 +83,8 @@ export function addAccountAction(title: string): MenuAction {
   return { id: ADD_ACCOUNT, title, image: "person.badge.plus" };
 }
 
-export function showsServerTitle(
-  current: string,
-  entries: readonly SavedServer[],
-  others: readonly ParkedAccount[] = [],
-): boolean {
-  return (
-    usesCustomApiBase(current) ||
-    entries.some((entry) => entry.apiBase !== current) ||
-    others.length > 0
-  );
+export function showsServerTitle(current: string, entries: readonly SavedServer[]): boolean {
+  return usesCustomApiBase(current) || entries.some((entry) => entry.apiBase !== current);
 }
 
 /**

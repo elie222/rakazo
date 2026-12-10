@@ -465,10 +465,10 @@ export class UserDevices implements UserDeviceGateway {
       throw new Error("Request to your computer is too large");
     const route = await this.route(userId, deviceId);
     if (!route) throw new UserDeviceOfflineError();
-    const deadline = AbortSignal.any([
-      signal,
-      AbortSignal.timeout(hostComputerDeadlineMs(request)),
-    ]);
+    const deadline =
+      request.method === "browserEgress"
+        ? signal
+        : AbortSignal.any([signal, AbortSignal.timeout(hostComputerDeadlineMs(request))]);
     const target = { deviceId: route.deviceId, userId, connectionId: route.connectionId };
     const frames = this.deps.hub?.holds(target)
       ? this.deps.hub.frames(target, request, deadline)

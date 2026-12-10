@@ -833,3 +833,87 @@ describe("saving a page's pictures", () => {
     expect(held.fleetSummary?.lines.join("\n")).not.toContain("unused");
   });
 });
+
+describe("saving a page with live sources", () => {
+  const live = (sources: unknown) =>
+    `/* page-sources\n${JSON.stringify(sources)}\n*/\n${source("Sales")}`;
+  const READ = { name: "stripe_list_charges", description: "", inputSchema: {}, readOnly: true };
+
+  function withTools(tools: unknown[], secrets: string[] = []) {
+    const tx = { page: { create: vi.fn(async () => ({ id: "page-1", title: "Sales" })) } };
+    const ctx = context(tx, undefined, secrets);
+    const discoverTools = vi.fn(async () => tools);
+    Object.assign((ctx as RunContext).deps, { connector: { discoverTools } });
+    return { tx, ctx, discoverTools };
+  }
+
+  const save = (ctx: unknown, sources: unknown) =>
+    pageTools.save_page!(ctx as never, call({ title: "Sales", source: live(sources) })) as Promise<
+      Record<string, unknown>
+    >;
+
+  it("saves a page whose live source reads with a read-only tool", async () => {
+    const { tx, ctx } = withTools([READ]);
+    const result = await save(ctx, {
+      sales: {
+        snapshot: [],
+        live: { tool: "stripe_list_charges", args: { limit: 5 }, refreshSeconds: 60 },
+      },
+    });
+    expect(result.error).toBeUndefined();
+    expect(tx.page.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a live that is not an object", { sales: { live: "stripe_list_charges" } }],
+    ["a tool that is not a string", { sales: { live: { tool: 4 } } }],
+    ["args that are not an object", { sales: { live: { tool: "t", args: [1] } } }],
+    [
+      "a refresh interval that is not a number",
+      { sales: { live: { tool: "t", refreshSeconds: "5" } } },
+    ],
+    [
+      "more live sources than a page may declare",
+      Object.fromEntries(
+        Array.from({ length: 9 }, (_, index) => [`s${index}`, { live: { tool: "t" } }]),
+      ),
+    ],
+  ])("refuses %s and saves nothing", async (_, sources) => {
+    const { tx, ctx } = withTools([READ]);
+    const result = await save(ctx, sources);
+    expect(result.error).toMatch(/problems/);
+    expect(tx.page.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a secret this run holds in a live tool's arguments, without echoing it", async () => {
+    const secret = "FAKE_LIVE_ARG_SECRET_5521";
+    const { tx, ctx } = withTools([READ], [secret]);
+    const result = await save(ctx, {
+      sales: { live: { tool: "stripe_list_charges", args: { key: secret } } },
+    });
+    expect(result).toMatchObject({ unchanged: true, error: expect.stringMatching(/secret/) });
+    expect(JSON.stringify(result)).not.toContain(secret);
+    expect(tx.page.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a tool the author's apps declare as able to change data", async () => {
+    for (const tool of [
+      { ...READ, name: "stripe_create_refund", readOnly: false },
+      { ...READ, readOnly: undefined },
+      { ...READ, batch: true },
+      { ...READ, explicitApproval: true },
+    ]) {
+      const { tx, ctx } = withTools([tool]);
+      const result = await save(ctx, { sales: { live: { tool: tool.name } } });
+      expect(result).toMatchObject({ unchanged: true, error: expect.stringMatching(/read-only/) });
+      expect(tx.page.create).not.toHaveBeenCalled();
+    }
+  });
+
+  it("leaves a tool the author cannot see to the read, which refuses it for each viewer", async () => {
+    const { tx, ctx } = withTools([]);
+    const result = await save(ctx, { sales: { live: { tool: "other_list_rows" } } });
+    expect(result.error).toBeUndefined();
+    expect(tx.page.create).toHaveBeenCalledTimes(1);
+  });
+});

@@ -31,8 +31,8 @@ export function LabsSettingsPanel({
     },
     board: { title: t`Board`, description: t`A kanban board of tickets your bots can work on` },
     collections: {
-      title: t`Collections`,
-      description: t`Structured tables, boards, and lists your bots can keep up to date`,
+      title: t`CRM`,
+      description: t`Track contacts, deals, projects, and custom lists your bots keep up to date`,
     },
     brief_updates: {
       title: t`Short texts`,

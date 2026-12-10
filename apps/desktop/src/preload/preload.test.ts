@@ -57,6 +57,7 @@ describe("desktop preload bridge", () => {
     expect(Object.keys(bridge).sort()).toEqual([
       "appIcon",
       "badge",
+      "bots",
       "clipboard",
       "computer",
       "device",
@@ -97,6 +98,10 @@ describe("desktop preload bridge", () => {
     await bridge.device?.state();
     await bridge.device?.setAllowed(true);
     expect(invoke).toHaveBeenCalledWith("desktop.device.setAllowed", true);
+    await bridge.device?.setBrowserEgress?.("bot-example", ["www.example.com"]);
+    expect(invoke).toHaveBeenCalledWith("desktop.device.setBrowserEgress", "bot-example", [
+      "www.example.com",
+    ]);
     await bridge.locale?.set("es-CL");
     expect(invoke).toHaveBeenCalledWith("desktop.locale.set", "es-CL");
     await bridge.oauth.open?.("https://provider.example.com/authorize");
@@ -119,6 +124,7 @@ describe("desktop preload bridge", () => {
       "desktop.clipboard.write",
       "desktop.device.state",
       "desktop.device.setAllowed",
+      "desktop.device.setBrowserEgress",
       "desktop.locale.set",
       "desktop.oauth.open",
       "desktop.oauth.cancel",

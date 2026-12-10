@@ -6,6 +6,7 @@ import type {
   WorkspaceAppId,
 } from "@rakazo/contracts";
 import { ANDROID_APP_STORE_URL, CHANGELOG_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
+import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
 import {
   AppMarkStack,
   Button,
@@ -29,6 +30,7 @@ import {
   Mail,
   Plug,
   Plus,
+  Power,
   ScrollText,
   Server,
   Settings,
@@ -79,6 +81,8 @@ type Props = {
   /** Origins of the other servers the desktop app has used; empty outside the desktop app. */
   servers?: string[];
   onSwitchServer?: (serverUrl: string) => void;
+  /** The desktop app's Quit and Stop Bots, where its menu bar is hidden. */
+  onQuitAndStopBots?: () => void;
 };
 
 // Marks are 24px wide, overlap by 2px, and need 2px for the outer ring.
@@ -119,6 +123,7 @@ export function SidebarFooter({
   onAddAccount,
   servers = [],
   onSwitchServer,
+  onQuitAndStopBots,
 }: Props) {
   const { t } = useLingui();
   const update = useSidebarUpdate();
@@ -277,15 +282,7 @@ export function SidebarFooter({
                       ) : (
                         <Table2 className="text-muted-foreground" strokeWidth={1.75} />
                       )}
-                      {id === "mail" ? (
-                        <Trans>Mail</Trans>
-                      ) : id === "calendar" ? (
-                        <Trans>Calendar</Trans>
-                      ) : id === "board" ? (
-                        <Trans>Board</Trans>
-                      ) : (
-                        <Trans>Collections</Trans>
-                      )}
+                      {workspaceAppLabel(id)}
                     </Button>
                   );
                 })
@@ -358,6 +355,20 @@ export function SidebarFooter({
               <p role="alert" className="px-2.5 pt-1 pb-2 text-body-sm text-destructive">
                 {logOutError}
               </p>
+            ) : null}
+            {onQuitAndStopBots ? (
+              <>
+                <div className="my-1 border-t border-border" />
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  className="w-full justify-start gap-2.5 font-normal"
+                  onClick={onQuitAndStopBots}
+                >
+                  <Power className="text-muted-foreground" strokeWidth={1.75} />
+                  <Trans>Quit and stop bots</Trans>
+                </Button>
+              </>
             ) : null}
           </PopoverContent>
         ) : null}

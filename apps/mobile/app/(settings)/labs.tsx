@@ -32,8 +32,8 @@ export default function Labs() {
     },
     board: { title: t`Board`, detail: t`A kanban board of tickets your bots can work on` },
     collections: {
-      title: t`Collections`,
-      detail: t`Structured tables, boards, and lists your bots can keep up to date`,
+      title: t`CRM`,
+      detail: t`Track contacts, deals, projects, and custom lists your bots keep up to date`,
     },
     brief_updates: {
       title: t`Short texts`,

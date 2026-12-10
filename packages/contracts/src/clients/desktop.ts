@@ -133,6 +133,13 @@ export interface RakazoDesktop {
   badge?: {
     set: (count: number) => Promise<boolean>;
   };
+  /** Absent on older desktop releases. */
+  bots?: {
+    /** True where the page offers Quit and Stop Bots: off on macOS, whose app menu has it. */
+    quitAndStopAvailable: () => Promise<boolean>;
+    /** Stops the bots this app runs, then quits; a failed stop leaves the app open. */
+    quitAndStop: () => Promise<void>;
+  };
   computer?: {
     /** Native main persists host choice through its local capability, never a user session. */
     managesHostChoice?: boolean;
@@ -146,6 +153,8 @@ export interface RakazoDesktop {
     state: () => Promise<RakazoDesktopDevice | null>;
     /** Turning it on asks with a native prompt the page cannot answer. */
     setAllowed: (allowed: boolean) => Promise<RakazoDesktopDevice | null>;
+    /** The native app confirms approved sites before granting the bot a browser route. */
+    setBrowserEgress?: (botId: string, hosts: string[]) => Promise<string | null>;
   };
   /** Absent on older desktop releases, whose menus carry no app commands. */
   menu?: {

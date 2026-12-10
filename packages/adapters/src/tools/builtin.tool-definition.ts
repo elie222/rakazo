@@ -1,8 +1,10 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
+import { readUsageTool } from "../billing/read-usage.tool-definition.js";
 import { connectCredentialProxyTool } from "../credential-proxy/credential-proxy.tool-definition.js";
 import { phoneAppUsageTool } from "../devices/tools/phone-app-usage.tool-definition.js";
 import { meetingTranscriptTool } from "../meetings/meeting-chat.tool-definition.js";
+import { teamChatTools } from "../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { personalCalendarTools } from "../personal-calendar/personal-calendar.tool-definition.js";
 import { routineItemsTool } from "../routines/items/routine-items.tool-definition.js";
 import { collectionToolDefinitions } from "./builtin-collections.tool-definition.js";
@@ -26,6 +28,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...computerTools,
   ...conversationTools,
   meetingTranscriptTool,
+  ...teamChatTools,
   routineItemsTool,
   ...serviceTools,
   connectCredentialProxyTool(),
@@ -34,6 +37,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...collectionToolDefinitions,
   ...personalCalendarTools,
   phoneAppUsageTool,
+  readUsageTool,
   ...fleetTools,
 ];
 

@@ -193,14 +193,27 @@ PLAYWRIGHT_PR_URL="$pull_request_url" \
     "$gallery_dir" \
     "$baseline_manifest_path"
 
+# A sync re-sends only what is missing, so retrying recovers uploads the storage endpoint drops mid-transfer.
+sync_to_bucket() {
+  for attempt in 1 2 3; do
+    if aws s3 sync "$@"; then
+      return 0
+    fi
+    if (( attempt < 3 )); then
+      sleep 5
+    fi
+  done
+  return 1
+}
+
 if [[ "$publish_report" == "true" ]]; then
-  aws s3 sync \
+  sync_to_bucket \
     "$report_dir/" \
     "$bucket_uri/runs/$run_key/report/" \
     --endpoint-url "$S3_ENDPOINT" \
     --cache-control "public,max-age=31536000,immutable"
 fi
-aws s3 sync \
+sync_to_bucket \
   "$gallery_dir/images/" \
   "$bucket_uri/runs/$run_key/screenshots/images/" \
   --endpoint-url "$S3_ENDPOINT" \

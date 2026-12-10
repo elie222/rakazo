@@ -83,3 +83,19 @@ export function resolveAskChoice(
   const lower = trimmed.toLowerCase();
   return actions.find((action) => action.label.trim().toLowerCase() === lower);
 }
+
+/**
+ * Custom text answered inline on an option card (not matching a preset option and not duplicated
+ * as a separate chat message below). Shared by web and mobile cards.
+ */
+export function inlineCustomAskAnswer(
+  answer: string | undefined,
+  actions: readonly { id: string; label: string }[] | undefined,
+  answerIsSeparate?: boolean,
+): string | undefined {
+  if (answerIsSeparate || !answer) return undefined;
+  const trimmed = answer.trim();
+  if (!trimmed) return undefined;
+  if (resolveAskChoice(trimmed, actions)) return undefined;
+  return trimmed;
+}
