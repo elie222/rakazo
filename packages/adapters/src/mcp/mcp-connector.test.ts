@@ -5274,6 +5274,13 @@ describe("MCP app card tool calls", () => {
       _meta: { ui: { visibility: ["app"] } },
     },
     { name: "plan", inputSchema: { type: "object" }, _meta: { ui: { visibility: ["model"] } } },
+    // A continuation, which confirms a different action each time.
+    {
+      name: "resume",
+      inputSchema: { type: "object" },
+      annotations: { readOnlyHint: true },
+      _meta: { ui: { visibility: ["app"] } },
+    },
     // A batch tool, whose rules apply per action.
     { name: "COMPOSIO_MULTI_EXECUTE_TOOL", inputSchema: { type: "object" } },
   ];
@@ -5357,6 +5364,7 @@ describe("MCP app card tool calls", () => {
     ["a blocked tool", { blocked: true }],
     ["a tool that may change things, without a click", { gesture: false }],
     ["a batch tool", { toolName: "COMPOSIO_MULTI_EXECUTE_TOOL" }],
+    ["a continuation marked read-only, without a click", { toolName: "resume", gesture: false }],
   ] as const)("refuses %s without calling it", async (_case, change) => {
     const { connector, context, calls } = setup();
     const input = {

@@ -885,7 +885,11 @@ export class McpConnector implements ConnectorProvider {
     )
       throw new McpAppToolRefusedError();
     const endpoint = server.transport === "stdio" ? undefined : server.endpoint;
-    const { readOnly, batch } = mcpToolFields(tool, endpoint, { peer });
+    // A continuation can confirm a different action every time, whatever the server says.
+    const { readOnly, batch } = {
+      ...mcpToolFields(tool, endpoint, { peer }),
+      ...mcpContinuationApproval(tool.name),
+    };
     if (batch) throw new McpAppToolRefusedError();
     if (!call.gesture && readOnly !== true)
       throw new McpAppToolRefusedError("This action needs a click or tap in the card first.");

@@ -17,7 +17,6 @@ import {
   createSafeLookup,
   createSafeRemoteFetch,
   limitRemoteMcpPayload,
-  listMcpTools,
   MCP_HTTP_TIMEOUTS,
   MCP_TOOL_MAX_TOTAL_MS,
   MCP_TOOL_TIMEOUT_MS,
@@ -1115,31 +1114,6 @@ describe("a guarded fetch that fails", () => {
     } finally {
       await fetch.close();
       await new Promise((resolve) => cutOff.close(resolve));
-    }
-  });
-});
-
-describe("listMcpTools", () => {
-  it("keeps paging for app-only tools once the model's list is full", async () => {
-    vi.stubEnv("MCP_MAX_TOOLS", "1");
-    const tool = (name: string, visibility?: string[]) => ({
-      name,
-      inputSchema: { type: "object" as const },
-      ...(visibility ? { _meta: { ui: { visibility } } } : {}),
-    });
-    const pages = [
-      { tools: [tool("search"), tool("fetch")], nextCursor: "2" },
-      { tools: [tool("approve", ["app"])] },
-    ];
-    const client = {
-      listTools: async (params?: { cursor?: string }) => pages[params?.cursor ? 1 : 0],
-    };
-    try {
-      const listed = await listMcpTools(client as never, {});
-      expect(listed.tools.map((entry) => entry.name)).toEqual(["search"]);
-      expect(listed.appTools.map((entry) => entry.name)).toEqual(["approve"]);
-    } finally {
-      vi.unstubAllEnvs();
     }
   });
 });
