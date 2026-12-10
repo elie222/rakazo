@@ -1,6 +1,6 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { capturePnpm } from "./process.js";
 
 const BROWSER_INTERACTION = /\b(?:goto|click|fill|press|type|waitFor|expect)\s*\(/g;
 
@@ -81,18 +81,17 @@ function collectListedFiles(suite: PlaywrightListSuite, out: Set<string>) {
  * source of truth for `testIgnore` (nightly/heavy specs) and `grepInvert`, then balances
  * those active spec files across `shard`.
  */
-export function selectBalancedE2eShard(
+export async function selectBalancedE2eShard(
   shard: string,
   env: NodeJS.ProcessEnv,
   webDir = path.resolve("apps/web"),
-): string[] | null {
+): Promise<string[] | null> {
   const parsed = parseShard(shard);
   if (!parsed) return null;
 
-  const raw = execFileSync(
-    "pnpm",
+  const raw = await capturePnpm(
     ["--filter", "@rakazo/web", "exec", "playwright", "test", "--list", "--reporter=json"],
-    { env, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+    env,
   );
   const jsonStart = raw.indexOf("{");
   if (jsonStart < 0) return null;

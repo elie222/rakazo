@@ -260,7 +260,7 @@ async function main() {
           VITE_DEFAULT_UI_LOCALE: "en",
         };
         const balancedSpecs =
-          shard && !e2eSpec ? selectBalancedE2eShard(shard, playwrightEnv) : null;
+          shard && !e2eSpec && !e2eGrep ? await selectBalancedE2eShard(shard, playwrightEnv) : null;
         if (!balancedSpecs || balancedSpecs.length > 0) {
           await runProcess(
             "pnpm",
