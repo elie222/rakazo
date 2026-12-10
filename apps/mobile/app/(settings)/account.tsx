@@ -304,7 +304,7 @@ export default function Account() {
 
   async function handleSignOut() {
     // Never alongside a switch, which is parking and adopting sessions.
-    if (signOutStarted.current || accountSwitching.switching) return;
+    if (signOutStarted.current || !accountSwitching.canAct()) return;
     signOutStarted.current = true;
     if (!(await confirmUnsentSendLoss("sign-out"))) {
       signOutStarted.current = false;
@@ -506,7 +506,8 @@ export default function Account() {
               key="server"
               current={current}
               servers={servers}
-              disabled={signingOut || accountSwitching.switching}
+              switchLock={accountSwitching}
+              disabled={signingOut}
               onAddServer={() =>
                 openFromSettingsSheet(router, { pathname: "/server", params: { mode: "add" } })
               }
@@ -518,7 +519,8 @@ export default function Account() {
                 accessibilityLabel={t`Server`}
                 accessibilityValue={{ text: displaySavedServer(current) }}
                 chevron="down"
-                disabled={signingOut || accountSwitching.switching}
+                dimmed={accountSwitching.switching}
+                disabled={signingOut}
                 leading={icon({ ios: "server.rack", android: "server-outline" })}
                 title={t`Server`}
                 value={displaySavedServer(current)}

@@ -1,9 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNavigation } from "expo-router";
 import type { ReactNode } from "react";
-import { useRef } from "react";
 import { Alert } from "react-native";
-import { currentApiBase } from "../../lib/api/api";
 import { saveApiBase } from "../../lib/api/api-server";
 import { probeApiBase } from "../../lib/api/endpoint";
 import type { SavedServer } from "../../lib/api/saved-servers";
@@ -15,15 +13,17 @@ import {
   serverMenuEntries,
   serverMenuTarget,
 } from "../../lib/api/server-menu";
-import { currentSessionGeneration } from "../../lib/api/session";
-import { organizationSwitchEpoch } from "../../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../../lib/thread/send/unsent-send-warning";
 import { RowMenu } from "../ui/row-menu";
+import type { useAccountSwitching } from "./account-switching";
+
+type SwitchLock = Pick<ReturnType<typeof useAccountSwitching>, "run" | "canAct">;
 
 /** Wraps the Account screen's server row: switches saved servers or adds a custom server. */
 export function ServerRowMenu({
   current,
   servers,
+  switchLock,
   disabled = false,
   onAddServer,
   onSwitched,
@@ -31,6 +31,7 @@ export function ServerRowMenu({
 }: {
   current: string;
   servers: readonly SavedServer[];
+  switchLock: SwitchLock;
   disabled?: boolean;
   onAddServer: () => void;
   onSwitched?: () => void;
@@ -38,18 +39,9 @@ export function ServerRowMenu({
 }) {
   const { t } = useLingui();
   const navigation = useNavigation();
-  const busy = useRef(false);
 
-  const switchTo = async (target: SavedServer) => {
-    const generation = currentSessionGeneration();
-    const organizationEpoch = organizationSwitchEpoch();
-    const stillCurrent = () =>
-      navigation.isFocused() &&
-      currentApiBase() === current &&
-      currentSessionGeneration() === generation &&
-      organizationSwitchEpoch() === organizationEpoch;
-    busy.current = true;
-    try {
+  const switchTo = (target: SavedServer) =>
+    switchLock.run(async (stillCurrent) => {
       const listed = () =>
         stillCurrent() && serverMenuTarget(target.apiBase, savedServers()) === target;
       const probed = await probeApiBase(target.apiBase, fetch, target.headers);
@@ -60,12 +52,10 @@ export function ServerRowMenu({
       }
       if (!(await confirmUnsentSendLoss("server-switch")) || !listed()) return;
       const saved = await saveApiBase(probed.url, target.headers);
+      if (!navigation.isFocused()) return;
       if (saved.ok) onSwitched?.();
-      else if (navigation.isFocused()) Alert.alert(t`Could not switch servers`, saved.error);
-    } finally {
-      busy.current = false;
-    }
-  };
+      else Alert.alert(t`Could not switch servers`, saved.error);
+    });
 
   return (
     <RowMenu
@@ -73,7 +63,7 @@ export function ServerRowMenu({
         addServer: t`Add server…`,
       })}
       onAction={(action) => {
-        if (disabled || busy.current) return;
+        if (disabled || !switchLock.canAct()) return;
         if (action === ADD_SERVER) {
           onAddServer();
           return;

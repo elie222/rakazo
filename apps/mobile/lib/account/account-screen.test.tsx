@@ -58,6 +58,9 @@ const { element, account } = vi.hoisted(() => ({
       unknown
     >,
     push: vi.fn(),
+    dismissTo: vi.fn(),
+    focused: true,
+    saveApiBase: vi.fn(),
     approvals: { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: true },
     rules: [] as { id: string }[],
     messaging: { enabled: true },
@@ -123,34 +126,44 @@ vi.mock("@expo/ui/community/menu", () => ({
     onPressAction,
   }: {
     children?: ReactNode;
-    actions: Array<{ id: string; title: string }>;
+    actions: Array<{
+      id: string;
+      title: string;
+      subactions?: Array<{ id: string; title: string }>;
+    }>;
     onPressAction: (event: { nativeEvent: { event: string } }) => void;
   }) =>
     createElement(
       "div",
       null,
       children,
-      actions.map((action) =>
-        createElement(
-          "button",
-          {
-            key: action.id,
-            type: "button",
-            "data-menu-action": action.id,
-            onClick: () => onPressAction({ nativeEvent: { event: action.id } }),
-          },
-          action.title,
+      actions
+        .flatMap((action) => action.subactions ?? [action])
+        .map((action) =>
+          createElement(
+            "button",
+            {
+              key: action.id,
+              type: "button",
+              "data-menu-action": action.id,
+              onClick: () => onPressAction({ nativeEvent: { event: action.id } }),
+            },
+            action.title,
+          ),
         ),
-      ),
     ),
 }));
 vi.mock("expo-router", () => {
-  const router = { push: account.push, back: () => undefined };
+  const router = {
+    push: account.push,
+    dismissTo: account.dismissTo,
+    back: () => undefined,
+  };
   return {
     useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
-    useIsFocused: () => true,
+    useIsFocused: () => account.focused,
     useLocalSearchParams: () => ({}),
-    useNavigation: () => ({ isFocused: () => true }),
+    useNavigation: () => ({ isFocused: () => account.focused }),
     useRouter: () => router,
   };
 });
@@ -259,9 +272,14 @@ vi.mock("../../components/settings/settings-group", () => ({
     ),
   useStackedSettings: () => false,
 }));
-vi.mock("../api/api-server", async (importOriginal) => ({
-  ...(await importOriginal<typeof ApiServer>()),
-}));
+vi.mock("../api/api-server", async (importOriginal) => {
+  const original = await importOriginal<typeof ApiServer>();
+  return {
+    ...original,
+    saveApiBase: (...args: Parameters<typeof ApiServer.saveApiBase>) =>
+      account.saveApiBase(...args),
+  };
+});
 vi.mock("../api/api", async (importOriginal) => ({
   ...(await importOriginal<typeof Api>()),
   currentApiBase: () => "http://127.0.0.1:3100",
@@ -376,6 +394,7 @@ vi.mock("../auth/passkey", () => ({
 }));
 vi.mock("../spaces/organizations", () => ({
   activeOrganization: () => undefined,
+  organizationSwitchEpoch: () => 0,
   useOrganizations: () => ({ data: undefined }),
 }));
 vi.mock("../notifications/push", () => ({ registerPushToken: vi.fn() }));
@@ -1218,6 +1237,47 @@ it("shows the Server row in Account only when another server is saved or active"
     await act(async () => addServer!.click());
     expect(account.push).toHaveBeenCalledWith({ pathname: "/server", params: { mode: "add" } });
   } finally {
+    await removeSavedServer(custom);
+  }
+});
+
+it("blocks sign-out during a pending server switch and skips dismissing if Account loses focus", async () => {
+  const custom = "https://custom.example.test";
+  const save = deferred<{ ok: true }>();
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify({ json: { ok: true } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }),
+  );
+  account.saveApiBase.mockReset();
+  account.saveApiBase.mockImplementationOnce(() => save.promise);
+  account.dismissTo.mockReset();
+  account.focused = true;
+  await recordSavedServer(custom, {});
+  try {
+    const view = await renderAccount();
+    const serverItem = view.screen.querySelector(
+      `[data-menu-action="server:${custom}"]`,
+    ) as HTMLButtonElement | null;
+    expect(serverItem).not.toBeNull();
+    await act(async () => {
+      serverItem!.click();
+      await flush();
+    });
+    expect(account.saveApiBase).toHaveBeenCalledOnce();
+    await view.press("Sign out");
+    expect(signOut).not.toHaveBeenCalled();
+
+    account.focused = false;
+    await act(async () => {
+      save.resolve({ ok: true });
+      await flush();
+    });
+    expect(account.dismissTo).not.toHaveBeenCalled();
+  } finally {
+    account.focused = true;
+    fetchSpy.mockRestore();
     await removeSavedServer(custom);
   }
 });
