@@ -9,6 +9,7 @@ export async function saveLocalComputerHost(
   target: { origin: string; token: string },
   computerHost: "docker" | "this-mac",
   request: typeof fetch,
+  options?: { newGrant?: boolean },
 ): Promise<void> {
   const url = new URL(target.origin);
   if (
@@ -21,7 +22,9 @@ export async function saveLocalComputerHost(
   const response = await request(`${target.origin}${LOCAL_COMPUTER_HOST_PATH}`, {
     method: "POST",
     headers: { "content-type": "application/json", [LOCAL_SETTINGS_TOKEN_HEADER]: target.token },
-    body: JSON.stringify({ computerHost }),
+    body: JSON.stringify(
+      options?.newGrant === true ? { computerHost, newGrant: true } : { computerHost },
+    ),
     credentials: "omit",
     redirect: "error",
     signal: AbortSignal.timeout(10_000),
@@ -30,20 +33,22 @@ export async function saveLocalComputerHost(
 }
 
 type ComputerHost = "docker" | "this-mac";
+type HostSaveOptions = { newGrant?: boolean };
 
 /**
  * Saves the local computer choice in the order chosen, so a grant still saving never overwrites a
  * later revoke. `revoke` ends native access at once; the save follows it, so a slow server never
- * prolongs access, and `settled` runs whether or not either part fails.
+ * prolongs access, and `settled` runs whether or not either part fails. A fresh grant's mark stays
+ * with that queued save.
  */
 export function createLocalComputerChoice(deps: {
-  save: (computerHost: ComputerHost) => Promise<void>;
+  save: (computerHost: ComputerHost, options?: HostSaveOptions) => Promise<void>;
   revoke: () => Promise<void> | undefined;
   settled: () => void;
 }) {
   let saves: Promise<unknown> = Promise.resolve();
-  const persist = (computerHost: ComputerHost) => {
-    const saving = saves.catch(() => undefined).then(() => deps.save(computerHost));
+  const persist = (computerHost: ComputerHost, options?: HostSaveOptions) => {
+    const saving = saves.catch(() => undefined).then(() => deps.save(computerHost, options));
     saves = saving;
     return saving;
   };

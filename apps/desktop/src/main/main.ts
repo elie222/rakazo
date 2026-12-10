@@ -193,16 +193,23 @@ const passkeyRpIds = associatedPasskeyRpIds({
 });
 // Routes WebAuthn to the system passkey sheet (iCloud Keychain and other providers).
 if (passkeyRpIds.length > 0) app.configureWebAuthn({ platformPasskeys: true });
-async function saveHostChoice(computerHost: "docker" | "this-mac") {
+async function saveHostChoice(
+  computerHost: "docker" | "this-mac",
+  options?: { newGrant?: boolean },
+) {
   const origin = new URL(desktop.localStack.webUrl()).origin;
   const token = await readStackToken(stackDir(app.getPath("userData")));
   if (!token || !(await desktop.localStack.matchesDesiredStack({ forComputerAccess: true })))
     throw new Error(t("Local server is unavailable"));
-  await saveLocalComputerHost({ origin, token }, computerHost, (input, init) =>
-    net.fetch(input instanceof URL ? input.href : input, {
-      ...init,
-      bypassCustomProtocolHandlers: true,
-    }),
+  await saveLocalComputerHost(
+    { origin, token },
+    computerHost,
+    (input, init) =>
+      net.fetch(input instanceof URL ? input.href : input, {
+        ...init,
+        bypassCustomProtocolHandlers: true,
+      }),
+    options,
   );
 }
 const localComputerChoice = createLocalComputerChoice({
@@ -856,7 +863,7 @@ app.whenReady().then(async () => {
     "desktop.computer.requestAccess",
     createComputerAccessHandler({
       isSwitching: isSetupSaveInProgress,
-      persistHostChoice: () => persistHostChoice("this-mac"),
+      persistHostChoice: (options) => persistHostChoice("this-mac", options),
       installApplicationMenu,
       prepareAccess: prepareComputerAccess,
     }),

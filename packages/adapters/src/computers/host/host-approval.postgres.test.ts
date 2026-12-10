@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { bootstrapUserSpace, createDb, runAsSystem, runAsTenant } from "@rakazo/db";
+import {
+  bootstrapUserSpace,
+  createDb,
+  runAsSystem,
+  runAsTenant,
+  saveComputerHostChoice,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RunContext } from "../../runs/assembly/run-context.js";
 import { userComputerGate } from "../../runs/tools/run-tools-user-computer.js";
@@ -136,14 +142,10 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     );
   }
 
-  // The desktop route's write: apps/api/src/computers/local-settings.ts:77-81.
+  // The desktop route's write. A plain save and a fresh grant share this function.
   async function saveHost(selected: "docker" | "this-mac") {
     await runAsSystem("locally authorized computer host choice", () =>
-      prisma.deploymentSettings.upsert({
-        where: { id: "default" },
-        create: { id: "default", computerHost: selected },
-        update: { computerHost: selected },
-      }),
+      saveComputerHostChoice(prisma, { computerHost: selected }),
     );
   }
 
@@ -268,5 +270,37 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     await pause();
     await saveHost("this-mac");
     expect(await gate()).toBe("ask");
+  });
+
+  it("host-regrant-after-failed-revoke-asks-again", async () => {
+    await allowNotepad();
+    // Revoke ended native access, but saving docker failed, so the row is still this computer.
+    await pause();
+    await runAsSystem("locally authorized computer host choice", () =>
+      saveComputerHostChoice(prisma, { computerHost: "this-mac", newGrant: true }),
+    );
+    expect((await readHost()).computerHost).toBe("this-mac");
+    expect(await gate()).toBe("ask");
+    const turnedOn = await readHost();
+    if (!turnedOn.computerHostEnabledAt) {
+      throw new Error("fresh grant did not record when it turned on");
+    }
+    const approvedAt = new Date(
+      Math.max(turnedOn.computerHostEnabledAt.getTime(), turnedOn.updatedAt.getTime()),
+    );
+    await runAsSystem("record an allow after the fresh grant", () =>
+      prisma.externalEffect.create({
+        data: {
+          spaceId: run.spaceId,
+          runId: run.id,
+          kind: "user_computer_observe",
+          idempotencyKey: randomUUID(),
+          status: "completed",
+          request: { app: "Notepad" },
+          createdAt: approvedAt,
+        },
+      }),
+    );
+    expect(await gate()).toBe("allow");
   });
 });

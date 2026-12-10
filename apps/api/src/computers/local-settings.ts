@@ -3,10 +3,11 @@ import { sandboxKindCapabilities } from "@rakazo/adapters";
 import { LOCAL_COMPUTER_HOST_PATH, LOCAL_SETTINGS_TOKEN_HEADER } from "@rakazo/contracts";
 import { LOCAL_SIGNUP_COOKIE, localSignupKey } from "@rakazo/core/node/local-signup";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { runAsSystem, saveComputerHostChoice } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { Hono } from "hono";
 import { parse } from "hono/utils/cookie";
+import { z } from "zod";
 import { readBoundedBody } from "../http/http-body.js";
 
 export function validLocalSettingsToken(
@@ -31,6 +32,17 @@ export function localSignupAdmitter(stackToken: string) {
       parse(headers?.get("cookie") ?? "", LOCAL_SIGNUP_COOKIE)[LOCAL_SIGNUP_COOKIE],
     );
 }
+
+const plainComputerHost = z.object({
+  computerHost: z.enum(["docker", "this-mac"]),
+  newGrant: z.literal(false).optional(),
+});
+const freshComputerGrant = z.object({
+  computerHost: z.literal("this-mac"),
+  newGrant: z.literal(true),
+});
+/** Absent or false is a plain save. True is a fresh grant, and only of this computer. */
+const localComputerHostBody = z.union([freshComputerGrant, plainComputerHost]);
 
 /** Native host choice uses a local OS capability, never an app account. */
 export function mountLocalComputerHost(
@@ -63,22 +75,18 @@ export function mountLocalComputerHost(
     if (!offersHostComputer) return c.json({ error: "Unavailable" }, 403);
     const body = await readBoundedBody(c.req.raw, 1024);
     if (body === null) return c.json({ error: "Request too large" }, 413);
-    let computerHost: unknown;
+    let payload: unknown;
     try {
-      computerHost = JSON.parse(body).computerHost;
+      payload = JSON.parse(body);
     } catch {
-      /* invalid JSON */
+      payload = undefined;
     }
-    if (computerHost !== "docker" && computerHost !== "this-mac") {
-      return c.json({ error: "Invalid computer host" }, 400);
-    }
-    const selected = computerHost;
+    const choice = localComputerHostBody.safeParse(payload);
+    if (!choice.success) return c.json({ error: "Invalid computer host" }, 400);
     await runAsSystem("locally authorized computer host choice", () =>
-      deps.prisma.deploymentSettings.upsert({
-        where: { id: "default" },
-        create: { id: "default", computerHost: selected },
-        update: { computerHost: selected },
-      }),
+      choice.data.newGrant === true
+        ? saveComputerHostChoice(deps.prisma, { computerHost: "this-mac", newGrant: true })
+        : saveComputerHostChoice(deps.prisma, { computerHost: choice.data.computerHost }),
     );
     return c.json({ ok: true });
   });

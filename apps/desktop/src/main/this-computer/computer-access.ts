@@ -52,7 +52,7 @@ export function isManagedComputerRequest(event: IpcCaller): boolean {
 /** The `desktop.computer.requestAccess` handler: lets bots on the app-managed instance use this computer. */
 export function createComputerAccessHandler(deps: {
   isSwitching: () => boolean;
-  persistHostChoice: () => Promise<void>;
+  persistHostChoice: (options?: { newGrant?: boolean }) => Promise<void>;
   installApplicationMenu: () => void;
   prepareAccess: (valid: () => boolean) => Promise<void>;
 }): IpcHandler<"desktop.computer.requestAccess"> {
@@ -92,7 +92,7 @@ export function createComputerAccessHandler(deps: {
       desktop.hostComputer.activate(true);
       await desktop.hostComputer.grant();
       try {
-        await deps.persistHostChoice();
+        await deps.persistHostChoice({ newGrant: true });
       } catch (error) {
         await desktop.hostComputer.revoke();
         throw error;

@@ -21,6 +21,20 @@ describe("native computer host transport", () => {
     ).rejects.toThrow();
     expect(request).not.toHaveBeenCalled();
   });
+  it("marks a fresh grant and leaves a plain save unmarked", async () => {
+    const request = vi.fn(async () => new Response('{"ok":true}'));
+    await saveLocalComputerHost(target, "this-mac", request, { newGrant: true });
+    expect(request).toHaveBeenCalledWith(
+      `${target.origin}/api/desktop-settings/computer-host`,
+      expect.objectContaining({ body: '{"computerHost":"this-mac","newGrant":true}' }),
+    );
+    request.mockClear();
+    await saveLocalComputerHost(target, "this-mac", request, { newGrant: false });
+    expect(request).toHaveBeenCalledWith(
+      `${target.origin}/api/desktop-settings/computer-host`,
+      expect.objectContaining({ body: '{"computerHost":"this-mac"}' }),
+    );
+  });
   it("reports an unsuccessful save so native main can revoke a newly granted permission", async () => {
     await expect(
       saveLocalComputerHost(target, "this-mac", async () => new Response("", { status: 403 })),
@@ -80,5 +94,26 @@ describe("local computer choice", () => {
     grant.resolve();
     await Promise.all([granting, revoking]);
     expect(saved).toEqual(["this-mac", "docker"]);
+  });
+
+  it("keeps a marked grant ahead of a later revoke", async () => {
+    const saved: Array<{ host: string; newGrant: boolean | undefined }> = [];
+    const grant = deferred();
+    const choice = createLocalComputerChoice({
+      save: async (host, options) => {
+        if (host === "this-mac") await grant.promise;
+        saved.push({ host, newGrant: options?.newGrant });
+      },
+      revoke: async () => undefined,
+      settled: () => undefined,
+    });
+    const granting = choice.persist("this-mac", { newGrant: true });
+    const revoking = choice.revoke();
+    grant.resolve();
+    await Promise.all([granting, revoking]);
+    expect(saved).toEqual([
+      { host: "this-mac", newGrant: true },
+      { host: "docker", newGrant: undefined },
+    ]);
   });
 });
