@@ -138,8 +138,8 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
     async (ctx, call) => {
       const input = checkBackLaterArgs.safeParse(call.args);
       if (!input.success) return call.finish({ error: CHECK_BACK_LATER_ARGS_ERROR });
-      const { minutes } = input.data;
-      const scheduled = await scheduleAppCardCheck(ctx.deps, ctx.run, minutes);
+      const { minutes, about } = input.data;
+      const scheduled = await scheduleAppCardCheck(ctx.deps, ctx.run, { minutes, about });
       if (scheduled === "last") return call.finish({ error: CHECK_BACK_LATER_LAST });
       if (!scheduled) return call.finish({ error: CHECK_BACK_LATER_UNAVAILABLE });
       return call.finish({ ok: true, note: checkBackLaterScheduled(minutes) });

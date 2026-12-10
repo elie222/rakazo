@@ -168,10 +168,12 @@ describe("checking back on an app card's work", () => {
     clientNonce: "app-check:card-message:action-1:0",
   };
 
+  const CHECK = { minutes: 5, about: "the video job job-7" };
+
   it("records the next check for later, under the same card and action", async () => {
     const w = world();
     const before = Date.now();
-    expect(await scheduleAppCardCheck(w.deps, followUp, 5)).toBe("scheduled");
+    expect(await scheduleAppCardCheck(w.deps, followUp, CHECK)).toBe("scheduled");
     const wakeAt = w.created[0]?.wakeAt as Date;
     expect(w.created[0]).toMatchObject({
       clientNonce: "app-check:card-message:action-1:1",
@@ -183,6 +185,7 @@ describe("checking back on an app card's work", () => {
       expect.objectContaining({ payload: { runId: "follow-up" }, availableAt: wakeAt }),
     );
     expect(w.tasks[0]?.prompt).not.toContain("This is the last check");
+    expect(w.tasks[0]?.prompt).toContain("<note>\nthe video job job-7\n</note>");
   });
 
   it("stops after the last check, which tells the person instead of checking again", async () => {
@@ -191,14 +194,14 @@ describe("checking back on an app card's work", () => {
     await scheduleAppCardCheck(
       w.deps,
       { ...followUp, clientNonce: `app-check:card-message:action-1:${last - 1}` },
-      5,
+      CHECK,
     );
     expect(w.tasks[0]?.prompt).toContain("This is the last check");
     expect(
       await scheduleAppCardCheck(
         w.deps,
         { ...followUp, clientNonce: `app-check:card-message:action-1:${last}` },
-        5,
+        CHECK,
       ),
     ).toBe("last");
     expect(w.created).toHaveLength(1);
@@ -207,7 +210,7 @@ describe("checking back on an app card's work", () => {
   it("schedules nothing from a turn no card action started", async () => {
     const w = world();
     expect(
-      await scheduleAppCardCheck(w.deps, { ...followUp, clientNonce: "helper-result:x" }, 5),
+      await scheduleAppCardCheck(w.deps, { ...followUp, clientNonce: "helper-result:x" }, CHECK),
     ).toBeNull();
     expect(w.raw.prisma.$transaction).not.toHaveBeenCalled();
   });

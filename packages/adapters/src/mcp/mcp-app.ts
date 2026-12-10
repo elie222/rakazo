@@ -117,11 +117,14 @@ export function mcpAppViewResult(result: unknown): Record<string, unknown> {
     ...(_meta !== undefined ? { _meta } : {}),
   };
   if (fits(envelope)) return envelope;
+  // A failure stays a failure however much of it fits.
+  const failed = isError === true ? { isError } : {};
   const structured = {
     content: [],
     ...(structuredContent !== undefined ? { structuredContent } : {}),
+    ...failed,
   };
-  return fits(structured) ? structured : { content: [] };
+  return fits(structured) ? structured : { content: [], ...failed };
 }
 
 /** The call's arguments as the view receives them: whole when small, otherwise left out. */

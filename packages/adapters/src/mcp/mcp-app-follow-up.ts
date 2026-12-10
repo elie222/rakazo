@@ -217,7 +217,7 @@ export async function startAppCardFollowUp(
 export async function scheduleAppCardCheck(
   deps: Deps,
   run: { spaceId: string; userId: string; threadId: string; clientNonce: string | null },
-  minutes: number,
+  check: { minutes: number; about: string },
 ): Promise<"scheduled" | "last" | null> {
   const current = parseCheckNonce(run.clientNonce);
   if (!current) return null;
@@ -230,10 +230,11 @@ export async function scheduleAppCardCheck(
     (app) =>
       appCardCheckPrompt({
         server: app.server,
+        about: check.about,
         context: app.modelContext ?? "",
         remaining: APP_CARD_CHECKS_MAX - 1 - attempt,
       }),
-    new Date(Date.now() + minutes * 60_000),
+    new Date(Date.now() + check.minutes * 60_000),
   );
   return recorded ? "scheduled" : null;
 }
