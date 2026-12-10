@@ -24,9 +24,9 @@ import {
   COMPUTER_IMAGE,
   COMPUTER_IMAGE_CONTEXT_FILES,
   computerBridgeNameFor,
-  computerBrowserProxyPacMatches,
   computerComputeGpusMatch,
   computerDnsMatches,
+  computerEnvMatches,
   computerHomeStorage,
   computerMountsMatch,
   computerNetworkCreateOptions,
@@ -276,12 +276,18 @@ describe("graphical computer spec", () => {
     expect(env).toContain(`RAKAZO_BROWSER_PROXY_PAC_URL=${pac}`);
 
     // The environment is fixed at creation, so adding, changing or removing it replaces a computer.
-    expect(computerBrowserProxyPacMatches(unset, undefined)).toBe(true);
-    expect(computerBrowserProxyPacMatches(null, undefined)).toBe(true);
-    expect(computerBrowserProxyPacMatches(env, pac)).toBe(true);
-    expect(computerBrowserProxyPacMatches(unset, pac)).toBe(false);
-    expect(computerBrowserProxyPacMatches(env, undefined)).toBe(false);
-    expect(computerBrowserProxyPacMatches(env, "https://proxy.example.com/other.pac")).toBe(false);
+    expect(computerEnvMatches(unset, "RAKAZO_BROWSER_PROXY_PAC_URL", undefined)).toBe(true);
+    expect(computerEnvMatches(null, "RAKAZO_BROWSER_PROXY_PAC_URL", undefined)).toBe(true);
+    expect(computerEnvMatches(env, "RAKAZO_BROWSER_PROXY_PAC_URL", pac)).toBe(true);
+    expect(computerEnvMatches(unset, "RAKAZO_BROWSER_PROXY_PAC_URL", pac)).toBe(false);
+    expect(computerEnvMatches(env, "RAKAZO_BROWSER_PROXY_PAC_URL", undefined)).toBe(false);
+    expect(
+      computerEnvMatches(
+        env,
+        "RAKAZO_BROWSER_PROXY_PAC_URL",
+        "https://proxy.example.com/other.pac",
+      ),
+    ).toBe(false);
   });
 
   it("gives computers host GPUs only when configured", () => {

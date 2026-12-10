@@ -9,6 +9,7 @@ import {
 import type Docker from "dockerode";
 import type { ComputerGpu } from "./computer-gpu.js";
 import { BROWSER_GPU_ENV, computerGpuHostConfig } from "./computer-gpu.js";
+import { COMPUTER_HOME_LINKS_ENV } from "./computer-home-links.js";
 import type { ComputerLocale } from "./computer-locale.js";
 import { computerLocaleEnv } from "./computer-locale.js";
 
@@ -308,12 +309,13 @@ export function resolveComputerBrowserProxyPacUrl(
   return raw;
 }
 
-/** Whether a computer's environment carries the configured PAC URL (none configured: none set). */
-export function computerBrowserProxyPacMatches(
+/** Whether a computer's environment carries `key` with the desired value (none desired: unset). */
+export function computerEnvMatches(
   env: string[] | null | undefined,
+  key: string,
   desired?: string,
 ): boolean {
-  const prefix = `${BROWSER_PROXY_PAC_ENV}=`;
+  const prefix = `${key}=`;
   const have = (env ?? []).filter((entry) => entry.startsWith(prefix));
   if (desired === undefined) return have.length === 0;
   return have.length === 1 && have[0] === `${prefix}${desired}`;
@@ -707,6 +709,8 @@ export interface ComputerCreateInput {
   computeGpus?: number;
   /** PAC URL for the bot browser (see resolveComputerBrowserProxyPacUrl). */
   browserProxyPacUrl?: string;
+  /** Home links for start.sh (see resolveComputerHomeLinks). */
+  homeLinks?: string;
   locale?: ComputerLocale;
 }
 
@@ -743,6 +747,7 @@ export function containerCreateOptions(input: ComputerCreateInput) {
       ...(input.gpu ? [BROWSER_GPU_ENV] : []),
       ...computerLocaleEnv(input.locale),
       ...(input.browserProxyPacUrl ? [`${BROWSER_PROXY_PAC_ENV}=${input.browserProxyPacUrl}`] : []),
+      ...(input.homeLinks ? [`${COMPUTER_HOME_LINKS_ENV}=${input.homeLinks}`] : []),
     ],
     Labels: {
       "rakazo.managed": "true",

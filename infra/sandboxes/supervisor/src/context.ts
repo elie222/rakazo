@@ -7,6 +7,7 @@ import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import Docker from "dockerode";
 import { resolveComputerGpu } from "./computer-gpu.js";
+import { resolveComputerHomeLinks } from "./computer-home-links.js";
 import { computerImageEnsurer } from "./computer-image.js";
 import {
   assertComputerMountSources,
@@ -42,6 +43,7 @@ export const computerSubnets = resolveComputerSubnets();
 export const computerComputeGpus = resolveComputerComputeGpus();
 export const computerBrowserProxyPacUrl = resolveComputerBrowserProxyPacUrl();
 export const computerMounts = resolveComputerMounts(undefined, [dataDir, dockerSocketPath]);
+export const computerHomeLinks = resolveComputerHomeLinks();
 // Docker follows symlinks in a bind source, so also check where a locally visible source points.
 assertComputerMountSources(
   computerMounts.map((mount) => ({

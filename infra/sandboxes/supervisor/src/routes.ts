@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { computerControlEndpoint, controlDesktop } from "./computer-control.js";
 import { computerGpuMatches, resolveComputerGpu } from "./computer-gpu.js";
+import { COMPUTER_HOME_LINKS_ENV } from "./computer-home-links.js";
 import {
   computerLocaleFields,
   computerLocaleMatches,
@@ -17,14 +18,15 @@ import {
 } from "./computer-locale.js";
 import {
   assertComputerMountSources,
+  BROWSER_PROXY_PAC_ENV,
   COMPUTER_GID,
   COMPUTER_IMAGE,
   COMPUTER_UID,
   COMPUTER_USER,
   computerBridgeNameFor,
-  computerBrowserProxyPacMatches,
   computerComputeGpusMatch,
   computerDnsMatches,
+  computerEnvMatches,
   computerHomeStorage,
   computerMountsMatch,
   computerNetworkNameFor,
@@ -45,6 +47,7 @@ import {
   computerComputeGpus,
   computerDns,
   computerGpu,
+  computerHomeLinks,
   computerMounts,
   controlViaLoopback,
   dataDir,
@@ -274,7 +277,9 @@ app.post("/computers", async (c) => {
           // So are the owner's time zone and language.
           computerLocaleMatches(info.Config.Env, locale) &&
           // And the bot browser's proxy auto-config.
-          computerBrowserProxyPacMatches(info.Config.Env, computerBrowserProxyPacUrl) &&
+          computerEnvMatches(info.Config.Env, BROWSER_PROXY_PAC_ENV, computerBrowserProxyPacUrl) &&
+          // And the links made in its home.
+          computerEnvMatches(info.Config.Env, COMPUTER_HOME_LINKS_ENV, computerHomeLinks) &&
           controlPublishOk &&
           (!storage.homeVolume || homeVolumeMatches(info.HostConfig.Mounts, storage.homeVolume)) &&
           // A computer that cannot rejoin its network is replaced below instead.
@@ -341,6 +346,7 @@ app.post("/computers", async (c) => {
           gpu,
           computeGpus: computerComputeGpus,
           browserProxyPacUrl: computerBrowserProxyPacUrl,
+          homeLinks: computerHomeLinks,
           locale,
         });
         let container: Docker.Container | undefined;
