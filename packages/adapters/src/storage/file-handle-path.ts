@@ -1,9 +1,7 @@
 import { readlink } from "node:fs/promises";
-import { createRequire } from "node:module";
 import type { LibraryHandle } from "koffi";
+import koffi from "koffi";
 import { pathFromWindowsHandle } from "../providers/computer/desktop/desktop-sandbox-win32-path.js";
-
-const require = createRequire(import.meta.url);
 
 type KoffiFunction = ReturnType<LibraryHandle["func"]>;
 
@@ -20,17 +18,11 @@ export async function fileHandlePath(fd: number): Promise<string> {
   if (process.platform === "win32") {
     // Node descriptors belong to its own CRT. Looking them up in msvcrt.dll
     // can return an invalid or unrelated handle from a different descriptor table.
-    if (!getNodeHandle) {
-      const koffi = require("koffi") as typeof import("koffi");
-      getNodeHandle = koffi.load(null).func("intptr_t __cdecl uv_get_osfhandle(int fd)");
-    }
+    getNodeHandle ??= koffi.load(null).func("intptr_t __cdecl uv_get_osfhandle(int fd)");
     return pathFromWindowsHandle(getNodeHandle(fd) as number | bigint);
   }
   if (process.platform === "darwin") {
-    if (!getPath) {
-      const koffi = require("koffi") as typeof import("koffi");
-      getPath = koffi.load("/usr/lib/libSystem.B.dylib").func("int fcntl(int fd, int cmd, ...)");
-    }
+    getPath ??= koffi.load("/usr/lib/libSystem.B.dylib").func("int fcntl(int fd, int cmd, ...)");
     const buffer = Buffer.alloc(1024); // Darwin MAXPATHLEN
     const result = getPath(fd, 50 /* F_GETPATH */, "void *", buffer) as number;
     const end = buffer.indexOf(0);
