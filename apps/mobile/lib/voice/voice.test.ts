@@ -21,6 +21,7 @@ import {
   queueSpeech,
   resumeVoicePlayback,
   setCallAudio,
+  setCallEarpiece,
   setDictationAudio,
   speakQueue,
   speakText,
@@ -1071,6 +1072,7 @@ describe("call audio", () => {
       interruptionMode: "mixWithOthers",
       allowsRecording: true,
       shouldPlayInBackground: true,
+      shouldRouteThroughEarpiece: false,
     });
     vi.mocked(setAudioModeAsync).mockClear();
 
@@ -1307,6 +1309,26 @@ describe("call audio", () => {
 
     stopVoicePlayback();
     void reading;
+  });
+
+  it("routes a call to the earpiece on request, and starts the next call on the loudspeaker", async () => {
+    const routes = () =>
+      vi.mocked(setAudioModeAsync).mock.calls.map(([mode]) => mode.shouldRouteThroughEarpiece);
+    vi.mocked(setAudioModeAsync).mockClear();
+    await setCallEarpiece(true);
+    expect(setAudioModeAsync).not.toHaveBeenCalled();
+
+    await setCallAudio(true);
+    await setCallEarpiece(true);
+    await setCallEarpiece(false);
+    await setCallEarpiece(true);
+    expect(routes()).toEqual([false, true, false, true]);
+
+    await setCallAudio(false);
+    vi.mocked(setAudioModeAsync).mockClear();
+    await setCallAudio(true);
+    expect(routes()).toEqual([false]);
+    await setCallAudio(false);
   });
 
   it("keeps Android audio enabled after a call", async () => {

@@ -24,6 +24,7 @@ import {
   ensureVoiceConsent,
   queueSpeech,
   setCallAudio,
+  setCallEarpiece,
   speakText,
   stopSpeaking,
 } from "../voice/voice";
@@ -138,6 +139,7 @@ export function productionDeps({
       speakReply(botId, text, speechOwner, sessionCallId, requestContext, queue),
     stopSpeaking: () => stopSpeaking(speechOwner),
     audio: setCallAudio,
+    earpiece: setCallEarpiece,
     cue: playCallCue,
     waitSound: (action) => {
       if (action === "start") void bestEffort("start call wait sound", startWaitSound());

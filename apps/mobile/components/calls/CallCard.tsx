@@ -14,7 +14,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
 import { startCallBackground, stopCallBackground } from "../../lib/calls/call-background";
 import type { CallPhase } from "../../lib/calls/call-session";
-import { hangUp, toggleMute, toggleTranscript, useCallSession } from "../../lib/calls/call-session";
+import {
+  hangUp,
+  toggleEarpiece,
+  toggleMute,
+  toggleTranscript,
+  useCallSession,
+} from "../../lib/calls/call-session";
 import { useMobileTokens } from "../../lib/native/native";
 import { accountRpcQuery, queryClient } from "../../lib/query/query";
 import { getVoicePlaybackState, subscribeVoicePlayback } from "../../lib/voice/voice";
@@ -28,6 +34,8 @@ const BARS = [9, 15, 21, 15, 9];
 const TRANSCRIPT_LINES = 4;
 const START_RETRY_MS = 3000;
 const START_ATTEMPTS = 20;
+// An iPad has no earpiece to route to.
+const HAS_EARPIECE = !(Platform.OS === "ios" && Platform.isPad);
 
 /** Fallback until the native call service owns the call. */
 function KeepCallAwake() {
@@ -165,6 +173,16 @@ export function CallCard() {
           border={tokens.border}
           onPress={toggleTranscript}
         />
+        {HAS_EARPIECE ? (
+          <RoundButton
+            label={call.earpiece ? t`Use speaker` : t`Use earpiece`}
+            ios={call.earpiece ? "speaker" : "speaker.wave.2"}
+            android={call.earpiece ? "volume-low-outline" : "volume-high-outline"}
+            color={tokens.foreground}
+            border={tokens.border}
+            onPress={toggleEarpiece}
+          />
+        ) : null}
         <RoundButton
           label={call.muted ? t`Unmute` : t`Mute`}
           ios={call.muted ? "mic.slash" : "mic"}
@@ -329,7 +347,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   initialText: { fontSize: 13, fontWeight: "600" },
-  actions: { flexDirection: "row", justifyContent: "center", gap: 12, marginTop: 12 },
+  actions: { flexDirection: "row", justifyContent: "center", gap: 6, marginTop: 12 },
   buttonFallback: { borderWidth: StyleSheet.hairlineWidth },
   transcript: { marginTop: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, gap: 5 },
   line: { ...typeScale.secondary, writingDirection: "auto" },

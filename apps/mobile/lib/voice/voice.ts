@@ -154,6 +154,8 @@ const DICTATION_AUDIO = { playsInSilentMode: true, allowsRecording: true } as co
 
 let audioDisabled = false;
 let onCall = false;
+/** The caller chose the earpiece over the loudspeaker; each call starts on the loudspeaker. */
+let callEarpiece = false;
 let dictating = false;
 let audioModeChange: Promise<void> = Promise.resolve();
 
@@ -191,13 +193,18 @@ export function callAudioActive(): boolean {
   return onCall;
 }
 
+function callAudioMode() {
+  return { ...CALL_AUDIO, shouldRouteThroughEarpiece: callEarpiece };
+}
+
 export function setCallAudio(active: boolean): Promise<void> {
   onCall = active;
+  if (!active) callEarpiece = false;
   return changeAudioMode(async () => {
     if (onCall !== active) return;
     if (active) {
       await activateAudio();
-      await setAudioModeAsync(CALL_AUDIO);
+      await setAudioModeAsync(callAudioMode());
       return;
     }
     if (dictating) {
@@ -209,6 +216,16 @@ export function setCallAudio(active: boolean): Promise<void> {
     if (Platform.OS === "ios" && !onCall && playback.status === "idle") {
       await releaseAudio();
     }
+  });
+}
+
+/** Routes call audio to the earpiece or back to the loudspeaker, for the call in progress. */
+export function setCallEarpiece(earpiece: boolean): Promise<void> {
+  if (!onCall) return Promise.resolve();
+  callEarpiece = earpiece;
+  return changeAudioMode(async () => {
+    if (!onCall || callEarpiece !== earpiece) return;
+    await setAudioModeAsync(callAudioMode());
   });
 }
 
