@@ -164,7 +164,8 @@ export function CompatibleEndpointForm({
             disabled={probing}
             onPress={() => {
               setTypingAt(baseUrl);
-              onSelectModel("");
+              // A typed id the server did not list is kept for editing.
+              if (compatibleRows.includes(modelId)) onSelectModel("");
               onToggleModelPicker();
             }}
             style={({ pressed }) => [
