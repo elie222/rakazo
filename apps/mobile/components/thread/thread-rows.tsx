@@ -58,7 +58,8 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       openBot: (id, name) => rowActionsRef.current.openBot(id, name),
       openComputer: (id, name) => rowActionsRef.current.openComputer(id, name),
       previewFile: (artifactId) => rowActionsRef.current.previewFile(artifactId),
-      previewImage: (target, gallery) => rowActionsRef.current.previewImage(target, gallery),
+      previewImage: (target, gallery, messageId) =>
+        rowActionsRef.current.previewImage(target, gallery, messageId),
       jump: (id) => rowActionsRef.current.jump(id),
       dismissChoice: (id, question) => rowActionsRef.current.dismissChoice(id, question),
       openPeerChat: (peer) => rowActionsRef.current.openPeerChat(peer),

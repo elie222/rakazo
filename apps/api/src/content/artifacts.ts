@@ -214,6 +214,7 @@ export async function storeOwnedArtifact(
     bytes: Uint8Array;
     clientNonce?: string;
     expectedThreadId?: string;
+    expectedMemberUserId?: string | null;
     standalone?: boolean;
   },
   /** A file the store already holds, from a direct upload; `bytes` is then unused. */
@@ -224,9 +225,12 @@ export async function storeOwnedArtifact(
   const storedName = attachmentStoredName(input.name, mimeType);
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   // A file sent to a private bot belongs to the sender's own chat with it.
-  const memberUserId = input.groupId
-    ? null
-    : await privateMemberFor(deps.prisma, actor, input.botId);
+  const memberUserId =
+    input.expectedMemberUserId !== undefined
+      ? input.expectedMemberUserId
+      : input.groupId
+        ? null
+        : await privateMemberFor(deps.prisma, actor, input.botId);
   const saved = held ?? (await deps.artifacts.put({ name: storedName, mimeType, bytes }, context));
   const hash = held?.sha256 ?? createHash("sha256").update(bytes).digest("hex");
   return persistOwnedArtifactRow(
@@ -387,7 +391,7 @@ export function createdArtifact(row: Prisma.ArtifactGetPayload<Record<string, ne
  * (not a group's) or the group's. A reply's kept screenshot is for the bot's own later runs, never
  * for a person's client.
  */
-async function findClientArtifact(
+export async function findClientArtifact(
   prisma: PrismaClient,
   actor: Actor,
   input: { artifactId: string; botId?: string; groupId?: string },

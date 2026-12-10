@@ -4,6 +4,7 @@ import {
   ACCOUNT_EXPORT_PAGE_PATH,
   ACCOUNT_IMPORT_PAGE_PATH,
   attachmentMaxBytes,
+  attachmentMaxCount,
 } from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError } from "@rakazo/core";
 import {
@@ -15,6 +16,7 @@ import {
 } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import { exportBotManifest } from "../bots/bot-export.js";
+import { markUpArtifact } from "../content/artifact-markup.js";
 import { beginDirectUpload, completeDirectUpload } from "../content/artifact-upload.js";
 import {
   createOwnedArtifact,
@@ -133,6 +135,24 @@ export function contentRoutes(ctx: RouterContext) {
           if (error instanceof IsolationError) throw error;
           throw error;
         }
+      }),
+      markUp: authed.artifacts.markUp.handler(async ({ context, input }) => {
+        const target = input.botId
+          ? await repos.getBot(context.actor, input.botId)
+          : await groupRepos.getGroupTarget(context.actor, input.groupId!);
+        const botId = "members" in target ? target.members[0]?.bot.id : target.id;
+        if (!botId) throw new IsolationError();
+        assertShownThread({ threadId: target.thread?.id ?? "" }, input.expectedThreadId);
+        return markUpArtifact(
+          {
+            ...deps,
+            maxUploadSizeBytes: attachmentMaxBytes(deps.env),
+            maxAttachmentsPerMessage: attachmentMaxCount(deps.env),
+          },
+          context.actor,
+          { ...input, botId },
+          context.signal,
+        );
       }),
       getById: authed.artifacts.getById.handler(async ({ context, input }) => {
         return getSpaceArtifactById(

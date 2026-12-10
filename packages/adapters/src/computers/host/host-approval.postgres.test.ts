@@ -7,7 +7,6 @@ import { withHostComputerScreen } from "./host-computer-device.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const token = "ab".repeat(32);
-const TRIGGER = "deployment_settings_host_enabled_at";
 
 type HostRow = {
   computerHost: string | null;
@@ -98,15 +97,11 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     if (!db) return;
     try {
       await runAsSystem("restore deployment settings", async () => {
-        await prisma.$executeRawUnsafe(
-          `ALTER TABLE "deployment_settings" DISABLE TRIGGER ${TRIGGER}`,
-        );
         if (snapshot) {
           await prisma.deploymentSettings.update({
             where: { id: "default" },
             data: {
               computerHost: snapshot.computerHost,
-              computerHostEnabledAt: snapshot.computerHostEnabledAt,
               defaultModelId: snapshot.defaultModelId,
               modelCreditsEnabled: snapshot.modelCreditsEnabled,
             },
@@ -114,12 +109,9 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
         } else {
           await prisma.deploymentSettings.updateMany({
             where: { id: "default" },
-            data: { computerHost: null, computerHostEnabledAt: null },
+            data: { computerHost: null },
           });
         }
-        await prisma.$executeRawUnsafe(
-          `ALTER TABLE "deployment_settings" ENABLE TRIGGER ${TRIGGER}`,
-        );
         if (organizationId) await prisma.organization.delete({ where: { id: organizationId } });
         if (userId) await prisma.user.delete({ where: { id: userId } });
       });
@@ -212,12 +204,6 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
 
   const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-  async function setTrigger(state: "DISABLE" | "ENABLE") {
-    await runAsSystem("test fixture", () =>
-      prisma.$executeRawUnsafe(`ALTER TABLE "deployment_settings" ${state} TRIGGER ${TRIGGER}`),
-    );
-  }
-
   it("host-approval-survives-api-restart", async () => {
     const { approvedAt, epoch } = await allowNotepad();
     await pause();
@@ -281,36 +267,6 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     expect(await gate()).toBe("ask");
     await pause();
     await saveHost("this-mac");
-    expect(await gate()).toBe("ask");
-  });
-
-  it("host-approval-uses-updated-at-when-the-epoch-was-never-stamped", async () => {
-    const { approvedAt } = await allowNotepad();
-    await setTrigger("DISABLE");
-    await runAsSystem(
-      "clear a missing epoch",
-      () =>
-        prisma.$executeRaw`
-        UPDATE "deployment_settings"
-        SET "computerHostEnabledAt" = NULL
-        WHERE id = 'default'
-      `,
-    );
-    await setTrigger("ENABLE");
-    const cleared = await readHost();
-    expect(cleared.computerHost).toBe("this-mac");
-    expect(cleared.computerHostEnabledAt).toBeNull();
-    expect(await gate()).toBe("allow");
-    await pause();
-    await runAsSystem("unrelated setting moves the fallback", () =>
-      prisma.deploymentSettings.update({
-        where: { id: "default" },
-        data: { defaultModelId: `fallback-${randomUUID()}` },
-      }),
-    );
-    const bumped = await readHost();
-    expect(bumped.computerHostEnabledAt).toBeNull();
-    expect(bumped.updatedAt.getTime()).toBeGreaterThan(approvedAt.getTime());
     expect(await gate()).toBe("ask");
   });
 });

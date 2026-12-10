@@ -6,7 +6,7 @@ import type {
   RoutineEventTrigger,
   RoutineEventWhere,
 } from "@rakazo/contracts";
-import { ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
+import { RESTOCK_VARIANT_MAX, ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
 import { mcpEventLabel } from "@rakazo/core/routine-presets";
 import { routineEventFieldText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
@@ -74,15 +74,27 @@ export function WatchTriggerCard({
   const collapsed = configured && !(editingTrigger ?? !savedMcp);
   const filters = collapsed ? mcpFilterSummary(watch, event.argumentFields) : null;
   const checkedAt = state ? new Date(state.checkedAt).toLocaleString(i18n.locale || "en") : "";
+  const restock = state?.restock;
+  const stock = !restock
+    ? ""
+    : restock.availability === "available"
+      ? t`In stock`
+      : restock.availability === "unavailable"
+        ? t`Out of stock`
+        : t`Stock unknown`;
   const status = !state
     ? null
     : state.outcome === "failed"
       ? t`Check failed: ${state.detail ?? ""}`
-      : state.outcome === "changed"
-        ? t`Last check ${checkedAt}: changed`
-        : state.outcome === "unchanged" && state.detail
-          ? t`Last check ${checkedAt}: ${state.detail}`
-          : t`Last check ${checkedAt}: no changes`;
+      : restock
+        ? restock.price
+          ? t`Last check ${checkedAt}: ${stock}, ${restock.price}`
+          : t`Last check ${checkedAt}: ${stock}`
+        : state.outcome === "changed"
+          ? t`Last check ${checkedAt}: changed`
+          : state.outcome === "unchanged" && state.detail
+            ? t`Last check ${checkedAt}: ${state.detail}`
+            : t`Last check ${checkedAt}: no changes`;
   return (
     <div className="rounded-xl border border-border p-3" data-testid="routine-watch-card">
       <div className="flex items-center gap-2.5 px-0.5">
@@ -144,6 +156,7 @@ export function WatchTriggerCard({
             options={[
               { value: "files", label: t`Files or folders on the computer` },
               { value: "http", label: t`An HTTPS endpoint` },
+              { value: "restock", label: t`A product restock` },
               { value: "command", label: t`A command's output` },
               { value: "tool", label: t`An integration tool` },
               { value: "mcp", label: t`An MCP event` },
@@ -167,15 +180,36 @@ export function WatchTriggerCard({
               className="font-mono text-body-sm"
             />
           ) : null}
-          {watch.kind === "http" ? (
+          {watch.kind === "http" || watch.kind === "restock" ? (
             <Input
               aria-label={t`HTTPS URL`}
               type="url"
-              placeholder="https://example.com/status"
+              placeholder={
+                watch.kind === "restock"
+                  ? "https://example.com/products/item"
+                  : "https://example.com/status"
+              }
               value={watch.url}
               onChange={(e) => onChange({ ...watch, url: e.target.value })}
               className="font-mono text-body-sm"
             />
+          ) : null}
+          {watch.kind === "restock" ? (
+            <label
+              htmlFor={`${id}-variant`}
+              className="block space-y-1.5 text-body text-muted-foreground"
+            >
+              <span>
+                <Trans>Variant (optional)</Trans>
+              </span>
+              <Input
+                id={`${id}-variant`}
+                placeholder="Blue / M"
+                maxLength={RESTOCK_VARIANT_MAX}
+                value={watch.variant}
+                onChange={(e) => onChange({ ...watch, variant: e.target.value })}
+              />
+            </label>
           ) : null}
           {watch.kind === "tool" ? (
             <>
@@ -230,7 +264,7 @@ export function WatchTriggerCard({
               <Trans>minutes</Trans>
             </label>
           ) : null}
-          {watch.kind !== "files" && watch.kind !== "mcp" ? (
+          {watch.kind !== "files" && watch.kind !== "mcp" && watch.kind !== "restock" ? (
             <label
               htmlFor={`${id}-track`}
               className="block space-y-1.5 text-body text-muted-foreground"

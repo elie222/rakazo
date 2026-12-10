@@ -401,6 +401,12 @@ export function routinesRoutes(ctx: RouterContext) {
           watch?.kind === "mcp" &&
           previousWatch?.kind === "mcp" &&
           stableStringify(watch.mcpEvent) === stableStringify(previousWatch.mcpEvent);
+        // A restock watch of the same page and variant keeps the stock it last saw.
+        const sameRestockTarget =
+          watch?.kind === "restock" &&
+          previousWatch?.kind === "restock" &&
+          watch.url === previousWatch.url &&
+          watch.variant === previousWatch.variant;
         if (input.watch && !sameMcpEvent) await validateWatch(input.watch, context.actor, bot);
         if (
           crons.length === 0 &&
@@ -575,7 +581,9 @@ export function routinesRoutes(ctx: RouterContext) {
               ...(input.watch === undefined
                 ? {}
                 : { watch: (input.watch as Prisma.InputJsonValue | null) ?? Prisma.DbNull }),
-              ...(watchChanged && !sameMcpEvent ? { watchState: Prisma.DbNull } : {}),
+              ...(watchChanged && !sameMcpEvent && !sameRestockTarget
+                ? { watchState: Prisma.DbNull }
+                : {}),
               ...(writesSchedule ? { nextRunAt } : {}),
               ...(endChanged ? { endsAt } : {}),
             },

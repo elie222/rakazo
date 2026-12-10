@@ -1,5 +1,15 @@
 import type { AdapterContext } from "../types.js";
 
+/** Optional object-storage operations used to hand a browser a signed upload. */
+export interface SignedObjectStorage {
+  /** The size and last write of one object, or undefined when it does not exist. */
+  stat?(key: string): Promise<{ size: number; lastModified: Date } | undefined>;
+  signUpload?(
+    key: string,
+    options: { size: number; contentType: string; expiresInSeconds: number },
+  ): Promise<{ url: string; headers: Record<string, string> }>;
+}
+
 /** Files a browser sends straight to storage, so they never pass through the API as base64. */
 export interface DirectArtifactUpload {
   /** The most one direct upload may hold. */

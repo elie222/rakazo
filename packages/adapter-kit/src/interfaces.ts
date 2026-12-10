@@ -55,7 +55,6 @@ import type {
   ConnectorEvent,
   ConnectorTool,
 } from "./connectors.js";
-import type { DirectArtifactUpload } from "./uploads/direct-upload.js";
 import type {
   MemoryCapabilities,
   MemoryCommitRequest,
@@ -95,6 +94,7 @@ import type {
   SecretRecord,
 } from "./stores.js";
 import type { AdapterContext, AdapterDescriptor } from "./types.js";
+import type { DirectArtifactUpload, SignedObjectStorage } from "./uploads/direct-upload.js";
 import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
@@ -631,7 +631,7 @@ export interface RemoteDiskProvider {
  * A bucket of opaque objects on an S3-compatible service (or a test fake). Only the API and
  * worker hold one; sandboxes never receive its credentials or object URLs.
  */
-export interface ObjectStorage {
+export interface ObjectStorage extends SignedObjectStorage {
   /** Writes the whole stream as one object, replacing any object with that key. */
   put(key: string, body: AsyncIterable<Uint8Array>): Promise<void>;
   /** Throws when the object does not exist. */
@@ -639,12 +639,6 @@ export interface ObjectStorage {
   list(prefix: string): AsyncIterable<{ key: string; lastModified: Date }>;
   /** Missing keys are not an error. */
   delete(keys: readonly string[]): Promise<void>;
-  /** The size and last write of one object, or undefined when it does not exist. */
-  stat?(key: string): Promise<{ size: number; lastModified: Date } | undefined>;
-  signUpload?(
-    key: string,
-    options: { size: number; contentType: string; expiresInSeconds: number },
-  ): Promise<{ url: string; headers: Record<string, string> }>;
 }
 /** Identifies the data key being wrapped; implementations bind it into the wrap. */
 export interface KeyWrapContext {
@@ -672,7 +666,6 @@ export interface KeyProvider {
 
 export interface ArtifactStore {
   describe(): AdapterDescriptor<{ stream: boolean }>;
-  /** Present when the store can take files straight from a browser. */
   readonly directUpload?: DirectArtifactUpload;
   put(artifact: ArtifactPut, context: AdapterContext): Promise<{ id: string; hash: string }>;
   /** Store bytes from an async stream without buffering the full artifact in memory. */
@@ -685,8 +678,6 @@ export interface ArtifactStore {
   getStream(id: string, context: AdapterContext): AsyncIterable<Uint8Array>;
   /** Read the complete original within the plaintext byte limit, or reject. */
   getBounded?(id: string, context: AdapterContext, maxBytes: number): Promise<Uint8Array>;
-  /** Decrypts without holding the whole file. Absent stores are read with `get`. */
-  open?(id: string, context: AdapterContext): AsyncIterable<Uint8Array>;
   remove(id: string, context: AdapterContext): Promise<void>;
 }
 
@@ -898,6 +889,14 @@ export interface MessagingSurface {
     options: { before: string; limit: number },
     context: AdapterContext,
   ): Promise<MessagingInboundMessage[]>;
+  /** A link that opens message `handle`, or null when the platform cannot find one. */
+  getMessageLink?(
+    threadId: string,
+    handle: string,
+    context: AdapterContext,
+  ): Promise<string | null>;
+  /** Delete message `handle` this bot posted; false when the platform cannot delete. */
+  deleteMessage?(threadId: string, handle: string, context: AdapterContext): Promise<boolean>;
   /**
    * Start eagerly. Adapters that pull updates themselves (Telegram polling when no public
    * webhook URL is reachable) otherwise never start until a webhook or send touches them.

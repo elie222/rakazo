@@ -120,6 +120,20 @@ describe("dispatchTool audit outcomes", () => {
     expect(ctx.state.tainted).toBe(true);
   });
 
+  it.each([
+    [{ ok: true, message_id: "out-1" }, true],
+    [{ error: "The chat app rejected sharing that reply." }, undefined],
+  ])(
+    "marks the run answered only by a replayed broadcast that went out: %j",
+    async (result, sent) => {
+      const ctx = dispatchContext(false);
+      vi.mocked(gateToolCall).mockResolvedValueOnce({ result, replayed: true } as never);
+      await applyTool(ctx as never, "broadcast_team_chat_reply", { message: "Shipped" }, "call-1");
+
+      expect((ctx.state as { teamChatBroadcastSent?: boolean }).teamChatBroadcastSent).toBe(sent);
+    },
+  );
+
   it("restores staged routine decisions when it replays a successful approval receipt", async () => {
     const base = dispatchContext(false);
     const ctx = {
