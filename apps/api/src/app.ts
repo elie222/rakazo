@@ -872,11 +872,13 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountExportRoutes(app, { prisma, auth, artifacts, home, sessionActor, env });
   mountArtifactHttpRoutes(app, routerDeps, sessionActor, env);
   mountVoiceHttpRoutes(app, { prisma, secrets, env }, (c) => sessionActor(c.req.raw), env);
-  mountAccountImportRoute(
-    app,
-    { ...spaceDeletionDeps, maxArtifactBytes: env.maxUploadSizeBytes, realtime },
-    sessionActor,
-  );
+  const accountImport = {
+    ...spaceDeletionDeps,
+    maxArtifactBytes: env.maxUploadSizeBytes,
+    userStorageLimitBytes: env.userStorageLimitBytes,
+    realtime,
+  };
+  mountAccountImportRoute(app, accountImport, sessionActor);
   if (meetingProvider) mountMeetingWebhook(app, meetings);
   meetingMedia?.mount(app);
   if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);
@@ -888,11 +890,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       jobs,
       ...env.inboundEmail,
       storeAttachment: ({ spaceId, userId, ...input }) =>
-        storeInboundAttachment(
-          { prisma, artifacts, maxUploadSizeBytes: env.maxUploadSizeBytes },
-          { spaceId, userId },
-          input,
-        ),
+        storeInboundAttachment({ prisma, artifacts, ...env }, { spaceId, userId }, input),
     });
   }
   if (billing && billingProvider) {

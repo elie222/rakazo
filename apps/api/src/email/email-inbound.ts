@@ -6,16 +6,14 @@ import {
   ownerChatThreadId,
   readInboundEmail,
   resolveInboundThread,
+  storageFullFileLine,
   storedRoutinesStartedBy,
+  unavailableFileLine,
 } from "@rakazo/adapters";
 import type { RoutineEmailSenders } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
-import {
-  AttachmentValidationError,
-  INBOUND_ROUTINE_MAX,
-  sanitizeMessagingLabel,
-} from "@rakazo/core";
+import { AttachmentValidationError, INBOUND_ROUTINE_MAX, StorageFullError } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import type { EmailAttachment, ThreadEvents } from "@rakazo/db";
 import {
@@ -292,7 +290,11 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   );
   const unavailable = saved.files
     .filter((file) => !file.artifactId)
-    .map((file) => `[file: ${sanitizeMessagingLabel(file.name)} (unavailable)]`);
+    .map((file) =>
+      "reason" in file && file.reason === "storage-full"
+        ? storageFullFileLine(file.name)
+        : unavailableFileLine(file.name),
+    );
   const name = email.from.name.slice(0, HEADER_MAX_CHARS);
   const payload = {
     id: saved.id,
@@ -511,12 +513,13 @@ async function storeAttachments(
     } catch (error) {
       // A storage or database failure is temporary: fail the request so the relay retries.
       // Files already stored are found again by their nonces, never stored twice.
-      if (!(error instanceof AttachmentValidationError)) throw error;
+      if (!(error instanceof AttachmentValidationError || error instanceof StorageFullError))
+        throw error;
       if (file.inline) continue;
       getLogger().warn("email attachment was not stored", {
         reason: error instanceof Error ? error.message : String(error),
       });
-      files.push({ name });
+      files.push(error instanceof StorageFullError ? { name, reason: "storage-full" } : { name });
     }
   }
   return files;

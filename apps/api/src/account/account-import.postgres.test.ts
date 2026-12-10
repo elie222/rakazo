@@ -11,6 +11,7 @@ import type {
 import { LocalAgentHomeStore } from "@rakazo/adapters";
 import type { AccountExportRecord, Actor } from "@rakazo/contracts";
 import { PAGE_SOURCE_MAX_BYTES } from "@rakazo/contracts";
+import { StorageFullError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, createOrganizationForUser } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -369,7 +370,7 @@ describePostgres("account import (PostgreSQL)", () => {
         },
       ]),
     );
-  const runImport = (bytes: Uint8Array, importer = actor) =>
+  const runImport = (bytes: Uint8Array, importer = actor, userStorageLimitBytes?: number) =>
     importAccount(
       {
         prisma,
@@ -380,6 +381,7 @@ describePostgres("account import (PostgreSQL)", () => {
         memoryProviders: { resolve: async () => null },
         dataDir: root,
         maxArtifactBytes: 1024 * 1024,
+        ...(userStorageLimitBytes === undefined ? {} : { userStorageLimitBytes }),
       },
       importer,
       chunked(bytes),
@@ -881,6 +883,49 @@ describePostgres("account import (PostgreSQL)", () => {
       ),
     );
     await expect(runImport(bytes)).rejects.toBeInstanceOf(AccountImportError);
+    expect(await ownedSpaceIds()).toEqual(before);
+    expect(stored.size).toBe(blobs);
+  });
+
+  it("refuses an import whose files fit one by one but not together", async () => {
+    const before = await ownedSpaceIds();
+    const blobs = stored.size;
+    const child = sourceRecords().find(
+      (record) => record.type === "bot" && record.id === "src-bot-child",
+    );
+    if (child?.type !== "bot") throw new Error("fixture bot");
+    const artifact = (id: string, name: string) => ({
+      type: "artifact" as const,
+      id,
+      botId: "src-bot-child",
+      groupId: null,
+      name,
+      description: null,
+      mimeType: "text/plain",
+      size: 60,
+      hash: "ignored",
+      rootArtifactId: null,
+      version: 1,
+      createdAt: at,
+    });
+    const bytes = buildArchive(
+      exportFiles(manifestFor([{ id: "src-limit", name: "Limited" }]), [
+        {
+          id: "src-limit",
+          records: [
+            { ...child, parentBotId: null, sectionId: null },
+            artifact("limit-a", "a.txt"),
+            artifact("limit-b", "b.txt"),
+          ],
+          artifacts: [
+            ["limit-a", "a".repeat(60)],
+            ["limit-b", "b".repeat(60)],
+          ],
+        },
+      ]),
+    );
+    // 60 and 60 each fit in 100; together they do not. Nothing from the import remains.
+    await expect(runImport(bytes, actor, 100)).rejects.toBeInstanceOf(StorageFullError);
     expect(await ownedSpaceIds()).toEqual(before);
     expect(stored.size).toBe(blobs);
   });

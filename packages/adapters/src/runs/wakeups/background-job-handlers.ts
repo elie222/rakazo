@@ -132,6 +132,7 @@ export function createBackgroundJobHandlers(deps: {
   /** Absent where telephony is not configured; a call's recovery job is then dropped. */
   phoneCalls?: PhoneCallService;
   maxUploadSizeBytes?: number;
+  userStorageLimitBytes?: number;
   /** Sends a lifecycle mail; absent where account mail is not configured, and the job is dropped. */
   meetingCalendarSync?: (job: BackgroundJobPayloads["meeting.calendar-sync"]) => Promise<void>;
   pageRevisionWork?: (requestId: string, attempt?: BackgroundJobAttempt) => Promise<void>;

@@ -37,6 +37,7 @@ import {
   useStackedSettings,
 } from "../../components/settings/settings-group";
 import { SpendingLimitRow, useSpendingStatus } from "../../components/settings/spending-limit-row";
+import { StorageUsageGroup } from "../../components/settings/storage-usage-group";
 import { AppMark } from "../../components/ui/app-mark";
 import { RowMenu } from "../../components/ui/row-menu";
 import { currentApiBase, rpc } from "../../lib/api/api";
@@ -389,6 +390,7 @@ export default function Account() {
               {mediaRow}
             </SettingsGroup>
             {planGroups}
+            <StorageUsageGroup />
             {usageModels}
           </>
         ) : null}
@@ -430,6 +432,7 @@ export default function Account() {
           {focus !== "usage" ? creditsRow : null}
         </SettingsGroup>
         {focus !== "usage" ? planGroups : null}
+        {focus !== "usage" ? <StorageUsageGroup /> : null}
 
         <SettingsGroup>{shortcuts.map(settingsLink)}</SettingsGroup>
 

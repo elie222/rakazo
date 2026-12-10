@@ -1,7 +1,7 @@
 import type { AgentRunRequest, AgentToolCompletion } from "@rakazo/adapter-kit";
 import type { ToolStepCall } from "@rakazo/contracts";
 import { storedImageMimeType } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import { redactSecrets, StorageFullError } from "@rakazo/core";
 import { isForeignKeyViolation } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { redactToolArgsForReview } from "../../approvals/auto-review.js";
@@ -299,7 +299,11 @@ export async function saveLatestStepScreenshot(ctx: RunContext): Promise<void> {
   if (!shot || !call || !ctx.deps.artifacts) return;
   try {
     const artifactId = await storeStepScreenshot(
-      { prisma: ctx.deps.prisma, artifacts: ctx.deps.artifacts },
+      {
+        prisma: ctx.deps.prisma,
+        artifacts: ctx.deps.artifacts,
+        userStorageLimitBytes: ctx.deps.userStorageLimitBytes,
+      },
       {
         spaceId: ctx.run.spaceId,
         userId: ctx.run.userId,
@@ -312,6 +316,7 @@ export async function saveLatestStepScreenshot(ctx: RunContext): Promise<void> {
     );
     reply.toolStepCalls.set(shot.executionId, { ...call, image: { artifactId } });
   } catch (error) {
+    if (error instanceof StorageFullError) return;
     if (isForeignKeyViolation(error)) {
       const bot = await bestEffort(
         "check the screenshot's bot after a rejected save",

@@ -19,6 +19,7 @@ import {
   messagingProviderName,
   phoneCallSettings,
   uploadSizeFromEnv,
+  userStorageLimitFromEnv,
 } from "@rakazo/core";
 import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -122,6 +123,8 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanE
   phoneCallCooldownMinutes: number;
   maxUploadSizeBytes: number;
   maxAttachmentsPerMessage: number;
+  /** The most a person's files may take, from `USER_STORAGE_LIMIT_GB`; undefined means no limit. */
+  userStorageLimitBytes: number | undefined;
   /** What one computer save may copy; read once from `WORKSPACE_SAVE_MAX_GB`. */
   workspaceSaveLimits: WorkspaceExportLimits;
   /** Only names a bot's address to it; the API receives the mail. */
@@ -162,6 +165,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     ...phoneCallSettings(source),
     maxUploadSizeBytes: uploadSizeFromEnv(source),
     maxAttachmentsPerMessage: attachmentCountFromEnv(source),
+    userStorageLimitBytes: userStorageLimitFromEnv(source),
     workspaceSaveLimits: workspaceSaveLimits(source),
     inboundEmailDomain: source.INBOUND_EMAIL_DOMAIN?.trim().toLowerCase() || undefined,
     webOrigin: webOriginFromEnv(source),
@@ -294,6 +298,7 @@ type SetByRunRuntime =
   | "inboundEmailDomain"
   | "maxUploadSizeBytes"
   | "maxAttachmentsPerMessage"
+  | "userStorageLimitBytes"
   | "messaging"
   | "messagingDelivery";
 
@@ -369,6 +374,7 @@ export function createRunRuntime(
     ),
     maxUploadSizeBytes: env.maxUploadSizeBytes,
     maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
+    userStorageLimitBytes: env.userStorageLimitBytes,
     connector: connectors.stack.connector,
     connectors: connectors.stack.connector,
     mcpSourcePresets: async () =>
@@ -440,6 +446,7 @@ export function createRunRuntime(
     mediaGeneration: deps.mediaGeneration,
     phoneCalls: deps.phoneCalls,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
+    userStorageLimitBytes: env.userStorageLimitBytes,
     lifecycleEmail,
     meetingWork,
     meetingCalendarSync,

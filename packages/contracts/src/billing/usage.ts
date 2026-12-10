@@ -151,6 +151,42 @@ export const PlanLimitsSchema = z
   });
 export type PlanLimits = z.infer<typeof PlanLimitsSchema>;
 
+/** What a person's files take against the deployment's per-person limit; no limit means null. */
+export const StorageUsageSchema = z.object({
+  usedBytes: z.number().int().nonnegative(),
+  limitBytes: z.number().int().positive().nullable(),
+});
+export type StorageUsage = z.infer<typeof StorageUsageSchema>;
+
+/**
+ * What takes a person's storage across their Spaces: files by bot, the biggest families they
+ * alone own, the computer homes, and bytes this manager will not delete.
+ */
+export const StorageBreakdownSchema = z.object({
+  homeBytes: z.number().int().nonnegative(),
+  /** Screenshots, chat cards, and files in a Space the person has left. */
+  keptBytes: z.number().int().nonnegative(),
+  /** The person's bytes in a file other people also have versions of. */
+  sharedBytes: z.number().int().nonnegative(),
+  bots: z.array(
+    z.object({
+      botId: z.string().nullable(),
+      name: z.string().nullable(),
+      bytes: z.number().int().nonnegative(),
+      files: z.number().int().nonnegative(),
+    }),
+  ),
+  /** Largest first, capped. `id` is the family id `usage.removeStoredFile` takes. */
+  files: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      botId: z.string().nullable(),
+      bytes: z.number().int().nonnegative(),
+      versions: z.number().int().positive(),
+    }),
+  ),
+});
 export const PlanLimitsInputSchema = z
   .object({
     refresh: z.boolean().optional(),

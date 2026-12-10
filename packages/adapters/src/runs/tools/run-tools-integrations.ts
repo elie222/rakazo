@@ -119,7 +119,11 @@ async function showConnectorApp(
   if (!deps.artifacts) return;
   try {
     const artifactId = await storeMcpAppHtml(
-      { prisma: deps.prisma, artifacts: deps.artifacts },
+      {
+        prisma: deps.prisma,
+        artifacts: deps.artifacts,
+        userStorageLimitBytes: deps.userStorageLimitBytes,
+      },
       {
         spaceId: run.spaceId,
         userId: run.userId,

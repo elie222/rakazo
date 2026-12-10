@@ -13,6 +13,7 @@ import {
   MEDIA_OPERATION_KINDS,
   memberVisibleWhere,
   readUsageBreakdown,
+  userStorageUsedBytes,
 } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import { exportBotManifest } from "../bots/bot-export.js";
@@ -20,6 +21,7 @@ import { markUpArtifact } from "../content/artifact-markup.js";
 import {
   createOwnedArtifact,
   deleteArtifactFamily,
+  deleteWhollyOwnedArtifactFamily,
   getOwnedArtifact,
   getSpaceArtifact,
   getSpaceArtifactById,
@@ -30,6 +32,7 @@ import { querySpaceSearch } from "../content/search.js";
 import { assertShownThread } from "../threads/chat-moved.js";
 import { listSpaceRuns } from "../threads/runs.js";
 import type { RouterContext } from "./context.js";
+import { loadUserStorageBreakdown } from "./storage-breakdown.js";
 
 export function contentRoutes(ctx: RouterContext) {
   const { deps, repos, favicons, groupRepos, authed, refreshExpiredCredential } = ctx;
@@ -75,7 +78,11 @@ export function contentRoutes(ctx: RouterContext) {
         assertShownThread({ threadId: target.thread?.id ?? "" }, input.expectedThreadId);
         try {
           return await createOwnedArtifact(
-            { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
+            {
+              ...deps,
+              maxUploadSizeBytes: attachmentMaxBytes(deps.env),
+              userStorageLimitBytes: deps.env.userStorageLimitBytes,
+            },
             context.actor,
             { ...input, botId },
           );
@@ -120,6 +127,7 @@ export function contentRoutes(ctx: RouterContext) {
             ...deps,
             maxUploadSizeBytes: attachmentMaxBytes(deps.env),
             maxAttachmentsPerMessage: attachmentMaxCount(deps.env),
+            userStorageLimitBytes: deps.env.userStorageLimitBytes,
           },
           context.actor,
           { ...input, botId },
@@ -168,6 +176,17 @@ export function contentRoutes(ctx: RouterContext) {
           agentId: row.agentId,
           createdAt: row.createdAt.toISOString(),
         }));
+      }),
+      storage: authed.usage.storage.handler(async ({ context }) => ({
+        usedBytes: await userStorageUsedBytes(deps.prisma, context.actor.userId),
+        limitBytes: deps.env.userStorageLimitBytes ?? null,
+      })),
+      storageBreakdown: authed.usage.storageBreakdown.handler(async ({ context }) =>
+        loadUserStorageBreakdown(deps.prisma, context.actor.userId),
+      ),
+      removeStoredFile: authed.usage.removeStoredFile.handler(async ({ context, input }) => {
+        await deleteWhollyOwnedArtifactFamily(deps, context.actor, input.artifactId);
+        return { ok: true as const };
       }),
       limits: authed.usage.limits.handler(({ context, input }) =>
         readMemberPlanLimits(

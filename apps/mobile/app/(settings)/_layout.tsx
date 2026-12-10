@@ -95,6 +95,7 @@ export default function SettingsLayout() {
       <Stack.Screen name="model-picker" options={glassHeaderOptions(t`Model`)} />
       <Stack.Screen name="model-connection" options={glassHeaderOptions(t`Model`)} />
       <Stack.Screen name="model-settings" options={glassHeaderOptions(t`Model`)} />
+      <Stack.Screen name="storage" options={glassHeaderOptions(t`Storage`)} />
       <Stack.Screen name="billing" options={glassHeaderOptions(t`Billing`)} />
       <Stack.Screen
         name="computers"

@@ -64,6 +64,7 @@ export async function markUpArtifact(
     artifacts: ArtifactStore;
     maxUploadSizeBytes?: number;
     maxAttachmentsPerMessage?: number;
+    userStorageLimitBytes?: number;
   },
   actor: Actor,
   input: {

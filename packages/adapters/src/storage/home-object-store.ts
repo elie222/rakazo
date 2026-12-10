@@ -1,4 +1,3 @@
-import type { Hash } from "node:crypto";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
@@ -36,6 +35,7 @@ import {
   packHome,
   unpackHome,
 } from "./home-archive.js";
+import { counted, tap } from "./home-object-stream.js";
 import { PrismaRemoteDiskHomeRecords, RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion, HomeVersions } from "./home-versions.js";
 import {
@@ -83,7 +83,8 @@ export interface AgentHomeRecords {
   create(homeKey: string): Promise<StoredHome | undefined>;
   /**
    * Moves the current revision from `from` to `to` and keeps `to` as a version; false when another
-   * save got there first.
+   * save got there first. `bytes` is the stored size of `to`, which counts toward the owner's
+   * storage limit.
    */
   advance(
     homeKey: string,
@@ -91,6 +92,7 @@ export interface AgentHomeRecords {
     from: string | null,
     to: string,
     publication?: HomePublication,
+    bytes?: number,
   ): Promise<boolean>;
   /** Forgets the versions no longer kept and returns their revisions, never the current one. */
   prune(homeKey: string, storageId: string, now: Date): Promise<string[]>;
@@ -449,6 +451,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const revision = newRevision();
     const key = objectKey(stored.storageId, revision);
     const digest = createHash("sha256");
+    const stream = { bytes: 0 };
     const home = options.source ?? this.pathFor(botId);
     await mkdir(home, { recursive: true });
     const signal = options.checkpoint?.lease.signal;
@@ -456,10 +459,13 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     signal?.throwIfAborted();
     await this.storage.put(
       key,
-      sealArtifact(
-        stored.key,
-        sealedId(stored.storageId, revision),
-        tap(packHome(home, this.limits, this.saveLimits), digest, signal),
+      counted(
+        sealArtifact(
+          stored.key,
+          sealedId(stored.storageId, revision),
+          tap(packHome(home, this.limits, this.saveLimits), digest, signal),
+        ),
+        stream,
       ),
     );
     if (signal?.aborted) {
@@ -486,6 +492,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
               writeProposal: () => super.writeRevision(botId, proposal),
               checkpoint: options.checkpoint,
             },
+        stream.bytes,
       )
       .catch(async (error: unknown) => {
         if (error instanceof LeaseLostError) {
@@ -653,6 +660,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
           homeStorageId: true,
           homeStorageKey: true,
           homeStorageRevision: true,
+          homeStorageBytes: true,
           homeRevisionAt: true,
           updatedAt: true,
         },
@@ -674,7 +682,12 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     data: Record<string, unknown>,
     alsoWrite?: (
       tx: Pick<PrismaClient, "computerHomeVersion">,
-      row: { id: string; homeRevisionAt: Date | null; updatedAt: Date },
+      row: {
+        id: string;
+        homeRevisionAt: Date | null;
+        updatedAt: Date;
+        homeStorageBytes: bigint | null;
+      },
     ) => Promise<unknown>,
     lease?: HeldLease,
   ) {
@@ -731,7 +744,12 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
         "create an agent home's storage key",
         homeKey,
         { homeStorageId: null },
-        { homeStorageId: storageId, homeStorageKey: wrapped, homeStorageRevision: null },
+        {
+          homeStorageId: storageId,
+          homeStorageKey: wrapped,
+          homeStorageRevision: null,
+          homeStorageBytes: null,
+        },
       );
     }
     return this.load(homeKey);
@@ -743,6 +761,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     from: string | null,
     to: string,
     publication?: HomePublication,
+    bytes?: number,
   ) {
     const checkpoint = publication?.checkpoint;
     const row = await this.updateKeepingClaim(
@@ -755,10 +774,14 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       },
       {
         homeStorageRevision: to,
+        ...(bytes === undefined ? {} : { homeStorageBytes: bytes }),
         ...(checkpoint && { homeRevision: to, homeRevisionAt: checkpoint.at }),
       },
       async (tx, before) => {
-        await recordHomeVersion(tx, before, storageId, from, to);
+        await recordHomeVersion(tx, before, storageId, from, to, {
+          previous: before.homeStorageBytes,
+          next: bytes === undefined ? null : BigInt(bytes),
+        });
         checkpoint?.lease.signal.throwIfAborted();
         // The successful CAS holds the row lock until commit. A losing save never touches
         // the marker, and a lost commit reply still leaves a recoverable proposal.
@@ -967,16 +990,4 @@ function sealedId(storageId: string, revision: string) {
 
 function keyLocation(computerId: string, storageId: string): ContentLocation {
   return { table: "computers", column: "homeStorageKey", rowId: computerId, owner: storageId };
-}
-
-async function* tap<T extends Uint8Array>(
-  source: AsyncIterable<T>,
-  hash: Hash,
-  signal?: AbortSignal,
-): AsyncGenerator<T> {
-  for await (const chunk of source) {
-    signal?.throwIfAborted();
-    hash.update(chunk);
-    yield chunk;
-  }
 }

@@ -432,6 +432,7 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
         homeStorageId: null,
         homeStorageKey: null,
         homeStorageRevision: null,
+        homeStorageBytes: null,
         homeDiskProvider: null,
         homeDiskId: null,
         homeDiskMountTokenId: null,
