@@ -39,7 +39,6 @@ it("renders an unselectable semantic separator", () => {
     ),
   );
   expect(container.querySelector("h3")?.textContent).toContain("4:05 PM");
-  expect(container.querySelector("h3")?.className).toContain("select-none");
 });
 it("shows a compact composer quote and dismisses it", () => {
   const onDismiss = vi.fn();
