@@ -248,7 +248,7 @@ describe("tool completion audit", () => {
     installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
   });
 
-  it("logs each tool completion by name, outcome and duration without its content", async () => {
+  it("logs each tool completion with redacted failure errors and no result content", async () => {
     const append = vi.fn().mockResolvedValue(undefined);
     const sink = createTestSink();
     installLogger(createLogger({ service: "test", sinks: [sink] }));
@@ -274,7 +274,33 @@ describe("tool completion audit", () => {
         name: "mcp__notes__create",
         executionId: "call-2",
         durationMs: 3,
-        error: new Error("private failure detail"),
+        error: new Error("upstream failed with secret-value"),
+      },
+      ["secret-value"],
+    );
+    await appendToolCompletionAudit(
+      { events: { append } },
+      { spaceId: "space-1", threadId: "thread-1", botId: "bot-1", runId: "run-1" },
+      {
+        name: "request_secret",
+        executionId: "call-3",
+        durationMs: 2,
+        error: new Error("secret tool error detail"),
+      },
+    );
+
+    await appendToolCompletionAudit(
+      { events: { append } },
+      { spaceId: "space-1", threadId: "thread-1", botId: "bot-1", runId: "run-1" },
+      {
+        name: "shell",
+        executionId: "call-4",
+        durationMs: 5,
+        result: {
+          kind: "agent_tool_result",
+          content: [{ type: "text", text: "private stdout" }],
+          details: { exitCode: 127 },
+        },
       },
     );
 
@@ -294,9 +320,27 @@ describe("tool completion audit", () => {
         tool: "mcp__notes__create",
         "tool.outcome": "error",
         "tool.duration_ms": 3,
+        "tool.error": "upstream failed with [redacted]",
+      }),
+      expect.objectContaining({
+        message: "agent.tool.completed",
+        tool: "request_secret",
+        "tool.outcome": "error",
+        "tool.duration_ms": 2,
+      }),
+      expect.objectContaining({
+        message: "agent.tool.completed",
+        tool: "shell",
+        "tool.outcome": "error",
+        "tool.duration_ms": 5,
+        "tool.error": "exit code 127",
       }),
     ]);
-    expect(JSON.stringify(sink.events)).not.toMatch(/private|call-1|call-2/);
+    expect(sink.events[0]).not.toHaveProperty("tool.error");
+    expect(sink.events[2]).not.toHaveProperty("tool.error");
+    expect(JSON.stringify(sink.events)).not.toMatch(
+      /private|secret-value|secret tool error detail|call-1|call-2|call-3|call-4/,
+    );
     installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
   });
 
