@@ -6,12 +6,10 @@ import {
   ftruncate as ftruncateCb,
   writeFile as writeFileCb,
 } from "node:fs";
-import { createRequire } from "node:module";
 import { promisify } from "node:util";
 import type { LibraryHandle } from "koffi";
+import koffi from "koffi";
 import { WorkspacePathError } from "../../../computers/screens/computer-support.js";
-
-const require = createRequire(import.meta.url);
 
 type KoffiFunction = ReturnType<LibraryHandle["func"]>;
 
@@ -75,7 +73,6 @@ export function win32NtRelativeAvailable(): boolean {
 function nt(): NtFns {
   if (cached === null) throw new Error("Win32 NT APIs unavailable");
   if (cached) return cached;
-  const koffi = require("koffi") as typeof import("koffi");
   const ntdll = koffi.load("ntdll.dll");
   const kernel32 = koffi.load("kernel32.dll");
   // Convert through the running Node/Electron runtime: a separately loaded CRT owns a different fd table.
