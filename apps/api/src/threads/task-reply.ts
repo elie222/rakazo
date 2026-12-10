@@ -1,5 +1,10 @@
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, BACKGROUND_HELPER_TRIGGER, ClientError } from "@rakazo/core";
+import {
+  ACTIVE_RUN_STATUSES,
+  BACKGROUND_HELPER_TRIGGER,
+  ClientError,
+  taskReplyCopyNonce,
+} from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   answerWaitingRunWithTextInTransaction,
@@ -11,6 +16,7 @@ type HelperBlock = Extract<MessageBlock, { kind: "subagent" }>;
 
 /** The helper card a task reply answers, and the one bot that reads it. */
 export interface TaskCard {
+  id: string;
   botId: string;
   helper: HelperBlock;
 }
@@ -23,13 +29,13 @@ const TASK_BOT_GONE_ERROR = "This task's bot is no longer in the chat.";
  * or is not a helper's card: as a plain message it would reach bots the person did not pick.
  */
 export function taskReplyCard(
-  reply: { role: string; botId: string | null } | null,
+  reply: { id: string; role: string; botId: string | null } | null,
   blocks: readonly MessageBlock[] | undefined,
 ): TaskCard {
   const helper = blocks?.find((block): block is HelperBlock => block.kind === "subagent");
   if (reply?.role !== "bot" || !reply.botId || !helper)
     throw new ClientError("CONFLICT", TASK_GONE_ERROR);
-  return { botId: reply.botId, helper };
+  return { id: reply.id, botId: reply.botId, helper };
 }
 
 /** A group's task reply goes to its card's bot alone, and only while that bot is still a member. */
@@ -53,20 +59,24 @@ export async function taskHelperRun(
   input: { threadId: string; card: TaskCard },
 ) {
   const runId = input.card.helper.runId;
-  if (!runId) return null;
+  // Cards saved before runId was recorded still link to their helper via sourceMessageId.
   const where = {
-    id: runId,
+    ...(runId ? { id: runId } : { sourceMessageId: input.card.id }),
     spaceId: actor.spaceId,
     botId: input.card.botId,
     trigger: BACKGROUND_HELPER_TRIGGER,
     sourceMessage: { threadId: input.threadId },
     status: { in: [...ACTIVE_RUN_STATUSES] },
   };
-  const found = await tx.run.findFirst({ where, select: { threadId: true } });
+  const found = await tx.run.findFirst({
+    where,
+    orderBy: { createdAt: "desc" },
+    select: { id: true, threadId: true },
+  });
   if (!found) return null;
   await tx.$queryRaw`SELECT id FROM threads WHERE id = ${found.threadId} FOR UPDATE`;
   const run = await tx.run.findFirst({
-    where,
+    where: { ...where, id: found.id },
     select: {
       id: true,
       taskId: true,
@@ -130,6 +140,7 @@ export async function resumeHelperWithReply(
     authorUserId: actor.userId,
     botId: run.botId,
     blocks: resumed ? [...input.attachments] : input.blocks,
+    clientNonce: taskReplyCopyNonce(input.message.id),
     markUnread: false,
   });
   await tx.steeringMessage.create({

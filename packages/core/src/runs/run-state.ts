@@ -240,6 +240,20 @@ export function messageBypassesTakeoverWait(
   return run.status === "waiting_takeover" && !(steerable && isConversationalRun(run.trigger));
 }
 
+/** Steering origin for a task reply waiting for its own turn rather than steering active work. */
+export const TASK_REPLY_STEERING_ORIGIN = "task_reply";
+const TASK_REPLY_COPY_NONCE_PREFIX = "task-reply:";
+
+export function taskReplyCopyNonce(messageId: string): string {
+  return `${TASK_REPLY_COPY_NONCE_PREFIX}${messageId}`;
+}
+
+export function taskReplySourceMessageId(clientNonce: string | null | undefined): string | null {
+  if (!clientNonce?.startsWith(TASK_REPLY_COPY_NONCE_PREFIX)) return null;
+  const id = clientNonce.slice(TASK_REPLY_COPY_NONCE_PREFIX.length);
+  return id || null;
+}
+
 export function nextFence(current: number): number {
   return current + 1;
 }

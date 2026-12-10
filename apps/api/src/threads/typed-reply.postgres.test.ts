@@ -6,6 +6,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   answerRunInput,
   asSystem,
+  claimSteering,
   createDb,
   createPendingSteeringRun,
   createThreadMessage,
@@ -1664,6 +1665,147 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       await system.message.count({ where: { threadId: groupTarget.threadId, role: "user" } }),
     ).toBe(0);
     expect(await system.run.count({ where: { threadId: groupTarget.threadId } })).toBe(0);
+  });
+
+  it.each(["bot", "group"] as const)(
+    "holds a %s chat task reply for its own turn instead of steering unrelated active work",
+    async (kind) => {
+      const target = kind === "bot" ? privateTarget() : groupTarget;
+      const card = await createThreadMessage(system, {
+        threadId: target.threadId,
+        botId,
+        role: "bot",
+        blocks: [helperCard({ status: "completed", result: "Three fares" })],
+      });
+      const task = await system.task.create({
+        data: {
+          spaceId: actor.spaceId,
+          botId,
+          threadId: target.threadId,
+          userId: actor.userId,
+          prompt: "unrelated chat request",
+          status: "running",
+        },
+      });
+      const unrelated = await system.run.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          botId,
+          threadId: target.threadId,
+          taskId: task.id,
+          status: "running",
+          trigger: "user",
+          leaseOwner: "worker-1",
+          leaseFence: 1,
+          ...(kind === "group" ? { groupReplyOptional: true } : {}),
+        },
+      });
+
+      const result = await send(target, "Book the second", randomUUID(), card.id, {
+        taskReply: true,
+      });
+
+      const replyMessage = await system.message.findFirstOrThrow({
+        where: { threadId: target.threadId, seq: result.seq },
+      });
+      expect(replyMessage.runId).toBeNull();
+      if (kind === "group") {
+        expect(
+          (await system.run.findUniqueOrThrow({ where: { id: unrelated.id } })).groupReplyOptional,
+        ).toBe(true);
+      }
+      // The unrelated active run must never consume the held task reply as steering.
+      expect(
+        await runAsSystem("claim unrelated", () =>
+          claimSteering(prisma, {
+            threadId: target.threadId,
+            botId,
+            runId: unrelated.id,
+            leaseOwner: "worker-1",
+            leaseFence: 1,
+            seenIds: [],
+          }),
+        ),
+      ).toEqual([]);
+
+      // Once the unrelated work finishes, the task reply gets its own follow-up turn.
+      await system.run.update({ where: { id: unrelated.id }, data: { status: "completed" } });
+      const continuationId = await runAsSystem("task continuation", () =>
+        prisma.$transaction((tx) =>
+          createPendingSteeringRun(tx, {
+            spaceId: actor.spaceId,
+            threadId: target.threadId,
+            botId,
+          }),
+        ),
+      );
+      expect(continuationId).toBeTruthy();
+      const continuation = await system.run.update({
+        where: { id: continuationId! },
+        data: { status: "running", leaseOwner: "worker-2", leaseFence: 1 },
+      });
+      expect(continuation.trigger).toBe("follow_up");
+      const claimed = await runAsSystem("claim continuation", () =>
+        claimSteering(prisma, {
+          threadId: target.threadId,
+          botId,
+          runId: continuation.id,
+          leaseOwner: "worker-2",
+          leaseFence: 1,
+          seenIds: [],
+        }),
+      );
+      expect(claimed).toEqual([
+        expect.objectContaining({ messageId: replyMessage.id, origin: "user" }),
+      ]);
+    },
+  );
+
+  it("checks a finished task's photo against the bot's own model, not an unrelated waiting question", async () => {
+    const card = await createThreadMessage(system, {
+      threadId,
+      botId,
+      role: "bot",
+      blocks: [helperCard({ status: "completed", result: "Three fares" })],
+    });
+    // The latest chat message is an unrelated pending question pinned to a text-only model.
+    const waiting = await waitingCard();
+    await system.run.update({
+      where: { id: waiting.run.id },
+      data: { modelProvider: "openrouter", modelId: "deepseek/deepseek-v4-pro" },
+    });
+    const artifact = await privateImage();
+
+    const result = await send(privateTarget(), "This seat", randomUUID(), card.id, {
+      taskReply: true,
+      artifactIds: [artifact.id],
+      imageHandling: "confirm",
+    });
+
+    const saved = await system.message.findFirstOrThrow({
+      where: { threadId, seq: result.seq },
+    });
+    expect(saved.blocks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "image", imageHandling: "confirm" }),
+      ]),
+    );
+    await expectPending(waiting);
+  });
+
+  it("reaches a running helper whose saved card predates recording its runId", async () => {
+    const helper = await helperTask(privateTarget(), "running");
+    const legacy = helperCard({ agentId: "legacy-agent" });
+    await system.message.update({ where: { id: helper.card.id }, data: { blocks: [legacy] } });
+
+    const result = await send(privateTarget(), "Mornings only", randomUUID(), helper.card.id, {
+      taskReply: true,
+    });
+
+    expect(result.runId).toBe(helper.run.id);
+    expect((await helperCopy(helper)).blocks).toEqual([{ kind: "text", text: "Mornings only" }]);
+    expect(await system.run.count({ where: { threadId } })).toBe(0);
   });
 
   it("rolls back retirement if accepting the new run fails", async () => {

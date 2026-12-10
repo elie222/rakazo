@@ -4,11 +4,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { MessageBlock } from "@rakazo/contracts";
 import { MCP_APP_MIME_TYPE } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER, taskReplyCopyNonce } from "@rakazo/core";
 import {
   asSystem,
+  claimSteering,
   createDb,
   createThreadMessage,
+  finalizeRun,
   provisionMessagingIdentity,
   runAsSystem,
   storedMessageBlocks,
@@ -331,5 +333,121 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     expect(Date.parse(block.settledAt ?? "")).toBeGreaterThanOrEqual(before - 1000);
     const made = await system.message.findUniqueOrThrow({ where: { id: block.outputMessageId! } });
     expect(made).toMatchObject({ threadId: me.threadId, blocks: [products] });
+  });
+
+  it("forwards an unclaimed task reply to the parent chat's wake instead of a hidden helper follow-up", async () => {
+    const me = await provision("helper-late-reply");
+    const originTask = await system.task.create({
+      data: {
+        spaceId: me.spaceId,
+        botId: me.botId,
+        userId: me.userId,
+        threadId: me.threadId,
+        prompt: "Find flights",
+        status: "completed",
+      },
+    });
+    const originRun = await system.run.create({
+      data: {
+        spaceId: me.spaceId,
+        botId: me.botId,
+        userId: me.userId,
+        threadId: me.threadId,
+        taskId: originTask.id,
+        status: "completed",
+        trigger: "user",
+      },
+    });
+    const h = await helper(me, me.threadId);
+    await system.run.update({
+      where: { id: h.run.id },
+      data: {
+        delegatedFromRunId: originRun.id,
+        leaseOwner: "helper-worker",
+        leaseFence: 1,
+      },
+    });
+    const attempt = await system.attempt.create({
+      data: {
+        runId: h.run.id,
+        attemptNumber: 1,
+        fence: 1,
+        status: "running",
+      },
+    });
+    const chatReply = await runAsSystem("late task reply fixture", () =>
+      createThreadMessage(db.prisma, {
+        threadId: me.threadId,
+        role: "user",
+        authorUserId: me.userId,
+        replyToMessageId: h.run.sourceMessageId!,
+        blocks: [{ kind: "text", text: "Also check Tuesday" }],
+      }),
+    );
+    const copy = await runAsSystem("late task reply copy", () =>
+      createThreadMessage(db.prisma, {
+        threadId: h.threadId,
+        botId: me.botId,
+        role: "user",
+        authorUserId: me.userId,
+        clientNonce: taskReplyCopyNonce(chatReply.id),
+        blocks: [{ kind: "text", text: "Also check Tuesday" }],
+        markUnread: false,
+      }),
+    );
+    await system.steeringMessage.create({
+      data: { messageId: copy.id, botId: me.botId, userId: me.userId, runId: h.run.id },
+    });
+
+    const finalized = await runAsSystem("finalize helper", () =>
+      finalizeRun(db.prisma, {
+        spaceId: me.spaceId,
+        threadId: h.threadId,
+        botId: me.botId,
+        runId: h.run.id,
+        taskId: h.run.taskId,
+        attemptId: attempt.id,
+        leaseOwner: "helper-worker",
+        leaseFence: 1,
+        outcome: "completed",
+        blocks: [{ kind: "text", text: "Monday $200" }],
+      }),
+    );
+    expect(finalized).toMatchObject({ continuationRunId: null });
+    expect(await system.run.count({ where: { threadId: h.threadId } })).toBe(1);
+
+    await runAsSystem("return helper outcome", () =>
+      returnHelperOutcome(
+        { prisma: db.prisma, events: { notify: vi.fn(async () => undefined) } } as never,
+        { ...h.run, sourceMessageId: h.run.sourceMessageId },
+        { status: "completed", text: "Monday $200" },
+      ),
+    );
+
+    expect(
+      await system.steeringMessage.count({ where: { message: { threadId: h.threadId } } }),
+    ).toBe(0);
+    const wake = await system.run.findFirstOrThrow({ where: { delegatedFromRunId: h.run.id } });
+    await system.run.update({
+      where: { id: wake.id },
+      data: { status: "running", leaseOwner: "wake-worker", leaseFence: 1 },
+    });
+    const claimed = await runAsSystem("claim forwarded reply", () =>
+      claimSteering(db.prisma, {
+        threadId: me.threadId,
+        botId: me.botId,
+        runId: wake.id,
+        leaseOwner: "wake-worker",
+        leaseFence: 1,
+        seenIds: [],
+      }),
+    );
+    expect(claimed).toEqual([
+      expect.objectContaining({
+        messageId: chatReply.id,
+        text: "Also check Tuesday",
+        origin: "user",
+      }),
+    ]);
   });
 });

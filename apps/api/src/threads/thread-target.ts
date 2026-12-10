@@ -31,6 +31,7 @@ import {
   QUEUE_HOLDING_RUN_STATUSES,
   resolveGroupTargetBotIds,
   runReadsThreadHistory,
+  TASK_REPLY_STEERING_ORIGIN,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -740,7 +741,8 @@ export async function sendThreadMessage(
           else
             await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
               botId: target.botId,
-              runs: activeRuns,
+              // A task reply without an active helper never answers or steers an unrelated run.
+              runs: repliedHelperCard ? [] : activeRuns,
               imageAdmission: deps.imageAdmission,
               replyToMessageId,
             });
@@ -882,15 +884,17 @@ export async function sendThreadMessage(
           holdingRuns.find(steersUserMessage) ??
           holdingRuns[0];
         if (active) {
-          // Another person's message waits for a run of its own, which acts with their accounts,
-          // and is never shown as part of theirs.
-          const ownRunId = active.userId === actor.userId ? active.id : null;
+          // Another person's message, or a task reply whose helper is done, waits for a run of
+          // its own instead of steering the unrelated run holding the chat.
+          const steers = !repliedHelperCard && steersMessageFrom(active, actor);
+          const ownRunId = !repliedHelperCard && active.userId === actor.userId ? active.id : null;
           await tx.steeringMessage.create({
             data: {
               messageId: message.id,
               botId: target.botId,
               userId: actor.userId,
-              runId: steersMessageFrom(active, actor) ? active.id : null,
+              runId: steers ? active.id : null,
+              ...(repliedHelperCard ? { originTrigger: TASK_REPLY_STEERING_ORIGIN } : {}),
             },
           });
           if (ownRunId) {
@@ -909,6 +913,7 @@ export async function sendThreadMessage(
               blocks,
               author,
               callId,
+              ...(repliedHelperCard ? { runIds: [active.id] } : {}),
               replyToMessageId,
               replyQuote,
               replyQuotes,
@@ -1053,7 +1058,7 @@ export async function sendThreadMessage(
         for (const botId of targetBotIds) {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId,
-            runs: activeRuns.filter((run) => run.botId === botId),
+            runs: repliedHelperCard ? [] : activeRuns.filter((run) => run.botId === botId),
             imageAdmission: deps.imageAdmission,
             replyToMessageId,
           });
@@ -1228,7 +1233,7 @@ export async function sendThreadMessage(
         const active = activeByBotId.get(botId);
         if (active) {
           // Naming a member that is still working on an unnamed message makes its reply required.
-          if (!namesNobody && steersUserMessage(active)) {
+          if (!namesNobody && !repliedHelperCard && steersUserMessage(active)) {
             await tx.run.update({ where: { id: active.id }, data: { groupReplyOptional: false } });
           }
           await tx.steeringMessage.create({
@@ -1236,7 +1241,8 @@ export async function sendThreadMessage(
               messageId: message.id,
               botId,
               userId: actor.userId,
-              runId: steersMessageFrom(active, actor) ? active.id : null,
+              runId: !repliedHelperCard && steersMessageFrom(active, actor) ? active.id : null,
+              ...(repliedHelperCard ? { originTrigger: TASK_REPLY_STEERING_ORIGIN } : {}),
             },
           });
           runs.push(active);
@@ -1273,8 +1279,12 @@ export async function sendThreadMessage(
         runs.push(run);
       }
       const firstRun = runs[0];
-      // The message belongs to a run of the sender's, never to one another member started.
-      const ownRun = runs.find((run) => run.userId === actor.userId);
+      // The message belongs to a run of the sender's, never to one another member started or an
+      // unrelated active run holding the chat while a task reply waits.
+      const ownRun = runs.find(
+        (run) =>
+          run.userId === actor.userId && !(repliedHelperCard && activeByBotId.has(run.botId)),
+      );
       // The event names the bot of the run it carries, so clients pair them correctly.
       const eventBotId = ownRun?.botId ?? firstRun?.botId ?? targetBotIds[0];
       if (!eventBotId) throw new IsolationError("Group send did not resolve a target");
@@ -1355,7 +1365,7 @@ export async function sendThreadMessage(
       text: text?.trim() ?? "",
     }).catch((error) => getLogger().error("member message notification", error));
   }
-  if (releaseTakeover) {
+  if (releaseTakeover && !input.taskReply) {
     for (const run of committed.runs) {
       if (steersMessageFrom(run, actor)) await releaseTakeover(run.id);
     }

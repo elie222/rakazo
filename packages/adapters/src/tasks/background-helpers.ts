@@ -7,6 +7,8 @@ import {
   isApprovalAskBlock,
   isConversationalRun,
   STOPPED_HELPER_RESULT,
+  TASK_REPLY_STEERING_ORIGIN,
+  taskReplySourceMessageId,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -300,6 +302,16 @@ export async function returnHelperOutcome(
       data: { botOutcomeReturnedAt: new Date() },
     });
     if (claimed.count !== 1 || !source || !run.sourceMessageId) return null;
+    const unreadReplies = await tx.steeringMessage.findMany({
+      where: { runId: run.id, claimedAt: null },
+      select: { id: true, userId: true, message: { select: { clientNonce: true, seq: true } } },
+      orderBy: [{ message: { seq: "asc" } }, { id: "asc" }],
+    });
+    if (unreadReplies.length > 0) {
+      await tx.steeringMessage.deleteMany({
+        where: { id: { in: unreadReplies.map((row) => row.id) } },
+      });
+    }
     const card = await tx.message.findFirst({
       where: { id: run.sourceMessageId, threadId: source.threadId },
       select: {
@@ -425,6 +437,46 @@ export async function returnHelperOutcome(
       },
       select: { id: true },
     });
+    // Replies that landed after the helper's last steering check join its chat wake so the
+    // person gets a visible answer instead of a silent continuation in the hidden helper thread.
+    const sourceIds = [
+      ...new Set(
+        unreadReplies
+          .map((row) => taskReplySourceMessageId(row.message.clientNonce))
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    if (sourceIds.length > 0) {
+      const existing = new Set(
+        (
+          await tx.message.findMany({
+            where: { id: { in: sourceIds }, threadId: card.threadId },
+            select: { id: true },
+          })
+        ).map((message) => message.id),
+      );
+      const forward = unreadReplies
+        .map((row) => ({
+          messageId: taskReplySourceMessageId(row.message.clientNonce),
+          userId: row.userId,
+        }))
+        .filter(
+          (row): row is { messageId: string; userId: string } =>
+            row.messageId !== null && existing.has(row.messageId),
+        );
+      if (forward.length > 0) {
+        await tx.steeringMessage.createMany({
+          data: forward.map((row) => ({
+            messageId: row.messageId,
+            botId: run.botId,
+            userId: row.userId,
+            runId: wake.id,
+            originTrigger: TASK_REPLY_STEERING_ORIGIN,
+          })),
+          skipDuplicates: true,
+        });
+      }
+    }
     // Only the helper's own thread: whatever it already posted to this chat (an ask) is there.
     const replies = await tx.message.findMany({
       where: { runId: run.id, role: "bot", threadId: { not: card.threadId } },

@@ -9,6 +9,7 @@ import {
   messagingChannelId,
   QUEUE_HOLDING_RUN_STATUSES,
   STEERING_CONTINUATION_PROMPT,
+  TASK_REPLY_STEERING_ORIGIN,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
@@ -130,7 +131,17 @@ async function claimSteeringOnce(
         botId: input.botId,
         // Only the run's own person's messages; anyone else's wait for a run of their own.
         userId: run.userId,
-        ...(delegatedResult ? { originTrigger: messaging ? "messaging" : null } : {}),
+        ...(delegatedResult
+          ? messaging
+            ? { originTrigger: "messaging" }
+            : {
+                AND: [
+                  {
+                    OR: [{ originTrigger: null }, { originTrigger: TASK_REPLY_STEERING_ORIGIN }],
+                  },
+                ],
+              }
+          : {}),
         id: input.seenIds.length ? { notIn: input.seenIds } : undefined,
         // A routine or webhook turn only takes steering addressed to it; pending user messages
         // wait for the conversational continuation that starts once it finishes.
@@ -326,7 +337,8 @@ export async function createPendingSteeringRun(
     where: {
       botId: input.botId,
       runId: null,
-      message: { threadId: input.threadId },
+      // Helper threads never run hidden follow-ups; late replies return to the parent chat.
+      message: { threadId: input.threadId, thread: { helperBotId: null } },
     },
     include: { message: { select: { id: true, blocks: true, seq: true } } },
     orderBy: [{ message: { seq: "asc" } }, { id: "asc" }],
@@ -398,7 +410,12 @@ export async function createPendingSteeringRun(
       trigger: automatic
         ? origin
         : origin === "private" &&
-            batch.every((item) => item.originTrigger === null && !mayBeChannelMessage(item.message))
+            batch.every(
+              (item) =>
+                (item.originTrigger === null ||
+                  item.originTrigger === TASK_REPLY_STEERING_ORIGIN) &&
+                !mayBeChannelMessage(item.message),
+            )
           ? "follow_up"
           : "messaging",
       sourceMessageId: source.message.id,

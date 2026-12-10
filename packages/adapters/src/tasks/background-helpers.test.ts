@@ -465,6 +465,11 @@ describe("passing a helper's result back in a shared space", () => {
             : { id: "bot" },
         ),
       },
+      steeringMessage: {
+        findMany: vi.fn(async () => []),
+        deleteMany: vi.fn(async () => ({ count: 0 })),
+        createMany: vi.fn(async () => ({ count: 0 })),
+      },
       task: { create: vi.fn(async () => ({ id: "wake-task" })) },
     };
     const prisma = {

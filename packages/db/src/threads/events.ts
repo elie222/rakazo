@@ -83,6 +83,7 @@ import type { ClaimedSteeringMessage, ClaimSteeringInput } from "./thread-steeri
 import {
   claimSteering,
   createPendingSteeringRun,
+  discardAnsweredSteering,
   hasChannelMessage,
   releaseUnreadHandovers,
   settleFailedRunSteering,
@@ -878,13 +879,14 @@ async function finalizeRunOnce(
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     const itemScope = routineItems ? await lockRoutineItemScope(tx, input.runId) : undefined;
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
-    let writableRun: { startedAt: Date | null; userId: string } | undefined;
+    let writableRun: { trigger: string; startedAt: Date | null; userId: string } | undefined;
     try {
       writableRun = await assertRunCanWriteHistory(tx, input.runId);
     } catch (error) {
       if (error instanceof RunHistoryWriteError) return null;
       throw error;
     }
+    const helperRun = writableRun?.trigger === BACKGROUND_HELPER_TRIGGER;
     const now = new Date();
     const terminal = await tx.run.updateMany({
       where: {
@@ -940,8 +942,11 @@ async function finalizeRunOnce(
     });
     if (task.count !== 1) throw new Error("Run task was not available to finalize");
 
-    const retryable =
-      input.outcome === "failed" && (await settleFailedRunSteering(tx, input, writableRun?.userId));
+    let retryable = false;
+    if (input.outcome === "failed") {
+      if (helperRun) await discardAnsweredSteering(tx, input);
+      else retryable = await settleFailedRunSteering(tx, input, writableRun?.userId);
+    }
     let firstResponse = false;
     // Clients get the blocks without the kept calls, in the message and in its event alike.
     const { blocks: replyBlocks, toolHistory: steps } = splitToolHistory(
@@ -1000,14 +1005,18 @@ async function finalizeRunOnce(
       await tx.steeringMessage.deleteMany({
         where: { runId: input.runId, claimedAt: { not: null } },
       });
-      await tx.steeringMessage.updateMany({
-        where: { runId: input.runId },
-        data: { runId: null },
-      });
-    } else {
+      // A helper's unclaimed task replies stay on its run so returnHelperOutcome forwards them
+      // back to the parent chat instead of starting a hidden continuation in the helper thread.
+      if (!helperRun) {
+        await tx.steeringMessage.updateMany({
+          where: { runId: input.runId },
+          data: { runId: null },
+        });
+      }
+    } else if (!helperRun) {
       await releaseUnreadHandovers(tx, input.runId);
     }
-    const continuationRunId = await createPendingSteeringRun(tx, input);
+    const continuationRunId = helperRun ? null : await createPendingSteeringRun(tx, input);
     await tx.bot.update({ where: { id: input.botId }, data: { updatedAt: now } });
     return { threadId: lastEvent.threadId, seq: lastEvent.seq, continuationRunId, firstResponse };
   }, FINALIZE_TRANSACTION_OPTIONS);
