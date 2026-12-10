@@ -16,7 +16,7 @@ import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSwitch } from "../native/native-switch";
 import { MenuPicker } from "../ui/menu-picker";
-import { ThreadCard } from "./ThreadCard";
+import { ThreadCard, ThreadCardActions } from "./ThreadCard";
 
 type ToolQuestionBlock = Extract<MessageBlock, { kind: "tool_question" }>;
 
@@ -30,7 +30,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });
 
 const KEYBOARDS = {
@@ -171,7 +170,7 @@ export function ToolQuestionCard({
               onChange={(value) => setValues((now) => ({ ...now, [field.name]: value }))}
             />
           ))}
-          <View style={styles.actions}>
+          <ThreadCardActions>
             <NativeActionButton
               label={t`Accept`}
               busy={answer.pending && answer.input?.action === "accept"}
@@ -184,7 +183,7 @@ export function ToolQuestionCard({
               disabled={answer.pending}
               onPress={() => answer.run({ action: "decline" })}
             />
-          </View>
+          </ThreadCardActions>
           {answer.error ? (
             <Text
               accessibilityRole="alert"
