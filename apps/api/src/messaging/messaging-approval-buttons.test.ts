@@ -105,6 +105,23 @@ describe("approval buttons in a chat app", () => {
     },
   );
 
+  it("does not show an approval that expired unanswered as denied", async () => {
+    const { deps, click, replies } = setup({
+      ...pending,
+      status: "answered",
+      answer: "deny",
+      expired: true,
+    });
+    await answerApprovalButton(deps, click("T1:ULINKED"));
+
+    expect(replies()).toEqual([
+      {
+        body: "Run this command?\nThis request is no longer waiting for an answer.",
+        replace: true,
+      },
+    ]);
+  });
+
   it("tells anyone else only they cannot answer, and leaves the buttons for the owner", async () => {
     const { deps, click, replies } = setup();
     await answerApprovalButton(deps, click("T1:USOMEONE"));

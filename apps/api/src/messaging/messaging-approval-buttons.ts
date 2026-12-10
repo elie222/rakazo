@@ -91,7 +91,7 @@ export async function answerApprovalButton(
       });
     } catch (error) {
       // Another answer won the race; the card below shows that one.
-      if (!(error instanceof ClientError)) throw error;
+      if (!(error instanceof ClientError && error.code === "CONFLICT")) throw error;
     }
   }
   if (answered) await wakeRun(deps.jobs, message.runId!);
@@ -102,7 +102,8 @@ export async function answerApprovalButton(
   });
   const current = saved ? approval(saved) : undefined;
   const shown =
-    current?.kind === "ask" && current.status === "answered"
+    // An approval that expired unanswered is saved as Deny, but nobody chose it.
+    current?.kind === "ask" && current.status === "answered" && !current.expired
       ? current.actions?.find((choice) => choice.id === current.answer)?.label
       : undefined;
   await reply(

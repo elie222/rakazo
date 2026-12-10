@@ -641,6 +641,7 @@ const approvalAsk = (text: string) => ({
   kind: "ask",
   text,
   detail: "rm -rf ~/projects/old",
+  detailFormat: "code",
   approvalEffectId: "effect-1",
   status: "pending",
   actions: [
@@ -1319,7 +1320,7 @@ describe("deliverRun to a 1:1 chat", () => {
     ).toEqual([
       { body: "One step left.", idempotencyKey: "msg:ask-1", buttons: undefined },
       {
-        body: `Run it?\nDetails: ${link}`,
+        body: `Run it?\nDetails: ${link}\n\`\`\`\nrm -rf ~/projects/old\n\`\`\``,
         idempotencyKey: "msg:ask-1:approval",
         buttons: approvalButtons("ask-1"),
       },
@@ -2352,7 +2353,7 @@ describe("deliverRun for team chat", () => {
       },
       {
         threadId: teamThread,
-        body: `Run this command?\nDetails: ${link}`,
+        body: `Run this command?\nDetails: ${link}\n\`\`\`\nrm -rf ~/projects/old\n\`\`\``,
         idempotencyKey: "external-message:em-1:ask:ask-1:approval",
         buttons: approvalButtons("ask-1"),
       },

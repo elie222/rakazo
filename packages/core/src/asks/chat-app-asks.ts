@@ -52,11 +52,19 @@ export function chatAppButtonApproval(block: MessageBlock): AskBlock | undefined
 }
 
 /**
- * The approval as a chat app with buttons posts it: its title, and where to see its detail, which
- * can hold a command, a diff or tool input.
+ * The approval as a chat app with buttons posts it: its title, where to see it in full, then its
+ * detail (a command, a diff, tool input or the change it makes), so the answer is never given
+ * blind. The link comes first, so a chat app that cuts a long detail short still shows it.
  */
 export function chatAppApprovalText(block: AskBlock, appUrl?: string): string {
-  return [block.text.trim(), appUrl && `Details: ${appUrl}`].filter(Boolean).join("\n");
+  const detail = block.detail?.trim();
+  return [
+    block.text.trim(),
+    appUrl && `Details: ${appUrl}`,
+    detail && (block.detailFormat === "code" ? `\`\`\`\n${detail}\n\`\`\`` : detail),
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** What a chat app adds to a request to take over the bot's computer screen. */

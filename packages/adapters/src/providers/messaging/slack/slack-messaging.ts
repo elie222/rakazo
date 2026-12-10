@@ -107,6 +107,7 @@ export const slackMessaging = defineMessagingPlatform({
       enrichTeamRoom: enrichSlackTeamRoom,
       redeliveryKeys: slackRedeliveryKeys,
       answerFirst: (request, body) => slackInteraction(request, body) !== undefined,
+      cardText: slackCardText,
       isPermanentSendError: (error) =>
         error instanceof SlackRequestError ||
         SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
@@ -133,6 +134,14 @@ export const slackMessaging = defineMessagingPlatform({
     };
   },
 });
+
+/**
+ * Card text as Slack shows it literally: its mrkdwn reads `<...>` as links and mentions such as
+ * `<!channel>`, so a command or tool input in an approval could otherwise notify or mislead.
+ */
+function slackCardText(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
 
 /**
  * The interaction a form-encoded Slack request carries, such as a button click, or undefined for

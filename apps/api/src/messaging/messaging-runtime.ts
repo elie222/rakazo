@@ -181,9 +181,17 @@ export async function startMessagingRuntime({
     }
     return bridge;
   };
+  // Clicks acknowledged before their work finished; Slack never sends them again.
+  const answering = new Set<Promise<void>>();
   const handleInbound = async (event: MessagingInboundEvent) => {
     if (event.type === "action") {
-      await answerApprovalButton({ prisma, events, jobs, messaging }, event);
+      const work = answerApprovalButton({ prisma, events, jobs, messaging }, event);
+      answering.add(work);
+      try {
+        await work;
+      } finally {
+        answering.delete(work);
+      }
       return;
     }
     if (event.type !== "message") {
@@ -266,6 +274,7 @@ export async function startMessagingRuntime({
     stopReceiving,
     stop: async () => {
       await stopReceiving();
+      await Promise.allSettled([...answering]);
       // Downloads still running here get what is left of the grace; then their jobs take over.
       await inbound.handOffPending();
       receipts.stop();
