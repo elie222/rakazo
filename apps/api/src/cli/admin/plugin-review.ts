@@ -1,7 +1,8 @@
 import { ORPCError } from "@orpc/server";
 import { fetchGitHubRepo } from "@rakazo/adapters";
 import type { PluginSubmissionReview } from "@rakazo/contracts";
-import { configuredEmailProvider, emailErrorLogger } from "../../email/email.js";
+import { PluginSubmissionReviewSchema } from "@rakazo/contracts";
+import { configuredEmailProvider } from "../../email/email.js";
 import {
   reviewPluginSubmission,
   withListedServers,
@@ -16,14 +17,11 @@ export const pluginReviewCommand: AdminCommand = {
   usage: "<submissionId> approve | <submissionId> reject <reason...>",
   flags: [],
   parse: ([id, decision, ...reason]) => {
-    if (!id) return null;
-    if (decision === "approve" && !reason.length) {
-      return (context) => reviewPlugin(context, { id, decision });
-    }
-    if (decision === "reject" && reason.length) {
-      return (context) => reviewPlugin(context, { id, decision, reason: reason.join(" ") });
-    }
-    return null;
+    const review = PluginSubmissionReviewSchema.safeParse(
+      decision === "reject" ? { id, decision, reason: reason.join(" ") } : { id, decision },
+    );
+    if (!review.success || (decision === "approve" && reason.length)) return null;
+    return (context) => reviewPlugin(context, review.data);
   },
 };
 
@@ -39,13 +37,16 @@ async function reviewPlugin(
         env: routerEnv(context.env),
         // The decision email goes out in the background; the process stays up until it is sent.
         email: configuredEmailProvider(context.env),
-        onEmailError: emailErrorLogger("plugin review email failed"),
+        onEmailError: (error) => {
+          process.stderr.write(`Decision email to the submitter failed: ${String(error)}\n`);
+          process.exitCode = 1;
+        },
       },
       input,
       context.signal,
     );
     return {
-      text: `${reviewed.name}: ${reviewed.status}`,
+      text: `${reviewed.id}: ${reviewed.status}`,
       json: { id: reviewed.id, status: reviewed.status },
     };
   } catch (error) {
