@@ -18,6 +18,7 @@ import {
   pluginSubmissionReviewedEmail,
 } from "@rakazo/auth";
 import type {
+  ApprovedPluginListing,
   IntegrationClaim,
   PluginMarketplaceEntry,
   PluginSubmission,
@@ -26,6 +27,7 @@ import type {
   PluginSubmissionStatus,
 } from "@rakazo/contracts";
 import {
+  APPROVED_PLUGINS_PATH,
   INTEGRATION_CLAIM_CONFIRM_PATH,
   INTEGRATION_CLAIMS_PATH,
   INTEGRATIONS_DIRECTORY_URL,
@@ -605,9 +607,15 @@ export function pluginSubmissionRoutes(
     );
   });
 
-  // The marketing site reads this when it builds; a few minutes of staleness is fine.
+  // The marketing site reads these when it builds; a few minutes of staleness is fine.
   app.get(INTEGRATION_CLAIMS_PATH, async (c) =>
     c.json({ claims: await approvedIntegrationClaims(deps.prisma) }, 200, {
+      "cache-control": "public, max-age=300",
+    }),
+  );
+
+  app.get(APPROVED_PLUGINS_PATH, async (c) =>
+    c.json({ plugins: await approvedPublicPluginListings(deps.prisma) }, 200, {
       "cache-control": "public, max-age=300",
     }),
   );
@@ -810,6 +818,30 @@ export async function approvedPluginEntries(
         installedSource,
         hasConnector: row.hasConnector,
         skillCount: row.skillCount,
+      },
+    ];
+  });
+}
+
+/** The newest approved plugin per public URL slug, for the marketing site's directory. */
+async function approvedPublicPluginListings(
+  prisma: PrismaClient,
+): Promise<ApprovedPluginListing[]> {
+  const entries = await approvedPluginEntries(prisma);
+  const slugs = new Set<string>();
+  return entries.flatMap((entry) => {
+    if (!entry.name || slugs.has(entry.name)) return [];
+    slugs.add(entry.name);
+    return [
+      {
+        slug: entry.name,
+        name: entry.displayName,
+        description: entry.description,
+        logo: entry.logo,
+        website: entry.homepage,
+        category: entry.category,
+        hasConnector: entry.hasConnector,
+        skillCount: entry.skillCount,
       },
     ];
   });
