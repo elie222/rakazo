@@ -10,7 +10,7 @@ const run = {
   spaceId: "space",
   botId: request.botId,
   userId: "member",
-  sourceMessage: { authorUserId: "member" },
+  sourceMessage: { role: "user", authorUserId: "member" },
   trigger: "user",
   routineId: "routine",
 };
@@ -45,6 +45,16 @@ it("rechecks the routine and its owner, and rejects delegation without an origin
     expect(await ownerCliRun(db, request, run.userId)).toBe(true);
     findRun.mockResolvedValue({ ...run, trigger, sourceMessage: null });
     expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  }
+  findRun.mockResolvedValue({
+    ...run,
+    trigger: "follow_up",
+    sourceMessage: { role: "bot", authorUserId: null },
+  });
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  for (const trigger of ["created", "skill"]) {
+    findRun.mockResolvedValue({ ...run, trigger, sourceMessage: null });
+    expect(await ownerCliRun(db, request, run.userId)).toBe(true);
   }
   findRun.mockResolvedValue({ ...run, trigger: "call_end", sourceMessage: null });
   expect(await ownerCliRun(db, request, run.userId)).toBe(true);

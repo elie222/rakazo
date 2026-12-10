@@ -52,7 +52,7 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
       trigger: true,
       routineId: true,
       delegatedFromRunId: true,
-      sourceMessage: { select: { authorUserId: true } },
+      sourceMessage: { select: { authorUserId: true, role: true } },
     },
   });
   if (!run) return false;
@@ -72,9 +72,16 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
       }),
     );
   }
-  if (origin.trigger === "messaging" || origin.trigger === "reaction")
-    return origin.sourceMessage?.authorUserId === ownerId;
-  if (origin.trigger !== "user" && origin.trigger !== "follow_up" && origin.trigger !== "call_end")
-    return false;
-  return !origin.sourceMessage?.authorUserId || origin.sourceMessage.authorUserId === ownerId;
+  if (
+    origin.trigger === "messaging" ||
+    origin.trigger === "reaction" ||
+    (origin.trigger === "follow_up" && origin.sourceMessage)
+  ) {
+    return origin.sourceMessage?.role === "user" && origin.sourceMessage.authorUserId === ownerId;
+  }
+  if (!["user", "follow_up", "call_end", "created", "skill"].includes(origin.trigger)) return false;
+  return (
+    !origin.sourceMessage ||
+    (origin.sourceMessage.role === "user" && origin.sourceMessage.authorUserId === ownerId)
+  );
 }
