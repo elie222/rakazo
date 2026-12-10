@@ -249,8 +249,28 @@ download() {
   temporary_file=""
 }
 
+updater_default_supported() {
+  local os security
+  [[ "$(uname -s)" == Linux ]] || return 1
+  [[ "$offline" != true && "$pull_never" != true ]] || return 1
+  [[ -z "${DOCKER_HOST:-}" ]] || return 1
+  [[ "$PWD" != *:* && "$PWD" != *[[:space:]]* ]] || return 1
+  if [[ "$prepare_only" != true ]]; then
+    [[ -S /var/run/docker.sock ]] || return 1
+    os=$(docker info --format '{{.OperatingSystem}}' 2>/dev/null) || return 1
+    [[ "$os" != *"Docker Desktop"* ]] || return 1
+    security=$(docker info --format '{{json .SecurityOptions}}' 2>/dev/null) || security=""
+    [[ "$security" != *rootless* ]] || return 1
+  fi
+  return 0
+}
+
 create_env() {
   local generated_encryption_key=false
+  local enable_updater=false
+  if updater_default_supported; then
+    enable_updater=true
+  fi
   umask 077
   temporary_file=$(mktemp "./${ENV_FILE}.tmp.XXXXXX")
 
@@ -276,15 +296,18 @@ create_env() {
         printf '%s=%s\n' "${line%%=*}" "$(openssl rand -hex 32)"
         ;;
       "# COMPOSE_PROFILES=updater")
-        if [[ "$(uname -s)" == Linux ]]; then
+        if [[ "$enable_updater" == true ]]; then
           printf 'COMPOSE_PROFILES=updater\n'
         else
           printf '%s\n' "$line"
         fi
         ;;
       "# RAKAZO_DEPLOY_DIR=/srv/rakazo")
-        if [[ "$(uname -s)" == Linux ]]; then
+        if [[ "$enable_updater" == true ]]; then
           printf 'RAKAZO_DEPLOY_DIR=%s\n' "$PWD"
+          if [[ -n "$override_present" ]]; then
+            printf 'RAKAZO_COMPOSE_FILE=%s:%s\n' "$COMPOSE_FILE" "$OVERRIDE_FILE"
+          fi
         else
           printf '%s\n' "$line"
         fi
