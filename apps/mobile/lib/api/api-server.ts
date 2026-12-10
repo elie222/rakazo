@@ -83,25 +83,16 @@ export async function loadApiBase() {
   } catch {
     // SecureStore is unavailable in some test / web hosts.
   }
-  const [, , , storedSpace] = await Promise.all([
-    loadServerHeaders(apiBase),
-    loadSavedServers(),
-    loadParkedAccounts(),
-    SecureStore.getItemAsync(SPACE_KEY).then(
-      (value) => ({ ok: true as const, value: value ?? "" }),
-      () => ({ ok: false as const, value: "" }),
-    ),
-  ]);
+  await Promise.all([loadServerHeaders(apiBase), loadSavedServers(), loadParkedAccounts()]);
   setCachedApiBase(apiBase);
-  if (storedSpace.ok) {
-    try {
-      setSelectedSpace(storedSpace.value);
-      // A deletion fallback must override the now-invalid saved Space even when
-      // the device failed to replace that value before the previous process exited.
-      await recoverSpaceRollback(apiBase);
-    } catch {
-      // Keep any in-memory selection when SecureStore is temporarily unavailable.
-    }
+  try {
+    const storedSpace = (await SecureStore.getItemAsync(SPACE_KEY)) ?? "";
+    setSelectedSpace(storedSpace);
+    // A deletion fallback must override the now-invalid saved Space even when
+    // the device failed to replace that value before the previous process exited.
+    await recoverSpaceRollback(apiBase);
+  } catch {
+    // Keep any in-memory selection when SecureStore is temporarily unavailable.
   }
   // Only a session kept per server: a parked account waits to be picked, so a relaunch after
   // signing out never opens another account.

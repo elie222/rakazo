@@ -275,12 +275,13 @@ export function useThreadSync({
     if (!origin) return;
     const write = () => writeSavedThread(origin, target, latest);
     pendingSave.current = write;
-    // Avoid synchronous JSON serialization + disk write on the JS thread while a reply is streaming.
-    if (latest.run?.status === "running") return;
+    // Use a longer debounce while a reply is actively streaming so synchronous disk writes
+    // do not stutter the JS thread on every pause, while still checkpointing durable messages.
+    const delayMs = latest.run?.status === "running" ? 2_500 : 600;
     const timer = setTimeout(() => {
       pendingSave.current?.();
       pendingSave.current = null;
-    }, 600);
+    }, delayMs);
     return () => clearTimeout(timer);
   }, [snap, showingSaved, botId, groupId]);
 

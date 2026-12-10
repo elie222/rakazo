@@ -341,6 +341,7 @@ export function useThreadLiveSubscription({
       if (progressFrame !== null && typeof cancelAnimationFrame === "function") {
         cancelAnimationFrame(progressFrame);
         progressFrame = null;
+        if (snapRef.current) commitSnap(snapRef.current);
       }
       snapshotRefresh.dispose();
       abort.abort();
