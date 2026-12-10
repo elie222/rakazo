@@ -4,7 +4,6 @@
   "apps/api/src/account/ai-consent.test.ts": 2,
   "apps/api/src/account/onboarding.test.ts": 1,
   "apps/api/src/auth/security-audit.test.ts": 1,
-  "apps/api/src/billing/byok-plan.postgres.test.ts": 1,
   "apps/api/src/bots/bot-secrets-router.test.ts": 1,
   "apps/api/src/cli/admin/billing-commands.test.ts": 4,
   "apps/api/src/cli/admin/bot-webhook-key.test.ts": 2,

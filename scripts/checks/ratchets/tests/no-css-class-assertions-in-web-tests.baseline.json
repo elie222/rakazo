@@ -1,7 +1,7 @@
 {
   "apps/web/src/components/InfoTooltip.test.tsx": 2,
   "apps/web/src/components/messages/AskCard.test.tsx": 16,
-  "apps/web/src/components/messages/SubagentCard.test.tsx": 5,
+  "apps/web/src/components/messages/SubagentCard.test.tsx": 7,
   "apps/web/src/components/pages/PageView.test.tsx": 7,
   "apps/web/src/components/pages/PublicPageShell.test.tsx": 4,
   "apps/web/src/components/teach/TeachRecordingChrome.test.tsx": 1,

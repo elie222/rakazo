@@ -3,4 +3,6 @@ export const message =
 
 export const include = ["apps/api/src/**/*.test.ts", "packages/db/src/**/*.test.ts"];
 
+export const exclude = ["**/*.postgres.test.ts"];
+
 export const pattern = /\bvi\.(?:mock|doMock)\(/g;

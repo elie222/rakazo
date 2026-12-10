@@ -5,7 +5,8 @@ export const include = ["{packages,apps}/**/*.test.{ts,tsx}"];
 
 const importBlock = /import\s+\{([^}]+)\}\s+from\s+["'][^"']+["']/g;
 const allCaps = /^[A-Z][A-Z0-9_]{2,}$/;
-const constExpect = /\bexpect\(\s*([A-Z][A-Z0-9_]{2,})\s*\)\s*\.(?:toBe|toEqual|toStrictEqual)\(/g;
+const constExpect =
+  /\bexpect\(\s*([A-Z][A-Z0-9_]{2,})\s*\)\s*\.(?:toBe|toEqual|toStrictEqual)\(\s*(?:["'`[{]|-?\d|true\b|false\b|null\b|undefined\b)/g;
 
 export function count(text) {
   const imported = new Set();

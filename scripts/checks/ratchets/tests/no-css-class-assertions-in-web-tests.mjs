@@ -14,4 +14,4 @@ export const exclude = [
 ];
 
 export const pattern =
-  /\.classList\.contains\(|\.className[\s\S]{0,60}?\.(?:toContain|toMatch|toBe)\(|\.toHaveClass\(/g;
+  /\.classList\.contains\(|\.className[\s\S]{0,60}?\.(?:toContain|toMatch|toBe)\(|\.getAttribute\(\s*["']class["']\s*\)|\.toHaveClass\(/g;
