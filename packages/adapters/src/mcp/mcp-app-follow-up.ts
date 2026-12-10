@@ -113,13 +113,15 @@ export async function saveAppCardContext(
 /**
  * Records one follow-up turn in the card's chat and wakes it. The turn is recorded once per nonce,
  * so a retried call finds the turn it already made. Nothing is recorded once the bot left the
- * Space or its group, or the person left the Space.
+ * Space or its group, the person left the Space, or the turn that showed the card was stopped.
+ * `taskId` is a check's task, made when it was asked for; the turn takes it over.
  */
 async function recordFollowUp(
   deps: Deps,
   card: { spaceId: string; userId: string; threadId: string } & CardRef,
   nonce: string,
   prompt: (app: AppBlock) => string,
+  taskId?: string,
 ): Promise<string | null> {
   const recorded = await deps.prisma.$transaction(async (tx) => {
     const found = await lockedCard(tx, card);
@@ -152,16 +154,6 @@ async function recordFollowUp(
     ]);
     const group = thread?.group;
     if (!member || !bot || (group && (group.archivedAt || !group.members.length))) return null;
-    const task = await tx.task.create({
-      data: {
-        spaceId: card.spaceId,
-        botId: found.botId,
-        threadId: card.threadId,
-        userId: card.userId,
-        prompt: prompt(found.app),
-        status: "queued",
-      },
-    });
     // A card a result turn showed answers to the run that turn returned to.
     const origin =
       found.run.trigger === HELPER_RESULT_TRIGGER && found.run.delegatedFromRunId
@@ -177,6 +169,18 @@ async function recordFollowUp(
       delegatedFromRunId: origin,
     });
     if (!authorized) return null;
+    const task = taskId
+      ? await tx.task.update({ where: { id: taskId }, data: { prompt: prompt(found.app) } })
+      : await tx.task.create({
+          data: {
+            spaceId: card.spaceId,
+            botId: found.botId,
+            threadId: card.threadId,
+            userId: card.userId,
+            prompt: prompt(found.app),
+            status: "queued",
+          },
+        });
     const run = await tx.run.create({
       data: {
         spaceId: card.spaceId,
@@ -232,19 +236,38 @@ export async function startAppCardFollowUp(
 }
 
 /**
- * Queues the next check a follow-up turn asked for, `minutes` from now. Null when the run is no
- * follow-up or nothing can run it; "last" when no checks are left.
+ * Queues the next check a follow-up turn asked for, `minutes` from now. Its note waits in the
+ * check's task, stored as content is, not in the job. Null when the run is no follow-up or
+ * nothing can run it; "last" when no checks are left.
  */
 export async function scheduleAppCardCheck(
   deps: Deps,
-  run: { id: string; clientNonce: string | null },
+  run: {
+    id: string;
+    spaceId: string;
+    botId: string;
+    threadId: string;
+    userId: string;
+    clientNonce: string | null;
+  },
   check: { minutes: number; about: string },
 ): Promise<"scheduled" | "last" | null> {
   const current = parseCheckNonce(run.clientNonce);
   if (!current || !deps.jobs) return null;
   if (current.attempt + 1 >= APP_CARD_CHECKS_MAX) return "last";
+  const task = await deps.prisma.task.create({
+    data: {
+      spaceId: run.spaceId,
+      botId: run.botId,
+      threadId: run.threadId,
+      userId: run.userId,
+      prompt: check.about,
+      status: "queued",
+    },
+    select: { id: true },
+  });
   await deps.jobs.enqueue(
-    appCardCheckJob(run.id, check.about, new Date(Date.now() + check.minutes * 60_000)),
+    appCardCheckJob(run.id, task.id, new Date(Date.now() + check.minutes * 60_000)),
   );
   return "scheduled";
 }
@@ -252,26 +275,43 @@ export async function scheduleAppCardCheck(
 /** A queued check is due: records its turn, unless the card or its chat is gone. */
 export async function recordAppCardCheck(
   deps: Deps,
-  check: { runId: string; about: string },
+  check: { runId: string; taskId: string },
 ): Promise<string | null> {
-  const run = await deps.prisma.run.findUnique({
-    where: { id: check.runId },
-    select: { spaceId: true, userId: true, threadId: true, clientNonce: true, trigger: true },
-  });
+  const [run, task] = await Promise.all([
+    deps.prisma.run.findUnique({
+      where: { id: check.runId },
+      select: { spaceId: true, userId: true, threadId: true, clientNonce: true, trigger: true },
+    }),
+    deps.prisma.task.findFirst({
+      where: { id: check.taskId, runs: { none: {} } },
+      select: { prompt: true, spaceId: true, threadId: true, userId: true },
+    }),
+  ]);
   const current = run && isAppCardCheckRun(run) ? parseCheckNonce(run.clientNonce) : null;
-  if (!run || !current) return null;
-  const attempt = current.attempt + 1;
-  if (attempt >= APP_CARD_CHECKS_MAX) return null;
-  return recordFollowUp(
-    deps,
-    { ...run, messageId: current.messageId, artifactId: current.artifactId },
-    checkNonce(current, current.actionId, attempt),
-    (app) =>
-      appCardCheckPrompt({
-        server: app.server,
-        about: check.about,
-        context: app.modelContext ?? "",
-        remaining: APP_CARD_CHECKS_MAX - 1 - attempt,
-      }),
-  );
+  const attempt = (current?.attempt ?? APP_CARD_CHECKS_MAX) + 1;
+  const recorded =
+    run &&
+    current &&
+    task &&
+    task.spaceId === run.spaceId &&
+    task.threadId === run.threadId &&
+    task.userId === run.userId &&
+    attempt < APP_CARD_CHECKS_MAX
+      ? await recordFollowUp(
+          deps,
+          { ...run, messageId: current.messageId, artifactId: current.artifactId },
+          checkNonce(current, current.actionId, attempt),
+          (app) =>
+            appCardCheckPrompt({
+              server: app.server,
+              about: task.prompt,
+              context: app.modelContext ?? "",
+              remaining: APP_CARD_CHECKS_MAX - 1 - attempt,
+            }),
+          check.taskId,
+        )
+      : null;
+  // The task now belongs to the turn, or to no one: a check that started none leaves none behind.
+  await deps.prisma.task.deleteMany({ where: { id: check.taskId, runs: { none: {} } } });
+  return recorded;
 }

@@ -166,8 +166,11 @@ export interface BackgroundJobPayloads {
   "purchase.poll": { purchaseId: string };
   /** Check a submitted video and post it when ready; the ID is the bot-visible job ID. */
   "media.poll": { jobId: string };
-  /** The later check an app card's follow-up turn asked for; the run is the turn that asked. */
-  "app_card.check": { runId: string; about: string };
+  /**
+   * The later check an app card's follow-up turn asked for: the run is the turn that asked, and
+   * the task, still without a run, keeps its note, so the note is stored as content is.
+   */
+  "app_card.check": { runId: string; taskId: string };
   /** Read an Expo push receipt; the token is identified by its digest, never stored. */
   "push.receipt": { userId: string; ticketId: string; tokenDigest: string };
   /**
@@ -423,7 +426,7 @@ const payloadSchemas = {
   }),
   "purchase.poll": z.object({ purchaseId: z.string().min(1) }),
   "media.poll": z.object({ jobId: z.string().min(1) }),
-  "app_card.check": z.object({ runId: z.string().min(1), about: z.string().min(1) }),
+  "app_card.check": z.object({ runId: z.string().min(1), taskId: z.string().min(1) }),
   "push.receipt": z.object({
     userId: z.string().min(1),
     ticketId: z.string().min(1),
@@ -920,10 +923,10 @@ export function purchasePollJob(purchaseId: string, availableAt?: Date): Backgro
 }
 
 /** One check per turn that asks: asking again in the same turn moves it. */
-export function appCardCheckJob(runId: string, about: string, availableAt: Date): BackgroundJob {
+export function appCardCheckJob(runId: string, taskId: string, availableAt: Date): BackgroundJob {
   return {
     name: "app_card.check",
-    payload: { runId, about },
+    payload: { runId, taskId },
     replaceKey: `app_card.check:${runId}`,
     availableAt,
   };

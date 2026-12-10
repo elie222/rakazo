@@ -26,10 +26,12 @@ function world(
     botArchived?: boolean;
     otherCard?: Record<string, unknown>;
     askingRun?: Record<string, unknown> | null;
+    noteTask?: Record<string, unknown> | null;
   } = {},
 ) {
   const created: Array<Record<string, unknown>> = [];
   const tasks: Array<Record<string, unknown>> = [];
+  const notes: Array<Record<string, unknown>> = [];
   const tx = {
     $queryRaw: vi.fn(async () => []),
     message: {
@@ -69,6 +71,12 @@ function world(
         tasks.push(data);
         return { id: "task" };
       }),
+      update: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+          tasks.push({ id: where.id, ...data });
+          return { id: where.id };
+        },
+      ),
     },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "membership" })) },
     bot: { findFirst: vi.fn(async () => (overrides.botArchived ? null : { id: "bot" })) },
@@ -78,10 +86,18 @@ function world(
     prisma: {
       $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
       run: { findUnique: vi.fn(async () => overrides.askingRun ?? null) },
+      task: {
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          notes.push(data);
+          return { id: "note-task" };
+        }),
+        findFirst: vi.fn(async () => overrides.noteTask ?? null),
+        deleteMany: vi.fn(async () => ({ count: 0 })),
+      },
     },
     jobs: { enqueue: vi.fn(async () => undefined) },
   };
-  return { deps: deps as never, raw: deps, tx, created, tasks };
+  return { deps: deps as never, raw: deps, tx, created, tasks, notes };
 }
 
 const ACTION = {
@@ -152,6 +168,7 @@ describe("following up a person's action in an app card", () => {
     const w = world({ cardRun: { status: "cancelled" } });
     expect(await startAppCardFollowUp(w.deps, ACTION)).toBeNull();
     expect(w.created).toEqual([]);
+    expect(w.tasks).toEqual([]);
   });
 
   it("answers the conversation a result turn's card came from, not the result turn", async () => {
@@ -207,42 +224,52 @@ describe("checking back on an app card's work", () => {
   const followUp = {
     id: "follow-up-0",
     spaceId: "space",
+    botId: "bot",
     userId: "owner",
     threadId: "slack-conversation",
     trigger: "helper_result",
     clientNonce: "app-check:card-message:html-1:action-1:0",
   };
   const nonce = (attempt: number) => `app-check:card-message:html-1:action-1:${attempt}`;
+  const note = {
+    prompt: "the video job job-7",
+    spaceId: "space",
+    threadId: "slack-conversation",
+    userId: "owner",
+  };
+  const due = { runId: "follow-up-0", taskId: "note-task" };
 
   const CHECK = { minutes: 5, about: "the video job job-7" };
 
-  it("queues the check for later and records nothing in the chat until it is due", async () => {
+  it("queues the check for later, its note kept as content and out of the job", async () => {
     const w = world();
     const before = Date.now();
     expect(await scheduleAppCardCheck(w.deps, followUp, CHECK)).toBe("scheduled");
     expect(w.raw.prisma.$transaction).not.toHaveBeenCalled();
+    expect(w.notes).toEqual([
+      expect.objectContaining({ prompt: "the video job job-7", threadId: "slack-conversation" }),
+    ]);
     const [job] = w.raw.jobs.enqueue.mock.calls[0] as unknown as [
       { name: string; payload: unknown; replaceKey: string; availableAt: Date },
     ];
     expect(job).toMatchObject({
       name: "app_card.check",
-      payload: { runId: "follow-up-0", about: "the video job job-7" },
+      payload: { runId: "follow-up-0", taskId: "note-task" },
       replaceKey: "app_card.check:follow-up-0",
     });
+    expect(JSON.stringify(job.payload)).not.toContain("job-7");
     expect(job.availableAt.getTime()).toBeGreaterThanOrEqual(before + 5 * 60_000);
   });
 
-  it("records the due check under the same card and action, and wakes it now", async () => {
-    const w = world({ askingRun: followUp });
-    expect(await recordAppCardCheck(w.deps, { runId: "follow-up-0", about: CHECK.about })).toBe(
-      "follow-up",
-    );
+  it("records the due check on its task, under the same card and action, and wakes it", async () => {
+    const w = world({ askingRun: followUp, noteTask: note });
+    expect(await recordAppCardCheck(w.deps, due)).toBe("follow-up");
     expect(w.created[0]).toMatchObject({
       clientNonce: nonce(1),
       trigger: "helper_result",
       delegatedFromRunId: "card-run",
+      taskId: "note-task",
     });
-    expect(w.created[0]).not.toHaveProperty("wakeAt");
     expect(w.raw.jobs.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ name: "run.continue", payload: { runId: "follow-up" } }),
     );
@@ -252,8 +279,8 @@ describe("checking back on an app card's work", () => {
 
   it("stops after the last check, which tells the person instead of checking again", async () => {
     const last = APP_CARD_CHECKS_MAX - 1;
-    const w = world({ askingRun: { ...followUp, clientNonce: nonce(last - 1) } });
-    await recordAppCardCheck(w.deps, { runId: "follow-up-0", about: CHECK.about });
+    const w = world({ askingRun: { ...followUp, clientNonce: nonce(last - 1) }, noteTask: note });
+    await recordAppCardCheck(w.deps, due);
     expect(w.tasks[0]?.prompt).toContain("This is the last check");
     expect(
       await scheduleAppCardCheck(w.deps, { ...followUp, clientNonce: nonce(last) }, CHECK),
@@ -261,11 +288,20 @@ describe("checking back on an app card's work", () => {
     expect(w.created).toHaveLength(1);
   });
 
+  it("leaves no task behind when the check starts no turn", async () => {
+    const w = world({ askingRun: followUp, noteTask: note, cardRun: { status: "cancelled" } });
+    expect(await recordAppCardCheck(w.deps, due)).toBeNull();
+    expect(w.created).toEqual([]);
+    expect(w.raw.prisma.task.deleteMany).toHaveBeenCalledWith({
+      where: { id: "note-task", runs: { none: {} } },
+    });
+  });
+
   it("schedules or records nothing for a turn no card action started", async () => {
     const other = { ...followUp, clientNonce: "helper-result:x" };
-    const w = world({ askingRun: other });
+    const w = world({ askingRun: other, noteTask: note });
     expect(await scheduleAppCardCheck(w.deps, other, CHECK)).toBeNull();
-    expect(await recordAppCardCheck(w.deps, { runId: "follow-up-0", about: "x" })).toBeNull();
+    expect(await recordAppCardCheck(w.deps, due)).toBeNull();
     expect(w.raw.jobs.enqueue).not.toHaveBeenCalled();
     expect(w.raw.prisma.$transaction).not.toHaveBeenCalled();
   });
