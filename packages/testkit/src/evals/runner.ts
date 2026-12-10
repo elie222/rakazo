@@ -282,11 +282,13 @@ export async function runTrial(
           provider,
           displayName: provider,
         });
+      const runsCreatedIntro = scenario.steps.some((step) => "createdIntro" in step);
       const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
-        name: "Assistant",
+        name: scenario.botSetup?.name ?? "Assistant",
         title: "",
-        description: scenario.group?.roles?.Assistant ?? "",
-        instructions: scenario.group?.instructions?.Assistant ?? "",
+        description: scenario.botSetup?.description ?? scenario.group?.roles?.Assistant ?? "",
+        instructions:
+          scenario.botSetup?.instructions ?? scenario.group?.instructions?.Assistant ?? "",
         notifyOnFinish: wakesRoutines(scenario),
       });
       botId = bot.id;
@@ -296,16 +298,17 @@ export async function runTrial(
       });
       // Register before discard so a timeout still reaches cleanupActors.
       actors.push({ botId, cookie, ...persistedBot });
-      await discardBotIntroRun(trial, cookie, botId);
+      if (!runsCreatedIntro) await discardBotIntroRun(trial, cookie, botId);
       // Seeded history goes into the shared chat, which a private bot's members never see.
       if (scenario.privateChat && scenario.history)
         throw new EvalFailure("harness", "A private chat case cannot seed history");
-      await rpc(app, cookie, "bots/update", {
-        botId,
-        ...botModel,
-        replyMode: options.replyMode,
-        ...(scenario.privateChat ? { conversationMode: "private" } : {}),
-      });
+      if (!runsCreatedIntro)
+        await rpc(app, cookie, "bots/update", {
+          botId,
+          ...botModel,
+          replyMode: options.replyMode,
+          ...(scenario.privateChat ? { conversationMode: "private" } : {}),
+        });
       if (scenario.botEmail) {
         // Trials share the database, so an earlier trial's bot may hold the name.
         await prisma.botEmailAddress.deleteMany({ where: { name: EVAL_BOT_EMAIL_NAME } });
@@ -327,7 +330,7 @@ export async function runTrial(
         });
       }
       // Direct synthetic fixture state, so setup never depends on the behavior under test.
-      if (scenario.botSetup)
+      if (scenario.botSetup && !runsCreatedIntro)
         await prisma.bot.update({ where: { id: botId }, data: scenario.botSetup });
       if (scenario.botMemory) {
         const documents = await rpc<Array<{ id: string; path: string }>>(
@@ -776,6 +779,17 @@ export async function runTrial(
             where: { id: runId },
             select: { sourceMessageId: true },
           }));
+      } else if ("createdIntro" in step) {
+        runId = await poll(
+          async () =>
+            (
+              await prisma.run.findFirst({
+                where: { botId, trigger: "created", id: { notIn: runIds } },
+                orderBy: { createdAt: "desc" },
+              })
+            )?.id,
+          deadline,
+        );
       } else if ("fromMember" in step) {
         const memberId = group?.memberIds.get(step.fromMember);
         if (!group || !memberId)

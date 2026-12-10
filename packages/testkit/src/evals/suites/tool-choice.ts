@@ -91,6 +91,8 @@ export type ToolChoiceExpect = z.infer<typeof ExpectSchema>;
 
 const BotSetupSchema = z
   .object({
+    name: z.string().optional(),
+    description: z.string().optional(),
     instructions: z.string().optional(),
     notifyOnFinish: z.boolean().optional(),
     autoSpeak: z.boolean().optional(),
@@ -126,6 +128,7 @@ export const ToolChoiceCaseSchema = z
      */
     from: z
       .union([
+        z.object({ created: z.literal(true) }).strict(),
         z.object({ member: z.string().min(1) }).strict(),
         z.object({ routine: z.string().min(1) }).strict(),
         z
@@ -587,11 +590,13 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
         : undefined;
   const finalStep: Step = !from
     ? { ask: parsed.prompt }
-    : "member" in from
-      ? { fromMember: from.member, text: parsed.prompt }
-      : "routine" in from
-        ? { wakeRoutine: true }
-        : { fromPeer: parsed.prompt };
+    : "created" in from
+      ? { createdIntro: true }
+      : "member" in from
+        ? { fromMember: from.member, text: parsed.prompt }
+        : "routine" in from
+          ? { wakeRoutine: true }
+          : { fromPeer: parsed.prompt };
   return {
     id: parsed.id,
     purpose: `[${parsed.area}/${parsed.kind}] ${parsed.purpose}`,
