@@ -33,8 +33,8 @@ read outside text (a web page, an email), the owner approves the connect step fi
 whoever approves the code decides where the bot's calls go.
 
 The token of an agent session started in OneCLI another way can also be saved by hand as a
-command variable under that name. Only an agent session's token (`oc_agent_...`) works; a
-managing key is refused.
+command variable under that name. Only an agent session's token (`oc_agent_...`) works; an API
+key (`oc_key_...`) or an identity's auth key (`oc_auth_...`) is refused without being sent.
 
 Every bot that can use the item goes through the same OneCLI agent session. To keep some bots
 out, limit the item to chosen bots in the Vault. To disconnect, end the session in OneCLI, which
@@ -52,12 +52,18 @@ computer first runs OneCLI's setup, which writes OneCLI's certificate and the sy
 `/tmp/onecli` and is skipped while they are there. The credential is redacted from what the bot
 sees, like any command variable.
 
+Rakazo also adds OneCLI's own settings for its CLI (`ONECLI_API_HOST`, `ONECLI_AGENT_TOKEN` and
+others), unless the vault gives the bot's commands any `ONECLI_` variable besides the credential,
+such as an owner's own `ONECLI_API_KEY`. Then it adds none of them, so an owner's own OneCLI
+settings are never mixed with the deployment's.
+
 If OneCLI refuses the credential (its session ended, for one), cannot be reached, or its setup
 fails, the command runs without it and the bot is told why. Before a command, Rakazo reads the
 session again once its last read is a minute old or its end has passed, so a session ended during
-a run is noticed within a minute. A paused session (the person who started it can no longer use
-its vault) works again by itself once they can, so the bot is told not to connect again. The bot
-is told its calls go through OneCLI when a run starts with the credential saved.
+a run is noticed within a minute. A paused session (what started it, such as the person who
+connected it, can no longer use its vault) works again by itself once it can, so the bot is told
+not to connect again. The bot is told its calls go through OneCLI when a run starts with the
+credential saved.
 
 OneCLI Cloud's gateway is an HTTPS proxy, which `wget` and Python's `urllib` cannot use: their
 calls fail or hang. `curl`, Node `fetch` and Python `requests` work, and the bot is told to use

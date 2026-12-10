@@ -145,11 +145,15 @@ export async function credentialProxyEnvironment(
     return skipped("setup", error);
   }
   // The proxy and certificate settings win. The provider's own defaults go together or not at
-  // all: one the vault sets, or holds unread, means the owner set up their own, which none of
-  // them may mix with.
+  // all: a setting of the provider's tools that the vault sets, or holds unread, means the owner
+  // set up their own, which none of them may mix with.
   const defaults = session.defaultEnv ?? {};
-  const ownSettings = Object.keys(defaults).some(
-    (key) => Object.hasOwn(env, key) || unsetEnv.includes(key),
+  const prefix = session.defaultEnvPrefix;
+  const credentialVariable = commandVariableName(proxy.credentialName);
+  const ownSettings = [...Object.keys(env), ...unsetEnv].some(
+    (key) =>
+      key !== credentialVariable &&
+      (Object.hasOwn(defaults, key) || (prefix !== undefined && key.startsWith(prefix))),
   );
   return { env: { ...env, ...(ownSettings ? {} : defaults), ...session.env } };
 }

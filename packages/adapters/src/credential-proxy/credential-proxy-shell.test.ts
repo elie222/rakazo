@@ -18,6 +18,7 @@ function setup(
     setupExit?: number;
     expiresAt?: Date;
     defaultEnv?: Record<string, string>;
+    defaultEnvPrefix?: string;
   } = {},
 ) {
   const session = vi.fn(async () => {
@@ -25,6 +26,7 @@ function setup(
     return {
       env: PROXY_ENV,
       defaultEnv: answers.defaultEnv,
+      defaultEnvPrefix: answers.defaultEnvPrefix,
       setupCommand: "fake-setup",
       expiresAt: answers.expiresAt ?? null,
     };
@@ -203,6 +205,25 @@ describe("shell commands through the credential proxy", () => {
       ONECLI_AGENT_TOKEN: CREDENTIAL,
       ONECLI_API_HOST: "https://api",
     });
+  });
+
+  it("adds none of the proxy's own settings once the vault gives another with their prefix", async () => {
+    // The test proxy's credential, FAKE_PROXY_CREDENTIAL, has the prefix too, and is no setting.
+    const defaultEnv = { FAKE_TOKEN: CREDENTIAL, FAKE_HOST: "https://api" };
+    const { ctx } = setup({ defaultEnv, defaultEnvPrefix: "FAKE_" });
+    expect(await credentialProxyEnvironment(ctx, computer("a"), withCredential)).toEqual({
+      env: { ...withCredential, ...defaultEnv, ...PROXY_ENV },
+    });
+    // An owner's own key, which the proxy's tools would send to the proxy's host.
+    const owners: [Record<string, string>, string[]][] = [
+      [{ ...withCredential, FAKE_OWNER_KEY: "fake-owner-key" }, []],
+      [withCredential, ["FAKE_OWNER_KEY"]],
+    ];
+    for (const [env, unset] of owners) {
+      expect(await credentialProxyEnvironment(ctx, computer("a"), env, unset)).toEqual({
+        env: { ...env, ...PROXY_ENV },
+      });
+    }
   });
 
   it("reads a pause again at the session's known end, so one that ended says so", async () => {

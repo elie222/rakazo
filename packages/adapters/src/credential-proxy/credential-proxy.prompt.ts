@@ -7,7 +7,7 @@ export function credentialProxyInstruction(proxy: string): string {
 
 /** A paused connection comes back by itself, so a new one would only add a second. */
 function pausedNote(proxy: string): string {
-  return `Nobody ended the connection: it works again by itself once the person who connected it regains access in ${proxy}. Tell the user, and don't connect again.`;
+  return `Nobody ended the connection: it works again by itself once what started it, such as the person who connected it, regains access in ${proxy}. Tell the user, and don't connect again.`;
 }
 
 /** Why a shell command ran without the proxy. */

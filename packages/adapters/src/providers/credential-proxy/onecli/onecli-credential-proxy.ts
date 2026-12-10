@@ -13,6 +13,9 @@ import {
 /** OneCLI caps an agent session's name at this many UTF-16 code units. */
 const SESSION_NAME_MAX_LENGTH = 64;
 
+/** What every setting of OneCLI's own CLI and SDK starts with. */
+const ONECLI_SETTINGS = "ONECLI_";
+
 /** A name OneCLI takes: no control or invisible characters, cut to its limit between characters. */
 function sessionName(name: string): string | undefined {
   const plain = name
@@ -41,17 +44,20 @@ export class OneCliCredentialProxy implements CredentialProxyProvider {
     try {
       client = OneCLI.agentSession({ token: credential, url: this.options.baseUrl });
     } catch (error) {
-      // Only an agent session's token is taken; a managing key or a malformed value fails here.
+      // Only an agent session's token is taken; an API key, an auth key or a malformed value
+      // fails here, unsent.
       throw new CredentialProxyRefused({ cause: error });
     }
     try {
       const session = await client.sandbox({ signal: context.signal });
       // ONECLI_* names are for OneCLI's own CLI and SDK in the sandbox, not for the proxy.
-      const own = (key: string) => key.startsWith("ONECLI_");
+      const own = (key: string) => key.startsWith(ONECLI_SETTINGS);
       const entries = Object.entries(session.env);
       return {
         env: Object.fromEntries(entries.filter(([key]) => !own(key))),
         defaultEnv: Object.fromEntries(entries.filter(([key]) => own(key))),
+        // Such as an owner's own ONECLI_API_KEY or ONECLI_AUTH_KEY, which OneCLI's CLI reads.
+        defaultEnvPrefix: ONECLI_SETTINGS,
         // SSL_CERT_FILE is the bundle the setup writes, so a computer that has it skips the setup.
         setupCommand: `test -s "$SSL_CERT_FILE" || { ${session.setupCommand}; }`,
         expiresAt: session.expiresAt === null ? null : new Date(session.expiresAt),

@@ -80,6 +80,8 @@ describe("OneCLI sessions", () => {
     // OneCLI's own names, for its CLI in the sandbox, are defaults the vault can override.
     expect(Object.keys(session.env).filter((key) => key.startsWith("ONECLI_"))).toEqual([]);
     expect(session.defaultEnv).toMatchObject({ ONECLI_AGENT_TOKEN: TOKEN, ONECLI_API_HOST: API });
+    // An owner's own OneCLI settings, such as their key, have the same prefix.
+    expect(session.defaultEnvPrefix).toBe("ONECLI_");
     expect(session.env.NO_PROXY?.split(",")).toContain("onecli.example.test");
     expect(session.setupCommand).toMatch(/^test -s "\$SSL_CERT_FILE" \|\| \{ .+; \}$/);
     expect(session.expiresAt).toBeNull();
@@ -93,11 +95,11 @@ describe("OneCLI sessions", () => {
     expect((await provider().session(TOKEN, context)).expiresAt).toEqual(new Date(ends));
   });
 
-  it("refuses a managing key without sending it, and a session that is over", async () => {
+  it("refuses an API key or an auth key without sending it, and a session that is over", async () => {
     const requests = serve({ "GET /v2/agent-sessions/me": () => apiError(401, "session_over") });
-    await expect(provider().session("oc_key_fakemanagingkey", context)).rejects.toBeInstanceOf(
-      CredentialProxyRefused,
-    );
+    for (const key of ["oc_key_fakemanagingkey", "oc_auth_fakeidentitykey"]) {
+      await expect(provider().session(key, context)).rejects.toBeInstanceOf(CredentialProxyRefused);
+    }
     expect(requests).toEqual([]);
     await expect(provider().session(TOKEN, context)).rejects.toBeInstanceOf(CredentialProxyRefused);
   });

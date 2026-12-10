@@ -7,10 +7,16 @@ export interface CredentialProxySession {
   /**
    * The provider's own settings for its tools, such as its address and credential, which the
    * owner may set otherwise. Exported together, unless the vault gives a command variable under
-   * any of these names: then none are, so the provider's credential never goes with the owner's
-   * address. The setup always gets them.
+   * any of these names, or with `defaultEnvPrefix`: then none are, so the provider's credential
+   * never goes with the owner's address, nor the owner's key to the provider's. The setup always
+   * gets them.
    */
   defaultEnv?: Record<string, string>;
+  /**
+   * The prefix every setting of the provider's own tools has, such as `PROXY_`, for the ones
+   * `defaultEnv` does not hold (an owner's own key). The proxy's credential variable is not one.
+   */
+  defaultEnvPrefix?: string;
   /**
    * A POSIX shell line run with `defaultEnv` and `env` before a computer's first command: it puts the proxy's
    * certificates in place, and returns at once when they already are.
@@ -62,8 +68,9 @@ export class CredentialProxyRefused extends Error {
 }
 
 /**
- * The provider holds the credential for now, such as while the person who connected it cannot
- * use its keys, and takes it again by itself once they can. Connecting again does not help.
+ * The provider holds the credential for now, such as while what started it (the person who
+ * connected it, for one) cannot use its keys, and takes it again by itself once it can.
+ * Connecting again does not help.
  */
 export class CredentialProxyPaused extends Error {
   constructor(options?: ErrorOptions) {
