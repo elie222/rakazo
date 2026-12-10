@@ -245,13 +245,10 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
                 className="-ml-4 h-28 w-28 object-contain"
               />
             </div>
-            <SectionHeading
-              as="h2"
-              className="text-[30px] leading-tight font-semibold tracking-tight"
-            >
+            <SectionHeading as="h2" className="text-display font-semibold">
               <Trans>Meet your AI team</Trans>
             </SectionHeading>
-            <p className="mt-3 max-w-[340px] text-[16px] leading-relaxed text-muted-foreground">
+            <p className="mt-3 max-w-[340px] text-body-lg text-muted-foreground">
               <Trans>Bots that work in their own computer while you're away.</Trans>
             </p>
           </div>
@@ -264,13 +261,10 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
               alt=""
               className="mb-8 h-40 w-40 object-contain"
             />
-            <SectionHeading
-              as="h2"
-              className="text-[30px] leading-tight font-semibold tracking-tight"
-            >
+            <SectionHeading as="h2" className="text-display font-semibold">
               <Trans>Set routines, stay in flow</Trans>
             </SectionHeading>
-            <p className="mt-3 max-w-[340px] text-[16px] leading-relaxed text-muted-foreground">
+            <p className="mt-3 max-w-[340px] text-body-lg text-muted-foreground">
               <Trans>Schedule daily briefs, inbox triage, and recurring tasks.</Trans>
             </p>
           </div>
@@ -283,13 +277,10 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
               alt=""
               className="mb-8 h-40 w-40 object-contain"
             />
-            <SectionHeading
-              as="h2"
-              className="text-[30px] leading-tight font-semibold tracking-tight"
-            >
+            <SectionHeading as="h2" className="text-display font-semibold">
               <Trans>Use your own AI or ours</Trans>
             </SectionHeading>
-            <p className="mt-3 max-w-[340px] text-[16px] leading-relaxed text-muted-foreground">
+            <p className="mt-3 max-w-[340px] text-body-lg text-muted-foreground">
               <Trans>
                 Use your ChatGPT or Claude subscription, add an API key, or buy AI credits.
               </Trans>
@@ -299,10 +290,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
 
         {currentStep === "use" ? (
           <div>
-            <SectionHeading
-              as="h2"
-              className="text-[28px] leading-tight font-semibold tracking-tight"
-            >
+            <SectionHeading as="h2" className="text-heading1 font-semibold">
               <Trans>How will you use Rakazo?</Trans>
             </SectionHeading>
             <div className="mt-7 grid gap-3">
@@ -321,7 +309,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
                         goTo("team-size");
                       }
                     }}
-                    className={`flex items-center justify-between rounded-2xl border px-5 py-4 text-left text-[16px] font-medium transition-colors ${
+                    className={`flex items-center justify-between rounded-2xl border px-5 py-4 text-left text-body-lg font-medium transition-colors ${
                       active
                         ? "border-foreground bg-foreground text-background"
                         : "border-border bg-transparent text-foreground hover:bg-muted/60"
@@ -337,10 +325,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
 
         {currentStep === "team-size" ? (
           <div>
-            <SectionHeading
-              as="h2"
-              className="text-[28px] leading-tight font-semibold tracking-tight"
-            >
+            <SectionHeading as="h2" className="text-heading1 font-semibold">
               <Trans>How big is your team?</Trans>
             </SectionHeading>
             <div className="mt-7 grid gap-3">
@@ -354,7 +339,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
                       setTeamSize(choice.value);
                       goTo("source");
                     }}
-                    className={`flex items-center justify-between rounded-2xl border px-5 py-4 text-left text-[16px] font-medium transition-colors ${
+                    className={`flex items-center justify-between rounded-2xl border px-5 py-4 text-left text-body-lg font-medium transition-colors ${
                       active
                         ? "border-foreground bg-foreground text-background"
                         : "border-border bg-transparent text-foreground hover:bg-muted/60"
@@ -376,10 +361,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
             }}
           >
             <Field>
-              <FieldLabel
-                htmlFor={`${fieldId}-source`}
-                className="text-[28px] leading-tight font-semibold tracking-tight"
-              >
+              <FieldLabel htmlFor={`${fieldId}-source`} className="text-heading1 font-semibold">
                 <Trans>How did you hear about us?</Trans>
               </FieldLabel>
               <Input
@@ -398,10 +380,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
 
         {currentStep === "reason" ? (
           <Field>
-            <FieldLabel
-              htmlFor={`${fieldId}-reason`}
-              className="text-[28px] leading-tight font-semibold tracking-tight"
-            >
+            <FieldLabel htmlFor={`${fieldId}-reason`} className="text-heading1 font-semibold">
               <Trans>What do you most want Rakazo to help with?</Trans>
             </FieldLabel>
             <Textarea
@@ -412,7 +391,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
               maxLength={2000}
               rows={4}
               placeholder={t`Optional`}
-              className="mt-5 text-[16px]"
+              className="mt-5 text-body-lg"
             />
           </Field>
         ) : null}
@@ -423,7 +402,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
           <button
             type="button"
             onClick={next}
-            className="flex h-13 w-full items-center justify-center rounded-full bg-foreground text-[16px] font-medium text-background transition-opacity hover:opacity-90 active:opacity-80"
+            className="flex h-13 w-full items-center justify-center rounded-full bg-foreground text-body-lg font-medium text-background transition-opacity hover:opacity-90 active:opacity-80"
           >
             {currentStep === "models" ? <Trans>Get started</Trans> : <Trans>Next</Trans>}
           </button>
@@ -431,7 +410,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
           <button
             type="button"
             onClick={next}
-            className="flex h-13 w-full items-center justify-center rounded-full bg-foreground text-[16px] font-medium text-background transition-opacity hover:opacity-90 active:opacity-80"
+            className="flex h-13 w-full items-center justify-center rounded-full bg-foreground text-body-lg font-medium text-background transition-opacity hover:opacity-90 active:opacity-80"
           >
             <Trans>Continue</Trans>
           </button>
@@ -439,7 +418,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
           <button
             type="button"
             onClick={next}
-            className="mx-auto block py-2.5 text-[15px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="mx-auto block py-2.5 text-body-lg font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             <Trans>Skip</Trans>
           </button>

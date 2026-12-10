@@ -104,13 +104,7 @@ export function FailedSendBubble({
       accessibilityState={{ disabled: sending }}
       disabled={sending}
       onPress={
-        modelRequired
-          ? () => openModelSettings()
-          : attempt.imageConfirmation
-            ? () => showActions(false)
-            : retryable
-              ? onRetry
-              : undefined
+        attempt.imageConfirmation ? () => showActions(false) : retryable ? onRetry : undefined
       }
       onLongPress={() => showActions()}
       style={{ alignSelf: "flex-end", maxWidth: "90%", marginTop: 12, gap: 4 }}
