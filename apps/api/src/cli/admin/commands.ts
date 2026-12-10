@@ -15,7 +15,7 @@ import {
   messagingStatusCommand,
 } from "./messaging-commands.js";
 import { modelCreditRequeueCommand } from "./model-credit-requeue.js";
-import { pluginReviewCommand } from "./plugin-review.js";
+import { pluginResendApprovalCommand, pluginReviewCommand } from "./plugin-review.js";
 import { signupSurveyAnalyticsBackfillCommand } from "./signup-survey-analytics-backfill.js";
 import { spacePauseCommand, spaceResumeCommand, spaceStatusCommand } from "./space-pause.js";
 import { webhooksCheckCommand, webhooksUnpublishCommand } from "./webhooks-commands.js";
@@ -35,6 +35,7 @@ export const ADMIN_COMMANDS: readonly AdminCommand[] = [
   messagingSetCommand,
   messagingStatusCommand,
   modelCreditRequeueCommand,
+  pluginResendApprovalCommand,
   pluginReviewCommand,
   signupSurveyAnalyticsBackfillCommand,
   spacePauseCommand,
