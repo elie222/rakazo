@@ -105,6 +105,12 @@ OBJECT_STORAGE_PREFIX=
 OBJECT_STORAGE_PATH_STYLE=false
 ```
 
+`OBJECT_STORAGE_ENDPOINT` must use `https`: a plain `http` endpoint would carry the stored files
+and the signed requests in clear text. A service on this machine, such as the storage emulator,
+may use `http` as it is. A service on another host needs
+`OBJECT_STORAGE_ALLOW_INSECURE_HTTP=true`, which drops the https requirement for the deployment
+that sets it, so set it only for a network you trust.
+
 **Azure Blob Storage.** Azure Blob is not S3-compatible, so it has its own backend. Set
 `OBJECT_STORAGE_PROTOCOL=azure-blob` and reuse the same settings: the bucket is the container name,
 the access key ID is the storage account name and the secret access key is one of the account's

@@ -1,7 +1,11 @@
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
-import { PART_CONCURRENCY, uploadParts } from "./object-storage-common.js";
+import {
+  objectStorageTargetFromEnv,
+  PART_CONCURRENCY,
+  uploadParts,
+} from "./object-storage-common.js";
 
 async function* rest(...values: string[]) {
   for (const value of values) yield Buffer.from(value);
@@ -94,5 +98,76 @@ describe("uploadParts", () => {
     held.get(3)?.resolve();
     expect(await outcome).toBe("source failed");
     expect(settled).toEqual([1, 2, 3]);
+  });
+});
+
+describe("objectStorageTargetFromEnv", () => {
+  const env = (overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
+    OBJECT_STORAGE_BUCKET: "rakazo-homes",
+    ...overrides,
+  });
+
+  it("keeps an https endpoint and trims the prefix", () => {
+    expect(
+      objectStorageTargetFromEnv(
+        env({
+          OBJECT_STORAGE_ENDPOINT: "https://storage.example.com",
+          OBJECT_STORAGE_PREFIX: "/homes/",
+        }),
+      ),
+    ).toEqual({
+      bucket: "rakazo-homes",
+      endpoint: "https://storage.example.com",
+      prefix: "homes/",
+    });
+  });
+
+  it("refuses a plaintext endpoint on another host, which would carry the files and the signed requests in the clear", () => {
+    expect(() =>
+      objectStorageTargetFromEnv(env({ OBJECT_STORAGE_ENDPOINT: "http://storage.example.com" })),
+    ).toThrow(/must use https/);
+  });
+
+  it("normalizes the scheme so a backend's lowercase https check agrees", () => {
+    expect(
+      objectStorageTargetFromEnv(
+        env({ OBJECT_STORAGE_ENDPOINT: "HTTPS://Storage.Example.com/container" }),
+      )?.endpoint,
+    ).toBe("https://storage.example.com/container");
+  });
+  it("allows plaintext to a service on this machine, such as the storage emulator", () => {
+    expect(
+      objectStorageTargetFromEnv(
+        env({ OBJECT_STORAGE_ENDPOINT: "http://127.0.0.1:10000/devstoreaccount1" }),
+      )?.endpoint,
+    ).toBe("http://127.0.0.1:10000/devstoreaccount1");
+  });
+
+  it("refuses a URL that parses without a host", () => {
+    expect(() =>
+      objectStorageTargetFromEnv(env({ OBJECT_STORAGE_ENDPOINT: "https:/account" })),
+    ).toThrow(/must be an http\(s\) URL/);
+  });
+
+  it("treats an IPv4-mapped IPv6 loopback as this machine", () => {
+    expect(
+      objectStorageTargetFromEnv(
+        env({ OBJECT_STORAGE_ENDPOINT: "http://[::ffff:127.0.0.1]:10000/devstoreaccount1" }),
+      )?.endpoint,
+    ).toBe("http://[::ffff:7f00:1]:10000/devstoreaccount1");
+  });
+  it("allows plaintext on a network the operator names as trusted", () => {
+    expect(
+      objectStorageTargetFromEnv(
+        env({
+          OBJECT_STORAGE_ENDPOINT: "http://minio:9000",
+          OBJECT_STORAGE_ALLOW_INSECURE_HTTP: "true",
+        }),
+      )?.endpoint,
+    ).toBe("http://minio:9000");
+  });
+
+  it("is off without a bucket", () => {
+    expect(objectStorageTargetFromEnv({})).toBeUndefined();
   });
 });

@@ -1,3 +1,4 @@
+import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 
 /** Upload part size: large enough that most homes are one request, small enough to hold in memory. */
@@ -35,6 +36,50 @@ export interface ObjectStorageConnection extends ObjectStorageTarget {
 }
 
 /**
+ * The endpoint a deployment points object storage at, refusing one that would carry the signed
+ * requests, and the files they hold, in clear text. Plain `http` stays usable for a service on
+ * this machine, such as the Azure storage emulator, or for a network the operator names as
+ * trusted, as `INFISICAL_ALLOW_INSECURE_HTTP` already does for the secret store.
+ */
+/** The dotted IPv4 an IPv4-mapped IPv6 hostname stands for, when it is one. */
+function mappedIpv4(hostname: string): string | undefined {
+  const match = /^\[::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/i.exec(hostname);
+  if (!match) return undefined;
+  const high = Number.parseInt(match[1] ?? "", 16);
+  const low = Number.parseInt(match[2] ?? "", 16);
+  return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
+}
+function objectStorageEndpoint(env: NodeJS.ProcessEnv): string | undefined {
+  const endpoint = env.OBJECT_STORAGE_ENDPOINT?.trim();
+  if (!endpoint) return undefined;
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    throw new Error("OBJECT_STORAGE_ENDPOINT must be an http(s) URL");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:")
+    throw new Error("OBJECT_STORAGE_ENDPOINT must be an http(s) URL");
+  // `https:/account` parses as a URL whose host is "account", so ask for the separator the
+  // operator meant rather than accepting a typo as a different storage host.
+  if (!endpoint.includes("://"))
+    throw new Error("OBJECT_STORAGE_ENDPOINT must be an http(s) URL with :// after the scheme");
+  // An IPv4-mapped IPv6 address for a loopback IPv4 is still this machine.
+  const mapped = mappedIpv4(url.hostname);
+  const loopback =
+    isLocalhostOrLoopbackIp(url.hostname) ||
+    (mapped !== undefined && isLocalhostOrLoopbackIp(mapped));
+  if (url.protocol === "http:" && !loopback && env.OBJECT_STORAGE_ALLOW_INSECURE_HTTP !== "true")
+    throw new Error(
+      "OBJECT_STORAGE_ENDPOINT must use https; set OBJECT_STORAGE_ALLOW_INSECURE_HTTP=true only for a storage service on a network you trust",
+    );
+  // Backends check for a lowercase https prefix, so normalize the scheme and host from the parsed
+  // URL while keeping the path as the operator wrote it (a bare origin stays without a trailing
+  // slash, which is how the setting has always been read).
+  return `${url.protocol}//${url.host}${url.pathname === "/" ? "" : url.pathname}${url.search}`;
+}
+
+/**
  * The `OBJECT_STORAGE_*` settings every backend shares, apart from credentials: the bucket turns
  * object storage on, the endpoint overrides the backend's default and the prefix keeps one bucket
  * per deployment. `OBJECT_STORAGE_BUCKET` unset means object storage is off.
@@ -44,9 +89,7 @@ export function objectStorageTargetFromEnv(
 ): ObjectStorageTarget | undefined {
   const bucket = env.OBJECT_STORAGE_BUCKET?.trim();
   if (!bucket) return undefined;
-  const endpoint = env.OBJECT_STORAGE_ENDPOINT?.trim() || undefined;
-  if (endpoint && !/^https?:\/\//.test(endpoint))
-    throw new Error("OBJECT_STORAGE_ENDPOINT must be an http(s) URL");
+  const endpoint = objectStorageEndpoint(env);
   const prefix = (env.OBJECT_STORAGE_PREFIX?.trim() ?? "").replace(/^\/+|\/+$/g, "");
   return { bucket, endpoint, prefix: prefix ? `${prefix}/` : "" };
 }
