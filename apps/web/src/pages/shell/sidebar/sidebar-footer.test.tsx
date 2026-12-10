@@ -221,11 +221,11 @@ it.each(["throw", "state"] as const)(
 
 it.each([
   [-20, 0],
-  [25, 0],
-  [26, 1],
-  [48, 2],
-  [69, 2],
-  [70, 3],
+  [21, 0],
+  [22, 1],
+  [40, 2],
+  [57, 2],
+  [58, 3],
   [200, 3],
 ])("fits marks into %ipx without consuming label or padding space", (width, count) => {
   expect(sidebarMarkCount(width)).toBe(count);
