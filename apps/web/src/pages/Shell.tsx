@@ -175,6 +175,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     refreshAgentSkills,
     messagingEnabled: messagingSurfaceEnabled,
     messagingProviders,
+    chatConnections,
     voiceStatus,
   } = useShellStatus(queries, Boolean(session.data?.user));
   const { call, callBot, openCall } = useBotCall({
@@ -313,7 +314,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     refreshThread,
     openGroup: (id) => navigate(`/app/g/${id}`),
     setPanel,
-    messageProviders: messagingProviders,
+    chatConnections,
+    messagingProviders,
   });
   // Until this visit's read lands, a bot shows the skills it had last time.
   const activeTaughtSkills = !active
@@ -368,9 +370,11 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     settingsSpace,
     openSettings,
     openSpaceSettings,
+    openApprovalSettings,
     openImportSetup,
     openAgentImport,
   } = useShellSettings({
+    approvalOverrides: () => queryClient.fetchQuery(queries.spaceSettings.overrides.queryOptions()),
     overlay,
     setOverlay,
     searchParams,
@@ -834,6 +838,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             onReleaseComputer={computerControls.onReleaseComputer}
             onOpenImportSetup={openImportSetup}
             onOpenAgentImport={openAgentImport}
+            onOpenApprovalSettings={openApprovalSettings}
             rpc={rpc}
           />
         )}

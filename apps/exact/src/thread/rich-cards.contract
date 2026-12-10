@@ -34,6 +34,8 @@ component DraftCard
     answer(row.id, "send", typed)
   action discard
     answer(row.id, "deny", [])
+  action openPost
+    openURL(row.link)
   view
     column align-self="flex-start" margin="3px 0" width="100%" max-width="36rem" box-sizing="border-box"
       border="1px solid border" border-radius="radius.card" background-color="card" overflow="hidden"
@@ -43,6 +45,10 @@ component DraftCard
           image (row.fields.filter(f => f.key == "subject").length > 0 ? "symbol:mail" : "symbol:messages") font="-exact-footnote"
             aria-hidden="true"
           text row.text font="-exact-footnote" testId=`draft-title-${row.id}`
+          if row.link != ""
+            button press=openPost appearance="none" color="muted-foreground" text-decoration="underline"
+              testId=`draft-link-${row.id}`
+              text "See original post" font="-exact-footnote"
         if row.detail != ""
           text row.detail font="-exact-subheadline" white-space="pre-wrap" overflow-wrap="break-word"
             padding="0 0 0 10px" border-left="2px solid warning" color="card-foreground" testId=`draft-detail-${row.id}`
@@ -76,7 +82,7 @@ component DraftCard
         background-color="muted"
         if open
           CardButton(label="Discard", primary=false, enabled=(not busy), press=discard, testId=`draft-discard-${row.id}`)
-          CardButton(label="Send", primary=true, enabled=(not busy), press=sendDraft, testId=`draft-send-${row.id}`)
+          CardButton(label=(match row.options.at(0) { case some(o) => o.label, case none => "Send" }), primary=true, enabled=(not busy), press=sendDraft, testId=`draft-send-${row.id}`)
         else
           text row.note font="-exact-subheadline" color="muted-foreground" testId=`draft-note-${row.id}`
 

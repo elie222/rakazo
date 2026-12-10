@@ -4,7 +4,7 @@
   "apps/web/src/components/bot-templates/bot-templates-dialog.tsx": 1,
   "apps/web/src/components/integrations/IntegrationSetup.tsx": 1,
   "apps/web/src/components/integrations/plugin-marketplace.tsx": 3,
-  "apps/web/src/components/integrations/skills-dialog.tsx": 3,
+  "apps/web/src/components/integrations/skills-dialog.tsx": 2,
   "apps/web/src/components/pages/PageNotice.tsx": 1,
   "apps/web/src/components/pages/PublicPageShell.tsx": 1,
   "apps/web/src/pages/ConversationAsksPage.tsx": 1,

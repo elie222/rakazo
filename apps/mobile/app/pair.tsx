@@ -132,32 +132,42 @@ export default function PairScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {!fromLink ? (
-            <TextInput
-              testID="pairing-link-input"
-              accessibilityLabel={t`Pairing link`}
-              autoCapitalize="none"
-              autoComplete="off"
-              autoCorrect={false}
-              editable={!busy}
-              onChangeText={(value) => {
-                setPastedLink(value);
-                setError(null);
-              }}
-              onSubmitEditing={() => {
-                if (parsed?.ok) connect.run({ server: parsed.server, code: parsed.code });
-              }}
-              placeholder="rakazo://pair?…"
-              placeholderTextColor={tokens.mutedForeground}
-              returnKeyType="go"
-              style={{
-                backgroundColor: tokens.muted,
-                borderRadius: 13,
-                padding: 16,
-                color: tokens.foreground,
-                fontSize: 16,
-              }}
-              value={pastedLink}
-            />
+            <>
+              <View style={{ gap: 8 }}>
+                <Text style={{ color: tokens.mutedForeground, fontSize: 14, lineHeight: 20 }}>
+                  {t`Only for Rakazo running locally on your computer. If you use a server, enter its address on the previous screen instead.`}
+                </Text>
+                <Text style={{ color: tokens.mutedForeground, fontSize: 14, lineHeight: 20 }}>
+                  {t`In the Rakazo desktop app, open Settings → Computers → Phone access to scan the QR code or paste a pairing link below.`}
+                </Text>
+              </View>
+              <TextInput
+                testID="pairing-link-input"
+                accessibilityLabel={t`Pairing link`}
+                autoCapitalize="none"
+                autoComplete="off"
+                autoCorrect={false}
+                editable={!busy}
+                onChangeText={(value) => {
+                  setPastedLink(value);
+                  setError(null);
+                }}
+                onSubmitEditing={() => {
+                  if (parsed?.ok) connect.run({ server: parsed.server, code: parsed.code });
+                }}
+                placeholder="rakazo://pair?…"
+                placeholderTextColor={tokens.mutedForeground}
+                returnKeyType="go"
+                style={{
+                  backgroundColor: tokens.muted,
+                  borderRadius: 13,
+                  padding: 16,
+                  color: tokens.foreground,
+                  fontSize: 16,
+                }}
+                value={pastedLink}
+              />
+            </>
           ) : null}
 
           {parsed?.ok ? (

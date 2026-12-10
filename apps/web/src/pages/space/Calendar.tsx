@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CalendarEntry, CalendarEntryStatus } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, followStream } from "@rakazo/core";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -58,7 +58,6 @@ import {
 } from "../../components/views/record-format";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { followStream } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
@@ -683,7 +682,7 @@ function CalendarEntryDetailDialog({
                       onClick={onClose}
                     >
                       <ExternalLink data-icon="inline-start" aria-hidden="true" />
-                      <Trans>Open collection</Trans>
+                      <Trans>Open in CRM</Trans>
                     </Link>
                   ) : null}
                   {entry.routineId && entry.botId ? (

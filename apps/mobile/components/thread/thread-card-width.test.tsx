@@ -863,7 +863,8 @@ describe("thread cards", () => {
     const question = [...container.querySelectorAll("span")].find(
       (span) => span.textContent === longQuestion,
     );
-    return question?.parentElement;
+    // The title sits in a row beside the approval menu; the card is that row's parent.
+    return question?.parentElement?.parentElement;
   }
 
   it.each([false, true])(
@@ -929,11 +930,11 @@ describe("thread cards", () => {
   });
 
   it.each([
-    ["an unmarked", undefined, undefined, 15],
-    ["a text", "text" as const, undefined, 15],
+    ["an unmarked", undefined, undefined, 17],
+    ["a text", "text" as const, undefined, 17],
     ["a code", "code" as const, "Menlo", 14],
     ["an unmarked approval", undefined, "Menlo", 14, "effect-1"],
-    ["a text approval", "text" as const, undefined, 15, "effect-1"],
+    ["a text approval", "text" as const, undefined, 17, "effect-1"],
   ])(
     "sets %s question detail in its font",
     (_, detailFormat, fontFamily, fontSize, effectId?: string) => {

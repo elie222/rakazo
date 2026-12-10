@@ -452,3 +452,17 @@ it("picks a listed speech model and moves to a voice the new model has", async (
   expect(button("Voxtral")?.getAttribute("aria-pressed")).toBe("true");
   expect(button("en_paul")?.getAttribute("aria-pressed")).toBe("true");
 });
+
+it("lists This device after voice providers and warns about quality only when selected", async () => {
+  await render();
+  const labels = [...container.querySelectorAll("button")].map((node) => node.textContent);
+  expect(labels.indexOf("ElevenLabs")).toBeLessThan(labels.indexOf("This device"));
+  expect(container.textContent).not.toContain("System voice quality varies by device");
+
+  mocks.loadDevice.mockResolvedValue(true);
+  mocks.focused = false;
+  await render();
+  mocks.focused = true;
+  await render();
+  expect(container.textContent).toContain("System voice quality varies by device");
+});

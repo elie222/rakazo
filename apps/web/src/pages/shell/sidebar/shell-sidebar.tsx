@@ -20,6 +20,7 @@ import {
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
 import { useEffect, useState } from "react";
+import { OnboardingChecklist } from "../../../components/account/OnboardingChecklist";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
 import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
@@ -350,6 +351,24 @@ export function ShellSidebar({
           {archived}
         </div>
         <div className={mini ? "hidden" : "contents"}>
+          <OnboardingChecklist
+            onWriteMessage={() => setMobileOpen(false)}
+            onOpenIntegrations={() => {
+              setMobileOpen(false);
+              openIntegrations();
+            }}
+            onOpenRoutines={() => {
+              setMobileOpen(false);
+              if (window.location.pathname.includes("/groups/") && bots[0]) {
+                navigate(`/app/${bots[0].id}`);
+              }
+              setPanel("routines");
+            }}
+            onCreateBot={() => {
+              setMobileOpen(false);
+              setCreateBotOpen(true);
+            }}
+          />
           <PasskeyOffer />
         </div>
         <ShellSidebarFooter
@@ -410,6 +429,7 @@ function ShellSidebarFooter({
   const [accounts, setAccounts] = useState<SwitchableAccount[] | null>(null);
   const [droppedAccount, setDroppedAccount] = useState<SwitchableAccount | null>(null);
   const [servers, setServers] = useState<string[]>([]);
+  const [quitAndStopBots, setQuitAndStopBots] = useState(false);
   useEffect(() => {
     if (!menuOpen) return;
     let current = true;
@@ -420,6 +440,11 @@ function ShellSidebarFooter({
       ?.server?.saved?.()
       .then((found) => {
         if (current) setServers(found);
+      });
+    void desktopBridge()
+      ?.bots?.quitAndStopAvailable()
+      .then((available) => {
+        if (current) setQuitAndStopBots(available);
       });
     return () => {
       current = false;
@@ -550,6 +575,14 @@ function ShellSidebarFooter({
           setMenuOpen(false);
           void desktopBridge()?.server?.switch?.(serverUrl);
         }}
+        onQuitAndStopBots={
+          quitAndStopBots
+            ? () => {
+                setMenuOpen(false);
+                void desktopBridge()?.bots?.quitAndStop();
+              }
+            : undefined
+        }
       />
       {droppedAccount && userId ? (
         <ConfirmDialog

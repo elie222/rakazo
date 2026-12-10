@@ -1,3 +1,8 @@
+import {
+  BrowserEgressConsentProof,
+  BrowserEgressHost,
+  BrowserEgressHosts,
+} from "@rakazo/contracts";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { z } from "zod";
 import { hostScreenMethods } from "../screens/host-screen.js";
@@ -65,8 +70,32 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
   z.object({ ...base, method: z.literal("writeFile"), file }),
   z.object({ ...base, method: z.literal("screenObserve"), ...hostScreenMethods.screenObserve }),
   z.object({ ...base, method: z.literal("screenAct"), ...hostScreenMethods.screenAct }),
+  z.object({
+    ...base,
+    method: z.literal("browserEgress"),
+    host: BrowserEgressHost,
+    approvedHosts: BrowserEgressHosts,
+    consent: BrowserEgressConsentProof,
+    ticket: z.string().min(1).max(7500),
+  }),
+  z.object({
+    ...base,
+    method: z.literal("browserEgressStatus"),
+    approvedHosts: BrowserEgressHosts,
+    consent: BrowserEgressConsentProof,
+  }),
 ]);
 export type HostComputerRequest = z.infer<typeof hostComputerRequest>;
+
+export function hostComputerRequestPool(request: HostComputerRequest) {
+  switch (request.method) {
+    case "browserEgress":
+    case "browserEgressStatus":
+      return request.method;
+    default:
+      return "command";
+  }
+}
 export interface HostComputerEnvironment {
   platform: string;
   home: string;

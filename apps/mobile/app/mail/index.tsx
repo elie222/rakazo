@@ -1,4 +1,3 @@
-import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { MailFolderView, MailThreadSummaryDto } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
@@ -16,19 +15,20 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { HeaderFilterMenuFallback } from "../../components/native/header-filter-menu";
 import { NativeActionButton } from "../../components/native/native-action-button";
-import { NativeSymbol } from "../../components/native/native-symbol";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
-import { resolveMobileAppearance } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
-import type { ScreenHeaderMenuProps } from "../../lib/navigation/screen-header";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
+import { useBackToSettings } from "../../lib/settings/back-to-settings";
 
 function formatMailTime(iso: string): string {
   const date = new Date(iso);
@@ -44,29 +44,12 @@ function formatMailTime(iso: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function MailHeaderMenuFallback({ label, items, onSelect }: ScreenHeaderMenuProps) {
-  const appearance = resolveMobileAppearance();
-  return (
-    <MenuView
-      actions={items.map((item) => ({ id: item.id, title: item.label }))}
-      colorScheme={appearance}
-      onPressAction={({ nativeEvent }) => onSelect(nativeEvent.event)}
-    >
-      <View
-        accessibilityLabel={label}
-        accessibilityRole="button"
-        style={{ paddingHorizontal: 8, paddingVertical: 4 }}
-      >
-        <NativeSymbol ios="line.3.horizontal.decrease.circle" android="filter-outline" size={20} />
-      </View>
-    </MenuView>
-  );
-}
-
 export default function MailScreen() {
+  useBackToSettings();
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
+  const insets = useSafeAreaInsets();
   const focused = useIsFocused();
 
   const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(null);
@@ -163,15 +146,19 @@ export default function MailScreen() {
   const isArchived = detail ? detail.messages.every((m) => m.archivedAt !== null) : false;
 
   const filterMenuItems = useMemo(() => {
-    const items: Array<{ id: string; label: string }> = MAIL_FOLDERS.map((id) => ({
-      id: `folder:${id}`,
-      label: folder === id ? `✓ ${folderLabels[id]}` : folderLabels[id],
-    }));
+    const items: Array<{ id: string; label: string; selected: boolean }> = MAIL_FOLDERS.map(
+      (id) => ({
+        id: `folder:${id}`,
+        label: folderLabels[id],
+        selected: folder === id,
+      }),
+    );
     if (mailboxes.length > 1) {
       for (const mailbox of mailboxes) {
         items.push({
           id: `mailbox:${mailbox.id}`,
-          label: mailbox.id === activeMailboxId ? `✓ ${mailbox.displayName}` : mailbox.displayName,
+          label: mailbox.displayName,
+          selected: mailbox.id === activeMailboxId,
         });
       }
     }
@@ -201,7 +188,10 @@ export default function MailScreen() {
         ? {
             kind: "menu",
             label: t`Filter`,
-            symbol: "line.3.horizontal.decrease.circle",
+            symbol:
+              folder === "inbox"
+                ? "line.3.horizontal.decrease.circle"
+                : "line.3.horizontal.decrease.circle.fill",
             items: filterMenuItems,
             onSelect: (id) => {
               if (id.startsWith("folder:")) {
@@ -211,7 +201,7 @@ export default function MailScreen() {
                 setSelectedMailboxId(id.slice("mailbox:".length));
               }
             },
-            Fallback: MailHeaderMenuFallback,
+            Fallback: HeaderFilterMenuFallback,
           }
         : null,
   });
@@ -313,7 +303,7 @@ export default function MailScreen() {
     const replyTo = lastInbound?.fromAddress ?? latest?.to[0] ?? "";
 
     return (
-      <View style={[styles.screen, sideInsets]}>
+      <KeyboardAvoidingView behavior="padding" style={[styles.screen, sideInsets]}>
         {readerHeaderBack}
         {threadDetailQuery.isPending && !detail ? (
           <View style={styles.center}>
@@ -326,7 +316,12 @@ export default function MailScreen() {
           />
         ) : detail ? (
           <>
-            <ScrollView style={styles.flex} contentContainerStyle={styles.readerContent}>
+            <ScrollView
+              style={styles.flex}
+              contentContainerStyle={styles.readerContent}
+              contentInsetAdjustmentBehavior="automatic"
+              keyboardShouldPersistTaps="handled"
+            >
               <Text style={styles.subjectTitle}>{detail.subject || t`(No subject)`}</Text>
               {detail.messages.map((message) => (
                 <View key={message.id} style={styles.messageCard}>
@@ -345,7 +340,7 @@ export default function MailScreen() {
             </ScrollView>
 
             {replyTo ? (
-              <View style={styles.replyBar}>
+              <View style={[styles.replyBar, { paddingBottom: Math.max(12, insets.bottom) }]}>
                 <TextInput
                   style={styles.replyInput}
                   value={replyText}
@@ -377,7 +372,7 @@ export default function MailScreen() {
             ) : null}
           </>
         ) : null}
-      </View>
+      </KeyboardAvoidingView>
     );
   }
 
@@ -396,6 +391,7 @@ export default function MailScreen() {
         />
       ) : (
         <FlatList
+          contentInsetAdjustmentBehavior="automatic"
           data={threads}
           keyExtractor={(item) => item.id}
           refreshControl={

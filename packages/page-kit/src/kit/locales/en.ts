@@ -41,6 +41,8 @@ export const en = {
   asOf: "As of {date}",
   updating: "Updating…",
   refreshFailed: "Refresh failed, showing last value",
+  refresh: "Refresh",
+  notConnected: "Connect the app to see live data",
   noDataToChart: "No data to chart",
   noData: "No data",
   edge: "{from} to {to}",

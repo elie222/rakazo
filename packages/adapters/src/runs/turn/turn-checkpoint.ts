@@ -10,7 +10,7 @@ import {
 import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
 import { withoutThinkingFrom } from "../../runtime/thinking-signatures.js";
 
-export interface ComputerModeSelection {
+export interface TurnModelSelection {
   provider: string;
   id: string;
   connectionId?: string;
@@ -22,8 +22,8 @@ export interface ComputerModeSelection {
 export interface ComputerModeCheckpoint {
   version: 1;
   mode: "main" | "computer";
-  main: ComputerModeSelection;
-  computer: ComputerModeSelection;
+  main: TurnModelSelection;
+  computer: TurnModelSelection;
 }
 
 /** Internal, versioned transcript; never a client event payload. */
@@ -31,6 +31,8 @@ export interface TurnCheckpoint {
   version: 1;
   /** Credential-free role state; absent on legacy checkpoints. */
   computerMode?: ComputerModeCheckpoint;
+  /** Active backup account for a turn saved outside computer mode. */
+  backupModel?: TurnModelSelection;
   provider: string;
   model: string;
   systemPrompt: string;

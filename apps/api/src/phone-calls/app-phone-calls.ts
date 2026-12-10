@@ -1,7 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { JobPublisher, NotificationProvider, RealtimeFanout } from "@rakazo/adapter-kit";
-import type { UserDeviceHub } from "@rakazo/adapters";
 import { configuredPhoneCalls, PhoneCallBridge } from "@rakazo/adapters";
 import type { ThreadEvents } from "@rakazo/db";
 import type { Hono } from "hono";
@@ -46,7 +45,7 @@ export async function apiPhoneCalls(
      */
     serve(
       app: Hono,
-      devices: UserDeviceHub | undefined,
+      devices: { handleUpgrade: UpgradeListener } | undefined,
     ): { handleUpgrade?: UpgradeListener; handleInboundUpgrade?: UpgradeListener } {
       if (!service || !bridge) return { handleUpgrade: devices?.handleUpgrade };
       mountPhoneCallWebhooks(app, service);

@@ -1,4 +1,4 @@
-import { reducedContextWindow } from "../../models/endpoints/groq-request-budget.js";
+import { reducedContextWindow } from "../../models/endpoints/request-window.js";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "../pi/models/pi-openai-compatible-provider.js";
 
 const REPORTED_WINDOW = [

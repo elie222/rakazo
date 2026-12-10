@@ -408,7 +408,7 @@ export function PluginDetail({
   const notAdded = [
     ...(detail?.skipped ?? [])
       .filter((entry) => entry.kind !== "unsupported_field")
-      .map((entry) => entry.name),
+      .map((entry) => (entry.reason ? `${entry.name} (${entry.reason})` : entry.name)),
     ...(detail?.builtinNames ?? []).map((name) => t`${name} (same name as a built-in skill)`),
   ];
   const prefix = `${detail?.name ?? ""}: `;
@@ -473,7 +473,7 @@ export function PluginDetail({
       <Button
         size="lg"
         className="px-5"
-        disabled={busy || !ready}
+        disabled={busy || !ready || (skillPack && skills.length === 0)}
         onClick={() =>
           void setParts("header", toggle(headerPart, true), t`Could not install plugin`)
         }

@@ -54,6 +54,7 @@ import { appUsageSupported } from "../../lib/devices/app-usage";
 import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
+import { WORKSPACE_APP_META } from "../../lib/navigation/workspace-apps";
 import { formatUpdateLabel, getAppVersionInfo } from "../../lib/platform/app-version";
 import { openExternalUrl } from "../../lib/platform/open-url";
 import { openWriteReview, writeReviewUrl } from "../../lib/platform/store-review";
@@ -61,7 +62,11 @@ import { openStoreListing, useStoreUpdateAvailable } from "../../lib/platform/st
 import { useSave } from "../../lib/query/query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { useApprovalSettings } from "../../lib/settings/approval-settings";
-import { openFromSettings, useRestoreSpaces } from "../../lib/settings/back-to-settings";
+import {
+  isSettingsReturnPath,
+  openFromSettings,
+  useRestoreSpaces,
+} from "../../lib/settings/back-to-settings";
 import { createSettingsPageStyles } from "../../lib/settings/settings-page-styles";
 import { isSettingsLink, openFromSettingsSheet } from "../../lib/settings/settings-sheet";
 import { activeOrganization, useOrganizations } from "../../lib/spaces/organizations";
@@ -124,7 +129,7 @@ export default function Account() {
       disabled={signingOut}
       leading={icon(glyph)}
       onPress={() => {
-        if (href === "/artifacts" || href === "/board") {
+        if (isSettingsReturnPath(href)) {
           openFromSettings(router, { pathname: href }, "/account");
         } else if (typeof href === "string" && isSettingsLink(href)) {
           router.push(href);
@@ -332,11 +337,11 @@ export default function Account() {
       icon: { ios: "doc.on.doc", android: "documents-outline" },
     },
     ...enabledWorkspaceApps(me?.labs).map((app: WorkspaceAppDescriptor) => {
-      const id = app.id as WorkspaceAppId;
+      const meta = WORKSPACE_APP_META[app.id as WorkspaceAppId];
       return {
-        title: id === "board" ? t`Board` : id,
-        href: app.mobilePath as "/board",
-        icon: { ios: "rectangle.split.3x1" as const, android: "grid-outline" as const },
+        title: meta.label(),
+        href: app.mobilePath as Href,
+        icon: { ios: meta.ios, android: meta.android },
       };
     }),
   ];

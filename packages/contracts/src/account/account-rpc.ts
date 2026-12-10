@@ -11,6 +11,7 @@ import { AiConsentQuerySchema, AiConsentStatusSchema } from "./ai-consent.js";
 import { AnalyticsModelSignInStepInput, AnalyticsScreenInput } from "./analytics.js";
 import { AuditEventListInputSchema, AuditEventPageSchema } from "./audit-events.js";
 import { AppBootstrapSchema, MeSchema, SignupSurveySchema } from "./me.js";
+import { OnboardingChecklistSchema } from "./onboarding-checklist.js";
 import {
   AccountChatPreferencesPatchSchema,
   AppLocaleSchema,
@@ -124,6 +125,8 @@ export const accountRpc = {
   onboarding: {
     /** Record the optional signup survey; an empty submission marks it skipped. */
     signupSurvey: oc.input(SignupSurveySchema).output(z.object({ ok: z.literal(true) })),
+    /** Getting-started checklist progress and Cloud credit rewards for new accounts. */
+    checklist: oc.output(OnboardingChecklistSchema),
     /**
      * The Space's first-run bot, created and greeted when the Space has never held a chat; null
      * once it has (or had) other bots, so deleting them never brings it back.

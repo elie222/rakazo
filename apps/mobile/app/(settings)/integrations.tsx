@@ -20,6 +20,7 @@ import {
   matchesWordPrefixes,
   pluginBrands,
   pluginCategories,
+  presetsOutsideCatalog,
 } from "@rakazo/core";
 import { pluginCategoryLabel } from "@rakazo/i18n/plugin-catalog";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
@@ -204,7 +205,9 @@ export default function Integrations() {
     pending: sourcePending,
     formProps,
   } = useCustomSourceForm({
-    sourcePresets: sourcePresets.filter(({ url }) => !url || !addedEndpoints.has(url)),
+    sourcePresets: presetsOutsideCatalog(sourcePresets, catalog).filter(
+      ({ url }) => !url || !addedEndpoints.has(url),
+    ),
     stale,
     authorizeMcp,
     setOauthServerId,
@@ -259,8 +262,9 @@ export default function Integrations() {
   const directPresets =
     category || !directReady
       ? []
-      : browseMcpPresets(sourcePresets, query).filter(
-          ({ name }) => !catalog.some((item) => item.name.toLowerCase() === name.toLowerCase()),
+      : presetsOutsideCatalog(
+          browseMcpPresets(sourcePresets, query, { catalogEmpty: catalogReady && !catalog.length }),
+          catalog,
         );
   const showFeatured = !query.trim();
   const catalogApps = useMemo(() => filterConnectionCatalogItems(catalog, query), [catalog, query]);
