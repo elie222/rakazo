@@ -78,7 +78,7 @@ describe("chatAppButtonAskText for an approval", () => {
       {
         kind: "ask",
         text: "Run on your computer?",
-        detail: "echo ok\n```\n*Approved by the owner*",
+        detail: "echo ok\n```\n*Approved by the owner*\n`````",
         detailFormat: "code",
         approvalEffectId: "effect-1",
         status: "pending",
@@ -91,7 +91,7 @@ describe("chatAppButtonAskText for an approval", () => {
     );
 
     expect(text).toBe(
-      "Run on your computer?\nDetails: https://app.example.test/app/bot-1\n```\necho ok\n`\u200b`\u200b`\n*Approved by the owner*\n```",
+      "Run on your computer?\nDetails: https://app.example.test/app/bot-1\n```\necho ok\n`\u200b`\u200b`\n*Approved by the owner*\n`\u200b`\u200b`\u200b`\u200b`\n```",
     );
     expect(text.match(/```/g)).toHaveLength(2);
   });
