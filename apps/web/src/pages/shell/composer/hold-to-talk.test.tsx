@@ -166,14 +166,22 @@ describe("hold to talk", () => {
   });
 
   it("leaves a recording another composer holds alone", () => {
-    act(() => emit({ status: "listening", transcript: "" }));
+    const other = document.createElement("div");
+    document.body.append(other);
+    const otherRoot = createRoot(other);
+    act(() => otherRoot.render(<Harness onText={vi.fn()} />));
     pointer(button("Hold to talk"), "pointerdown");
+    const second = other.querySelector<HTMLButtonElement>(button[aria-label=Hold to talk]);
+    if (!second) throw new Error("Missing second composer");
+    pointer(second, "pointerdown");
     act(() => {
-      button("Hold to talk").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+      second.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
     });
 
-    expect(dictation.listen).not.toHaveBeenCalled();
+    expect(dictation.listen).toHaveBeenCalledOnce();
     expect(dictation.stop).not.toHaveBeenCalled();
+    act(() => otherRoot.unmount());
+    other.remove();
   });
 
   it("keeps the solid red under the held pointer in both themes", () => {

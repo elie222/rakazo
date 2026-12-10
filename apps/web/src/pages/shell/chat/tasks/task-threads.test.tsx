@@ -344,6 +344,7 @@ describe("TaskThreadsPanel", () => {
       "Mornings only",
       [],
       expect.any(String),
+      undefined,
     );
     const back = view.container.querySelector<HTMLButtonElement>('button[aria-label="All tasks"]');
     flushSync(() => back?.click());

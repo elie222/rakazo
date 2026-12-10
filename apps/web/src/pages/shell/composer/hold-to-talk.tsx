@@ -15,6 +15,9 @@ const HINT_MS = 2_500;
 
 type Recording = { locked: boolean; startedAt: number } | null;
 
+/** The hook whose recording holds the shared dictation session. */
+let holder: object | null = null;
+
 /**
  * Telegram-style dictation: hold to talk and release to send the text; slide up
  * while holding to lock, then send or discard by hand. Keyboard activation starts
@@ -38,6 +41,12 @@ export function useHoldToTalk({
   const [notice, setNotice] = useState<{ text: string } | null>(null);
   useTimeout(() => setNotice(null), notice ? HINT_MS : null, notice);
   const recordingRef = useRef(recording);
+  const me = useRef({}).current;
+  // Another composer's recording is not ours to replace.
+  const takenByOther = useCallback(
+    () => holder !== null && holder !== me && dictation.state.status !== "idle",
+    [me],
+  );
   const onTextRef = useRef(onText);
   useEffect(() => {
     onTextRef.current = onText;
@@ -79,6 +88,7 @@ export function useHoldToTalk({
   const start = useCallback(
     (locked: boolean) => {
       started.current = false;
+      holder = me;
       setNotice(null);
       setTranscript("");
       const next = { locked, startedAt: Date.now() };
@@ -90,7 +100,7 @@ export function useHoldToTalk({
         onFinal: (text) => onTextRef.current(text),
       });
     },
-    [transcribe],
+    [transcribe, me],
   );
 
   const submit = useCallback(() => {
@@ -119,10 +129,9 @@ export function useHoldToTalk({
   }, []);
 
   const startHandsFree = useCallback(() => {
-    // The dictation session is shared: another composer's recording is not ours to replace.
-    if (disabled || recordingRef.current || dictation.state.status !== "idle") return;
+    if (disabled || recordingRef.current || takenByOther()) return;
     start(true);
-  }, [disabled, start]);
+  }, [disabled, start, takenByOther]);
 
   return {
     recording,
@@ -135,13 +144,7 @@ export function useHoldToTalk({
     startHandsFree,
     buttonProps: {
       onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
-        if (
-          disabled ||
-          event.button !== 0 ||
-          recordingRef.current ||
-          dictation.state.status !== "idle"
-        )
-          return;
+        if (disabled || event.button !== 0 || recordingRef.current || takenByOther()) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture?.(event.pointerId);
         gesture.current = { startY: event.clientY, startedAt: Date.now() };
