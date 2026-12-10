@@ -4,7 +4,6 @@ import {
   personalComposioConnections,
   personalSessionConnections,
 } from "./composio-account-tools.js";
-import { isComposioOutage } from "./composio-errors.js";
 import { asConnectorTools } from "./composio-tool-mapping.js";
 
 /**
@@ -29,9 +28,9 @@ export async function resolveComposioAppAction(
   try {
     item = await retrieve(call.tool, context.signal);
   } catch (error) {
-    // An unknown action resolves to nothing; an outage surfaces so the caller can retry.
-    if (context.signal.aborted || isComposioOutage(error)) throw error;
-    return undefined;
+    // Only an unknown action resolves to nothing; an outage or a refused lookup surfaces.
+    if ((error as { status?: unknown }).status === 404) return undefined;
+    throw error;
   }
   const [tool] = asConnectorTools([item]);
   return tool?.name === call.tool ? { call: { ...call, route: tool.route }, tool } : undefined;

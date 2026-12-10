@@ -685,6 +685,10 @@ describe("tickRoutineWatch", () => {
   it("fingerprints app data without its per-call log references", async () => {
     const first = setup({ data: { data: { messages: ["hi"] }, logId: "log_1" } });
     const second = setup({ data: { data: { messages: ["hi"] }, logId: "log_2", logIds: [] } });
+    for (const { deps } of [first, second])
+      vi.mocked(deps.connector!.discoverTools).mockResolvedValue([
+        { name: "brain_changed", readOnly: true, route: { connectorId: "composio" } },
+      ] as never);
     const read = async ({ deps, routine }: ReturnType<typeof setup>) =>
       (await checkRoutineWatch(deps, routine)).state.fingerprint;
     expect(await read(first)).toBe(await read(second));

@@ -625,10 +625,11 @@ async function readTool(
   }
   if (failure) throw new RoutineWatchToolFailure(`${toolName} failed: ${clip(failure)}`);
   if (watch.track) return readItems(data, watch.track);
-  // The fingerprint covers the whole result but its per-call log references; only the note the
-  // bot reads is unwrapped.
+  // The fingerprint covers the whole result, less Composio's per-call log references; only the
+  // note the bot reads is unwrapped.
+  const compared = resolved.call.route?.connectorId === "composio" ? withoutCallLogs(data) : data;
   return {
-    fingerprint: sha256(stableStringify(withoutCallLogs(data ?? null))),
+    fingerprint: sha256(stableStringify(compared ?? null)),
     detail: clip(toolResultText(data)),
   };
 }

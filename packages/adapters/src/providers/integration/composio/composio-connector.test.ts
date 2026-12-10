@@ -152,9 +152,12 @@ vi.mock("@composio/core", () => ({
           },
           retrieve: async (slug: string) => {
             composioSdkState.retrievedTools.push(slug);
+            if (slug === "GMAIL_FORBIDDEN")
+              throw Object.assign(new Error("Forbidden"), { status: 403, headers: {} });
             if (slug === "GMAIL_OUTAGE")
               throw Object.assign(new Error("Unavailable"), { status: 503, headers: {} });
-            if (!slug.startsWith("GMAIL_")) throw new Error("Tool not found");
+            if (!slug.startsWith("GMAIL_"))
+              throw Object.assign(new Error("Tool not found"), { status: 404, headers: {} });
             return {
               slug,
               description: "An action",
@@ -369,6 +372,9 @@ describe("composio app tools", () => {
     // An outage surfaces instead of reading as an unknown action.
     await expect(connector.resolveCall(call("GMAIL_OUTAGE"), context([gmail]))).rejects.toThrow(
       "Unavailable",
+    );
+    await expect(connector.resolveCall(call("GMAIL_FORBIDDEN"), context([gmail]))).rejects.toThrow(
+      "Forbidden",
     );
   });
 });
