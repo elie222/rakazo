@@ -73,7 +73,7 @@ export function AppRailLayout({ apps }: { apps: readonly WorkspaceAppDescriptor[
 }
 
 /** Matches the sidebar header's 36px icon controls so the top row aligns across rail and sidebar. */
-const RAIL_TILE = "app-no-drag size-9 rounded-lg";
+const RAIL_TILE = "app-no-drag size-9 rounded-lg focus-visible:ring-inset";
 
 /** As wide as the macOS window controls, which sit at its top on desktop. */
 function AppRail({
