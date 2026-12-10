@@ -7,7 +7,12 @@ import {
   isApprovalAskBlock,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { accountDeactivated, ownerSenderAddresses, storedMessageBlocks } from "@rakazo/db";
+import {
+  accountDeactivated,
+  ownerSenderAddresses,
+  spacePaused,
+  storedMessageBlocks,
+} from "@rakazo/db";
 
 /** How long a chat app has to show the answer on the clicked message. */
 const ANSWER_ACTION_TIMEOUT_MS = 10_000;
@@ -51,7 +56,7 @@ export async function answerApprovalButton(
   const run = message?.runId
     ? await deps.prisma.run.findUnique({
         where: { id: message.runId },
-        select: { userId: true, botId: true },
+        select: { userId: true },
       })
     : null;
   const owner =
@@ -60,8 +65,8 @@ export async function answerApprovalButton(
       await ownerSenderAddresses(deps.prisma, {
         provider: action.provider,
         workspaceId: action.workspaceId,
+        // The installer owns any bot of theirs a channel is assigned to, not only the default.
         userId: run.userId,
-        botId: run.botId,
         addresses: [action.from],
       })
     ).has(action.from) &&
@@ -79,7 +84,12 @@ export async function answerApprovalButton(
     return;
   }
   let answered = false;
-  if (ask.status !== "answered" && ask.actions?.some((choice) => choice.id === action.actionId)) {
+  if (
+    ask.status !== "answered" &&
+    ask.actions?.some((choice) => choice.id === action.actionId) &&
+    // A paused space takes no answers in the app either.
+    !(await spacePaused(deps.prisma, message.thread.spaceId))
+  ) {
     try {
       answered = await deps.events.answerRunInput({
         spaceId: message.thread.spaceId,
