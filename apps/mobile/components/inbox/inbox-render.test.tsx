@@ -1277,6 +1277,9 @@ it("folds a Space from the chevron while its name still selects it", () => {
   expect(chooseInboxSpace).toHaveBeenCalledExactlyOnceWith("space-work");
   const fold = () => container.querySelector<HTMLElement>('button[aria-label$=" Work"]')!;
   expect(fold().dataset.minHeight).toBe("44");
+  // The iOS menu's hold covers both controls; lifting after it neither selects nor folds.
+  for (const control of container.querySelectorAll<HTMLElement>("button"))
+    expect(control.dataset.longPress).toBe("true");
   act(() => fold().click());
   expect(toggleCollapsed).toHaveBeenCalledExactlyOnceWith("space:space-work");
   expect(chooseInboxSpace).toHaveBeenCalledOnce();

@@ -210,6 +210,8 @@ function SpaceHeading({
             accessibilityState={{ expanded: !collapsed }}
             accessibilityValue={collapsed ? { text: String(count) } : undefined}
             onPress={onToggle}
+            // The menu's hold covers the chevron too, so lifting after it must not fold.
+            onLongPress={press.onLongPress}
             style={({ pressed }) => [styles.spaceFold, pressed && styles.rowPressed]}
           >
             {collapsed ? <Text style={styles.sectionCount}>{count}</Text> : null}
