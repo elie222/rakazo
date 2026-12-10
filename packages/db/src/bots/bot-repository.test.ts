@@ -543,6 +543,7 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         snoozedUntil: "2026-08-21T09:00:00.000Z",
         parentBotId: null,
         preview: "Waiting for a reply",
+        previewFromBot: false,
         status: "running",
         threadStatus: "idle",
         runErrorId: "run-failed",

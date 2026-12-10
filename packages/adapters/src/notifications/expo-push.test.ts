@@ -981,10 +981,30 @@ it("carries sender identity, marks actionable notifications high priority, and b
     name: "Head of Marketing",
     avatar: "a".repeat(2600),
   });
-  expect(request).toMatchObject({ mutableContent: true, priority: "high" });
+  expect(request).toMatchObject({
+    mutableContent: true,
+    priority: "high",
+    _contentAvailable: true,
+  });
   expect(Buffer.byteLength(JSON.stringify(request))).toBeLessThanOrEqual(3300);
   expect(request.body).toMatch(/^x(🔔)+…$/u);
-  expect(Array.from(request.body as string)).toHaveLength(90);
+  expect(Array.from(request.body as string)).toHaveLength(45);
+});
+
+it("wakes the iOS app for a direct chat's push but not a group chat's", async () => {
+  const tokens = new MemoryPushTokenStore();
+  await tokens.save("user-1", "ExponentPushToken[test]");
+  const fetchMock = vi.fn(async () => jsonResponse({ data: { status: "ok" } }));
+  vi.stubGlobal("fetch", fetchMock);
+  const push = new ExpoPushProvider(tokens);
+  const sent = { kind: "completion", title: "Planner", body: "Done", botId: "bot" } as const;
+  await push.send({ ...sent, threadId: "thread" }, notifyContext);
+  await push.send({ ...sent, threadId: "group-thread", groupId: "group" }, notifyContext);
+  const [direct, group] = fetchMock.mock.calls.map((call) =>
+    JSON.parse(String((call as unknown as [string, RequestInit])[1].body)),
+  );
+  expect(direct).toHaveProperty("_contentAvailable", true);
+  expect(group).not.toHaveProperty("_contentAvailable");
 });
 
 it("uses data-only delivery only for Android builds that registered sender support", async () => {

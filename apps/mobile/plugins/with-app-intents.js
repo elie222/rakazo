@@ -9,6 +9,8 @@ const APP_FILES = [
   "RakazoIntents.swift",
   "VoiceMessageRecorder.swift",
   "VoiceMessageActivity.swift",
+  "RakazoControlIntents.swift",
+  "BotsSnapshot.swift",
 ];
 const WIDGET_TARGET = "RakazoWidgets";
 const NOTIFICATIONS = path.join(__dirname, "..", "modules", "rakazo-notifications", "ios");
@@ -17,12 +19,21 @@ const WIDGET_FILES = [
   "WorkLiveActivity.swift",
   "VoiceMessageActivity.swift",
   "WorkActivityAttributes.swift",
+  "BotsSnapshot.swift",
+  "BotAvatar.swift",
+  "BotsWidget.swift",
+  "RakazoControls.swift",
+  "RakazoControlIntents.swift",
 ];
 
 /**
  * Adds the Shortcuts and Siri actions. App Intents must be compiled into the app target for
  * Shortcuts to find them, so the Swift files go there rather than into a local module's pod.
  * The app's default server is copied into Info.plist for a session that never chose one.
+ *
+ * The widget extension also draws the Bots widget and the Talk to Bot control. It reads the
+ * bots the app saves in the App Group, which it shares with the share extension. The control's
+ * button is compiled into the app too, since the app runs it.
  *
  * Record Message shows a Live Activity while it listens, and the user's bots at work show
  * one. Both need a widget extension: each activity's attributes are compiled into the code
@@ -53,10 +64,13 @@ function withAppIntents(config) {
 
     const widgetDir = path.join(root, WIDGET_TARGET);
     fs.cpSync(WIDGETS, widgetDir, { recursive: true });
-    fs.copyFileSync(
-      path.join(INTENTS, "VoiceMessageActivity.swift"),
-      path.join(widgetDir, "VoiceMessageActivity.swift"),
-    );
+    for (const file of [
+      "VoiceMessageActivity.swift",
+      "RakazoControlIntents.swift",
+      "BotsSnapshot.swift",
+    ]) {
+      fs.copyFileSync(path.join(INTENTS, file), path.join(widgetDir, file));
+    }
     // The notifications module starts the bots-at-work card; the widget draws it.
     fs.copyFileSync(
       path.join(NOTIFICATIONS, "WorkActivityAttributes.swift"),
@@ -73,6 +87,10 @@ function withAppIntents(config) {
         targetUuid: widget,
       });
     }
+    fs.writeFileSync(
+      path.join(widgetDir, `${WIDGET_TARGET}.entitlements`),
+      widgetEntitlements(`group.${config.ios?.bundleIdentifier}`),
+    );
     setWidgetBuildSettings(config, project);
     return config;
   });
@@ -115,6 +133,7 @@ function setWidgetBuildSettings(config, project) {
     if (entry.buildSettings?.PRODUCT_NAME?.replaceAll('"', "") !== WIDGET_TARGET) continue;
     Object.assign(entry.buildSettings, {
       APPLICATION_EXTENSION_API_ONLY: "YES",
+      CODE_SIGN_ENTITLEMENTS: `${WIDGET_TARGET}/${WIDGET_TARGET}.entitlements`,
       CODE_SIGN_STYLE: "Automatic",
       CURRENT_PROJECT_VERSION: config.ios?.buildNumber ?? "1",
       GENERATE_INFOPLIST_FILE: "NO",
@@ -126,6 +145,21 @@ function setWidgetBuildSettings(config, project) {
       TARGETED_DEVICE_FAMILY: '"1,2"',
     });
   }
+}
+
+/** The App Group the app saves the widgets' bots in, as the share extension and watch use. */
+function widgetEntitlements(appGroup) {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>${appGroup}</string>
+  </array>
+</dict>
+</plist>
+`;
 }
 
 module.exports = withAppIntents;

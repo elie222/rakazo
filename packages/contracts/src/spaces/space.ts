@@ -25,6 +25,7 @@ const SpaceBotSchema = ListedBotSchema.pick({
   snoozedUntil: true,
   parentBotId: true,
   preview: true,
+  previewFromBot: true,
   status: true,
   threadStatus: true,
   runErrorId: true,

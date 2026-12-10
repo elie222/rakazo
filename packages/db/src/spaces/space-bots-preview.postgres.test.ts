@@ -64,6 +64,7 @@ interface Actor {
 interface SeededBot {
   name: string;
   preview: string;
+  previewFromBot: boolean;
   unread: boolean;
   updatedAt: string;
   status: "idle";
@@ -180,7 +181,8 @@ describePostgres("cross-space bot sidebar previews (PostgreSQL)", () => {
           id: `${created.threadId}-${seq}`,
           threadId: created.threadId,
           seq,
-          role: "user",
+          // Odd messages are the bot's replies.
+          role: seq % 2 === 1 ? "bot" : "user",
           blocks: [{ kind: "text", text: `${spec.name} ${seq}` }],
           createdAt: new Date(Date.UTC(2026, 3, spec.day, 0, 0, seq)),
         })),
@@ -198,6 +200,7 @@ describePostgres("cross-space bot sidebar previews (PostgreSQL)", () => {
     return {
       name: spec.name,
       preview: `${spec.name} ${newestSeq}`,
+      previewFromBot: newestSeq % 2 === 1,
       unread: spec.unread,
       updatedAt: newestAt.toISOString(),
       status: "idle",
@@ -215,6 +218,7 @@ describePostgres("cross-space bot sidebar previews (PostgreSQL)", () => {
     return {
       name: EMPTY_BOT.name,
       preview: "",
+      previewFromBot: false,
       unread: false,
       updatedAt: EMPTY_BOT.updatedAt.toISOString(),
       status: "idle",
@@ -250,6 +254,7 @@ describePostgres("cross-space bot sidebar previews (PostgreSQL)", () => {
       listed.map((bot) => ({
         name: bot.name,
         preview: bot.preview,
+        previewFromBot: bot.previewFromBot,
         unread: bot.unread,
         updatedAt: bot.updatedAt,
         status: bot.status,

@@ -395,6 +395,9 @@ export class ExpoPushProvider implements NotificationProvider {
             body: text,
             data,
             ...(message.sender ? { mutableContent: true } : {}),
+            // Wakes the iOS app in the background to mark the bot on its Home Screen widgets.
+            // Group chats are not on the widgets.
+            ...(message.groupId ? {} : { _contentAvailable: true }),
             ...(urgent ? { priority: "high" } : {}),
             ...(sound ? { sound: "default" } : {}),
           };

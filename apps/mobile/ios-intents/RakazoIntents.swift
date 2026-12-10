@@ -114,15 +114,33 @@ struct StartVoiceChatIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult {
-    guard let target = try await target(bot) else { throw MessageBotError.noBot }
-    let botId = target.botId
-    UserDefaults.standard.set(
-      ["botId": botId, "at": String(Date().timeIntervalSince1970)],
-      forKey: "rakazo.pending_voice_chat")
-    NotificationCenter.default.post(name: Notification.Name("RakazoPendingVoiceChat"), object: nil)
-    await openChat(botId: botId, spaceId: target.spaceId)
+    try await startVoiceChat(bot)
     return .result()
   }
+}
+
+/// What the "Talk to Bot" control's first press runs, which is Start Voice Chat.
+@MainActor
+func startControlVoiceChat(_ bot: WidgetBotEntity?) async throws {
+  try await startVoiceChat(
+    bot.map { BotEntity(botId: $0.botId, spaceId: $0.spaceId, name: $0.name) })
+}
+
+/// The control's second press: modules/rakazo-voice-chat hands it to the call, which hangs up.
+@MainActor
+func endControlVoiceChat() {
+  NotificationCenter.default.post(name: Notification.Name("RakazoEndVoiceChat"), object: nil)
+}
+
+@MainActor
+private func startVoiceChat(_ bot: BotEntity?) async throws {
+  guard let target = try await target(bot) else { throw MessageBotError.noBot }
+  let botId = target.botId
+  UserDefaults.standard.set(
+    ["botId": botId, "at": String(Date().timeIntervalSince1970)],
+    forKey: "rakazo.pending_voice_chat")
+  NotificationCenter.default.post(name: Notification.Name("RakazoPendingVoiceChat"), object: nil)
+  await openChat(botId: botId, spaceId: target.spaceId)
 }
 
 /// The single record written by lib/inbox/last-bot.ts; legacy ids have no verified owner.

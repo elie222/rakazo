@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const mobile = join(import.meta.dirname, "..");
 const read = (file) => readFileSync(join(mobile, file), "utf8");
+const WIDGETS = join(mobile, "ios-widgets");
 const constant = (file, name) => read(file).match(new RegExp(`${name} = "([^"]+)"`))?.[1];
 
 describe("RakazoIntents", () => {
@@ -35,6 +36,84 @@ describe("RakazoIntents", () => {
     }
   });
 
+  it("reads the widget snapshot the app writes", () => {
+    const key = constant("lib/widgets/widget-snapshot.ts", "WIDGET_SNAPSHOT_KEY");
+    expect(key).toBeTruthy();
+    expect(read("ios-intents/BotsSnapshot.swift")).toContain(`key = "${key}"`);
+    expect(read("modules/rakazo-notifications/ios/RakazoWidgetSnapshot.swift")).toContain(
+      `key = "${key}"`,
+    );
+  });
+
+  it("reads the fields the snapshot builder writes", () => {
+    const swift = read("ios-intents/BotsSnapshot.swift");
+    const ts = read("lib/widgets/widget-snapshot.ts");
+    const fields = ["apiBase", "userId", "updatedAt", "previews", "waiting", "paths", "bots"];
+    const botFields = ["spaceId", "name", "state", "unread", "activity", "preview", "avatar"];
+    for (const field of [...fields, ...botFields]) {
+      expect(ts, field).toMatch(new RegExp(`\\b${field}\\??:`));
+      expect(swift, field).toMatch(new RegExp(`var ${field}\\b`));
+    }
+    const avatar = read("lib/widgets/widget-avatar.ts");
+    for (const field of ["kind", "color", "fill", "body", "eyes", "eyeInk", "file"]) {
+      expect(avatar, field).toMatch(new RegExp(`\\b${field}\\??:`));
+      expect(swift, field).toMatch(new RegExp(`var ${field}\\b`));
+    }
+    for (const value of [
+      "waiting",
+      "working",
+      "idle",
+      "never",
+      "unlocked",
+      "always",
+      "art",
+      "image",
+      "plain",
+    ]) {
+      expect(swift).toMatch(new RegExp(`\\b${value}\\b`));
+      expect(`${ts}${avatar}`).toContain(`"${value}"`);
+    }
+  });
+
+  it("marks a bot from a push with the snapshot's own fields", () => {
+    const swift = read("modules/rakazo-notifications/ios/RakazoWidgetSnapshot.swift");
+    // The kinds the server pushes for a bot that needs the user and one that finished.
+    const kinds = read("../../packages/contracts/src/threads/thread.ts").match(
+      /kind: z\.enum\(\[([^\]]+)\]\)/,
+    )?.[1];
+    for (const kind of ["help", "takeover", "completion", "failure"]) {
+      expect(kinds).toContain(`"${kind}"`);
+      expect(swift).toContain(`kind == "${kind}"`);
+    }
+    for (const field of ["state", "activity", "unread", "updatedAt", "waiting", "labels"]) {
+      expect(swift).toContain(`["${field}"]`);
+    }
+    expect(read("modules/rakazo-notifications/expo-module.config.json")).toContain(
+      "RakazoWidgetsSubscriber",
+    );
+  });
+
+  it("starts and ends the control's voice chat through the app's own paths", () => {
+    const swift = read("ios-intents/RakazoIntents.swift");
+    const control = read("ios-intents/RakazoControlIntents.swift");
+    const module = read("modules/rakazo-voice-chat/ios/RakazoVoiceChatModule.swift");
+    expect(swift).toContain("func startControlVoiceChat(_ bot: WidgetBotEntity?)");
+    expect(swift).toContain("try await startVoiceChat(");
+    expect(swift).toContain('Notification.Name("RakazoEndVoiceChat")');
+    expect(module).toContain('Notification.Name("RakazoEndVoiceChat")');
+    expect(control).toContain("endControlVoiceChat()");
+    // The flag the module writes is the one the control reads, and the control it reloads.
+    expect(module).toContain('activeKey = "rakazo.voice_chat_active"');
+    expect(control).toContain('key = "rakazo.voice_chat_active"');
+    expect(module).toContain('controlKind = "com.rakazo.control.talk-to-bot"');
+    expect(read("ios-widgets/RakazoControls.swift")).toContain(
+      'kind = "com.rakazo.control.talk-to-bot"',
+    );
+    // The widget extension cannot reach the app's UIKit code.
+    expect(control).not.toContain("import UIKit");
+    expect(read("ios-widgets/RakazoControls.swift")).not.toContain("import UIKit");
+  });
+
   it("falls back to the app's own default server", () => {
     const local = constant("lib/api/server-config.ts", "LOCAL_API");
     expect(read("plugins/with-app-intents.js")).toContain(`"${local}"`);
@@ -45,6 +124,7 @@ describe("withAppIntents prebuild", () => {
   it("refreshes the sources without duplicating their build references", () => {
     const files = new Set();
     const copied = [];
+    const written = [];
     const added = [];
     const widgetSettings = { PRODUCT_NAME: '"RakazoWidgets"' };
     const config = {
@@ -73,6 +153,7 @@ describe("withAppIntents prebuild", () => {
           return {
             copyFileSync: (...args) => copied.push(args),
             cpSync: (...args) => copied.push(args.slice(0, 2)),
+            writeFileSync: (...args) => written.push(args),
           };
         if (name === "node:path") return { join };
         if (name === "./pbx-group") return createRequire(import.meta.url)("./pbx-group.js");
@@ -111,15 +192,48 @@ describe("withAppIntents prebuild", () => {
       "Rakazo/RakazoIntents.swift",
       "Rakazo/VoiceMessageRecorder.swift",
       "Rakazo/VoiceMessageActivity.swift",
+      "Rakazo/RakazoControlIntents.swift",
+      "Rakazo/BotsSnapshot.swift",
       "RakazoWidgets.swift",
       "WorkLiveActivity.swift",
       "VoiceMessageActivity.swift",
       "WorkActivityAttributes.swift",
+      "BotsSnapshot.swift",
+      "BotAvatar.swift",
+      "BotsWidget.swift",
+      "RakazoControls.swift",
+      "RakazoControlIntents.swift",
     ]);
     // An existing widget target still gets every source, in its own group and build phase.
-    expect(added.slice(3).every((input) => input.targetUuid === "widget-target")).toBe(true);
-    expect(added.slice(3).every((input) => input.groupName === "RakazoWidgets")).toBe(true);
+    expect(added.slice(5).every((input) => input.targetUuid === "widget-target")).toBe(true);
+    expect(added.slice(5).every((input) => input.groupName === "RakazoWidgets")).toBe(true);
+    // The widget sources exist on disk to be copied, and the control's button reaches both targets.
+    for (const input of added.slice(5)) {
+      const file = input.filepath;
+      const source = [
+        WIDGETS,
+        join(mobile, "ios-intents"),
+        join(mobile, "modules/rakazo-notifications/ios"),
+      ];
+      expect(
+        source.some((dir) => existsSync(join(dir, file))),
+        file,
+      ).toBe(true);
+    }
+    expect(copied).toContainEqual([
+      join(mobile, "ios-intents/RakazoControlIntents.swift"),
+      "/project/ios/RakazoWidgets/RakazoControlIntents.swift",
+    ]);
+    expect(copied).toContainEqual([
+      join(mobile, "ios-intents/BotsSnapshot.swift"),
+      "/project/ios/RakazoWidgets/BotsSnapshot.swift",
+    ]);
+    // The widget reads the bots the app saves in the App Group the share extension also uses.
+    expect(written).toHaveLength(2);
+    expect(written[0][0]).toBe("/project/ios/RakazoWidgets/RakazoWidgets.entitlements");
+    expect(written[0][1]).toContain("<string>group.com.example.app</string>");
     expect(widgetSettings).toMatchObject({
+      CODE_SIGN_ENTITLEMENTS: "RakazoWidgets/RakazoWidgets.entitlements",
       CURRENT_PROJECT_VERSION: "7",
       MARKETING_VERSION: "2.0.0",
     });
@@ -135,5 +249,15 @@ describe("voice message Live Activity", () => {
     );
     expect(read("plugins/with-app-intents.js")).toContain(`"${extension.targetName}"`);
     expect(extension.bundleIdentifier).toBe(`${app.ios.bundleIdentifier}.widgets`);
+  });
+
+  it("signs the widget extension into the share extension's App Group", () => {
+    const extensions = JSON.parse(read("app.json")).expo.extra.eas.build.experimental.ios
+      .appExtensions;
+    const groups = (name) =>
+      extensions.find(({ targetName }) => targetName === name).entitlements[
+        "com.apple.security.application-groups"
+      ];
+    expect(groups("RakazoWidgets")).toEqual(groups("expo-sharing-extension"));
   });
 });

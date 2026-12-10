@@ -8,6 +8,9 @@ struct RakazoWidgets: WidgetBundle {
   var body: some Widget {
     VoiceMessageLiveActivity()
     WorkLiveActivity()
+    BotsSummaryWidget()
+    BotWidget()
+    TalkToBotControl()
   }
 }
 

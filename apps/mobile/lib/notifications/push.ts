@@ -7,12 +7,17 @@ import { Platform } from "react-native";
 import { currentApiBase, rpc, selectedSpaceId } from "../api/api";
 import { currentSessionGeneration, loadSessionToken } from "../api/session";
 import { resumeLiveNotifications } from "./live-notifications";
+import { notificationPreviewsDecided, rememberNotificationPreviews } from "./notification-previews";
 
 async function notificationsAllowed() {
   // On iOS getPermissionsAsync holds Expo's shared native queue until the system answers,
   // which can take minutes after a restart, and SecureStore waits behind it. The request
   // does not hold the queue and only prompts while the user hasn't chosen yet.
-  if (Platform.OS === "ios") return (await Notifications.requestPermissionsAsync()).granted;
+  if (Platform.OS === "ios") {
+    const status = await Notifications.requestPermissionsAsync();
+    rememberNotificationPreviews(status);
+    return status.granted;
+  }
   const existing = await Notifications.getPermissionsAsync();
   return existing.granted || (await Notifications.requestPermissionsAsync()).granted;
 }
@@ -101,4 +106,14 @@ export async function registerCallPushToken(tokens: { expoToken?: string; voipTo
   if (Platform.OS !== "ios" && Platform.OS !== "android") return;
   await rpc("notifications/registerCallPush", { deviceId, platform: Platform.OS, ...registration });
   if (generation === currentSessionGeneration()) registeredKey = key;
+}
+
+/**
+ * Asks again, for a change made in Settings while the app was away. Only once the user has
+ * answered: a decided request never prompts, and unlike reading the permission it does not hold
+ * Expo's shared queue on iOS.
+ */
+export async function refreshNotificationPreviews(): Promise<void> {
+  if (Platform.OS !== "ios" || !notificationPreviewsDecided()) return;
+  rememberNotificationPreviews(await Notifications.requestPermissionsAsync());
 }

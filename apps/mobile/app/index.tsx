@@ -110,6 +110,7 @@ import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-
 import { usePublishSearchInbox } from "../lib/search/use-publish-search-inbox";
 import { organizationSwitchEpoch, subscribeOrganizationSwitch } from "../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
+import { useWidgetSnapshot } from "../lib/widgets/use-widget-snapshot";
 
 /** A row counts as on screen as soon as any of it shows. */
 const AVATAR_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
@@ -434,6 +435,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     if (badgeCount === null || badgeLoad === null) return;
     void syncInboxAppBadge(badgeCount, badgeLoad.generation);
   }, [badgeCount, badgeLoad]);
+  useWidgetSnapshot(inboxSpaces, me?.userId ?? null);
   const initials = accountDisplay(me ?? {}, t`You`).initial ?? "?";
   const organizeSpace = organizeTarget
     ? organizeTarget.spaceId === me?.spaceId
