@@ -172,6 +172,11 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     page.getByText("No API key needed. AI usage included every month.", { exact: true }),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "billing-credit-choice");
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 1400 });
+  await expect(page.getByRole("heading", { name: "AI included", exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "billing-plan-choice-phone");
+  await page.setViewportSize(desktop);
   // Leaving before choosing a plan: log out or delete the account, without reaching settings.
   await page.getByRole("button", { name: "Account", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Log out" })).toBeVisible();
@@ -250,6 +255,10 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   ]);
   await expect(page.getByText("Chief").first()).toBeVisible();
   expect(purchase).toEqual({ amountCents: 5000, monthly: false });
+  const usage = await openUserSettings(page, "usage");
+  await expect(usage.getByTestId("included-usage")).toContainText("38% of this month's usage used");
+  await expect(usage.getByTestId("included-usage")).toContainText("$5.00 of extra usage left");
+  await captureScreenshot(page, testInfo, "plan-usage-meter");
 
   status = billingStatus({
     creditPurchasesEnabled: true,
