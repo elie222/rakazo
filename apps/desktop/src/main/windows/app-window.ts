@@ -152,12 +152,11 @@ export async function resolveSessionForTarget(targetUrl: string) {
     } catch {
       // Continue with a storage probe when the profile looks pre-partition.
     }
-    let isolatedCookiesChecked = false;
+    let isolated: Session | undefined;
     if (cookiesChecked) {
       try {
-        const isolated = session.fromPartition(partition);
+        isolated = session.fromPartition(partition);
         const isolatedCookies = await isolated.cookies.get({ url: origin });
-        isolatedCookiesChecked = true;
         if (isolatedCookies.length > 0) {
           try {
             await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
@@ -181,17 +180,15 @@ export async function resolveSessionForTarget(targetUrl: string) {
         return { partition: null, value: session.defaultSession };
       }
       if (originData === "unknown") {
-        // The probe did not read the default profile. Keep an isolated partition
-        // that already has this origin's cookies; otherwise stay on the default
-        // session without recording a legacy flag.
-        if (!isolatedCookiesChecked) {
-          const isolated = session.fromPartition(partition);
-          try {
-            const cookies = await isolated.cookies.get({ url: origin });
-            if (cookies.length > 0) return { partition, value: isolated };
-          } catch {
-            // The partition's cookies could not be read; its session is undetermined.
-          }
+        // The probe did not read the default profile. Re-check the isolated
+        // partition in case cookies arrived while the probe was in flight;
+        // otherwise stay on the default session without recording a legacy flag.
+        const candidate = isolated ?? session.fromPartition(partition);
+        try {
+          const cookies = await candidate.cookies.get({ url: origin });
+          if (cookies.length > 0) return { partition, value: candidate };
+        } catch {
+          // The partition's cookies could not be read; its session is undetermined.
         }
         return { partition: null, value: session.defaultSession };
       }
