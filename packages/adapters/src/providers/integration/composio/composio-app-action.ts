@@ -1,5 +1,9 @@
 import type { AdapterContext, ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
-import { callUsesToolkit, personalSessionConnections } from "./composio-account-tools.js";
+import {
+  callUsesToolkit,
+  personalComposioConnections,
+  personalSessionConnections,
+} from "./composio-account-tools.js";
 import { isComposioOutage } from "./composio-errors.js";
 import { asConnectorTools } from "./composio-tool-mapping.js";
 
@@ -14,9 +18,7 @@ export async function resolveComposioAppAction(
   retrieve: (slug: string, signal: AbortSignal) => Promise<unknown>,
 ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
   if (call.route || call.connectionId) return undefined;
-  const personal = (context.connectedConnections ?? [])
-    .filter(({ connectorId, organizationId }) => connectorId === "composio" && !organizationId)
-    .map(({ externalId }) => externalId);
+  const personal = personalComposioConnections(context).map(({ externalId }) => externalId);
   // The owning app is decided among every personal account, from the action's own name.
   const action: ConnectorCall = { tool: call.tool, args: {}, executionId: call.executionId };
   const owner = personal.find((toolkit) => callUsesToolkit(action, toolkit, personal));

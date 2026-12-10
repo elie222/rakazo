@@ -573,9 +573,16 @@ async function readTool(
   const args = resolveWatchArgs(watch.args ?? {}, now, routine.timezone);
   const call = { tool: toolName, args, executionId: ctx.operationId };
   const tool = tools.find((candidate) => candidate.name === toolName);
-  const resolved = tool
-    ? { call: { ...call, route: tool.route }, tool }
-    : await connector.resolveCall?.(call, ctx).catch(() => undefined);
+  let resolved: Awaited<ReturnType<NonNullable<ConnectorProvider["resolveCall"]>>>;
+  try {
+    resolved = tool
+      ? { call: { ...call, route: tool.route }, tool }
+      : await connector.resolveCall?.(call, ctx);
+  } catch (error) {
+    throw new RoutineWatchToolFailure(
+      `Could not look up the integration's tool: ${errorText(error)}`,
+    );
+  }
   // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);

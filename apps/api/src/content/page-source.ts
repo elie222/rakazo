@@ -145,7 +145,12 @@ export function createPageSourceReader(
           Promise.resolve(deps.connector.resolveCall?.(call, ctx)),
           signal,
         );
-      } catch {
+      } catch (error) {
+        getLogger().warn("page source lookup failed", {
+          "page.id": input.pageId,
+          "source.id": input.sourceId,
+          reason: error instanceof Error ? error.name : "unknown",
+        });
         throw refuse("failed");
       }
     }
