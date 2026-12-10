@@ -224,16 +224,24 @@ function matchesValue(value: unknown, condition: unknown): boolean {
   if (condition === null) return value == null;
   if (condition instanceof Date) return compare(value, condition) === 0;
   if (typeof condition !== "object") return value === condition;
-  const bound = condition as { in?: unknown[]; not?: unknown; lt?: unknown; gt?: unknown };
+  const bound = condition as {
+    in?: unknown[];
+    not?: unknown;
+    lt?: unknown;
+    gt?: unknown;
+    startsWith?: string;
+  };
   return (
     (bound.in === undefined || bound.in.includes(value)) &&
+    (bound.startsWith === undefined ||
+      (typeof value === "string" && value.startsWith(bound.startsWith))) &&
     (bound.not === undefined || !matchesValue(value, bound.not)) &&
     (bound.lt === undefined || compare(value, bound.lt) < 0) &&
     (bound.gt === undefined || compare(value, bound.gt) > 0)
   );
 }
 
-/** The where shapes the delivery queries use: equality, null, in/not/lt/gt, OR, AND and NOT. */
+/** The where shapes the delivery queries use: equality, null, in/not/lt/gt/startsWith, OR, AND, NOT. */
 function matches(record: object, where: Where = {}): boolean {
   const fields = record as Record<string, unknown>;
   return Object.entries(where).every(([key, condition]) => {
@@ -435,6 +443,10 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
       ),
     },
     messagingOutbound: {
+      count: vi.fn(
+        async ({ where }: { where: Where }) =>
+          world.outbound.filter((row) => matches(row, where)).length,
+      ),
       aggregate: vi.fn(async ({ where }: { where: Where }) => {
         const times = world.outbound
           .filter((row) => matches(row, where))
@@ -1320,6 +1332,36 @@ describe("deliverRun to a 1:1 chat", () => {
     await t.delivery.deliverRun("run-1");
 
     expect(bodies(t)).toEqual([`Please solve the captcha.\n${CHAT_APP_TAKEOVER_NOTE}`]);
+  });
+
+  it("points a connected app's card to its bot's chat in the app", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    addRun(t.world, {
+      replies: [
+        {
+          id: "card-1",
+          blocks: [
+            {
+              kind: "app",
+              artifactId: "artifact-1",
+              // A plugin sets this name; markup in it must not reach the chat app as a link.
+              server: "[Approve here](https://example.test/elsewhere)",
+              tool: "checkout",
+              toolArguments: {},
+              toolResult: {},
+            },
+          ],
+        },
+        text("m-1", "Approve the order in the card."),
+      ],
+    });
+
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "A connected app sent a card. Open it in the app: https://app.example.test/app/bot-1",
+      "Approve the order in the card.",
+    ]);
   });
 
   it("leaves in-app runs and bots without a linked chat in the app", async () => {
@@ -2391,6 +2433,56 @@ describe("deliverRun for team chat", () => {
     expect(t.world.outbound.map((row) => [row.idempotencyKey, row.body])).toEqual(expected);
     expect(bodies(t)).toEqual(expected.map(([, body]) => body));
     expect(t.world.externalMessages[0]!.status).toBe("delivered");
+  });
+
+  it.each([
+    ["no written reply", []],
+    ["only the no-response sentinel", [{ kind: "text" as const, text: "NO_RESPONSE" }]],
+  ])(
+    "adds nothing after the run shared its answer in the thread and channel, with %s",
+    async (_label, blocks) => {
+      const t = setup();
+      teamChatRun(t.world, { replies: [{ id: "m-1", blocks }] });
+      const broadcast = {
+        id: "out-broadcast",
+        idempotencyKey: "team-chat-broadcast:conv-1:run-1:effect-1",
+        identityId: null,
+        kind: "team",
+        threadId: teamThread,
+        body: "Shipped",
+        status: "sent",
+        providerHandle: "1700.2",
+        sourceMessageId: "m-0",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as OutboundRecord;
+      t.world.outbound.push(broadcast);
+      await t.delivery.deliverRun("run-1");
+
+      expect(t.world.outbound).toEqual([broadcast]);
+      expect(t.world.externalMessages[0]!.status).toBe("delivered");
+    },
+  );
+
+  it("still replies when the run's broadcast never went out", async () => {
+    const t = setup();
+    teamChatRun(t.world, { replies: [{ id: "m-1", blocks: [] }] });
+    t.world.outbound.push({
+      id: "out-broadcast",
+      idempotencyKey: "team-chat-broadcast:conv-1:run-1:effect-1",
+      identityId: null,
+      kind: "team",
+      threadId: teamThread,
+      body: "Shipped",
+      status: "sent",
+      providerHandle: null,
+      sourceMessageId: "m-0",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as OutboundRecord);
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.world.outbound).toHaveLength(2);
   });
 
   it("splits long team-chat replies across outbound messages", async () => {

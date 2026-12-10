@@ -115,6 +115,13 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
     idempotencyKey: string,
   ) => Promise<{ id: string; transport?: string }>;
   /**
+   * Posts a thread reply that also shows in the parent channel, for platforms with
+   * `broadcastReply`. `threadId` is the adapter's own.
+   */
+  postBroadcast?: (threadId: string, message: string | PostableMarkdown) => Promise<{ id: string }>;
+  /** A link that opens a message, for platforms with `messageLinks`; null when none is found. */
+  getMessageLink?: (threadId: string, handle: string) => Promise<string | null>;
+  /**
    * Send-time eligibility check for a direct recipient (re-run on retries, e.g. market or pilot
    * allowlist checks). Returning false permanently suppresses the send.
    */
@@ -142,6 +149,11 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    */
   departures?: (raw: unknown) => { addresses: string[]; botLeft: boolean } | undefined;
   channelName?: (raw: unknown) => string | null;
+  /**
+   * Looks up a group conversation's name when its raw payload carries none (Slack events name
+   * only the channel id). `threadId` is the adapter's own.
+   */
+  fetchChannelName?: (threadId: string) => Promise<string | null>;
   /**
    * Group-shaped raw payloads this platform still refuses (Telegram broadcast
    * channel posts, which are not group conversations). Omitted by platforms
@@ -241,8 +253,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
           }
         }
         await fillAttachmentSizes(platform, message);
-        const event = this.toInbound(mounted, thread.id, thread.isDM, message);
-        if (!event) return;
+        const inbound = this.toInbound(mounted, thread.id, thread.isDM, message);
+        if (!inbound) return;
+        const event =
+          inbound.isDirect || inbound.channelName
+            ? inbound
+            : { ...inbound, channelName: await lookUpChannelName(platform, thread.id) };
         try {
           await this.sink?.(event);
         } catch (error) {
@@ -347,12 +363,19 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         retryAfterMs: null,
       });
     }
+    const { postBroadcast } = mounted.platform;
+    if (request.broadcastToChannel) {
+      if (attachment) throw permanentSendError("Broadcast replies do not support file attachments");
+      if (!mounted.platform.capabilities.broadcastReply || !postBroadcast)
+        throw permanentSendError("Platform does not support broadcasting thread replies");
+    }
     const text = outbound?.markdown ? { markdown: request.body } : request.body;
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
       const postOnce = mounted.platform.postOnce;
-      const sent =
-        postOnce && request.idempotencyKey && !attachment
+      const sent = request.broadcastToChannel
+        ? await postBroadcast!(threadId, text)
+        : postOnce && request.idempotencyKey && !attachment
           ? await postOnce(threadId, text, request.idempotencyKey)
           : await mounted.chat
               .thread(threadId)
@@ -402,6 +425,43 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     // The Chat SDK adapter API takes no abort signal, so the underlying
     // request cannot be cancelled — but the caller's wait is still bounded.
     await raceWithSignal(sends[receipt](), context.signal);
+  }
+
+  async getMessageLink(
+    threadId: string,
+    handle: string,
+    context: AdapterContext,
+  ): Promise<string | null> {
+    const mounted = this.byProvider.get(providerOfThreadId(threadId));
+    const getMessageLink = mounted?.platform.getMessageLink;
+    if (!mounted?.platform.capabilities.messageLinks || !getMessageLink) return null;
+    await this.ensureInitialized();
+    context.signal.throwIfAborted();
+    try {
+      return await raceWithSignal(
+        getMessageLink(toAdapterThreadId(mounted, threadId), handle),
+        context.signal,
+      );
+    } catch (error) {
+      throw sendError(mounted.platform, error);
+    }
+  }
+
+  async deleteMessage(threadId: string, handle: string, context: AdapterContext): Promise<boolean> {
+    const mounted = this.byProvider.get(providerOfThreadId(threadId));
+    if (!mounted?.platform.capabilities.deleteOwnMessage) return false;
+    const { adapter } = mounted.platform;
+    await this.ensureInitialized();
+    context.signal.throwIfAborted();
+    try {
+      await raceWithSignal(
+        adapter.deleteMessage(toAdapterThreadId(mounted, threadId), handle),
+        context.signal,
+      );
+    } catch (error) {
+      throw sendError(mounted.platform, error);
+    }
+    return true;
   }
 
   async fetchThreadHistory(
@@ -629,6 +689,25 @@ function attachmentMessage(
   return { markdown: body, files: [{ data, filename: file.name, mimeType: file.mimeType }] };
 }
 
+/** Time the platform has to name a group conversation, within its webhook. */
+const CHANNEL_NAME_LOOKUP_MS = 1_000;
+
+/** A group conversation's name from the platform, or null when it is slow, fails or has none. */
+async function lookUpChannelName(
+  platform: MessagingPlatform,
+  threadId: string,
+): Promise<string | null> {
+  const lookup = platform.fetchChannelName;
+  if (!lookup) return null;
+  const signal = deadlineSignal(CHANNEL_NAME_LOOKUP_MS);
+  // Async so a lookup that throws before returning still only leaves the name empty.
+  const name = await bestEffort(
+    "look up a group conversation's name",
+    withAbort((async () => lookup(threadId))(), signal),
+  );
+  return name ?? null;
+}
+
 /** Time the platform has to tell a message's file sizes, within its webhook. */
 const ATTACHMENT_SIZE_LOOKUP_MS = 2_000;
 
@@ -837,6 +916,10 @@ export class MessagingSendError extends Error {
     this.retryAfterMs = options.retryAfterMs;
     this.paused = options.paused ?? false;
   }
+}
+
+function permanentSendError(message: string): MessagingSendError {
+  return new MessagingSendError(new Error(message), { permanent: true, retryAfterMs: null });
 }
 
 function sendError(platform: MessagingPlatform, error: unknown): MessagingSendError {

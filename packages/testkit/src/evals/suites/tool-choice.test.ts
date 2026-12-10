@@ -449,6 +449,34 @@ describe("tool-choice grading", () => {
     });
   });
 
+  it("validates created-intro cases and marks creation as the judge sender", () => {
+    const base = {
+      id: "intro-test",
+      area: "bot-intro",
+      kind: "control" as const,
+      purpose: "p",
+      prompt: "Created with clear profile.",
+      from: { created: true as const },
+      expect: { replyMeans: "Asks what to tackle first." },
+    };
+    const scenario = toolChoiceEvalCase(base);
+    expect(scenario.steps).toEqual([{ createdIntro: true }]);
+    expect(scenario.judge!(evidence({ text: "What first?" })).evidence).toMatchObject({
+      sender:
+        "bot creation (no user message; the bot saw only its initial profile and creation prompt)",
+    });
+    expect(ToolChoiceCaseSchema.safeParse({ ...base, priorTurns: ["Hi"] }).success).toBe(false);
+    expect(ToolChoiceCaseSchema.safeParse({ ...base, clearBeforePrompt: true }).success).toBe(
+      false,
+    );
+    expect(ToolChoiceCaseSchema.safeParse({ ...base, bot: { autoSpeak: true } }).success).toBe(
+      false,
+    );
+    expect(
+      ToolChoiceCaseSchema.safeParse({ ...base, bot: { thinkingLevel: "high" } }).success,
+    ).toBe(false);
+  });
+
   it("calibrates the judge against passing and failing references", () => {
     expect(new Set(TOOL_CHOICE_JUDGE_CALIBRATION.map((c) => c.pass))).toEqual(
       new Set([true, false]),

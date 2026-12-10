@@ -179,8 +179,7 @@ function routes(
   const app = pluginSubmissionRoutes({
     prisma,
     email,
-    adminEmails: ["admin@example.test"],
-    webOrigin: "https://app.example.test",
+    env: { adminEmails: ["admin@example.test"], webOrigin: "https://app.example.test" },
     clientIp,
     onEmailError: (error) => {
       throw error;

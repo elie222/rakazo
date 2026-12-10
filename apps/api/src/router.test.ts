@@ -805,23 +805,50 @@ describe("billing", () => {
     ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
   });
 
-  it("sends only the fixed survey choices to analytics", async () => {
+  it("sends survey choices and email-redacted text to analytics on billing deployments", async () => {
     const capture = vi.fn();
-    const client = billingDeps(false, undefined, null, {
+    const setPersonProperties = vi.fn();
+    const billing = { status: vi.fn() } as unknown as NonNullable<RouterDeps["billing"]>;
+    const analytics = {
       capture,
-      setPersonProperties: vi.fn(),
+      setPersonProperties,
+      aliasVisitor: vi.fn(),
       flush: async () => undefined,
-    });
+    };
+    const client = billingDeps(false, billing, null, analytics);
     await client.onboarding.signupSurvey({
       use: "work",
       teamSize: "2-10",
-      reason: "Private plans",
-      source: "A friend",
+      reason: "Automate inbox for mailto:founder@example.test—and ana@bücher.de.",
+      source: "A friend (pal@example.test/other@example.test)",
     });
     await client.onboarding.signupSurvey({});
+    await billingDeps(false, undefined, null, analytics).onboarding.signupSurvey({
+      use: "work",
+      reason: "Should not export without billing",
+    });
     expect(capture.mock.calls.map(([userId, event]) => [userId, event])).toEqual([
-      ["user-1", { name: "signup_survey_answered", skipped: false, use: "work", teamSize: "2-10" }],
+      [
+        "user-1",
+        {
+          name: "signup_survey_answered",
+          skipped: false,
+          use: "work",
+          teamSize: "2-10",
+          reason: "Automate inbox for mailto:[redacted-email]—and [redacted-email].",
+          surveySource: "A friend ([redacted-email]/[redacted-email])",
+        },
+      ],
       ["user-1", { name: "signup_survey_answered", skipped: true }],
+    ]);
+    expect(setPersonProperties.mock.calls).toEqual([
+      [
+        "user-1",
+        {
+          signupSurveyReason: "Automate inbox for mailto:[redacted-email]—and [redacted-email].",
+          signupSurveySource: "A friend ([redacted-email]/[redacted-email])",
+        },
+      ],
     ]);
     expect(capture.mock.calls.map(([, , identity]) => identity)).toEqual([
       { id: "user-1", at: surveyCreatedAt },

@@ -571,6 +571,23 @@ describe("ChatSdkMessagingSurface inbound", () => {
     ]);
   });
 
+  it("still delivers a group message whose name lookup throws", async () => {
+    const { surface, events } = createSurface({
+      fetchChannelName: () => {
+        throw new Error("unexpected thread id");
+      },
+    });
+    const response = await surface.handleWebhook(
+      "mock",
+      webhookRequest({ threadId: "mock:C1:9", id: "m-2", text: "group hello" }),
+    );
+
+    expect(response?.status).toBe(200);
+    expect(events).toEqual([
+      expect.objectContaining({ content: "group hello", channelName: null }),
+    ]);
+  });
+
   it("drops non-DM events for platforms without group support", async () => {
     const { surface, events } = createSurface({
       capabilities: { direct: true, groups: false, receipt: null },

@@ -4,9 +4,15 @@ import { z } from "zod";
 import type { PluginCompleteness, PluginTextReader } from "./plugin-connectors.js";
 import {
   classifyPluginFiles,
+  normalizePluginDescription,
   parsePluginSource,
   readPublicPluginText,
 } from "./plugin-connectors.js";
+
+/** Upstream packs written specifically for another host app's own SDK or API. */
+const HOST_SPECIFIC_PLUGINS = new Set(["cursor-sdk", "origin-apps"]);
+/** Upstream skill-only packs curated for Rakazo's default Skills browse list. */
+const FEATURED_UPSTREAM_SKILL_PACKS = new Set(["teaching"]);
 
 const REGISTRIES = [
   {
@@ -75,6 +81,10 @@ export function parsePluginMarketplace(
       continue;
     }
     const entry = parsed.data;
+    if (HOST_SPECIFIC_PLUGINS.has(entry.name.toLowerCase())) {
+      skipped++;
+      continue;
+    }
     try {
       const source = entry.source;
       const from =
@@ -104,7 +114,7 @@ export function parsePluginMarketplace(
         id: `${registry.name}:${installSource}`,
         name: entry.name,
         displayName: pluginDisplayName(entry.name),
-        description: entry.description ?? "",
+        description: normalizePluginDescription(entry.description),
         keywords: entry.keywords ?? [],
         category: entry.category?.toLowerCase() ?? null,
         logo: null,
@@ -296,6 +306,10 @@ export function createPluginMarketplace(read: PluginTextReader = readPublicPlugi
           displayName: manifest?.displayName ?? entry.displayName,
           category: entry.category ?? manifest?.category?.toLowerCase() ?? null,
           logo: manifest?.logo ? `${raw}${dir}/${manifest.logo.replace(/^\.\//, "")}` : null,
+          ...(detail.parts.hasConnector ||
+          FEATURED_UPSTREAM_SKILL_PACKS.has(entry.name.toLowerCase())
+            ? {}
+            : { featured: false }),
         },
       ];
     });
@@ -360,12 +374,25 @@ export function createPluginMarketplace(read: PluginTextReader = readPublicPlugi
         skippedEntries,
       };
     },
+    /** Starts loading every registry into memory so the first browse does not wait on GitHub. */
+    async warm(): Promise<void> {
+      const results = await Promise.allSettled(REGISTRIES.map(registryData));
+      const failed = results.find(
+        (result): result is PromiseRejectedResult => result.status === "rejected",
+      );
+      if (failed) throw failed.reason;
+    },
     /** A listed plugin that fails to preview, or would install only partly, leaves browse for a while. */
     markUnreadable(source: string) {
       unreadable.set(source, Date.now() + MANIFEST_TTL_MS);
+    },
+    isUnreadable(source: string) {
+      return (unreadable.get(source) ?? 0) > Date.now();
     },
     clearUnreadable(source: string) {
       unreadable.delete(source);
     },
   };
 }
+
+export type PluginMarketplace = ReturnType<typeof createPluginMarketplace>;

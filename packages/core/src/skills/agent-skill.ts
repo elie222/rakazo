@@ -1,6 +1,6 @@
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { ClientError } from "../primitives/client-error.js";
-import { formatForcedSkillPrompt } from "./agent-skill.prompt.js";
+import { formatForcedSkillPrompt, MAX_SKILL_CATEGORY_CHARS } from "./agent-skill.prompt.js";
 
 /**
  * Skills: reusable how-to recipes written as SKILL.md files.
@@ -62,9 +62,6 @@ const ROUTINE_SKILL_MENTION = new RegExp(
   `(?:^|${ROUTINE_SKILL_LEAD})@([A-Za-z][\\w-]*(?:[ ]+[A-Za-z][\\w-]*){0,5})${ROUTINE_SKILL_END}`,
   "g",
 );
-
-/** Upper bound for a category label, which lands in the prompt as data. */
-export const MAX_SKILL_CATEGORY_CHARS = 80;
 
 /** The optional category a SKILL.md declares in its frontmatter, as one bounded line. */
 export function skillCategory(content: string | null | undefined): string | undefined {

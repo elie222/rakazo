@@ -10,10 +10,13 @@ test("asks before fetching a site the message did not name", async ({ page }, te
   await composer.fill("show a fetch approval card");
   await page.keyboard.press("Enter");
 
-  const always = page.getByRole("button", { name: "Always allow example.test", exact: true });
+  const always = page.getByRole("button", { name: "Always allow", exact: true });
   await expect(always).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("URL: https://docs.example.test/page?q=fixture")).toBeVisible();
   await expect(page.getByRole("button", { name: "Allow once", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "More approval options" }).click();
+  await expect(page.getByRole("menuitem", { name: "Allow every site" })).toBeVisible();
+  await page.keyboard.press("Escape");
   const row = page.locator("[data-message-id]").filter({ has: always });
   const card = always.locator("xpath=../..");
   const rail = row.getByTestId("message-hover-rail");

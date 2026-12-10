@@ -1,5 +1,7 @@
 import type { SkillCatalogEntry } from "./agent-skill.js";
-import { MAX_SKILL_CATEGORY_CHARS } from "./agent-skill.js";
+
+/** Upper bound for a category label, which lands in the prompt as data. */
+export const MAX_SKILL_CATEGORY_CHARS = 80;
 
 /** The prompt carries a short index; skills_list is the full list. */
 export const MAX_SKILL_CATALOG_ENTRIES = 50;

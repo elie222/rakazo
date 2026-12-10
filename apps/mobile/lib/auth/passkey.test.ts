@@ -1,5 +1,6 @@
 import { passkeyOfferDismissedKey } from "@rakazo/core";
 import * as SecureStore from "expo-secure-store";
+import * as WebBrowser from "expo-web-browser";
 import { Alert } from "react-native";
 import { create, get, isSupported } from "react-native-passkeys";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +12,7 @@ import {
   addPasskey,
   listPasskeys,
   offerPasskeyOnce,
+  passkeySignInAvailable,
   passkeysAvailable,
   resetPasskeysForTests,
   signInWithPasskey,
@@ -24,6 +26,7 @@ vi.mock("expo-constants", () => ({ default: constants }));
 const platform = vi.hoisted(() => ({ OS: "ios" }));
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() }, Platform: platform }));
 vi.mock("react-native-passkeys", () => ({ isSupported: vi.fn(), get: vi.fn(), create: vi.fn() }));
+vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: vi.fn() }));
 vi.mock("../api/api", () => ({
   authHeaders: vi.fn(async () => ({ authorization: "Bearer current-session" })),
   currentApiBase: vi.fn(() => "https://rakazo.example.test"),
@@ -445,6 +448,105 @@ describe("one-time passkey offer", () => {
     await offerPasskeyOnce("user-1", () => true);
     expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
     expect(Alert.alert).not.toHaveBeenCalled();
+  });
+});
+
+describe("browser passkey sign-in on custom servers", () => {
+  const customCapabilities = {
+    passkeyRpId: "self-hosted.example.test",
+    nativePasskeys: { ios: false, android: false },
+    passkeySignInUrl: "https://self-hosted.example.test/api/auth/mobile-passkey",
+  };
+
+  it("offers sign-in on an unassociated HTTPS custom server that advertises the browser flow", async () => {
+    vi.mocked(currentApiBase).mockReturnValue("https://self-hosted.example.test");
+    await expect(passkeySignInAvailable(customCapabilities)).resolves.toBe(true);
+    await expect(
+      passkeySignInAvailable({ ...customCapabilities, passkeySignInUrl: null }),
+    ).resolves.toBe(false);
+    await expect(
+      passkeySignInAvailable({
+        ...customCapabilities,
+        passkeySignInUrl: "https://other.example.test/api/auth/mobile-passkey",
+      }),
+    ).resolves.toBe(false);
+    vi.mocked(currentApiBase).mockReturnValue("http://self-hosted.example.test");
+    await expect(passkeySignInAvailable(customCapabilities)).resolves.toBe(false);
+  });
+
+  it("exchanges the PKCE code returned by the auth browser and saves the session", async () => {
+    vi.mocked(currentApiBase).mockReturnValue("https://self-hosted.example.test");
+    vi.mocked(fetchMobileJson)
+      .mockResolvedValueOnce({
+        response: new Response(null, { status: 200 }),
+        body: {
+          url: "https://self-hosted.example.test/api/auth/mobile-passkey?challenge=abc",
+          verifier: "secret-verifier",
+        },
+      })
+      .mockResolvedValueOnce({
+        response: new Response(null, { status: 200 }),
+        body: { token: "browser-passkey-session" },
+      });
+    vi.mocked(WebBrowser.openAuthSessionAsync).mockResolvedValueOnce({
+      type: "success",
+      url: "rakazo://sign-in?code=one-time-code",
+    });
+
+    await expect(signInWithPasskey(customCapabilities)).resolves.toBe(true);
+
+    expect(WebBrowser.openAuthSessionAsync).toHaveBeenCalledWith(
+      "https://self-hosted.example.test/api/auth/mobile-passkey?challenge=abc",
+      "rakazo://sign-in",
+      { preferEphemeralSession: true },
+    );
+    expect(requests()).toEqual([
+      {
+        path: "/api/auth/mobile-passkey/start",
+        headers: { origin: "rakazo://" },
+        credentials: "omit",
+        body: undefined,
+      },
+      {
+        path: "/api/auth/mobile-passkey/exchange",
+        headers: { "content-type": "application/json", origin: "rakazo://" },
+        credentials: "omit",
+        body: { code: "one-time-code", verifier: "secret-verifier" },
+      },
+    ]);
+    expect(clearSpace).toHaveBeenCalledOnce();
+    expect(replaceSessionTokenIfCurrent).toHaveBeenCalledWith(1, "browser-passkey-session");
+  });
+
+  it("returns false when the auth browser is dismissed", async () => {
+    vi.mocked(currentApiBase).mockReturnValue("https://self-hosted.example.test");
+    vi.mocked(fetchMobileJson).mockResolvedValueOnce({
+      response: new Response(null, { status: 200 }),
+      body: {
+        url: "https://self-hosted.example.test/api/auth/mobile-passkey?challenge=abc",
+        verifier: "secret-verifier",
+      },
+    });
+    vi.mocked(WebBrowser.openAuthSessionAsync).mockResolvedValueOnce({
+      type: "cancel",
+    } as WebBrowser.WebBrowserAuthSessionResult);
+
+    await expect(signInWithPasskey(customCapabilities)).resolves.toBe(false);
+    expect(replaceSessionTokenIfCurrent).not.toHaveBeenCalled();
+  });
+
+  it("rejects a start URL outside the server's relying party", async () => {
+    vi.mocked(currentApiBase).mockReturnValue("https://self-hosted.example.test");
+    vi.mocked(fetchMobileJson).mockResolvedValueOnce({
+      response: new Response(null, { status: 200 }),
+      body: {
+        url: "https://evil.example.test/api/auth/mobile-passkey?challenge=abc",
+        verifier: "secret-verifier",
+      },
+    });
+
+    await expect(signInWithPasskey(customCapabilities)).rejects.toThrow("Could not continue");
+    expect(WebBrowser.openAuthSessionAsync).not.toHaveBeenCalled();
   });
 });
 

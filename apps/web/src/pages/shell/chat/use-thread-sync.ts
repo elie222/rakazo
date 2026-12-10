@@ -431,7 +431,13 @@ export function useThreadSync({
         rememberTerminalRun(terminalRunReceipts.current, event);
       },
       applyEvent: (event) =>
-        applyThreadEvent(event, commitSnapshot, commitComputer, snapshotRef, computerRef),
+        applyThreadEvent(
+          event,
+          (next) => commitSnapshot(next, event.type === "thread.progress"),
+          commitComputer,
+          snapshotRef,
+          computerRef,
+        ),
       onEvent: (event, initial) => {
         const currentBot = botsRef.current.find((bot) => bot.id === active.id);
         notifyBrowserForEvent(
@@ -533,7 +539,7 @@ export function useThreadSync({
       applyEvent: (event) =>
         applyThreadEvent(
           event,
-          commitSnapshot,
+          (next) => commitSnapshot(next, event.type === "thread.progress"),
           (next) => {
             if (isComputerStatusEvent(event) && event.botId !== computerBotIdRef.current) return;
             commitComputer(next);

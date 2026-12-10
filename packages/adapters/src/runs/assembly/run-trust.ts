@@ -26,7 +26,7 @@ import {
   REVIEW_OWNER_MESSAGES_WINDOW_MS,
 } from "../../approvals/review-owner-messages.js";
 import type { EffectiveModelRole } from "../../models/model-roles.js";
-import { effectiveModelRole } from "../../models/model-roles.js";
+import { effectiveApprovalModel } from "../../models/model-roles.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { CATALOG_APPROVAL_TOOL, PASSED_EFFECT_STATUSES } from "../lifecycle/run-effects.js";
@@ -113,12 +113,20 @@ export function createRunTrustLoaders(
     }).then((rules) => rules as ActionApprovalRule[]);
     return approvalRulesPromise;
   };
+  // After the run itself changes a rule, later calls in this attempt read the rules again.
+  const forgetApprovalRules = () => {
+    approvalRulesPromise = undefined;
+  };
   let approvalModelPromise: Promise<EffectiveModelRole> | undefined;
   const loadApprovalModel = () =>
     (approvalModelPromise ??= modelCreditBillingEnabled(deps).then((includedApproval) =>
-      effectiveModelRole(deps.prisma, { userId: run.userId, spaceId: run.spaceId }, "approval", {
-        includedApproval,
-      }),
+      effectiveApprovalModel(
+        deps,
+        { userId: run.userId, spaceId: run.spaceId },
+        {
+          includedApproval,
+        },
+      ),
     ));
   let autoReviewPreferencePromise:
     | Promise<{ enabled: boolean; skipApprovals: boolean }>
@@ -354,6 +362,7 @@ export function createRunTrustLoaders(
     );
   return {
     loadApprovalRules,
+    forgetApprovalRules,
     loadApprovalModel,
     loadAutoReviewPreference,
     loadOwnerWords,

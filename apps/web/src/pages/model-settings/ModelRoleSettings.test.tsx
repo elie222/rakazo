@@ -635,14 +635,14 @@ it("saves credit and personal routes to the same model without mixing their iden
   const credit = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (entry) =>
       optionName(entry) === "Chat" &&
-      entry.closest("[cmdk-group]")?.textContent?.startsWith("Rakazo credits"),
+      entry.closest("[cmdk-group]")?.textContent?.startsWith("Included"),
   );
   await click(credit);
   expect(saved).toEqual({
     primary: pin(chat),
     backups: [{ ...chat, creditOfferingId: "offering-example" }],
   });
-  expect(rows()).toEqual(["ChatOpenRouter", "ChatRakazo credits"]);
+  expect(rows()).toEqual(["ChatOpenRouter", "ChatIncluded"]);
   await click(
     container.querySelectorAll<HTMLButtonElement>('button[aria-label="Chat options"]')[1],
   );

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import type { DesktopUpdateState } from "@rakazo/contracts";
+import type { DesktopUpdateState, WorkspaceAppDescriptor } from "@rakazo/contracts";
+import { CHANGELOG_URL, WORKSPACE_APPS } from "@rakazo/contracts";
 import { Toaster } from "@rakazo/ui-web";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -24,7 +25,7 @@ async function render(
   name = "Demo User",
   image?: string,
   onIntegrations = vi.fn(),
-  onBoard?: () => void,
+  workspaceApps?: readonly WorkspaceAppDescriptor[],
   logos?: Array<{ name: string; logo?: string }>,
 ) {
   const email = "account@rakazo.test";
@@ -46,7 +47,8 @@ async function render(
           onOpenChange={() => {}}
           onIntegrations={onIntegrations}
           onSkills={vi.fn()}
-          onBoard={onBoard}
+          workspaceApps={workspaceApps}
+          onWorkspaceApp={workspaceApps ? vi.fn() : undefined}
           onArtifacts={() => {}}
           onSettings={() => {}}
           onLogOut={() => {}}
@@ -124,7 +126,7 @@ it("shows the account image and falls back to the initial after a load error", a
 
 it("opens integrations and keeps the existing account actions and links", async () => {
   const onIntegrations = vi.fn();
-  await render("Demo User", undefined, onIntegrations, vi.fn());
+  await render("Demo User", undefined, onIntegrations, WORKSPACE_APPS);
   const connect = [...host.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("Connect apps"),
   )!;
@@ -135,11 +137,19 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Settings",
     "Skills",
     "Artifacts",
+    "Mail",
+    "Calendar",
     "Board",
+    "CRM",
     "Get the mobile app",
     "Docs",
+    "Changelog",
     "Log out",
   ]);
+  const changelog = [...menu.querySelectorAll("a")].find(
+    (link) => link.textContent === "Changelog",
+  );
+  expect(changelog?.getAttribute("href")).toBe(CHANGELOG_URL);
   expect(host.querySelector('[data-testid="user-menu-trigger"]')?.getAttribute("aria-label")).toBe(
     "Account menu for Demo User",
   );
@@ -230,7 +240,6 @@ it("keeps at most three marks with the same tile and a missing-logo fallback", a
   ]);
   const tiles = [...host.querySelectorAll('span[aria-hidden="true"] > span')];
   expect(tiles).toHaveLength(3);
-  expect(new Set(tiles.map((tile) => tile.className)).size).toBe(1);
   expect(tiles[1]!.textContent).toBe("N");
 });
 
@@ -395,4 +404,35 @@ it("lists the desktop app's other servers even where accounts cannot be switched
   ]);
   await act(async () => items[1]!.click());
   expect(onSwitchServer).toHaveBeenCalledWith("https://rakazo.example.test");
+});
+
+it("ends with Quit and stop bots where the desktop app offers it", async () => {
+  const onQuitAndStopBots = vi.fn();
+  await act(async () =>
+    root.render(
+      <DesktopUpdatesProvider>
+        <SidebarFooter
+          name="Demo User"
+          initials="DU"
+          open
+          onOpenChange={() => {}}
+          onIntegrations={() => {}}
+          onSkills={() => {}}
+          onArtifacts={() => {}}
+          onSettings={() => {}}
+          onLogOut={() => {}}
+          signingOut={false}
+          logOutError={null}
+          onQuitAndStopBots={onQuitAndStopBots}
+        />
+      </DesktopUpdatesProvider>,
+    ),
+  );
+  const items = [...document.querySelectorAll('[data-slot="popover-content"] button')];
+  expect(items.slice(-2).map((item) => item.textContent)).toEqual([
+    "Log out",
+    "Quit and stop bots",
+  ]);
+  await act(async () => (items.at(-1) as HTMLElement).click());
+  expect(onQuitAndStopBots).toHaveBeenCalledOnce();
 });

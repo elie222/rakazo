@@ -14,6 +14,7 @@ import { announceUnsavedHome } from "./computer-idle.js";
 import type * as ComputerLifecycleModule from "./computer-lifecycle.js";
 import { replaceComputer } from "./computer-lifecycle.js";
 import {
+  computerUpdateView,
   performComputerUpdate,
   queueComputerUpdate,
   reconcileComputerUpdates,
@@ -106,6 +107,21 @@ function fixture(status = "queued") {
   const deps = { prisma, jobs, events } as unknown as Parameters<typeof performComputerUpdate>[0];
   return { row, rows, computer, computerUpdate, deps, jobs, events };
 }
+describe("computerUpdateView", () => {
+  it("names a member's own computer after its private bot", () => {
+    expect(
+      computerUpdateView({
+        action: "update",
+        id: "update-1",
+        botId: "bot-1",
+        status: "queued",
+        stage: "preparing",
+        computer: { scope: "member", bots: [], memberBot: { id: "bot-1", name: "Helper" } },
+      }),
+    ).toMatchObject({ botId: "bot-1", name: "Helper" });
+  });
+});
+
 describe("background computer maintenance", () => {
   it("persists stages and releases its reservation only after completion; redelivery is harmless", async () => {
     const { row, computer, deps, jobs } = fixture();

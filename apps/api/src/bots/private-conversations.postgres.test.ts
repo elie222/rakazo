@@ -699,7 +699,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     },
   );
 
-  it("shows nobody a private bot's shared computer, from its chats or its status", async () => {
+  it("shows no member a private bot's shared computer, from its chats or its status", async () => {
     const computerBotId = `private-computer-bot-${suffix}`;
     const computer = await system.computer.create({
       data: {
@@ -727,9 +727,9 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       const { computer: status } = await as(userId).threads.get({ botId: computerBotId });
       expect(status).toMatchObject({ state: "stopped", screenAvailable: false });
       expect(status?.computerId).toBeUndefined();
-      await expect(as(userId).computer.status({ botId: computerBotId })).rejects.toMatchObject({
-        code: "BAD_REQUEST",
-      });
+      const own = await as(userId).computer.status({ botId: computerBotId });
+      expect(own).toMatchObject({ state: "stopped", mode: "dedicated" });
+      expect(own.computerId).not.toBe(computer.id);
     }
   });
 
@@ -794,6 +794,15 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         name: "private.txt",
         mimeType: "text/plain",
         contentBase64: "aGk=",
+        expectedThreadId: privateChat,
+      }),
+    ).rejects.toMatchObject(moved);
+    await expect(
+      as(bob).artifacts.markUp({
+        botId,
+        artifactId: `artifact-${suffix}`,
+        marks: [{ kind: "pin", at: [0.5, 0.5] }],
+        clientNonce: `marked-${suffix}`,
         expectedThreadId: privateChat,
       }),
     ).rejects.toMatchObject(moved);
@@ -1016,7 +1025,10 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       crons: ["0 9 * * *"],
     });
     await runAsTenant(actor(alice), () =>
-      removeSpaceMember(db, { spaceId, userId: alice, memberUserId: bob }),
+      removeSpaceMember(
+        { prisma: db, jobs: { enqueueManyIn: async () => undefined } },
+        { spaceId, userId: alice, memberUserId: bob },
+      ),
     );
     expect(
       await system.routine.findUniqueOrThrow({

@@ -108,7 +108,7 @@ export async function deleteAccountContent(
     // instead of being torn down with it. None of them is claimed above: each keeps another full
     // member. As after leaving: tell members, stop the cancelled runs' work, free held screens,
     // and start others' waiting follow-ups.
-    await leaveInvitedSpaces(deps.prisma, userId, (departure) =>
+    await leaveInvitedSpaces(deps, userId, (departure) =>
       afterSpaceDeparture(deps, { spaceId: departure.spaceId, userId }, departure),
     );
     lease.signal.throwIfAborted();
@@ -177,6 +177,9 @@ export async function deleteAccountContent(
         where: { proposerUserId: userId, spaceId: { notIn: spaceIds } },
       });
       await tx.thread.deleteMany({ where: privateRows });
+      // Nothing cascades from the member, so their own collections and lessons go here too.
+      await tx.collection.deleteMany({ where: privateRows });
+      await tx.taughtSkill.deleteMany({ where: privateRows });
     });
 
     // Bot deletion cleans these best-effort; here a failure fails the account deletion, and the
