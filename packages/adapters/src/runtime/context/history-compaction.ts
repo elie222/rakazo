@@ -367,14 +367,21 @@ export async function compactHistory(
     if (fittingParts.length === 0) {
       const oversized = transcriptParts[0]!;
       const marker = `\n\n${TRUNCATED_TRANSCRIPT_MESSAGE_NOTE}`;
-      batch = batch.slice(0, 1);
-      transcript = `${sliceWellFormed(oversized, MAX_TRANSCRIPT_CHARS - marker.length)}${marker}`;
-      getLogger().warn("history.compact truncated oversized message", {
-        "thread.id": threadId,
-        "history.compact.message_seq": batch[0]!.seq,
-        "history.compact.message_chars": oversized.length,
-        "history.compact.max_transcript_chars": MAX_TRANSCRIPT_CHARS,
-      });
+      const transcriptBudget = Math.min(
+        MAX_TRANSCRIPT_CHARS,
+        MAX_SUMMARIZE_PROMPT_CHARS - historyCompactionPrompt(previousSummary, "").length,
+      );
+      const prefixBudget = transcriptBudget - marker.length;
+      if (prefixBudget > 0) {
+        batch = batch.slice(0, 1);
+        transcript = `${sliceWellFormed(oversized, prefixBudget)}${marker}`;
+        getLogger().warn("history.compact truncated oversized message", {
+          "thread.id": threadId,
+          "history.compact.message_seq": batch[0]!.seq,
+          "history.compact.message_chars": oversized.length,
+          "history.compact.max_transcript_chars": transcriptBudget,
+        });
+      }
     } else {
       batch = batch.slice(0, fittingParts.length);
       transcript = fittingParts.join("\n\n");
