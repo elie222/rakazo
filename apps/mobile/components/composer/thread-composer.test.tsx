@@ -20,6 +20,8 @@ const input = vi.hoisted(() => ({
   change: (_value: string) => {},
   key: (_event: { nativeEvent: { key: string } }) => {},
   select: (_event: { nativeEvent: { selection: { start: number; end: number } } }) => {},
+  contentSize: (_event: { nativeEvent: { contentSize: { height: number } } }) => {},
+  wrapperLayout: (_event: { nativeEvent: { layout: { height: number } } }) => {},
 }));
 const mentionApi = vi.hoisted(() => ({ rpc: vi.fn(), capture: vi.fn(), generation: 1 }));
 vi.mock("../../lib/api/api", () => ({
@@ -115,6 +117,7 @@ vi.mock("react-native", () => {
     Pressable: ({
       children,
       onPress,
+      onLayout,
       accessibilityLabel,
       accessible,
       disabled,
@@ -122,12 +125,14 @@ vi.mock("react-native", () => {
     }: {
       children?: ReactNode;
       onPress: () => void;
+      onLayout?: typeof input.wrapperLayout;
       accessibilityLabel?: string;
       accessible?: boolean;
       disabled?: boolean;
       style?: object;
-    }) =>
-      createElement(
+    }) => {
+      if (accessible === false && onLayout) input.wrapperLayout = onLayout;
+      return createElement(
         "button",
         {
           type: "button",
@@ -138,13 +143,15 @@ vi.mock("react-native", () => {
           "data-style": JSON.stringify(style),
         },
         children,
-      ),
+      );
+    },
     TextInput: ({
       ref,
       children,
       onChangeText,
       onKeyPress,
       onSelectionChange,
+      onContentSizeChange,
       selection,
       style,
       scrollEnabled,
@@ -154,6 +161,7 @@ vi.mock("react-native", () => {
       onChangeText: typeof input.change;
       onKeyPress: typeof input.key;
       onSelectionChange?: typeof input.select;
+      onContentSizeChange?: typeof input.contentSize;
       selection?: { start: number; end: number };
       style: object;
       scrollEnabled?: boolean;
@@ -161,6 +169,7 @@ vi.mock("react-native", () => {
       input.change = onChangeText;
       input.key = onKeyPress;
       input.select = onSelectionChange ?? (() => {});
+      input.contentSize = onContentSizeChange ?? (() => {});
       const segments = Children.toArray(children).filter(isValidElement);
       return createElement("input", {
         // The native input's own clear(), which empties the field it shows.
@@ -1598,5 +1607,23 @@ describe("thread composer isolation", () => {
       // The text and the trailing buttons share a row that keeps space between them.
       expect(style(button.parentElement!).columnGap).toBeGreaterThan(0);
     }
+  });
+
+  it("collapses to a single row after reset even if stale multi-line layout events arrive", () => {
+    const style = (element: Element) => JSON.parse((element as HTMLElement).dataset.style!);
+    // Initial empty mount measures a natural single-line row.
+    act(() => input.wrapperLayout({ nativeEvent: { layout: { height: 44 } } }));
+    type("Line 1\nLine 2\nLine 3\nLine 4\nLine 5");
+    act(() => input.contentSize({ nativeEvent: { contentSize: { height: 110 } } }));
+    act(() => composer.current!.reset());
+    // Stale native layout and content-size callbacks from the multi-line message just cleared.
+    act(() => input.wrapperLayout({ nativeEvent: { layout: { height: 132 } } }));
+    act(() => input.contentSize({ nativeEvent: { contentSize: { height: 110 } } }));
+
+    const field = container.querySelector("input")!;
+    const fieldStyle = style(field);
+    expect(fieldStyle.maxHeight).toBe(fieldStyle.lineHeight);
+    const callButton = container.querySelector('button[aria-label="Call"]')!;
+    expect(style(callButton).marginBottom).toBe(6);
   });
 });

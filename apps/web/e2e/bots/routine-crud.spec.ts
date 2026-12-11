@@ -19,7 +19,7 @@ test("closing an edited new routine asks before discarding changes", async ({ pa
   await page.getByTestId("routine-create-button").click();
 
   const editor = page.getByTestId("side-panel");
-  const name = editor.locator("label:has-text('Name') input");
+  const name = editor.getByLabel("Name");
   await name.fill("Morning report");
   await editor.getByRole("button", { name: "Close", exact: true }).click();
 
@@ -91,7 +91,7 @@ test("a delayed schedule is visible only while the routine is active", async ({
   const delay = page.getByRole("status").filter({ hasText: "Schedule delayed" });
   await expect(delay).toBeVisible();
   await captureScreenshot(page, testInfo, "routine-schedule-delayed");
-  const name = page.locator("label:has-text('Name') input");
+  const name = page.getByLabel("Name");
   await name.fill("Unsaved report name");
   scheduleDelayed = false;
   await refocus(page);
@@ -139,8 +139,8 @@ test("routine editing updates in place, preserves timezone, deletion persists, a
   await openBotPanel(page);
 
   await page.getByRole("button", { name: /Tokyo check-in/ }).click();
-  await page.locator("label:has-text('Name') input").fill("Weekday check-in");
-  await page.locator("label:has-text('Instruction') textarea").fill("Send the revised update");
+  await page.getByLabel("Name").fill("Weekday check-in");
+  await page.getByLabel("Instruction").fill("Send the revised update");
   await chooseOption(page.getByLabel("How often"), "Weekdays");
   const patch = await saveAndReturn(page, "routines/update");
   for (const column of ["modelProvider", "modelId", "thinkingLevel"])
@@ -170,7 +170,7 @@ test("routine editing updates in place, preserves timezone, deletion persists, a
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator("label:has-text('Name') input")).toHaveValue("Weekday check-in");
+  await expect(page.getByLabel("Name")).toHaveValue("Weekday check-in");
 
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   const removeResponse = page.waitForResponse(
@@ -183,8 +183,8 @@ test("routine editing updates in place, preserves timezone, deletion persists, a
 
   // A routine runs on the bot's model until another is picked.
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Model check");
-  await page.locator("label:has-text('Instruction') textarea").fill("Check the inbox");
+  await page.getByLabel("Name").fill("Model check");
+  await page.getByLabel("Instruction").fill("Check the inbox");
   await addScheduleTrigger(page, "Every day");
 
   await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveCount(0);
@@ -231,7 +231,7 @@ test("routine editing updates in place, preserves timezone, deletion persists, a
   await expect(page.getByRole("button", { name: /Model check/ })).toContainText("llama-3.3-70b");
 
   await page.getByRole("button", { name: /Model check/ }).click();
-  await page.locator("label:has-text('Name') input").fill("Renamed model check");
+  await page.getByLabel("Name").fill("Renamed model check");
   const renamePatch = await saveAndReturn(page, "routines/update");
   for (const column of ["modelProvider", "modelId", "thinkingLevel"])
     expect(renamePatch).not.toHaveProperty(column);
@@ -321,8 +321,8 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   await openBotPanel(page);
 
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Inbox triage");
-  await page.locator("label:has-text('Instruction') textarea").fill("Summarize what I forward.");
+  await page.getByLabel("Name").fill("Inbox triage");
+  await page.getByLabel("Instruction").fill("Summarize what I forward.");
   await page.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "Email" }).click();
 
@@ -393,8 +393,8 @@ test("a successful routine create is not reported as failed when refresh fails",
 
   await openBotPanel(page);
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Persisted routine");
-  await page.locator("label:has-text('Instruction') textarea").fill("Run once each morning");
+  await page.getByLabel("Name").fill("Persisted routine");
+  await page.getByLabel("Instruction").fill("Run once each morning");
   await addScheduleTrigger(page, "Every day");
 
   await page.route(
@@ -458,7 +458,7 @@ test("switching bots while a routine save is pending does not reopen stale state
 
   await openBotPanel(page);
   await page.getByRole("button", { name: /First routine/ }).click();
-  await page.locator("label:has-text('Name') input").fill("First routine updated");
+  await page.getByLabel("Name").fill("First routine updated");
 
   let releaseUpdate!: () => void;
   let sawUpdate!: () => void;
@@ -566,8 +566,8 @@ test("change-trigger screenshot walkthrough", { tag: "@nightly" }, async ({ page
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await captureScreenshot(page, testInfo, "routine-watch-01-routines-list");
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Inbox watch");
-  await page.locator("label:has-text('Instruction') textarea").fill("Summarize what arrived");
+  await page.getByLabel("Name").fill("Inbox watch");
+  await page.getByLabel("Instruction").fill("Summarize what arrived");
   await addScheduleTrigger(page, "Every day");
   await expect(page.getByLabel("How often")).toHaveText("Every day");
   await captureScreenshot(page, testInfo, "routine-watch-02-editor-scheduled");
@@ -662,8 +662,8 @@ test("an HTTPS change trigger saves and reopens", async ({ page }, testInfo) => 
   const botId = activeBotId(page);
   await openBotPanel(page);
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Status watch");
-  await page.locator("label:has-text('Instruction') textarea").fill("Report what changed.");
+  await page.getByLabel("Name").fill("Status watch");
+  await page.getByLabel("Instruction").fill("Report what changed.");
   // Keep this saved watch inactive: no real endpoint is contacted by the offline UI test.
   await page.getByRole("switch", { name: "Active", exact: true }).click();
   await page.getByRole("button", { name: "Add trigger" }).click();

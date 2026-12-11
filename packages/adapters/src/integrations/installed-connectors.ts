@@ -25,6 +25,7 @@ import {
   readRemoteMcpResource,
 } from "../mcp/remote-mcp.js";
 import { localSchemaReference } from "../models/endpoints/openai-tool-parameters.js";
+import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
 import {
   CATALOG_EXECUTE,
   catalogEntries,
@@ -75,7 +76,7 @@ const McpAuthSchema = z
   })
   .default({ type: "none" });
 
-/** Applies a preset named in an MCP install: its fixed URL and bearer auth, so clients send
+/** Applies a preset named in an MCP install: its fixed URL and bearer (or no) auth, so clients send
  * only the id. A sign-in preset is saved as an MCP server instead; older clients that still
  * send its id with a token install it here. Stored configs keep only fixed-URL preset ids; the rest store as custom. */
 export function applyMcpSourcePreset(
@@ -86,7 +87,11 @@ export function applyMcpSourcePreset(
   if (!preset) return { source, config: { ...config, preset: "custom" } };
   return {
     source: preset.url ?? source,
-    config: { ...config, preset: preset.url ? preset.id : "custom", auth: { type: "bearer" } },
+    config: {
+      ...config,
+      preset: preset.url ? preset.id : "custom",
+      auth: { type: preset.noAuth ? "none" : "bearer" },
+    },
   };
 }
 
@@ -213,6 +218,12 @@ export class InstalledConnectorProvider implements ConnectorProvider {
     call: ConnectorCall,
     context: AdapterContext,
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
+    if (!call.route && call.tool.startsWith("installed__")) {
+      const entries = catalogEntries(await this.authorizedTools(context));
+      const entry = entries.find((candidate) => candidate.tool.name === call.tool);
+      if (!entry) return undefined;
+      return resolveCatalogCall({ ...call, args: { id: entry.id, arguments: call.args } }, entries);
+    }
     // Wrappers have no resourceId; real tools always do.
     if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
     return resolveCatalogCall(call, catalogEntries(await this.authorizedTools(context)));
@@ -240,7 +251,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       );
       tools.push(...groups.flat());
     }
-    return disambiguateInstalledToolNames(tools);
+    return disambiguateInstalledToolNames(tools, BUILTIN_AGENT_TOOL_NAMES);
   }
 
   private async discoverInstall(

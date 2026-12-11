@@ -43,6 +43,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
       },
     },
   }),
+  bots: {
+    quitAndStopAvailable: () => ipcRenderer.invoke("desktop.bots.quitAndStopAvailable"),
+    quitAndStop: () => ipcRenderer.invoke("desktop.bots.quitAndStop"),
+  },
   computer: {
     managesHostChoice: true,
     requestAccess: () => ipcRenderer.invoke("desktop.computer.requestAccess"),
@@ -69,6 +73,8 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   device: {
     state: () => ipcRenderer.invoke("desktop.device.state"),
     setAllowed: (allowed) => ipcRenderer.invoke("desktop.device.setAllowed", allowed),
+    setBrowserEgress: (botId, hosts) =>
+      ipcRenderer.invoke("desktop.device.setBrowserEgress", botId, hosts),
   },
   locale: {
     set: (locale) => ipcRenderer.invoke("desktop.locale.set", locale),
@@ -86,6 +92,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   },
   passkeys: {
     rpIds: () => ipcRenderer.invoke("desktop.passkeys.rpIds"),
+  },
+  phoneAccess: {
+    state: () => ipcRenderer.invoke("desktop.phoneAccess.state"),
+    update: (config) => ipcRenderer.invoke("desktop.phoneAccess.update", config),
   },
   // Only macOS ships a system recognizer helper; elsewhere dictation keeps its provider path.
   ...(process.platform === "darwin"
@@ -137,6 +147,23 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
       return () => ipcRenderer.off("desktop.oauth.callback", handler);
     },
   },
+  // Main starts the window with this argument where the OS hands rakazo:// links back to this app.
+  ...(process.argv.includes("--rakazo-sso-browser")
+    ? {
+        sso: {
+          prepare: () => ipcRenderer.invoke("desktop.sso.prepare"),
+          open: (authorizationUrl, nonce) =>
+            ipcRenderer.invoke("desktop.sso.open", authorizationUrl, nonce),
+          cancel: (nonce) => ipcRenderer.invoke("desktop.sso.cancel", nonce),
+          onComplete: (listener) => {
+            // The IpcRendererEvent stays in the preload: the renderer only sees the result.
+            const handler = (_event, result) => listener(result);
+            ipcRenderer.on("desktop.sso.complete", handler);
+            return () => ipcRenderer.off("desktop.sso.complete", handler);
+          },
+        },
+      }
+    : {}),
   mcpBrowser: {
     clear: (serverId) => ipcRenderer.invoke("desktop.mcpBrowser.clear", serverId),
     onOAuthCallback: (listener) => {

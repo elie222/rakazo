@@ -13,6 +13,7 @@ vi.mock("../../lib/spaces/organizations", () => ({
 
 const api = vi.hoisted(() => ({
   catalog: vi.fn(),
+  skillDirectorySearch: vi.fn(),
   installs: vi.fn(),
 }));
 const installsKey = ["installs"];
@@ -22,6 +23,12 @@ vi.mock("../../lib/query/query", () => {
     marketplace: {
       catalog: {
         queryOptions: () => ({ queryKey: ["catalog"], queryFn: () => api.catalog() }),
+      },
+      skillDirectorySearch: {
+        queryOptions: ({ input }: { input: { query: string } }) => ({
+          queryKey: ["skillDirectorySearch", input.query],
+          queryFn: () => api.skillDirectorySearch(input),
+        }),
       },
     },
     capabilities: {
@@ -49,11 +56,26 @@ vi.mock("@rakazo/chat-ui/web", () => ({
 vi.mock("@rakazo/ui-web", () => {
   const Passthrough = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    Badge: Passthrough,
     Dialog: Passthrough,
     DialogClose: Passthrough,
     DialogContent: Passthrough,
     DialogHeader: Passthrough,
     DialogTitle: Passthrough,
+    DropdownMenu: Passthrough,
+    DropdownMenuContent: Passthrough,
+    DropdownMenuItem: ({ onClick, children }: { onClick?: () => void; children?: ReactNode }) => (
+      <button type="button" onClick={onClick}>
+        {children}
+      </button>
+    ),
+    DropdownMenuSeparator: () => <hr />,
+    DropdownMenuTrigger: ({ render, children }: { render?: ReactNode; children?: ReactNode }) => (
+      <div>
+        {render}
+        {children}
+      </div>
+    ),
     Field: Passthrough,
     FieldLabel: Passthrough,
     SectionHeading: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
@@ -279,7 +301,10 @@ describe("SkillsDialog installed packs", () => {
       ),
     );
     expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(browse()?.textContent).toContain("Added");
+    // Installed packs move into "Your skills" and do not duplicate in the default Browse list.
+    expect(browse()?.textContent).not.toContain("Notes");
+    type("Notes");
+    await vi.waitFor(() => expect(browse()?.textContent).toContain("Added"));
   });
 
   it("preserves the successful empty installed list and existing Browse results", async () => {
@@ -296,14 +321,16 @@ describe("SkillsDialog installed packs", () => {
     api.catalog.mockResolvedValue(catalog);
     api.installs.mockResolvedValueOnce([install]).mockRejectedValue(new Error("offline"));
     await render();
-    await vi.waitFor(() => expect(browse()?.textContent).toContain("Added"));
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-testid="plugin-skill-set"]')).not.toBeNull(),
+    );
     await act(async () => client.invalidateQueries({ queryKey: installsKey }));
 
     expect(client.getQueryState(installsKey)?.status).toBe("error");
     expect(api.installs).toHaveBeenCalledTimes(2);
     expect(alert(installedLoadError)).toBeUndefined();
     expect(container.querySelector('[data-testid="plugin-skill-set"]')).not.toBeNull();
-    expect(browse()?.textContent).toContain("Added");
+    expect(browse()?.textContent).not.toContain("Notes");
   });
 
   it("leaves a catalogue-only retry independent of installed packs", async () => {

@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { accessGrantCommand } from "./access-grant.js";
 import { accountDeleteCommand } from "./account-delete.js";
+import { accountPasswordResetCommand } from "./account-password-reset.js";
 import type { AdminCommand, AdminContext, AdminResult } from "./admin-command.js";
 import { billingAnalyticsBackfillCommand } from "./billing-analytics-backfill.js";
 import { billingCancelCommand, billingRefundCommand } from "./billing-commands.js";
@@ -14,12 +15,19 @@ import {
   messagingStatusCommand,
 } from "./messaging-commands.js";
 import { modelCreditRequeueCommand } from "./model-credit-requeue.js";
+import {
+  pluginRefreshActionsCommand,
+  pluginResendApprovalCommand,
+  pluginReviewCommand,
+} from "./plugin-review.js";
+import { signupSurveyAnalyticsBackfillCommand } from "./signup-survey-analytics-backfill.js";
 import { spacePauseCommand, spaceResumeCommand, spaceStatusCommand } from "./space-pause.js";
 import { webhooksCheckCommand, webhooksUnpublishCommand } from "./webhooks-commands.js";
 
 export const ADMIN_COMMANDS: readonly AdminCommand[] = [
   accessGrantCommand,
   accountDeleteCommand,
+  accountPasswordResetCommand,
   billingAnalyticsBackfillCommand,
   billingCancelCommand,
   billingRefundCommand,
@@ -31,6 +39,10 @@ export const ADMIN_COMMANDS: readonly AdminCommand[] = [
   messagingSetCommand,
   messagingStatusCommand,
   modelCreditRequeueCommand,
+  pluginRefreshActionsCommand,
+  pluginResendApprovalCommand,
+  pluginReviewCommand,
+  signupSurveyAnalyticsBackfillCommand,
   spacePauseCommand,
   spaceResumeCommand,
   spaceStatusCommand,

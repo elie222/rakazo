@@ -26,6 +26,7 @@ import {
   returnBotMessageOutcome,
   returnDelegatedReplyQuietly,
 } from "../../messaging/bot-messages.js";
+import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
@@ -248,6 +249,7 @@ export async function completeRun(ctx: RunContext) {
       kind: "completion",
       title: `${displayName(bot.name, "Bot")} finished`,
       body: notifyBody,
+      ...(text && completed.messageId ? { messageId: completed.messageId } : {}),
       botId: bot.id,
       threadId: thread.id,
       runId: run.id,
@@ -412,6 +414,13 @@ async function finalReply(ctx: RunContext) {
     reply.messageSegments.every((block) => block.kind === "text") &&
     !(await hasEarlierBotMessage(ctx));
   const silentEnd = groupSilentEnd || peerSilentEnd;
+  const answeredByBroadcast =
+    Boolean(ctx.state.teamChatBroadcastSent) ||
+    (!ctx.allowSilentEmptyRun &&
+      !ctx.groupReplyOptional &&
+      run.trigger === "messaging" &&
+      isNoResponseReply(reply.assembled, reply.messageSegments) &&
+      (await broadcastSentEarlier(ctx)));
   const peerNeedsAnswer =
     !ctx.allowSilentEmptyRun &&
     !ctx.groupReplyOptional &&
@@ -428,10 +437,15 @@ async function finalReply(ctx: RunContext) {
     // Mid-turn progress already posted durable chat messages; skip the empty
     // "…" fallback so we do not add a junk final bubble.
     completionBlocks = completionMessageSegments(completionBlocks, {
-      allowSilentEmpty: ctx.allowSilentEmptyRun || reply.publishedMidTurnUserMessage || silentEnd,
+      allowSilentEmpty:
+        ctx.allowSilentEmptyRun ||
+        reply.publishedMidTurnUserMessage ||
+        silentEnd ||
+        answeredByBroadcast,
       emptyResponseText: ctx.emptyResponseText,
       suppressOutput: ctx.state.handedOff || isBackgroundRunTrigger(run.trigger),
-      skipEmptyFallback: reply.publishedTerminalSubagent || reply.publishedMidTurnUserMessage,
+      skipEmptyFallback:
+        reply.publishedTerminalSubagent || reply.publishedMidTurnUserMessage || answeredByBroadcast,
     });
   }
   const blocks = ctx.state.handedOff
@@ -486,4 +500,17 @@ async function enqueueHistoryCompaction(ctx: RunContext) {
   } catch (error) {
     getLogger().error("history.compact enqueue failed", error);
   }
+}
+
+/** An earlier attempt of this run, before a restart, shared its answer to the channel. */
+async function broadcastSentEarlier(ctx: RunContext): Promise<boolean> {
+  const sent = await ctx.deps.prisma.externalEffect.count({
+    where: {
+      runId: ctx.runId,
+      kind: BROADCAST_TEAM_CHAT_REPLY,
+      status: "completed",
+      result: { path: ["ok"], equals: true },
+    },
+  });
+  return sent > 0;
 }

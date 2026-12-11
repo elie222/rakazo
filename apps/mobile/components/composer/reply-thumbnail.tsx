@@ -1,9 +1,9 @@
 import type { ReplyPreview } from "@rakazo/contracts";
 import { useEffect, useState } from "react";
 import { Image, View } from "react-native";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { imageArtifactUri } from "../../lib/artifacts/artifact-open";
+import { useMobileTokens } from "../../lib/native/native";
 
 export function ReplyThumbnail({
   attachment,
@@ -12,6 +12,7 @@ export function ReplyThumbnail({
   attachment?: ReplyPreview["attachment"];
   threadTarget?: MobileArtifactTarget;
 }) {
+  const tokens = useMobileTokens();
   const [uri, setUri] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const botId = threadTarget && "botId" in threadTarget ? threadTarget.botId : undefined;
@@ -35,7 +36,7 @@ export function ReplyThumbnail({
     };
   }, [artifactId, mimeType, botId, groupId]);
   if (!artifactId || !threadTarget || failed) return null;
-  const style = { width: 32, height: 32, borderRadius: 6, backgroundColor: mobileTokens().muted };
+  const style = { width: 32, height: 32, borderRadius: 6, backgroundColor: tokens.muted };
   return uri ? (
     <Image
       source={{ uri }}

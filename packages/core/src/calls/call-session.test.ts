@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { deferred } from "../primitives/async.test-support.js";
 import type { CallThread } from "./call-session.js";
 import {
+  CALL_FAREWELL_TIMEOUT_MS,
   CALL_HANG_UP_WAIT_MS,
   callTurn,
+  createCallEnding,
   createCallSendTracker,
   pendingCallSecretAsk,
 } from "./call-session.js";
@@ -157,5 +159,25 @@ describe("call turn", () => {
     expect(
       callTurn({ ...thread, messages: [{ ...thread.messages[1]!, runId: "run-0" }] }, "yes"),
     ).toEqual({ kind: "send" });
+  });
+});
+
+describe("call ending state machine", () => {
+  it("disarms the farewell fallback timer on switching and never arms it while switching", () => {
+    vi.useFakeTimers();
+    try {
+      const hangUp = vi.fn();
+      const ending = createCallEnding(hangUp);
+      ending.callerSaidGoodbye(true);
+      ending.switching();
+      vi.advanceTimersByTime(CALL_FAREWELL_TIMEOUT_MS);
+      expect(hangUp).not.toHaveBeenCalled();
+
+      ending.callerSaidGoodbye(true);
+      vi.advanceTimersByTime(CALL_FAREWELL_TIMEOUT_MS);
+      expect(hangUp).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

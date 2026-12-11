@@ -430,11 +430,16 @@ describe("ComposioConnector over the fake Composio client", () => {
     expect(fake.executions).toEqual([]);
   });
 
-  it("requires an account in the session when several are pinned", async () => {
+  it("rejects shared calls to account-scoped Gmail and checks explicit Dropbox pins", async () => {
     const { fake, connector } = setup();
     const work = await connect(connector, "GMAIL");
     const personal = await connect(connector, "GMAIL");
-    const ctx = context([connection("GMAIL", work), connection("GMAIL", personal)]);
+    const github = await connect(connector, "GITHUB");
+    const ctx = context([
+      connection("GMAIL", work),
+      connection("GMAIL", personal),
+      connection("GITHUB", github),
+    ]);
     const listing = (account?: string) => ({
       tool_slug: "DROPBOX_LIST_FOLDERS",
       arguments: { path: "/" },
@@ -442,7 +447,10 @@ describe("ComposioConnector over the fake Composio client", () => {
     });
 
     await expect(run(connector, "GMAIL_LIST_LABELS", {}, ctx)).resolves.toEqual([
-      { type: "error", message: "Select which GMAIL account to use" },
+      {
+        type: "error",
+        message: expect.stringContaining("GMAIL has more than one connected account."),
+      },
     ]);
     await expect(
       run(connector, "COMPOSIO_MULTI_EXECUTE_TOOL", { tools: [listing("ca_other")] }, ctx),

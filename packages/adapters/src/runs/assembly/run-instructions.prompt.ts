@@ -463,6 +463,8 @@ export function userTurnInstructions(parts: {
   followUpsOffered?: boolean;
   /** Whether this turn may start a background helper (only in the bot's own app chat). */
   backgroundHelpersAllowed?: boolean;
+  /** True when the bot has archived memory entries and read_memory_archive is offered. */
+  memoryArchiveOffered?: boolean;
   userComputer?: UserComputerState;
 }): (string | undefined)[] {
   return [
@@ -477,6 +479,9 @@ export function userTurnInstructions(parts: {
     builtinOffered(parts.disabledBuiltinTools, "remember")
       ? `Before you answer, check the message for new lasting facts the user mentions in passing about themselves, people they know, their work or decisions, and save them with remember, even when given only as a constraint on the request. When the user sets an instruction or a state for a period (a pause until they're back, someone away until the 18th, nothing booked before the 20th), save it with until: the last date it holds, or the event that ends it.${builtinOffered(parts.disabledBuiltinTools, "update_bot") ? ' A rule for how you work with no end ("from now on", "always") goes in your instructions instead.' : ""} A detail of one task, such as a code, tracking number or budget, is not worth saving because it ends; save it only when asked. Each entry shows the date it was saved; work out relative dates from that. Remove a temporary entry as soon as the user lifts it or its event happens; dated ones drop out by themselves.`
       : undefined,
+    parts.memoryArchiveOffered
+      ? "Ended or retired memory entries live in the memory archive, out of your active memory. When asked about past arrangements, old records, or expired rules not in your current memory, call read_memory_archive before saying you have no record; archived entries are no longer active."
+      : undefined,
     parts.taskCatalogInstruction,
     parts.workspaceInstruction,
     parts.agentEnvironmentInstruction,
@@ -487,6 +492,11 @@ export function userTurnInstructions(parts: {
       "create_space proposes a new privacy boundary inside the current organization. Use it when the user asks to create a space or separate data between teams or projects. Never claim the space exists before the tool succeeds.",
     ),
     spawnBotClause(parts.disabledBuiltinTools),
+    offeredBuiltinClause(
+      parts.disabledBuiltinTools,
+      "suggest_approval_rule",
+      "When the user asks you to stop or start asking before an action, or never to use a tool or site again, offer that rule with suggest_approval_rule, not an instruction or memory; nothing changes until they approve its card.",
+    ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "update_bot",

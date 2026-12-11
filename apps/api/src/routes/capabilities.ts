@@ -15,6 +15,7 @@ import type { Actor } from "@rakazo/contracts";
 import { ConnectionSetupError, spaceToolKey } from "@rakazo/contracts";
 import {
   ClientError,
+  CURATED_SKILL_PACKS,
   comparePlugins,
   containsSecret,
   mapConcurrent,
@@ -34,6 +35,8 @@ import {
 } from "@rakazo/db";
 import { requireAdmin } from "../auth/admins.js";
 import { searchIntegrationCatalog } from "../integrations/integration-catalog.js";
+import type { DeviceFlowPreset } from "../integrations/mcp-device-flow.js";
+import { beginMcpDeviceFlow, pollMcpDeviceFlow } from "../integrations/mcp-device-flow.js";
 import { assertMcpRemoteEndpoint, mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import {
   installConfig,
@@ -44,9 +47,11 @@ import {
 } from "../integrations/plugin-installs.js";
 import {
   approvedPluginEntries,
+  countPluginSubmissions,
   listPluginSubmissions,
   reviewPluginSubmission,
 } from "../integrations/plugin-submissions.js";
+import { searchSkillDirectory } from "../integrations/skill-directory.js";
 import { signalOrganizationCapabilities } from "../spaces/organization-capabilities.js";
 import type { RouterContext } from "./context.js";
 
@@ -56,7 +61,8 @@ export function capabilitiesRoutes(ctx: RouterContext) {
     mcpOAuth.inspectOAuthRequirements(endpoint, signal);
   const onOrganizationChange = (id: string) =>
     signalOrganizationCapabilities(deps.prisma, deps.events, id);
-  const pluginMarketplace = createPluginMarketplace(deps.pluginMarketplaceRead);
+  const pluginMarketplace =
+    deps.pluginMarketplace ?? createPluginMarketplace(deps.pluginMarketplaceRead);
   /** Removes an install and, for a plugin, the servers, secrets and skills it added. */
   const removeInstall = async (actor: Actor, id: string) => {
     const notify: Array<{ threadId: string; seq: number }> = [];
@@ -99,6 +105,80 @@ export function capabilitiesRoutes(ctx: RouterContext) {
     if (organizationId) await onOrganizationChange(organizationId);
     for (const event of notify) await deps.events.notify(event.threadId, event.seq);
   };
+  const availableSourcePresets = async () =>
+    mcpSourcePresetsFor(
+      deps.env.webOrigin,
+      (await deps.integrationSettings?.configuredIds()) ?? [],
+    );
+
+  const persistCapabilityInstall = async (
+    actor: Actor,
+    params: {
+      kind: "skill" | "mcp" | "api" | "graphql";
+      name: string;
+      source: string;
+      config: Record<string, unknown>;
+      credential?: string;
+      operationId: string;
+      signal?: AbortSignal;
+    },
+  ) => {
+    const stored = params.credential
+      ? await deps.secrets.put(params.credential, {
+          operationId: params.operationId,
+          traceId: params.operationId,
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          signal: params.signal ?? new AbortController().signal,
+        })
+      : undefined;
+    const digest = `sha256:${createHash("sha256")
+      .update(JSON.stringify({ kind: params.kind, source: params.source, config: params.config }))
+      .digest("hex")}`;
+    const row = await deps.prisma.$transaction(async (tx) => {
+      if (stored) {
+        // A source the user adds reaches all their spaces, so its secret is the account's.
+        await tx.secret.create({
+          data: {
+            id: stored.id,
+            spaceId: null,
+            userId: actor.userId,
+            kind: "connector",
+            ciphertext: stored.ciphertext,
+          },
+        });
+      }
+      const install = await tx.capabilityInstall.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          allSpaces: true,
+          kind: params.kind,
+          name: params.name.trim(),
+          source: params.source,
+          secretId: stored?.id,
+          config: params.config as Prisma.InputJsonValue,
+          digest,
+          version: "1.0.0",
+        },
+      });
+      if (params.kind !== "skill")
+        await allowConnectedTool(tx, actor, [spaceToolKey("capability", install.id)]);
+      return install;
+    });
+    return {
+      id: row.id,
+      kind: row.kind as "skill" | "plugin" | "mcp" | "api" | "connection",
+      name: row.name,
+      source: row.source,
+      version: row.version,
+      digest: row.digest,
+      secretConfigured: Boolean(row.secretId),
+      config: installConfig(row),
+      availability: spaceAvailability(row),
+      createdAt: row.createdAt.toISOString(),
+    };
+  };
   return {
     marketplace: {
       catalog: authed.marketplace.catalog.handler(async ({ input }) => {
@@ -108,17 +188,36 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         ]);
         // A plugin also listed by another registry shows once, as the version we reviewed.
         const reviewed = new Set(approved.map((entry) => entry.installedSource));
+        const curated = CURATED_SKILL_PACKS.filter(
+          (entry) =>
+            !reviewed.has(entry.installedSource) && !pluginMarketplace.isUnreadable(entry.source),
+        );
+        for (const entry of curated) reviewed.add(entry.installedSource);
         return {
           ...catalog,
           entries: [
             ...approved.filter((entry) => matchesPluginQuery(entry, input.query)),
+            ...curated.filter((entry) => matchesPluginQuery(entry, input.query)),
             ...catalog.entries.filter((entry) => !reviewed.has(entry.installedSource)),
           ].sort(comparePlugins),
         };
       }),
+      skillDirectorySearch: authed.marketplace.skillDirectorySearch.handler(
+        async ({ context, input }) => ({
+          results: await searchSkillDirectory({
+            query: input.query,
+            signal: context.signal ?? new AbortController().signal,
+            fetch: deps.remoteConnectors?.fetch,
+          }),
+        }),
+      ),
       submissions: authed.marketplace.submissions.handler(async ({ context, input }) => {
         await requireAdmin(deps, context.actor.userId);
         return listPluginSubmissions(deps.prisma, input.status);
+      }),
+      submissionCounts: authed.marketplace.submissionCounts.handler(async ({ context }) => {
+        await requireAdmin(deps, context.actor.userId);
+        return countPluginSubmissions(deps.prisma);
       }),
       review: authed.marketplace.review.handler(async ({ context, input }) => {
         await requireAdmin(deps, context.actor.userId);
@@ -147,9 +246,66 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           createdAt: row.createdAt.toISOString(),
         }));
       }),
-      sourcePresets: authed.capabilities.sourcePresets.handler(() =>
-        mcpSourcePresetsFor(deps.env.webOrigin),
-      ),
+      sourcePresets: authed.capabilities.sourcePresets.handler(() => availableSourcePresets()),
+      deviceFlow: {
+        begin: authed.capabilities.deviceFlow.begin.handler(async ({ context, input }) => {
+          await assertToolAllowed(deps.prisma, context.actor);
+          const presets = await availableSourcePresets();
+          const preset = presets.find(
+            (entry): entry is DeviceFlowPreset =>
+              entry.id === input.presetId && Boolean(entry.url) && Boolean(entry.deviceFlow),
+          );
+          if (!preset) {
+            throw new ClientError("NOT_FOUND", "Device sign-in is not available for this app.");
+          }
+          if (!deps.env.deviceFlowKey) {
+            throw new ClientError("SERVICE_UNAVAILABLE", "Device sign-in is not configured.");
+          }
+          return await beginMcpDeviceFlow(preset, context.actor, deps.env.deviceFlowKey, {
+            signal: context.signal,
+            fetch: deps.remoteConnectors?.fetch,
+          });
+        }),
+        poll: authed.capabilities.deviceFlow.poll.handler(async ({ context, input }) => {
+          await assertToolAllowed(deps.prisma, context.actor);
+          if (!deps.env.deviceFlowKey) {
+            throw new ClientError("SERVICE_UNAVAILABLE", "Device sign-in is not configured.");
+          }
+          const presets = await availableSourcePresets();
+          const outcome = await pollMcpDeviceFlow(
+            input.sessionToken,
+            presets,
+            context.actor,
+            deps.env.deviceFlowKey,
+            {
+              signal: context.signal,
+              fetch: deps.remoteConnectors?.fetch,
+            },
+          );
+          if (outcome.status !== "authorized") return outcome;
+          const { source, config: presetConfig } = applyMcpSourcePreset(outcome.preset.url, {
+            preset: outcome.preset.id,
+          });
+          const verified = await verifyMcpInstall({
+            source,
+            config: presetConfig,
+            credential: outcome.accessToken,
+            signal: context.signal,
+            remote: deps.remoteConnectors,
+            allowPrivateEndpoint: mayUsePrivateEndpoint(deps),
+          });
+          const install = await persistCapabilityInstall(context.actor, {
+            kind: "mcp",
+            name: outcome.preset.name,
+            source,
+            config: verified.config,
+            credential: outcome.accessToken,
+            operationId: "capabilities.deviceFlow.poll",
+            signal: context.signal,
+          });
+          return { status: "connected" as const, install };
+        }),
+      },
       catalogSearch: authed.capabilities.catalogSearch.handler(async ({ context, input }) => {
         const baseUrl =
           deps.env.integrationsCatalogUrl ??
@@ -243,61 +399,15 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           source = prepared.source;
           config = prepared.config;
         }
-        const stored = credential
-          ? await deps.secrets.put(credential, {
-              operationId: "capabilities.install",
-              traceId: "capabilities.install",
-              spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
-              signal: context.signal ?? new AbortController().signal,
-            })
-          : undefined;
-        const digest = `sha256:${createHash("sha256")
-          .update(JSON.stringify({ kind: input.kind, source, config }))
-          .digest("hex")}`;
-        const row = await deps.prisma.$transaction(async (tx) => {
-          if (stored) {
-            // A source the user adds reaches all their spaces, so its secret is the account's.
-            await tx.secret.create({
-              data: {
-                id: stored.id,
-                spaceId: null,
-                userId: context.actor.userId,
-                kind: "connector",
-                ciphertext: stored.ciphertext,
-              },
-            });
-          }
-          const install = await tx.capabilityInstall.create({
-            data: {
-              spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
-              allSpaces: true,
-              kind: input.kind,
-              name: input.name.trim(),
-              source,
-              secretId: stored?.id,
-              config: config as Prisma.InputJsonValue,
-              digest,
-              version: "1.0.0",
-            },
-          });
-          if (input.kind !== "skill")
-            await allowConnectedTool(tx, context.actor, [spaceToolKey("capability", install.id)]);
-          return install;
+        return await persistCapabilityInstall(context.actor, {
+          kind: input.kind,
+          name: input.name,
+          source,
+          config,
+          credential,
+          operationId: "capabilities.install",
+          signal: context.signal,
         });
-        return {
-          id: row.id,
-          kind: row.kind as "skill" | "plugin" | "mcp" | "api" | "connection",
-          name: row.name,
-          source: row.source,
-          version: row.version,
-          digest: row.digest,
-          secretConfigured: Boolean(row.secretId),
-          config: installConfig(row),
-          availability: spaceAvailability(row),
-          createdAt: row.createdAt.toISOString(),
-        };
       }),
       pluginPreview: authed.capabilities.pluginPreview.handler(async ({ context, input }) => {
         try {
@@ -305,6 +415,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
             source: input.source,
             signal: context.signal,
             fetcher: deps.pluginRepoFetcher,
+            previewOnly: true,
           });
           for (const server of preview.mcpServers) {
             await assertMcpRemoteEndpoint(server.endpoint, deps);

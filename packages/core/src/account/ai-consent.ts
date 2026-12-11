@@ -31,6 +31,7 @@ export function aiDataUsesForProcedure(procedure: string, input?: unknown): AiDa
       "threads/send",
       "threads/sendWithRoutines",
       "artifacts/create",
+      "artifacts/markUp",
       "threads/followUp",
       "threads/react",
       "threads/answer",

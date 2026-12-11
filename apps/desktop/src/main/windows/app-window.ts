@@ -4,6 +4,7 @@ import path from "node:path";
 import type { AppIcon } from "@rakazo/contracts";
 import { DEFAULT_APP_ICON } from "@rakazo/contracts";
 import { requestDeadline, withAbort } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import { app, BrowserWindow, Menu, nativeTheme, net, screen, session, shell } from "electron";
 import {
@@ -38,9 +39,11 @@ import {
   bundledRendererCandidates,
   bundledRendererHeaders,
   forwardedRendererRequestInit,
+  immutableRendererAsset,
   isRendererAssetMiss,
 } from "./renderer-assets.js";
 import { installRendererRecovery } from "./renderer-recovery.js";
+import { SSO_BROWSER_ARGUMENT, ssoBrowserSupported } from "./sso-browser-support.js";
 import {
   mcpOAuthPartition,
   mcpOAuthPopupServerId,
@@ -115,6 +118,12 @@ function legacyDefaultSessionFlag(partition: string) {
     `legacy-default-${partition.replace(/[^a-zA-Z0-9_-]/g, "_")}.flag`,
   );
 }
+function isolatedPartitionFlag(partition: string) {
+  return path.join(
+    app.getPath("userData"),
+    `isolated-partition-${partition.replace(/[^a-zA-Z0-9_-]/g, "_")}.flag`,
+  );
+}
 /**
  * Prefer the default session when that origin already has cookies or site
  * storage there, so upgrades keep localStorage/IndexedDB. Fresh origins get
@@ -128,16 +137,38 @@ export async function resolveSessionForTarget(targetUrl: string) {
   if (existsSync(legacyDefaultSessionFlag(partition))) {
     return { partition: null, value: session.defaultSession };
   }
+  if (existsSync(isolatedPartitionFlag(partition))) {
+    return { partition, value: session.fromPartition(partition) };
+  }
   const origin = safeOrigin(targetUrl);
   if (origin !== null) {
+    let cookiesChecked = false;
     try {
       const defaultCookies = await session.defaultSession.cookies.get({ url: origin });
+      cookiesChecked = true;
       if (defaultCookies.length > 0) {
         await writeFile(legacyDefaultSessionFlag(partition), new Date().toISOString(), "utf8");
         return { partition: null, value: session.defaultSession };
       }
     } catch {
       // Continue with a storage probe when the profile looks pre-partition.
+    }
+    let isolated: Session | undefined;
+    if (cookiesChecked) {
+      try {
+        isolated = session.fromPartition(partition);
+        const isolatedCookies = await isolated.cookies.get({ url: origin });
+        if (isolatedCookies.length > 0) {
+          try {
+            await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
+          } catch {
+            // Best-effort cache; the next launch can re-check if writing fails.
+          }
+          return { partition, value: isolated };
+        }
+      } catch {
+        // Fall through to the default-session probe when the partition cannot be read.
+      }
     }
     if (defaultSessionProfileExists()) {
       const originData = await defaultSessionHasOriginData(origin);
@@ -150,17 +181,32 @@ export async function resolveSessionForTarget(targetUrl: string) {
         return { partition: null, value: session.defaultSession };
       }
       if (originData === "unknown") {
-        // The probe did not read the default profile. Keep an isolated partition
-        // that already has this origin's cookies; otherwise stay on the default
-        // session without recording a legacy flag.
-        const isolated = session.fromPartition(partition);
+        // The probe did not read the default profile. Re-check the isolated
+        // partition in case cookies arrived while the probe was in flight;
+        // otherwise stay on the default session without recording a legacy flag.
+        const candidate = isolated ?? session.fromPartition(partition);
         try {
-          const cookies = await isolated.cookies.get({ url: origin });
-          if (cookies.length > 0) return { partition, value: isolated };
+          const cookies = await candidate.cookies.get({ url: origin });
+          if (cookies.length > 0) return { partition, value: candidate };
         } catch {
           // The partition's cookies could not be read; its session is undetermined.
         }
         return { partition: null, value: session.defaultSession };
+      }
+      if (originData === "refused") {
+        // Navigation was refused, so storage was not inspected; use the isolated partition
+        // without caching the negative result.
+        return { partition, value: session.fromPartition(partition) };
+      }
+    }
+    if (cookiesChecked) {
+      try {
+        const postProbeCookies = await session.defaultSession.cookies.get({ url: origin });
+        if (postProbeCookies.length === 0) {
+          await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
+        }
+      } catch {
+        // Best-effort cache; the next launch can re-check if writing fails.
       }
     }
   }
@@ -190,7 +236,7 @@ function defaultSessionProfileExists() {
  */
 async function defaultSessionHasOriginData(
   origin: string,
-): Promise<"present" | "absent" | "unknown"> {
+): Promise<"present" | "absent" | "refused" | "unknown"> {
   const probe = new BrowserWindow({
     show: false,
     width: 1,
@@ -210,9 +256,13 @@ async function defaultSessionHasOriginData(
   try {
     await withAbort(probe.loadURL(origin), deadline.signal);
     if (probe.isDestroyed()) return "unknown";
+    const loadedUrl = probe.webContents.getURL?.();
+    if (loadedUrl && safeOrigin(loadedUrl) !== origin) return "unknown";
+    // Only persistent storage can belong to a pre-partition install; sessionStorage
+    // is per-window, so anything there was written by this probe's own navigation.
     const hasData = await withAbort(
       probe.webContents.executeJavaScript(`(async () => {
-      if (localStorage.length > 0 || sessionStorage.length > 0) return true;
+      if (localStorage.length > 0) return true;
       if (typeof indexedDB !== "undefined" && indexedDB.databases) {
         try {
           const databases = await indexedDB.databases();
@@ -231,7 +281,7 @@ async function defaultSessionHasOriginData(
     );
     return hasData === true ? "present" : "absent";
   } catch {
-    return deadline.signal.aborted || probe.isDestroyed() ? "unknown" : "absent";
+    return deadline.signal.aborted || probe.isDestroyed() ? "unknown" : "refused";
   } finally {
     deadline.dispose();
     if (!probe.isDestroyed()) {
@@ -312,12 +362,21 @@ function rememberWindowBounds(win: BrowserWindow) {
   });
   win.once("closed", () => clearTimeout(timer));
 }
-export function createWindow(url: string, partition: string | null) {
+export function createWindow(
+  url: string,
+  partition: string | null,
+  options?: { waitForMount?: boolean },
+) {
   markOnce("rk:main:window-create-start");
   const icon = windowIcon();
   // A window being replaced may have moved within the save delay; record it so this one opens there.
   if (desktop.mainWindow && !desktop.mainWindow.isDestroyed()) saveWindowBounds(desktop.mainWindow);
   const saved = savedWindowBounds();
+  // What the preload offers depends on where the app runs, so main says so when it starts the window.
+  const additionalArguments = [
+    ...(pageAppsSupported() ? [PAGE_APPS_ARGUMENT] : []),
+    ...(ssoBrowserSupported() ? [SSO_BROWSER_ARGUMENT] : []),
+  ];
   const win = new BrowserWindow({
     ...browserWindowOptions(process.platform, screen.getPrimaryDisplay().workAreaSize),
     backgroundColor: appWindowBackground(lastPaintedBackground(), nativeTheme.shouldUseDarkColors),
@@ -341,7 +400,7 @@ export function createWindow(url: string, partition: string | null) {
       // seen them run a few times, so the launch right after an update is fast too.
       v8CacheOptions: "bypassHeatCheck",
       ...(partition === null ? {} : { partition }),
-      ...(pageAppsSupported() ? { additionalArguments: [PAGE_APPS_ARGUMENT] } : {}),
+      ...(additionalArguments.length > 0 ? { additionalArguments } : {}),
     },
   });
   if (saved?.maximized === true && !saved.fullScreen) win.maximize();
@@ -381,7 +440,7 @@ export function createWindow(url: string, partition: string | null) {
       };
     }
     const external = safeExternalUrl(childUrl);
-    if (external !== null) void shell.openExternal(external);
+    if (external !== null) void bestEffort("open external link", shell.openExternal(external));
     return { action: "deny" };
   });
   // Signing in lands on a new page; pair then instead of waiting for the next launch.
@@ -396,7 +455,7 @@ export function createWindow(url: string, partition: string | null) {
     if (targetOrigin !== null && safeOrigin(event.url) === targetOrigin) return;
     event.preventDefault();
     const external = safeExternalUrl(event.url);
-    if (external !== null) void shell.openExternal(external);
+    if (external !== null) void bestEffort("open external link", shell.openExternal(external));
   };
   win.webContents.on("context-menu", (_event, params) => {
     Menu.buildFromTemplate(contextMenuTemplate(params)).popup({ window: win });
@@ -485,7 +544,7 @@ export function createWindow(url: string, partition: string | null) {
   win.webContents.once("did-finish-load", () => markOnce("rk:main:did-finish-load"));
   win.webContents.once("did-stop-loading", () => markOnce("rk:main:did-stop-loading"));
   markOnce("rk:main:load-url-start");
-  const loaded = loadAppUrl(win, url).then(
+  const loaded = loadAppUrl(win, url, options?.waitForMount ?? true).then(
     (state) => {
       installRendererRecovery(win, () => desktop.quitting);
       markOnce("rk:main:load-url-resolved");
@@ -535,7 +594,11 @@ export async function probeDocument(url: string): Promise<ServerUnavailable | nu
  * failures, renderer crashes during load, HTTP 4xx/5xx main-frame responses, and
  * shells that never mount application content.
  */
-function loadAppUrl(win: BrowserWindow, url: string): Promise<AppDocumentState> {
+function loadAppUrl(
+  win: BrowserWindow,
+  url: string,
+  waitForMount = true,
+): Promise<AppDocumentState> {
   const contents = win.webContents;
   const targetSession = contents.session;
   let mainStatus: number | undefined;
@@ -568,6 +631,29 @@ function loadAppUrl(win: BrowserWindow, url: string): Promise<AppDocumentState> 
             t("The server answered with HTTP {status}.", { status: mainStatus }),
           ),
         );
+        return;
+      }
+      if (!waitForMount) {
+        contents.removeListener("render-process-gone", onGone);
+        if (contents.isDestroyed()) {
+          reject(
+            withDetail(
+              new Error("The window closed before the app loaded."),
+              t("The window closed before the app loaded."),
+            ),
+          );
+          return;
+        }
+        if (contents.isCrashed()) {
+          reject(
+            withDetail(
+              new Error("Renderer stopped after load."),
+              t("Renderer stopped after load."),
+            ),
+          );
+          return;
+        }
+        resolve("ready");
         return;
       }
       void waitForMountedAppDocument(contents, APP_MOUNT_TIMEOUT_MS)
@@ -630,6 +716,30 @@ function loadAppUrl(win: BrowserWindow, url: string): Promise<AppDocumentState> 
     );
   });
 }
+const BUNDLED_ASSET_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+const bundledAssetCache = new Map<string, Buffer>();
+let bundledAssetCacheBytes = 0;
+
+function cacheBundledAsset(file: string, body: Buffer) {
+  if (body.byteLength > BUNDLED_ASSET_CACHE_MAX_BYTES) return;
+  const existing = bundledAssetCache.get(file);
+  if (existing) {
+    bundledAssetCacheBytes -= existing.byteLength;
+    bundledAssetCache.delete(file);
+  }
+  while (
+    bundledAssetCacheBytes + body.byteLength > BUNDLED_ASSET_CACHE_MAX_BYTES &&
+    bundledAssetCache.size > 0
+  ) {
+    const oldest = bundledAssetCache.keys().next().value;
+    if (oldest === undefined) break;
+    bundledAssetCacheBytes -= bundledAssetCache.get(oldest)?.byteLength ?? 0;
+    bundledAssetCache.delete(oldest);
+  }
+  bundledAssetCache.set(file, body);
+  bundledAssetCacheBytes += body.byteLength;
+}
+
 export async function installBundledRenderer(
   targetUrl: string,
   targetSession: Session,
@@ -658,6 +768,11 @@ export async function installBundledRenderer(
     const candidates = bundledRendererCandidates(root, request.url, webUrl.origin, acceptsHtml);
     if (!candidates) return forward();
     for (const file of candidates) {
+      const cached = bundledAssetCache.get(file);
+      if (cached) {
+        const headers = bundledRendererHeaders(file, request.url);
+        return new Response(request.method === "HEAD" ? null : cached, { headers });
+      }
       let body: Buffer | null = null;
       try {
         if (request.method === "HEAD") {
@@ -669,7 +784,11 @@ export async function installBundledRenderer(
         if (isRendererAssetMiss(error)) continue;
         throw error;
       }
-      return new Response(body, { headers: bundledRendererHeaders(file, request.url) });
+      const headers = bundledRendererHeaders(file, request.url);
+      if (body && immutableRendererAsset(file)) {
+        cacheBundledAsset(file, body);
+      }
+      return new Response(body, { headers });
     }
     return forward();
   });

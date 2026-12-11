@@ -151,7 +151,7 @@ the `https://` address.
 
 ## Local development (source checkout)
 
-You need Node.js 24.15.0 or newer in the 24.x line, or Node.js 26+; pnpm 12;
+You need Node.js 24.24.0 or newer in the 24.x line, or Node.js 26.15.0 or newer; pnpm 12;
 and Docker. Node.js 25.x is not supported.
 
 ```bash
@@ -364,6 +364,7 @@ Chinese guides cover [self-hosting](./docs/zh-CN/self-host.md), [models](./docs/
 - [Sign-in and accounts](./docs/self-host-accounts.md)
 - [Models](./docs/self-host-models.md)
 - [Tools and integrations](./docs/self-host-integrations.md)
+- [Credential proxy for bot shells](./docs/self-host-credential-proxy.md)
 - [Computer providers](./docs/self-host-sandbox-providers.md)
 - [Docker computers](./docs/self-host-docker-computers.md)
 - [Kubernetes / k3s installation](./docs/self-host-kubernetes.md) ([한국어](./docs/ko-KR/self-host-kubernetes.md))

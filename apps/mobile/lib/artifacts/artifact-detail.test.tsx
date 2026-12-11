@@ -86,7 +86,10 @@ vi.mock("react-native", () => {
     Image: component,
     FlatList: component,
     ActivityIndicator: () => null,
-    Platform: { OS: "android" },
+    Platform: {
+      OS: "android",
+      select: <T,>(values: { android?: T; default?: T }) => values.android ?? values.default,
+    },
     StyleSheet: { create: (value: unknown) => value },
     Alert: { alert: state.alert },
   };
@@ -124,6 +127,7 @@ vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
   useThemedStyles: () => ({}),
 }));

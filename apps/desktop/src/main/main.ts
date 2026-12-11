@@ -5,12 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { HostScreen } from "@rakazo/adapters/host-screen";
 import { startUserDeviceClient } from "@rakazo/adapters/user-device-client";
-import type {
-  DesktopLocalStackState,
-  DesktopReachability,
-  DesktopSetup,
-  RakazoDesktopDevice,
-} from "@rakazo/contracts";
+import type { DesktopLocalStackState, DesktopReachability, DesktopSetup } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import {
@@ -26,15 +21,15 @@ import {
   shell,
   systemPreferences,
 } from "electron";
-import { createBrowserAuthHandlers } from "./auth/browser-auth.js";
+import { registerBrowserSignIns } from "./auth/browser-sign-ins.js";
 import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
 import { createUserDeviceAccess, deviceName } from "./devices/user-device.js";
+import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-device-ipc.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
-import type { IpcCaller } from "./ipc/ipc.js";
-import { handleIpc, sentFrom } from "./ipc/ipc.js";
+import { handleIpc } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { installServerHeaders } from "./setup/server-request-headers.js";
 import {
@@ -119,6 +114,7 @@ import {
 import type { ServerBundle } from "./this-computer/mac-runtime.js";
 import { nativeStackEligible, readServerBundle } from "./this-computer/mac-runtime.js";
 import { NativeStackController, prefetchForUpdate } from "./this-computer/native-stack.js";
+import { registerPhoneAccessIpc } from "./this-computer/phone-access.js";
 import { stackAddressVerifier } from "./this-computer/stack-identity-request.js";
 import {
   StackStopMenuAvailability,
@@ -143,8 +139,8 @@ import {
   startAppIcon,
 } from "./windows/app-window.js";
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
+import { registerMenuIpc } from "./windows/menu-ipc.js";
 import { registerDeepLinkHandlers } from "./windows/second-instance.js";
-import { registerServerIpc } from "./windows/server-switch.js";
 import { registerWindowControls } from "./windows/window-controls.js";
 import { isMcpOAuthServerId, mcpOAuthPartition } from "./windows/window-open.js";
 
@@ -347,7 +343,12 @@ function activateDesktopMonitoring(url: string | undefined, targetSession?: Sess
     targetSession.fetch(new URL("/api/monitoring/config", url).href, {
       signal: AbortSignal.timeout(8_000),
     });
-  const refreshMonitoringUser = () => {
+  const targetHost = new URL(url).hostname;
+  const refreshMonitoringUser = (_event: Electron.Event, cookie?: Electron.Cookie) => {
+    if (cookie?.domain) {
+      const domain = cookie.domain.replace(/^\./, "");
+      if (targetHost !== domain && !targetHost.endsWith(`.${domain}`)) return;
+    }
     if (monitoringSession === targetSession && monitoringTargetUrl === url)
       void refreshDesktopMonitoringUser(fetchMonitoringConfig);
   };
@@ -409,7 +410,7 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
       target.partition,
       desktop.currentSetup?.mode === "new",
     );
-    const created = createWindow(targetUrl, target.partition);
+    const created = createWindow(targetUrl, target.partition, { waitForMount: switching });
     win = created.win;
     // Kept until the caller commits (after setup.json is written) or the switch is abandoned.
     desktop.replacedAppWindow =
@@ -565,11 +566,13 @@ function reopenAppWindow(focusComposer = false, afterOpen?: (win: BrowserWindow)
 }
 // A duplicate launch could overwrite host-computer pairing and restart the running app's stack.
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
+const sso = registerBrowserSignIns(app, (target) => shell.openExternal(target));
 const deepLinks = hasSingleInstanceLock
   ? registerDeepLinkHandlers(app, {
       initialArgv: process.argv,
       isOpening: () => appOpener.busy() || isSetupSaveInProgress(),
       reopen: reopenAppWindow,
+      onSsoLink: (link) => void bestEffort("desktop SSO return", sso.onSsoReturn(link)),
     })
   : undefined;
 if (!hasSingleInstanceLock) app.quit();
@@ -678,6 +681,7 @@ app.whenReady().then(async () => {
         process.platform === "win32" || process.platform === "linux" ? process.platform : "darwin",
     }),
     confirm: (host) => confirmRemoteComputerAccess(host),
+    confirmBrowserEgress,
     prepareAccess: prepareComputerAccess,
     // The app window's session carries the sign-in for that server; the token never reaches it.
     fetch: (url, init) =>
@@ -826,10 +830,6 @@ app.whenReady().then(async () => {
   }
   await startAppIcon(userDataDir);
   installApplicationMenu();
-  const browserAuth = createBrowserAuthHandlers((target) => shell.openExternal(target));
-  app.on("before-quit", browserAuth.cancelAll);
-  handleIpc("desktop.oauth.open", browserAuth.open);
-  handleIpc("desktop.oauth.cancel", browserAuth.cancel);
   // Signing an MCP server in again with another account starts from an empty
   // browser: no cookies, no cached login pages, no stored site data.
   handleIpc("desktop.mcpBrowser.clear", async (_event, serverId) => {
@@ -855,20 +855,7 @@ app.whenReady().then(async () => {
   handleIpc("desktop.computer.revokeAccess", async (event) => {
     if (isManagedComputerRequest(event)) await revokeLocalComputerAccess();
   });
-  /** The remote server the app window shows; null for the local stack, or once the window moved on. */
-  const remoteDeviceOrigin = (event: IpcCaller) =>
-    sentFrom("app", event) ? remoteServerOrigin() : null;
-  const deviceState = async (origin: string | null): Promise<RakazoDesktopDevice | null> => {
-    const state = origin === null ? null : desktop.userDevices?.state(origin);
-    return state ? { ...state, name: await deviceName() } : null;
-  };
-  handleIpc("desktop.device.state", (event) => deviceState(remoteDeviceOrigin(event)));
-  handleIpc("desktop.device.setAllowed", async (event, allowed) => {
-    const origin = remoteDeviceOrigin(event);
-    if (origin === null || typeof allowed !== "boolean") return null;
-    await desktop.userDevices?.setAllowed(origin, allowed);
-    return deviceState(remoteDeviceOrigin(event));
-  });
+  registerUserDeviceIpc();
   handleIpc(
     "desktop.locale.set",
     createLocaleHandler((locale) => writeUiLocale(userDataDir, locale), installApplicationMenu),
@@ -893,9 +880,10 @@ app.whenReady().then(async () => {
     createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)),
   );
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
+  registerPhoneAccessIpc(userStackDir);
   registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
-  registerServerIpc(() => installApplicationMenu());
+  registerMenuIpc(() => installApplicationMenu());
   registerWindowControls();
   const updateState = () => desktop.desktopUpdater.state();
   handleIpc("desktop.update.state", updateState, updateState);

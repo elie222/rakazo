@@ -7,6 +7,8 @@ import {
   pageCopyResult,
   pageLinkRequest,
   pageReviewSections,
+  pageSourceAnswer,
+  pageSourceRequest,
   pageStateRequest,
 } from "@rakazo/core";
 import type { CSSProperties } from "react";
@@ -31,6 +33,7 @@ export function PageFrame({
   previewScrollTop,
   onReply,
   onAsk,
+  onSource,
   onSections,
   onSaveState,
   onEscape,
@@ -45,6 +48,14 @@ export function PageFrame({
   onReply?: (text: unknown) => void;
   /** Sends a page's question to its bot; without it the page asks nothing. */
   onAsk?: (text: string) => Promise<string | null>;
+  /**
+   * Reads a live source as the person viewing; without it the page keeps its snapshots. Only an
+   * interactive frame is answered, and the page supplies nothing but the source's id.
+   */
+  onSource?: (
+    id: string,
+    push: (result: { value?: unknown; asOf?: unknown; error?: unknown }) => void,
+  ) => Promise<{ value?: unknown; asOf?: unknown; error?: unknown }>;
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   onEscape?: () => void;
@@ -90,6 +101,17 @@ export function PageFrame({
         onSaveState?.(values);
         return;
       }
+      const source = interactive && onSource ? pageSourceRequest(data) : null;
+      if (source) {
+        // `push` carries the readings the host makes on the server's signals, to this page alone.
+        const push = (result: { value?: unknown; asOf?: unknown; error?: unknown }) =>
+          answer(pageSourceAnswer(source.id, result));
+        void onSource?.(source.id, push).then(
+          (result) => answer(pageSourceAnswer(source.id, result)),
+          () => answer(pageSourceAnswer(source.id, null)),
+        );
+        return;
+      }
       const { gesture } = message;
       const fresh =
         interactive && focused && typeof gesture === "string" && gesture !== usedGesture.current;
@@ -114,7 +136,17 @@ export function PageFrame({
       else if (url) open(url);
       else if (reply) reply(message.text);
     },
-    [interactive, onAsk, onHeight, onReply, onSaveState, onSections, open, scrollablePreview],
+    [
+      interactive,
+      onAsk,
+      onHeight,
+      onReply,
+      onSaveState,
+      onSections,
+      onSource,
+      open,
+      scrollablePreview,
+    ],
   );
   return (
     <>

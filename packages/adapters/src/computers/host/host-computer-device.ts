@@ -26,13 +26,15 @@ export function withHostComputerScreen(
   // Forgotten whenever access is found off, so a new access period lists it only once it answers.
   let lastPlatform: string | undefined;
 
-  // Approvals count from the latest settings change, so turning access off and on asks again.
+  // Approvals count from when access was turned on, so turning it off and on asks again.
   async function enabledSince() {
     const settings = await prisma.deploymentSettings.findUnique({
       where: { id: "default" },
-      select: { computerHost: true, updatedAt: true },
+      select: { computerHost: true, computerHostEnabledAt: true, updatedAt: true },
     });
-    return settings?.computerHost === "this-mac" ? settings.updatedAt : null;
+    if (settings?.computerHost !== "this-mac") return null;
+    // No stamp yet: count from the last settings write, as approvals did before this column.
+    return settings.computerHostEnabledAt ?? settings.updatedAt;
   }
 
   async function hostDevice(): Promise<UserDevice | null> {

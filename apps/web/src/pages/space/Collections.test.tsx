@@ -1,0 +1,292 @@
+// @vitest-environment jsdom
+
+import type { Collection } from "@rakazo/contracts";
+import { deferred, flush } from "@rakazo/core/test-async";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { beforeEach, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => ({
+  notifications: { subscribe: vi.fn() },
+  bots: { list: vi.fn() },
+  pins: { pin: vi.fn(), unpin: vi.fn() },
+  collections: {
+    list: vi.fn(),
+    create: vi.fn(),
+    archive: vi.fn(),
+    records: {
+      list: vi.fn(),
+      save: vi.fn(),
+      archive: vi.fn(),
+      relations: vi.fn(),
+      activities: vi.fn(),
+    },
+  },
+}));
+
+vi.mock("../../lib/query/rpc", () => ({
+  rpc: api,
+  rpcForSpace: () => api,
+  createSpaceRpc: () => api,
+  selectedSpaceId: () => null,
+}));
+vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
+
+import { CollectionsPage } from "./Collections";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const collection: Collection = {
+  id: "col-1",
+  spaceId: "space-1",
+  name: "Deals",
+  icon: null,
+  iconColor: null,
+  createdByBotId: null,
+  createdByUserId: "user-1",
+  memberUserId: null,
+  kind: null,
+  fields: [
+    { id: "title", name: "Title", type: "text" as const, primary: true, required: true },
+    {
+      id: "status",
+      name: "Status",
+      type: "select" as const,
+      options: [{ id: "open", label: "Open" }],
+    },
+  ],
+  views: [{ id: "board", name: "Board", type: "board" as const, groupByFieldId: "status" }],
+  archivedAt: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  recordCount: 1,
+  pinned: false,
+};
+
+const secondCollection = {
+  ...collection,
+  id: "col-2",
+  name: "Contacts",
+};
+
+const calendarCollection = {
+  ...collection,
+  id: "col-cal",
+  name: "Calendar",
+  kind: "calendar",
+};
+
+const record = {
+  id: "rec-1",
+  collectionId: "col-1",
+  spaceId: "space-1",
+  values: { title: "Follow up with Acme", status: "open" },
+  startsAt: null,
+  endsAt: null,
+  allDay: false,
+  keys: [],
+  createdByBotId: null,
+  createdByUserId: "user-1",
+  archivedAt: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
+
+function mount(initialEntry = "/app/collections/col-1") {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  let currentPath = initialEntry;
+  let goTo: (to: string) => void = () => {};
+  function RouterProbe() {
+    const location = useLocation();
+    const navigate = useNavigate();
+    currentPath = location.pathname;
+    goTo = (to) => navigate(to);
+    return null;
+  }
+  const root = createRoot(container);
+  act(() => {
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <RouterProbe />
+          <Routes>
+            <Route path="/app/collections" element={<CollectionsPage />} />
+            <Route path="/app/collections/:collectionId" element={<CollectionsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  });
+  return {
+    container,
+    pathname: () => currentPath,
+    navigate: (to: string) => act(() => goTo(to)),
+    unmount: () => {
+      act(() => root.unmount());
+      container.remove();
+    },
+  };
+}
+
+async function openListMenu(container: HTMLElement) {
+  let trigger: HTMLButtonElement | null = null;
+  await act(async () => {
+    await vi.waitFor(() => {
+      trigger = container.querySelector(
+        'button[aria-label="List options"]',
+      ) as HTMLButtonElement | null;
+      expect(trigger).toBeTruthy();
+    });
+  });
+  act(() => trigger!.click());
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.notifications.subscribe.mockReturnValue(
+    (async function* () {
+      await new Promise(() => {});
+    })(),
+  );
+  api.bots.list.mockResolvedValue([]);
+  api.collections.list.mockResolvedValue([collection]);
+  api.collections.records.list.mockResolvedValue([record]);
+  api.collections.records.relations.mockResolvedValue([]);
+  api.collections.records.activities.mockResolvedValue([]);
+  api.collections.archive.mockResolvedValue({
+    ...collection,
+    archivedAt: "2026-01-02T00:00:00.000Z",
+  });
+  api.collections.records.archive.mockResolvedValue({
+    ...record,
+    archivedAt: "2026-01-02T00:00:00.000Z",
+  });
+});
+
+it("deletes a CRM list after confirmation and redirects to the CRM index", async () => {
+  const view = mount();
+  await act(flush);
+
+  await openListMenu(view.container);
+  const deleteItem = Array.from(document.body.querySelectorAll('[role="menuitem"]')).find((el) =>
+    el.textContent?.includes("Delete list"),
+  ) as HTMLElement | undefined;
+  expect(deleteItem).toBeTruthy();
+
+  act(() => deleteItem!.click());
+
+  const dialog = document.body.querySelector('[role="alertdialog"]');
+  expect(dialog?.textContent).toContain("Delete list?");
+
+  api.collections.list.mockResolvedValue([]);
+  const confirm = Array.from(dialog!.querySelectorAll("button")).find(
+    (el) => el.textContent?.trim() === "Delete",
+  );
+  await act(async () => {
+    confirm!.click();
+    await flush();
+  });
+
+  expect(api.collections.archive).toHaveBeenCalledWith({
+    collectionId: "col-1",
+    archived: true,
+  });
+  expect(view.pathname()).toBe("/app/collections");
+  expect(view.container.textContent).toContain("No CRM lists yet");
+  view.unmount();
+});
+
+it("does not redirect away when the user switches lists while a delete is in flight", async () => {
+  api.collections.list.mockResolvedValue([collection, secondCollection]);
+  const pendingArchive = deferred<typeof collection>();
+  api.collections.archive.mockReturnValue(pendingArchive.promise);
+
+  const view = mount("/app/collections/col-1");
+  await act(flush);
+
+  await openListMenu(view.container);
+  const deleteItem = Array.from(document.body.querySelectorAll('[role="menuitem"]')).find((el) =>
+    el.textContent?.includes("Delete list"),
+  ) as HTMLElement | undefined;
+  act(() => deleteItem!.click());
+
+  const dialog = document.body.querySelector('[role="alertdialog"]');
+  const confirm = Array.from(dialog!.querySelectorAll("button")).find(
+    (el) => el.textContent?.trim() === "Delete",
+  );
+  act(() => confirm!.click());
+
+  view.navigate("/app/collections/col-2");
+  api.collections.list.mockResolvedValue([secondCollection]);
+  await act(async () => {
+    pendingArchive.resolve({ ...collection, archivedAt: "2026-01-02T00:00:00.000Z" });
+    await flush();
+  });
+
+  expect(view.pathname()).toBe("/app/collections/col-2");
+  view.unmount();
+});
+
+it("omits Delete list from the menu for the system Calendar collection", async () => {
+  api.collections.list.mockResolvedValue([calendarCollection]);
+  const view = mount("/app/collections/col-cal");
+  await act(flush);
+  await act(flush);
+
+  await openListMenu(view.container);
+  const menuItems = Array.from(document.body.querySelectorAll('[role="menuitem"]')).map(
+    (el) => el.textContent?.trim() ?? "",
+  );
+  expect(menuItems).toContain("Pin to sidebar");
+  expect(menuItems.some((label) => label.includes("Delete list"))).toBe(false);
+  view.unmount();
+});
+
+it("deletes a CRM record from the record detail sheet after confirmation", async () => {
+  const view = mount();
+  await act(flush);
+  await act(flush);
+
+  const card = Array.from(view.container.querySelectorAll("button")).find((el) =>
+    el.textContent?.includes("Follow up with Acme"),
+  );
+  expect(card).toBeTruthy();
+
+  await act(async () => {
+    card!.click();
+    await flush();
+  });
+
+  const deleteButton = document.body.querySelector(
+    'button[aria-label="Delete record"]',
+  ) as HTMLButtonElement | null;
+  expect(deleteButton).toBeTruthy();
+
+  act(() => deleteButton!.click());
+
+  const dialog = document.body.querySelector('[role="alertdialog"]');
+  expect(dialog?.textContent).toContain("Delete record?");
+
+  api.collections.records.list.mockResolvedValue([]);
+  const confirm = Array.from(dialog!.querySelectorAll("button")).find(
+    (el) => el.textContent?.trim() === "Delete",
+  );
+  await act(async () => {
+    confirm!.click();
+    await flush();
+  });
+
+  expect(api.collections.records.archive).toHaveBeenCalledWith({
+    collectionId: "col-1",
+    recordId: "rec-1",
+    archived: true,
+  });
+  expect(document.body.querySelector('[data-slot="sheet-content"]')).toBeNull();
+  view.unmount();
+});

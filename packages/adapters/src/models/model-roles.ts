@@ -1,4 +1,5 @@
 import type { AgentRunRequest, SecretStore } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type {
   ModelRole,
   ModelRoleChoice,
@@ -14,7 +15,10 @@ import {
   organizationModelConnectionIn,
   runAsSystem,
 } from "@rakazo/db";
-import { resolveAutoReviewChecker } from "../approvals/auto-review.js";
+import {
+  isAutoReviewCheckerConfigured,
+  resolveAutoReviewChecker,
+} from "../approvals/auto-review.js";
 import {
   approvedModelCreditOffering,
   cheapestModelCreditOffering,
@@ -22,6 +26,7 @@ import {
 } from "../model-credits/offerings.js";
 import type { SavedDeploymentModel } from "./deployment-model.js";
 import { adminDeploymentModel } from "./deployment-model.js";
+import { modelProviderDefinition } from "./model-provider-registry.js";
 import type { ModelChoice, ModelCredential } from "./model-selection.js";
 import { findConnectedModelCredential } from "./model-selection.js";
 
@@ -107,6 +112,52 @@ export async function effectiveModelRole(
   };
 }
 
+/**
+ * The model a run's actions are checked with in Auto. When nobody chose one and the deployment's
+ * reviewer cannot run (no operator key and no connection of the member's for it), the small model
+ * of the member's main provider checks them on the same connection.
+ */
+export async function effectiveApprovalModel(
+  deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
+  scope: { userId: string; spaceId: string },
+  defaults: DeploymentModelDefaults,
+): Promise<EffectiveModelRole> {
+  const role = await effectiveModelRole(deps.prisma, scope, "approval", defaults);
+  const checker = role.primary;
+  if (role.primarySource === "member") return role;
+  if (
+    checker &&
+    (isAutoReviewCheckerConfigured({
+      env: defaults.env,
+      checker: { provider: checker.provider, model: checker.modelId },
+    }) ||
+      (await findConnectedModelCredential(deps.prisma, deps.secretStore, scope, checker.provider)))
+  )
+    return role;
+  // A store outage leaves the deployment's reviewer, as before there was a fallback.
+  const reviewer = await mainProviderReviewModel(deps, scope).catch((error: unknown) => {
+    if (error instanceof SecretStoreUnavailableError) return null;
+    throw error;
+  });
+  return reviewer ? { ...role, primary: reviewer, primarySource: "member" } : role;
+}
+
+/**
+ * The small model of the member's main provider, on the connection that serves their main model.
+ * None for a main model paid with credits or an organization connection, which fund only the
+ * models they offer.
+ */
+export async function mainProviderReviewModel(
+  deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
+  scope: { userId: string; spaceId: string },
+  requested?: SettingsScope,
+): Promise<ModelRoleChoice | null> {
+  const main = await resolveMemberMainModel(deps, scope, requested);
+  const modelId = main && modelProviderDefinition(main.provider)?.reviewModel;
+  if (!main?.credential || !modelId) return null;
+  return { provider: main.provider, modelId, credentialId: main.credential.id };
+}
+
 /** Whether the member's own-key organization still has some of its one-time credit grant. */
 export async function memberHoldsUnspentCreditGrant(
   prisma: PrismaClient,
@@ -174,10 +225,14 @@ export async function memberOrganizationMainModel(
 export async function resolveMemberMainModel(
   deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
   scope: { userId: string; spaceId: string },
+  /** The account's own model rather than what this Space applies. */
+  requested?: SettingsScope,
 ): Promise<MemberMainModel | null> {
-  const organization = await memberOrganizationMainModel(deps.prisma, scope);
+  // An organization connection is chosen per Space.
+  const organization =
+    requested === "account" ? null : await memberOrganizationMainModel(deps.prisma, scope);
   if (organization) return organization;
-  const { primary } = await appliedModelRole(deps.prisma, scope, "main");
+  const { primary } = await appliedModelRole(deps.prisma, scope, "main", requested);
   if (!primary) return null;
   const credential = primary.creditOfferingId
     ? null

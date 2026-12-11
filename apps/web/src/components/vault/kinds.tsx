@@ -109,5 +109,9 @@ export function useVaultSubtitle() {
   const { t } = useLingui();
   const { one } = useVaultKindLabels();
   return (item: BotSecretMetadata): string =>
-    vaultItemSubtitle(item, { apiKey: one.api_key, expires: (expiry) => t`Expires ${expiry}` });
+    vaultItemSubtitle(item, {
+      apiKey: one.api_key,
+      expires: (expiry) => t`Expires ${expiry}`,
+      expired: (expiry) => t`Expired ${expiry}`,
+    });
 }

@@ -26,6 +26,7 @@ vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback = "Failed") => fallback }));
@@ -53,11 +54,16 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
-  Platform: { OS: "ios" },
+  Appearance: { getColorScheme: () => "light", addChangeListener: () => ({ remove: () => {} }) },
+  Platform: {
+    OS: "ios",
+    select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+  },
   ScrollView: element("div"),
   View: element("div"),
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: element("span"),
+  useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }),
 }));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: element("div") }));
 vi.mock("../../components/ui/load-failure", () => ({ LoadFailure: () => null }));
@@ -80,6 +86,7 @@ vi.mock("../../components/settings/settings-group", () => ({
     ),
   SettingsRow: ({ title, onPress }: { title: string; onPress?: () => void }) =>
     createElement("button", { type: "button", onClick: onPress }, title),
+  useStackedSettings: () => false,
 }));
 
 let root: Root;

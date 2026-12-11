@@ -58,12 +58,15 @@ function fixture(
   results: Array<Response | Error>,
   options: {
     authorized?: boolean;
+    endpoint?: string;
+    allowPrivateEndpoint?: boolean;
     material?: OAuthMaterial;
     provider?: StoredMcpOAuthProvider;
     defaultClientSecrets?: string[];
   } = {},
 ) {
-  const findFirst = vi.fn(async () => (options.authorized === false ? null : server));
+  const configuredServer = options.endpoint ? { ...server, endpoint: options.endpoint } : server;
+  const findFirst = vi.fn(async () => (options.authorized === false ? null : configuredServer));
   const prisma = {
     bot: { findFirst: vi.fn(async () => ({ id: scope.botId })) },
     mcpServer: { findFirst },
@@ -86,11 +89,17 @@ function fixture(
     if (response instanceof Error) throw response;
     return response;
   });
-  const client = new McpEventClient(prisma, secretStore, oauth, {
-    fetch,
-    resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
-  });
-  return { client, wire, findFirst, fetch };
+  const client = new McpEventClient(
+    prisma,
+    secretStore,
+    oauth,
+    {
+      fetch,
+      resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+    },
+    options.allowPrivateEndpoint,
+  );
+  return { client, wire, findFirst, fetch, oauth };
 }
 
 const discover = () => success({ capabilities: { extensions: { [extension]: {} } } });
@@ -400,5 +409,76 @@ describe("MCP Events over Streamable HTTP", () => {
         ],
       }),
     });
+  });
+
+  it("attaches OAuth credentials and retries 401 refresh for a loopback HTTP event server when allowPrivateEndpoint is enabled", async () => {
+    const material: OAuthMaterial = {
+      oauth: {
+        tokens: {
+          access_token: "stale-loopback-token",
+          refresh_token: "loopback-refresh",
+          token_type: "Bearer",
+          expires_in: 3600,
+        },
+        obtainedAt: Date.now(),
+      },
+    };
+    const provider = new StoredMcpOAuthProvider(server.id, material, async () => undefined, {
+      allowPrivateEndpoint: true,
+      refresh: async () => ({
+        tokens: {
+          access_token: "fresh-loopback-token",
+          refresh_token: "loopback-refresh-2",
+          token_type: "Bearer",
+          expires_in: 3600,
+        },
+        obtainedAt: Date.now(),
+      }),
+    });
+    const { client, wire, oauth } = fixture(
+      [
+        new Response(null, { status: 401 }),
+        discover(),
+        listEvent(),
+        success({ resultType: "complete", events: [], cursor: "cursor-2", hasMore: false }),
+      ],
+      {
+        endpoint: "http://127.0.0.1:4312/mcp",
+        allowPrivateEndpoint: true,
+        material,
+        provider,
+      },
+    );
+
+    await expect(
+      client.poll(scope, selection, { revision: 3, cursor: "cursor-1" }),
+    ).resolves.toMatchObject({ revision: 3, cursor: "cursor-2" });
+    expect(oauth.providerFor).toHaveBeenCalledOnce();
+    expect(wire[0]?.headers.get("authorization")).toBe("Bearer stale-loopback-token");
+    expect(wire[1]?.headers.get("authorization")).toBe("Bearer fresh-loopback-token");
+    expect(wire[3]?.headers.get("authorization")).toBe("Bearer fresh-loopback-token");
+  });
+
+  it("does not resolve OAuth credentials for a loopback HTTP event server without allowPrivateEndpoint", async () => {
+    const material: OAuthMaterial = {
+      oauth: {
+        tokens: {
+          access_token: "loopback-token",
+          token_type: "Bearer",
+        },
+        obtainedAt: Date.now(),
+      },
+    };
+    const provider = new StoredMcpOAuthProvider(server.id, material, async () => undefined);
+    const { client, fetch, oauth } = fixture([], {
+      endpoint: "http://127.0.0.1:4312/mcp",
+      allowPrivateEndpoint: false,
+      material,
+      provider,
+    });
+
+    await expect(client.types(scope, server.id)).rejects.toThrow("HTTPS");
+    expect(oauth.providerFor).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

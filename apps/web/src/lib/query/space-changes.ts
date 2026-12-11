@@ -12,7 +12,13 @@ type Procedure = {
 }[keyof RpcClient & string];
 
 const READS: Record<ReadChangeKind, readonly Procedure[]> = {
+  browserRouting: [["bots", "browserEgress"]],
   deploymentModel: [],
+  botTemplates: [
+    ["bots", "templates"],
+    ["bots", "templateSharing"],
+    ["bots", "templateShares"],
+  ],
   capabilities: [],
   integrations: [
     ["connections", "catalog"],
@@ -33,6 +39,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["autoReview", "get"],
     ["spaceSettings", "overrides"],
     ["models", "credentials"],
+    ["models", "forRole"],
     ["models", "list"],
     ["voice", "catalog"],
     ["voice", "credentials"],
@@ -44,14 +51,22 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["runs", "list"],
     ["routines", "history"],
     ["usage", "breakdown"],
+    ["mail", "threads"],
   ],
-  routines: [["routines", "list"]],
+  routines: [
+    ["routines", "list"],
+    ["calendar", "range"],
+  ],
   nativeCalendar: [],
   deviceWork: [],
-  meetingCalendar: [["meetingCalendar", "upcoming"]],
+  meetingCalendar: [
+    ["meetingCalendar", "upcoming"],
+    ["calendar", "range"],
+  ],
   meetings: [
     ["meetings", "list"],
     ["meetings", "transcript"],
+    ["calendar", "range"],
   ],
   artifacts: [["artifacts", "listSpace"]],
   messagePins: [["threads", "pins"]],
@@ -63,11 +78,27 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   pages: [
     ["pages", "get"],
     ["pages", "list"],
+    ["pins", "list"],
     ["pageReviews", "get"],
     ["pageReviews", "list"],
     ["pageReviews", "grants"],
     ["pageReviews", "comments"],
     ["pageReviews", "draft"],
+  ],
+  pins: [
+    ["pins", "list"],
+    ["collections", "list"],
+    ["collections", "get"],
+  ],
+  collections: [
+    ["collections", "list"],
+    ["collections", "get"],
+    ["calendar", "range"],
+  ],
+  mail: [
+    ["mail", "mailboxes"],
+    ["mail", "threads"],
+    ["mail", "thread"],
   ],
 };
 
@@ -95,6 +126,12 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
         return CAPABILITY_READ_PATHS.some(
           (procedure) => path.slice(-procedure.split("/").length).join("/") === procedure,
         );
+      }
+      if (kind === "collections" && (path[2] === "collections" || path[2] === "calendar")) {
+        return true;
+      }
+      if (kind === "mail" && path[2] === "mail") {
+        return true;
       }
       return procedures.includes(path.slice(-2).join("."));
     },

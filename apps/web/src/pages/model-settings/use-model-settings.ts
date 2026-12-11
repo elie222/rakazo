@@ -177,11 +177,19 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   } = {}) {
     const refreshRevision = ++refreshRevisionRef.current;
     const selectionRevision = keepForm ? -1 : selectionRevisionRef.current;
+    if (!reuse) {
+      const filters = { queryKey: queries.models.forRole.key() };
+      await queryClient.cancelQueries(filters);
+      await queryClient.invalidateQueries(filters);
+    }
     const [nextCatalog, nextCredentials, nextMe] = await Promise.all([
       fetchFresh(queryClient, catalogQuery, { reuse }),
       fetchFresh(queryClient, credentialsQuery, { reuse }),
       fetchFresh(queryClient, meQuery, { reuse }),
     ]);
+    if (!reuse) {
+      void queryClient.invalidateQueries({ queryKey: queries.usage.limits.key() });
+    }
     if (refreshRevision !== refreshRevisionRef.current) return undefined;
     applyLoaded(nextCatalog, nextCredentials, nextMe, selectionRevision, savedModelId);
     return nextCredentials;
@@ -294,7 +302,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   );
   // Space still bills the host while this provider matches; model id alone is not credentials.
   const usingServerCredentials = provider === me?.hostCredentialProvider;
-  const acceptsKey = selected?.auth !== "oauth";
+  const acceptsKey = selected?.auth !== "oauth" && selected?.auth !== "cli";
   const subscriptionSignIn = selected?.signIn !== undefined;
   // Effort levels for the staged catalog model — "off" stays out, matching the
   // per-bot Thinking picker.
@@ -420,12 +428,15 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   }
 
   async function disconnectCredential() {
-    if (!selected || !credential) return;
+    if (!credential) return;
     cancelOAuthAttempt();
     setError(null);
     setPending("disconnect");
     try {
-      await rpc.models.disconnect({ provider: selected.provider, credentialId: credential.id });
+      await rpc.models.disconnect({
+        provider: selected?.provider ?? credential.provider,
+        credentialId: credential.id,
+      });
       setCredentialId(null);
       setApiKey("");
       setThinkingLevel(null);
