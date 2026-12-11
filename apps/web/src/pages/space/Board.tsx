@@ -222,7 +222,7 @@ export function BoardPage() {
                       </Button>
                       <AskBotButton
                         bots={bots.filter((bot) => bot.conversationMode !== "private")}
-                        prompt={t`Create a task for `}
+                        prompt={t`Create a task on the Tasks board for `}
                       />
                     </>
                   ) : botsQuery.isSuccess ? (
