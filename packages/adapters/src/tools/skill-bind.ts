@@ -1,7 +1,7 @@
 import type { Prisma } from "@rakazo/db";
 import { refusal } from "../runs/turn/tool-refusal.js";
 import type { SkillOwner } from "./skill-tools.js";
-import { findOwnedSkillRow, MAX_SKILL_OPERATIONS } from "./skill-tools.js";
+import { findOwnedSkillRow, MAX_SKILL_OPERATIONS, parseSkillOperation } from "./skill-tools.js";
 
 /**
  * Binds each operation to the skill it names now, so an approval answered after a rename or a
@@ -19,11 +19,10 @@ async function bindSkillManageOperations(
   const bound: unknown[] = [];
   // A later operation may add files to a skill this batch creates, which has no id yet.
   const created = new Set<string>();
-  for (const raw of operations) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-      bound.push(raw);
-      continue;
-    }
+  for (const [index, raw] of operations.entries()) {
+    // An operation the save would refuse never reaches an approval card.
+    const parsed = parseSkillOperation(raw);
+    if ("error" in parsed) return { error: `Operation ${index + 1}: ${parsed.error}` };
     const record = raw as Record<string, unknown>;
     const name = typeof record.name === "string" ? record.name.trim() : "";
     if (record.action === "create") {

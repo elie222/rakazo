@@ -33,6 +33,19 @@ describe("bindSkillManageRequest", () => {
     expect(request.effectRequest).toEqual(request.args);
   });
 
+  it("refuses a batch the save would refuse before it reaches approval", async () => {
+    const request = {
+      name: "skill_manage",
+      args: {
+        operations: [{ action: "write_file", name: "Invoices", file_path: "references/a.md" }],
+      } as Record<string, unknown>,
+    };
+
+    expect(await bindSkillManageRequest(prisma as never, owner, request)).toMatchObject({
+      error: expect.stringContaining("Operation 1:"),
+    });
+  });
+
   it("refuses a delete whose name no longer exists", async () => {
     const missing = {
       agentSkill: { findFirst: async () => null, findMany: async () => [] },

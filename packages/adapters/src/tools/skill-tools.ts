@@ -697,7 +697,7 @@ function optionalText(value: unknown): string | undefined {
   return value === undefined || value === null ? undefined : String(value);
 }
 
-function parseSkillOperation(raw: unknown): SkillManageOperation | { error: string } {
+export function parseSkillOperation(raw: unknown): SkillManageOperation | { error: string } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: "Invalid operation." };
   const record = raw as Record<string, unknown>;
   if (record.action != null && typeof record.action !== "string") {
