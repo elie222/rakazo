@@ -76,6 +76,10 @@ const MAKERS: Record<string, string> = {
   openai: "openai",
   openaicodex: "openai",
   chatgpt: "openai",
+  gpt: "openai",
+  o1: "openai",
+  o3: "openai",
+  o4: "openai",
   google: "google",
   googlevertex: "google",
   googlegeminicli: "google",
@@ -85,6 +89,9 @@ const MAKERS: Record<string, string> = {
   llama: "meta",
   mistral: "mistral",
   mistralai: "mistral",
+  codestral: "mistral",
+  ministral: "mistral",
+  pixtral: "mistral",
   deepseek: "deepseek",
   xai: "xai",
   grok: "xai",
@@ -97,10 +104,13 @@ const MAKERS: Record<string, string> = {
 };
 
 const fold = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+const leadingToken = (text?: string | null) => text?.split(/[-_.\s/:]/)[0];
+const leadingWord = (text?: string | null) => text?.match(/^([a-zA-Z]+)/)?.[1];
 
 /**
  * The mark of the company that made a model: named by its id's prefix ("anthropic/…" through a
- * router), then its catalog label's ("Anthropic: …"), then the provider that runs it.
+ * router), then its catalog label's ("Anthropic: …"), then its model name's family prefix
+ * ("deepseek-…", "gpt-…"), then the provider that runs it.
  */
 export function modelMark(model: {
   provider?: string | null;
@@ -110,6 +120,10 @@ export function modelMark(model: {
   const names = [
     model.modelId?.includes("/") ? model.modelId.split("/")[0] : undefined,
     model.modelLabel?.match(/^([^:]+): /)?.[1],
+    leadingToken(model.modelId),
+    leadingWord(model.modelId),
+    leadingToken(model.modelLabel),
+    leadingWord(model.modelLabel),
     model.provider,
   ];
   for (const name of names) {
