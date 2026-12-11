@@ -23,7 +23,7 @@ import {
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
-import { PinnedMessageSchema } from "./thread-message.js";
+import { PinnedMessageSchema, ThreadMessageSchema } from "./thread-message.js";
 import {
   threadSendInput,
   threadSendOutput,
@@ -361,6 +361,10 @@ export const threadsRpc = {
       .output(z.array(z.object({ id: Id, name: z.string() }))),
     /** What the conversation's runs wait on its linking member for; only that member may read it. */
     asks: oc.input(externalConversationTarget).output(ExternalConversationAsksSchema),
+    /** A bot message in the conversation that shows a connected app's card; only the linking member may read it. */
+    card: oc
+      .input(externalConversationTarget.extend({ messageId: Id }))
+      .output(ThreadMessageSchema),
     answer: oc
       .input(
         externalConversationTarget

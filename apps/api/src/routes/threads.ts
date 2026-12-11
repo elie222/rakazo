@@ -48,6 +48,7 @@ import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
   createThreadRunClassifier,
+  loadAppCardMessage,
   loadMessagePage,
   loadWaitingAskMessages,
   shouldForwardBackgroundThreadEvent,
@@ -810,6 +811,13 @@ export function threadsRoutes(ctx: RouterContext) {
           input.externalConversationId,
         );
         return { title, messages: await loadWaitingAskMessages(deps.prisma, threadId) };
+      }),
+      card: authed.externalConversations.card.handler(async ({ context, input }) => {
+        const { threadId } = await createExternalConversationRepos(deps.prisma).ownThread(
+          context.actor,
+          input.externalConversationId,
+        );
+        return loadAppCardMessage(deps.prisma, threadId, input.messageId);
       }),
       answer: authed.externalConversations.answer.handler(async ({ context, input }) => {
         const { threadId } = await createExternalConversationRepos(deps.prisma).ownThread(

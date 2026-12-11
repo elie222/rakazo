@@ -1,8 +1,10 @@
 import type { PrismaClient } from "@rakazo/db";
+import { IsolationError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   createThreadRunClassifier,
   loadAllMessages,
+  loadAppCardMessage,
   loadMessagePage,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
@@ -1244,4 +1246,43 @@ it("derives attachment metadata from a validated parent outside the loaded page"
   } as unknown as PrismaClient;
   const page = await loadMessagePage(prisma, "thread", undefined, 1);
   expect(page.messages[0]?.replyPreview).toEqual({ role: "user", text: "", attachment: image });
+});
+
+it("opens only a bot message in the thread that shows a connected app's card", async () => {
+  const row = (id: string, blocks: unknown[]) => ({
+    id,
+    threadId: "thread-1",
+    seq: 1,
+    role: "bot",
+    blocks,
+    botId: "bot-1",
+    authorUserId: null,
+    replyToMessageId: null,
+    replyQuote: null,
+    runId: "run-1",
+    createdAt: new Date("2026-12-10T00:00:00.000Z"),
+  });
+  const card = {
+    kind: "app",
+    artifactId: "artifact-1",
+    server: "Shop",
+    tool: "checkout",
+    toolArguments: {},
+    toolResult: {},
+  };
+  const rows = [row("card-1", [card]), row("text-1", [{ kind: "text", text: "Hi" }])];
+  const findFirst = vi.fn(async ({ where }: { where: { id: string; threadId: string } }) =>
+    where.threadId === "thread-1" ? rows.find((candidate) => candidate.id === where.id) : null,
+  );
+  const prisma = {
+    message: { findFirst, findMany: vi.fn(async () => []) },
+  } as unknown as PrismaClient;
+
+  expect((await loadAppCardMessage(prisma, "thread-1", "card-1")).blocks).toEqual([card]);
+  await expect(loadAppCardMessage(prisma, "thread-1", "text-1")).rejects.toBeInstanceOf(
+    IsolationError,
+  );
+  await expect(loadAppCardMessage(prisma, "thread-2", "card-1")).rejects.toBeInstanceOf(
+    IsolationError,
+  );
 });

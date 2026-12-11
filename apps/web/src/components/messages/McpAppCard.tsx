@@ -12,11 +12,13 @@ import {
 } from "@rakazo/core";
 import { cn } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { offerComposerText } from "../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import { fetchArtifactBytes } from "../../lib/pages/artifact-open";
 import { useAppTheme, useMedia } from "../../lib/pages/pages";
+import { useBoundSpaceId } from "../../lib/query/space-rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { BuiCard } from "../ai/primitives";
 
@@ -27,8 +29,12 @@ export const MCP_APP_MAX_HEIGHT = 640;
 /** An app that has not started by then is not shown; the bot's reply stands without it. */
 const START_TIMEOUT_MS = 15_000;
 
-async function fetchAppHtml(target: ArtifactTarget, artifactId: string): Promise<string> {
-  return new TextDecoder().decode(await fetchArtifactBytes(target, artifactId));
+async function fetchAppHtml(
+  target: ArtifactTarget,
+  artifactId: string,
+  spaceId: string | null | undefined,
+): Promise<string> {
+  return new TextDecoder().decode(await fetchArtifactBytes(target, artifactId, spaceId));
 }
 
 /**
@@ -36,9 +42,21 @@ async function fetchAppHtml(target: ArtifactTarget, artifactId: string): Promise
  * opaque origin, no app cookies or storage, and only the domains it declared that this host
  * allows. It gets the call's arguments and result and can ask for two things, each right after
  * the person clicked or typed in it: open a link (through the usual confirm), and put text in
- * the composer. It cannot call tools.
+ * the composer. It cannot call tools. Away from the chat, with `suggestsMessages` false, there is
+ * no composer, so the app is not offered that second request. `unavailable` shows in place of
+ * an app that could not load or start, where the card is the page's reason to exist.
  */
-export function McpAppCard({ block, target }: { block: AppBlock; target: ArtifactTarget }) {
+export function McpAppCard({
+  block,
+  target,
+  suggestsMessages = true,
+  unavailable = null,
+}: {
+  block: AppBlock;
+  target: ArtifactTarget;
+  suggestsMessages?: boolean;
+  unavailable?: ReactNode;
+}) {
   const { i18n } = useLingui();
   const theme = useAppTheme();
   const touch = useMedia("(pointer: coarse)");
@@ -50,9 +68,11 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
   const [empty, setEmpty] = useState(false);
   const [started, setStarted] = useState(false);
   const [failed, setFailed] = useState(false);
+  // A page bound to another Space, such as a team-chat conversation's, reads the app from it.
+  const spaceId = useBoundSpaceId();
   const html = useQuery({
     queryKey: ["mcp-app-html", block.artifactId],
-    queryFn: () => fetchAppHtml(target, block.artifactId),
+    queryFn: () => fetchAppHtml(target, block.artifactId, spaceId),
     enabled: near,
     staleTime: Number.POSITIVE_INFINITY,
   });
@@ -126,7 +146,9 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
         return true;
       },
       openLink: (url) => openRef.current(url),
-      offerMessage: (text) => offerComposerText(draftKey.current, text),
+      ...(suggestsMessages
+        ? { offerMessage: (text: string) => offerComposerText(draftKey.current, text) }
+        : {}),
       // An app with nothing to show asks for no height: its card folds away but keeps running, in
       // case the app grows again.
       onHeight: (next) => {
@@ -136,7 +158,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
       },
     });
     return { ...created, usedGesture };
-  }, [appDocument, csp]);
+  }, [appDocument, csp, suggestsMessages]);
 
   useEventListener(host ? window : null, "message", (event) => {
     if (!host || event.source !== frame.current?.contentWindow) return;
@@ -162,7 +184,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
 
   useTimeout(() => setFailed(true), !appDocument || started ? null : START_TIMEOUT_MS, appDocument);
 
-  if (html.isError || failed) return null;
+  if (html.isError || failed) return unavailable;
   const bordered = block.prefersBorder !== false;
   return (
     <div

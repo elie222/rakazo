@@ -77,6 +77,21 @@ export function externalConversationAsksPath(externalConversationId: string, spa
   return `/app/c/${encodeURIComponent(externalConversationId)}?${PAGE_WEB_APP_SPACE_PARAM}=${encodeURIComponent(spaceId)}`;
 }
 
+/** The query parameter naming the bot message whose connected-app card the page shows. */
+export const EXTERNAL_CONVERSATION_CARD_PARAM = "card";
+
+/**
+ * Where a connected app's card from a team-chat reply opens in the web app: the conversation's
+ * page, showing that card to the member who linked the conversation.
+ */
+export function externalConversationCardPath(
+  externalConversationId: string,
+  spaceId: string,
+  messageId: string,
+) {
+  return `${externalConversationAsksPath(externalConversationId, spaceId)}&${EXTERNAL_CONVERSATION_CARD_PARAM}=${encodeURIComponent(messageId)}`;
+}
+
 /** A team-chat conversation's waiting requests, which its linking member answers in the app. */
 export const ExternalConversationAsksSchema = z.object({
   title: z.string(),

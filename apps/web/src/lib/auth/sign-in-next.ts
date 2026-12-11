@@ -18,9 +18,13 @@ const PAGE_REVIEW_PATH = /^\/review(?:\/[A-Za-z0-9_-]{1,200})?\/?$/;
 export const PAGE_APP_SPACE_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const PAGE_APP_PATH = /^\/page\/[A-Za-z0-9_-]{1,200}(?:\/print)?(?:\?space=[A-Za-z0-9_-]{1,200})?$/;
 
-/** Where a team-chat conversation's waiting requests are answered, with the Space it is in. */
+/**
+ * Where a team-chat conversation's waiting requests are answered, with the Space it is in and the
+ * connected app's card a reply's link names.
+ */
 export const CONVERSATION_ASKS_PREFIX = "/app/c/";
-const CONVERSATION_ASKS_PATH = /^\/app\/c\/[A-Za-z0-9_-]{1,200}(?:\?space=[A-Za-z0-9_-]{1,200})?$/;
+const CONVERSATION_ASKS_PATH =
+  /^\/app\/c\/[A-Za-z0-9_-]{1,200}(?:\?space=[A-Za-z0-9_-]{1,200}(?:&card=[A-Za-z0-9_-]{1,200})?)?$/;
 
 // A Space invite link, an organization invitation's Join page, or a credit code to redeem.
 const INVITE_PATH =

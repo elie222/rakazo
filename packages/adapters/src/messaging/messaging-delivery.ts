@@ -1,6 +1,10 @@
 import { messagingReplyJobKey } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { externalConversationAsksPath, pageWebAppUrl } from "@rakazo/contracts";
+import {
+  externalConversationAsksPath,
+  externalConversationCardPath,
+  pageWebAppUrl,
+} from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   BOT_MESSAGE_MAX_HOPS,
@@ -88,7 +92,10 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           sourceMessage: true,
           bot: { select: { name: true, conversationMode: true } },
           thread: {
-            select: { memberUserId: true, externalConversation: { select: { botId: true } } },
+            select: {
+              memberUserId: true,
+              externalConversation: { select: { id: true, botId: true } },
+            },
           },
           externalMessage: { include: { externalConversation: true } },
         },
@@ -210,7 +217,12 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           (run.status === "completed" || run.status === "failed") &&
           run.thread.externalConversation?.botId === run.botId
         ) {
-          const delegated = await this.recordDelegatedReply(run);
+          // The linked bot's own follow-up runs in the conversation's thread, so its cards open there.
+          const delegated = await this.recordDelegatedReply(
+            run,
+            undefined,
+            run.thread.externalConversation?.id,
+          );
           if (delegated) lanes.push(delegated);
         }
       }
@@ -610,19 +622,25 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
+    // An ambient run that chose silence stays silent, cards included.
+    const cards =
+      run.status === "completed" && !(ambient && !body)
+        ? this.teamChatCardText(reply, message.externalConversation.id, run.spaceId)
+        : "";
+    const text = [body, cards].filter(Boolean).join("\n");
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       const claimed = await tx.externalMessage.updateMany({
         where: { id: message.id, status: "running" },
         data: { status: "delivered" },
       });
-      if (claimed.count !== 1 || !body) return false;
+      if (claimed.count !== 1 || !text) return false;
       const baseKey =
         run.status === "completed"
           ? `external-message:${message.id}`
           : `external-message:${message.id}:failure`;
       const parts = splitOutboundBody(
         this.platformFor(message.externalConversation.provider)?.outbound,
-        body,
+        text,
       );
       await this.recordIn(
         tx,
@@ -698,7 +716,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
 
   /**
    * A bot another bot delegated to answers in the team-chat thread the chain started in, found by
-   * walking the delegation back to a run a team-chat message started.
+   * walking the delegation back to a run a team-chat message started. With `cardsConversationId`,
+   * the run is in that conversation's thread, so its cards are linked there too.
    */
   private async recordDelegatedReply(
     run: {
@@ -712,6 +731,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       replyThreadId: string | null;
       externalConversation: { provider: string; conversationId: string };
     },
+    cardsConversationId?: string,
   ): Promise<OutboundLane | undefined> {
     const origin = externalOrigin ?? (await this.findExternalOrigin(run.sourceMessageId));
     if (!origin) return undefined;
@@ -721,7 +741,11 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       run.status === "failed"
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
         : this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
-    if (!body) return undefined;
+    const cards = cardsConversationId
+      ? this.teamChatCardText(reply, cardsConversationId, run.spaceId)
+      : "";
+    const text = [body, cards].filter(Boolean).join("\n");
+    if (!text) return undefined;
     const lane = {
       identityId: null,
       threadId: resolveMessagingThreadId(
@@ -734,7 +758,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       const baseKey = `team-chat-run:${run.id}`;
       const parts = splitOutboundBody(
         this.platformFor(origin.externalConversation.provider)?.outbound,
-        body,
+        text,
       );
       await this.recordIn(
         tx,
@@ -781,6 +805,26 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     // A reply that only shows a page still sends it.
     const text = teamChatResponseText(blocks, run.bot.name, allowSilence || Boolean(cards));
     return [pageLinksAsTitles(text, link), cards].filter(Boolean).join("\n");
+  }
+
+  /**
+   * A line for each connected app's card a team-chat reply showed, linking to it on the
+   * conversation's page in the app, where only the member who linked the conversation can open it.
+   */
+  private teamChatCardText(
+    reply: TeamChatReply | undefined,
+    externalConversationId: string,
+    spaceId: string,
+  ): string {
+    const origin = this.deps.webOrigin;
+    const lines = (reply?.cards ?? []).map((messageId) =>
+      chatAppCardText(
+        origin &&
+          new URL(externalConversationCardPath(externalConversationId, spaceId, messageId), origin)
+            .href,
+      ),
+    );
+    return [...new Set(lines)].join("\n");
   }
 
   private async findExternalOrigin(sourceMessageId: string | null) {
