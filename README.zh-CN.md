@@ -146,7 +146,7 @@ bash install-images.sh
 
 ## 本地开发（从源码运行）
 
-需要 Node.js 24.x（至少 24.15.0）或 Node.js 26 及以上版本，以及 pnpm 12 和 Docker。
+需要 Node.js 24.x（至少 24.24.0）或 Node.js 26.15.0 及以上版本，以及 pnpm 12 和 Docker。
 不支持 Node.js 25.x。
 
 ```bash
