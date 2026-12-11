@@ -216,6 +216,7 @@ describe("MCP connector session cache", () => {
       });
     });
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       mcpServer: NO_SHARED_SERVERS,
       botMcpServer: { findFirst: vi.fn(async () => ASSIGNMENT) },
     };
