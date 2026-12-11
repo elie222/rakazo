@@ -14,6 +14,7 @@ Choose a one-click deployment option.
 - [Deploy on DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy) (referral link) to create a Droplet with Rakazo preinstalled.
 - [Deploy on Railway](https://railway.com/new/template/rakazo-template) ([setup guide](../infra/railway/README.md))
 - [Deploy on Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([setup guide](../infra/render/README.md))
+- [Deploy on Weeny Cloud](https://weeny.cloud/deploy/rakazo) ([setup guide](https://weeny.cloud/recipes/rakazo))
 
 ## What you need
 
