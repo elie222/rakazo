@@ -1,12 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { useRouter } from "expo-router";
-import { Alert } from "react-native";
 import {
   composerDraftScope,
   readComposerDraft,
   writeComposerDraft,
 } from "../../lib/composer/composer-draft";
+import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
+import { useResolvedAppearance } from "../../lib/native/native";
 import { accountRpcQuery, rpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeActionButton } from "../native/native-action-button";
@@ -18,20 +19,19 @@ import { NativeActionButton } from "../native/native-action-button";
 export function AskBotButton({ prompt, label }: { prompt: string; label?: string }) {
   const { t } = useLingui();
   const router = useRouter();
+  const colorScheme = useResolvedAppearance();
   const botsQuery = useScreenQuery(rpcQuery("bots/list"), { onForeground: false });
   const meQuery = useScreenQuery(accountRpcQuery("me"), { onForeground: false });
+  const userId = meQuery.data?.userId;
   const activeBots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
-  if (activeBots.length === 0) return null;
+  if (!userId || activeBots.length === 0) return null;
 
   function openBot(bot: Bot) {
-    const userId = meQuery.data?.userId;
-    if (userId) {
-      const scope = composerDraftScope(userId, bot.id, undefined, bot.threadId);
-      if (scope) {
-        const existing = readComposerDraft(scope);
-        const nextText = existing?.text.trim() ? `${existing.text} ${prompt}` : prompt;
-        writeComposerDraft(scope, nextText, existing?.bindings ?? []);
-      }
+    const scope = composerDraftScope(userId!, bot.id, undefined, bot.threadId);
+    if (scope) {
+      const existing = readComposerDraft(scope);
+      const nextText = existing?.text.trim() ? `${existing.text} ${prompt}` : prompt;
+      writeComposerDraft(scope, nextText, existing?.bindings ?? []);
     }
     router.push({ pathname: "/thread", params: { botId: bot.id } });
   }
@@ -41,13 +41,16 @@ export function AskBotButton({ prompt, label }: { prompt: string; label?: string
       openBot(activeBots[0]!);
       return;
     }
-    Alert.alert(t`Choose a bot`, undefined, [
-      ...activeBots.map((bot) => ({
+    presentMessageActionSheet({
+      title: t`Choose a bot`,
+      cancel: t`Cancel`,
+      more: t`More`,
+      colorScheme,
+      actions: activeBots.map((bot) => ({
         text: bot.name,
         onPress: () => openBot(bot),
       })),
-      { text: t`Cancel`, style: "cancel" },
-    ]);
+    });
   }
 
   return (

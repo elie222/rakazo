@@ -155,7 +155,7 @@ export function MailPage() {
     [botsQuery.data],
   );
   const claimableBots = useMemo(
-    () => activeBots.filter((bot) => !bot.ownerId || !userId || bot.ownerId === userId),
+    () => activeBots.filter((bot) => !bot.ownerId || (Boolean(userId) && bot.ownerId === userId)),
     [activeBots, userId],
   );
   const emailDomain = emailAddressesQuery.data?.domain ?? null;

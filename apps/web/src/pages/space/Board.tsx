@@ -156,7 +156,7 @@ export function BoardPage() {
                 { value: "table", label: t`Table` },
               ]}
             />
-            {!(showEmpty && scope === "board") ? (
+            {!(showEmpty && scope === "board" && botsQuery.isSuccess) ? (
               <Button
                 className="app-no-drag max-w-full whitespace-normal"
                 onClick={() => setSelectedId("new")}
@@ -222,11 +222,11 @@ export function BoardPage() {
                       </Button>
                       <AskBotButton bots={bots} prompt={t`Create a ticket on the board for `} />
                     </>
-                  ) : (
+                  ) : botsQuery.isSuccess ? (
                     <Link to="/app/new" className={buttonVariants()}>
                       <Trans>Create a bot</Trans>
                     </Link>
-                  )
+                  ) : null
                 ) : (
                   <Button
                     variant="secondary"

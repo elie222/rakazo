@@ -24,7 +24,8 @@ import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
+import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { accountRpcQuery, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
@@ -49,6 +50,7 @@ export default function MailScreen() {
   useBackToSettings();
   const { t } = useLingui();
   const router = useRouter();
+  const colorScheme = useResolvedAppearance();
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
   const insets = useSafeAreaInsets();
@@ -75,6 +77,10 @@ export default function MailScreen() {
     enabled: noMailboxes,
     onForeground: false,
   });
+  const emailAddressesQuery = useScreenQuery(rpcQuery("bots/emailAddresses"), {
+    enabled: noMailboxes,
+    onForeground: false,
+  });
   const activeBots = useMemo(
     () => (botsQuery.data ?? []).filter((bot) => !bot.archivedAt),
     [botsQuery.data],
@@ -82,10 +88,12 @@ export default function MailScreen() {
   const claimableBots = useMemo(
     () =>
       activeBots.filter(
-        (bot) => !bot.ownerId || !meQuery.data?.userId || bot.ownerId === meQuery.data.userId,
+        (bot) =>
+          !bot.ownerId || (Boolean(meQuery.data?.userId) && bot.ownerId === meQuery.data?.userId),
       ),
     [activeBots, meQuery.data?.userId],
   );
+  const emailDomain = emailAddressesQuery.data?.domain ?? null;
 
   const activeMailboxId = useMemo(() => {
     if (selectedMailboxId && mailboxes.some((m) => m.id === selectedMailboxId)) {
@@ -310,26 +318,29 @@ export default function MailScreen() {
 
   if (mailboxes.length === 0) {
     const emptyAction =
-      claimableBots.length > 0
+      emailDomain && claimableBots.length > 0
         ? {
             label: t`Give a bot an email address`,
             prominence: "primary" as const,
             onPress: () => {
               if (claimableBots.length === 1) {
                 router.push({
-                  pathname: "/bot-settings",
+                  pathname: "/bot-profile",
                   params: { botId: claimableBots[0]!.id },
                 });
                 return;
               }
-              Alert.alert(t`Choose a bot`, undefined, [
-                ...claimableBots.map((bot) => ({
+              presentMessageActionSheet({
+                title: t`Choose a bot`,
+                cancel: t`Cancel`,
+                more: t`More`,
+                colorScheme,
+                actions: claimableBots.map((bot) => ({
                   text: bot.name,
                   onPress: () =>
-                    router.push({ pathname: "/bot-settings", params: { botId: bot.id } }),
+                    router.push({ pathname: "/bot-profile", params: { botId: bot.id } }),
                 })),
-                { text: t`Cancel`, style: "cancel" },
-              ]);
+              });
             },
           }
         : botsQuery.isSuccess && activeBots.length === 0
@@ -342,6 +353,11 @@ export default function MailScreen() {
     return (
       <EmptyState
         title={t`No bot mailboxes yet`}
+        message={
+          emailAddressesQuery.isSuccess && emailAddressesQuery.data === null
+            ? t`Bot email addresses aren't enabled on this server.`
+            : undefined
+        }
         action={emptyAction}
         style={[styles.screen, sideInsets]}
       />
