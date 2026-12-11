@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import {
   HeaderAddButtonFallback,
-  HeaderPinButtonFallback,
+  HeaderMoreMenuFallback,
 } from "../../components/native/header-filter-menu";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import { EmptyState } from "../../components/ui/empty-state";
@@ -93,9 +93,30 @@ export default function CollectionsScreen() {
         await send("pins/pin", { collectionId: col.id });
       }
     },
-    stale: [listRead.queryKey],
+    stale: [listRead.queryKey, rpcQuery("pins/list", {}).queryKey.slice(0, -1)],
     onFailed: (cause) => Alert.alert(t`CRM`, errorText(cause, t`Try again.`)),
   });
+
+  const deleteCollection = useSave({
+    save: async (id: string, send) => {
+      await send("collections/archive", { collectionId: id, archived: true });
+    },
+    stale: [listRead.queryKey, rpcQuery("pins/list", {}).queryKey.slice(0, -1)],
+    onSaved: () => router.back(),
+    onFailed: (cause) => Alert.alert(t`Could not delete list`, errorText(cause, t`Try again.`)),
+  });
+
+  function confirmDeleteCollection(col: Collection) {
+    if (deleteCollection.pending) return;
+    Alert.alert(t`Delete list?`, t`This removes the list and its records from CRM.`, [
+      { text: t`Cancel`, style: "cancel" },
+      {
+        text: t`Delete`,
+        style: "destructive",
+        onPress: () => deleteCollection.run(col.id),
+      },
+    ]);
+  }
 
   useScreenHeader({
     title: activeCollection?.name ?? t`CRM`,
@@ -104,12 +125,25 @@ export default function CollectionsScreen() {
       : activeCollection
         ? [
             {
-              kind: "icon",
-              label: activeCollection.pinned ? t`Unpin` : t`Pin`,
-              symbol: activeCollection.pinned ? "pin.slash" : "pin",
-              disabled: togglePin.pending,
-              onPress: () => togglePin.run(activeCollection),
-              Fallback: HeaderPinButtonFallback,
+              kind: "menu",
+              label: t`List options`,
+              symbol: "ellipsis.circle",
+              items: [
+                {
+                  id: "pin",
+                  label: activeCollection.pinned ? t`Unpin from sidebar` : t`Pin to sidebar`,
+                },
+                {
+                  id: "delete",
+                  label: t`Delete list`,
+                  destructive: true,
+                },
+              ],
+              onSelect: (id) => {
+                if (id === "pin" && !togglePin.pending) togglePin.run(activeCollection);
+                if (id === "delete") confirmDeleteCollection(activeCollection);
+              },
+              Fallback: HeaderMoreMenuFallback,
             },
             {
               kind: "icon",
