@@ -128,7 +128,7 @@ function scopes(spaceId: string, botId: string) {
 
 function recallFilters(spaceId: string, botId: string, scope: DurableMemoryScope) {
   const { own, shared } = scopes(spaceId, botId);
-  return [own, scope === "shared" ? { user_id: shared.user_id } : shared];
+  return scope === "shared" ? [own, { user_id: shared.user_id }] : [own];
 }
 
 function matches(
@@ -155,7 +155,7 @@ export function createMem0Provider(
         save: true,
         purgeHistory: true,
         sharedScope: true,
-        recallEachRun: true,
+        recallOnRequestOnly: true,
       },
     }),
     async recall(input: SemanticMemoryRecallRequest, context: AdapterContext) {

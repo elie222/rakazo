@@ -83,10 +83,7 @@ it("recalls only eligible facts and checks scope before deleting a memory by ID"
     provider.recall({ query: "fact", scope, botId, limit: 5 }, context);
   expect(await recall("bot-one", "isolated")).toEqual({
     ok: true,
-    value: [
-      expect.objectContaining({ memory: "Own fact" }),
-      expect.objectContaining({ memory: "Shared fact" }),
-    ],
+    value: [expect.objectContaining({ memory: "Own fact" })],
   });
   expect(await recall("bot-two", "isolated")).toEqual({ ok: true, value: [] });
   expect(await recall("bot-two", "shared")).toEqual({
@@ -96,7 +93,7 @@ it("recalls only eligible facts and checks scope before deleting a memory by ID"
 
   const shared = [...facts.values()].find((fact) => fact.memory === "Shared fact");
   if (!shared) throw new Error("Shared fixture was not saved");
-  const beforeForget = { id: shared.id, entity: shared.user_id, botId: "bot-two" };
+  const beforeForget = { id: shared.id, entity: shared.user_id, botId: "bot-one" };
   expect(await provider.forget?.({ ...beforeForget, scope: "isolated" }, context)).toMatchObject({
     ok: false,
   });

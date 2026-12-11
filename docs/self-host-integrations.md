@@ -76,8 +76,8 @@ requires `MCP_ALLOW_PRIVATE_ENDPOINT=true` and can omit the key if the server ha
 disabled. The address must be reachable from the Rakazo API and worker. On Docker, use the Mem0
 service name on a shared network; loopback reaches the Rakazo container itself.
 
-Rakazo sends explicitly saved facts to Mem0, where they are embedded for recall. Chat summaries
-stay in Rakazo. Bots can forget a fact in their own memory or in a shared Space they can recall.
+Rakazo sends explicitly saved facts and explicit recall queries to Mem0. Chat summaries stay in
+Rakazo. Bots can recall and forget their own facts, and access Space facts in Shared mode.
 Mem0's identifiers filter records. For separate trust boundaries, use separate instances or
 an authorization layer that enforces access to those records.
 
