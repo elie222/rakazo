@@ -1114,7 +1114,7 @@ it("adds an MCP server for the organization when its admin chooses it", async ()
       : fallback?.(proc, args),
   );
   await openMcpSource();
-  await press("Acme");
+  await press("Everyone in Acme Organization");
   await press("Bearer");
   const input = (placeholder: string) =>
     container.querySelector(`input[placeholder="${placeholder}"]`) as HTMLInputElement;

@@ -156,6 +156,7 @@ export function SettingsSwitchRow({
 
 /** A row that opens a page of its own, inside a `SettingsGroup` list. */
 export function SettingsListRow({
+  leading,
   label,
   labelTestId,
   disabled,
@@ -163,6 +164,7 @@ export function SettingsListRow({
   className,
   children,
 }: {
+  leading?: ReactNode;
   label: ReactNode;
   labelTestId?: string;
   disabled?: boolean;
@@ -180,6 +182,7 @@ export function SettingsListRow({
         className,
       )}
     >
+      {leading}
       <span
         data-testid={labelTestId}
         className="min-w-0 flex-1 truncate text-body-lg text-foreground"

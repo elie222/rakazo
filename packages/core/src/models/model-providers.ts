@@ -472,7 +472,7 @@ export function connectedModelChoices(
     const entry = exact ?? models[0];
     if (!entry || (!entry.subscriptionName && !choice.credentialId)) return choice;
     const serving = connectionForModelChoice(credentials, choice);
-    const { connectionName: providerLabel } = modelConnectionNames(entry, serving);
+    const { connectionName: providerLabel } = modelConnectionNames(entry, serving, credentials);
     return {
       ...choice,
       providerLabel,

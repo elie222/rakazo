@@ -27,6 +27,8 @@ import {
   catalogEntryFor,
   connectionForModelChoice,
   createModelRoleSettings,
+  modelDefaultThinkingLevel,
+  modelMark,
   modelRoleListPatch,
   modelRoleThinkingPatch,
   modelSettingsEditable,
@@ -58,6 +60,7 @@ import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
+import { ModelMarkIcon } from "./model-mark";
 
 export type ConnectableProvider = { id: string; name: string; baseUrl?: string; auth?: string };
 
@@ -117,6 +120,7 @@ export function ModelRoleSettings({
   onChanged?: () => void;
 }) {
   const { t } = useLingui();
+  const tokens = useMobileTokens();
   const styles = useThemedStyles(createStyles);
   const apiBase = currentApiBase();
   const { controller, send } = useMemo(() => {
@@ -182,6 +186,7 @@ export function ModelRoleSettings({
         },
       ),
       choice.credentialId ? connectionFor(choice) : undefined,
+      credentials,
     );
   const deploymentName = deployment ? modelLabel(deployment) : null;
   // The deployment pays for its default, so it reads as included rather than as a provider bill.
@@ -496,24 +501,31 @@ export function ModelRoleSettings({
       {rows.map((choice, index) => {
         if (index < hiddenPrimaryCount) return null;
         const name = modelLabel(choice);
-        const thinkingLevels = thinkingLevelsFor(choice);
-        const thinking = thinkingLevels.length ? (choice.thinkingLevel ?? null) : null;
+        const connection = connectionFor(choice);
+        const onLevels = thinkingLevelsFor(choice);
+        const defaultThinking = onLevels.length
+          ? modelDefaultThinkingLevel(connection, choice.modelId, onLevels)
+          : null;
+        const thinkingLevels: ThinkingLevel[] =
+          onLevels.length && defaultThinking === "off" ? ["off", ...onLevels] : onLevels;
+        const effectiveThinking = thinkingLevels.length
+          ? (choice.thinkingLevel ?? defaultThinking)
+          : null;
         const thinkingMenu: MenuAction[] = thinkingLevels.length
           ? [
               {
                 id: "thinking",
                 title: t`Thinking`,
                 image: "brain",
-                subactions: [null, ...thinkingLevels].map((level) => ({
+                subactions: thinkingLevels.map((level) => ({
                   // MenuView reports an empty id as the title, so keep a prefix.
-                  id: `thinking:${level ?? ""}`,
-                  title: level ? thinkingLevelLabel(level) : t`Default`,
-                  state: level === thinking ? "on" : "off",
+                  id: `thinking:${level === defaultThinking ? "" : level}`,
+                  title: thinkingLevelLabel(level),
+                  state: level === effectiveThinking ? "on" : "off",
                 })),
               },
             ]
           : [];
-        const connection = connectionFor(choice);
         const isCliChoice = (row: ModelRoleChoice) =>
           connectionFor(row)?.authKind === "cli" || entryFor(row)?.auth === "cli";
         const actions: MenuAction[] = [
@@ -549,14 +561,24 @@ export function ModelRoleSettings({
         );
         const detail = [
           connectionName(choice),
-          ...(thinking ? [t`Thinking: ${ph({ level: thinkingLevelLabel(thinking) })}`] : []),
+          ...(effectiveThinking ? [thinkingLevelLabel(effectiveThinking)] : []),
         ].join(", ");
+        const mark = modelMark({
+          provider: choice.provider,
+          modelId: choice.modelId,
+          modelLabel: name,
+        });
         return (
           <View key={modelRoleChoiceKey(choice)} style={rowMenuStyles.row}>
             <View style={rowMenuStyles.content}>
               <SettingsRow
                 accessibilityRole="button"
-                leading={ordered ? number(index + offset) : undefined}
+                leading={
+                  <View style={styles.leading}>
+                    {ordered ? number(index + offset) : null}
+                    <ModelMarkIcon mark={mark} size={18} color={tokens.foreground} />
+                  </View>
+                }
                 title={name}
                 detail={detail}
                 disabled={locked}
@@ -725,6 +747,11 @@ const rowMenuStyles = StyleSheet.create({
 function createStyles() {
   const tokens = mobileTokens();
   return StyleSheet.create({
+    leading: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
     number: {
       minWidth: 16,
       color: native.secondaryLabel,
