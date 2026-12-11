@@ -115,6 +115,7 @@ minimumReleaseAgeExclude:
   - "@expo/metro-runtime@58.0.19"
   - "@expo/router-server@58.0.26"
   - "@expo/ui@58.1.1"
+  - "@onecli-sh/sdk@4.3.0"
   - babel-preset-expo@58.0.29
   - expo-file-system@58.0.17
   - expo-media-library@58.0.15

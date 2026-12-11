@@ -639,9 +639,14 @@ export const computerTools: ToolHandlers = {
           ? await deps.sandbox.environment?.(computer, context)
           : undefined);
       // Only a Linux shell goes through the credential proxy, never a person's own desktop.
-      const proxied = shellEnvironment
+      const proxied: Awaited<ReturnType<typeof credentialProxyEnvironment>> = shellEnvironment
         ? { env: commandEnvironment.env }
-        : await credentialProxyEnvironment(ctx, computer, commandEnvironment.env);
+        : await credentialProxyEnvironment(
+            ctx,
+            computer,
+            commandEnvironment.env,
+            commandEnvironment.unsetEnv,
+          );
       // The computer is sent the command with its variables here, so each is a use from then on,
       // recorded once the command answers, fails or runs on. One stopped before this got none.
       const observed = await observeShellCommand(
@@ -660,7 +665,8 @@ export const computerTools: ToolHandlers = {
                   ctx.computer.stored.id,
                   runId,
                   randomUUID(),
-                  command,
+                  // The login shell runs the proxy's prelude after its startup files.
+                  proxied.prelude === undefined ? command : `${proxied.prelude}\n${command}`,
                 ],
             cwd,
             env: Object.keys(proxied.env).length > 0 ? proxied.env : undefined,

@@ -1084,8 +1084,8 @@ importers:
         specifier: 0.6.0
         version: 0.6.0
       '@onecli-sh/sdk':
-        specifier: 4.2.0
-        version: 4.2.0
+        specifier: 4.3.0
+        version: 4.3.0
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -4484,8 +4484,8 @@ packages:
     resolution: {integrity: sha512-5CRpSH9FNub2IwAej2PxR6GEbQNLCy0XTzp/KqpZh6U4qiCTLPz20IXcUx9luarJBKRe2qu1cy1acHggo2MMcQ==}
     engines: {node: '>=22.0.0'}
 
-  '@onecli-sh/sdk@4.2.0':
-    resolution: {integrity: sha512-Lc91py2Gh6qUV4oUsd32V6ElnVZ5tvat7Cz7QtQazHtqOW77ouz1/DYrdyLrJjCSS6/PYR/dAXfj5Jg7IZnPpQ==}
+  '@onecli-sh/sdk@4.3.0':
+    resolution: {integrity: sha512-TUKtlYfGGUi77YilUJ6p8+MzqljRW2Ac9YGWnyd8jBpRdzafvmkEhkK0zYkNNE/ETs9kYrShtjUubbmOmFOQ8g==}
     engines: {node: '>=22'}
 
   '@opentelemetry/api-logs@0.218.0':
@@ -17662,7 +17662,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@onecli-sh/sdk@4.2.0': {}
+  '@onecli-sh/sdk@4.3.0': {}
 
   '@opentelemetry/api-logs@0.218.0':
     dependencies:

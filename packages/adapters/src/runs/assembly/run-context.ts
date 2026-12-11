@@ -277,15 +277,33 @@ export interface RunState {
   teamChatBroadcastSent?: boolean;
   /** What this attempt opened with the credential proxy, made on first use. */
   credentialProxy?: {
-    /** By credential. A failed one is dropped, so the next command tries again. */
-    sessions: Map<string, Promise<CredentialProxySession>>;
+    /** Each credential's session read, served until `until`, and the session's end as last read. */
+    sessions: Map<
+      string,
+      { read: Promise<CredentialProxySession>; until: number; end: number | undefined }
+    >;
     /** The setup of each computer this attempt used, by its reference id and credential. */
     setUp: Map<string, Promise<void>>;
-    /** A sign-up the bot started and has not finished waiting on. */
-    signUp?: CredentialProxySignUp;
+    /** Connect calls run one at a time, each after this one. */
+    connecting: Promise<unknown>;
+    /** Connect calls let through to wait, by execution id, and the sign-up each was let through for. */
+    waits: Map<string, CredentialProxySignUpState>;
+    /** A sign-up the bot started and no call has finished waiting on. */
+    signUp?: CredentialProxySignUpState;
   };
   handedOff: boolean;
   terminalCheckpointComplete: boolean;
+}
+
+/** A credential proxy sign-up and what came of it. */
+export interface CredentialProxySignUpState {
+  request: CredentialProxySignUp;
+  /** The name it is saved under: the proxy's, or another with the same variable already saved. */
+  name: string;
+  /** The saved credential the proxy refused that it replaces, as read before it: only while so. */
+  replaces?: { id: string; ciphertext: string };
+  /** The answer of the call that finished waiting on it, for calls let through to wait on it too. */
+  outcome?: Record<string, unknown>;
 }
 
 export interface RunComputerContext {
