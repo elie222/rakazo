@@ -85,8 +85,11 @@ export function personalComposioConnections(context: AdapterContext) {
   );
 }
 
-export function personalSessionConnections(context: AdapterContext) {
-  const scopedIds = new Set(scopedAccounts(context).map(({ id }) => id));
+export function personalSessionConnections(
+  context: AdapterContext,
+  scoped = scopedAccounts(context),
+) {
+  const scopedIds = new Set(scoped.map(({ id }) => id));
   return personalComposioConnections(context).filter(({ id }) => !scopedIds.has(id));
 }
 
@@ -96,8 +99,7 @@ export function scopedAccountCallError(
 ): string | undefined {
   const scoped = scopedAccounts(context);
   if (scoped.length === 0) return undefined;
-  const scopedIds = new Set(scoped.map(({ id }) => id));
-  const connections = personalComposioConnections(context).filter(({ id }) => !scopedIds.has(id));
+  const connections = personalSessionConnections(context, scoped);
   const sharedToolkits = new Set(connections.map(({ externalId }) => composioSlugKey(externalId)));
   const toolkits = [...connections, ...scoped].map(({ externalId }) => externalId);
   const scopedOnly = scoped.find(
