@@ -35,7 +35,9 @@ import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCar
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
   LIVE_TOOL_STEP_WINDOW,
+  StandaloneThinkingActivity,
   StandaloneToolActivity,
+  ThinkingDisclosure,
   ToolActivityDisclosure,
   ToolOnlyNarration,
   ToolSteps,
@@ -175,7 +177,11 @@ export const MessageView = memo(function MessageView({
     message.role === "bot" &&
     message.blocks.length > 0 &&
     message.blocks.every(
-      (block) => block.kind === "text" || block.kind === "progress" || block.kind === "steps",
+      (block) =>
+        block.kind === "text" ||
+        block.kind === "progress" ||
+        block.kind === "steps" ||
+        block.kind === "thinking",
     );
   const isLive = message.id.startsWith("progress:");
   const quoteMessageId = message.id.includes(":") ? undefined : message.id;
@@ -337,6 +343,15 @@ export const MessageView = memo(function MessageView({
               dir="auto"
             >
               {visibleNarrationBlocks.map((block, i) => {
+                if (block.kind === "thinking") {
+                  return (
+                    <ThinkingDisclosure
+                      key={i}
+                      text={block.text}
+                      live={isLive && i === visibleNarrationBlocks.length - 1}
+                    />
+                  );
+                }
                 if (block.kind === "steps") {
                   return (
                     <ToolActivityDisclosure
@@ -389,6 +404,18 @@ export const MessageView = memo(function MessageView({
         )}
       >
         {blocks.map((block, i) => {
+          if (block.kind === "thinking" && shouldRenderToolCard(block, showToolActivity)) {
+            const trailingOnlyActivity = blocks
+              .slice(i + 1)
+              .every((later) => later.kind === "progress" && later.activity === true);
+            return (
+              <StandaloneThinkingActivity
+                key={i}
+                text={block.text}
+                live={isLive && trailingOnlyActivity}
+              />
+            );
+          }
           if (block.kind === "steps" && shouldRenderToolCard(block, showToolActivity)) {
             return (
               <StandaloneToolActivity

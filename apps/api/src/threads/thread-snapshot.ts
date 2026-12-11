@@ -303,7 +303,11 @@ function messagesWithLiveEvents(
   runs: NonNullable<Parameters<typeof projectMessages>[1]>,
 ) {
   const live = projectMessages(liveEvents, runs).filter((message) => {
-    if (message.blocks.some((block) => block.kind === "progress" || block.kind === "steps")) {
+    if (
+      message.blocks.some(
+        (block) => block.kind === "progress" || block.kind === "steps" || block.kind === "thinking",
+      )
+    ) {
       return true;
     }
     if (!message.id.startsWith("subagent:")) return false;
