@@ -81,14 +81,14 @@ describe("built-in tool bridge", () => {
     // list of operations so one call can make room and add, each with the fields its action needs
     // and an optional end, and edits
     // the Space's shared memory too, and says what stays out of memory and how to make room
-    // without abbreviating; shell says to open the bot's screen when a graphical program
+    // without abbreviating, and how to start a shared project page; shell says to open the bot's screen when a graphical program
     // finds no display; schedule_create takes an end date for a repeat or watch, so a limited
     // stretch is one routine; find_tool also finds apps, paid services and approval rule
     // suggestions; attach_file says to read a file the bot did not make before sending it; with
     // create_child_routine offered, schedule_create says a job in a teammate's area goes on that
     // teammate; find_tool's name index lists show_products; a watch can wait for a product page's
     // restock.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_540);
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_612);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",
