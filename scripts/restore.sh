@@ -86,6 +86,8 @@ if [[ -n "$STAGE" && -d "$STAGE/data" ]]; then
   fi
   mv "$STAGE/data" "$ROOT/data"
 fi
+# Put objects back before the application starts; any failure stops the restore here.
+node "$ROOT/scripts/s3-objects.mjs" restore "$SRC" --dotenv "$ROOT/.env"
 "${compose[@]}" up -d
 STOP_ON_FAILURE=0
 echo "Restore complete from $SRC"
