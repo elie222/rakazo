@@ -18,13 +18,16 @@ import {
   pluginSubmissionReviewedEmail,
 } from "@rakazo/auth";
 import type {
+  ApprovedPluginListing,
   IntegrationClaim,
   PluginMarketplaceEntry,
   PluginSubmission,
+  PluginSubmissionCounts,
   PluginSubmissionReview,
   PluginSubmissionStatus,
 } from "@rakazo/contracts";
 import {
+  APPROVED_PLUGINS_PATH,
   INTEGRATION_CLAIM_CONFIRM_PATH,
   INTEGRATION_CLAIMS_PATH,
   INTEGRATIONS_DIRECTORY_URL,
@@ -36,9 +39,12 @@ import {
   PluginSubmissionInputSchema,
   PluginSubmissionPreviewInputSchema,
   PluginSubmissionPreviewSchema,
+  pluginShareImagePath,
+  pluginSharePath,
 } from "@rakazo/contracts";
 import { ClientError, deadlineSignal, pluginCategory } from "@rakazo/core";
 import type { PluginSubmission as PluginSubmissionRow, Prisma, PrismaClient } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { readBoundedBody } from "../http/http-body.js";
@@ -46,6 +52,7 @@ import { throttleKey, windowCounter } from "../http/window-counter.js";
 import type { RouterDeps } from "../router.js";
 import { assertMcpRemoteEndpoint } from "./mcp-servers.js";
 import { rethrowUnlessPluginSourceFailed } from "./plugin-installs.js";
+import { pluginShareBadges, renderPluginShareImage } from "./plugin-share-image.js";
 
 const PLUGIN_REGISTRY = "Rakazo";
 const MAX_BODY_BYTES = 32 * 1024;
@@ -144,8 +151,10 @@ export function withListedServers(
   prisma: PrismaClient,
   fetcher: PluginRepoFetcher,
 ): PluginRepoFetcher {
-  return async (ref, signal) => {
-    if (!ref.gitUrl.startsWith(LISTED_SERVER_SOURCE)) return fetcher(ref, signal);
+  return async (ref, signal, options) => {
+    if (!ref.gitUrl.startsWith(LISTED_SERVER_SOURCE)) {
+      return options ? fetcher(ref, signal, options) : fetcher(ref, signal);
+    }
     const row = await prisma.pluginSubmission.findFirst({
       where: {
         id: ref.gitUrl.slice(LISTED_SERVER_SOURCE.length),
@@ -175,6 +184,9 @@ function emailMatchesWebsite(email: string, website: string): boolean {
 function websiteHost(website: string): string {
   return new URL(website).hostname.toLowerCase().replace(/^www\./, "");
 }
+
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -358,8 +370,7 @@ async function confirmedLinkedClaim(
 export function pluginSubmissionRoutes(
   deps: EmailDeps & {
     prisma: PrismaClient;
-    adminEmails: readonly string[];
-    webOrigin: string;
+    env: { adminEmails: readonly string[]; webOrigin: string; pluginShareCardsUrl?: string };
     clientIp: (c: Context) => string | undefined;
   },
 ) {
@@ -370,8 +381,8 @@ export function pluginSubmissionRoutes(
   const receipts = windowCounter(EMAIL_WINDOW_MS);
   const adminNotices = windowCounter(EMAIL_WINDOW_MS);
   const notifyAdmins = (row: PluginSubmissionRow) => {
-    const reviewUrl = new URL("/admin/plugins", deps.webOrigin).href;
-    for (const admin of deps.adminEmails) {
+    const reviewUrl = new URL("/admin/plugins", deps.env.webOrigin).href;
+    for (const admin of deps.env.adminEmails) {
       if (adminNotices(admin.trim().toLowerCase()) > ADMIN_NOTICES_PER_EMAIL_PER_DAY) continue;
       sendLater(deps, pluginSubmissionAdminEmail(admin, row, reviewUrl));
     }
@@ -515,7 +526,7 @@ export function pluginSubmissionRoutes(
     if (canSendEmail) {
       const locale = emailLocale(null, c.req.raw.headers);
       if (result.claim?.token) {
-        const url = new URL(INTEGRATION_CLAIM_CONFIRM_PATH, deps.webOrigin);
+        const url = new URL(INTEGRATION_CLAIM_CONFIRM_PATH, deps.env.webOrigin);
         url.searchParams.set("token", result.claim.token);
         sendLater(deps, integrationClaimConfirmEmail(email, url.href, locale));
       } else if (result.plugin) {
@@ -555,9 +566,56 @@ export function pluginSubmissionRoutes(
     return c.redirect(`${integrationPageUrl(row.claim)}claim/?confirmed`, 303);
   });
 
-  // The marketing site reads this when it builds; a few minutes of staleness is fine.
+  const cardsUrl = deps.env.pluginShareCardsUrl;
+  // Only a deployment with share cards has a card for each approved plugin.
+  const sharedPlugin = (id: string | undefined) =>
+    cardsUrl && id
+      ? deps.prisma.pluginSubmission.findFirst({
+          where: { id, status: "approved", pinnedSource: { not: null } },
+          select: { id: true, name: true },
+        })
+      : null;
+
+  app.get(pluginShareImagePath(":id"), async (c) => {
+    const plugin = await sharedPlugin(c.req.param("id"));
+    if (!plugin || !cardsUrl) return c.notFound();
+    const image = await renderPluginShareImage(cardsUrl, plugin.id, plugin.name);
+    return c.body(new Uint8Array(image), 200, {
+      "content-type": "image/jpeg",
+      "cache-control": "public, max-age=86400",
+    });
+  });
+
+  // Social sites read the card from this page; a person who opens it goes on to the directory.
+  app.get(pluginSharePath(":id"), async (c) => {
+    const plugin = await sharedPlugin(c.req.param("id"));
+    if (!plugin) return c.notFound();
+    const title = escapeHtml(`${plugin.name} is now on Rakazo`);
+    const url = escapeHtml(new URL(pluginSharePath(plugin.id), deps.env.webOrigin).href);
+    const image = escapeHtml(new URL(pluginShareImagePath(plugin.id), deps.env.webOrigin).href);
+    const directory = escapeHtml(INTEGRATIONS_DIRECTORY_URL);
+    return c.html(
+      `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>` +
+        `<meta property="og:type" content="website"><meta property="og:url" content="${url}">` +
+        `<meta property="og:title" content="${title}"><meta property="og:image" content="${image}">` +
+        '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">' +
+        `<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${image}">` +
+        `<meta http-equiv="refresh" content="0;url=${directory}"></head>` +
+        `<body><a href="${directory}">${title}</a></body></html>`,
+      200,
+      { "cache-control": "public, max-age=3600" },
+    );
+  });
+
+  // The marketing site reads these when it builds; a few minutes of staleness is fine.
   app.get(INTEGRATION_CLAIMS_PATH, async (c) =>
     c.json({ claims: await approvedIntegrationClaims(deps.prisma) }, 200, {
+      "cache-control": "public, max-age=300",
+    }),
+  );
+
+  app.get(APPROVED_PLUGINS_PATH, async (c) =>
+    c.json({ plugins: await approvedPublicPluginListings(deps.prisma) }, 200, {
       "cache-control": "public, max-age=300",
     }),
   );
@@ -576,6 +634,23 @@ export async function listPluginSubmissions(
     include: submissionRelations,
   });
   return rows.map(pluginSubmissionDto);
+}
+
+export async function countPluginSubmissions(
+  prisma: PrismaClient,
+): Promise<PluginSubmissionCounts> {
+  const rows = await prisma.pluginSubmission.groupBy({
+    by: ["status"],
+    where: { status: { in: ["pending", "approved", "rejected"] } },
+    _count: { _all: true },
+  });
+  const counts: PluginSubmissionCounts = { pending: 0, approved: 0, rejected: 0 };
+  for (const row of rows) {
+    if (row.status === "pending" || row.status === "approved" || row.status === "rejected") {
+      counts[row.status] = row._count._all;
+    }
+  }
+  return counts;
 }
 
 export async function reviewPluginSubmission(
@@ -640,32 +715,76 @@ export async function reviewPluginSubmission(
     where: { id: row.id },
     include: { integrationClaim: submissionRelations.integrationClaim },
   });
-  const claim = reviewed.integrationClaim;
-  const integrationUrl =
-    claim?.status === "approved" && claim.claim
-      ? integrationPageUrl(claim.claim)
-      : INTEGRATIONS_DIRECTORY_URL;
-  // The decision is saved: the author's language (English without an account) only shapes the email.
-  sendLater(
-    deps,
-    deps.prisma.user
-      .findUnique({ where: { email: row.email }, select: { locale: true } })
-      .catch(() => null)
-      .then((author) =>
-        pluginSubmissionReviewedEmail(
-          {
-            email: row.email,
-            name: row.name,
-            status,
-            reason,
-            claim: row.claim !== null,
-            integrationUrl,
-          },
-          emailLocale(author?.locale),
-        ),
-      ),
-  );
+  if (deps.email) {
+    try {
+      const built = await decisionEmail(deps, reviewed);
+      void deps.email.send(built).catch((e) => deps.onEmailError?.(e));
+    } catch (error) {
+      deps.onEmailError?.(error);
+    }
+  }
   return pluginSubmissionDto(reviewed);
+}
+
+type DecisionEmailDeps = Pick<RouterDeps, "prisma"> & {
+  env: Pick<RouterDeps["env"], "webOrigin" | "pluginShareCardsUrl">;
+};
+
+/** The author's decision email; an approved plugin's also offers its card to share and site badges. */
+async function decisionEmail(
+  deps: DecisionEmailDeps,
+  row: Prisma.PluginSubmissionGetPayload<{
+    include: { integrationClaim: typeof submissionRelations.integrationClaim };
+  }>,
+): Promise<TransactionalEmail> {
+  const approved = row.status === "approved";
+  const claim = row.integrationClaim;
+  const cardsUrl = deps.env.pluginShareCardsUrl;
+  // A deployment's cards that fail to load leave the email without them rather than unsent.
+  const badges =
+    approved && row.pinnedSource && cardsUrl
+      ? await bestEffort("load plugin share cards", pluginShareBadges(cardsUrl))
+      : undefined;
+  // The author's language (English without an account) only shapes the email.
+  const author = await deps.prisma.user
+    .findUnique({ where: { email: row.email }, select: { locale: true } })
+    .catch(() => null);
+  return pluginSubmissionReviewedEmail(
+    {
+      email: row.email,
+      name: row.name,
+      status: approved ? "approved" : "rejected",
+      reason: row.reason,
+      claim: row.claim !== null,
+      integrationUrl:
+        claim?.status === "approved" && claim.claim
+          ? integrationPageUrl(claim.claim)
+          : INTEGRATIONS_DIRECTORY_URL,
+      share: badges
+        ? {
+            page: new URL(pluginSharePath(row.id), deps.env.webOrigin).href,
+            image: new URL(pluginShareImagePath(row.id), deps.env.webOrigin).href,
+            badges,
+          }
+        : undefined,
+    },
+    emailLocale(author?.locale),
+  );
+}
+
+/** Sends an approved plugin's email again, such as after the email gains something to share. */
+export async function resendPluginApprovalEmail(
+  deps: DecisionEmailDeps & Pick<RouterDeps, "email">,
+  id: string,
+): Promise<string> {
+  const row = await deps.prisma.pluginSubmission.findFirst({
+    where: { id, status: "approved", pinnedSource: { not: null } },
+    include: { integrationClaim: submissionRelations.integrationClaim },
+  });
+  if (!row) throw new ClientError("NOT_FOUND", "No approved plugin submission has that id");
+  if (!deps.email) throw new ClientError("BAD_REQUEST", "This deployment sends no email");
+  await deps.email.send(await decisionEmail(deps, row));
+  return row.name;
 }
 
 /** Newest approval per repository and folder. */
@@ -699,6 +818,30 @@ export async function approvedPluginEntries(
         installedSource,
         hasConnector: row.hasConnector,
         skillCount: row.skillCount,
+      },
+    ];
+  });
+}
+
+/** The newest approved plugin per public URL slug, for the marketing site's directory. */
+async function approvedPublicPluginListings(
+  prisma: PrismaClient,
+): Promise<ApprovedPluginListing[]> {
+  const entries = await approvedPluginEntries(prisma);
+  const slugs = new Set<string>();
+  return entries.flatMap((entry) => {
+    if (!entry.name || slugs.has(entry.name)) return [];
+    slugs.add(entry.name);
+    return [
+      {
+        slug: entry.name,
+        name: entry.displayName,
+        description: entry.description,
+        logo: entry.logo,
+        website: entry.homepage,
+        category: entry.category,
+        hasConnector: entry.hasConnector,
+        skillCount: entry.skillCount,
       },
     ];
   });

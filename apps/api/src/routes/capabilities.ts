@@ -45,6 +45,7 @@ import {
 } from "../integrations/plugin-installs.js";
 import {
   approvedPluginEntries,
+  countPluginSubmissions,
   listPluginSubmissions,
   reviewPluginSubmission,
 } from "../integrations/plugin-submissions.js";
@@ -137,6 +138,10 @@ export function capabilitiesRoutes(ctx: RouterContext) {
       submissions: authed.marketplace.submissions.handler(async ({ context, input }) => {
         await requireAdmin(deps, context.actor.userId);
         return listPluginSubmissions(deps.prisma, input.status);
+      }),
+      submissionCounts: authed.marketplace.submissionCounts.handler(async ({ context }) => {
+        await requireAdmin(deps, context.actor.userId);
+        return countPluginSubmissions(deps.prisma);
       }),
       review: authed.marketplace.review.handler(async ({ context, input }) => {
         await requireAdmin(deps, context.actor.userId);
@@ -326,6 +331,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
             source: input.source,
             signal: context.signal,
             fetcher: deps.pluginRepoFetcher,
+            previewOnly: true,
           });
           for (const server of preview.mcpServers) {
             await assertMcpRemoteEndpoint(server.endpoint, deps);

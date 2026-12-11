@@ -21,6 +21,8 @@ const offering = z.strictObject({
   provider: id,
   modelId: id,
   price: price.optional(),
+  /** The model's name in pickers, for a model id that pins a host and would read as one. */
+  label: z.string().trim().min(1).max(80).optional(),
 });
 const configuration = z
   .strictObject({

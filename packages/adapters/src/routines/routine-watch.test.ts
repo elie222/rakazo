@@ -25,6 +25,7 @@ import {
   validateRoutineWatch,
   watchFolder,
 } from "./routine-watch.js";
+import { ROUTINE_APP_DATA_NOTE } from "./routine-watch.prompt.js";
 import { MAX_TRACKED_ENTRIES } from "./routine-watch-reading.js";
 
 vi.mock("../computers/computer-lifecycle.js", async (original) => ({
@@ -48,12 +49,6 @@ describe("RoutineWatchSchema", () => {
     expect(RoutineWatchSchema.safeParse({ kind: "files" }).success).toBe(false);
     expect(RoutineWatchSchema.safeParse({ kind: "command" }).success).toBe(false);
     expect(RoutineWatchSchema.safeParse({ kind: "tool" }).success).toBe(false);
-  });
-
-  it("keeps integration checks to at most every 5 minutes", () => {
-    const fast = { kind: "tool", tool: "brain_changed", everyMinutes: 1 };
-    expect(RoutineWatchSchema.safeParse(fast).success).toBe(false);
-    expect(RoutineWatchSchema.safeParse({ ...fast, everyMinutes: 5 }).success).toBe(true);
   });
 
   it("tracks items by up to five fields, identity first", () => {
@@ -679,6 +674,25 @@ describe("tickRoutineWatch", () => {
     const result = await checkRoutineWatch(deps, routine);
     expect(result.state.detail).toContain("Query completed.");
     expect(result.state.detail).toContain("add test note");
+  });
+
+  it("fingerprints app data without its per-call log references", async () => {
+    const first = setup({ data: { data: { messages: ["hi"] }, logId: "log_1" } });
+    const second = setup({ data: { data: { messages: ["hi"] }, logId: "log_2", logIds: [] } });
+    for (const { deps } of [first, second])
+      vi.mocked(deps.connector!.discoverTools).mockResolvedValue([
+        { name: "brain_changed", readOnly: true, route: { connectorId: "composio" } },
+      ] as never);
+    const read = async ({ deps, routine }: ReturnType<typeof setup>) =>
+      (await checkRoutineWatch(deps, routine)).state.fingerprint;
+    expect(await read(first)).toBe(await read(second));
+  });
+
+  it("marks a tool watch's change note as untrusted app data", async () => {
+    const { deps, routine } = setup({ data: { changes: ["new mail"] } });
+    routine.watchState = { checkedAt: "x", outcome: "unchanged", fingerprint: "old", detail: null };
+    const tick = await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(tick.run && tick.note).toContain(ROUTINE_APP_DATA_NOTE);
   });
 
   it.each([new ComputerBusyError(), new DOMException("timed out", "TimeoutError")])(

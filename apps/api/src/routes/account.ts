@@ -64,7 +64,12 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
-import { createAccessGrant, listAccessGrants, revokeAccessGrant } from "../auth/access-grants.js";
+import {
+  createAccessGrant,
+  listAccessGrants,
+  listCreditCodes,
+  revokeAccessGrant,
+} from "../auth/access-grants.js";
 import { requireAdmin } from "../auth/admins.js";
 import type { BillingService } from "../billing/billing.js";
 import {
@@ -82,6 +87,7 @@ import {
   voiceProviderFor,
   withVoiceConnection,
 } from "../calls/voice.js";
+import { createVoiceCatalogCache } from "../calls/voice-catalog-cache.js";
 import { accountVoiceCatalog, voiceCredentialLink } from "../calls/voice-model-connection.js";
 import {
   recordCreditsChoice,
@@ -89,6 +95,7 @@ import {
   startModelConnect,
 } from "../models/model-connect-analytics.js";
 import type { RouterDeps } from "../router.js";
+import { updaterRoutes } from "../updater/updater-routes.js";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, meDto, mergeStreams, withHeartbeats } from "./shared.js";
 
@@ -101,6 +108,7 @@ const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
 export function accountRoutes(ctx: RouterContext) {
   const { deps, os, authed } = ctx;
   const releaseFreshness = createReleaseFreshness({ revision: deps.env?.gitSha });
+  const voiceCatalogCache = createVoiceCatalogCache();
   const preferencesChanged = (userId: string) =>
     deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
 
@@ -252,6 +260,10 @@ export function accountRoutes(ctx: RouterContext) {
         await requireGrantAdmin(deps, context.actor);
         return listAccessGrants(deps.prisma);
       }),
+      codes: authed.accessGrants.codes.handler(async ({ context }) => {
+        await requireGrantAdmin(deps, context.actor);
+        return listCreditCodes(deps.prisma, deps.env.creditCodes, deps.env.webOrigin);
+      }),
       create: authed.accessGrants.create.handler(async ({ context, input }) => {
         await requireGrantAdmin(deps, context.actor);
         return createAccessGrant(deps.prisma, context.actor.userId, input);
@@ -397,17 +409,7 @@ export function accountRoutes(ctx: RouterContext) {
         );
       }),
     },
-    updater: {
-      status: authed.updater.status.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-      check: authed.updater.check.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-      apply: authed.updater.apply.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-    },
+    updater: updaterRoutes(ctx),
     approvalRules: {
       effective: authed.approvalRules.effective.handler(async ({ context }) => {
         const { target, rules, preference } = await readEffectiveApprovalRules(
@@ -549,12 +551,14 @@ export function accountRoutes(ctx: RouterContext) {
               if (
                 special
                   ? spaceChange === special ||
-                    (special === "preferences" && spaceChange === "memory")
+                    (special === "preferences" && spaceChange === "memory") ||
+                    (special === "deploymentModel" && spaceChange === "botTemplates")
                   : spaceChange !== "meetingCalendar" &&
                     spaceChange !== "nativeCalendar" &&
                     spaceChange !== "deviceWork" &&
                     spaceChange !== "pages" &&
                     spaceChange !== "deploymentModel" &&
+                    spaceChange !== "botTemplates" &&
                     spaceChange !== "preferences" &&
                     spaceChange !== "vault"
               )
@@ -800,6 +804,7 @@ export function accountRoutes(ctx: RouterContext) {
           ...input,
           signal: context.signal,
         });
+        voiceCatalogCache.clear();
         await preferencesChanged(context.actor.userId);
         return credential;
       }),
@@ -816,11 +821,20 @@ export function accountRoutes(ctx: RouterContext) {
           : await loadDefaultVoiceCredential(deps, context.actor, input.scope, context.signal);
         if (!row) return [];
         const provider = await voiceProviderFor(deps, row.cred.provider);
+        const language = input.language?.trim().toLowerCase() || undefined;
         return withVoiceConnection(row.cred.provider, row.linked, () =>
-          provider.listVoices(row.apiKey, voiceContext(context.actor, context.signal), {
-            language: input.language,
-            model: row.cred.speechModel || undefined,
-          }),
+          voiceCatalogCache.get(
+            ["voices", row.cred.provider, row.apiKey, row.cred.speechModel ?? "", language],
+            () =>
+              provider.listVoices(
+                row.apiKey,
+                voiceContext(context.actor, AbortSignal.timeout(20_000)),
+                {
+                  language: input.language,
+                  model: row.cred.speechModel || undefined,
+                },
+              ),
+          ),
         );
       }),
       models: authed.voice.models.handler(async ({ context, input }) => {
@@ -835,7 +849,12 @@ export function accountRoutes(ctx: RouterContext) {
         const provider = await voiceProviderFor(deps, row.cred.provider);
         if (!provider.listModels) return [];
         return withVoiceConnection(row.cred.provider, row.linked, () =>
-          provider.listModels!(row.apiKey, voiceContext(context.actor, context.signal)),
+          voiceCatalogCache.get(["models", row.cred.provider, row.apiKey], () =>
+            provider.listModels!(
+              row.apiKey,
+              voiceContext(context.actor, AbortSignal.timeout(20_000)),
+            ),
+          ),
         );
       }),
       prepare: authed.voice.prepare.handler(async ({ context, input }) =>

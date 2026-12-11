@@ -7,6 +7,7 @@ it("returns to integration setup, plugin admin, MCP sign-in and invite links onl
   expect(signInNext("/account-data/import")).toBe("/account-data/import");
   expect(signInNext("/account/api-keys")).toBe("/account/api-keys");
   expect(signInNext("/admin/plugins")).toBe("/admin/plugins");
+  expect(signInNext("/admin/templates")).toBe("/admin/templates");
   expect(signInNext("/onboarding/model")).toBe("/onboarding/model");
   expect(signInNext("/onboarding/model/../../app")).toBeNull();
   expect(signInNext("/mcp/oauth/callback?code=c&state=s")).toBe(

@@ -9,6 +9,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Organization } from "../../lib/spaces/organizations";
 import { AppRailLayout } from "./app-rail";
+import { SidebarHeader } from "./sidebar/sidebar-header";
 
 const organizations = vi.hoisted(() => ({
   list: [] as Organization[],
@@ -39,6 +40,26 @@ afterEach(async () => {
   delete window.rakazoDesktop;
 });
 
+const noop = () => undefined;
+const collapsedSidebarHeader = (
+  <SidebarHeader
+    mini
+    createMenuOpen={false}
+    setCreateMenuOpen={noop}
+    activityMode={false}
+    toggleActivityMode={noop}
+    setBotsSidebarCollapsedPref={noop}
+    bots={[]}
+    setMobileSidebarOpen={noop}
+    setPanel={noop}
+    navigate={noop}
+    openNewSection={noop}
+    setNewSpaceOpen={noop}
+    openAgentImport={noop}
+    setCreateBotOpen={noop}
+  />
+);
+
 async function render(path: string, apps: readonly WorkspaceAppDescriptor[]) {
   await act(async () =>
     root.render(
@@ -47,6 +68,7 @@ async function render(path: string, apps: readonly WorkspaceAppDescriptor[]) {
           <Routes>
             <Route element={<AppRailLayout apps={apps} />}>
               <Route path="/app" element={<p>chats</p>} />
+              <Route path="/app/collapsed" element={collapsedSidebarHeader} />
               <Route path="/app/mail" element={<p>mail</p>} />
               <Route path="/app/calendar" element={<p>calendar</p>} />
               <Route path="/app/board" element={<p>board</p>} />
@@ -129,18 +151,29 @@ it.each([
   window.rakazoDesktop = desktop;
   await render("/app", WORKSPACE_APPS);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
-  expect(rail.classList).toContain("pt-0.5");
+  expect(rail.classList).toContain("w-13");
+  expect(rail.classList).toContain("pt-2");
   expect(rail.classList).not.toContain("pt-5");
   const chats = rail.querySelector('a[aria-label="Chats"]')!;
-  expect(chats.classList).toContain("size-12");
-  expect(chats.classList).toContain("rounded-xl");
-  expect(chats.classList).not.toContain("size-9");
+  expect(chats.classList).toContain("size-9");
+  expect(chats.classList).toContain("rounded-lg");
+  expect(chats.classList).not.toContain("size-12");
 });
 
 it("clears the macOS window controls at the top of the rail", async () => {
   window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
   await render("/app", WORKSPACE_APPS);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
+  expect(rail.classList).toContain("w-18");
   expect(rail.classList).toContain("pt-5");
   expect(rail.querySelector('div.app-drag[aria-hidden="true"]')).not.toBeNull();
+});
+
+it("starts the collapsed bots sidebar level with the rail's first tile below the macOS window controls", async () => {
+  window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
+  await render("/app/collapsed", WORKSPACE_APPS);
+  const header = host
+    .querySelector('[data-testid="restore-bots-sidebar"]')!
+    .closest("div.app-drag")!;
+  expect(header.classList).toContain("pt-10");
 });

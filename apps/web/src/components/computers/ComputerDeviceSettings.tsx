@@ -175,11 +175,10 @@ export function ComputerDeviceSettings() {
           }
           control={
             <Button
-              variant="ghost"
+              variant="destructive-ghost"
               size="icon"
               aria-label={t`Remove ${device.name}`}
               disabled={pending}
-              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive active:bg-destructive/20 dark:hover:bg-destructive/20 dark:active:bg-destructive/30"
               onClick={() =>
                 change.run({
                   action: () => removeUserDevice(device.deviceId),
@@ -205,11 +204,10 @@ export function ComputerDeviceSettings() {
           }
           control={
             <Button
-              variant="ghost"
+              variant="destructive-ghost"
               size="icon"
               aria-label={t`Remove ${phone.name}`}
               disabled={pending}
-              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive active:bg-destructive/20 dark:hover:bg-destructive/20 dark:active:bg-destructive/30"
               onClick={() =>
                 change.run({
                   action: () => removeUserDevice(phone.deviceId),

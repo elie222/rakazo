@@ -211,7 +211,8 @@ export function ModelRoleSettings({
       billing: "",
     }),
     creditOfferingId: choice.creditOfferingId,
-    providerName: choice.creditOfferingId ? t`Rakazo credits` : choice.connectionName,
+    ...(choice.creditOfferingId ? { label: choice.label } : {}),
+    providerName: choice.creditOfferingId ? t`Included` : choice.connectionName,
     ...(choice.credentialId ? { credentialId: choice.credentialId } : {}),
   });
   // Grouped by the connection that runs them. Personal CLI connections can only run as the main
@@ -291,7 +292,7 @@ export function ModelRoleSettings({
       : [];
   const providerName = (choice: ModelRoleChoice) => {
     const named =
-      (choice.creditOfferingId ? t`Rakazo credits` : undefined) ||
+      (choice.creditOfferingId ? t`Included` : undefined) ||
       (choice.credentialId &&
         options.find((option) => option.credentialId === choice.credentialId)?.providerName);
     if (named) return named;
@@ -309,7 +310,15 @@ export function ModelRoleSettings({
       ? t`Included`
       : providerName(deployment)
     : undefined;
-  const modelLabel = (choice: ModelBackupChoice) => entryFor(choice)?.label ?? choice.modelId;
+  const usesOfferingLabel = (choice: ModelBackupChoice & { creditOfferingId?: string }) =>
+    Boolean(
+      choice.creditOfferingId ||
+        (choice === deployment && (role === "main" || settings?.deploymentIncluded)),
+    );
+  const modelLabel = (choice: ModelBackupChoice & { creditOfferingId?: string }) =>
+    (usesOfferingLabel(choice) ? entryFor(choice)?.offeringLabel : undefined) ??
+    entryFor(choice)?.label ??
+    choice.modelId;
   const busy = state.busy || state.stale || !settings;
   // Picks build their change from the settings loaded when they save, so a reload in flight
   // does not lock them; moves and removals use the rows on screen and wait for it.

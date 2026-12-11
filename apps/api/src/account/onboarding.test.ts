@@ -157,6 +157,37 @@ it("reads a request and a stored card that name no connector as the server's def
   });
 });
 
+it("marks an mcp_preset card connected only once the preset endpoint is connected", async () => {
+  const { deps, actor, tx } = fixture([]);
+  const installs: { source: string; secretId: string | null }[] = [];
+  Object.assign(deps.prisma, {
+    capabilityInstall: { findMany: vi.fn(async () => installs) },
+    mcpServer: { findMany: vi.fn(async () => []) },
+  });
+  const card = {
+    kind: "app_connect",
+    connectorId: "mcp_preset",
+    provider: "github",
+    name: "GitHub",
+    status: "pending",
+  };
+  tx.message.findMany = vi.fn(async () => [{ id: "cards", blocks: [card] }]) as never;
+
+  await markAppConnected(deps, actor, "bot", "github", "mcp_preset");
+  expect(tx.message.update).not.toHaveBeenCalled();
+
+  installs.push({ source: "https://api.githubcopilot.com/mcp/readonly", secretId: null });
+  await markAppConnected(deps, actor, "bot", "github", "mcp_preset");
+  expect(tx.message.update).not.toHaveBeenCalled();
+
+  installs[0]!.secretId = "secret-1";
+  await markAppConnected(deps, actor, "bot", "github", "mcp_preset");
+  expect(tx.message.update).toHaveBeenCalledWith({
+    where: { id: "cards" },
+    data: { blocks: [{ ...card, status: "connected" }] },
+  });
+});
+
 it("completes only the matching shared card when the personal account is also connected", async () => {
   const { deps, actor, tx } = fixture([
     { connectorId: "fixture", slug: "slack", name: "Slack", connected: true },

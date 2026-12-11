@@ -136,6 +136,7 @@ describe("sending files to another bot", () => {
       expect.objectContaining({
         message: "deploy this\n\nFiles on our shared computer:\n- bots/bot-coder/site",
         files: [],
+        hasSharedFiles: true,
       }),
     );
   });

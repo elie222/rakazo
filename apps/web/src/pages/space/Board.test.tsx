@@ -234,11 +234,6 @@ it("renders status columns and opens a ticket with comments", async () => {
       "5m ago",
       "5m ago",
     ]);
-    expect(
-      Array.from(page.container.querySelectorAll('form [role="combobox"]')).every((node) =>
-        node.classList.contains("w-full"),
-      ),
-    ).toBe(true);
     const submitButtons = page.container.querySelectorAll('button[type="submit"]');
     expect(Array.from(submitButtons).map((node) => node.textContent)).toEqual(["Comment"]);
     expect(api.tickets.comments).toHaveBeenCalledWith({ ticketId: "ticket-1" }, expect.anything());

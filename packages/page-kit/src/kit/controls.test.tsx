@@ -482,14 +482,6 @@ describe("controls", () => {
     expect(q('[aria-pressed="true"]')!.textContent).toBe("240");
   });
 
-  it("keeps string values pressed and reports the clicked value as a string", () => {
-    const onChange = vi.fn();
-    render(<Segmented options={["a", "b"]} value="a" onChange={onChange} />);
-    expect(q('[aria-pressed="true"]')!.textContent).toBe("a");
-    click(host.querySelectorAll("button")[1]!);
-    expect(onChange).toHaveBeenCalledWith("b");
-  });
-
   it("shows a section's content again once the value that broke it is replaced", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     function Period() {

@@ -1,5 +1,6 @@
 import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
-import type { ConnectionCatalogItem, MessageBlock } from "@rakazo/contracts";
+import type { ConnectionCatalogItem, McpSourcePreset, MessageBlock } from "@rakazo/contracts";
+import { MCP_PRESET_CONNECTOR_ID } from "@rakazo/core";
 import type * as db from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { connectApp } from "./connect-app.js";
@@ -195,5 +196,138 @@ describe("connected apps that need reconnecting", () => {
     });
     expect(stored).toHaveLength(1);
     expect(stored[0]?.blocks[0]).toMatchObject({ status: "pending" });
+  });
+});
+
+describe("built-in MCP presets", () => {
+  const githubPreset: McpSourcePreset = {
+    id: "github",
+    name: "GitHub",
+    description: "Read repositories, issues, and pull requests",
+    site: "https://github.com",
+    url: "https://api.githubcopilot.com/mcp/readonly",
+    featured: true,
+    credentialHelpUrl: "https://github.com/settings/personal-access-tokens/new",
+  };
+  const linearPreset: McpSourcePreset = {
+    id: "linear",
+    name: "Linear",
+    description: "Manage issues, projects, and cycles",
+    site: "https://linear.app",
+    url: "https://mcp.linear.app/mcp",
+    signIn: true,
+    featured: true,
+  };
+  const openPreset: McpSourcePreset = {
+    id: "open-docs",
+    name: "Open Docs",
+    description: "Search public documentation",
+    site: "https://docs.example.com",
+    url: "https://docs.example.com/mcp",
+    noAuth: true,
+  };
+
+  function presetFixture(
+    installs: { source: string; secretId: string | null }[] = [],
+    servers: { endpoint: string | null; secretId: string | null }[] = [],
+  ) {
+    const f = fixture([]);
+    Object.assign(f.deps.prisma, {
+      capabilityInstall: { findMany: vi.fn(async () => installs) },
+      mcpServer: { findMany: vi.fn(async () => servers) },
+    });
+    return f;
+  }
+
+  it("shows a preset card when no managed connector provider is configured", async () => {
+    const f = presetFixture();
+    const result = await connectApp(f.deps, [], f.context, f.target, "GitHub", "effect", [
+      githubPreset,
+    ]);
+    expect(result).toMatchObject({ status: "pending" });
+    expect(stored[0]?.blocks[0]).toMatchObject({
+      kind: "app_connect",
+      connectorId: MCP_PRESET_CONNECTOR_ID,
+      provider: "github",
+      name: "GitHub",
+      status: "pending",
+    });
+  });
+
+  it("treats an installed bearer preset as connected without posting a card", async () => {
+    const f = presetFixture([
+      { source: "https://api.githubcopilot.com/mcp/readonly", secretId: "secret-1" },
+    ]);
+    const result = await connectApp(f.deps, [], f.context, f.target, "github", "effect", [
+      githubPreset,
+    ]);
+    expect(result).toMatchObject({ status: "connected" });
+    expect(stored).toHaveLength(0);
+  });
+
+  it("asks for a token when a bearer preset is saved without one", async () => {
+    const endpoint = "https://api.githubcopilot.com/mcp/readonly";
+    for (const f of [
+      presetFixture([], [{ endpoint, secretId: null }]),
+      presetFixture([{ source: endpoint, secretId: null }]),
+    ]) {
+      stored.length = 0;
+      expect(
+        await connectApp(f.deps, [], f.context, f.target, "github", "effect", [githubPreset]),
+      ).toMatchObject({ status: "pending" });
+      expect(stored[0]?.blocks[0]).toMatchObject({ kind: "app_connect", provider: "github" });
+    }
+  });
+
+  it("treats a preset that needs no sign-in as connected without a secret", async () => {
+    for (const f of [
+      presetFixture([], [{ endpoint: openPreset.url!, secretId: null }]),
+      presetFixture([{ source: openPreset.url!, secretId: null }]),
+    ]) {
+      expect(
+        await connectApp(f.deps, [], f.context, f.target, "open-docs", "effect", [openPreset]),
+      ).toMatchObject({ status: "connected" });
+    }
+    expect(stored).toHaveLength(0);
+  });
+
+  it("requires a saved secret before treating an OAuth preset MCP server as connected", async () => {
+    const unsigned = presetFixture(
+      [],
+      [{ endpoint: "https://mcp.linear.app/mcp", secretId: null }],
+    );
+    expect(
+      await connectApp(unsigned.deps, [], unsigned.context, unsigned.target, "linear", "e1", [
+        linearPreset,
+      ]),
+    ).toMatchObject({ status: "pending" });
+    stored.length = 0;
+
+    const signedIn = presetFixture(
+      [],
+      [{ endpoint: "https://mcp.linear.app/mcp", secretId: "secret-1" }],
+    );
+    expect(
+      await connectApp(signedIn.deps, [], signedIn.context, signedIn.target, "linear", "e2", [
+        linearPreset,
+      ]),
+    ).toMatchObject({ status: "connected" });
+    expect(stored).toHaveLength(0);
+  });
+
+  it("prefers a managed provider entry over an MCP preset for the same app", async () => {
+    const f = presetFixture();
+    const managedProviders = [
+      {
+        describe: () => ({ id: "composio" }),
+        catalog: async () => [
+          { ...entry, connectorId: "composio", slug: "github", name: "GitHub" },
+        ],
+      },
+    ] as unknown as ManagedConnectorProvider[];
+    await connectApp(f.deps, managedProviders, f.context, f.target, "github", "effect", [
+      githubPreset,
+    ]);
+    expect(stored[0]?.blocks[0]).toMatchObject({ connectorId: "composio", provider: "github" });
   });
 });

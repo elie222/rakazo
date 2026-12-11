@@ -248,7 +248,7 @@ describe("tool completion audit", () => {
     installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
   });
 
-  it("logs each tool completion by name, outcome and duration without its content", async () => {
+  it("logs each tool completion with redacted failure errors and no result content", async () => {
     const append = vi.fn().mockResolvedValue(undefined);
     const sink = createTestSink();
     installLogger(createLogger({ service: "test", sinks: [sink] }));
@@ -274,7 +274,33 @@ describe("tool completion audit", () => {
         name: "mcp__notes__create",
         executionId: "call-2",
         durationMs: 3,
-        error: new Error("private failure detail"),
+        error: new Error("upstream failed with secret-value"),
+      },
+      ["secret-value"],
+    );
+    await appendToolCompletionAudit(
+      { events: { append } },
+      { spaceId: "space-1", threadId: "thread-1", botId: "bot-1", runId: "run-1" },
+      {
+        name: "request_secret",
+        executionId: "call-3",
+        durationMs: 2,
+        error: new Error("secret tool error detail"),
+      },
+    );
+
+    await appendToolCompletionAudit(
+      { events: { append } },
+      { spaceId: "space-1", threadId: "thread-1", botId: "bot-1", runId: "run-1" },
+      {
+        name: "shell",
+        executionId: "call-4",
+        durationMs: 5,
+        result: {
+          kind: "agent_tool_result",
+          content: [{ type: "text", text: "private stdout" }],
+          details: { exitCode: 127 },
+        },
       },
     );
 
@@ -294,9 +320,27 @@ describe("tool completion audit", () => {
         tool: "mcp__notes__create",
         "tool.outcome": "error",
         "tool.duration_ms": 3,
+        "tool.error": "upstream failed with [redacted]",
+      }),
+      expect.objectContaining({
+        message: "agent.tool.completed",
+        tool: "request_secret",
+        "tool.outcome": "error",
+        "tool.duration_ms": 2,
+      }),
+      expect.objectContaining({
+        message: "agent.tool.completed",
+        tool: "shell",
+        "tool.outcome": "error",
+        "tool.duration_ms": 5,
+        "tool.error": "exit code 127",
       }),
     ]);
-    expect(JSON.stringify(sink.events)).not.toMatch(/private|call-1|call-2/);
+    expect(sink.events[0]).not.toHaveProperty("tool.error");
+    expect(sink.events[2]).not.toHaveProperty("tool.error");
+    expect(JSON.stringify(sink.events)).not.toMatch(
+      /private|secret-value|secret tool error detail|call-1|call-2|call-3|call-4/,
+    );
     installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
   });
 
@@ -1581,6 +1625,7 @@ describe("userTurnInstructions", () => {
     "A bot and a subagent are different. Never use both for the same request.",
     "create_space proposes a new privacy boundary inside the current organization. Use it when the user asks to create a space or separate data between teams or projects. Never claim the space exists before the tool succeeds.",
     "spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create one or more bots, call spawn_bot once per requested bot and stop. Do not run_subagent to demo it. When the user asks you to set up a team, give each area of the work its own bot with spawn_bot and put that area's jobs in its prompt, instead of scheduling them on yourself.",
+    "When the user asks you to stop or start asking before an action, or never to use a tool or site again, offer that rule with suggest_approval_rule, not an instruction or memory; nothing changes until they approve its card.",
     'update_bot reads and changes your own settings: name (chat header and list label), description (the one-line public summary teammates see), private instructions (how you do your job), avatar, notifyOnFinish, dailyCheckIns (switch it off when the user asks you to stop checking in), model, thinkingLevel (how hard you reason; a standing request to think harder, or to answer faster, is a request to change it), readAloud, voice, replyMode, team chat listening and rules, memoryScope, and disableTools to turn built-in tools off. With bot_id it changes the name, description, color, picture (artifact_id), notifications and those settings of another bot in this space, plus its computer; set_child_instructions and set_child_bot_model change its instructions and model, and list_fleet with its bot_id reads its settings. Call update_bot with no fields to read your own, for example when asked which model you run. Change a setting only when the user asks for that change; a standing rule for how you work ("from now on", "always") is a request to add it to your instructions, not just to follow it now. When you have no instructions yet and your job becomes clear, set your name, description and instructions yourself. Never claim a change without the tool. Pass color for a hex or encoded shape, artifact_id for an image in this space, or use_attached_image when they attached a picture on this message.',
     "run_subagent delegates work independently and returns immediately. Use it for work another agent can complete. Its result comes back later; end your turn when nothing else needs doing, and remain available for new user messages. Wait for the needed results before giving a final answer, combine related results, and honor newer instructions or cancellation. Subagents can act under the applicable permissions and request approval in this chat.",
   ];

@@ -144,14 +144,22 @@ export function mountArtifactHttpRoutes(
       if (!actor) return c.json({ error: "Unauthorized" }, 401);
       const target = readTarget(c);
       if (!target) return c.json({ error: "Invalid artifact request." }, 400);
-      const { artifact, stream } = await runAsTenant(actor, async () =>
+      const { artifact, etag, stream } = await runAsTenant(actor, async () =>
         openArtifactStream(deps, actor, {
           ...target,
           artifactId: c.req.param("artifactId"),
           contextBotId: await contextBot(actor, target),
           signal: request.signal,
+          ifNoneMatch: c.req.header("if-none-match"),
         }),
       );
+      const cacheHeaders = {
+        "cache-control": "private, no-cache",
+        vary: "Cookie, Authorization",
+        "x-content-type-options": "nosniff",
+        etag,
+      };
+      if (!stream) return c.body(null, 304, cacheHeaders);
       // Storage reads after the handler returns, so each read re-enters the tenant scope. The
       // first one runs now, so a missing or undecryptable file answers with an error status.
       const iterator = stream[Symbol.asyncIterator]();
@@ -173,11 +181,10 @@ export function mountArtifactHttpRoutes(
       });
       return new Response(body, {
         headers: {
+          ...cacheHeaders,
           "content-type": artifact.mimeType,
           "content-disposition": "attachment",
-          "x-content-type-options": "nosniff",
           "content-security-policy": "default-src 'none'; sandbox",
-          "cache-control": "private, no-store",
         },
       });
     } catch (error) {

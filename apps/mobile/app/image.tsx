@@ -16,6 +16,8 @@ export default function ImageScreen() {
     mimeType?: string | string[];
     botId?: string | string[];
     groupId?: string | string[];
+    threadId?: string | string[];
+    messageId?: string | string[];
     gallery?: string | string[];
   }>();
   const groupId = first(params.groupId);
@@ -34,6 +36,8 @@ export default function ImageScreen() {
           mimeType: first(params.mimeType) || "image/png",
         }}
         gallery={parseImageArtifactGallery(params.gallery)}
+        threadId={first(params.threadId) || undefined}
+        messageId={first(params.messageId) || undefined}
         onClose={() => router.back()}
       />
     </SafeAreaProvider>

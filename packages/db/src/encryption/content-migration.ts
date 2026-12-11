@@ -100,15 +100,18 @@ const TABLES: TableSpec[] = [
   {
     model: "MeetingSession",
     delegate: "meetingSession",
-    columns: ["meetingUrl", "transcript"],
+    columns: ["meetingUrl", "transcript", "attendees"],
     json: false,
     scan: (cursor, limit) => Prisma.sql`
-      SELECT id, jsonb_build_array("meetingUrl", transcript) AS values, "spaceId", "userId" AS owner
-      FROM meeting_sessions WHERE id > ${cursor} AND ("meetingUrl" IS NOT NULL OR transcript IS NOT NULL)
+      SELECT id, jsonb_build_array("meetingUrl", transcript, attendees) AS values, "spaceId",
+        "userId" AS owner
+      FROM meeting_sessions WHERE id > ${cursor}
+        AND ("meetingUrl" IS NOT NULL OR transcript IS NOT NULL OR attendees IS NOT NULL)
       ORDER BY id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
       Prisma.sql`UPDATE meeting_sessions SET "meetingUrl" = ${row.meetingUrl as string | null},
-        transcript = ${typeof row.transcript === "string" ? row.transcript : null} WHERE id = ${id}`,
+        transcript = ${typeof row.transcript === "string" ? row.transcript : null},
+        attendees = ${typeof row.attendees === "string" ? row.attendees : null} WHERE id = ${id}`,
   },
   {
     model: "PhoneCall",
@@ -292,8 +295,9 @@ async function needsWork(
 ): Promise<boolean> {
   const ids = keyIds(table, row.values);
   if (mode === "decrypt") return ids.length > 0 || row.tokens === true;
-  const plaintext = row.values.some((value) =>
-    table.json ? jsonNeedsSealing(value) : !isCiphertext(value),
+  // An empty column has nothing to seal; rewrite() skips it as well.
+  const plaintext = row.values.some(
+    (value) => value != null && (table.json ? jsonNeedsSealing(value) : !isCiphertext(value)),
   );
   if (plaintext || row.tokens === false) return true;
   if (mode !== "reencrypt" || !row.spaceId) return false;
@@ -525,8 +529,10 @@ export async function contentEncryptionStatus(
       AND subject LIKE 'rkz1:%' AND "fromAddress" LIKE 'rkz1:%' AND "fromName" LIKE 'rkz1:%'))
       FROM bot_email_messages
     UNION ALL
-    SELECT 'meeting_sessions', count(*) FILTER (WHERE "meetingUrl" IS NOT NULL OR transcript IS NOT NULL),
-      count(*) FILTER (WHERE "meetingUrl" NOT LIKE 'rkz1:%' OR transcript NOT LIKE 'rkz1:%')
+    SELECT 'meeting_sessions',
+      count(*) FILTER (WHERE "meetingUrl" IS NOT NULL OR transcript IS NOT NULL OR attendees IS NOT NULL),
+      count(*) FILTER (WHERE "meetingUrl" NOT LIKE 'rkz1:%' OR transcript NOT LIKE 'rkz1:%'
+        OR attendees NOT LIKE 'rkz1:%')
       FROM meeting_sessions
     UNION ALL
     SELECT 'native_calendar_requests', count(*) FILTER (WHERE operation IS NOT NULL OR result IS NOT NULL),

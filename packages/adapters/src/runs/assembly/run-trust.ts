@@ -113,6 +113,10 @@ export function createRunTrustLoaders(
     }).then((rules) => rules as ActionApprovalRule[]);
     return approvalRulesPromise;
   };
+  // After the run itself changes a rule, later calls in this attempt read the rules again.
+  const forgetApprovalRules = () => {
+    approvalRulesPromise = undefined;
+  };
   let approvalModelPromise: Promise<EffectiveModelRole> | undefined;
   const loadApprovalModel = () =>
     (approvalModelPromise ??= modelCreditBillingEnabled(deps).then((includedApproval) =>
@@ -358,6 +362,7 @@ export function createRunTrustLoaders(
     );
   return {
     loadApprovalRules,
+    forgetApprovalRules,
     loadApprovalModel,
     loadAutoReviewPreference,
     loadOwnerWords,

@@ -39,15 +39,19 @@ import { routineComputerFingerprint } from "../../routines/routine-owner-compute
 import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
+  routineRestockNote,
 } from "../../routines/routine-watch.prompt.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
+import { fleetTools } from "../../tools/builtin-fleet.tool-definition.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
 import {
+  assertConnectorToolArgs,
   CATALOG_EXECUTE,
   catalogEntries,
   lazyCatalogTools,
   resolveCatalogCall,
 } from "../../tools/lazy-tool-catalog.js";
+import { approvalRuleCallArgs } from "../tools/run-tools-approval-rules.js";
 import type { TurnCheckpoint } from "../turn/turn-checkpoint.js";
 import { serializeTurnCheckpoint } from "../turn/turn-checkpoint.js";
 import { createRunExecutor } from "./executor.js";
@@ -89,6 +93,8 @@ type Effect = {
   runId?: string;
   spaceId?: string;
 };
+
+const ruleId = (rule: ActionApprovalRule) => (rule as ActionApprovalRule & { id?: string }).id;
 
 function fixture({
   name = "demo_get_item",
@@ -550,7 +556,21 @@ function fixture({
       ),
     },
     actionApprovalRule: { findMany: vi.fn(async () => (confirmationsOverride ? rules : [])) },
-    userActionApprovalRule: { findMany: vi.fn(async () => (confirmationsOverride ? [] : rules)) },
+    userActionApprovalRule: {
+      findMany: vi.fn(async () => (confirmationsOverride ? [] : [...rules])),
+      // Writes land in `rules`, so later reads in the run see them.
+      deleteMany: vi.fn(async ({ where }: { where: { id: string | { in: string[] } } }) => {
+        const ids = typeof where.id === "string" ? [where.id] : where.id.in;
+        const before = rules.length;
+        rules.splice(0, rules.length, ...rules.filter((rule) => !ids.includes(ruleId(rule) ?? "")));
+        return { count: before - rules.length };
+      }),
+      upsert: vi.fn(async ({ create }: { create: ActionApprovalRule }) => {
+        const row = { id: `rule-${rules.length + 1}`, ...create };
+        rules.push(row);
+        return row;
+      }),
+    },
     routine: {
       findMany: vi.fn(async () => routines),
       // Read before a schedule_update's card, as the update reads the routine it changes.
@@ -3516,6 +3536,33 @@ describe("HTTP watch creation approval", () => {
       expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
     },
   );
+  it("asks a person before a restock watch fetches a page, despite allow rules", async () => {
+    const f = fixture({
+      name: "schedule_create",
+      builtin: true,
+      autoReview: true,
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "schedule_create" }],
+    });
+    f.setCalls([
+      {
+        args: {
+          name: "Restock",
+          prompt: "Tell me",
+          watch: { kind: "restock", url: "https://Shop.Example.test/item", variant: "42" },
+        },
+        executionId: "call-1",
+      },
+    ]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
+    // The card and the stored effect name the address the gate checked.
+    expect(f.effects[0]?.request).toMatchObject({
+      watch: { kind: "restock", url: "https://shop.example.test/item", variant: "42" },
+    });
+  });
+
   it("asks a person about a new HTTP-watch destination in a webhook run", async () => {
     const f = fixture({
       name: "schedule_create",
@@ -3920,6 +3967,18 @@ describe("outbound destinations", () => {
     expect(pausedCard(f)).toMatchObject({
       actions: expect.arrayContaining([{ id: "always", label: "Always allow this tool" }]),
     });
+  });
+
+  it("treats a connector read like a write in a run a restock started", async () => {
+    reviewMock.mockReset();
+    reviewMock.mockResolvedValue({ decision: "ask", reason: "Unexpected lookup", model: "mock" });
+    const note = routineRestockNote("Blue", '"Look up item-1" is back in stock.');
+    const f = fixture({ autoReview: true, trigger: "routine", prompt: `Tell me.${note}` });
+    f.setCalls([{ args: { id: "item-1" }, executionId: "call-1" }]);
+    await f.run();
+    expect(reviewMock).toHaveBeenCalledTimes(1);
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
   });
 
   it.each([true, false])(
@@ -6705,5 +6764,349 @@ describe("Auto Review of actions on the bot's own computer after outside content
       ownComputerAction: true,
     });
     expect(isApprovalPausedResult(f.results[4])).toBe(true);
+  });
+});
+
+describe("suggest_approval_rule", () => {
+  const block = { change: "block", tool: "shell", reason: "You asked me to stop using it" };
+  const pausedCard = (f: ReturnType<typeof fixture>) =>
+    (f.pauseRunForInput.mock.calls as unknown as [{ blocks: Record<string, unknown>[] }][])[0]?.[0]
+      .blocks[0];
+  /** Approve the card, then call it again with the arguments the resumed run is told to use. */
+  async function apply(f: ReturnType<typeof fixture>, then: typeof block | null = null) {
+    f.effects[0]!.status = "approved";
+    f.storedRun.status = "running";
+    // The rule write locks the member's settings row.
+    f.prisma.$queryRaw.mockImplementation((async (...values: unknown[]) =>
+      String(values[0]).includes("space_members") ? [{ locked: 1 }] : []) as never);
+    const replay = {
+      name: "suggest_approval_rule",
+      args: approvalRuleCallArgs(f.effects[0]!.request) as Record<string, unknown>,
+      executionId: "call-2",
+    };
+    f.setCalls(then ? [replay, { name: "shell", args: then, executionId: "call-3" }] : [replay]);
+    await f.run();
+  }
+
+  it("asks even in Never ask, and the approved card saves exactly the rule it showed", async () => {
+    const f = fixture({ name: "suggest_approval_rule", builtin: true, skipApprovals: true });
+    f.setCalls([{ args: block, executionId: "call-1" }]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(pausedCard(f)).toMatchObject({ text: "Block “Shell”?" });
+    expect(String(pausedCard(f)?.detail)).toContain("Why: You asked me to stop using it");
+    expect(pausedCard(f)?.detailFormat).toBe("text");
+    expect(pausedCard(f)?.actions).toEqual([
+      { id: "allow", label: "Apply now" },
+      { id: "deny", label: "Deny" },
+    ]);
+    expect(f.prisma.userActionApprovalRule.upsert).not.toHaveBeenCalled();
+
+    // Without a checkpoint the resumed run calls the tool again, so the call must fit its schema.
+    const schema = fleetTools.find((tool) => tool.name === "suggest_approval_rule")!.inputSchema;
+    expect(() =>
+      assertConnectorToolArgs(schema, approvalRuleCallArgs(f.effects[0]!.request) as never),
+    ).not.toThrow();
+    await apply(f);
+    expect(f.prisma.userActionApprovalRule.upsert).toHaveBeenCalledOnce();
+    expect(f.prisma.userActionApprovalRule.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: { userId: "user-1", effect: "deny", matchKind: "tool", matchValue: "shell" },
+      }),
+    );
+    expect(f.results.at(-1)).toEqual({ saved: true, change: "block" });
+  });
+
+  it("blocks the tool for the rest of the run that applied the rule", async () => {
+    const f = fixture({ name: "suggest_approval_rule", builtin: true, skipApprovals: true });
+    f.setCalls([{ args: block, executionId: "call-1" }]);
+    await f.run();
+    await apply(f, { command: "date" } as never);
+    expect(JSON.stringify(f.results.at(-1))).toContain("blocked");
+  });
+
+  it("removes the rule the card showed", async () => {
+    const rules = [
+      { id: "rule-1", effect: "always_allow", matchKind: "tool", matchValue: "shell" },
+    ];
+    const f = fixture({ name: "suggest_approval_rule", builtin: true, rules: rules as never });
+    f.setCalls([{ args: { change: "remove", tool: "shell" }, executionId: "call-1" }]);
+    await f.run();
+    expect(pausedCard(f)).toMatchObject({ text: "Remove your rule for “Shell”?" });
+    expect(String(pausedCard(f)?.detail)).toContain("Now: your rule allows it without asking");
+    await apply(f);
+    expect(rules).toEqual([]);
+    expect(f.results.at(-1)).toEqual({ saved: true, change: "remove" });
+  });
+
+  it("saves nothing when the rules changed after the card was shown", async () => {
+    const rules = [
+      { id: "rule-1", effect: "always_allow", matchKind: "tool", matchValue: "shell" },
+    ];
+    const f = fixture({ name: "suggest_approval_rule", builtin: true, rules: rules as never });
+    f.setCalls([{ args: { change: "remove", tool: "shell" }, executionId: "call-1" }]);
+    await f.run();
+    rules[0]!.effect = "deny";
+    await apply(f);
+    expect(rules).toHaveLength(1);
+    expect(JSON.stringify(f.results.at(-1))).toContain("changed after the card was shown");
+  });
+
+  it("checks the card against the account rule only while holding that rule's lock", async () => {
+    const f = fixture({ name: "suggest_approval_rule", builtin: true });
+    f.setCalls([{ args: block, executionId: "call-1" }]);
+    await f.run();
+    await apply(f);
+    const { invocationCallOrder } = f.prisma.$queryRaw.mock;
+    const calls = f.prisma.$queryRaw.mock.calls as unknown as unknown[][];
+    const orderOf = (text: string) =>
+      invocationCallOrder[calls.findIndex((call) => JSON.stringify(call).includes(text))]!;
+    // The write's transaction opens with the settings lock; its first rule read is the check.
+    const check = f.prisma.userActionApprovalRule.findMany.mock.invocationCallOrder.find(
+      (order) => order > orderOf("space_members"),
+    );
+    expect(orderOf("approval-rule:")).toBeLessThan(check!);
+  });
+
+  it.each([
+    [{ change: "block" }, "new routines that watch this site. Browser pages are not affected"],
+    [{ change: "allow" }, "the review of browser pages on it. Routines that watch it still ask"],
+    [{ change: "ask" }, "Browser pages are not affected"],
+  ])("says what a %j site rule does at the gate", async (args, tail) => {
+    const f = fixture({ name: "suggest_approval_rule", builtin: true });
+    f.setCalls([{ args: { ...args, site: "example.com" }, executionId: "call-1" }]);
+    await f.run();
+    const lines = String(pausedCard(f)?.detail).split("\n");
+    expect(lines.filter((line) => line.startsWith("Covers:"))).toHaveLength(1);
+    expect(lines.find((line) => line.startsWith("Covers:"))).toContain(tail);
+  });
+
+  it("says what removing a site rule undoes", async () => {
+    const rules = [
+      { id: "rule-1", effect: "always_allow", matchKind: "site", matchValue: "example.com" },
+    ];
+    const f = fixture({ name: "suggest_approval_rule", builtin: true, rules: rules as never });
+    f.setCalls([{ args: { change: "remove", site: "example.com" }, executionId: "call-1" }]);
+    await f.run();
+    expect(String(pausedCard(f)?.detail)).toContain(
+      "Covers: fetching, paid requests, routines that watch this site and browser page review.",
+    );
+  });
+
+  it("saves nothing when the space switched to Never ask after the card was shown", async () => {
+    const f = fixture({ name: "suggest_approval_rule", builtin: true });
+    f.setCalls([{ args: { change: "ask", tool: "shell" }, executionId: "call-1" }]);
+    await f.run();
+    f.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+    });
+    await apply(f);
+    expect(f.prisma.userActionApprovalRule.upsert).not.toHaveBeenCalled();
+    expect(JSON.stringify(f.results.at(-1))).toContain("changed after the card was shown");
+  });
+
+  it("refuses allowing, asking or removing a rule when a fresh read says Never ask", async () => {
+    for (const args of [
+      { change: "allow", tool: "shell" },
+      { change: "ask", tool: "shell" },
+      { change: "remove", tool: "shell" },
+    ]) {
+      const rules = [
+        { id: "rule-1", effect: "require_approval", matchKind: "tool", matchValue: "shell" },
+      ];
+      const f = fixture({ name: "suggest_approval_rule", builtin: true, rules: rules as never });
+      // The run's cached preference says Ask; only the read made with the rules says Never ask.
+      const transaction = f.prisma.$transaction.getMockImplementation() as (
+        action: unknown,
+        options?: { isolationLevel?: string },
+      ) => Promise<unknown>;
+      f.prisma.$transaction.mockImplementation((async (
+        action: unknown,
+        options?: { isolationLevel?: string },
+      ) => {
+        if (options?.isolationLevel === "RepeatableRead")
+          f.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValueOnce({
+            enabled: false,
+            skipApprovals: true,
+          });
+        return transaction(action, options);
+      }) as never);
+      f.setCalls([{ args, executionId: "call-1" }]);
+      await f.run();
+      expect(JSON.stringify(f.results[0])).toContain("only a block rule takes effect");
+      expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses applying a removal of an allow rule after the switch to Never ask, but still removes a block", async () => {
+    const allow = [
+      { id: "rule-1", effect: "always_allow", matchKind: "tool", matchValue: "shell" },
+    ];
+    const stale = fixture({ name: "suggest_approval_rule", builtin: true, rules: allow as never });
+    stale.setCalls([{ args: { change: "remove", tool: "shell" }, executionId: "call-1" }]);
+    await stale.run();
+    stale.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+    });
+    await apply(stale);
+    expect(allow).toHaveLength(1);
+    expect(JSON.stringify(stale.results.at(-1))).toContain("changed after the card was shown");
+
+    const denied = [{ id: "rule-2", effect: "deny", matchKind: "tool", matchValue: "shell" }];
+    const f = fixture({
+      name: "suggest_approval_rule",
+      builtin: true,
+      skipApprovals: true,
+      rules: denied as never,
+    });
+    f.setCalls([{ args: { change: "remove", tool: "shell" }, executionId: "call-1" }]);
+    await f.run();
+    await apply(f);
+    expect(denied).toEqual([]);
+    expect(f.results.at(-1)).toEqual({ saved: true, change: "remove" });
+  });
+
+  it("takes the account's approvals lock before reading the mode it applies under", async () => {
+    const f = fixture({ name: "suggest_approval_rule", builtin: true });
+    f.setCalls([{ args: block, executionId: "call-1" }]);
+    await f.run();
+    await apply(f);
+    const { invocationCallOrder } = f.prisma.$queryRaw.mock;
+    const calls = f.prisma.$queryRaw.mock.calls as unknown as unknown[][];
+    const locked = (text: string) =>
+      calls.findIndex((call) => JSON.stringify(call[0]).includes(text));
+    expect(locked("space_members")).toBeGreaterThanOrEqual(0);
+    expect(locked("space_members")).toBeLessThan(locked("approval-account"));
+    expect(locked("approval-account")).toBeLessThan(locked("approval-rule"));
+    // The gate reads the run's cached mode before the transaction; the read the rule is checked
+    // against is the first one after the member's settings are locked.
+    const readsInTransaction =
+      f.prisma.userActionAutoReviewPreference.findUnique.mock.invocationCallOrder.filter(
+        (order) => order > invocationCallOrder[locked("space_members")]!,
+      );
+    expect(readsInTransaction.length).toBeGreaterThan(0);
+    expect(invocationCallOrder[locked("approval-account")]).toBeLessThan(
+      Math.min(...readsInTransaction),
+    );
+  });
+
+  it.each(["ask_user", "request_takeover"])(
+    "refuses a rule for %s, which never reaches the approval gate",
+    async (tool) => {
+      const f = fixture({ name: "suggest_approval_rule", builtin: true });
+      f.setCalls([{ args: { change: "block", tool }, executionId: "call-1" }]);
+      await f.run();
+      expect(JSON.stringify(f.results[0])).toContain("approval rules do not apply");
+      expect(f.effects).toEqual([]);
+    },
+  );
+
+  it("refuses a looser rule once outside content entered the run, but not a stricter one", async () => {
+    const loosen = fixture({ name: "suggest_approval_rule", builtin: true });
+    loosen.claimedOutsideSteering(true);
+    loosen.setCalls([{ args: { change: "allow", tool: "shell" }, executionId: "call-1" }]);
+    await loosen.run();
+    expect(JSON.stringify(loosen.results[0])).toContain("outside content");
+    expect(loosen.effects).toEqual([]);
+
+    const tighten = fixture({ name: "suggest_approval_rule", builtin: true });
+    tighten.claimedOutsideSteering(true);
+    tighten.setCalls([{ args: block, executionId: "call-1" }]);
+    await tighten.run();
+    expect(tighten.pauseRunForInput).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [false, { change: "allow", tool: "set_child_instructions" }, "asks every time"],
+    [false, { change: "allow", tool: "no_such_tool" }, "not a tool this bot has"],
+    [false, { change: "remove", site: "example.com" }, "Nothing to change"],
+    [false, { change: "block", site: "mailto:someone@example.com" }, "not a web address"],
+    [true, { change: "ask", tool: "shell" }, "only a block rule takes effect"],
+    [true, { change: "remove", site: "example.com" }, "only a block rule takes effect"],
+  ])("refuses %j %j without a card", async (skipApprovals, args, error) => {
+    const f = fixture({ name: "suggest_approval_rule", builtin: true, skipApprovals });
+    f.setCalls([{ args, executionId: "call-1" }]);
+    await f.run();
+    expect(JSON.stringify(f.results[0])).toContain(error);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+  });
+
+  const appAction = {
+    name: "demo_send_message__account",
+    route: {
+      connectorId: "demo",
+      resourceId: "resource-1",
+      toolName: "demo_send_message",
+      connectionId: "work",
+    },
+  };
+
+  it("saves an app action under the key its app permissions use", async () => {
+    const f = fixture(appAction);
+    f.setCalls([
+      {
+        name: "suggest_approval_rule",
+        args: { change: "block", tool: appAction.name },
+        executionId: "call-1",
+      },
+    ]);
+    await f.run();
+    await apply(f);
+    expect(f.prisma.userActionApprovalRule.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          effect: "deny",
+          matchValue: 'app-tool/["demo","resource-1","demo_send_message"]',
+        }),
+      }),
+    );
+  });
+
+  it("never suggests allowing an app action that asks every time", async () => {
+    const f = fixture({
+      name: "mcp__files__resume",
+      route: {
+        connectorId: "mcp",
+        resourceId: "files",
+        toolName: "mcp__files__resume",
+        connectionId: "work",
+      },
+    });
+    f.setCalls([
+      {
+        name: "suggest_approval_rule",
+        args: { change: "allow", tool: "mcp__files__resume" },
+        executionId: "call-1",
+      },
+    ]);
+    await f.run();
+    expect(JSON.stringify(f.results[0])).toContain("asks every time");
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+  });
+
+  it("leaves a rule under the action's plain name, which other apps share, to Settings", async () => {
+    const rules = [
+      { id: "rule-1", effect: "deny", matchKind: "tool", matchValue: "demo_send_message" },
+    ];
+    const f = fixture({ ...appAction, rules: rules as never });
+    f.setCalls([
+      {
+        name: "suggest_approval_rule",
+        args: { change: "allow", tool: appAction.name },
+        executionId: "call-1",
+      },
+    ]);
+    await f.run();
+    expect(JSON.stringify(f.results[0])).toContain("also covers other apps");
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(rules).toHaveLength(1);
+  });
+
+  it.each(["routine", "webhook"])("is not offered on %s runs", async (trigger) => {
+    const f = fixture({ name: "suggest_approval_rule", builtin: true, trigger });
+    await f.run();
+    expect(f.offeredTools()).not.toContain("suggest_approval_rule");
   });
 });

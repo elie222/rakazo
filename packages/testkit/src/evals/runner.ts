@@ -140,6 +140,7 @@ export async function runTrial(
   const runSteps = new Map<string, number>();
   /** How many tool calls had been observed when each step began. */
   const stepFirstCall: number[] = [];
+  let createdIntroFirstCall = 0;
   const setupRunIds = new Set<string>();
   const actors: EvalActor[] = [];
   let pendingApproval: Evidence["pendingApproval"] = null;
@@ -266,7 +267,16 @@ export async function runTrial(
       });
       if (!signup.ok) throw new EvalFailure("harness", `Fixture signup failed (${signup.status})`);
       cookie = sessionCookieHeader(signup);
-      if (!options.deploymentModel) await rpc(app, cookie, "models/connect", options.connection);
+      const runsCreatedIntro = scenario.steps.some((step) => "createdIntro" in step);
+      if (runsCreatedIntro && scenario.privateChat)
+        throw new EvalFailure("harness", "A createdIntro case cannot use privateChat");
+      if (!options.deploymentModel)
+        await rpc(
+          app,
+          cookie,
+          "models/connect",
+          runsCreatedIntro ? { ...options.connection, makeDefault: true } : options.connection,
+        );
       // Added the way a person adds a remote MCP server: an endpoint and a bearer token.
       for (const [index, service] of apps.entries())
         await rpc(app, cookie, "mcp/servers/create", {
@@ -282,12 +292,14 @@ export async function runTrial(
           provider,
           displayName: provider,
         });
+      createdIntroFirstCall = handles?.toolCallObservations?.length ?? 0;
       const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
-        name: "Assistant",
+        name: scenario.botSetup?.name ?? "Assistant",
         title: "",
-        description: scenario.group?.roles?.Assistant ?? "",
-        instructions: scenario.group?.instructions?.Assistant ?? "",
-        notifyOnFinish: wakesRoutines(scenario),
+        description: scenario.botSetup?.description ?? scenario.group?.roles?.Assistant ?? "",
+        instructions:
+          scenario.botSetup?.instructions ?? scenario.group?.instructions?.Assistant ?? "",
+        notifyOnFinish: scenario.botSetup?.notifyOnFinish ?? wakesRoutines(scenario),
       });
       botId = bot.id;
       const persistedBot = await prisma.bot.findUniqueOrThrow({
@@ -296,16 +308,17 @@ export async function runTrial(
       });
       // Register before discard so a timeout still reaches cleanupActors.
       actors.push({ botId, cookie, ...persistedBot });
-      await discardBotIntroRun(trial, cookie, botId);
+      if (!runsCreatedIntro) await discardBotIntroRun(trial, cookie, botId);
       // Seeded history goes into the shared chat, which a private bot's members never see.
       if (scenario.privateChat && scenario.history)
         throw new EvalFailure("harness", "A private chat case cannot seed history");
-      await rpc(app, cookie, "bots/update", {
-        botId,
-        ...botModel,
-        replyMode: options.replyMode,
-        ...(scenario.privateChat ? { conversationMode: "private" } : {}),
-      });
+      if (!runsCreatedIntro)
+        await rpc(app, cookie, "bots/update", {
+          botId,
+          ...botModel,
+          replyMode: options.replyMode,
+          ...(scenario.privateChat ? { conversationMode: "private" } : {}),
+        });
       if (scenario.botEmail) {
         // Trials share the database, so an earlier trial's bot may hold the name.
         await prisma.botEmailAddress.deleteMany({ where: { name: EVAL_BOT_EMAIL_NAME } });
@@ -327,7 +340,7 @@ export async function runTrial(
         });
       }
       // Direct synthetic fixture state, so setup never depends on the behavior under test.
-      if (scenario.botSetup)
+      if (scenario.botSetup && !runsCreatedIntro)
         await prisma.bot.update({ where: { id: botId }, data: scenario.botSetup });
       if (scenario.botMemory) {
         const documents = await rpc<Array<{ id: string; path: string }>>(
@@ -730,7 +743,10 @@ export async function runTrial(
     };
     let settingsBefore = EMPTY_SETTINGS;
     for (const [stepIndex, step] of scenario.steps.entries()) {
-      stepFirstCall[stepIndex] = handles.toolCallObservations?.length ?? 0;
+      stepFirstCall[stepIndex] =
+        "createdIntro" in step
+          ? createdIntroFirstCall
+          : (handles.toolCallObservations?.length ?? 0);
       // Each step waits for its run to finish, so a wake's shifted clock ends with its step.
       clockShiftMs = 0;
       if (Date.now() >= deadline) throw new EvalFailure("incomplete", "Trial time budget exceeded");
@@ -776,6 +792,17 @@ export async function runTrial(
             where: { id: runId },
             select: { sourceMessageId: true },
           }));
+      } else if ("createdIntro" in step) {
+        runId = await poll(
+          async () =>
+            (
+              await prisma.run.findFirst({
+                where: { botId, trigger: "created", id: { notIn: runIds } },
+                orderBy: { createdAt: "desc" },
+              })
+            )?.id,
+          deadline,
+        );
       } else if ("fromMember" in step) {
         const memberId = group?.memberIds.get(step.fromMember);
         if (!group || !memberId)

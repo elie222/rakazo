@@ -328,6 +328,25 @@ describe("connectionModelSettings", () => {
     expect(connectionModelSettings(secret, "zai", "glm-5.3")).toEqual({ maxTokens: 2_048 });
   });
 
+  it("lets a plan's default offering pinned to one host read images", () => {
+    const router = parseModelSecret(
+      JSON.stringify({
+        kind: "openai_compatible",
+        baseUrl: "https://router.example/v1",
+        apiKey: KEY,
+      }),
+    );
+    const settings = connectionModelSettings(
+      router,
+      "openai-compatible",
+      "example-host/example-model",
+    );
+    expect(settings.images).toBe(true);
+    expect(
+      modelAcceptsImageInput("openai-compatible", "example-host/example-model", settings.images),
+    ).toBe(true);
+  });
+
   it("keeps the catalog's image and thinking answer for models it knows", () => {
     const secret = withModelSettings(parseModelSecret(KEY), "glm-5.3", {
       images: true,

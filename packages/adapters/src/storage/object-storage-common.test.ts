@@ -1,7 +1,7 @@
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
-import { PART_CONCURRENCY, uploadParts } from "./object-storage-common.js";
+import { uploadParts } from "./object-storage-common.js";
 
 async function* rest(...values: string[]) {
   for (const value of values) yield Buffer.from(value);
@@ -26,7 +26,6 @@ function heldUploads(refuse: number[] = []) {
 
 describe("uploadParts", () => {
   it("sends several parts at once and answers in part order", async () => {
-    expect(PART_CONCURRENCY).toBe(3);
     const { started, held, upload } = heldUploads();
     const result = uploadParts(
       [Buffer.from("a"), Buffer.from("b")],

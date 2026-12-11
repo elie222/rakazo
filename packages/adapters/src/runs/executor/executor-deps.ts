@@ -11,6 +11,7 @@ import type {
   ManagedConnectorProvider,
   MediaGenerationProvider,
   MemoryStore,
+  MessagingSurface,
   NotificationProvider,
   PaidServiceProvider,
   PaymentWalletProvider,
@@ -21,7 +22,7 @@ import type {
   TransactionalEmailProvider,
   WebProvider,
 } from "@rakazo/adapter-kit";
-import type { LabFeature } from "@rakazo/contracts";
+import type { LabFeature, McpSourcePreset } from "@rakazo/contracts";
 import type { PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
 import type {
   CloudAgentConnection,
@@ -60,6 +61,8 @@ export interface ExecutorDeps {
     managed(id: string): ManagedConnectorProvider | undefined;
     managedProviders?(): ManagedConnectorProvider[];
   };
+  /** Built-in MCP presets this deployment can connect, offered alongside managed app catalogs. */
+  mcpSourcePresets?: () => Promise<McpSourcePreset[]>;
   secrets: string[];
   secretStore: SecretStore;
   billingEnabled?: boolean;
@@ -96,6 +99,8 @@ export interface ExecutorDeps {
     ): Promise<boolean>;
     /** Names of the chat apps people can connect on this deployment. */
     chatApps?(): string[];
+    /** The chat apps themselves, for the tools that act in a team chat conversation. */
+    surface?: MessagingSurface;
   };
   /** Sends what runs say to the chat apps their turns came from; absent without one. */
   messagingDelivery?: MessagingDelivery;

@@ -19,24 +19,18 @@ import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import type { DataTag, QueryFunction, QueryKey } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import {
-  AccessibilityInfo,
-  ActivityIndicator,
-  Keyboard,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { AccessibilityInfo, Keyboard, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LimitField } from "../../components/models/model-connection-fields";
 import { createModelsStyles } from "../../components/models/model-connection-styles";
 import { NativeActionButton } from "../../components/native/native-action-button";
-import { NativeSwitch } from "../../components/native/native-switch";
+import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import type { MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
-import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { formRead, queryClient, targetRpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -101,7 +95,6 @@ export default function ModelSettingsScreen() {
 
 function ModelSettingsForm(route: ModelRoute) {
   const { credentialId, modelId, spaceId } = route;
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createModelsStyles);
   const router = useRouter();
   const { t } = useLingui();
@@ -182,11 +175,7 @@ function ModelSettingsForm(route: ModelRoute) {
   if (!loaded || !form) {
     return (
       <SafeAreaView edges={["bottom"]} style={[styles.screen, styles.centered]}>
-        {error ? (
-          <Text style={styles.error}>{error}</Text>
-        ) : (
-          <ActivityIndicator color={native.secondaryLabel} />
-        )}
+        {error ? <Text style={styles.error}>{error}</Text> : <LoadingIndicator />}
       </SafeAreaView>
     );
   }
@@ -234,80 +223,71 @@ function ModelSettingsForm(route: ModelRoute) {
   }
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
-        style={sideInsets}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardDismissMode="on-drag"
-        keyboardShouldPersistTaps="handled"
-      >
-        <LimitField
-          label={t`Context limit`}
-          value={fields.contextWindow}
-          onChangeText={(contextWindow) => update({ contextWindow })}
-          maxLength={String(MAX_MODEL_CONTEXT_WINDOW).length}
-          placeholder={defaults.contextWindow?.toString()}
-          busy={pending}
-        />
-        <LimitField
-          label={t`Maximum output tokens`}
-          value={fields.maxTokens}
-          onChangeText={(maxTokens) => update({ maxTokens })}
-          maxLength={String(MAX_MODEL_MAX_TOKENS).length}
-          placeholder={defaults.maxTokens?.toString()}
-          busy={pending}
-        />
-        {capabilities ? (
-          <View style={[styles.card, { marginTop: 12 }]}>
-            <View style={styles.modelRow}>
-              <Text style={styles.modelLabel}>{t`Supports images`}</Text>
-              <NativeSwitch
-                accessibilityLabel={t`Supports images`}
-                value={fields.images}
-                onValueChange={(images) => update({ images })}
-                disabled={pending}
-              />
-            </View>
-            <MenuPicker
-              label={t`Thinking`}
-              choices={thinkingLevels.map((level) => ({
-                key: level,
-                label: thinkingLevelLabel(level),
-              }))}
-              value={fields.thinkingLevel}
-              onChange={(thinkingLevel) =>
-                update({ thinkingLevel: thinkingLevel as ThinkingLevel })
-              }
-              disabled={pending}
-            />
-          </View>
-        ) : null}
-        {fields.images ? (
-          <LimitField
-            label={t`Maximum images per request`}
-            value={fields.maxImagesPerPrompt}
-            onChangeText={(maxImagesPerPrompt) => update({ maxImagesPerPrompt })}
-            maxLength={4}
-            busy={pending}
-          />
-        ) : null}
-        {modelHasOwnSettings(credential, modelId) ? (
-          <NativeActionButton
+    <SettingsScreen
+      contentContainerStyle={styles.content}
+      keyboardDismissMode="on-drag"
+      keyboardShouldPersistTaps="handled"
+    >
+      <LimitField
+        label={t`Context limit`}
+        value={fields.contextWindow}
+        onChangeText={(contextWindow) => update({ contextWindow })}
+        maxLength={String(MAX_MODEL_CONTEXT_WINDOW).length}
+        placeholder={defaults.contextWindow?.toString()}
+        busy={pending}
+      />
+      <LimitField
+        label={t`Maximum output tokens`}
+        value={fields.maxTokens}
+        onChangeText={(maxTokens) => update({ maxTokens })}
+        maxLength={String(MAX_MODEL_MAX_TOKENS).length}
+        placeholder={defaults.maxTokens?.toString()}
+        busy={pending}
+      />
+      {capabilities ? (
+        <SettingsGroup>
+          <SettingsSwitch
+            label={t`Supports images`}
+            value={fields.images}
+            onChange={(images) => update({ images })}
             disabled={pending}
-            fill={false}
-            label={t`Reset to defaults`}
-            onPress={() => change.run({})}
-            prominence="secondary"
-            variant="text"
           />
-        ) : null}
-        {error ? (
-          <Text style={styles.error}>{error}</Text>
-        ) : notice ? (
-          <Text style={styles.secondary}>{notice}</Text>
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
+          <MenuPicker
+            label={t`Thinking`}
+            choices={thinkingLevels.map((level) => ({
+              key: level,
+              label: thinkingLevelLabel(level),
+            }))}
+            value={fields.thinkingLevel}
+            onChange={(thinkingLevel) => update({ thinkingLevel: thinkingLevel as ThinkingLevel })}
+            disabled={pending}
+          />
+        </SettingsGroup>
+      ) : null}
+      {fields.images ? (
+        <LimitField
+          label={t`Maximum images per request`}
+          value={fields.maxImagesPerPrompt}
+          onChangeText={(maxImagesPerPrompt) => update({ maxImagesPerPrompt })}
+          maxLength={4}
+          busy={pending}
+        />
+      ) : null}
+      {modelHasOwnSettings(credential, modelId) ? (
+        <NativeActionButton
+          disabled={pending}
+          fill={false}
+          label={t`Reset to defaults`}
+          onPress={() => change.run({})}
+          prominence="secondary"
+          variant="text"
+        />
+      ) : null}
+      {error ? (
+        <Text style={styles.error}>{error}</Text>
+      ) : notice ? (
+        <Text style={styles.secondary}>{notice}</Text>
+      ) : null}
+    </SettingsScreen>
   );
 }
