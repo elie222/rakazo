@@ -43,6 +43,7 @@ import {
   isRendererAssetMiss,
 } from "./renderer-assets.js";
 import { installRendererRecovery } from "./renderer-recovery.js";
+import { SSO_BROWSER_ARGUMENT, ssoBrowserSupported } from "./sso-browser-support.js";
 import {
   mcpOAuthPartition,
   mcpOAuthPopupServerId,
@@ -371,6 +372,11 @@ export function createWindow(
   // A window being replaced may have moved within the save delay; record it so this one opens there.
   if (desktop.mainWindow && !desktop.mainWindow.isDestroyed()) saveWindowBounds(desktop.mainWindow);
   const saved = savedWindowBounds();
+  // What the preload offers depends on where the app runs, so main says so when it starts the window.
+  const additionalArguments = [
+    ...(pageAppsSupported() ? [PAGE_APPS_ARGUMENT] : []),
+    ...(ssoBrowserSupported() ? [SSO_BROWSER_ARGUMENT] : []),
+  ];
   const win = new BrowserWindow({
     ...browserWindowOptions(process.platform, screen.getPrimaryDisplay().workAreaSize),
     backgroundColor: appWindowBackground(lastPaintedBackground(), nativeTheme.shouldUseDarkColors),
@@ -394,7 +400,7 @@ export function createWindow(
       // seen them run a few times, so the launch right after an update is fast too.
       v8CacheOptions: "bypassHeatCheck",
       ...(partition === null ? {} : { partition }),
-      ...(pageAppsSupported() ? { additionalArguments: [PAGE_APPS_ARGUMENT] } : {}),
+      ...(additionalArguments.length > 0 ? { additionalArguments } : {}),
     },
   });
   if (saved?.maximized === true && !saved.fullScreen) win.maximize();

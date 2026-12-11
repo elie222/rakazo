@@ -22,6 +22,7 @@ import {
   connectionForModelChoice,
   createModelRoleSettings,
   modelRoleListPatch,
+  modelRoleThinkingPatch,
   modelSettingsEditable,
   modelThinkingLevels,
   organizationChoiceId,
@@ -39,9 +40,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -377,13 +375,7 @@ export function ModelRoleSettings({
       );
     });
   const setThinking = (target: ModelRoleChoice, level: ThinkingLevel | null) =>
-    save((current) => {
-      const withLevel = (item: ModelRoleChoice) =>
-        sameModelRoleChoice(item, target) ? { ...item, thinkingLevel: level } : item;
-      return current.primary && sameModelRoleChoice(current.primary, target)
-        ? { primary: withLevel(current.primary) }
-        : { backups: current.backups.map(withLevel) };
-    });
+    save((current) => modelRoleThinkingPatch(current, target, level));
   const setPrimary = (choice: ModelRoleChoice | null) =>
     save((current) => ({
       primary: choice,
@@ -520,6 +512,9 @@ export function ModelRoleSettings({
           const offset = primary ? 0 : 1;
           const connection = connectionFor(choice);
           const thinkingLevels = thinkingLevelsFor(choice);
+          const thinkingLabel = choice.thinkingLevel
+            ? thinkingLevelLabel(choice.thinkingLevel)
+            : t`Default`;
           return (
             <li
               key={modelRoleChoiceKey(choice)}
@@ -577,10 +572,39 @@ export function ModelRoleSettings({
                 reopen={reopenFor(isPrimary ? "primary" : index)}
                 onReopened={() => setReopen(null)}
               />
-              {thinkingLevels.length && choice.thinkingLevel ? (
-                <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-body-sm text-muted-foreground">
-                  <Trans>Thinking: {thinkingLevelLabel(choice.thinkingLevel)}</Trans>
-                </span>
+              {thinkingLevels.length ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    aria-label={t`Thinking: ${thinkingLabel} (${name})`}
+                    disabled={busy}
+                    render={
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        className="rounded-full font-normal text-muted-foreground"
+                      />
+                    }
+                  >
+                    <Trans>Thinking: {thinkingLabel}</Trans>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuRadioGroup
+                      value={choice.thinkingLevel ?? ""}
+                      onValueChange={(value) =>
+                        void setThinking(choice, (value || null) as ThinkingLevel | null)
+                      }
+                    >
+                      <DropdownMenuRadioItem value="">
+                        <Trans>Default</Trans>
+                      </DropdownMenuRadioItem>
+                      {thinkingLevels.map((level) => (
+                        <DropdownMenuRadioItem key={level} value={level}>
+                          {thinkingLevelLabel(level)}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : null}
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -597,33 +621,6 @@ export function ModelRoleSettings({
                   <MoreHorizontal />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-[200px]">
-                  {thinkingLevels.length ? (
-                    <>
-                      <DropdownMenuSub>
-                        <DropdownMenuSubTrigger>
-                          <Trans>Thinking</Trans>
-                        </DropdownMenuSubTrigger>
-                        <DropdownMenuSubContent>
-                          <DropdownMenuRadioGroup
-                            value={choice.thinkingLevel ?? ""}
-                            onValueChange={(value) =>
-                              void setThinking(choice, (value || null) as ThinkingLevel | null)
-                            }
-                          >
-                            <DropdownMenuRadioItem value="">
-                              <Trans>Default</Trans>
-                            </DropdownMenuRadioItem>
-                            {thinkingLevels.map((level) => (
-                              <DropdownMenuRadioItem key={level} value={level}>
-                                {thinkingLevelLabel(level)}
-                              </DropdownMenuRadioItem>
-                            ))}
-                          </DropdownMenuRadioGroup>
-                        </DropdownMenuSubContent>
-                      </DropdownMenuSub>
-                      <DropdownMenuSeparator />
-                    </>
-                  ) : null}
                   {rows.length > 1 ? (
                     <>
                       <DropdownMenuItem

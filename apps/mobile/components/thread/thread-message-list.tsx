@@ -77,6 +77,9 @@ export function ThreadMessageList({
   const tokens = mobileTokens();
   const { showPinnedPage, pinnedTarget, pinnedNewerCursor, behavior, state } = scroll;
   const { jumpTarget } = scroll;
+  const pinnedSurfaceKey = pinnedTarget
+    ? `${pinnedTarget.messageId}:${pinnedTarget.jumpId ?? 0}`
+    : (jumpTarget ?? threadKey);
   const { helperViewport } = scroll;
   const mediaViewport = useMemo(
     () => threadMediaViewport(() => helperViewport.current),
@@ -119,9 +122,9 @@ export function ThreadMessageList({
       <ThreadMediaViewportIdleCheck viewport={mediaViewport} />
       <ThreadMediaViewportContext value={mediaViewport}>
         {showPinnedPage ? (
-          <ThreadScrollSurface key={`pinned:${jumpTarget ?? pinnedTarget?.messageId ?? threadKey}`}>
+          <ThreadScrollSurface key={`pinned:${pinnedSurfaceKey}`}>
             <ScrollView
-              key={jumpTarget ?? pinnedTarget?.messageId ?? threadKey}
+              key={pinnedSurfaceKey}
               ref={scroll.pinnedList}
               style={styles.list}
               // A pinned page always shows the floating jump button (44pt, 12pt from the

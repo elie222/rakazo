@@ -53,6 +53,7 @@ vi.mock("electron", () => ({
   app: {
     getPath: () => "/tmp/rakazo-user-data",
     isPackaged: false,
+    isDefaultProtocolClient: () => false,
     getAppPath: () => "/tmp/rakazo-app",
   },
   BrowserWindow: vi.fn(function BrowserWindow() {

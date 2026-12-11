@@ -19,6 +19,7 @@ import {
   pluginSubmissionReviewedEmail,
 } from "@rakazo/auth";
 import type {
+  ApprovedPluginAction,
   ApprovedPluginListing,
   IntegrationClaim,
   PluginMarketplaceEntry,
@@ -29,6 +30,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   APPROVED_PLUGINS_PATH,
+  ApprovedPluginActionSchema,
   INTEGRATION_CLAIM_CONFIRM_PATH,
   INTEGRATION_CLAIMS_PATH,
   INTEGRATIONS_DIRECTORY_URL,
@@ -45,7 +47,8 @@ import {
 } from "@rakazo/contracts";
 import { ClientError, deadlineSignal, pluginCategory } from "@rakazo/core";
 import type { PluginSubmission as PluginSubmissionRow, Prisma, PrismaClient } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { readJsonColumn } from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { readBoundedBody } from "../http/http-body.js";
@@ -668,9 +671,10 @@ export async function reviewPluginSubmission(
   // A claim only changes how its page reads, so there is no plugin to check.
   if (input.decision === "approve" && row.endpoint) {
     await assertMcpRemoteEndpoint(row.endpoint, deps);
-    await readRemoteMcpDetails(row.endpoint, {
+    const details = await readRemoteMcpDetails(row.endpoint, {
       signal,
       resolveHostname: deps.remoteConnectors?.resolveHostname,
+      includeTools: true,
     }).catch((error) => {
       if (signal?.aborted) throw error;
       throw new ClientError("BAD_REQUEST", "This URL did not answer as an MCP server");
@@ -680,6 +684,7 @@ export async function reviewPluginSubmission(
       pinnedSource: `${LISTED_SERVER_SOURCE}${row.id}@${resolvedSha}`,
       hasConnector: true,
       skillCount: 0,
+      actions: details.tools ?? [],
     };
   } else if (input.decision === "approve" && row.source) {
     // Approval lists the commit that was checked, the same way the other registries pin theirs.
@@ -698,10 +703,17 @@ export async function reviewPluginSubmission(
     if (!preview.skills.length && !preview.mcpServers.length) {
       throw new ORPCError("BAD_REQUEST", { message: "This plugin has no skills or MCP servers" });
     }
+    const actions = await collectPluginActions(
+      preview.skills,
+      preview.mcpServers.map((server) => server.endpoint),
+      deps,
+      signal,
+    );
     listing = {
       pinnedSource: sourceString(preview.source, preview.resolvedSha),
       hasConnector: preview.mcpServers.length > 0,
       skillCount: preview.skills.length,
+      actions,
     };
   }
   const status = input.decision === "approve" ? "approved" : "rejected";
@@ -826,25 +838,142 @@ export async function approvedPluginEntries(
   });
 }
 
+const ApprovedPluginActionsSchema = ApprovedPluginActionSchema.array();
+const MAX_STORED_ACTIONS = 100;
+
+function cleanActionText(value: string, maxCodePoints: number): string {
+  return [...value.replaceAll("\0", "").trim()].slice(0, maxCodePoints).join("");
+}
+
+async function collectPluginActions(
+  skills: ReadonlyArray<{ name: string; description?: string }>,
+  endpoints: readonly string[],
+  deps: Pick<RouterDeps, "remoteConnectors">,
+  signal?: AbortSignal,
+): Promise<ApprovedPluginAction[]> {
+  const seen = new Set<string>();
+  const actions: ApprovedPluginAction[] = [];
+  const add = (action: ApprovedPluginAction) => {
+    const name = cleanActionText(action.name, 120);
+    if (!name || seen.has(name) || actions.length >= MAX_STORED_ACTIONS) return;
+    seen.add(name);
+    actions.push({
+      name,
+      description: cleanActionText(action.description, 300),
+      readOnly: action.readOnly,
+    });
+  };
+  for (const skill of skills) {
+    add({ name: skill.name, description: skill.description ?? "", readOnly: false });
+  }
+  for (const endpoint of endpoints) {
+    if (actions.length >= MAX_STORED_ACTIONS) break;
+    const details = await bestEffort(
+      "read public MCP tools for plugin listing",
+      readRemoteMcpDetails(endpoint, {
+        signal,
+        resolveHostname: deps.remoteConnectors?.resolveHostname,
+        includeTools: true,
+      }),
+    );
+    for (const tool of details?.tools ?? []) add(tool);
+  }
+  return actions;
+}
+
+/** Backfills stored skills and public MCP tools for approved plugins that do not have them yet. */
+export async function refreshApprovedPluginActions(
+  deps: Pick<RouterDeps, "prisma" | "pluginRepoFetcher" | "remoteConnectors">,
+  signal?: AbortSignal,
+): Promise<{ checked: number; updated: number; failed: number }> {
+  const rows = await deps.prisma.pluginSubmission.findMany({
+    where: { status: "approved", pinnedSource: { not: null } },
+    orderBy: { reviewedAt: "desc" },
+  });
+  let checked = 0;
+  let updated = 0;
+  let failed = 0;
+  for (const row of rows) {
+    if (row.actions !== null && row.actions !== undefined) continue;
+    checked += 1;
+    try {
+      let actions: ApprovedPluginAction[] = [];
+      if (row.endpoint) {
+        const details = await bestEffort(
+          "read remote MCP details during actions backfill",
+          readRemoteMcpDetails(row.endpoint, {
+            signal,
+            resolveHostname: deps.remoteConnectors?.resolveHostname,
+            includeTools: true,
+          }),
+        );
+        actions = details?.tools ?? [];
+      } else if (row.pinnedSource) {
+        const preview = await previewPluginInstall({
+          source: row.pinnedSource,
+          signal,
+          fetcher: deps.pluginRepoFetcher,
+        });
+        actions = await collectPluginActions(
+          preview.skills,
+          preview.mcpServers.map((server) => server.endpoint),
+          deps,
+          signal,
+        );
+      }
+      await deps.prisma.pluginSubmission.update({
+        where: { id: row.id },
+        data: { actions },
+      });
+      updated += 1;
+    } catch (error) {
+      getLogger().warn("failed to backfill plugin actions", {
+        "plugin.submission_id": row.id,
+        "error.message": error instanceof Error ? error.message : String(error),
+      });
+      failed += 1;
+    }
+  }
+  return { checked, updated, failed };
+}
+
 /** The newest approved plugin per public URL slug, for the marketing site's directory. */
 async function approvedPublicPluginListings(
   prisma: PrismaClient,
 ): Promise<ApprovedPluginListing[]> {
-  const entries = await approvedPluginEntries(prisma);
+  const rows = await prisma.pluginSubmission.findMany({
+    where: { status: "approved", pinnedSource: { not: null } },
+    orderBy: { reviewedAt: "desc" },
+  });
+  const listedSources = new Set<string>();
   const slugs = new Set<string>();
-  return entries.flatMap((entry) => {
-    if (!entry.name || slugs.has(entry.name)) return [];
-    slugs.add(entry.name);
+  return rows.flatMap((row) => {
+    const installedSource = sourceString(parsePluginSource(row.pinnedSource!), undefined);
+    if (listedSources.has(installedSource)) return [];
+    listedSources.add(installedSource);
+    const slug = pluginSlug(row.name);
+    if (!slug || slugs.has(slug)) return [];
+    slugs.add(slug);
+    const actions =
+      row.actions == null
+        ? []
+        : readJsonColumn(
+            ApprovedPluginActionsSchema,
+            row.actions,
+            { table: "plugin_submissions", column: "actions", id: row.id },
+            { fallback: [] },
+          );
     return [
       {
-        slug: entry.name,
-        name: entry.displayName,
-        description: entry.description,
-        logo: entry.logo,
-        website: entry.homepage,
-        category: entry.category,
-        hasConnector: entry.hasConnector,
-        skillCount: entry.skillCount,
+        slug,
+        name: row.name,
+        description: row.description,
+        logo: row.logo,
+        website: row.website,
+        category: pluginCategory({ name: slug, category: null }),
+        hasConnector: row.hasConnector,
+        skillCount: row.skillCount,
+        actions,
       },
     ];
   });

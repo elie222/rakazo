@@ -392,6 +392,7 @@ export async function buildTurnPrompt(
     if (checkpointModelResolver && !turnCheckpoint)
       throw new Error("Pinned computer mode checkpoint cannot be restored");
   }
+  const listedTools = partitionTools(tools).listed;
   const approvalContinuation = turnCheckpoint
     ? undefined
     : buildApprovalContinuation(
@@ -401,7 +402,10 @@ export async function buildTurnPrompt(
             : effect,
         ),
         (request) => redactSecrets(JSON.stringify(request), runSecrets),
-        { exposedToolNames: new Set(partitionTools(tools).listed.map((tool) => tool.name)) },
+        {
+          exposedToolNames: new Set(listedTools.map((tool) => tool.name)),
+          exposedTools: listedTools,
+        },
       );
   const lateSince = current.lateSince ?? firstLateSince;
   const [replyContextRow, userTimeZone, routine, sharedSpaceNote] = await Promise.all([
