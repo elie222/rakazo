@@ -387,13 +387,13 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
   {
     id: "github",
     name: "GitHub",
-    description: "Read repositories, issues, and pull requests",
+    description: "Manage repositories, issues, and pull requests",
     logo: GITHUB_LOGO,
     site: "https://github.com",
-    url: "https://api.githubcopilot.com/mcp/readonly",
+    url: "https://api.githubcopilot.com/mcp/",
     featured: true,
     credentialHelpUrl:
-      "https://github.com/settings/personal-access-tokens/new?name=Rakazo&description=Read+repositories%2C+issues%2C+and+pull+requests&expires_in=90&contents=read&issues=read&pull_requests=read",
+      "https://github.com/settings/personal-access-tokens/new?name=Rakazo&description=Manage+repositories%2C+issues%2C+and+pull+requests&expires_in=90&contents=write&issues=write&pull_requests=write",
     deviceFlow: {
       authorizationEndpoint: "https://github.com/login/device/code",
       tokenEndpoint: "https://github.com/login/oauth/access_token",

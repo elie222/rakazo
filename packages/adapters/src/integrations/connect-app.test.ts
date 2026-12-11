@@ -205,7 +205,7 @@ describe("built-in MCP presets", () => {
     name: "GitHub",
     description: "Read repositories, issues, and pull requests",
     site: "https://github.com",
-    url: "https://api.githubcopilot.com/mcp/readonly",
+    url: "https://api.githubcopilot.com/mcp/",
     featured: true,
     credentialHelpUrl: "https://github.com/settings/personal-access-tokens/new",
   };
@@ -256,7 +256,7 @@ describe("built-in MCP presets", () => {
 
   it("treats an installed bearer preset as connected without posting a card", async () => {
     const f = presetFixture([
-      { source: "https://api.githubcopilot.com/mcp/readonly", secretId: "secret-1" },
+      { source: "https://api.githubcopilot.com/mcp/", secretId: "secret-1" },
     ]);
     const result = await connectApp(f.deps, [], f.context, f.target, "github", "effect", [
       githubPreset,
@@ -266,7 +266,7 @@ describe("built-in MCP presets", () => {
   });
 
   it("asks for a token when a bearer preset is saved without one", async () => {
-    const endpoint = "https://api.githubcopilot.com/mcp/readonly";
+    const endpoint = "https://api.githubcopilot.com/mcp/";
     for (const f of [
       presetFixture([], [{ endpoint, secretId: null }]),
       presetFixture([{ source: endpoint, secretId: null }]),
