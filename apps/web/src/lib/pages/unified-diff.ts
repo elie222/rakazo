@@ -12,9 +12,10 @@ type DiffFile = {
 };
 
 const MAX_DIFF_LINES = 5_000;
+const MAX_DIFF_CHARS = 512_000;
 const HUNK_HEADER_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 const METADATA_LINE_RE =
-  /^(?:rename from |rename to |copy from |copy to |new file mode |deleted file mode |old mode |new mode |Binary files )/;
+  /^(?:rename from |rename to |copy from |copy to |new file mode |deleted file mode |old mode |new mode |Binary files |GIT binary patch)/;
 
 /** Decodes Git C-style quoted paths (e.g. `"a/caf\303\251.txt"`), then strips `a/` or `b/`. */
 function decodeDiffPath(raw: string): string {
@@ -46,23 +47,59 @@ function decodeDiffPath(raw: string): string {
   return path;
 }
 
+/** Linear-time parser for `diff --git <old> <new>` supporting quoted, unquoted, or mixed paths. */
 function parseGitDiffPath(line: string): { oldPath: string | null; newPath: string } {
-  const rest = line.slice("diff --git ".length);
-  const quoted = /^("[^"\\]*(?:\\.[^"\\]*)*")\s+("[^"\\]*(?:\\.[^"\\]*)*")$/.exec(rest);
-  if (quoted) {
-    return { oldPath: decodeDiffPath(quoted[1]!), newPath: decodeDiffPath(quoted[2]!) };
+  const rest = line.slice("diff --git ".length).trim();
+  if (rest.startsWith('"')) {
+    let end = 1;
+    while (end < rest.length) {
+      if (rest[end] === "\\") {
+        end += 2;
+        continue;
+      }
+      if (rest[end] === '"') {
+        end += 1;
+        break;
+      }
+      end += 1;
+    }
+    const oldRaw = rest.slice(0, end);
+    const newRaw = rest.slice(end).trimStart();
+    if (newRaw.length > 0) {
+      return { oldPath: decodeDiffPath(oldRaw), newPath: decodeDiffPath(newRaw) };
+    }
   }
-  const plain = /^a\/(.+?)\s+b\/(.+)$/.exec(rest);
-  if (plain) return { oldPath: plain[1]!, newPath: plain[2]! };
-  return { oldPath: null, newPath: rest.trim() };
+  const splitIdx = rest.lastIndexOf(" b/");
+  if (splitIdx !== -1) {
+    return {
+      oldPath: decodeDiffPath(rest.slice(0, splitIdx)),
+      newPath: decodeDiffPath(rest.slice(splitIdx + 1)),
+    };
+  }
+  const quotedNewIdx = rest.indexOf(' "');
+  if (quotedNewIdx !== -1) {
+    return {
+      oldPath: decodeDiffPath(rest.slice(0, quotedNewIdx)),
+      newPath: decodeDiffPath(rest.slice(quotedNewIdx + 1)),
+    };
+  }
+  const spaceIdx = rest.indexOf(" ");
+  if (spaceIdx !== -1) {
+    return {
+      oldPath: decodeDiffPath(rest.slice(0, spaceIdx)),
+      newPath: decodeDiffPath(rest.slice(spaceIdx + 1)),
+    };
+  }
+  return { oldPath: null, newPath: decodeDiffPath(rest) };
 }
 
 /**
  * Parses a unified or `git diff` patch into per-file sections. Returns null when the text
- * is not a recognizable diff or exceeds the line budget, so plain text and huge patches
+ * is not a recognizable diff or exceeds the line/size budget, so plain text and huge patches
  * fall back to normal `<pre>` rendering.
  */
 export function parseUnifiedDiff(text: string, filename?: string): DiffFile[] | null {
+  if (text.length > MAX_DIFF_CHARS) return null;
   const normalized = text.replace(/\r\n/g, "\n");
   const lines = normalized.split("\n");
   if (lines.length > MAX_DIFF_LINES) return null;
@@ -75,6 +112,7 @@ export function parseUnifiedDiff(text: string, filename?: string): DiffFile[] | 
 
   const files: DiffFile[] = [];
   let current: DiffFile | null = null;
+  let currentHasHunk = false;
   let oldRemaining = 0;
   let newRemaining = 0;
   let oldPath: string | null = null;
@@ -82,6 +120,7 @@ export function parseUnifiedDiff(text: string, filename?: string): DiffFile[] | 
   const startFile = (path: string): DiffFile => {
     const file: DiffFile = { path, additions: 0, deletions: 0, lines: [] };
     files.push(file);
+    currentHasHunk = false;
     oldRemaining = 0;
     newRemaining = 0;
     return file;
@@ -119,9 +158,13 @@ export function parseUnifiedDiff(text: string, filename?: string): DiffFile[] | 
         current!.lines.push({ kind: "hunk", text: line });
         continue;
       }
-      // Malformed or early-ended hunk: fall through to header detection.
       oldRemaining = 0;
       newRemaining = 0;
+    }
+
+    if (current && currentHasHunk && line.startsWith("\\ No newline")) {
+      current.lines.push({ kind: "hunk", text: line });
+      continue;
     }
 
     if (line.startsWith("diff --git ")) {
@@ -134,8 +177,8 @@ export function parseUnifiedDiff(text: string, filename?: string): DiffFile[] | 
     if (line.startsWith("--- ")) {
       const nextOld = decodeDiffPath(line.slice(4));
       oldPath = nextOld === "/dev/null" ? null : nextOld;
-      // Start a new file for non-git multi-file unified diffs once the previous file has content.
-      if (!current || current.lines.length > 0) {
+      // Start a new file for non-git multi-file unified diffs only after the previous file had hunks.
+      if (!current || currentHasHunk) {
         current = startFile(oldPath ?? filename ?? "diff");
       }
       continue;
@@ -152,6 +195,7 @@ export function parseUnifiedDiff(text: string, filename?: string): DiffFile[] | 
     const hunkMatch = HUNK_HEADER_RE.exec(line);
     if (hunkMatch) {
       if (!current) current = startFile(filename ?? "diff");
+      currentHasHunk = true;
       oldRemaining = hunkMatch[2] === undefined ? 1 : Number.parseInt(hunkMatch[2], 10);
       newRemaining = hunkMatch[4] === undefined ? 1 : Number.parseInt(hunkMatch[4], 10);
       current.lines.push({ kind: "hunk", text: line });

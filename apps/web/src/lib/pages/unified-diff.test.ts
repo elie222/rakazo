@@ -84,9 +84,29 @@ rename to "caf\\303\\251.txt"
     expect(files?.[0]?.lines).toHaveLength(2);
   });
 
-  it("returns null for plain text that quotes a hunk header or exceeds the line cap", () => {
+  it("keeps new-file mode metadata and trailing no-newline markers on the same file card", () => {
+    const patch = `diff --git a/new.ts b/new.ts
+new file mode 100644
+--- /dev/null
++++ b/new.ts
+@@ -0,0 +1,1 @@
++export const x = 1;
+\\ No newline at end of file
+`;
+    const files = parseUnifiedDiff(patch);
+    expect(files).toHaveLength(1);
+    expect(files?.[0]).toMatchObject({ path: "new.ts", additions: 1, deletions: 0 });
+    expect(files?.[0]?.lines.at(-1)).toEqual({
+      kind: "hunk",
+      text: "\\ No newline at end of file",
+    });
+  });
+
+  it("returns null for plain text that quotes a hunk header or exceeds the line/size cap", () => {
     expect(parseUnifiedDiff("Notes:\n@@ -1,2 +1,3 @@\n+ bullet", "notes.txt")).toBeNull();
     const huge = `diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,1 +1,5001 @@\n${"+x\n".repeat(5001)}`;
     expect(parseUnifiedDiff(huge, "huge.patch.txt")).toBeNull();
+    const longLine = `diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,1 +1,1 @@\n+${"x".repeat(512_001)}\n`;
+    expect(parseUnifiedDiff(longLine, "long.patch.txt")).toBeNull();
   });
 });
