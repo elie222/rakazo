@@ -79,7 +79,7 @@ export class AwsKmsKeyProvider implements KeyProvider {
             // Without throwOnRequestTimeout the SDK only logs when requestTimeout passes and keeps
             // waiting, so a KMS that stops answering would hold the secret save or run for good.
             requestHandler: {
-              connectionTimeout: 3_000,
+              connectionTimeout: 8_000,
               requestTimeout: KMS_REQUEST_TIMEOUT_MS,
               throwOnRequestTimeout: true,
             },
