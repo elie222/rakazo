@@ -217,7 +217,6 @@
   "packages/adapter-kit/src/paid-services.ts:PaidServiceParams",
   "packages/adapter-kit/src/web.ts:BrowserPurchase",
   "packages/adapters/src/approvals/approval-effect.ts:ApprovedEffectReplay",
-  "packages/adapters/src/approvals/approval-effect.ts:BoundApprovalRoute",
   "packages/adapters/src/approvals/approval-effect.ts:DIRECT_APPROVAL_TAG",
   "packages/adapters/src/approvals/approval-effect.ts:DuplicateEffectGate",
   "packages/adapters/src/approvals/approval-effect.ts:ExternalEffectStore",

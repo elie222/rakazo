@@ -79,15 +79,27 @@ export function isLazyCatalogControlRoute(route: ConnectorRoute | undefined): bo
   );
 }
 
+function rawCatalogToolNameLength(tool: ConnectorTool): number {
+  const resourceId = tool.route?.connectorId === "installed" ? tool.route.resourceId : undefined;
+  const prefix = resourceId ? uniquifyInstalledToolName(resourceId, "") : undefined;
+  return prefix && tool.name.startsWith(prefix)
+    ? tool.name.length - prefix.length
+    : tool.name.length;
+}
+
 export function catalogEntries(tools: ConnectorTool[]): CatalogEntry[] {
   return tools
     .map((tool) => ({ id: catalogEntryId(tool), tool, group: catalogGroupOf(tool) }))
-    .filter(
-      ({ id, tool }) =>
+    .filter(({ id, tool }) => {
+      const rawLength = rawCatalogToolNameLength(tool);
+      return (
         id.length <= MAX_TOOL_ID_LENGTH &&
         tool.name.length > 0 &&
-        tool.name.length <= MAX_TOOL_NAME_LENGTH,
-    );
+        tool.name.length <= MAX_TOOL_ID_LENGTH &&
+        rawLength > 0 &&
+        rawLength <= MAX_TOOL_NAME_LENGTH
+      );
+    });
 }
 
 export function catalogGroupLabel(
@@ -588,16 +600,30 @@ export function uniquifyInstalledToolName(installId: string, toolName: string): 
 }
 
 /**
- * Prefix a name that appears on more than one install, and one that already looks prefixed, so
- * no server can name a tool after another install's and share its approval rules.
+ * Prefix a name that appears on more than one install, shares a built-in's name, or already
+ * looks prefixed, so every surface uses the same name and no server can imitate a built-in or
+ * another install's alias to share its approval rules.
  */
-export function disambiguateInstalledToolNames(tools: ConnectorTool[]): ConnectorTool[] {
+export function disambiguateInstalledToolNames(
+  tools: ConnectorTool[],
+  reservedNames?: ReadonlySet<string>,
+): ConnectorTool[] {
   const counts = new Map<string, number>();
-  for (const tool of tools) counts.set(tool.name, (counts.get(tool.name) ?? 0) + 1);
+  for (const tool of tools) {
+    const key = tool.name.toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const reservedLower = reservedNames
+    ? new Set([...reservedNames].map((name) => name.toLowerCase()))
+    : undefined;
   return tools.map((tool) => {
     const resourceId = tool.route?.resourceId;
-    const shared = (counts.get(tool.name) ?? 0) > 1 || tool.name.startsWith("installed__");
-    if (!resourceId || !shared) return tool;
+    const lower = tool.name.toLowerCase();
+    const needsPrefix =
+      (counts.get(lower) ?? 0) > 1 ||
+      Boolean(reservedLower?.has(lower)) ||
+      lower.startsWith("installed__");
+    if (!resourceId || !needsPrefix) return tool;
     return { ...tool, name: uniquifyInstalledToolName(resourceId, tool.name) };
   });
 }

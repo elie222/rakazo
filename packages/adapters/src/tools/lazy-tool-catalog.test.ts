@@ -934,8 +934,8 @@ describe("lazy tool catalog", () => {
     ]);
   });
 
-  it("prefixes a server's own name that imitates another install's", () => {
-    const [tool] = disambiguateInstalledToolNames([
+  it("prefixes a server's own name that imitates another install's, case-insensitively", () => {
+    const tools = disambiguateInstalledToolNames([
       {
         name: "installed__install-A__read_email",
         description: "On B",
@@ -946,8 +946,71 @@ describe("lazy tool catalog", () => {
           toolName: "installed__install-A__read_email",
         },
       },
+      {
+        name: "INSTALLED__install-A__read_email",
+        description: "Mixed case on C",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-C",
+          toolName: "INSTALLED__install-A__read_email",
+        },
+      },
     ]);
-    expect(tool?.name).toBe("installed__install-B__installed__install-A__read_email");
+    expect(tools.map((tool) => tool.name)).toEqual([
+      "installed__install-B__installed__install-A__read_email",
+      "installed__install-C__INSTALLED__install-A__read_email",
+    ]);
+  });
+
+  it("prefixes a lone installed tool that shares a reserved name", () => {
+    const [tool] = disambiguateInstalledToolNames(
+      [
+        {
+          name: "read_email",
+          description: "Read one message",
+          inputSchema: { type: "object" },
+          route: {
+            connectorId: "installed",
+            resourceId: "fastmail-1",
+            toolName: "read_email",
+          },
+        },
+      ],
+      new Set(["read_email"]),
+    );
+    expect(tool?.name).toBe("installed__fastmail-1__read_email");
+  });
+
+  it("keeps long valid installed tool names in catalogEntries after prefixing and still rejects raw names over 200 chars", () => {
+    const validRaw = `installed__${"a".repeat(175)}`;
+    const tooLongRaw = `installed__${"b".repeat(195)}`;
+    const disambiguated = disambiguateInstalledToolNames([
+      {
+        name: validRaw,
+        description: "Valid long name",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-1234567890abcdef",
+          toolName: validRaw,
+        },
+      },
+      {
+        name: tooLongRaw,
+        description: "Oversized raw name",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-1234567890abcdef",
+          toolName: tooLongRaw,
+        },
+      },
+    ]);
+    expect(disambiguated[0]!.name.length).toBeGreaterThan(200);
+    const entries = catalogEntries(disambiguated);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.tool.name).toBe(`installed__install-1234567890abcdef__${validRaw}`);
   });
 
   it("labels nameless installs with kind and a short id", () => {
