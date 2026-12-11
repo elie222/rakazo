@@ -174,14 +174,13 @@ export function ComposerError({
         ) : (
           (sendError ?? hoursOutSummary ?? normalizedRunError?.summary ?? null)
         )}
-        {warning ? (
+        {warning && onSendAsFile ? (
           <div className="mt-2 flex flex-wrap gap-2">
             <Button
               type="button"
               variant="outline"
               size="sm"
               aria-describedby={fileNoteId}
-              disabled={!onSendAsFile}
               onClick={onSendAsFile}
             >
               <FileIcon data-icon="inline-start" aria-hidden="true" />

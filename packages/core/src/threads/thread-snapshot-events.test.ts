@@ -661,26 +661,6 @@ describe("thread event reduction", () => {
     expect(next?.messages.map((item) => item.id)).toEqual(["peer-message", "newer-message"]);
   });
 
-  it("answers an off-page helper question without moving it into the transcript", () => {
-    const ask = { ...message("ask", [{ kind: "ask", text: "Which file?" }]), runId: "helper" };
-    const initial = snapshot([message("recent", [{ kind: "text", text: "More notes" }], 104)], 104);
-    initial.activeTaskMessages = [ask];
-    initial.activeRuns = [{ ...threadRun("helper"), status: "waiting_input", trigger: "helper" }];
-    const blocks = [{ kind: "ask", text: "Which file?", status: "answered" }];
-    const result = reduceThreadSnapshot(
-      initial,
-      event({
-        type: "thread.message.updated",
-        runId: undefined,
-        payload: { messageId: ask.id, blocks },
-      }),
-    );
-    expect(result?.activeTaskMessages).toEqual([{ ...ask, blocks }]);
-    expect(result?.activeRuns).toEqual([]);
-    expect(result?.messages).toBe(initial.messages);
-    expect(result?.olderCursor).toBe(104);
-  });
-
   it("clears durable and transient history when another client clears the thread", () => {
     const initial = snapshot(
       [
@@ -705,19 +685,12 @@ describe("thread event reduction", () => {
       createdAt: "2026-08-16T00:00:00.000Z",
     };
 
-    initial.activeTaskMessages = [message("older", [{ kind: "ask", text: "Which file?" }])];
     const next = reduceThreadSnapshot(
       initial,
       event({ type: "thread.cleared", seq: 12, runId: undefined }),
     );
 
-    expect(next).toMatchObject({
-      cursor: 12,
-      messages: [],
-      activeTaskMessages: [],
-      olderCursor: null,
-      run: null,
-    });
+    expect(next).toMatchObject({ cursor: 12, messages: [], olderCursor: null, run: null });
   });
 
   it("routes clear and terminal events through the snapshot reducer", () => {

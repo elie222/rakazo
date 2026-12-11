@@ -179,35 +179,4 @@ describe("hold to talk", () => {
     expect(classes).not.toContain("dark:hover:bg-input/50");
     expect(classes).not.toContain("hover:text-foreground");
   });
-
-  it("stops a second composer from taking over while the first is recording or transcribing", () => {
-    function TwoComposers() {
-      const first = useHoldToTalk({ onText });
-      const second = useHoldToTalk({ onText: vi.fn() });
-      return (
-        <div>
-          <div data-testid="first">
-            <HoldToTalkControls talk={first} />
-          </div>
-          <div data-testid="second">
-            <HoldToTalkControls talk={second} />
-          </div>
-        </div>
-      );
-    }
-    act(() => root?.render(<TwoComposers />));
-    const firstMic = container!.querySelector<HTMLButtonElement>(
-      '[data-testid="first"] button[aria-label="Hold to talk"]',
-    )!;
-    const secondMic = container!.querySelector<HTMLButtonElement>(
-      '[data-testid="second"] button[aria-label="Hold to talk"]',
-    )!;
-
-    pointer(firstMic, "pointerdown", 400);
-    expect(dictation.listen).toHaveBeenCalledTimes(1);
-
-    // While first composer is active, pressing second composer's mic does not start a second session.
-    pointer(secondMic, "pointerdown", 400);
-    expect(dictation.listen).toHaveBeenCalledTimes(1);
-  });
 });

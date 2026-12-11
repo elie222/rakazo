@@ -790,6 +790,7 @@
   "packages/core/src/messages/events.ts:ToolNameStreak",
   "packages/core/src/messages/events.ts:progressMessageText",
   "packages/core/src/messages/message-pages.ts:mergeMessagePages",
+  "packages/core/src/messages/message-pages.ts:mergeMessagesById",
   "packages/core/src/messages/message-visibility.ts:UserVisibleMessagesOptions",
   "packages/core/src/models/model-connection-form.ts:ModelConnectRequest",
   "packages/core/src/models/model-oauth.ts:ModelOAuthCompletion",

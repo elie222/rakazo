@@ -248,7 +248,7 @@ export function TaskThreadView({
       </div>
     );
   });
-  const canReply = Boolean(meId && onReply && task.messageId && !owner?.removed);
+  const canReply = Boolean(onReply && task.messageId && !owner?.removed);
   return (
     <section
       data-testid="task-thread-detail"

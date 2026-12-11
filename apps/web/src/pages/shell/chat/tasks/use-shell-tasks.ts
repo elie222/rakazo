@@ -1,11 +1,11 @@
-import type { Bot, Group, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import type { Bot, Group, ThreadMessage } from "@rakazo/contracts";
 import {
   chatTaskLayout,
   collectTaskThreads,
   needsYouCount,
   withoutTaskMessages,
 } from "@rakazo/core";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useBoundSpaceId } from "../../../../lib/query/space-rpc";
 import type { Panel } from "../../right-panel-state";
 import type { TaskBot, TaskThreadsValue } from "./task-model";
@@ -28,7 +28,6 @@ export function useShellTasks<
   transcript,
   userId,
   answerableAskIds,
-  legacyTaskRunIds,
 }: {
   messages: readonly ThreadMessage[] | undefined;
   chatKey: string;
@@ -40,16 +39,14 @@ export function useShellTasks<
   transcript: T;
   userId: string | undefined;
   answerableAskIds: ReadonlySet<string>;
-  legacyTaskRunIds: ThreadSnapshot["legacyTaskRunIds"];
 }) {
   const spaceId = useBoundSpaceId();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [resolved, toggleResolved] = useResolvedTasks(userId, spaceId, chatKey);
-  useEffect(() => setSelectedId(null), [chatKey]);
+  const [resolved, toggleResolved] = useResolvedTasks(userId, spaceId);
 
   const tasks = useMemo(
-    () => collectTaskThreads(messages ?? [], answerableAskIds, legacyTaskRunIds),
-    [messages, answerableAskIds, legacyTaskRunIds],
+    () => collectTaskThreads(messages ?? [], answerableAskIds),
+    [messages, answerableAskIds],
   );
   const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
   const layout = useMemo(() => chatTaskLayout(messages ?? [], tasks), [messages, tasks]);

@@ -35,31 +35,3 @@ export class ClientError extends Error {
     if (options?.details) this.details = options.details;
   }
 }
-
-const CLIENT_ERROR_STATUS = {
-  BAD_REQUEST: 400,
-  UNAUTHORIZED: 401,
-  FORBIDDEN: 403,
-  NOT_FOUND: 404,
-  CONFLICT: 409,
-  UNPROCESSABLE_CONTENT: 422,
-  TOO_MANY_REQUESTS: 429,
-  SERVICE_UNAVAILABLE: 503,
-} as const satisfies Record<ClientErrorKind, number>;
-
-const STATUS_TO_CLIENT_ERROR_KIND = new Map<number, ClientErrorKind>(
-  (Object.entries(CLIENT_ERROR_STATUS) as [ClientErrorKind, number][]).map(([kind, status]) => [
-    status,
-    kind,
-  ]),
-);
-
-/** The HTTP status a client error's kind is answered with, on RPC and plain HTTP routes alike. */
-export function clientErrorStatus(kind: ClientErrorKind) {
-  return CLIENT_ERROR_STATUS[kind];
-}
-
-/** The client error kind for an HTTP refusal status, or undefined for other statuses. */
-export function clientErrorKindFromStatus(status: number): ClientErrorKind | undefined {
-  return STATUS_TO_CLIENT_ERROR_KIND.get(status);
-}

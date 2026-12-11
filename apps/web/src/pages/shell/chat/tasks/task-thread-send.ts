@@ -1,6 +1,9 @@
+import { t } from "@lingui/core/macro";
 import type { Bot, Group } from "@rakazo/contracts";
 import type { TaskThread } from "@rakazo/core";
-import { newClientId } from "@rakazo/core";
+import { inferAttachmentMimeType, newClientId } from "@rakazo/core";
+import { prepareImage } from "../../../../lib/composer/prepare-image";
+import { uploadArtifactFile } from "../../../../lib/pages/artifact-open";
 import type { RpcClient } from "../../../../lib/query/rpc";
 import type { TaskBot } from "./task-model";
 
@@ -28,26 +31,35 @@ function uploadNonceFor(target: Target, file: File): string {
   return `task-attachment:${targetKey}:${id}`;
 }
 
-/**
- * Uploads any attached files (carrying expectedUserId and expectedThreadId) and sends the
- * reply as a strict taskReply bound to the helper's card, chat thread, and signed-in user.
- */
+/** Uploads any attached files, then sends the reply as a taskReply bound to the helper's card. */
 export async function sendTaskMessage(
   rpc: Pick<RpcClient, "threads">,
+  spaceId: string | null,
   chat: Target | undefined,
   task: Pick<TaskThread, "botId" | "messageId" | "threadId">,
   text: string,
   files: readonly File[],
   clientNonce: string,
-  upload: (target: Target, file: File, uploadNonce: string) => Promise<{ id: string }>,
   imageHandling?: "file",
-  expectedUserId?: string,
 ) {
   const target = taskTarget(chat, task);
   if (!target || !task.messageId) return;
+  const expectedThreadId = "groupId" in target ? undefined : task.threadId;
   const artifactIds: string[] = [];
   for (const file of files) {
-    const uploaded = await upload(target, file, uploadNonceFor(target, file));
+    const mimeType = inferAttachmentMimeType(file.name, file.type);
+    if (!mimeType) throw new Error(t`Unsupported file type: ${file.name}`);
+    const uploaded = await uploadArtifactFile(
+      target,
+      await prepareImage(file),
+      {
+        name: file.name,
+        mimeType,
+        clientNonce: uploadNonceFor(target, file),
+        ...(expectedThreadId ? { expectedThreadId } : {}),
+      },
+      spaceId,
+    );
     artifactIds.push(uploaded.id);
   }
   return rpc.threads.send({
@@ -58,8 +70,7 @@ export async function sendTaskMessage(
     ...(artifactIds.length ? { artifactIds } : {}),
     ...(artifactIds.length ? { imageHandling: imageHandling ?? "confirm" } : {}),
     clientNonce,
-    ...("groupId" in target || !task.threadId ? {} : { expectedThreadId: task.threadId }),
-    ...(expectedUserId ? { expectedUserId } : {}),
+    ...(expectedThreadId ? { expectedThreadId } : {}),
   });
 }
 

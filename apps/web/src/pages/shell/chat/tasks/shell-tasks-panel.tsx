@@ -1,5 +1,4 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { uploadAttachment } from "../../../../lib/composer/upload-attachment";
 import type { ArtifactTarget } from "../../../../lib/pages/artifact-open";
 import { useBoundSpaceId, useSpaceRpc } from "../../../../lib/query/space-rpc";
 import { sendTaskMessage, taskTarget } from "./task-thread-send";
@@ -44,22 +43,13 @@ export function ShellTasksPanel({
       onReply={async (task, text, files, clientNonce, imageHandling) => {
         await sendTaskMessage(
           rpc,
+          spaceId ?? null,
           chat,
           task,
           text,
           files,
           clientNonce,
-          (target, file, uploadNonce) =>
-            uploadAttachment(
-              target,
-              file,
-              uploadNonce,
-              spaceId ?? null,
-              "groupId" in target ? undefined : task.threadId,
-              state.userId,
-            ),
           imageHandling,
-          state.userId,
         );
         await bestEffort("refresh the chat after a task reply", onRefresh());
       }}

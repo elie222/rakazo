@@ -156,7 +156,6 @@ export async function retryThreadRun(
           groupReplyOptional: failed.groupReplyOptional,
           sourceMessageId: source.id,
           retryOfRunId: failed.id,
-          taskPrivate: failed.taskPrivate,
           ...(failed.modelPinned
             ? {
                 modelProvider: failed.modelProvider,

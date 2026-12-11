@@ -260,7 +260,6 @@ export async function compactHistory(
     role: string;
     botId?: string | null;
     authorUserId?: string | null;
-    taskPrivate?: boolean;
     blocks: unknown;
   }> = [];
   let bootstrappingLocalSummary = false;
@@ -279,7 +278,6 @@ export async function compactHistory(
         role: true,
         botId: true,
         authorUserId: true,
-        taskPrivate: true,
         blocks: true,
       },
     });
@@ -316,7 +314,6 @@ export async function compactHistory(
         role: true,
         botId: true,
         authorUserId: true,
-        taskPrivate: true,
         blocks: true,
       },
     });
@@ -349,10 +346,8 @@ export async function compactHistory(
     if (botId) return botNames.get(botId) ?? UNKNOWN_BOT_SPEAKER;
     return message.role === "user" ? personLineSpeaker(people, message) : message.role;
   };
-  const transcriptParts = batch.map((message) =>
-    message.taskPrivate
-      ? ""
-      : `${speaker(message)}: ${blocksToAgentHistoryText(storedMessageBlocks(message))}`,
+  const transcriptParts = batch.map(
+    (message) => `${speaker(message)}: ${blocksToAgentHistoryText(storedMessageBlocks(message))}`,
   );
   let transcript = transcriptParts.join("\n\n");
   if (transcript.length > MAX_TRANSCRIPT_CHARS) {

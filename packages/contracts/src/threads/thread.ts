@@ -57,10 +57,6 @@ export const ThreadSnapshotSchema = z.object({
   spaceId: Id.optional(),
   cursor: z.number().int().min(-1),
   messages: z.array(ThreadMessageSchema),
-  /** Off-page cards and pending questions for active helpers, outside the transcript window. */
-  activeTaskMessages: z.array(ThreadMessageSchema).optional(),
-  /** Active helper run IDs by source card ID, for saved cards without a run ID of their own. */
-  legacyTaskRunIds: z.record(Id, Id).optional(),
   olderCursor: z.number().int().nonnegative().nullable(),
   botId: Id.optional(),
   groupId: Id.optional(),

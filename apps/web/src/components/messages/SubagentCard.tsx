@@ -4,7 +4,7 @@ import type { ThreadMessage } from "@rakazo/contracts";
 import { helperCardState } from "@rakazo/core";
 import { Badge, Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from "@rakazo/ui-web";
 import { ChevronDown } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTaskThreads } from "../../pages/shell/chat/tasks/task-model";
 import { TaskThreadRow } from "../../pages/shell/chat/tasks/task-rows";
 import { BuiCard } from "../ai/primitives";
@@ -32,13 +32,6 @@ export function SubagentCard({
 }) {
   const [open, setOpen] = useState(() => openHelpers.has(taskId));
   const [stopping, setStopping] = useState(false);
-  const stopState = useRef<"ready" | "pending" | "unmounted">("ready");
-  useEffect(() => {
-    stopState.current = "ready";
-    return () => {
-      stopState.current = "unmounted";
-    };
-  }, []);
   const running = block.status === "running";
   const { stopped, failed, body } = helperCardState(block);
   // In the chat the helper is a one-line task thread that opens in the side panel.
@@ -110,20 +103,10 @@ export function SubagentCard({
             size="sm"
             className="mt-3"
             disabled={stopping}
-            onClick={async () => {
-              if (stopState.current !== "ready") return;
-              stopState.current = "pending";
+            onClick={() => {
               setStopping(true);
-              try {
-                await onStop();
-              } catch {
-                // The card remains available to retry.
-              } finally {
-                if (stopState.current === "pending") {
-                  stopState.current = "ready";
-                  setStopping(false);
-                }
-              }
+              // The card settles from the chat's events once the helper stops.
+              onStop().catch(() => setStopping(false));
             }}
           >
             <Trans>Stop</Trans>

@@ -22,14 +22,7 @@ export type UserSendInput = Parameters<typeof sendThreadMessage>[3] & {
   groupId?: string;
   nativeCalendarDeviceKey?: string;
   expectedThreadId?: string;
-  expectedUserId?: string;
 };
-
-export function assertSendingAccount(actor: Actor, expectedUserId?: string): void {
-  if (expectedUserId && expectedUserId !== actor.userId) {
-    throw new ClientError("FORBIDDEN", "You're signed in to a different account now.");
-  }
-}
 
 /**
  * A message the signed-in person sends into a chat, from the composer or on their behalf: the
@@ -42,32 +35,33 @@ export async function sendAsUser(
   startRoutines?: Parameters<typeof sendThreadMessage>[5],
   nativeSessionId?: string,
 ) {
-  assertSendingAccount(actor, input.expectedUserId);
+  const setup = await modelSetup(deps, actor);
   const target = await resolveThreadTarget(deps.prisma, actor, input);
   assertShownThread(target, input.expectedThreadId);
-  const admit = async () => {
-    const setup = await modelSetup(deps, actor);
-    const replied =
-      target.kind === "group" ? await replyParentBotId(deps.prisma, target, input) : undefined;
-    const noModel =
-      setup.needsModel &&
-      !(await botsRunOwnModels(deps, actor, sendTargetBotIds(target, input, replied)));
-    // Active helpers with an explicit pinned model can take a task reply even without a chat model;
-    // sendThreadMessage checks noModel once it knows whether an active pinned helper took the reply.
-    if (noModel && !isStopMessage(input) && !input.taskReply) {
-      throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
-    }
-    if (target.kind === "bot") {
-      await assertTeachingSendAllowed(deps.prisma, actor, target.botId);
-    }
-    const confirmingImages =
-      input.imageHandling === "confirm" && Boolean(input.artifactIds?.length);
-    // Reuse the funding modelSetup resolved; a send never asks billing twice.
-    const deployment = setup.hasDeployment
-      ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
-      : null;
-    return {
-      noModel,
+  // A bot with its own runnable model needs no main model, and stopping work needs none.
+  const replied =
+    target.kind === "group" ? await replyParentBotId(deps.prisma, target, input) : undefined;
+  const noModel =
+    setup.needsModel &&
+    !(await botsRunOwnModels(deps, actor, sendTargetBotIds(target, input, replied)));
+  // Active helpers with an explicit pinned model can take a task reply even without a chat model;
+  // sendThreadMessage checks noModel once it knows whether an active pinned helper took the reply.
+  if (noModel && !isStopMessage(input) && !input.taskReply) {
+    throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
+  }
+  if (target.kind === "bot") {
+    await assertTeachingSendAllowed(deps.prisma, actor, target.botId);
+  }
+  const confirmingImages = input.imageHandling === "confirm" && Boolean(input.artifactIds?.length);
+  // Reuse the funding modelSetup resolved; a send never asks billing twice.
+  const deployment = setup.hasDeployment
+    ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
+    : null;
+  const deviceKey = nativeSessionId && target.kind === "bot" && input.nativeCalendarDeviceKey;
+  return sendThreadMessage(
+    {
+      ...deps,
+      maxAttachmentsPerMessage: deps.env.maxAttachmentsPerMessage,
       imageAdmission: confirmingImages
         ? {
             secrets: deps.secrets,
@@ -76,15 +70,12 @@ export async function sendAsUser(
             codexCatalog: deps.codexCatalog,
           }
         : undefined,
-    };
-  };
-  const deviceKey = nativeSessionId && target.kind === "bot" && input.nativeCalendarDeviceKey;
-  return sendThreadMessage(
-    { ...deps, maxAttachmentsPerMessage: deps.env.maxAttachmentsPerMessage, admit },
+    },
     actor,
     target,
     {
       ...input,
+      noModel,
       nativeCalendarSessionId: deviceKey ? nativeSessionId : undefined,
       nativeCalendarDeviceDigest: deviceKey ? nativeCalendarDeviceDigest(deviceKey) : undefined,
     },

@@ -12,7 +12,7 @@ import type { Auth } from "@rakazo/auth";
 import type { McpOAuthGrant } from "@rakazo/auth/mcp-oauth";
 import type { Actor, PublicBot, PublicTask } from "@rakazo/contracts";
 import { taskSettled } from "@rakazo/contracts";
-import { ClientError, clientErrorStatus, deadlineSignal } from "@rakazo/core";
+import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertSpaceNotPaused,
@@ -21,6 +21,7 @@ import {
   SpacePausedError,
   spacePaused,
 } from "@rakazo/db";
+import { clientErrorStatus } from "../client-error-status.js";
 import type { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
 import { ownSentTask, TASK_EVENTS } from "../threads/thread-send.js";

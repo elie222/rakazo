@@ -95,8 +95,11 @@ function HelperMessageCard({
   const helperChevronStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${helperRotation.value}deg` }],
   }));
+  // The card settles from the chat's events once the helper stops, so a stop that went through
+  // stays busy until then.
   const stop = useSave({
     save: (input: NonNullable<typeof stopHelper>, send) => send("threads/stopHelper", input),
+    closesScreen: true,
     onFailed: (error) => Alert.alert(t`Could not stop`, errorText(error)),
   });
   const state = taskThreadState(special);

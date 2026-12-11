@@ -168,12 +168,11 @@ export async function startBackgroundHelper(
     if (running >= MAX_PARALLEL_SUBAGENTS) return "full" as const;
     // Only this turn's live worker may start one, but the card is not part of the turn: a turn
     // ending settles its own helper cards as stopped, while this helper keeps working.
-    const parent = await assertRunCanWriteHistory(tx, runId, { lease: runLeaseFor(deps, runId) });
+    await assertRunCanWriteHistory(tx, runId, { lease: runLeaseFor(deps, runId) });
     const message = await createThreadMessageInTransaction(tx, {
       threadId: thread.id,
       role: "bot",
       blocks: [card],
-      taskPrivate: parent?.taskPrivate,
       botId: bot.id,
       markUnread: false,
     });
@@ -208,7 +207,6 @@ export async function startBackgroundHelper(
         userId: run.userId,
         status: "queued",
         trigger: BACKGROUND_HELPER_TRIGGER,
-        taskPrivate: parent?.taskPrivate,
         sourceMessageId: message.id,
         delegatedFromRunId: runId,
         clientNonce,
@@ -318,7 +316,6 @@ export async function returnHelperOutcome(
         id: true,
         threadId: true,
         blocks: true,
-        taskPrivate: true,
         thread: {
           select: {
             groupId: true,
@@ -336,13 +333,15 @@ export async function returnHelperOutcome(
     // Collect any unconsumed or unanswered task replies queued inside the helper's own thread.
     // Completed helpers answered everything they claimed; failed or expired helpers forward every
     // reply not already answered by a saved helper reply; stopped helpers clear their queue.
-    const forwardReplies: Array<{
-      messageId: string;
+    type PendingHelperReply = {
+      id: string;
       userId: string;
       modelProvider: string | null;
       modelId: string | null;
       thinkingLevel: string | null;
-    }> = [];
+      message: { clientNonce: string | null };
+    };
+    let forwardReplies: PendingHelperReply[] = [];
     if (helperThreadId && tx.steeringMessage) {
       if (outcome.status === "stopped") {
         await tx.steeringMessage.deleteMany({
@@ -350,44 +349,9 @@ export async function returnHelperOutcome(
         });
       } else {
         if (outcome.status === "failed") {
-          const lastReply = await discardAnsweredSteering(tx, {
-            threadId: helperThreadId,
-            runId: run.id,
-          });
-          const answers = await tx.event.findMany({
-            where: { runId: run.id, threadId: source.threadId, type: "run.task_reply.answered" },
-            select: { payload: true },
-          });
-          const unanswered = answers.flatMap(({ payload }) => {
-            if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
-            return typeof payload.messageId === "string" &&
-              typeof payload.nextMessageSeq === "number" &&
-              (lastReply === null || payload.nextMessageSeq > lastReply)
-              ? [payload.messageId]
-              : [];
-          });
-          if (unanswered.length) {
-            const pin = await tx.run.findUniqueOrThrow({
-              where: { id: run.id },
-              select: {
-                modelPinned: true,
-                modelProvider: true,
-                modelId: true,
-                thinkingLevel: true,
-              },
-            });
-            for (const messageId of unanswered) {
-              forwardReplies.push({
-                messageId,
-                userId: run.userId,
-                modelProvider: pin.modelPinned ? pin.modelProvider : null,
-                modelId: pin.modelPinned ? pin.modelId : null,
-                thinkingLevel: pin.modelPinned ? pin.thinkingLevel : null,
-              });
-            }
-          }
+          await discardAnsweredSteering(tx, { threadId: helperThreadId, runId: run.id });
         }
-        const steering = await tx.steeringMessage.findMany({
+        forwardReplies = await tx.steeringMessage.findMany({
           where: {
             message: { threadId: helperThreadId },
             ...(outcome.status === "completed" ? { claimedAt: null } : {}),
@@ -402,14 +366,9 @@ export async function returnHelperOutcome(
           },
           orderBy: [{ message: { seq: "asc" } }, { id: "asc" }],
         });
-        if (steering.length > 0) {
-          for (const { message, userId, modelProvider, modelId, thinkingLevel } of steering) {
-            const messageId = taskReplySourceMessageId(message.clientNonce);
-            if (messageId)
-              forwardReplies.push({ messageId, userId, modelProvider, modelId, thinkingLevel });
-          }
+        if (forwardReplies.length > 0) {
           await tx.steeringMessage.deleteMany({
-            where: { id: { in: steering.map((row) => row.id) } },
+            where: { id: { in: forwardReplies.map((row) => row.id) } },
           });
         }
       }
@@ -508,7 +467,6 @@ export async function returnHelperOutcome(
         userId: run.userId,
         status: "queued",
         trigger: HELPER_RESULT_TRIGGER,
-        taskPrivate: card.taskPrivate,
         delegatedFromRunId: run.id,
         clientNonce: `helper-result:${run.id}`,
       },
@@ -518,34 +476,53 @@ export async function returnHelperOutcome(
     // steering (never attached to the helper-result wake, so external linked chats never receive
     // private replies and the continuation scheduler runs them in their own task bucket right after).
     if (forwardReplies.length > 0 && tx.steeringMessage) {
-      const sourceIds = forwardReplies.map((row) => row.messageId);
-      const existing = new Set(
-        (
-          await tx.message.findMany({
-            where: { id: { in: sourceIds }, threadId: card.threadId },
-            select: { id: true },
-          })
-        ).map((message) => message.id),
-      );
-      const rows = forwardReplies.filter((row) => existing.has(row.messageId));
-      if (rows.length > 0) {
-        await tx.steeringMessage.createMany({
-          data: rows.map((row) => ({
-            messageId: row.messageId,
-            botId: run.botId,
+      const sourceIds = [
+        ...new Set(
+          forwardReplies
+            .map((row) => taskReplySourceMessageId(row.message.clientNonce))
+            .filter((id): id is string => id !== null),
+        ),
+      ];
+      if (sourceIds.length > 0) {
+        const existing = new Set(
+          (
+            await tx.message.findMany({
+              where: { id: { in: sourceIds }, threadId: card.threadId },
+              select: { id: true },
+            })
+          ).map((message) => message.id),
+        );
+        const rows = forwardReplies
+          .map((row) => ({
+            messageId: taskReplySourceMessageId(row.message.clientNonce),
             userId: row.userId,
-            runId: null,
-            originTrigger: TASK_REPLY_STEERING_ORIGIN,
-            ...(row.modelProvider && row.modelId
-              ? {
-                  modelProvider: row.modelProvider,
-                  modelId: row.modelId,
-                  thinkingLevel: row.thinkingLevel,
-                }
-              : {}),
-          })),
-          skipDuplicates: true,
-        });
+            modelProvider: row.modelProvider,
+            modelId: row.modelId,
+            thinkingLevel: row.thinkingLevel,
+          }))
+          .filter(
+            (row): row is typeof row & { messageId: string } =>
+              row.messageId !== null && existing.has(row.messageId),
+          );
+        if (rows.length > 0) {
+          await tx.steeringMessage.createMany({
+            data: rows.map((row) => ({
+              messageId: row.messageId,
+              botId: run.botId,
+              userId: row.userId,
+              runId: null,
+              originTrigger: TASK_REPLY_STEERING_ORIGIN,
+              ...(row.modelProvider && row.modelId
+                ? {
+                    modelProvider: row.modelProvider,
+                    modelId: row.modelId,
+                    thinkingLevel: row.thinkingLevel,
+                  }
+                : {}),
+            })),
+            skipDuplicates: true,
+          });
+        }
       }
     }
     // Only the helper's own thread: whatever it already posted to this chat (an ask) is there.

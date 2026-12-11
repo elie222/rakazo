@@ -98,13 +98,20 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       const lanes: OutboundLane[] = [];
       if (run.trigger === "helper_result") {
         const origin = await loadRunOrigin(this.deps.prisma, run);
-        if (
-          origin &&
-          !options.progress &&
-          (await this.canMirrorHelper(
-            run.delegatedFromRunId ? [run.id, run.delegatedFromRunId] : [run.id],
-          ))
-        ) {
+        // Consumed steering rows may already be deleted after the reply. Older claim events
+        // carry no privacy provenance, so a result influenced by them stays in the app. The
+        // helper's own claims and task answers count too: an answer carries no provenance.
+        const steeringRunIds = run.delegatedFromRunId ? [run.id, run.delegatedFromRunId] : [run.id];
+        const steering = origin
+          ? await this.deps.prisma.event.findMany({
+              where: {
+                runId: { in: steeringRunIds },
+                type: { in: ["run.steering.claimed", "run.task_reply.answered"] },
+              },
+              select: { id: true, payload: true },
+            })
+          : [];
+        if (origin && !options.progress && steering.every(steeringAllowsExternalDelivery)) {
           if (origin.thread.externalConversationId) {
             if (terminal) {
               const external = await this.deps.prisma.externalMessage.findUnique({
@@ -230,19 +237,6 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       }
       await this.send(lanes);
     });
-  }
-
-  private async canMirrorHelper(runIds: string[]): Promise<boolean> {
-    const inputs = await this.deps.prisma.event.findMany({
-      where: {
-        runId: { in: runIds },
-        type: { in: ["run.steering.claimed", "run.task_reply.answered"] },
-      },
-      select: { id: true, type: true, payload: true },
-    });
-    return inputs.every(
-      (event) => event.type === "run.steering.claimed" && steeringAllowsExternalDelivery(event),
-    );
   }
 
   /**
@@ -657,7 +651,6 @@ export class MessagingDelivery extends MessagingOutboundQueue {
    */
   private async recordTeamChatAsks(run: {
     id: string;
-    trigger: string;
     spaceId: string;
     externalMessage: {
       id: string;
@@ -678,9 +671,6 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       orderBy: { seq: "asc" },
       select: { id: true, blocks: true },
     });
-    // Check after reading the asks so a private answer racing this delivery cannot expose a later question.
-    if (run.trigger === BACKGROUND_HELPER_TRIGGER && !(await this.canMirrorHelper([run.id])))
-      return undefined;
     const rows = waiting.flatMap((reply) => {
       const asks = storedMessageBlocks(reply).filter((block) => block.kind === "ask");
       const body = extractText(asks, new Set(), { asks: true, appUrl });

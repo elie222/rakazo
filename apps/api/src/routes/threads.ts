@@ -63,7 +63,7 @@ import {
 } from "../threads/thread-read-state.js";
 import { retryThreadRun } from "../threads/thread-retry.js";
 import type { UserSendInput } from "../threads/thread-send.js";
-import { assertSendingAccount, sendAsUser } from "../threads/thread-send.js";
+import { sendAsUser } from "../threads/thread-send.js";
 import { threadSnapshot } from "../threads/thread-snapshot.js";
 import { stopThreadRuns } from "../threads/thread-stop.js";
 import { takeoverReleaser } from "../threads/thread-takeover.js";
@@ -323,7 +323,6 @@ export function threadsRoutes(ctx: RouterContext) {
       ),
       sendWithRoutines: authed.threads.sendWithRoutines.handler(async ({ context, input }) => {
         const { actor } = context;
-        assertSendingAccount(actor, input.expectedUserId);
         // The same checks as routines/testRun, all before anything is written.
         const targets = await Promise.all(
           [...new Set(input.routineIds)].map((routineId) =>

@@ -211,22 +211,4 @@ describe("artifact streaming HTTP routes", () => {
     const storedFiles = await readdir(path.join(root, "artifacts", "space-1")).catch(() => []);
     expect(storedFiles).toEqual([]);
   });
-
-  it("refuses uploads when expectedUserId does not match the signed-in account without storing files", async () => {
-    const harness = createHarness(64);
-    const { app, root } = await harness.setup(true);
-    const res = await app.request(
-      `${ARTIFACT_HTTP_PATH}?botId=bot-1&mimeType=text/plain&expectedUserId=other-user`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/octet-stream", "x-rakazo-file-name": "secret.txt" },
-        body: "private",
-      },
-    );
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: "You're signed in to a different account now." });
-    expect(harness.rows).toHaveLength(0);
-    const storedFiles = await readdir(path.join(root, "artifacts", "space-1")).catch(() => []);
-    expect(storedFiles).toEqual([]);
-  });
 });

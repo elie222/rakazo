@@ -3,7 +3,6 @@ import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
-  liveHelperMessageId,
   projectMessages,
   runFailureError,
 } from "@rakazo/core";
@@ -11,35 +10,9 @@ import type { Prisma, PrismaClient } from "@rakazo/db";
 import { botRunStatuses, isPrivateBot, memberComputerScopeKey, spaceIsShared } from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
 import { THREAD_MESSAGE_PAGE_SIZE } from "../routes/shared.js";
-import { loadSnapshotMessagePage } from "./thread-message-pages.js";
+import { loadMessagePage } from "./thread-message-pages.js";
 import { findRetryableReplySource } from "./thread-retry.js";
 import type { ThreadTarget } from "./thread-target.js";
-
-async function loadTaskMessagePage(tx: Prisma.TransactionClient, threadId: string) {
-  const page = await loadSnapshotMessagePage(tx, threadId, THREAD_MESSAGE_PAGE_SIZE);
-  const sources = [...page.messages, ...(page.activeTaskMessages ?? [])].flatMap((message) => {
-    const card = message.blocks.find((block) => block.kind === "subagent");
-    return message.role === "bot" && message.botId && card?.status === "running" && !card.runId
-      ? [{ sourceMessageId: message.id, botId: message.botId }]
-      : [];
-  });
-  if (!sources.length) return page;
-  const runs = await tx.run.findMany({
-    where: {
-      OR: sources,
-      trigger: BACKGROUND_HELPER_TRIGGER,
-      status: { in: [...ACTIVE_RUN_STATUSES] },
-      botOutcomeReturnedAt: null,
-    },
-    orderBy: { createdAt: "desc" },
-    distinct: ["sourceMessageId"],
-    select: { id: true, sourceMessageId: true },
-  });
-  return {
-    ...page,
-    legacyTaskRunIds: Object.fromEntries(runs.map((run) => [run.sourceMessageId!, run.id])),
-  };
-}
 
 export async function threadSnapshot(
   deps: { prisma: PrismaClient },
@@ -67,7 +40,7 @@ export async function threadSnapshot(
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
         const [messagePage, last, activeRuns, busyOrFailed, shared, computer, work] =
           await Promise.all([
-            loadTaskMessagePage(tx, target.threadId),
+            loadMessagePage(tx, target.threadId, undefined, THREAD_MESSAGE_PAGE_SIZE),
             tx.event.findFirst({
               where: { threadId: target.threadId },
               orderBy: { seq: "desc" },
@@ -172,9 +145,10 @@ export async function threadSnapshot(
     );
     return {
       botId: target.botId,
-      ...core.messagePage,
+      threadId: target.threadId,
       cursor: core.last?.seq ?? -1,
       messages: messagesWithLiveEvents(core.messagePage.messages, core.liveEvents, core.activeRuns),
+      olderCursor: core.messagePage.olderCursor,
       run: core.run,
       activeRuns: core.activeRuns.map(mapRun),
       computer: toComputerStatus(target.botId, core.computer, core.work, core.shared, viewerId),
@@ -185,7 +159,7 @@ export async function threadSnapshot(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
       const [messagePage, last, activeRuns, recentTerminals, memberStatuses] = await Promise.all([
-        loadTaskMessagePage(tx, target.threadId),
+        loadMessagePage(tx, target.threadId, undefined, THREAD_MESSAGE_PAGE_SIZE),
         tx.event.findFirst({
           where: { threadId: target.threadId },
           orderBy: { seq: "desc" },
@@ -277,9 +251,10 @@ export async function threadSnapshot(
       ...member,
       status: core.memberStatuses.get(member.botId) ?? "idle",
     })),
-    ...core.messagePage,
+    threadId: target.threadId,
     cursor: core.last?.seq ?? -1,
     messages: messagesWithLiveEvents(core.messagePage.messages, core.liveEvents, core.activeRuns),
+    olderCursor: core.messagePage.olderCursor,
     // Match the live reducer: a failed latest terminal stays in run even while siblings are
     // still active or start late. A newer completed/cancelled terminal clears it.
     run: core.failedRun ?? (primaryActiveRun ? mapRun(primaryActiveRun) : null),
@@ -334,10 +309,7 @@ function messagesWithLiveEvents(
     if (!message.id.startsWith("subagent:")) return false;
     return !persisted.some((row) =>
       row.blocks.some(
-        (block) =>
-          block.kind === "subagent" &&
-          !block.runId &&
-          message.id === liveHelperMessageId(block.agentId, row.runId),
+        (block) => block.kind === "subagent" && message.id === `subagent:${block.agentId}`,
       ),
     );
   });

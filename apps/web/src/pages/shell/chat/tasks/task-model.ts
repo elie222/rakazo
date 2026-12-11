@@ -18,9 +18,8 @@ const RESOLVED_KEY_PREFIX = "rakazo:resolved-tasks";
 function resolvedStorageKey(
   userId: string | undefined,
   spaceId: string | null | undefined,
-  chatKey: string,
 ): string {
-  return `${RESOLVED_KEY_PREFIX}:${userId ?? "anon"}:${spaceId ?? "default"}:${chatKey}`;
+  return `${RESOLVED_KEY_PREFIX}:${userId ?? "anon"}:${spaceId ?? "default"}`;
 }
 
 function readResolved(key: string): Set<string> {
@@ -44,15 +43,14 @@ function writeResolved(key: string, ids: ReadonlySet<string>): void {
 }
 
 /**
- * Tasks the signed-in reader marked done in this chat. Each toggle reads the latest storage
+ * Tasks the signed-in reader marked done in this Space. Each toggle reads the latest storage
  * snapshot and changes only that one task, so open tabs never overwrite each other's decisions.
  */
 export function useResolvedTasks(
   userId: string | undefined,
   spaceId: string | null | undefined,
-  chatKey: string,
 ): [ReadonlySet<string>, (taskId: string) => void] {
-  const key = resolvedStorageKey(userId, spaceId, chatKey);
+  const key = resolvedStorageKey(userId, spaceId);
   const [resolved, setResolved] = useState<ReadonlySet<string>>(() => readResolved(key));
 
   useEffect(() => {

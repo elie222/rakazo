@@ -5881,7 +5881,6 @@ describe("claimSteering", () => {
           OR: [{ runId: null, originTrigger: "messaging" }, { runId: "run-dm" }],
           message: {
             threadId: "thread-1",
-            taskPrivate: false,
             NOT: { blocks: { array_contains: [{ kind: "channel_message" }] } },
           },
         }),

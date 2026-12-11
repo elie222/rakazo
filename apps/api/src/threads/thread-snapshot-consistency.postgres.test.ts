@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Actor, ThreadSnapshot } from "@rakazo/contracts";
-import { ThreadSnapshotSchema } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, reduceThreadSnapshot } from "@rakazo/core";
+import { reduceThreadSnapshot } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
@@ -15,8 +14,6 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { THREAD_MESSAGE_PAGE_SIZE } from "../routes/shared.js";
-import { loadMessagePage } from "./thread-message-pages.js";
 import { threadSnapshot } from "./thread-snapshot.js";
 import type { ThreadTarget } from "./thread-target.js";
 import { resolveThreadTarget } from "./thread-target.js";
@@ -283,93 +280,4 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
       controlLeaseId: leaseId,
     });
   }, 20_000);
-
-  it.each([
-    ["bot", false],
-    ["group", false],
-    ["bot", true],
-    ["group", true],
-  ] as const)(
-    "keeps an older active %s task and its question outside the message page (legacy card: %s)",
-    async (kind, legacy) => {
-      const target = await (kind === "bot" ? botTarget() : groupTarget());
-      const threadId = target.threadId;
-      const latest = await system.message.findFirst({
-        where: { threadId },
-        orderBy: { seq: "desc" },
-      });
-      const seq = (latest?.seq ?? -1) + 1;
-      const runId = randomUUID();
-      const card = await system.message.create({
-        data: {
-          threadId,
-          seq,
-          role: "bot",
-          botId,
-          blocks: [
-            {
-              kind: "subagent",
-              agentId: randomUUID(),
-              ...(legacy ? {} : { runId }),
-              name: "Helper",
-              task: "Review notes",
-              status: "running",
-            },
-          ],
-        },
-      });
-      const helper = await system.thread.create({ data: { spaceId, userId, helperBotId: botId } });
-      const scope = { spaceId, userId, botId, threadId: helper.id };
-      const task = await system.task.create({
-        data: { ...scope, prompt: "Review notes", status: "running" },
-      });
-      await system.run.create({
-        data: {
-          ...scope,
-          id: runId,
-          taskId: task.id,
-          status: "waiting_input",
-          trigger: BACKGROUND_HELPER_TRIGGER,
-          sourceMessageId: card.id,
-        },
-      });
-      const ask = await system.message.create({
-        data: {
-          threadId,
-          seq: seq + 1,
-          botId,
-          runId,
-          role: "bot",
-          blocks: [{ kind: "ask", text: "Which notes?" }],
-        },
-      });
-      const read = () => runAsTenant(actor, () => threadSnapshot({ prisma }, target, userId));
-      if (legacy) {
-        const onPage = ThreadSnapshotSchema.parse(await read());
-        expect(onPage.messages.some((message) => message.id === card.id)).toBe(true);
-        expect(onPage.legacyTaskRunIds?.[card.id]).toBe(runId);
-      }
-      await system.message.createMany({
-        data: Array.from({ length: THREAD_MESSAGE_PAGE_SIZE }, (_, i) => ({
-          threadId,
-          seq: seq + 2 + i,
-          role: "user",
-          blocks: [{ kind: "text", text: "More context" }],
-        })),
-      });
-      const snapshot = ThreadSnapshotSchema.parse(await read());
-      expect(snapshot.activeTaskMessages?.map((message) => message.id)).toEqual([card.id, ask.id]);
-      expect(snapshot.legacyTaskRunIds?.[card.id]).toBe(legacy ? runId : undefined);
-      expect(snapshot.messages).toHaveLength(THREAD_MESSAGE_PAGE_SIZE);
-      expect(snapshot.olderCursor).toBe(seq + 2);
-      expect(snapshot.messages[0]?.seq).toBe(snapshot.olderCursor);
-      const older = await runAsTenant(actor, () =>
-        loadMessagePage(prisma, threadId, snapshot.olderCursor!, 2),
-      );
-      expect(older.messages.map((message) => message.id)).toEqual([card.id, ask.id]);
-
-      await system.run.update({ where: { id: runId }, data: { status: "completed" } });
-      expect((await read()).activeTaskMessages).toEqual([]);
-    },
-  );
 });

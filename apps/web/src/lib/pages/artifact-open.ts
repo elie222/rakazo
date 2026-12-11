@@ -1,4 +1,3 @@
-import { ClientError, clientErrorKindFromStatus } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { recheckSessionOnUnauthorized, withSpaceHeaders } from "../query/rpc";
 
@@ -17,13 +16,7 @@ export function decodeArtifactBase64(contentBase64: string): Uint8Array {
 export async function uploadArtifactFile(
   target: ArtifactTarget,
   file: Blob,
-  meta: {
-    name: string;
-    mimeType: string;
-    clientNonce: string;
-    expectedThreadId?: string;
-    expectedUserId?: string;
-  },
+  meta: { name: string; mimeType: string; clientNonce: string; expectedThreadId?: string },
   spaceId: string | null,
 ): Promise<{ id: string }> {
   const { name, ...rest } = meta;
@@ -55,11 +48,9 @@ async function readArtifactResponse(response: Response): Promise<Response> {
   if (response.ok) return response;
   recheckSessionOnUnauthorized(response.status);
   const body = await bestEffort("read artifact error", response.json());
-  const message =
-    typeof body?.error === "string" ? body.error : `Request failed (${response.status})`;
-  const kind = clientErrorKindFromStatus(response.status);
-  if (kind) throw new ClientError(kind, message);
-  throw new Error(message);
+  throw new Error(
+    typeof body?.error === "string" ? body.error : `Request failed (${response.status})`,
+  );
 }
 
 export async function fetchArtifactBytes(

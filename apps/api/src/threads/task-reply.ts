@@ -26,6 +26,7 @@ export interface TaskCard {
 
 const TASK_GONE_ERROR = "This task is no longer in the chat.";
 const TASK_BOT_GONE_ERROR = "This task's bot is no longer in the chat.";
+const TASK_OWNER_ERROR = "Only the person who started this task can reply while it works.";
 
 /**
  * A task reply is refused as a ClientError when its card is gone (e.g. chat cleared) or is not a
@@ -53,7 +54,8 @@ export function taskReplyBots(card: TaskCard, memberBotIds: readonly string[]): 
 type TaskHelperRun = NonNullable<Awaited<ReturnType<typeof taskHelperRun>>>;
 
 /**
- * The background helper still working on a task's card for the sender, or null when ended.
+ * The background helper still working on a task's card, or null when ended. Refuses a reply
+ * from anyone but the person it works for.
  * Must be called while holding the parent thread lock; acquires the helper thread lock before
  * re-checking status and outcome return so finalization or expiry cannot race ahead of steering.
  */
@@ -92,15 +94,16 @@ export async function taskHelperRun(
       trigger: true,
       userId: true,
       threadId: true,
-      taskPrivate: true,
       modelProvider: true,
       modelId: true,
       modelPinned: true,
       thinkingLevel: true,
     },
   });
+  if (!run) return null;
   // A helper acts with its starter's accounts, so only that person's replies reach it.
-  return run && run.userId === actor.userId ? run : null;
+  if (run.userId !== actor.userId) throw new ClientError("FORBIDDEN", TASK_OWNER_ERROR);
+  return run;
 }
 
 /**
@@ -120,20 +123,6 @@ export async function resumeHelperWithReply(
     attachments: readonly MessageBlock[];
   },
 ) {
-  if (!run.taskPrivate) {
-    await tx.run.update({
-      where: { id: run.id },
-      data: { taskPrivate: true },
-      select: { id: true },
-    });
-    await tx.message.updateMany({
-      where: {
-        threadId: input.threadId,
-        OR: [{ sourceRuns: { some: { id: run.id } } }, { runId: run.id }],
-      },
-      data: { taskPrivate: true },
-    });
-  }
   let resumed = false;
   const answerText = input.text?.trim() || blocksToAgentHistoryText([...input.attachments]).trim();
   if (run.status === "waiting_input" && answerText) {
@@ -151,21 +140,14 @@ export async function resumeHelperWithReply(
         messageId: ask.messageId,
       }));
     if (answered) {
-      // Text reaches the model in its resumed prompt. The helper-thread watermark lets failure
-      // recovery distinguish a later complete reply without delivering that text as steering too.
-      const watermark = input.attachments.length
-        ? null
-        : await tx.thread.findUniqueOrThrow({
-            where: { id: run.threadId },
-            select: { nextMessageSeq: true },
-          });
+      // Delivery reads this to keep a result that used the answer out of linked chats.
       await appendEventInTransaction(tx, {
         spaceId: actor.spaceId,
         threadId: input.threadId,
         botId: run.botId,
         runId: run.id,
         type: "run.task_reply.answered",
-        payload: { messageId: input.message.id, ...watermark },
+        payload: { messageId: input.message.id },
       });
       resumed = true;
       run.status = "queued";

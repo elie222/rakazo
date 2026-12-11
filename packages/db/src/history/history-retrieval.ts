@@ -37,7 +37,6 @@ export interface HistoryScope {
   threadId: string;
   botId: string;
   channelId?: string;
-  excludePrivateTasks?: boolean;
   /** Executor-only grant: direct human app runs, never external or background runs. */
   allowMyChats?: boolean;
   /** Run start: my_chats excludes later messages so offset pages stay stable. */
@@ -181,14 +180,10 @@ function visible(scope: HistoryScope, myChats = false, targetThreadId?: string):
     WHERE pending."messageId" = m.id AND pending."botId" = ${historyBot}
       AND pending."runId" IS NULL
   )`;
-  const taskVisibility = scope.excludePrivateTasks
-    ? Prisma.sql`AND NOT m."taskPrivate"`
-    : Prisma.empty;
   if (myChats)
     return Prisma.sql`
     t."spaceId" = ${scope.spaceId}
     AND ${notWaiting}
-    ${taskVisibility}
     ${targetThreadId ? Prisma.sql`AND t.id = ${targetThreadId}` : Prisma.empty}
     AND ((t."groupId" IS NULL AND EXISTS (
       SELECT 1 FROM bots b WHERE b.id = t."botId" AND b."spaceId" = ${scope.spaceId}
@@ -204,7 +199,6 @@ function visible(scope: HistoryScope, myChats = false, targetThreadId?: string):
   return Prisma.sql`
     t.id = ${scope.threadId} AND t."spaceId" = ${scope.spaceId}
     AND ${notWaiting}
-    ${taskVisibility}
     AND (t."botId" = ${scope.botId} OR t."memberBotId" = ${scope.botId} OR (t."botId" IS NULL AND EXISTS (
       SELECT 1 FROM chat_groups g JOIN chat_group_members member ON member."groupId" = g.id
       WHERE g.id = t."groupId" AND g."spaceId" = ${scope.spaceId}
@@ -704,7 +698,6 @@ export async function readHistory(
     where: {
       spaceId: scope.spaceId,
       threadId: scope.threadId,
-      ...(scope.excludePrivateTasks ? { taskPrivate: false } : {}),
       ...(anchor.groupId ? {} : { botId: scope.botId }),
       ...(input.linkedRunId
         ? { id: input.linkedRunId }

@@ -219,7 +219,6 @@ export async function createRunContext(
     fleetRun,
     secrets: runSecrets,
     source: {
-      excludePrivateTasks: parts.records.excludePrivateTasks,
       ownerStartedRun,
       meetingChat: parts.meetingChat,
       messagingChannelRun: nonOwnerChatRun,
@@ -406,7 +405,7 @@ export async function buildTurnPrompt(
       );
   const lateSince = current.lateSince ?? firstLateSince;
   const [replyContextRow, userTimeZone, routine, sharedSpaceNote] = await Promise.all([
-    loadReplyContext(deps.prisma, thread.id, run.sourceMessageId, ctx.source.excludePrivateTasks),
+    loadReplyContext(deps.prisma, thread.id, run.sourceMessageId),
     deps.prisma.user
       .findUnique({
         where: { id: run.userId },

@@ -56,7 +56,6 @@ export type LiveThreadSnapshot = ThreadHistory<LiveThreadMessage> & {
   botId?: string;
   cursor?: number;
   messages: LiveThreadMessage[];
-  activeTaskMessages?: ThreadMessage[];
   run: LiveThreadRun | null;
   activeRuns?: LiveThreadRun[];
   members?: { botId: string; status?: string }[];
@@ -128,15 +127,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
 
   if (event.type === "thread.cleared") {
     const { skippedImageIds: _skips, ...rest } = prev;
-    return {
-      ...rest,
-      cursor,
-      messages: [],
-      activeTaskMessages: [],
-      olderCursor: null,
-      run: null,
-      activeRuns: [],
-    };
+    return { ...rest, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
   }
   if (event.type === "run.started") {
     // Background runs (ticket work) stay invisible in the transcript; the server
@@ -407,8 +398,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const without = remaining.filter((message) => !replacedSubagentIds.has(message.id));
     // Helper execution stays in its own thread. Answering its visible card ends the
     // chat's waiting state; no hidden run.started event will arrive here to do that.
-    const taskMessage = prev.activeTaskMessages?.find((message) => message.id === id);
-    const requestRunId = event.runId ?? known?.runId ?? taskMessage?.runId;
+    const requestRunId = next.runId;
     const answeredHelper =
       blocks.some((block) => block.kind === "ask") &&
       blocks.every((block) => block.kind !== "ask" || block.status === "answered") &&
@@ -418,20 +408,13 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const activeRuns = answeredHelper
       ? activeThreadRuns(prev).filter((run) => run.id !== requestRunId)
       : prev.activeRuns;
-    const taskOnly = taskMessage && !known;
-    const messages = taskOnly ? prev.messages : upsertMessageById(without, next);
+    const messages = upsertMessageById(without, next);
     // Tool cards can be posted mid-turn. The streamed reply keeps growing below it.
-    if (!taskOnly && live && isMidTurnCardMessage(blocks)) messages.push(live);
+    if (live && isMidTurnCardMessage(blocks)) messages.push(live);
     return {
       ...prev,
       cursor,
       messages,
-      ...(taskMessage && {
-        activeTaskMessages: upsertMessageById(prev.activeTaskMessages ?? [], {
-          ...taskMessage,
-          blocks,
-        }),
-      }),
       activeRuns,
       run: answeredHelper && prev.run?.id === requestRunId ? (activeRuns?.[0] ?? null) : prev.run,
     };

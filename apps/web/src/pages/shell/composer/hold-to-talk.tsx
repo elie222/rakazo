@@ -15,9 +15,6 @@ const HINT_MS = 2_500;
 
 type Recording = { locked: boolean; startedAt: number } | null;
 
-/** The hook instance currently holding the shared dictation session. */
-let holder: object | null = null;
-
 /**
  * Telegram-style dictation: hold to talk and release to send the text; slide up
  * while holding to lock, then send or discard by hand. Keyboard activation starts
@@ -41,12 +38,6 @@ export function useHoldToTalk({
   const [notice, setNotice] = useState<{ text: string } | null>(null);
   useTimeout(() => setNotice(null), notice ? HINT_MS : null, notice);
   const recordingRef = useRef(recording);
-  const me = useRef({}).current;
-  // Another composer's active recording is not ours to replace.
-  const takenByOther = useCallback(
-    () => holder !== null && holder !== me && dictation.state.status !== "idle",
-    [me],
-  );
   const onTextRef = useRef(onText);
   useEffect(() => {
     onTextRef.current = onText;
@@ -65,7 +56,6 @@ export function useHoldToTalk({
         setTranscript(snapshot.transcript);
         setTranscribing(snapshot.status === "transcribing");
         if (snapshot.status !== "idle" || !started.current) return;
-        if (holder === me) holder = null;
         started.current = false;
         recordingRef.current = null;
         setRecording(null);
@@ -79,19 +69,16 @@ export function useHoldToTalk({
   useEffect(
     () => () => {
       // Words already on their way to the server were meant to be kept, so only a recording
-      // still listening is cancelled; `onText` decides where late words go. Until they arrive
-      // the session stays this hook's, so no new recording cuts them off.
-      const isTranscribing = dictation.state.status === "transcribing";
-      if (holder === me && !isTranscribing) holder = null;
-      if (recordingRef.current && !isTranscribing) dictation.stop("cancel");
+      // still listening is cancelled; `onText` decides where late words go.
+      if (recordingRef.current && dictation.state.status !== "transcribing")
+        dictation.stop("cancel");
     },
-    [me],
+    [],
   );
 
   const start = useCallback(
     (locked: boolean) => {
       started.current = false;
-      holder = me;
       setNotice(null);
       setTranscript("");
       const next = { locked, startedAt: Date.now() };
@@ -100,13 +87,10 @@ export function useHoldToTalk({
       void dictation.listen({
         mode: "hold",
         transcribe,
-        onFinal: (text) => {
-          if (holder === me) holder = null;
-          onTextRef.current(text);
-        },
+        onFinal: (text) => onTextRef.current(text),
       });
     },
-    [transcribe, me],
+    [transcribe],
   );
 
   const submit = useCallback(() => {
@@ -115,7 +99,6 @@ export function useHoldToTalk({
   }, []);
 
   const cancel = useCallback(() => {
-    if (holder === me) holder = null;
     gesture.current = null;
     started.current = false;
     recordingRef.current = null;
@@ -123,7 +106,7 @@ export function useHoldToTalk({
     setTranscribing(false);
     setLift(0);
     dictation.stop("cancel");
-  }, [me]);
+  }, []);
 
   const lock = useCallback(() => {
     gesture.current = null;
@@ -136,9 +119,9 @@ export function useHoldToTalk({
   }, []);
 
   const startHandsFree = useCallback(() => {
-    if (disabled || recordingRef.current || takenByOther()) return;
+    if (disabled || recordingRef.current) return;
     start(true);
-  }, [disabled, start, takenByOther]);
+  }, [disabled, start]);
 
   return {
     recording,
@@ -151,7 +134,7 @@ export function useHoldToTalk({
     startHandsFree,
     buttonProps: {
       onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
-        if (disabled || event.button !== 0 || recordingRef.current || takenByOther()) return;
+        if (disabled || event.button !== 0 || recordingRef.current) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture?.(event.pointerId);
         gesture.current = { startY: event.clientY, startedAt: Date.now() };

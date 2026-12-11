@@ -123,18 +123,14 @@ describe("SubagentCard", () => {
     saved.unmount();
   });
 
-  it("offers Stop only while a background helper runs", async () => {
+  it("offers Stop only while a background helper runs", () => {
     const onStop = vi.fn(async () => ({ ok: true }));
     const stopButton = () =>
       [...document.querySelectorAll("button")].find((button) => button.textContent === "Stop");
     const running = mountCard({ ...finished, agentId: "bg-1", status: "running" }, onStop);
-    flushSync(() => {
-      stopButton()?.click();
-      stopButton()?.click();
-    });
+    flushSync(() => stopButton()?.click());
     expect(onStop).toHaveBeenCalledOnce();
     expect(stopButton()?.disabled).toBe(true);
-    await vi.waitFor(() => expect(stopButton()?.disabled).toBe(false));
     running.unmount();
     for (const [block, stop] of [
       [{ ...finished, agentId: "bg-2", status: "running" as const }, undefined],

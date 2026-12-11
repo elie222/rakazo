@@ -65,8 +65,6 @@ const threadSendFields = threadTarget.safeExtend({
   clientNonce: z.string().min(1).max(200).optional(),
   /** The chat the client shows; the send is refused when the bot's chat for this person moved. */
   expectedThreadId: Id.optional(),
-  /** The account the client composed under; refused if the session switched before send. */
-  expectedUserId: Id.optional(),
 });
 
 /** A send carries something: its own words, an attachment, or a quote it picked. */

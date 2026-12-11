@@ -6,7 +6,6 @@ import {
   foldPeerReplies,
   isActive,
   isRunWorking,
-  mergeMessagesById,
   workingRoutineName,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
@@ -47,20 +46,9 @@ export function useTranscriptView({
       ? snapshot
       : null;
   const currentRuns = activeThreadRuns(activeSnapshot);
-  const taskMessages = useMemo(
-    () =>
-      activeSnapshot?.activeTaskMessages?.length
-        ? mergeMessagesById(activeSnapshot.messages, activeSnapshot.activeTaskMessages)
-        : activeSnapshot?.messages,
-    [activeSnapshot?.messages, activeSnapshot?.activeTaskMessages],
-  );
   const answerableAskIds = useMemo(
-    () =>
-      answerableAskMessageIds(
-        activeSnapshot && { ...activeSnapshot, messages: taskMessages ?? [] },
-        meId,
-      ),
-    [activeSnapshot, taskMessages, meId],
+    () => answerableAskMessageIds(activeSnapshot, meId),
+    [activeSnapshot, meId],
   );
   const dismissableAskIds = useMemo(
     () => dismissableAskMessageIds(activeSnapshot, meId),
@@ -114,7 +102,7 @@ export function useTranscriptView({
   const chatKey =
     activeSnapshot?.threadId ?? (inGroup ? `group:${groupId ?? ""}` : `bot:${active?.id ?? ""}`);
   const tasks = useShellTasks({
-    messages: taskMessages,
+    messages: activeSnapshot?.messages,
     chatKey,
     group: inGroup ? activeGroup : undefined,
     bots,
@@ -123,7 +111,6 @@ export function useTranscriptView({
     transcript,
     userId: meId,
     answerableAskIds,
-    legacyTaskRunIds: activeSnapshot?.legacyTaskRunIds,
   });
   return {
     activeSnapshot,
