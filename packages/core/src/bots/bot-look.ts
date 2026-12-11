@@ -32,6 +32,7 @@ export function pickLeastUsed<T>(
 export interface ExistingBotLook {
   id?: string;
   color?: string | null;
+  avatarSet?: BotAvatarSet | null;
 }
 
 /** The look a bot being created starts with, before anyone picks. */
@@ -55,7 +56,9 @@ export function newBotLook(
     const avatar = bot.color ? parseBotAvatarValue(bot.color) : null;
     return {
       look:
-        bot.id && (!avatar || avatar.kind === "color" || avatar.kind === "other")
+        bot.id &&
+        bot.avatarSet !== "rakazo" &&
+        (!avatar || avatar.kind === "color" || avatar.kind === "other")
           ? organicAvatarLook(organicAvatarFamily(bot.id))
           : null,
       // A color saved as its earlier value is shown as, and so counts as, its palette color.

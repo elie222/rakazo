@@ -30,6 +30,7 @@ import { useScreenQuery } from "../lib/query/screen-query";
 type NewBotInput = Parameters<typeof createInboxBot>[0]["input"];
 
 const NO_SPACES: never[] = [];
+const NO_BOTS: never[] = [];
 
 /** Names a new bot and picks its look before creating it, as web's New bot dialog does. */
 export default function NewBot() {
@@ -56,9 +57,24 @@ export default function NewBot() {
     useScreenQuery(rpcQuery("spacePolicy/get", undefined, spaceId)).data,
   );
   const [name, setName] = useState("");
-  const [look, setLook] = useState(() =>
-    newBotLook(queryClient.getQueryData(rpcQuery("bots/list", undefined, spaceId).queryKey)),
-  );
+  const spaceBots = spaces.find((space) => space.id === spaceId)?.bots;
+  const targetBots =
+    spaceBots ??
+    queryClient.getQueryData(rpcQuery("bots/list", undefined, spaceId).queryKey) ??
+    NO_BOTS;
+  const [look, setLook] = useState(() => newBotLook(targetBots));
+  const userPickedLook = useRef(false);
+  const lookSpace = useRef(spaceId);
+  const hadBots = useRef(targetBots.length > 0);
+  useEffect(() => {
+    if (userPickedLook.current) return;
+    const spaceChanged = spaceId !== lookSpace.current;
+    const botsArrived = !hadBots.current && targetBots.length > 0;
+    if (!spaceChanged && !botsArrived) return;
+    lookSpace.current = spaceId;
+    hadBots.current = targetBots.length > 0;
+    setLook(newBotLook(targetBots));
+  }, [spaceId, targetBots]);
   // Once the screen is gone, a creation still in flight must not open the chat.
   const gone = useRef(false);
   // Set with the Create tap: the header's Cancel can still be the one rendered before it.
@@ -219,6 +235,7 @@ export default function NewBot() {
             avatarSet={avatarSet}
             disabled={pending}
             onChange={(color, picked) => {
+              userPickedLook.current = true;
               setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
             }}
           />

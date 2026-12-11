@@ -329,6 +329,35 @@ it("starts with a least-used color from the space's cached bots", async () => {
   expect(input.color).toBe(unused);
 });
 
+it("uses the chosen space's bots from spaces/list when switching spaces", async () => {
+  const unusedInBeta = BOT_COLORS[0]!;
+  rpc.mockImplementation(async (path: string) =>
+    path === "spaces/list"
+      ? {
+          current: { id: "space-1", name: "Home" },
+          spaces: [
+            { id: "space-1", name: "Home", bots: [{ id: "h-1", color: unusedInBeta }] },
+            {
+              id: "space-b",
+              name: "Beta",
+              bots: BOT_COLORS.slice(1).map((color, index) => ({ id: `b-${index}`, color })),
+            },
+          ],
+        }
+      : answer(path),
+  );
+  await start();
+  const picker = container.querySelector('[aria-label="Space"]')!;
+  const beta = [...picker.querySelectorAll("button")].find((item) => item.textContent === "Beta")!;
+  await act(async () => beta.click());
+  await act(async () => button("Create")!.click());
+  const [{ input, spaceId }] = createInboxBot.mock.calls[0] as [
+    { input: { color: string }; spaceId: string },
+  ];
+  expect(spaceId).toBe("space-b");
+  expect(input.color).toBe(unusedInBeta);
+});
+
 it("closes when the Space changed during the create", async () => {
   await start();
   await act(async () => button("Create")!.click());

@@ -44,6 +44,18 @@ describe("newBotLook", () => {
     }
   });
 
+  it("ignores rakazo logo bots when balancing organic looks", () => {
+    const logoLook = newBotLook([], () => 0);
+    const others = new Set<number>();
+    const existing = [
+      { id: logoLook.identity, color: BOT_COLORS[0], avatarSet: "rakazo" as const },
+    ];
+    for (let i = 0; i < 20; i++) {
+      others.add(organicAvatarFamily(newBotLook(existing, () => i / 20).identity));
+    }
+    expect(others.has(organicAvatarFamily(logoLook.identity))).toBe(true);
+  });
+
   it("keeps the preview's look through creation", () => {
     const look = { id: "c".padEnd(25, "a"), color: "#2A92FE", identity: "look-3-0" };
     expect(newBotPreviewIdentity("rakazo", look)).toBe(look.id);

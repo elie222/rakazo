@@ -209,6 +209,32 @@ describe("CreateBotDialog", () => {
     expect(onCreate.mock.lastCall?.[0]).toMatchObject({ color: unused });
   });
 
+  it("uses the selected space's bots when switching spaces before picking a look", async () => {
+    const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
+    const unusedInBeta = BOT_COLORS[0]!;
+    const spacesWithBots = [
+      {
+        id: "space-a",
+        name: "Alpha",
+        bots: [{ id: "a-1", color: unusedInBeta }],
+      },
+      {
+        id: "space-b",
+        name: "Beta",
+        bots: BOT_COLORS.slice(1).map((color, index) => ({ id: `b-${index}`, color })),
+      },
+    ] as Space[];
+    await render(onCreate, "organic", spacesWithBots, "space-a");
+    await click(document.querySelector<HTMLElement>('[data-testid="create-bot-space"]')!);
+    const betaOption = [...document.querySelectorAll('[role="option"]')].find(
+      (element) => element.textContent === "Beta",
+    ) as HTMLElement;
+    await click(betaOption);
+    await typeName("Scout");
+    await click(button("Create"));
+    expect(onCreate.mock.lastCall?.[0]).toMatchObject({ spaceId: "space-b", color: unusedInBeta });
+  });
+
   it("shows the error and stays open when creating fails", async () => {
     await render(async () => {
       throw new Error("Bot limit reached");
