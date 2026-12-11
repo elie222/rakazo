@@ -284,7 +284,7 @@ function PluginScreen() {
   const action = managed
     ? managedConnected || organizationName
       ? {
-          label: managedConnected ? t`Added` : t`Connect`,
+          label: managedConnected ? t`Manage` : t`Connect`,
           onPress: () =>
             router.navigate({
               pathname: "/integrations",

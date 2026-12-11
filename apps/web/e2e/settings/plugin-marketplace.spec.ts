@@ -444,7 +444,7 @@ test("integration fallback icons preserve non-BMP initials", async ({ page }, te
   await connected.click();
   const tile = dialog.getByTestId("connected-apps");
   await expect(tile.getByText("𠮷", { exact: true })).toBeVisible();
-  await tile.getByRole("button", { name: "Added", exact: true }).click();
+  await tile.getByRole("button", { name: "𠮷野", exact: true }).click();
   await expect(
     dialog.getByTestId("connection-detail").getByText("𠮷", { exact: true }),
   ).toBeVisible();
