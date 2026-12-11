@@ -213,10 +213,11 @@ async function finalizeTeachingRecording(
   skillId: string,
   reason: "stopped" | "expired",
   stopSnapshot?: TeachSnapshot,
-): Promise<{ skill: TaughtSkillRow; stopped: { threadId: string; seq: number } | null }> {
+): Promise<{ skill: TaughtSkillRow | null; stopped: { threadId: string; seq: number } | null }> {
   return deps.prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT id FROM taught_skills WHERE id = ${skillId} FOR UPDATE`;
-    const skill = await tx.taughtSkill.findUniqueOrThrow({ where: { id: skillId } });
+    const skill = await tx.taughtSkill.findUnique({ where: { id: skillId } });
+    if (!skill) return { skill: null, stopped: null };
     if (skill.status === "draft" || skill.status === "saved") {
       return { skill, stopped: null };
     }
@@ -366,6 +367,8 @@ async function emitSkillDraftMessages(
   if (!threadId) return;
   const published = await deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     await tx.$executeRaw`SELECT id FROM taught_skills WHERE id = ${skill.id} FOR UPDATE`;
+    const current = await tx.taughtSkill.findUnique({ where: { id: skill.id } });
+    if (current?.status !== "draft") return null;
     let created = await findSkillDraftMessage(tx, threadId, skill.id);
     if (!created) {
       const blocks = skillDraftBlocks(skill);
@@ -396,13 +399,13 @@ async function emitSkillDraftMessages(
   if (published != null) await deps.events.notify(threadId, published);
 }
 
-export async function completeTeachingSession(
+async function finishTeachingSession(
   deps: TeachingSessionDeps,
   actor: Actor,
   skillId: string,
   reason: "stopped" | "expired",
   stopSnapshot?: TeachSnapshot,
-): Promise<TaughtSkillRow> {
+): Promise<TaughtSkillRow | null> {
   const { skill: finalized, stopped } = await finalizeTeachingRecording(
     deps,
     actor,
@@ -410,6 +413,7 @@ export async function completeTeachingSession(
     reason,
     stopSnapshot,
   );
+  if (!finalized) return null;
   const bot = await botForMember(deps.prisma, finalized.botId, actor.userId);
   if (!bot) throw new IsolationError();
   await releaseTeachingComputerControlForBot(
@@ -422,6 +426,18 @@ export async function completeTeachingSession(
     await emitSkillDraftMessages(deps, actor, finalized);
   }
   if (stopped) await deps.events.notify(stopped.threadId, stopped.seq);
+  return finalized;
+}
+
+export async function completeTeachingSession(
+  deps: TeachingSessionDeps,
+  actor: Actor,
+  skillId: string,
+  reason: "stopped" | "expired",
+  stopSnapshot?: TeachSnapshot,
+): Promise<TaughtSkillRow> {
+  const finalized = await finishTeachingSession(deps, actor, skillId, reason, stopSnapshot);
+  if (!finalized) throw new IsolationError();
   return finalized;
 }
 
@@ -446,7 +462,7 @@ export async function expireTaughtSkillTeaching(
   const stopSnapshot = bot.computer?.providerRef
     ? await observeStopSnapshot(deps, actor, bot)
     : undefined;
-  const finalized = await completeTeachingSession(deps, actor, skill.id, "expired", stopSnapshot);
+  const finalized = await finishTeachingSession(deps, actor, skill.id, "expired", stopSnapshot);
   await deps.jobs.cancel(skillTeachingExpireJobKey(skill.id));
   return finalized;
 }
@@ -544,8 +560,8 @@ export async function recordTeachingInputEvent(
   });
   const prepared = await deps.prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT id FROM taught_skills WHERE id = ${skill.id} FOR UPDATE`;
-    const current = await tx.taughtSkill.findUniqueOrThrow({ where: { id: skill.id } });
-    if (current.status !== "recording") return { kind: "stale" as const };
+    const current = await tx.taughtSkill.findUnique({ where: { id: skill.id } });
+    if (current?.status !== "recording") return { kind: "stale" as const };
     if (current.expiresAt && current.expiresAt.getTime() <= Date.now()) {
       return { kind: "expired" as const };
     }
@@ -579,8 +595,8 @@ export async function recordTeachingInputEvent(
   }
   const recorded = await deps.prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT id FROM taught_skills WHERE id = ${skill.id} FOR UPDATE`;
-    const current = await tx.taughtSkill.findUniqueOrThrow({ where: { id: skill.id } });
-    if (current.status !== "recording") return "stale" as const;
+    const current = await tx.taughtSkill.findUnique({ where: { id: skill.id } });
+    if (current?.status !== "recording") return "stale" as const;
     if (current.expiresAt && current.expiresAt.getTime() <= Date.now()) return "expired" as const;
     const recording = parseRecording(current.recording);
     recording.events.push(event);

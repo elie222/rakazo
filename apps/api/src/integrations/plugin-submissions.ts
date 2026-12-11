@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import type { PluginRepoFetcher } from "@rakazo/adapters";
 import {
+  assertNoMcpEndpointCredential,
   fetchAnonymousGitHubRepo,
   NotRemoteMcpServerError,
   parsePluginSource,
@@ -112,6 +113,8 @@ function parseSubmissionEndpoint(source: string): string {
   if (!endpoint.success || !endpoint.data.startsWith("https://")) {
     throw new ClientError("BAD_REQUEST", "Use a GitHub repository or an https MCP server URL");
   }
+  // A submission is stored and mailed to admins, so a key in the URL must never reach either.
+  assertNoMcpEndpointCredential(endpoint.data);
   return endpoint.data;
 }
 
