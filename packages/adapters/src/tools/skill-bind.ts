@@ -12,13 +12,14 @@ async function bindSkillManageOperations(
   prisma: Pick<Prisma.TransactionClient, "agentSkill">,
   owner: SkillOwner,
   operations: unknown,
+  secrets: string[],
 ): Promise<{ operations: unknown } | { error: string }> {
   if (!Array.isArray(operations)) return { operations };
   // Refuse an oversized batch before a lookup per operation, and before any approval card.
   if (operations.length > MAX_SKILL_OPERATIONS)
     return { error: `Use at most ${MAX_SKILL_OPERATIONS} operations per call.` };
   // The owner must see every target, so a batch too long for one card is split instead.
-  if (!skillBatchFitsOnCard(operations))
+  if (!skillBatchFitsOnCard(operations, secrets))
     return { error: "These operations name more than one approval can show; split them." };
   const bound: unknown[] = [];
   // A later operation may add files to a skill this batch creates, which has no id yet.
@@ -60,6 +61,8 @@ export async function bindSkillManageRequest(
     args: Record<string, unknown>;
     effectRequest?: unknown;
   },
+  /** The run's protected values: the card shows each as a marker, which can be longer. */
+  secrets: string[] = [],
 ): Promise<{ error: string } | undefined> {
   if (request.nextApprovedTool === request.name) return undefined;
   if (request.name === "skill_delete") {
@@ -76,7 +79,7 @@ export async function bindSkillManageRequest(
     return undefined;
   }
   if (request.name !== "skill_manage") return undefined;
-  const bound = await bindSkillManageOperations(prisma, run, request.args.operations);
+  const bound = await bindSkillManageOperations(prisma, run, request.args.operations, secrets);
   if ("error" in bound) return refusal("skill_management_request_invalid", bound.error);
   request.args = { ...request.args, operations: bound.operations };
   request.effectRequest = request.args;

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinAgentTools } from "./builtin.tool-definition.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 import { skillsListFromTool } from "./skill-catalog.js";
-import { replaceInText, updateSkillFiles } from "./skill-file-operations.js";
+import { replaceInText, skillFilesForWrite, updateSkillFiles } from "./skill-file-operations.js";
 import {
   findOwnedSkillRow,
   listAgentSkillRecords,
@@ -1264,6 +1264,13 @@ describe("skill tools", () => {
         newName: longName,
       }),
     ).toEqual({ error: "Skill name must be at most 80 characters." });
+  });
+});
+
+describe("skillFilesForWrite", () => {
+  it("refuses stored files with an own __proto__ key instead of dropping it", () => {
+    const files = JSON.parse('{"__proto__":"kept","references/a.md":"a"}');
+    expect(skillFilesForWrite(files, "skill-1")).toMatchObject({ error: expect.any(String) });
   });
 });
 

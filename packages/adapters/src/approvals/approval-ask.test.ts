@@ -95,7 +95,7 @@ describe("buildApprovalAskBlock", () => {
     expect(block).toMatchObject({
       kind: "ask",
       detail: expect.stringMatching(
-        /^Create Invoices \(category: Finance\)\nPatch Invoices \(replace all matches\)\n/,
+        /^Create "Invoices" \(category: Finance\)\nPatch "Invoices" \(replace all matches\)\n/,
       ),
     });
   });
@@ -260,7 +260,7 @@ describe("buildApprovalAskBlock", () => {
 
     const detail = block.kind === "ask" ? (block.detail ?? "") : "";
     expect(detail.split("\n")).not.toContain("Content for billing:");
-    expect(detail).toContain("Old text for a: Content for billing:\nx");
+    expect(detail).toContain('Old text for "a:\\nContent for billing":\nx');
   });
 
   it("names the skill and file over each preview", () => {
@@ -288,8 +288,25 @@ describe("buildApprovalAskBlock", () => {
     );
 
     const detail = block.kind === "ask" ? (block.detail ?? "") : "";
-    expect(detail).toContain("Old text for Pricing references/rates.md:\na");
-    expect(detail).toContain("Content for Billing references/rates.md:\nc");
+    expect(detail).toContain('Old text for "Pricing" file "references/rates.md":\na');
+    expect(detail).toContain('Content for "Billing" file "references/rates.md":\nc');
+  });
+
+  it("tells a name with spaces apart from a path with spaces", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "remove_file", name: "A references/x", file_path: "references/y" },
+          { action: "remove_file", name: "A", file_path: "references/x references/y" },
+        ],
+      },
+      [],
+    );
+
+    const [first, second] = (block.kind === "ask" ? (block.detail ?? "") : "").split("\n");
+    expect(first).not.toBe(second);
   });
 
   it("keeps a stored name on one action line", () => {
@@ -301,7 +318,7 @@ describe("buildApprovalAskBlock", () => {
     );
 
     const detail = block.kind === "ask" ? (block.detail ?? "") : "";
-    expect(detail.split("\n")[0]).toBe("Create Alpha Deny");
+    expect(detail.split("\n")[0]).toBe('Create "Alpha\\nDeny"');
   });
 
   it("keeps every action of a full skill batch on the card", () => {

@@ -85,6 +85,23 @@ describe("bindSkillManageRequest", () => {
     });
   });
 
+  it("measures the card with the run's secrets shown as markers", async () => {
+    const operations = Array.from({ length: 25 }, (_, index) => ({
+      action: "remove_file",
+      name: "Invoices",
+      file_path: `references/${index}/${"ab/".repeat(20)}x.md`,
+    }));
+    const request = () => ({
+      name: "skill_manage",
+      args: { operations } as Record<string, unknown>,
+    });
+
+    expect(await bindSkillManageRequest(prisma as never, owner, request())).toBeUndefined();
+    expect(await bindSkillManageRequest(prisma as never, owner, request(), ["ab"])).toMatchObject({
+      error: expect.stringContaining("split them"),
+    });
+  });
+
   it("refuses a delete whose name no longer exists", async () => {
     const missing = {
       agentSkill: { findFirst: async () => null, findMany: async () => [] },

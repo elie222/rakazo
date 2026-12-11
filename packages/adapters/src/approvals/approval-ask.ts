@@ -597,8 +597,10 @@ function redactWritten(value: unknown, secrets: string[]): string {
 }
 
 /** A skill batch whose action lines all fit on one card, so the owner sees every target. */
-export function skillBatchFitsOnCard(operations: unknown[]): boolean {
-  return skillManageCardLines(operations, []).actions.join("\n").length <= SKILL_ACTIONS_CARD_CHARS;
+export function skillBatchFitsOnCard(operations: unknown[], secrets: string[]): boolean {
+  return (
+    skillManageCardLines(operations, secrets).actions.join("\n").length <= SKILL_ACTIONS_CARD_CHARS
+  );
 }
 
 /** One line per action naming its skill and exact file, then the content each one writes. */
@@ -608,21 +610,24 @@ function skillManageCardLines(
 ): { actions: string[]; previews: string[] } {
   const actions: string[] = [];
   const previews: string[] = [];
-  // A break in a name or path would read as another line or heading, so both stay one line.
-  const oneLine = (text: string) => redactSecrets(text, secrets).replace(/[\r\n]+/g, " ");
+  // Quoted, so a name or path with spaces, quotes or line breaks cannot read as another target.
+  const quoted = (text: string) => JSON.stringify(redactSecrets(text, secrets));
   for (const operation of operations) {
     if (!operation || typeof operation !== "object") continue;
     const op = operation as Record<string, unknown>;
     const action = typeof op.action === "string" ? op.action : "unknown";
-    // The whole name: two shortened names could look the same. A name is at most 80 characters.
-    const name = oneLine(typeof op.name === "string" ? op.name : "unnamed skill");
-    // The whole path: two shortened paths could look the same.
-    const filePath = typeof op.file_path === "string" ? oneLine(op.file_path.trim()) : "";
-    const target = filePath ? `${name} ${filePath}` : name;
+    // Whole names and paths: two shortened ones could look the same. A name is at most 80
+    // characters, and the batch is refused before a card if its actions do not fit.
+    const name = quoted(typeof op.name === "string" ? op.name : "unnamed skill");
+    const filePath = typeof op.file_path === "string" ? op.file_path.trim() : "";
+    const target = filePath ? `${name} file ${quoted(filePath)}` : name;
     // Redacted before it is shortened: a secret cut below its own length would not match.
     const category =
       typeof op.category === "string"
-        ? truncate(oneLine(op.category.trim()), SKILL_CATEGORY_REF_LIMIT)
+        ? truncate(redactSecrets(op.category.trim(), secrets), SKILL_CATEGORY_REF_LIMIT).replace(
+            /[\r\n]+/g,
+            " ",
+          )
         : "";
     const scope =
       action === "create" && category
@@ -630,7 +635,7 @@ function skillManageCardLines(
         : action === "patch" && op.replace_all === true && typeof op.old_string === "string"
           ? " (replace all matches)"
           : "";
-    actions.push(`${readableToolName(oneLine(action))} ${target}${scope}`);
+    actions.push(`${readableToolName(action)} ${target}${scope}`.replace(/[\r\n]+/g, " "));
     if (typeof op.content === "string" && op.content.trim()) {
       previews.push(`Content for ${target}:\n${redactWritten(op.content, secrets)}`);
     }

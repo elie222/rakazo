@@ -15,7 +15,11 @@ type SkillFileRow = {
   organizationId?: string | null;
 };
 
-const SkillFilesSchema = z.record(z.string(), z.string());
+// The record parser drops an own `__proto__` key, so a write would silently lose that entry.
+const SkillFilesSchema = z
+  .unknown()
+  .refine((value) => !(value && typeof value === "object" && Object.hasOwn(value, "__proto__")))
+  .pipe(z.record(z.string(), z.string()));
 
 /** The text files stored beside a skill's SKILL.md, keyed by relative path. */
 export function skillFiles(value: unknown, id?: string): Record<string, string> {

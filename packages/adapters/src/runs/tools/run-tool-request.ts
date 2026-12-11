@@ -638,7 +638,7 @@ export async function prepareToolRequest(
     if (refused) return refused;
     args = request.args;
   }
-  const skillRefusal = await bindSkillManageRequest(deps.prisma, run, request);
+  const skillRefusal = await bindSkillManageRequest(deps.prisma, run, request, ctx.secrets);
   if (skillRefusal) return skillRefusal;
   if (name === "skill_manage" || name === "skill_delete") args = request.args;
   if (isFleetApprovalTool(name) && nextApprovedTool !== name) {
