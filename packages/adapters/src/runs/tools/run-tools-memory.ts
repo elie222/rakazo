@@ -259,6 +259,9 @@ export const memoryTools: ToolHandlers = {
     for (let attempt = 1; ; attempt += 1) {
       let snapshot = await read(requested);
       let path = requested;
+      const documentLimitError = (count: number) => ({
+        error: `Shared memory already has ${count} documents, the most a bot may start, so ${requested} was not created and nothing was saved. Add to an existing page, or ask the user to delete one.`,
+      });
       if (!snapshot.documents[0] && requested !== MEMORY_INDEX_PATH) {
         if (owner.scope === "user" && isOverlongSharedProjectPagePath(requested)) {
           return call.finish({
@@ -267,10 +270,7 @@ export const memoryTools: ToolHandlers = {
         }
         if (startsProjectPage) {
           const pages = (await deps.memory.read(owner, context)).documents.length;
-          if (pages >= SHARED_MEMORY_MAX_DOCUMENTS)
-            return call.finish({
-              error: `Shared memory already has ${pages} documents, the most a bot may start, so ${requested} was not created and nothing was saved. Add to an existing page, or ask the user to delete one.`,
-            });
+          if (pages >= SHARED_MEMORY_MAX_DOCUMENTS) return call.finish(documentLimitError(pages));
         } else {
           snapshot = await read(MEMORY_INDEX_PATH);
           path = MEMORY_INDEX_PATH;
@@ -327,9 +327,7 @@ export const memoryTools: ToolHandlers = {
         return call.finish(result);
       } catch (error) {
         if (error instanceof MemoryDocumentLimitError) {
-          return call.finish({
-            error: `Shared memory already has ${error.count} documents, the most a bot may start, so ${requested} was not created and nothing was saved. Add to an existing page, or ask the user to delete one.`,
-          });
+          return call.finish(documentLimitError(error.count));
         }
         if (!(error instanceof MemoryRevisionConflictError) || attempt >= 3) throw error;
       }
