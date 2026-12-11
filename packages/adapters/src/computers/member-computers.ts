@@ -102,7 +102,8 @@ export async function deleteRetiredMemberComputer(
   });
   if (!computer) return;
   await recordComputerRunEnd(deps.prisma, computer, "deleted");
-  if (computer.providerRef) await deps.sandbox.destroy(toComputerRef(computer), context);
+  if (computer.providerRef)
+    await deps.sandbox.destroy(toComputerRef(computer), context, { requireRemoval: true });
   await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
   await deps.prisma.computer.deleteMany({ where: { id: computer.id } });
 }

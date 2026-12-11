@@ -485,8 +485,9 @@ export async function destroyBot(
     cancelRunWork: true,
   });
   if (dedicated?.providerRef) {
-    const destroyed = deps.sandbox.destroy(toComputerRef(dedicated), context);
-    await (options.strictTeardown ? destroyed : destroyed.catch(() => undefined));
+    const ref = toComputerRef(dedicated);
+    if (options.strictTeardown) await deps.sandbox.destroy(ref, context, { requireRemoval: true });
+    else await deps.sandbox.destroy(ref, context).catch(() => undefined);
   }
   // Keep the bot deletion transaction from committing if raw transcript cleanup fails.
   await removePiBotSessions(deps.dataDir, bot.userId, bot.id);

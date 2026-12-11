@@ -39,6 +39,7 @@ import type {
   RemoteDiskCapabilities,
   RemoteDiskMount,
   SandboxCapabilities,
+  SandboxDestroyOptions,
   ScreenRequest,
   ScreenSession,
   SnapshotRef,
@@ -302,15 +303,14 @@ export interface SandboxProvider {
     options?: { discardUnsaved?: boolean },
   ): Promise<void>;
   /** Checks that the original provider connection can be resolved without starting the computer. */
-  assertDestroyConnection?(computer: ComputerRef): Promise<void>;
+  assertDestroyConnection?(computer: ComputerRef, signal: AbortSignal): Promise<void>;
   destroy(
     computer: ComputerRef,
     context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
+    options?: SandboxDestroyOptions,
   ): Promise<void>;
   /**
-   * Deletes a machine no stored computer points at, from its id alone. Resolves once it is gone,
-   * which includes never having existed; rejects when the provider could not be asked.
+   * Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent.
    */
   deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
 }

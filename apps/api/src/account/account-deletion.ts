@@ -8,6 +8,7 @@ import {
 import { requestDeadline } from "@rakazo/core";
 import type { HeldLease, Prisma, ThreadEvents } from "@rakazo/db";
 import {
+  accountDepartureTransferSpaces,
   assertLeaseHeld,
   assertNoOwnedOrganizationWithMembers,
   assertOrganizationOwner,
@@ -89,27 +90,31 @@ export async function deleteAccountContent(
     // refused by it, so nobody joins after this passes.
     await assertNoOwnedOrganizationWithMembers(deps.prisma, userId);
     const { claimId, spaceIds } = claim;
+    const leaving = { OR: [{ userId }, { spaceId: { in: spaceIds } }] };
     lease.signal.throwIfAborted();
     // Leave settings accessible if a removed provider connection blocks teardown.
     const checkConnection = deps.sandbox.assertDestroyConnection?.bind(deps.sandbox);
     if (checkConnection) {
+      const transfers = await accountDepartureTransferSpaces(deps.prisma, userId);
+      const staying = transfers.filter((spaceId) => !spaceIds.includes(spaceId));
+      const removing = { ...leaving, spaceId: { notIn: staying } };
       const computers = await deps.prisma.computer.findMany({
         where: {
           providerRef: { not: null },
           OR: [
-            { spaceId: { in: spaceIds } },
-            { userId, scope: "member" },
             {
-              userId,
-              space: { memberships: { none: { userId } } },
-              bots: { every: { userId } },
+              ...removing,
+              bots: { every: removing },
               memberBotId: null,
             },
+            { scope: "member", OR: [...leaving.OR, { memberBot: { is: removing } }] },
           ],
         },
         select: { homeKey: true, kind: true, providerRef: true },
       });
-      await settleAll(computers.map((computer) => checkConnection(toComputerRef(computer))));
+      await settleAll(
+        computers.map((computer) => checkConnection(toComputerRef(computer), lease.signal)),
+      );
     }
     lease.signal.throwIfAborted();
     await disconnectMeetingCalendarsForDeletion(deps, { userId });
@@ -126,7 +131,6 @@ export async function deleteAccountContent(
       lease.signal.throwIfAborted();
     }
     stage = "teardown";
-    const leaving = { OR: [{ userId }, { spaceId: { in: spaceIds } }] };
     // Then leave other people's Spaces, so what this account made there passes to their owners
     // instead of being torn down with it. None of them is claimed above: each keeps another full
     // member. As after leaving: tell members, stop the cancelled runs' work, free held screens,

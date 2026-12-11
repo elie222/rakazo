@@ -384,7 +384,7 @@ it("checks the original provider for deletion while allowing reset to replace a 
   const { sandbox, select } = setup({ provider: "desktop", settings });
   const computer = await sandbox.provision({ botId: "a", homePath: "/h" }, ctx);
   await select({ provider: "default", settings: null });
-  await expect(sandbox.assertDestroyConnection(computer)).rejects.toMatchObject({
+  await expect(sandbox.assertDestroyConnection(computer, ctx.signal)).rejects.toMatchObject({
     kind: "CONFLICT",
   });
   await expect(sandbox.prepare(computer, ctx)).rejects.toMatchObject({
@@ -392,7 +392,7 @@ it("checks the original provider for deletion while allowing reset to replace a 
     message: expect.stringContaining("no longer configured"),
   });
   await select({ provider: "desktop", settings });
-  await expect(sandbox.assertDestroyConnection(computer)).resolves.toBeUndefined();
+  await expect(sandbox.assertDestroyConnection(computer, ctx.signal)).resolves.toBeUndefined();
 });
 
 it.each(["deployment", "account"] as const)(
@@ -417,20 +417,44 @@ it.each(["deployment", "account"] as const)(
       },
     );
     const computer = await sandbox.provision({ botId: "a", homePath: "/h" }, ctx);
-    await expect(sandbox.assertDestroyConnection(computer)).resolves.toBeUndefined();
+    await expect(sandbox.assertDestroyConnection(computer, ctx.signal)).resolves.toBeUndefined();
 
     // A different process removed the connection without refreshing this instance.
     connected = false;
-    await expect(sandbox.assertDestroyConnection(computer)).rejects.toMatchObject({
+    await expect(sandbox.assertDestroyConnection(computer, ctx.signal)).rejects.toMatchObject({
       kind: "CONFLICT",
     });
 
     connected = true;
-    await expect(sandbox.assertDestroyConnection(computer)).resolves.toBeUndefined();
+    await expect(sandbox.assertDestroyConnection(computer, ctx.signal)).resolves.toBeUndefined();
     readError = new Error("settings unavailable");
-    await expect(sandbox.assertDestroyConnection(computer)).rejects.toBe(readError);
+    await expect(sandbox.assertDestroyConnection(computer, ctx.signal)).rejects.toBe(readError);
   },
 );
+
+it("uses the recorded deployment connection even when account settings cannot be read", async () => {
+  const loadOwn = vi.fn(async () => {
+    throw new Error("account settings unavailable");
+  });
+  const desktop = new TestDesktop().provider();
+  const destroy = vi.spyOn(desktop, "destroy");
+  const sandbox = new ConfiguredSandbox(
+    new FakeSandboxProvider(),
+    async () => ({ provider: "desktop", settings }),
+    {
+      loadOwn,
+      createdOnOwnConnection: async () => false,
+      createProvider: async () => desktop,
+    },
+  );
+  const computer = await desktop.provision({ botId: "a", homePath: "/h" }, ctx);
+
+  await sandbox.assertDestroyConnection(computer, ctx.signal);
+  await sandbox.destroy(computer, ctx, { requireRemoval: true });
+
+  expect(loadOwn).not.toHaveBeenCalled();
+  expect(destroy).toHaveBeenCalledWith(computer, ctx, { requireRemoval: true });
+});
 
 it("reads settings at most once per window, and again before calling a computer gone", async () => {
   let selection: ComputerProviderSelection = { provider: "default", settings: null };

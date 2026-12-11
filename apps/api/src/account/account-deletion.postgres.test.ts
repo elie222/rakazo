@@ -59,6 +59,7 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     userId: "test",
     signal: new AbortController().signal,
   };
+  const cancelForDeletedUser = vi.fn(async () => undefined);
   const deleteAccount = (
     userId: string,
     secrets?: SpaceDeletionDeps["secrets"],
@@ -74,6 +75,7 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
           home,
           jobs: { cancel: vi.fn() } as unknown as JobPublisher,
           artifacts: { remove } as unknown as ArtifactStore,
+          billing: { cancelForDeletedUser },
           events: createThreadEvents(prisma),
           dataDir: root,
         },
@@ -116,6 +118,7 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     records = new PrismaAgentHomeRecords(system, memoryRing());
     home = new ObjectAgentHomeStore(root, storage, records);
     sandbox = fakeSandbox();
+    cancelForDeletedUser.mockClear();
     await seed();
     return async () => {
       await system.organization.deleteMany({
@@ -497,25 +500,48 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     );
   });
 
-  it("keeps the account's Spaces open when its computer connection needs restoring", async () => {
-    const dedicatedRef = `sb-dedicated-${suffix}`;
+  it.each(["sb-dedicated", "sb-own"])(
+    "reopens Spaces and leaves billing active when %s needs its connection restored",
+    async (computer) => {
+      const ref = `${computer}-${suffix}`;
+      sandbox.assertDestroyConnection = async ({ providerRef }) => {
+        if (providerRef === ref)
+          throw new ClientError(
+            "CONFLICT",
+            "Reconnect the original computer provider and try again",
+          );
+      };
+
+      await expect(deleteAccount(ids.leaver)).rejects.toMatchObject({ kind: "CONFLICT" });
+      expect(cancelForDeletedUser).not.toHaveBeenCalled();
+      expect(await system.space.findUnique({ where: { id: ids.personalSpace } })).toMatchObject({
+        deletingAt: null,
+        deletionClaimId: null,
+      });
+      expect(await system.computer.findUnique({ where: { id: `${ref}-row` } })).toMatchObject({
+        providerRef: ref,
+      });
+      expect(await storedFiles(ids.dedicatedBot)).toContain("a");
+      expect(sandbox.destroyAttempts).toEqual([]);
+    },
+  );
+
+  it("allows a shared computer to transfer without its departing owner's connection", async () => {
+    const ref = `sb-own-${suffix}`;
+    await system.spaceMember.update({
+      where: { spaceId_userId: { spaceId: ids.sharedSpace, userId: ids.leaver } },
+      data: { role: "member" },
+    });
     sandbox.assertDestroyConnection = async ({ providerRef }) => {
-      if (providerRef === dedicatedRef)
-        throw new ClientError("CONFLICT", "Reconnect the original computer provider and try again");
+      if (providerRef === ref) throw new Error("original connection unavailable");
     };
 
-    await expect(deleteAccount(ids.leaver)).rejects.toMatchObject({ kind: "CONFLICT" });
-    expect(await system.space.findUnique({ where: { id: ids.personalSpace } })).toMatchObject({
-      deletingAt: null,
-      deletionClaimId: null,
+    await deleteAccount(ids.leaver);
+    expect(await system.computer.findUnique({ where: { id: `${ref}-row` } })).toMatchObject({
+      providerRef: ref,
+      userId: ids.stayer,
     });
-    expect(
-      await system.computer.findUnique({ where: { id: `${dedicatedRef}-row` } }),
-    ).toMatchObject({
-      providerRef: dedicatedRef,
-    });
-    expect(await storedFiles(ids.dedicatedBot)).toContain("a");
-    expect(sandbox.destroyAttempts).toEqual([]);
+    expect(sandbox.destroyAttempts).not.toContain(ref);
   });
 
   it("does not let a running computer's later save bring the deleted bot's folder back", async () => {

@@ -7,6 +7,7 @@ import type {
   ControlLeaseRef,
   PortableFile,
   ProcessEvent,
+  SandboxDestroyOptions,
   SandboxProvider,
   ScreenRequest,
   SecretStore,
@@ -15,7 +16,6 @@ import type {
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
-import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { credentialDigest } from "../../secrets/credential-digest.js";
@@ -26,7 +26,7 @@ import {
 } from "../computer-provider-registry.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
 import type { ComputerGrant } from "../sign-in/computer-sign-in.js";
-import { sandboxNotFoundError } from "./sandbox-errors.js";
+import { SandboxConnectionRequiredError, sandboxNotFoundError } from "./sandbox-errors.js";
 import { createSandboxProvider } from "./sandbox-factory.js";
 
 export const COMPUTER_PROVIDER_SECRET_KIND = "computer-provider";
@@ -357,13 +357,16 @@ export class ConfiguredSandbox implements SandboxProvider {
     // While the secret store cannot be read, route on what was last read and never call the
     // computer gone: the store failing is not evidence the connection was removed.
     let unreadable: unknown;
-    const own = perAccount
-      ? await this.ownSettings(computer.botId, fresh).catch((error: unknown) => {
-          if (requireConnection) throw error;
-          unreadable = error;
-          return null;
-        })
-      : null;
+    const onDeployment =
+      requireConnection && perAccount && (await this.onOwnConnection(computer)) === false;
+    const own =
+      perAccount && !onDeployment
+        ? await this.ownSettings(computer.botId, fresh).catch((error: unknown) => {
+            if (requireConnection) throw error;
+            unreadable = error;
+            return null;
+          })
+        : null;
     if (own?.provider === computer.kind) {
       const provider = await this.providerFor(own, computer.botId);
       // The deployment may run this provider too: its sandboxes stay on its own connection.
@@ -393,8 +396,7 @@ export class ConfiguredSandbox implements SandboxProvider {
     if (unreadable) throw unreadable;
     // Another instance may have saved the connection since these settings were read.
     if (!fresh) return this.route(computer, { fresh: true, requireConnection });
-    if (requireConnection)
-      throw new ClientError("CONFLICT", "Reconnect the original computer provider and try again");
+    if (requireConnection) throw new SandboxConnectionRequiredError();
     // Reset can fall back to a new computer when no saved connection reaches this one.
     throw sandboxNotFoundError("The computer's provider connection is no longer configured");
   }
@@ -650,19 +652,19 @@ export class ConfiguredSandbox implements SandboxProvider {
     return (await this.route(computer)).stop(computer, context, options);
   }
 
-  async destroy(
-    computer: ComputerRef,
-    context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
-  ) {
-    const provider = await this.route(computer);
+  async destroy(computer: ComputerRef, context: AdapterContext, options?: SandboxDestroyOptions) {
+    const provider = await this.route(
+      computer,
+      options?.requireRemoval ? { fresh: true, requireConnection: true } : undefined,
+    );
     return options
       ? provider.destroy(computer, context, options)
       : provider.destroy(computer, context);
   }
 
-  async assertDestroyConnection(computer: ComputerRef) {
-    await this.route(computer, { fresh: true, requireConnection: true });
+  async assertDestroyConnection(computer: ComputerRef, signal: AbortSignal) {
+    const provider = await this.route(computer, { fresh: true, requireConnection: true });
+    await provider.assertDestroyConnection?.(computer, signal);
   }
 
   async deleteMachine(machine: UnreferencedMachine, signal: AbortSignal) {
