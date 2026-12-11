@@ -284,10 +284,11 @@ export function ModelRoleSettings({
     }
     void controller.load();
   }, [controller, credentials, organizationId]);
-  // A retry from another role can restore the catalogue for a row that failed.
+  // A retry from another role can restore the catalogue for a row that failed. A catalogue-only
+  // failure leaves the settings editable, so the error alone marks the row stale.
   useEffect(() => {
-    if (catalogUpdatedAt && catalogueFailed() && controller.snapshot().stale)
-      void controller.load();
+    const { stale, error } = controller.snapshot();
+    if (catalogUpdatedAt && catalogueFailed() && (stale || error)) void controller.load();
   }, [controller, catalogUpdatedAt, catalogueFailed]);
   const organizationOptions: RoleModelOption[] = organizationConnections.map((connection) => ({
     provider: connection.provider,
