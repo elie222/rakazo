@@ -5,6 +5,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { count as countDeadlineJoins } from "./ratchets/async/no-inline-deadline-signal.mjs";
 import { count as countFileLines } from "./ratchets/max-file-lines.mjs";
+import { count as countClientlessQueries } from "./ratchets/ui/mobile-queries-name-the-client.mjs";
 import {
   formatBaseline,
   loadRules,
@@ -49,6 +50,24 @@ test("flags a signal join that passes a timeout made earlier in the file", () =>
   assert.deepEqual(
     countDeadlineJoins(text).map((hit) => hit.line),
     [2, 6, 8, 11],
+  );
+});
+
+test("flags a mobile query hook whose last argument is not the app's client", () => {
+  const text = [
+    'const me = useQuery(rpcQuery("me"));',
+    "const pins = useQuery({ ...listRead, enabled });",
+    "const notes = useQuery(read, queryClient);",
+    "const sizes = useQuery(",
+    "  { ...sizesRead, enabled: Boolean(spaceId) },",
+    "  queryClient,",
+    ");",
+    "const runs = useInfiniteQuery({ queryKey, queryFn: () => read(queryClient) });",
+    'const voice = useScreenQuery(rpcQuery("voice/status"));',
+  ].join("\n");
+  assert.deepEqual(
+    countClientlessQueries(text).map((hit) => hit.line),
+    [1, 2, 8],
   );
 });
 

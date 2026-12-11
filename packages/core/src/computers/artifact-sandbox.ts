@@ -1,6 +1,9 @@
 import type { MessageBlock, PageSectionAnchor, PageState } from "@rakazo/contracts";
 import {
   PAGE_ASK_MAX_LENGTH,
+  PAGE_LIVE_RESULT_MAX_BYTES,
+  PAGE_SOURCE_ERRORS,
+  PAGE_SOURCE_ID_MAX_LENGTH,
   PAGE_STATE_MAX_BYTES,
   PAGE_STATE_MAX_KEYS,
   PageSectionOccurrence,
@@ -111,6 +114,8 @@ export function pageViewerDocument(input: {
   ask?: boolean;
   /** The host replies with JSON strings and asks the reader to confirm page actions. */
   confirmActions?: boolean;
+  /** The host reads live sources for the viewer; without it a page shows its snapshots. */
+  live?: boolean;
   review?: boolean;
   reviewAnchor?: string;
   reviewAnchorOccurrence?: number;
@@ -137,7 +142,7 @@ export function pageViewerDocument(input: {
       ? `<style>:root{--rk-bottom-inset:${Math.round(input.bottomInset)}px}</style>`
       : "";
   return [
-    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.confirmActions ? " data-confirm-actions" : ""}><head><meta charset="utf-8">`,
+    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.confirmActions ? " data-confirm-actions" : ""}${input.live ? " data-live" : ""}><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     input.scrollPreview ? pagePreviewScrollGuard(false) : "",
     `<script>${input.runtime}</script>`,
@@ -174,6 +179,48 @@ export function pageAskAnswer(id: string, text: string | null) {
     ? { type: "rakazo-page:answer", id, ok: false }
     : { type: "rakazo-page:answer", id, ok: true, text };
 }
+
+/**
+ * A page's request for a live reading of one of its sources. Only the source id is kept: the tool
+ * and its arguments are in the stored page, and the page can never supply them.
+ */
+export function pageSourceRequest(data: unknown): { id: string } | null {
+  if (!data || typeof data !== "object") return null;
+  const { type, id } = data as { type?: unknown; id?: unknown };
+  if (type !== "rakazo-page:source-fetch" || typeof id !== "string") return null;
+  return id.length > 0 && id.length <= PAGE_SOURCE_ID_MAX_LENGTH ? { id } : null;
+}
+
+/**
+ * What a page receives for a source: the value and its time, or one error code. Built field by
+ * field from the host's own result, so nothing else the host holds reaches the page.
+ */
+export function pageSourceAnswer(
+  id: string,
+  result: { value?: unknown; asOf?: unknown; error?: unknown } | null,
+) {
+  const message = { type: "rakazo-page:source", id };
+  if (!result || "error" in result || !("value" in result)) {
+    const error = PAGE_SOURCE_ERRORS.find((known) => known === result?.error) ?? "failed";
+    return { ...message, ok: false as const, error };
+  }
+  let size: number;
+  try {
+    size = new TextEncoder().encode(JSON.stringify(result.value) ?? "").length;
+  } catch {
+    return { ...message, ok: false as const, error: "failed" as const };
+  }
+  if (size > PAGE_LIVE_RESULT_MAX_BYTES) {
+    return { ...message, ok: false as const, error: "too_large" as const };
+  }
+  const asOf =
+    typeof result.asOf === "string" && ISO_INSTANT.test(result.asOf) ? result.asOf : undefined;
+  return asOf === undefined
+    ? { ...message, ok: true as const, value: result.value }
+    : { ...message, ok: true as const, value: result.value, asOf };
+}
+
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 /** A page's copy buttons send at most this much; the kit refuses longer text before asking. */
 export const PAGE_COPY_MAX_LENGTH = 20_000;

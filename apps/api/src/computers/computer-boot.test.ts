@@ -10,7 +10,7 @@ import {
 import type { Actor } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import { PRIVATE_CHAT_COMPUTER_OFF, Prisma } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -88,6 +88,65 @@ beforeEach(() => {
 });
 
 describe("computer boot", () => {
+  it("refuses a private chat's computer routes when the bot's computer is on someone's own machine", async () => {
+    const thread = { id: "member-chat", memberBotId: stoppedBot.id };
+    const prisma = {
+      bot: {
+        findFirst: vi.fn().mockResolvedValue({
+          ...stoppedBot,
+          conversationMode: "private",
+          computer: { ...stoppedBot.computer, kind: "desktop" },
+        }),
+      },
+      thread: {
+        findMany: vi.fn().mockResolvedValue([thread]),
+        findUniqueOrThrow: vi.fn().mockResolvedValue(thread),
+      },
+    } as unknown as PrismaClient;
+    const handler = new RPCHandler(createRouter(routerDeps(prisma)), {
+      clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
+    });
+    for (const route of [
+      "boot",
+      "stop",
+      "recover",
+      "reset",
+      "update",
+      "restoreHomeVersion",
+      "files",
+      "readFile",
+      "downloadFile",
+      "uploadFile",
+      "commands",
+      "terminalUrl",
+      "screenUrl",
+      "preview",
+      "input",
+      "heartbeat",
+    ]) {
+      const { response } = await handler.handle(
+        new Request(`https://api.example.test/rpc/computer/${route}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            json: {
+              botId: stoppedBot.id,
+              versionId: "version",
+              path: "/file",
+              contentBase64: "",
+              kind: "key",
+              payload: {},
+            },
+          }),
+        }),
+        { prefix: "/rpc", context: { actor } },
+      );
+      expect(await response?.json(), route).toMatchObject({
+        json: { code: "BAD_REQUEST", message: PRIVATE_CHAT_COMPUTER_OFF },
+      });
+    }
+  });
+
   it.each([false, true])("uses claimless lease acquisition when busy=%s", async (busy) => {
     lifecycle.acquireComputerExecutionLease.mockImplementation(lifecycle.realAcquire!);
     lifecycle.provisionComputer.mockRejectedValue(new Error("stop after the lease"));

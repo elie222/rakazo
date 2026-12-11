@@ -16,22 +16,26 @@ import {
 } from "../../runtime/pi/pi-runtime-transcript.js";
 import { storeStepScreenshot } from "../../storage/thread-artifacts.js";
 import type { ReplyState, RunContext } from "../assembly/run-context.js";
-import { toolCompletionOutcome } from "./tool-completion-audit.js";
+import { SECRET_TOOL, toolCompletionOutcome } from "./tool-completion-audit.js";
 
 /**
  * The most of one call's result, or of any one text in its arguments, kept for later turns. The
  * bound is applied once, when the reply is saved, so the replay of a reply never changes.
  */
 export const TOOL_CALL_TEXT_MAX_CHARS = 1_000;
-/** The most of all results one reply keeps; later results get what is left, then none. */
+/**
+ * The most of all results one reply keeps. The newest results are often the ones that decided the
+ * answer, so once a reply's results reach it, the oldest are left out first.
+ */
 export const TOOL_REPLY_RESULTS_MAX_CHARS = 8_000;
-const TOOL_RESULT_MIN_CHARS = 200;
 /** Lists and nesting in arguments are kept generously; only pathological shapes are bounded. */
 const ARGUMENT_ITEMS_MAX = 100;
 const ARGUMENT_DEPTH_MAX = 8;
 
 /** Stands in for an image a call returned; replay says what the bot wrote after seeing it. */
 export const IMAGE_NOT_KEPT = "[image not kept]";
+/** Stands in for an older result left out to keep the reply's newer ones. */
+export const RESULT_NOT_KEPT = "[result not kept]";
 
 const notKept = (chars: number) => `\n… [${chars} characters not kept] …\n`;
 
@@ -80,22 +84,12 @@ export function keptToolArguments(args: unknown, secrets: string[]): ToolStepCal
   );
 }
 
-/** Tools whose results carry secret values or their names are not kept. */
-const SECRET_TOOL = /secret/i;
-
 // Re-read meeting transcripts through their access policy, including after deletion.
 const resultNeverKept = (completion: AgentToolCompletion) =>
   Boolean(completion.paused) ||
   SECRET_TOOL.test(completion.name) ||
   completion.name === READ_MEETING_TRANSCRIPT ||
   completion.name === READ_TOOL_RESULT;
-
-/** Whether a call whose result may be kept returned an image. */
-function returnedImage(completion: AgentToolCompletion): boolean {
-  if (resultNeverKept(completion) || completion.error !== undefined) return false;
-  const content = (completion.result as { content?: unknown } | undefined)?.content;
-  return Array.isArray(content) && content.some((part) => part?.type === "image");
-}
 
 /** What the model read back from a call (or its error), redacted and bounded to `max`. */
 export function keptToolResult(
@@ -194,17 +188,7 @@ export function keepToolStepResult(
   }
   // An error, an error result or a non-zero exit, as the step's outcome counts it.
   const failed = toolCompletionOutcome(completion) === "failed" ? ({ failed: true } as const) : {};
-  const left = TOOL_REPLY_RESULTS_MAX_CHARS - reply.keptResultChars;
-  // Once the reply's budget is spent, later calls keep how they ended but not what they returned,
-  // except that one returned an image: without that, a later turn reads a picture the bot looked
-  // at as one that never came back.
-  const result =
-    left >= TOOL_RESULT_MIN_CHARS
-      ? keptToolResult(completion, secrets, Math.min(TOOL_CALL_TEXT_MAX_CHARS, left))
-      : returnedImage(completion)
-        ? IMAGE_NOT_KEPT
-        : undefined;
-  if (result !== undefined) reply.keptResultChars += result.length;
+  const result = keptToolResult(completion, secrets);
   const image = screenshotOf(completion);
   if (image) reply.latestScreenshot = { executionId: completion.executionId, ...image };
   reply.toolStepCalls.set(completion.executionId, {
@@ -212,6 +196,28 @@ export function keepToolStepResult(
     ...(result === undefined ? {} : { result }),
     ...failed,
   });
+  if (result === undefined) return;
+  reply.keptResultChars += result.length;
+  leaveOutOldestResults(reply, completion.executionId);
+}
+
+/**
+ * Leaves out the reply's oldest results, never the newest, until its results fit the budget. A
+ * result that held an image still says so: without that, a later turn reads a picture the bot
+ * looked at as one that never came back.
+ */
+function leaveOutOldestResults(
+  reply: Pick<ReplyState, "toolStepCalls" | "keptResultChars">,
+  newest: string,
+): void {
+  for (const [executionId, call] of reply.toolStepCalls) {
+    if (reply.keptResultChars <= TOOL_REPLY_RESULTS_MAX_CHARS || executionId === newest) return;
+    const kept = call.result;
+    if (kept === undefined || kept === RESULT_NOT_KEPT || kept === IMAGE_NOT_KEPT) continue;
+    const stand = kept.includes(IMAGE_NOT_KEPT) ? IMAGE_NOT_KEPT : RESULT_NOT_KEPT;
+    reply.keptResultChars += stand.length - kept.length;
+    reply.toolStepCalls.set(executionId, { ...call, result: stand });
+  }
 }
 
 /**
@@ -227,7 +233,11 @@ export function historyReplaysOutsideContent(history: AgentRunRequest["history"]
         (segment) =>
           "steps" in segment &&
           segment.steps.some((step) =>
-            step.calls?.some((call) => call.result !== undefined || call.image !== undefined),
+            step.calls?.some(
+              (call) =>
+                (call.result !== undefined && call.result !== RESULT_NOT_KEPT) ||
+                call.image !== undefined,
+            ),
           ),
       ),
   );
@@ -244,7 +254,7 @@ export function historyToolResults(history: AgentRunRequest["history"]): unknown
         "steps" in segment
           ? segment.steps.flatMap((step) =>
               (step.calls ?? []).flatMap((call) =>
-                call.result === undefined ? [] : [call.result],
+                call.result === undefined || call.result === RESULT_NOT_KEPT ? [] : [call.result],
               ),
             )
           : [],

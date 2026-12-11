@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Me } from "@rakazo/contracts";
 import {
+  FolderPlus,
   Import,
   Keyboard,
   LayoutTemplate,
@@ -17,6 +18,7 @@ import { computersAreUnavailable } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
 import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
 import { uiAppearancePreference } from "../../lib/preferences/ui-appearance";
+import { useMemberLimits } from "../../lib/spaces/space-policy";
 import { useSettingsNavItems } from "../settings/settings-nav";
 import type { CommandPaletteAction } from "./command-palette";
 import type { SettingsSection, ShellOverlay } from "./shell-overlay-url";
@@ -27,6 +29,7 @@ export function usePaletteActions({
   messagingEnabled,
   onNewBot,
   onNewGroup,
+  onNewSection,
   onNewSpace,
   onShortcuts,
   setOverlay,
@@ -36,6 +39,7 @@ export function usePaletteActions({
   messagingEnabled: boolean;
   onNewBot: () => void;
   onNewGroup: () => void;
+  onNewSection: () => void;
   onNewSpace: () => void;
   onShortcuts: () => void;
   setOverlay: (overlay: ShellOverlay) => void;
@@ -50,18 +54,30 @@ export function usePaletteActions({
     updates: Boolean(desktopBridge()?.update),
     labs: Boolean(me?.labsAvailable.length),
   });
+  // The sidebar disables the same choice where only the Space's owner can create bots.
+  const { botsLocked } = useMemberLimits();
   return [
-    {
-      id: "new-bot",
-      label: t`New bot`,
-      icon: Plus,
-      onSelect: onNewBot,
-    },
+    ...(botsLocked
+      ? []
+      : [
+          {
+            id: "new-bot",
+            label: t`New bot`,
+            icon: Plus,
+            onSelect: onNewBot,
+          },
+        ]),
     {
       id: "new-group",
       label: t`New group chat`,
       icon: Users,
       onSelect: onNewGroup,
+    },
+    {
+      id: "new-section",
+      label: t`New section`,
+      icon: FolderPlus,
+      onSelect: onNewSection,
     },
     {
       id: "new-space",

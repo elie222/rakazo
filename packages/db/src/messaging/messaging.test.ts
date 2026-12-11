@@ -127,6 +127,7 @@ describe("provisionMessagingIdentity create race", () => {
             { code: "P2002" },
           );
         }),
+        updateMany: vi.fn(async () => ({ count: 1 })),
       },
       user: {
         findUnique: vi.fn(async () => ({
@@ -168,6 +169,7 @@ describe("provisionMessagingIdentity create race", () => {
             { code: "P2002" },
           );
         }),
+        updateMany: vi.fn(async () => ({ count: 1 })),
       },
       user: {
         findUnique: vi.fn(async () => ({

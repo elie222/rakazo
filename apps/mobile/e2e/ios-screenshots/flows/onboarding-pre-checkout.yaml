@@ -1,0 +1,103 @@
+appId: com.rakazo.app
+name: Onboarding pre-checkout
+---
+- runFlow: ../subflows/launch-app.yaml
+- runFlow:
+    when:
+      visible: "Sign in to Rakazo"
+    commands:
+      - tapOn: "Sign up"
+- extendedWaitUntil:
+    visible: "Sign up for Rakazo"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 01-sign-up
+
+# Sign in as the freshly created un-onboarded account (bypasses email OTP verification).
+- tapOn: "Sign in"
+- extendedWaitUntil:
+    visible: "Sign in to Rakazo"
+    timeout: 15000
+- tapOn: "Email"
+- inputText: ${RAKAZO_ONBOARDING_EMAIL}
+- tapOn: "Sign in to Rakazo"
+- tapOn: "Password"
+- inputText: ${RAKAZO_ONBOARDING_PASSWORD}
+- tapOn: "Sign in to Rakazo"
+- tapOn: "Sign in"
+- tapOn:
+    text: "Not Now"
+    optional: true
+- tapOn:
+    text: "Don’t allow"
+    optional: true
+- tapOn:
+    text: "Don't allow"
+    optional: true
+
+# 3-slide visual intro
+- extendedWaitUntil:
+    visible: "Meet your AI team"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 02-intro-team
+- tapOn: "Next"
+
+- extendedWaitUntil:
+    visible: "Set routines, stay in flow"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 03-intro-routines
+- tapOn: "Next"
+
+- extendedWaitUntil:
+    visible: "Use your own AI or ours"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 04-intro-models
+- tapOn: "Get started"
+
+# One-question-per-screen survey
+- extendedWaitUntil:
+    visible: "How will you use Rakazo\\?"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 05-survey-use
+- tapOn: "Work"
+
+- extendedWaitUntil:
+    visible: "How big is your team\\?"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 06-survey-team-size
+- tapOn: "2–10"
+
+- extendedWaitUntil:
+    visible: "How did you hear about us\\?"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 07-survey-source
+- tapOn: "Continue"
+
+- extendedWaitUntil:
+    visible: "What do you most want Rakazo to help with\\?"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 08-survey-reason
+- tapOn: "Continue"
+
+# Paywall (no passkey prompt over it!)
+- extendedWaitUntil:
+    visible: ".*Put your bots to work.*|.*Start.*trial.*"
+    timeout: 25000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 09-paywall

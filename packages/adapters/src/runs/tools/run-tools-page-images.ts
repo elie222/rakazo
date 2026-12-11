@@ -42,7 +42,7 @@ async function addressGiven(ctx: RunContext, url: string, site: string): Promise
     return false;
   if (ctx.trust.searchResultUrls.has(url)) return true;
   if ((await ctx.trust.loadTrustedSites()).has(site)) return true;
-  if (siteAlwaysAllowed(rules, site)) return true;
+  if (siteAlwaysAllowed(rules, site, "web_fetch")) return true;
   const fetched = await ctx.deps.prisma.externalEffect.findFirst({
     where: {
       runId: ctx.runId,
@@ -64,6 +64,7 @@ function reachableFiles(ctx: RunContext, ids: string[]) {
       userId: run.userId,
       botId: bot.id,
       groupId: conversationGroupId(ctx),
+      memberUserId: ctx.privateMemberUserId,
     }),
   };
 }

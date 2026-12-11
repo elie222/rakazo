@@ -16,7 +16,7 @@ import {
   recordMcpServerHealth,
   removeMcpServerInTransaction,
 } from "@rakazo/adapters";
-import type { Actor, McpServer, McpServerConfigInput } from "@rakazo/contracts";
+import type { Actor, McpServer, McpServerConfigInput, SpaceAvailability } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
   MCP_SERVER_IN_ORGANIZATION,
@@ -27,10 +27,13 @@ import { ClientError, mcpAppLogo } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
 import {
   assertNameFreeWhereAvailable,
+  assertToolAllowed,
   managedOrganizationId,
+  mcpServerToolKeys,
   organizationServerAt,
   serverSecretIn,
   spaceAvailability,
+  ToolNotAllowedError,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { isAdmin } from "../auth/admins.js";
@@ -70,6 +73,7 @@ export function mcpServerDto(
     headers: unknown;
     secretId: string | null;
     installId?: string | null;
+    accountOfId?: string | null;
     allSpaces?: boolean;
     availableIn?: Array<{ spaceId: string }>;
     allBots?: boolean;
@@ -122,6 +126,7 @@ export function mcpServerDto(
     // Only someone who can edit the server needs its issuer, whose query may carry a value.
     oauthAuthorizationServer: manageable ? oauth.authorizationServer : null,
     oauthRedirectUri: viewer.oauthRedirectUri,
+    accountOfId: row.accountOfId ?? null,
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
@@ -388,6 +393,15 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     oauth: McpOAuthSummary,
   ): Promise<McpServerRow> => {
     if (!deps.mcp || !row.enabled) return row;
+    // A probe contacts the server, which a member may do only where the Space allows it.
+    const allowed = await assertToolAllowed(deps.prisma, actor, mcpServerToolKeys(row)).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof ToolNotAllowedError) return false;
+        throw error;
+      },
+    );
+    if (!allowed) return row;
     const shown = async (
       status: "unknown" | "installing",
       message: string | null,
@@ -425,40 +439,47 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     stored: Awaited<ReturnType<typeof prepareMcpServer>>,
     // What the user adds reaches all their spaces and agents; an import stays with its agent.
     // An organization's server reaches every member's agents in each of its Spaces.
-    options: { everywhere?: boolean; allBots?: boolean; organizationId?: string } = {},
+    options: {
+      everywhere?: boolean;
+      allBots?: boolean;
+      organizationId?: string;
+      accountOfId?: string;
+      /** Where an account is available: its parent's Spaces, in place of `everywhere`. */
+      availability?: SpaceAvailability;
+    } = {},
   ) => {
     const { organizationId } = options;
+    const availability = organizationId
+      ? null
+      : (options.availability ?? (options.everywhere ? userAddedAvailability(actor) : null));
+    const sharedSecret = Boolean(
+      availability && (availability.allSpaces || availability.spaceIds.length > 1),
+    );
     // An import keeps the agent's own copy; what a member adds by hand uses the organization's.
-    if ((organizationId || options.everywhere) && "endpoint" in input)
+    if ((organizationId || availability) && "endpoint" in input)
       await assertNotInOrganization(tx, actor, input.endpoint);
-    if (options.everywhere && !organizationId)
-      await assertNameFreeWhereAvailable(
-        tx,
-        "mcpServer",
-        actor,
-        input.slug,
-        userAddedAvailability(actor),
-      );
+    if (availability)
+      await assertNameFreeWhereAvailable(tx, "mcpServer", actor, input.slug, availability);
     if (stored) {
       await tx.secret.create({
         data: {
           id: stored.id,
           ...(organizationId
             ? { organizationId, userId: null, spaceId: null }
-            : { userId: actor.userId, spaceId: options.everywhere ? null : actor.spaceId }),
+            : { userId: actor.userId, spaceId: sharedSecret ? null : actor.spaceId }),
           kind: "mcp",
           ciphertext: stored.ciphertext,
         },
       });
     }
-    return tx.mcpServer.create({
+    const row = await tx.mcpServer.create({
       data: {
         ...(organizationId
           ? { organizationId, spaceId: null, userId: null, allSpaces: false, allBots: true }
           : {
               spaceId: actor.spaceId,
               userId: actor.userId,
-              allSpaces: options.everywhere ?? false,
+              allSpaces: availability?.allSpaces ?? false,
               allBots: options.allBots ?? options.everywhere ?? false,
             }),
         slug: input.slug,
@@ -478,10 +499,17 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
           ? Object.fromEntries(Object.keys(input.headers).map((key) => [key, true]))
           : {}) as Prisma.InputJsonValue,
         secretId: stored?.id,
+        accountOfId: options.accountOfId ?? null,
         enabled: input.enabled,
         verbatimResults: input.verbatimResults,
       },
     });
+    const further = (availability?.spaceIds ?? []).filter((spaceId) => spaceId !== actor.spaceId);
+    if (further.length)
+      await tx.mcpServerSpace.createMany({
+        data: further.map((spaceId) => ({ serverId: row.id, spaceId, userId: actor.userId })),
+      });
+    return { ...row, availableIn: further.map((spaceId) => ({ spaceId })) };
   };
   const announceMcpServer = async (row: McpServerRow, actor: Actor) => {
     const oauth = await mcpOAuth.summaryFor(row, actor);

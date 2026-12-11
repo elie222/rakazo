@@ -354,6 +354,43 @@ describePostgres("content encryption (PostgreSQL)", () => {
       expect(excerpt.messages[0]!.text).toBe("legacy note about pelicans");
     }));
 
+  it("leaves a sealed row alone when a column holds nothing, and still seals plaintext beside it", () =>
+    runAsSystem("test fixture", async () => {
+      const meeting = (transcript: string | null) => ({
+        spaceId,
+        botId,
+        userId,
+        provider: "emulator",
+        platform: "google_meet",
+        status: "ready",
+        meetingUrl: "https://meet.example.test/abc",
+        transcript,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      const sealed = await prisma.meetingSession.create({
+        data: meeting("[]"),
+        select: { id: true },
+      });
+      const plain = await prisma.meetingSession.create({
+        data: meeting(null),
+        select: { id: true },
+      });
+      await raw.query(`UPDATE meeting_sessions SET transcript = '[]' WHERE id = $1`, [plain.id]);
+      const stored = async (id: string) =>
+        (
+          await raw.query(
+            `SELECT "meetingUrl", transcript, attendees FROM meeting_sessions WHERE id = $1`,
+            [id],
+          )
+        ).rows[0];
+      const before = await stored(sealed.id);
+      expect(before.attendees).toBeNull();
+      await migrateContent(prisma, { mode: "encrypt" });
+      expect(await stored(sealed.id)).toEqual(before);
+      expect((await stored(plain.id)).transcript).toMatch(/^rkz1:/);
+      await prisma.meetingSession.deleteMany({ where: { id: { in: [sealed.id, plain.id] } } });
+    }));
+
   it("migrates tool history written with encryption off, and writes it back for a rollback", () =>
     runAsSystem("test fixture", async () => {
       const id = `enc-tools-plain-${suffix}`;
@@ -594,6 +631,39 @@ describePostgres("content encryption (PostgreSQL)", () => {
       expect(await rawBlocks(message.id)).not.toContain("first words");
     }));
 
+  // An id-only projection of a freshly created parent thread must still teach
+  // the key ring the thread's space/owner, otherwise sealing an attachment
+  // message in the same transaction fails with "Cannot resolve the space for
+  // threads row" (#8492). The internal context columns are read for the ring and
+  // stripped from the caller's result.
+  it("remembers a parent thread created with an id-only select before a child write (#8492)", () =>
+    runAsSystem("test fixture", async () => {
+      const attachedName = `quarterly-brief-${suffix}.pdf`;
+      const message = await prisma.$transaction(async (tx) => {
+        const thread = await tx.thread.create({
+          data: { spaceId, userId, helperBotId: botId },
+          select: { id: true },
+        });
+        expect(Object.keys(thread).sort()).toEqual(["id"]);
+        return createThreadMessageInTransaction(tx, {
+          threadId: thread.id,
+          role: "user",
+          authorUserId: userId,
+          botId,
+          blocks: [
+            {
+              kind: "file",
+              artifactId: `art-${suffix}`,
+              name: attachedName,
+              mimeType: "application/pdf",
+              size: 2048,
+            },
+          ],
+        });
+      });
+      expect(await rawBlocks(message.id)).not.toContain(attachedName);
+    }));
+
   it("rejects nested writes that would store plaintext", () =>
     runAsSystem("test fixture", async () => {
       await expect(
@@ -663,6 +733,34 @@ describePostgres("content encryption (PostgreSQL)", () => {
       expect(plain.map((row) => row.fromName)).toContain("\u200brkz1:missing:Grace");
       await expect(prisma.botEmailMessage.findMany({ where: { botId } })).resolves.toHaveLength(2);
       await migrateContent(prisma, { mode: "encrypt" });
+    }));
+
+  it("skips a sealed row whose nullable column is empty when the migration reruns", () =>
+    runAsSystem("test fixture", async () => {
+      await prisma.phoneCall.create({
+        data: {
+          id: `enc-call-${suffix}`,
+          spaceId,
+          userId,
+          botId,
+          threadId,
+          runId: `enc-call-run-${suffix}`,
+          provider: "test",
+          toNumber: "+15550100",
+          toLabel: "Front desk",
+          goal: "Book a table",
+          outcome: null,
+          status: "queued",
+          streamTokenHash: "hash",
+          maxSeconds: 60,
+        },
+      });
+      await migrateContent(prisma, { mode: "encrypt" });
+      const again = await migrateContent(prisma, { mode: "encrypt" });
+      expect(again.filter((progress) => progress.table === "phone_calls")).toEqual([
+        expect.objectContaining({ updated: 0 }),
+        expect.objectContaining({ updated: 0 }),
+      ]);
     }));
 
   it("re-wraps space keys under a new master key and re-encrypts content", () =>

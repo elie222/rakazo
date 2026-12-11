@@ -14,7 +14,7 @@ export const meetingTranscriptArgs = z.object({
 export const meetingTranscriptTool: ConnectorTool = {
   name: READ_MEETING_TRANSCRIPT,
   description:
-    "Read a meeting transcript when the user asks about what was said. Pass meeting_id from recent_bot_meetings or a list result. For more transcript text, pass next_offset as offset. To find earlier meetings, omit meeting_id to list shared transcripts, then pass next_before as before to continue the list.",
+    "Read a meeting transcript when the user asks about what was said or who attended. The first page also lists attendees the provider saw, including people who never spoke; attendees_complete false means some may be missing. Pass meeting_id from recent_bot_meetings or a list result. For more transcript text, pass next_offset as offset. To find earlier meetings, omit meeting_id to list shared transcripts, then pass next_before as before to continue the list.",
   inputSchema: z.toJSONSchema(meetingTranscriptArgs, { io: "input" }),
   readOnly: true,
 };

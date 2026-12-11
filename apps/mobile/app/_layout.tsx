@@ -10,6 +10,8 @@ import {
   RemoteImagesContext,
 } from "@rakazo/chat-ui/native";
 import { analyticsScreen } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   DarkTheme,
   Stack,
@@ -23,7 +25,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { I18nManager, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { I18nManager, LogBox, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import type { SharedValue } from "react-native-reanimated";
@@ -41,6 +43,9 @@ import { MessageMenuHost } from "../components/messages/message-action-menu";
 import { MessageActionSheetHost } from "../components/messages/message-action-sheet-host";
 import { floatingHeaderOptions, glassHeaderOptions } from "../components/native/glass-title";
 import { NativeSymbol } from "../components/native/native-symbol";
+
+if (process.env.EXPO_PUBLIC_HIDE_LOGBOX === "1") LogBox.ignoreAllLogs();
+
 import { chatRouteHeader } from "../components/thread/header/chat-route-header";
 import { AppErrorBoundary } from "../components/ui/app-error-boundary";
 import {
@@ -139,7 +144,14 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 const DIVIDER_GRAB_WIDTH = 24;
 // Screens that take the whole window even when it is wide enough for the chat list beside them.
-const FULL_WINDOW_ROUTES = new Set(["/sign-in", "/server", "/image", "/computer", "/share"]);
+const FULL_WINDOW_ROUTES = new Set([
+  "/sign-in",
+  "/server",
+  "/pair",
+  "/image",
+  "/computer",
+  "/share",
+]);
 
 /** On a wide window the chat list stays on the left and the stack shows the open chat beside it. */
 function SplitFrame({ children }: { children: ReactNode }) {
@@ -417,16 +429,22 @@ function LayoutContent() {
   useEffect(() => {
     markMobileStartupMounted();
     void loadHapticsPreference();
+    // Chat-only preferences update subscribers asynchronously and do not need to block the splash.
+    bestEffort(
+      "load mobile chat startup preferences",
+      Promise.all([
+        trackMobileStartup("streaming", loadResponseStreamingPreference()),
+        trackMobileStartup("images", loadRemoteImagesPreference()),
+        trackMobileStartup("enterToSend", loadComposerEnterToSendPreference()),
+        trackMobileStartup("modelPicker", loadComposerModelPickerPreference()),
+      ]),
+    );
     void Promise.all([
       Promise.all([
         trackMobileStartup("server", loadApiBase()),
         trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
           setAppearanceReady(true),
         ),
-        trackMobileStartup("streaming", loadResponseStreamingPreference()),
-        trackMobileStartup("images", loadRemoteImagesPreference()),
-        trackMobileStartup("enterToSend", loadComposerEnterToSendPreference()),
-        trackMobileStartup("modelPicker", loadComposerModelPickerPreference()),
         trackMobileStartup("inbox", loadInboxWidth()),
       ]).catch(() => undefined),
       trackMobileStartup("language", bootstrapI18n()).catch(() => undefined),
@@ -531,6 +549,15 @@ function LayoutContent() {
                         }}
                       />
                       <Stack.Screen
+                        name="pair"
+                        options={{
+                          title: t`Pair with computer`,
+                          presentation: Platform.OS === "ios" ? "formSheet" : "card",
+                          sheetAllowedDetents: [0.6, 1],
+                          sheetGrabberVisible: true,
+                        }}
+                      />
+                      <Stack.Screen
                         name="invite"
                         options={{
                           headerShown: false,
@@ -554,6 +581,15 @@ function LayoutContent() {
                           title: t`New group chat`,
                           presentation: "modal",
                           gestureEnabled: true,
+                        }}
+                      />
+                      <Stack.Screen
+                        name="new-section"
+                        options={{
+                          title: t`New section`,
+                          presentation: "modal",
+                          gestureEnabled: true,
+                          headerBackVisible: false,
                         }}
                       />
                       <Stack.Screen
@@ -670,7 +706,13 @@ function LayoutContent() {
                         name="routine-runs"
                         options={glassHeaderOptions(t`Run history`)}
                       />
+                      <Stack.Screen name="mail/index" options={glassHeaderOptions(t`Mail`)} />
+                      <Stack.Screen
+                        name="calendar/index"
+                        options={glassHeaderOptions(t`Calendar`)}
+                      />
                       <Stack.Screen name="board" options={glassHeaderOptions(t`Board`)} />
+                      <Stack.Screen name="collections/index" options={glassHeaderOptions(t`CRM`)} />
                       <Stack.Screen name="computer" options={{ title: t`Computer` }} />
                       <Stack.Screen
                         name="image"
@@ -714,7 +756,9 @@ export default function Layout() {
   return (
     <I18nProvider i18n={i18n}>
       <AppErrorBoundary>
-        <LayoutContent />
+        <QueryClientProvider client={queryClient}>
+          <LayoutContent />
+        </QueryClientProvider>
       </AppErrorBoundary>
     </I18nProvider>
   );

@@ -6,8 +6,11 @@ messaging, cloud coding agents and payments.
 ## Web search and page reading
 
 Builtin `web_search` and `web_fetch` use DuckDuckGo HTML search and local Readability
-extraction by default. To opt into another provider, configure the API and worker and
-restart both.
+extraction when `WEB_PROVIDER` is unset. New `.env` templates (`.env.example` and
+`.env.images.example`) set `WEB_PROVIDER=parallel,keyless-http` so new self-hosted
+installs try Parallel MCP first and fall back to DuckDuckGo HTML and local Readability;
+existing `.env` files are unchanged. To change providers, set `WEB_PROVIDER` on the API
+and worker and restart both.
 
 | `WEB_PROVIDER` | Search configuration                                                                                                                                                                 | Page reading      |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
@@ -111,6 +114,28 @@ A server that may use a default client discovers its authorization server direct
 not fall back to metadata served by the MCP server itself, so the issuer's metadata must be
 reachable from the API and worker. That is what keeps the client secret at the issuer the entry is
 keyed by.
+
+### Servers that need your own OAuth client
+
+Most servers offered under **Browse MCP servers** sign in with one click. These need an OAuth
+client you create in the provider's console first. In each, register
+`<your web origin>/mcp/oauth/callback` as the redirect URL, then paste the client ID and secret
+when Rakazo asks, or add them once for everyone under **Admin → Server defaults → MCP OAuth
+clients** with the issuer and servers below.
+
+| Server                                              | Issuer                        | Servers to list                                          | Create the client                                                                                                                                                                                                                          |
+| --------------------------------------------------- | ----------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Gmail, Google Calendar, Drive, Docs, Sheets, Slides | `https://accounts.google.com` | `https://gmailmcp.googleapis.com` and the others you use | [Google Cloud console](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true): a **Web application** client; set **Authorization parameters** to `access_type=offline&prompt=consent` |
+| Slack                                               | `https://mcp.slack.com`       | `https://mcp.slack.com`                                  | [Slack apps](https://api.slack.com/apps): an app internal to your workspace, with the redirect URL under **OAuth & Permissions** and the user scopes for the tools you want ([guide](https://docs.slack.dev/ai/slack-mcp-server))          |
+| HubSpot                                             | `https://mcp.hubspot.com`     | `https://mcp.hubspot.com`                                | [MCP connectors](https://app.hubspot.com/l/mcp-auth-apps/): **Create MCP connector** ([guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector))                                       |
+| Asana                                               | `https://app.asana.com`       | `https://mcp.asana.com`                                  | [My apps](https://app.asana.com/0/my-apps): **Create new app**, type **MCP app**, and under **Manage distribution** allow your workspace ([guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server))                   |
+
+Any other server that asks for a client works the same way: its provider's documentation names
+the console, and the issuer is the authorization server the setup form shows.
+
+Composio's own MCP server is offered only while Composio is not set up as this server's
+integration provider, and an offered server is hidden when the connected-app catalog already has
+the same app.
 
 Other providers register clients themselves but only for redirect addresses they know, plus the
 loopback addresses desktop apps use, and refuse `<your web origin>/mcp/oauth/callback` with
@@ -342,9 +367,16 @@ settings so other workspaces can install it. Enable Slack Events API delivery to
 message/history, channel/user lookup, file read and write, and reaction-write scopes it uses;
 reinstall the Slack app after changing scopes. Socket Mode is not used.
 
+Replies post as the Slack app's bot user, so every Rakazo bot answering in a workspace shows
+that one name and icon. Change the name in the app manifest
+(`features.bot_user.display_name`); editing it under App Home does not change what Slack shows.
+The bot's @handle is set when the app is first installed in a workspace and does not follow
+later name changes.
+
 In Messaging settings, select **Connect** on the Slack row and pick the bot that answers
-in the workspace from the open space. **Change bot** in the workspace's menu moves it,
-channels and their settings included, to another of your bots in that space. A channel's own
+in the workspace, from any of your spaces; the workspace belongs to that bot's space.
+**Change bot** in the workspace's menu moves it, channels and their settings included, to
+another of your bots in that space. A channel's own
 **Bot** setting gives that channel a different bot; **Change bot** moves only the channels
 answering as the workspace's current bot. Each Slack workspace
 belongs to one Rakazo space and one installation owner; installing it from another

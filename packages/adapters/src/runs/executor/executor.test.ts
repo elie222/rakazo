@@ -63,6 +63,7 @@ import {
   toolCompletionAuditPayload,
   toolCompletionFromResult,
 } from "../turn/tool-completion-audit.js";
+import { refusal } from "../turn/tool-refusal.js";
 import { createRunExecutor as createExecutor } from "./executor.js";
 import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
@@ -248,7 +249,7 @@ describe("tool completion audit", () => {
     installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
   });
 
-  it("logs each tool completion by name, outcome and duration without its content", async () => {
+  it("logs each tool completion with redacted failure errors and no result content", async () => {
     const append = vi.fn().mockResolvedValue(undefined);
     const sink = createTestSink();
     installLogger(createLogger({ service: "test", sinks: [sink] }));
@@ -274,7 +275,33 @@ describe("tool completion audit", () => {
         name: "mcp__notes__create",
         executionId: "call-2",
         durationMs: 3,
-        error: new Error("private failure detail"),
+        error: new Error("upstream failed with secret-value"),
+      },
+      ["secret-value"],
+    );
+    await appendToolCompletionAudit(
+      { events: { append } },
+      { spaceId: "space-1", threadId: "thread-1", botId: "bot-1", runId: "run-1" },
+      {
+        name: "request_secret",
+        executionId: "call-3",
+        durationMs: 2,
+        error: new Error("secret tool error detail"),
+      },
+    );
+
+    await appendToolCompletionAudit(
+      { events: { append } },
+      { spaceId: "space-1", threadId: "thread-1", botId: "bot-1", runId: "run-1" },
+      {
+        name: "shell",
+        executionId: "call-4",
+        durationMs: 5,
+        result: {
+          kind: "agent_tool_result",
+          content: [{ type: "text", text: "private stdout" }],
+          details: { exitCode: 127 },
+        },
       },
     );
 
@@ -294,9 +321,69 @@ describe("tool completion audit", () => {
         tool: "mcp__notes__create",
         "tool.outcome": "error",
         "tool.duration_ms": 3,
+        "tool.error": "upstream failed with [redacted]",
+      }),
+      expect.objectContaining({
+        message: "agent.tool.completed",
+        tool: "request_secret",
+        "tool.outcome": "error",
+        "tool.duration_ms": 2,
+      }),
+      expect.objectContaining({
+        message: "agent.tool.completed",
+        tool: "shell",
+        "tool.outcome": "error",
+        "tool.duration_ms": 5,
+        "tool.error": "exit code 127",
       }),
     ]);
-    expect(JSON.stringify(sink.events)).not.toMatch(/private|call-1|call-2/);
+    expect(sink.events[0]).not.toHaveProperty("tool.error");
+    expect(sink.events[2]).not.toHaveProperty("tool.error");
+    expect(JSON.stringify(sink.events)).not.toMatch(
+      /private|secret-value|secret tool error detail|call-1|call-2|call-3|call-4/,
+    );
+    installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
+  });
+
+  it("keeps a refusal's sentence out of the log and a secret tool's error out of the history", async () => {
+    const append = vi.fn().mockResolvedValue(undefined);
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    const target = { spaceId: "space-1", threadId: "thread-1", botId: "bot-1", runId: "run-1" };
+
+    await appendToolCompletionAudit(
+      { events: { append } },
+      target,
+      { name: "update_bot", executionId: "call-1", durationMs: 1, error: 'No bot named "Chief".' },
+      [],
+      { refused: true },
+    );
+    await appendToolCompletionAudit({ events: { append } }, target, {
+      name: "update_bot",
+      executionId: "call-2",
+      durationMs: 1,
+      result: {
+        content: [{ type: "text", text: 'No bot named "Scout".' }],
+        details: refusal("unknown_bot", 'No bot named "Scout".'),
+      },
+    });
+    await appendToolCompletionAudit({ events: { append } }, target, {
+      name: "request_secret",
+      executionId: "call-3",
+      durationMs: 1,
+      error: new Error("secret tool error detail"),
+    });
+
+    expect(sink.events).toEqual([
+      expect.objectContaining({ tool: "update_bot", "tool.outcome": "error" }),
+      expect.objectContaining({ tool: "update_bot", "tool.outcome": "error" }),
+      expect.objectContaining({ tool: "request_secret", "tool.outcome": "error" }),
+    ]);
+    expect(JSON.stringify(sink.events)).not.toMatch(/Chief|Scout|secret tool error detail/);
+    expect(append.mock.calls[0]![0].payload).toMatchObject({ error: 'No bot named "Chief".' });
+    expect(append.mock.calls[1]![0].payload).toMatchObject({ error: 'No bot named "Scout".' });
+    expect(append.mock.calls[2]![0].payload).toMatchObject({ outcome: "error" });
+    expect(append.mock.calls[2]![0].payload).not.toHaveProperty("error");
     installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
   });
 
@@ -772,6 +859,34 @@ describe("run tool selection", () => {
     expect(names("user", false)).not.toContain("post_to_group");
     expect(names("user", true)).toContain("post_to_group");
     expect(names("routine", true)).toContain("post_to_group");
+  });
+
+  it("offers a member's private chat no tool that writes where other members read", () => {
+    const names = (privateChat: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        hasGroups: true,
+        ticketBoardEnabled: true,
+        fleetManagement: true,
+        privateChat,
+      }).map((tool) => tool.name);
+    const shared = [
+      "spawn_bot",
+      "post_to_group",
+      "handoff_to_bot",
+      "ticket_create",
+      "ticket_comment",
+      "set_child_instructions",
+      "create_child_routine",
+      "create_group",
+    ];
+    expect(names(false)).toEqual(expect.arrayContaining(shared));
+    for (const name of shared) expect(names(true)).not.toContain(name);
+    expect(names(true)).toEqual(expect.arrayContaining(["board_tickets", "remember"]));
   });
 
   it("keeps schedule tools in group chats and offers creation to routines", () => {
@@ -1313,6 +1428,7 @@ function compatiblePrismaParts(modelId: string, plaintext: string) {
         findMany: vi.fn(async () => []),
         findFirst: vi.fn(async () => null),
       },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findMany: vi.fn(async () => []),
@@ -1398,6 +1514,7 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
     message: { findMany: vi.fn(async () => []) },
     task: { findUniqueOrThrow: vi.fn(async () => ({ id: "task-1", prompt: "hello" })) },
     connection: { findMany: vi.fn(async () => []) },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     secret: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
@@ -1525,7 +1642,7 @@ describe("run notification preference", () => {
         bot: {
           select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true },
         },
-        thread: { select: { groupId: true, externalConversationId: true } },
+        thread: { select: { groupId: true, externalConversationId: true, memberUserId: true } },
       },
     });
 
@@ -1550,7 +1667,8 @@ describe("userTurnInstructions", () => {
   const stableMiddle = [
     "A bot and a subagent are different. Never use both for the same request.",
     "create_space proposes a new privacy boundary inside the current organization. Use it when the user asks to create a space or separate data between teams or projects. Never claim the space exists before the tool succeeds.",
-    "spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create a bot, call spawn_bot once and stop. Do not run_subagent to demo it. When the user asks you to set up a team, give each area of the work its own bot with spawn_bot and put that area's jobs in its prompt, instead of scheduling them on yourself.",
+    "spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create one or more bots, call spawn_bot once per requested bot and stop. Do not run_subagent to demo it. When the user asks you to set up a team, give each area of the work its own bot with spawn_bot and put that area's jobs in its prompt, instead of scheduling them on yourself.",
+    "When the user asks you to stop or start asking before an action, or never to use a tool or site again, offer that rule with suggest_approval_rule, not an instruction or memory; nothing changes until they approve its card.",
     'update_bot reads and changes your own settings: name (chat header and list label), description (the one-line public summary teammates see), private instructions (how you do your job), avatar, notifyOnFinish, dailyCheckIns (switch it off when the user asks you to stop checking in), model, thinkingLevel (how hard you reason; a standing request to think harder, or to answer faster, is a request to change it), readAloud, voice, replyMode, team chat listening and rules, memoryScope, and disableTools to turn built-in tools off. With bot_id it changes the name, description, color, picture (artifact_id), notifications and those settings of another bot in this space, plus its computer; set_child_instructions and set_child_bot_model change its instructions and model, and list_fleet with its bot_id reads its settings. Call update_bot with no fields to read your own, for example when asked which model you run. Change a setting only when the user asks for that change; a standing rule for how you work ("from now on", "always") is a request to add it to your instructions, not just to follow it now. When you have no instructions yet and your job becomes clear, set your name, description and instructions yourself. Never claim a change without the tool. Pass color for a hex or encoded shape, artifact_id for an image in this space, or use_attached_image when they attached a picture on this message.',
     "run_subagent delegates work independently and returns immediately. Use it for work another agent can complete. Its result comes back later; end your turn when nothing else needs doing, and remain available for new user messages. Wait for the needed results before giving a final answer, combine related results, and honor newer instructions or cancellation. Subagents can act under the applicable permissions and request approval in this chat.",
   ];
@@ -2383,6 +2501,7 @@ describe("createRunExecutor", () => {
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: taskCreate },
           run: {
             create: runCreate,
@@ -2462,6 +2581,7 @@ describe("createRunExecutor", () => {
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: taskCreate },
           run: {
             create: runCreate,
@@ -2546,6 +2666,7 @@ describe("createRunExecutor", () => {
               // The claimed row carries the prompt alongside the model.
               findUnique: vi.fn(async () => ({ prompt: "say hi", ...claimedModel })),
             },
+            thread: { findUnique: vi.fn(async () => null) },
             task: { create: taskCreate },
             run: {
               create: runCreate,
@@ -2662,6 +2783,54 @@ describe("createRunExecutor", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
+  it("skips and reschedules a member's routine when its bot is shared", async () => {
+    const due = new Date("2030-01-01T09:00:00Z");
+    const next = new Date("2030-01-02T09:00:00Z");
+    vi.useFakeTimers({ now: due });
+    try {
+      const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+      const enqueue = vi.fn();
+      const executor = createRunExecutor({
+        prisma: {
+          routine: {
+            findUnique: vi.fn().mockResolvedValue({
+              id: "r",
+              userId: "u",
+              botId: "b",
+              memberUserId: "u",
+              active: true,
+              nextRunAt: due,
+              timezone: "UTC",
+              crons: ["0 9 * * *"],
+            }),
+            updateMany,
+          },
+          user: { findUnique: vi.fn().mockResolvedValue({ deactivatedAt: null }) },
+          bot: {
+            findUnique: vi
+              .fn()
+              .mockResolvedValue({ id: "b", conversationMode: "shared", thread: { id: "shared" } }),
+          },
+        },
+        jobs: { enqueue },
+      } as unknown as Parameters<typeof createRunExecutor>[0]);
+      await executor.wakeRoutine("r", due.toISOString());
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: "r", active: true, nextRunAt: due },
+        data: { nextRunAt: next },
+      });
+      expect(enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "routine.wakeup",
+          availableAt: next,
+          payload: { routineId: "r", scheduledFor: next.toISOString() },
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     { routine: "group routine into the group thread, not the bot DM", threadId: "group-thread-1" },
     { routine: "1:1 routine into the bot DM thread", threadId: "dm-thread-1" },
@@ -2709,6 +2878,7 @@ describe("createRunExecutor", () => {
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: taskCreate },
           run: {
             create: runCreate,
@@ -2808,6 +2978,7 @@ description: Prepare standup notes
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: taskCreate },
           run: { create: vi.fn(async () => ({ id: "run-1" })) },
         }),
@@ -2882,6 +3053,7 @@ description: Prepare standup notes
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: vi.fn(async () => ({ id: "task-1" })) },
           run: { create: vi.fn(async () => ({ id: "run-1", taskId: "task-1" })) },
         }),
@@ -2952,6 +3124,7 @@ description: Prepare standup notes
                 thinkingLevel: null,
               })),
             },
+            thread: { findUnique: vi.fn(async () => null) },
             task: { create: vi.fn(async () => ({ id: "task-1" })) },
             run: { create: vi.fn(async () => ({ id: "run-1", taskId: "task-1" })) },
           });
@@ -3439,6 +3612,7 @@ description: Prepare standup notes
               : null,
           ),
         },
+        spacePolicy: { findUnique: async () => null },
         taughtSkill: { findMany: vi.fn(async () => []) },
         vaultCredential: { findMany: vi.fn(async () => []) },
         agentSkill: { findMany: vi.fn(async () => []) },
@@ -3555,6 +3729,7 @@ description: Prepare standup notes
       },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       taughtSkill: { findMany: vi.fn(async () => []) },
       secret: { findMany: vi.fn(async () => []) },
       vaultCredential: { findMany: vi.fn(async () => []) },
@@ -3693,6 +3868,7 @@ description: Prepare standup notes
       },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       taughtSkill: { findMany: vi.fn(async () => []) },
       secret: { findMany: vi.fn(async () => []) },
       vaultCredential: { findMany: vi.fn(async () => []) },
@@ -3751,6 +3927,7 @@ description: Prepare standup notes
       },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findMany: vi.fn(async () => []),
@@ -3797,6 +3974,7 @@ description: Prepare standup notes
     );
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
@@ -3936,6 +4114,7 @@ description: Prepare standup notes
             thinkingLevel: null,
           })),
         },
+        spacePolicy: { findUnique: async () => null },
         deploymentSettings: { findUnique: vi.fn(async () => null) },
       };
       const secretStore = { load: vi.fn(async (value: string) => value), put: vi.fn() };
@@ -4334,6 +4513,7 @@ description: Prepare standup notes
         ),
       },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findFirst: vi.fn(async () => ({ id: "secret-codex", ciphertext: plaintext })),
@@ -4379,6 +4559,7 @@ description: Prepare standup notes
         ),
       },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findFirst: vi.fn(async () => ({ id: "secret-codex", ciphertext: plaintext })),
@@ -4448,6 +4629,7 @@ description: Prepare standup notes
           findMany: vi.fn(async () => []),
           findFirst: vi.fn(async () => null),
         },
+        spacePolicy: { findUnique: async () => null },
         deploymentSettings: { findUnique: vi.fn(async () => null) },
         secret: {
           findFirst: vi.fn(async () => ({ id: "secret-codex", ciphertext: plaintext })),
@@ -4536,6 +4718,7 @@ description: Prepare standup notes
           findMany: vi.fn(async () => []),
           findFirst: vi.fn(async () => null),
         },
+        spacePolicy: { findUnique: async () => null },
         deploymentSettings: { findUnique: vi.fn(async () => null) },
         secret: {
           findFirst: vi.fn(async () => ({ id: "secret-codex", ciphertext: plaintext })),
@@ -4612,6 +4795,7 @@ description: Prepare standup notes
         ),
       },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findFirst: vi.fn(async () => ({ id: "secret-codex", ciphertext: plaintext })),
@@ -4654,6 +4838,7 @@ description: Prepare standup notes
       },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findFirst: vi.fn(async () => ({ id: "secret-scripted", ciphertext: plaintext })),
@@ -4704,6 +4889,7 @@ description: Prepare standup notes
       bot: { findFirst: vi.fn(async () => bot) },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findFirst: vi.fn(async () => ({
@@ -4762,6 +4948,7 @@ description: Prepare standup notes
       },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: { findFirst: vi.fn(async () => null), findUnique: vi.fn(async () => null) },
     } as unknown as PrismaClient;
@@ -4805,6 +4992,7 @@ description: Prepare standup notes
           prisma: {
             userModelPreference: { findFirst: async () => null },
             userModelCredential: { findFirst: async () => null },
+            spacePolicy: { findUnique: async () => null },
             deploymentSettings: {
               findUnique: async () => ({
                 defaultModelProvider: provider,
@@ -4830,6 +5018,7 @@ description: Prepare standup notes
       bot: { findFirst: vi.fn(async () => null) },
       userModelPreference: { findFirst: vi.fn(async () => null) },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: {
         findUnique: vi.fn(async () => ({
           defaultModelProvider: "anthropic",
@@ -4870,6 +5059,7 @@ description: Prepare standup notes
       },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findFirst: vi.fn(async () => ({ id: "fixture-secret", ciphertext: "fixture-ciphertext" })),

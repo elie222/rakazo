@@ -1,26 +1,27 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import type { Bot, BotTemplateListing, ConnectionCatalogItem } from "@rakazo/contracts";
+import { ChatMarkdown, LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
+import type {
+  Bot,
+  BotTemplate,
+  BotTemplateListing,
+  ConnectionCatalogItem,
+} from "@rakazo/contracts";
 import { isBotTemplateChanged } from "@rakazo/contracts";
-import { botTemplateApps, formatCron } from "@rakazo/core";
-import { cronLabels } from "@rakazo/i18n/cron";
 import {
-  Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  SectionHeading,
-  Spinner,
-} from "@rakazo/ui-web";
+  botTemplateApps,
+  botTemplateInstructionsText,
+  botTemplateSkillText,
+  formatCron,
+} from "@rakazo/core";
+import { cronLabels } from "@rakazo/i18n/cron";
+import { Button, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import {
+  ArrowLeft,
   Bot as BotIcon,
   Check,
   ChevronDown,
-  ChevronLeft,
   Clock,
   GitPullRequest,
   Inbox,
@@ -28,13 +29,13 @@ import {
   ScrollText,
   Sun,
   Telescope,
-  X,
 } from "lucide-react";
 import { useId, useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorDetails } from "../../lib/query/user-error";
 import { ErrorNotice } from "../ErrorNotice";
 import { PluginLogo, ROW_HOVER } from "../integrations/plugin-marketplace";
+import { OverlayDialog } from "../OverlayDialog";
 import { useBotTemplateCopy } from "./bot-template-copy";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -58,10 +59,21 @@ function TemplateIcon({ id, large = false }: { id: string; large?: boolean }) {
   );
 }
 
+/** Template text can come from anyone on this server, so it loads no remote images or site icons. */
+function TemplateMarkdown({ text }: { text: string }) {
+  return (
+    <LinkFaviconsContext.Provider value={null}>
+      <RemoteImagesContext.Provider value={false}>
+        <ChatMarkdown>{text}</ChatMarkdown>
+      </RemoteImagesContext.Provider>
+    </LinkFaviconsContext.Provider>
+  );
+}
+
 function Sample({ text }: { text: string }) {
   return (
     <div className="rounded-xl border border-border/60 bg-background px-4 py-3 text-body">
-      <ChatMarkdown>{text}</ChatMarkdown>
+      <TemplateMarkdown text={text} />
     </div>
   );
 }
@@ -107,12 +119,14 @@ export function BotTemplatesDialog({
           onChanged={() => void templates.refetch()}
         />
       );
-    return (
+    const builtIn = templates.data.filter((template) => !template.community);
+    const shared = templates.data.filter((template) => template.community);
+    const grid = (list: BotTemplateListing[], group: string) => (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {templates.data.map((template, index) => {
+        {list.map((template, index) => {
           const { name, summary, sample } = copy(template);
-          const titleId = `${cardId}-${index}-title`;
-          const summaryId = `${cardId}-${index}-summary`;
+          const titleId = `${cardId}-${group}-${index}-title`;
+          const summaryId = `${cardId}-${group}-${index}-summary`;
           return (
             <button
               key={template.id}
@@ -141,42 +155,41 @@ export function BotTemplatesDialog({
                 </span>
               </span>
               {/* A glimpse of the example; the template's page shows all of it. */}
-              <span className="block h-40 overflow-hidden rounded-xl border border-border/60 bg-background px-3.5 py-2.5 text-body-sm mask-b-from-60%">
-                <ChatMarkdown>{sample}</ChatMarkdown>
-              </span>
+              {sample ? (
+                <span className="block h-40 overflow-hidden rounded-xl border border-border/60 bg-background px-3.5 py-2.5 text-body-sm mask-b-from-60%">
+                  <TemplateMarkdown text={sample} />
+                </span>
+              ) : null}
             </button>
           );
         })}
       </div>
     );
+    if (!shared.length) return grid(builtIn, "built-in");
+    return (
+      <div className="space-y-7">
+        {grid(builtIn, "built-in")}
+        <section className="space-y-2" data-testid="community-bot-templates">
+          <SectionHeading className="px-1">
+            <Trans>Shared on this server</Trans>
+          </SectionHeading>
+          {grid(shared, "shared")}
+        </section>
+      </div>
+    );
   }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
+    <OverlayDialog
+      onClose={onClose}
+      size="lg"
+      testId="bot-templates-dialog"
+      title={<Trans>Bot templates</Trans>}
+      closeLabel={t`Close bot templates`}
+      bodyClassName="pt-5 pb-8"
     >
-      <DialogContent
-        showCloseButton={false}
-        data-testid="bot-templates-dialog"
-        size="lg"
-        className="bg-card"
-      >
-        <DialogHeader className="flex-row items-start justify-between px-8 pt-7">
-          <DialogTitle className="text-heading2 text-foreground">
-            <Trans>Bot templates</Trans>
-          </DialogTitle>
-          <DialogClose
-            render={<Button variant="ghost" size="icon-sm" aria-label={t`Close bot templates`} />}
-          >
-            <X />
-          </DialogClose>
-        </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-8 pt-5 pb-8">{content()}</div>
-      </DialogContent>
-    </Dialog>
+      {content()}
+    </OverlayDialog>
   );
 }
 
@@ -191,10 +204,9 @@ function TemplateDetail({
   onOpenBot: (bot: Bot) => void;
   onChanged: () => void;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const queries = useSpaceQueries();
   const { name, summary, sample } = useBotTemplateCopy()(template);
-  const [expanded, setExpanded] = useState<string | null>(null);
   const open = useSave({
     save: async (input: { create: true } | { botId: string }, rpc) =>
       "botId" in input
@@ -223,38 +235,6 @@ function TemplateDetail({
         creating ? t`Could not create the bot` : t`Could not open the bot`,
       )
     : null;
-  const catalog = useQuery({
-    ...queries.connections.catalog.queryOptions({ input: {} }),
-    enabled: template.apps.length > 0,
-  });
-  const apps = botTemplateApps(template, catalog.data ?? []);
-  const schedule = (crons: string[]) =>
-    crons.map((cron) => formatCron(cron, cronLabels(i18n.locale))).join(", ");
-
-  const rows: { key: string; icon: LucideIcon; title: string; detail: string; body?: string }[] = [
-    {
-      key: "bot",
-      icon: BotIcon,
-      title: name,
-      detail: t`Instructions`,
-      body: template.instructions,
-    },
-    ...template.skills.map((skill) => ({
-      key: `skill:${skill.name}`,
-      icon: ScrollText,
-      title: skill.name,
-      detail: t`Skill`,
-      body: skill.body,
-    })),
-    ...template.routines.map((routine, index) => ({
-      key: `routine:${index}`,
-      icon: Clock,
-      title: routine.name,
-      detail: t`${schedule(routine.crons)}, paused until you turn it on`,
-      body: routine.prompt,
-    })),
-  ];
-
   return (
     <div data-testid="bot-template-detail" className="space-y-7">
       <div className="flex items-start gap-4">
@@ -267,12 +247,19 @@ function TemplateDetail({
           disabled={pending}
           onClick={onBack}
         >
-          <ChevronLeft />
+          <ArrowLeft className="rtl:rotate-180" />
         </Button>
         <TemplateIcon id={template.id} large />
         <div className="min-w-0 flex-1 pt-1">
-          <h2 className="truncate text-heading2 font-semibold text-foreground">{name}</h2>
+          <SectionHeading as="h2" variant="heading" className="truncate">
+            {name}
+          </SectionHeading>
           <p className="truncate text-body text-muted-foreground">{summary}</p>
+          {template.community ? (
+            <p className="truncate text-body-sm text-muted-foreground">
+              <Trans>Shared on this server</Trans>
+            </p>
+          ) : null}
         </div>
         <div className="shrink-0 pt-2">
           {template.botId ? (
@@ -298,8 +285,61 @@ function TemplateDetail({
 
       {error ? <ErrorNotice error={error} /> : null}
 
-      <Sample text={sample} />
+      {sample ? <Sample text={sample} /> : null}
 
+      <TemplateContents name={name} template={template} />
+    </div>
+  );
+}
+
+/** Everything a template adds, and the apps it asks for: what someone sees before creating it. */
+export function TemplateContents({
+  name,
+  template,
+  plainText = false,
+}: {
+  name: string;
+  template: Pick<BotTemplate, "description" | "instructions" | "skills" | "routines" | "apps">;
+  /** Verbatim, for admin review, so markup cannot hide part of the text. */
+  plainText?: boolean;
+}) {
+  const { t, i18n } = useLingui();
+  const queries = useSpaceQueries();
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const catalog = useQuery({
+    ...queries.connections.catalog.queryOptions({ input: {} }),
+    enabled: template.apps.length > 0,
+  });
+  const apps = botTemplateApps(template, catalog.data ?? []);
+  const schedule = (crons: string[]) =>
+    crons.map((cron) => formatCron(cron, cronLabels(i18n.locale))).join(", ");
+
+  const rows: { key: string; icon: LucideIcon; title: string; detail: string; body?: string }[] = [
+    {
+      key: "bot",
+      icon: BotIcon,
+      title: name,
+      detail: t`Instructions`,
+      body: botTemplateInstructionsText(template),
+    },
+    ...template.skills.map((skill) => ({
+      key: `skill:${skill.name}`,
+      icon: ScrollText,
+      title: skill.name,
+      detail: t`Skill`,
+      body: botTemplateSkillText(skill),
+    })),
+    ...template.routines.map((routine, index) => ({
+      key: `routine:${index}`,
+      icon: Clock,
+      title: routine.name,
+      detail: t`${schedule(routine.crons)}, paused until you turn it on`,
+      body: routine.prompt,
+    })),
+  ];
+
+  return (
+    <>
       <section className="space-y-2">
         <SectionHeading className="px-1">
           <Trans>Adds</Trans>
@@ -332,7 +372,13 @@ function TemplateDetail({
                 </button>
                 {isOpen && row.body ? (
                   <div className="mx-4 mb-3 rounded-lg bg-background px-3.5 py-2.5 text-body-sm">
-                    <ChatMarkdown>{row.body}</ChatMarkdown>
+                    {plainText ? (
+                      <p className="whitespace-pre-wrap break-words" dir="auto">
+                        {row.body}
+                      </p>
+                    ) : (
+                      <TemplateMarkdown text={row.body} />
+                    )}
                   </div>
                 ) : null}
               </li>
@@ -342,7 +388,7 @@ function TemplateDetail({
       </section>
 
       {apps.length ? <AppsSection apps={apps} /> : null}
-    </div>
+    </>
   );
 }
 

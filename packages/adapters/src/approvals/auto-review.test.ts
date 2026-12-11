@@ -753,6 +753,35 @@ describe("runAutoReviewJudge timeout", () => {
     );
   });
 
+  it("logs a checker error reply once, redacted and truncated", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const runtime = {
+      run: () => ({
+        async *[Symbol.asyncIterator]() {
+          const reply = `I hit a problem: quota exceeded for fake-checker-key ${"x".repeat(300)}`;
+          yield { type: "text", text: reply };
+          yield { type: "done", text: reply };
+        },
+      }),
+    };
+    await expect(
+      runAutoReviewJudge({
+        runtime: runtime as never,
+        checker: { provider: "openrouter", model: "x" },
+        apiKey: "fake-checker-key",
+        prompt: "test",
+        runId: "run",
+        spaceId: "ws",
+        userId: "user",
+        botId: "bot",
+        threadId: "thread",
+      }),
+    ).resolves.toMatchObject({ decision: "error", reason: "Checker returned no decision." });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      `[auto-review] checker openrouter/x replied with an error: I hit a problem: quota exceeded for [redacted] ${"x".repeat(152)}…`,
+    );
+  });
+
   it("aborts the judge when the parent signal cancels", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.resetModules();

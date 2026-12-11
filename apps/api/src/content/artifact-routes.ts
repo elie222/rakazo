@@ -15,6 +15,7 @@ import { cancelBody } from "../http/http-body.js";
 import { crossSiteCookieGet, crossSiteCookieRequest } from "../http/rpc-route.js";
 import type { RouterDeps } from "../router.js";
 import { failedOnDatabaseOutage } from "../rpc-errors.js";
+import { assertShownThread } from "../threads/chat-moved.js";
 import { createOwnedArtifactStream, openArtifactStream } from "./artifacts.js";
 
 const ARTIFACT_PATH = "/api/artifacts";
@@ -60,11 +61,17 @@ export function mountArtifactHttpRoutes(
   const maxBytes = attachmentMaxBytes(deps.env);
 
   /** The bot a file is read or written for: the named bot, or a group's first member. */
-  async function contextBot(actor: Actor, target: { botId?: string; groupId?: string }) {
-    const botId = target.botId
-      ? (await repos.getBot(actor, target.botId)).id
-      : (await groupRepos.getGroupTarget(actor, target.groupId!)).members[0]?.bot.id;
+  async function contextBot(
+    actor: Actor,
+    target: { botId?: string; groupId?: string },
+    expectedThreadId?: string,
+  ) {
+    const owner = target.botId
+      ? await repos.getBot(actor, target.botId)
+      : await groupRepos.getGroupTarget(actor, target.groupId!);
+    const botId = "members" in owner ? owner.members[0]?.bot.id : owner.id;
     if (!botId) throw new IsolationError();
+    assertShownThread({ threadId: owner.thread?.id ?? "" }, expectedThreadId);
     return botId;
   }
 
@@ -89,6 +96,7 @@ export function mountArtifactHttpRoutes(
       const name = fileNameHeader(request).trim();
       const mimeType = c.req.query("mimeType")?.trim() ?? "";
       const clientNonce = c.req.query("clientNonce") || undefined;
+      const expectedThreadId = c.req.query("expectedThreadId") || undefined;
       // A non-simple content type also keeps a cross-site form post from uploading.
       if (
         request.headers.get("content-type") !== "application/octet-stream" ||
@@ -109,10 +117,11 @@ export function mountArtifactHttpRoutes(
       const artifact = await runAsTenant(actor, async () =>
         createOwnedArtifactStream({ ...deps, maxUploadSizeBytes: maxBytes }, actor, {
           ...target,
-          botId: await contextBot(actor, target),
+          botId: await contextBot(actor, target, expectedThreadId),
           name,
           mimeType,
           clientNonce,
+          expectedThreadId,
           bytes: request.body!,
           signal: request.signal,
         }),
@@ -135,14 +144,22 @@ export function mountArtifactHttpRoutes(
       if (!actor) return c.json({ error: "Unauthorized" }, 401);
       const target = readTarget(c);
       if (!target) return c.json({ error: "Invalid artifact request." }, 400);
-      const { artifact, stream } = await runAsTenant(actor, async () =>
+      const { artifact, etag, stream } = await runAsTenant(actor, async () =>
         openArtifactStream(deps, actor, {
           ...target,
           artifactId: c.req.param("artifactId"),
           contextBotId: await contextBot(actor, target),
           signal: request.signal,
+          ifNoneMatch: c.req.header("if-none-match"),
         }),
       );
+      const cacheHeaders = {
+        "cache-control": "private, no-cache",
+        vary: "Cookie, Authorization",
+        "x-content-type-options": "nosniff",
+        etag,
+      };
+      if (!stream) return c.body(null, 304, cacheHeaders);
       // Storage reads after the handler returns, so each read re-enters the tenant scope. The
       // first one runs now, so a missing or undecryptable file answers with an error status.
       const iterator = stream[Symbol.asyncIterator]();
@@ -164,11 +181,10 @@ export function mountArtifactHttpRoutes(
       });
       return new Response(body, {
         headers: {
+          ...cacheHeaders,
           "content-type": artifact.mimeType,
           "content-disposition": "attachment",
-          "x-content-type-options": "nosniff",
           "content-security-policy": "default-src 'none'; sandbox",
-          "cache-control": "private, no-store",
         },
       });
     } catch (error) {

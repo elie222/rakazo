@@ -32,9 +32,12 @@ import type {
   ComputerInput,
   ComputerObservation,
   ComputerRef,
+  ConfigureBrowserEgress,
   ControlLeaseRef,
   PortableFile,
   ProcessEvent,
+  RemoteDiskCapabilities,
+  RemoteDiskMount,
   SandboxCapabilities,
   ScreenRequest,
   ScreenSession,
@@ -55,6 +58,7 @@ import type {
 import type {
   MemoryCapabilities,
   MemoryCommitRequest,
+  MemoryEditContext,
   MemoryExportRequest,
   MemoryReadRequest,
   MemoryRemoveRequest,
@@ -166,6 +170,7 @@ export interface SandboxProvider {
        * the provider cannot move to throws `SandboxSizeUnavailableError`.
        */
       size?: ComputerSize;
+      trial?: boolean;
       /**
        * The owner's IANA time zone (`Europe/Warsaw`) and app language (`pl`, `pt-BR`), for the
        * computer's clock and browser. Absent when unknown: the provider keeps its defaults.
@@ -250,15 +255,19 @@ export interface SandboxProvider {
     path: string,
     context: AdapterContext,
   ): Promise<ComputerFileEntry[]>;
+  /** Lists direct children of a stopped computer's folder without starting it. */
+  listStoppedFiles?(
+    computer: ComputerRef,
+    path: string,
+    context: AdapterContext,
+    options?: { savedAt?: Date },
+  ): Promise<ComputerFileEntry[] | undefined>;
   readFile(
     computer: ComputerRef,
     path: string,
     context: AdapterContext,
     options?: { maxBytes?: number },
   ): Promise<Uint8Array>;
-  /** Reads a file from the disk a stopped computer would resume from, without starting it.
-   * Returns undefined if the provider cannot verify or serve the file from that disk.
-   */
   readStoppedFile?(
     computer: ComputerRef,
     path: string,
@@ -281,6 +290,7 @@ export interface SandboxProvider {
   keepAlive?(computer: ComputerRef): Promise<void>;
   /** Drop a single-screen graphical claim for this bot so another Team bot can use the display. */
   releaseScreen?(computer: ComputerRef, context: AdapterContext): Promise<void>;
+  configureBrowserEgress?: ConfigureBrowserEgress;
   /**
    * Stops the computer, keeping its disk where the provider can. `discardUnsaved` says nothing on
    * the computer can be read anymore: a provider that refuses to stop because it cannot save the
@@ -291,24 +301,16 @@ export interface SandboxProvider {
     context: AdapterContext,
     options?: { discardUnsaved?: boolean },
   ): Promise<void>;
-  destroy(computer: ComputerRef, context: AdapterContext): Promise<void>;
+  destroy(
+    computer: ComputerRef,
+    context: AdapterContext,
+    options?: { discardUnsaved?: boolean },
+  ): Promise<void>;
   /**
    * Deletes a machine no stored computer points at, from its id alone. Resolves once it is gone,
    * which includes never having existed; rejects when the provider could not be asked.
    */
   deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
-}
-
-/**
- * Where a provider records the machines no stored computer points at, so that one it could not
- * delete, or one left by a process that died, is deleted later. Supplied where providers are
- * built; a provider built without it only deletes and logs.
- */
-export interface UnreferencedMachineRecords {
-  /** Records the machine, or moves its record: it is deleted at `deleteAt` unless a computer stores it first. */
-  record(machine: UnreferencedMachine, deleteAt: Date): Promise<void>;
-  /** Drops the record of a machine that is gone. */
-  clear(machine: UnreferencedMachine): Promise<void>;
 }
 
 export interface ConnectorProvider {
@@ -406,9 +408,9 @@ export interface MemoryStore {
   describe(): AdapterDescriptor<MemoryCapabilities>;
   read(request: MemoryReadRequest, context: AdapterContext): Promise<MemorySnapshot>;
   search(request: MemorySearchRequest, context: AdapterContext): Promise<MemorySearchResult[]>;
-  commit(request: MemoryCommitRequest, context: AdapterContext): Promise<MemoryRevision>;
+  commit(request: MemoryCommitRequest, context: MemoryEditContext): Promise<MemoryRevision>;
   /** Delete one document and its history; `removed` is false when nothing matched. */
-  remove(request: MemoryRemoveRequest, context: AdapterContext): Promise<{ removed: boolean }>;
+  remove(request: MemoryRemoveRequest, context: MemoryEditContext): Promise<{ removed: boolean }>;
   exportMarkdown(
     request: MemoryExportRequest,
     context: AdapterContext,
@@ -572,6 +574,56 @@ export interface AgentHomeStore {
     path: string,
     context: AdapterContext,
   ): Promise<Array<{ path: string; kind: "file" | "dir"; size: number }>>;
+}
+
+/**
+ * Provider-neutral durable remote disk for bot computer homes (e.g. Archil).
+ * Compatible Linux sandboxes mount the disk directly at their workspace root so files persist
+ * across stops, recoveries and provider switches without copying tar archives; non-FUSE
+ * providers and stopped-computer file reads access the same disk through its direct file API.
+ */
+export interface RemoteDiskProvider {
+  describe(): AdapterDescriptor<RemoteDiskCapabilities>;
+  createDisk(
+    request: { homeKey: string; uid?: number; gid?: number },
+    context: AdapterContext,
+  ): Promise<{ diskId: string }>;
+  issueMount(
+    diskId: string,
+    request: { sessionId: string },
+    context: AdapterContext,
+  ): Promise<RemoteDiskMount>;
+  /** Stateless Linux shell script that exits 0 when the guest supports mounting this provider. */
+  preflightScript(): string;
+  /** Stateless Linux shell script that exits 0 when `$1` is mounted by this provider, 1 otherwise. */
+  checkMountedScript(): string;
+  /** Stateless Linux shell script that flushes and unmounts `$1` (usable from any process). */
+  unmountScript(): string;
+  revokeMount(diskId: string, tokenId: string, context: AdapterContext): Promise<void>;
+  deleteDisk(diskId: string, context: AdapterContext): Promise<void>;
+  listFiles(
+    diskId: string,
+    directory: string,
+    context: AdapterContext,
+  ): Promise<ComputerFileEntry[]>;
+  /** Lists every file path recursively under `prefix` without downloading file contents. */
+  listAllFilePaths(diskId: string, prefix: string, context: AdapterContext): Promise<string[]>;
+  /** Throws `SandboxFileTooLargeError` when the file exceeds `options.maxBytes`. */
+  readFile(
+    diskId: string,
+    filePath: string,
+    context: AdapterContext,
+    options?: { maxBytes?: number },
+  ): Promise<Uint8Array>;
+  writeFile(diskId: string, file: PortableFile, context: AdapterContext): Promise<void>;
+  deleteFiles(diskId: string, paths: readonly string[], context: AdapterContext): Promise<void>;
+  exportFiles(
+    diskId: string,
+    context: AdapterContext,
+    options?: HomeExportOptions,
+  ): AsyncIterable<PortableFile>;
+  /** Lists disks created by Rakazo so the worker reconciler can sweep orphaned disks. */
+  listOwnedDiskIds?(context: AdapterContext): AsyncIterable<{ diskId: string; createdAt?: Date }>;
 }
 
 /**
@@ -789,8 +841,25 @@ export interface MessagingSurface {
   describe(): AdapterDescriptor<{ providers: string[] }>;
   /** Enabled platforms and what each supports. */
   platforms(): MessagingPlatformDescriptor[];
+  /** Refresh enabled platforms on demand when deployment connections change at runtime. */
+  resolvePlatforms?(): Promise<MessagingPlatformDescriptor[]>;
+  /**
+   * Look up one provider's descriptor (including while paused, so reply-only, splitting, and
+   * window rules still apply without loading unrelated providers).
+   */
+  describePlatform?(
+    provider: string,
+  ): Promise<MessagingPlatformDescriptor | undefined> | MessagingPlatformDescriptor | undefined;
   /** Resolve public linking destinations on demand, including recovery after a startup outage. */
   resolveAddresses?(signal?: AbortSignal): Promise<Record<string, string>>;
+  /**
+   * Send-time eligibility check for a direct message target (for example recipient market or
+   * pilot allowlist checks re-run on retries). Absent or true allows the send.
+   */
+  canSendDirect?(
+    provider: string,
+    target: { address: string; lastInboundAt: Date | null },
+  ): Promise<boolean> | boolean;
   /**
    * Verify and process one platform webhook request. Parsed events reach the
    * sink registered via onInbound before the returned response resolves.
@@ -819,6 +888,14 @@ export interface MessagingSurface {
     options: { before: string; limit: number },
     context: AdapterContext,
   ): Promise<MessagingInboundMessage[]>;
+  /** A link that opens message `handle`, or null when the platform cannot find one. */
+  getMessageLink?(
+    threadId: string,
+    handle: string,
+    context: AdapterContext,
+  ): Promise<string | null>;
+  /** Delete message `handle` this bot posted; false when the platform cannot delete. */
+  deleteMessage?(threadId: string, handle: string, context: AdapterContext): Promise<boolean>;
   /**
    * Start eagerly. Adapters that pull updates themselves (Telegram polling when no public
    * webhook URL is reachable) otherwise never start until a webhook or send touches them.

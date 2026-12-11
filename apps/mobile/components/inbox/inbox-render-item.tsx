@@ -31,7 +31,13 @@ type ChatActions = ReturnType<typeof useInboxChatActions>;
 // One empty list, so a row with no sections keeps its memoized render.
 const NO_SECTIONS: MobileBotSection[] = [];
 
-/** Stands where the rows would be in a Space with no chats, and opens the same New bot screen. */
+/**
+ * Stands where the rows would be in a Space with no chats, and opens the same New bot screen.
+ *
+ * The button spans the row at a fixed height: it is hosted inside a native list row, which
+ * measures it through the row, and left to its own content it collapses to a tall, icon-only
+ * pill on iOS.
+ */
 export function InboxNewBot({ onPress }: { onPress: () => void }) {
   const styles = useThemedStyles(createInboxStyles);
   const { t } = useLingui();
@@ -40,7 +46,8 @@ export function InboxNewBot({ onPress }: { onPress: () => void }) {
       <NativeActionButton
         label={t`New bot`}
         icon={{ ios: "plus", android: "add" }}
-        fill={false}
+        fill
+        style={styles.newBotButton}
         onPress={onPress}
       />
     </View>
@@ -306,10 +313,13 @@ export function useInboxRenderItem({
   const styles = useThemedStyles(createInboxStyles);
   const { t } = useLingui();
   const router = useRouter();
+  const sectionsOf = useCallback(
+    (chatSpaceId: string | undefined) =>
+      spaces.find((space) => space.id === (chatSpaceId ?? spaceId))?.botSections ?? NO_SECTIONS,
+    [spaces, spaceId],
+  );
   return useCallback(
     ({ item }: { item: InboxItem }) => {
-      const sectionsOf = (chatSpaceId: string | undefined) =>
-        spaces.find((space) => space.id === (chatSpaceId ?? spaceId))?.botSections ?? NO_SECTIONS;
       return item.type === "pinned" ? (
         // The pinned tiles' avatars freeze with their row when it scrolls away.
         <AvatarRow id={inboxItemKey(item)}>
@@ -448,6 +458,7 @@ export function useInboxRenderItem({
       organizeFromMenu,
       organizeGroup,
       router,
+      sectionsOf,
       sharing,
       snoozeChat,
       spaces,

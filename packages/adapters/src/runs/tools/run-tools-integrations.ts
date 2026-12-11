@@ -4,6 +4,7 @@ import { normalizedHttpUrl } from "@rakazo/core/egress";
 import { getLogger } from "@rakazo/logging";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
 import { connectApp } from "../../integrations/connect-app.js";
+import { withAllowedConnections } from "../../integrations/connection-context.js";
 import {
   redactConnectorPayload,
   sanitizeConnectorError,
@@ -49,9 +50,15 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
     let result: unknown = { error: `unknown tool ${name}` };
     // Background work posts no cards, so it does not fetch the app either.
     const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
+    // An app the Space's owner stopped allowing since the run started is gone for this call.
+    const allowedContext = await withAllowedConnections(deps.prisma, context);
     for await (const event of deps.connector.execute(
       { ...connectorCall, tool: name, args, executionId: effectKey, withApp },
-      { ...context, askPerson: toolAskFor(ctx), readComputerFile: connectorFileReader(ctx, call) },
+      {
+        ...allowedContext,
+        askPerson: toolAskFor(ctx),
+        readComputerFile: connectorFileReader(ctx, call),
+      },
     )) {
       if (event.type === "app") {
         await showConnectorApp(ctx, call, event.app, result);
@@ -203,6 +210,7 @@ export const integrationTools: ToolHandlers = {
     const { args, executionId, applied } = call;
     await flushProgress(ctx);
     await showNarrationStatus(ctx, await publishMidTurnNarration(ctx, true));
+    const presets = (await deps.mcpSourcePresets?.()) ?? [];
     return call.finish(
       await connectApp(
         deps,
@@ -211,6 +219,7 @@ export const integrationTools: ToolHandlers = {
         run,
         args.app,
         applied?.effect.id ?? runScopedToolExecutionId(runId, executionId),
+        presets,
       ),
     );
   },

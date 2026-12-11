@@ -7,9 +7,12 @@ import {
 import {
   filesNotReceivedReply,
   inboundArrivalTime,
+  isLinkedChat,
+  linkedChatThread,
   MESSAGING_DM_OUTBOUND_CAP,
   messagingAttachmentClientNonce,
   messagingMessageClientNonce,
+  OwnerChatMovedError,
   sealSettleText,
   stoppedSince,
   wakeRun,
@@ -22,7 +25,12 @@ import {
   promptTextForAttachments,
 } from "@rakazo/core";
 import type { ProvisionedMessagingIdentity } from "@rakazo/db";
-import { accountDeactivated, SpaceDeletionInProgressError, spacePaused } from "@rakazo/db";
+import {
+  accountDeactivated,
+  advanceLastInboundAt,
+  SpaceDeletionInProgressError,
+  spacePaused,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { storeInboundAttachments } from "../inbound-attachments.js";
 import type { MessagingInboundDeps, StoredAttachment } from "../messaging-inbound.js";
@@ -231,6 +239,9 @@ async function prepareDirectEvent(
   // Space drops what reaches it, so nothing waits to replay when it resumes.
   if (existing && (await accountDeactivated(deps.prisma, existing.userId))) return null;
   if (existing && (await spacePaused(deps.prisma, existing.spaceId))) return null;
+  const observedInboundAt = event.sentAt
+    ? new Date(Math.min(event.sentAt.getTime(), Date.now()))
+    : new Date();
   if (existing) {
     const command = parseMessagingCommand(event.content);
     const releasesHeld = existing.outboundSinceInbound >= MESSAGING_DM_OUTBOUND_CAP;
@@ -244,16 +255,19 @@ async function prepareDirectEvent(
     // Any reply — even a content-free reaction — ends the consecutive-
     // outbound streak, but only real text wakes the bot. The conversation
     // id is refreshed from the webhook so outbound always has a thread.
+    // Provider timestamps advance monotonically via a conditional write so concurrent
+    // callbacks or delayed replays never regress a reply window.
+    const isNotOlder = !existing.lastInboundAt || observedInboundAt >= existing.lastInboundAt;
     await deps.prisma.messagingIdentity.update({
       where: { id: existing.id },
       data: {
         outboundSinceInbound: 0,
-        lastInboundAt: new Date(),
-        dmThreadId: event.threadId,
+        ...(isNotOlder ? { dmThreadId: event.threadId } : {}),
         displayName: senderName(event) ?? undefined,
         ...(releasesHeld ? { capReleaseHandle: event.handle } : {}),
       },
     });
+    await advanceLastInboundAt(deps.prisma, existing.id, existing.lastInboundAt, observedInboundAt);
     // Replies held behind the consecutive-outbound cap can go now.
     if (releasesHeld) await deps.delivery.send([{ identityId: existing.id }]);
     if (!text && attachments.length === 0) return null;
@@ -284,7 +298,7 @@ async function prepareDirectEvent(
 
   let ids: ProvisionedMessagingIdentity;
   if (existing) {
-    const thread = await deps.prisma.thread.findFirst({ where: { botId: existing.botId } });
+    const thread = await linkedChatThread(deps.prisma, existing);
     if (!thread) throw new Error(`messaging identity ${existing.id} has no thread`);
     ids = {
       provider: existing.provider,
@@ -301,6 +315,7 @@ async function prepareDirectEvent(
       address: event.from,
       dmThreadId: event.threadId,
       displayName: senderName(event),
+      inboundAt: observedInboundAt,
     });
   }
 
@@ -655,21 +670,37 @@ async function deliverDirectMessage(
   )
     return stored.unavailable;
   const body = [text, ...stored.unavailable].filter(Boolean).join("\n");
-  const sent = await deps.events.sendUserMessage({
-    spaceId: ids.spaceId,
-    threadId: ids.threadId,
-    botId: ids.botId,
-    userId: ids.userId,
-    // The address is verified as this person\'s, so the line is theirs.
-    authorUserId: ids.userId,
-    blocks: [
-      ...(body ? [{ kind: "text" as const, text: body }] : []),
-      ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
-    ],
-    prompt: promptTextForAttachments(body, stored.artifacts),
-    trigger: "messaging",
-    clientNonce: messagingMessageClientNonce(event.provider, event.handle),
-    ...(quiet ? { createRun: false } : {}),
+  const owner = { spaceId: ids.spaceId, userId: ids.userId, botId: ids.botId };
+  const send = (threadId: string) =>
+    deps.events.sendUserMessage({
+      spaceId: ids.spaceId,
+      threadId,
+      botId: ids.botId,
+      userId: ids.userId,
+      // The address is verified as this person\'s, so the line is theirs.
+      authorUserId: ids.userId,
+      blocks: [
+        ...(body ? [{ kind: "text" as const, text: body }] : []),
+        ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
+      ],
+      prompt: promptTextForAttachments(body, stored.artifacts),
+      trigger: "messaging",
+      clientNonce: messagingMessageClientNonce(event.provider, event.handle),
+      ...(quiet ? { createRun: false } : {}),
+      claim: async (tx) => {
+        if (!(await isLinkedChat(tx, { ...owner, threadId }))) throw new OwnerChatMovedError();
+        return true;
+      },
+    });
+  // Recheck inside the send transaction: if the bot switched between shared and private chats
+  // after prepareDirectEvent resolved ids.threadId, never write into the stale chat.
+  const sent = await send(ids.threadId).catch(async (error: unknown) => {
+    if (!(error instanceof OwnerChatMovedError)) throw error;
+    // Artifacts were stored for the old chat's visibility; let retry/settlement handle media safely.
+    if (stored.artifacts.length > 0) throw error;
+    const moved = await linkedChatThread(deps.prisma, owner);
+    if (!moved || moved.id === ids.threadId) throw error;
+    return send(moved.id);
   });
   if (sent.runId) {
     const runId = sent.runId;

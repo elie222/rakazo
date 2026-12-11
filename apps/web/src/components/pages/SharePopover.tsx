@@ -3,6 +3,7 @@ import type { PageVisibility } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
 import {
   Button,
+  Input,
   Popover,
   PopoverContent,
   PopoverTitle,
@@ -12,6 +13,7 @@ import {
 } from "@rakazo/ui-web";
 import { ArrowUpRight, Check, Globe, Lock, Share, Users } from "lucide-react";
 import type { ReactNode } from "react";
+import { useId } from "react";
 import { useCopyText } from "../../lib/copy-text";
 
 const TILE = "grid size-8 shrink-0 place-items-center rounded-sm bg-foreground/[0.04]";
@@ -220,20 +222,21 @@ export function SharePopover({
 /** The link, selected, for when the browser would not copy it: the user copies it by hand. */
 export function ManualCopy({ url }: { url: string }) {
   const { t } = useLingui();
+  const id = useId();
   return (
-    <label className="flex flex-col gap-1 text-label text-foreground/70">
-      <span role="alert">
+    <div className="flex flex-col gap-1 text-label text-foreground/70">
+      <label htmlFor={id} role="alert">
         <Trans>Couldn't copy. Select the link and copy it.</Trans>
-      </span>
-      <input
+      </label>
+      <Input
+        id={id}
         readOnly
         value={url}
         aria-label={t`Page link`}
-        // biome-ignore lint/a11y/noAutofocus: shown only once copying failed, to copy by hand
         autoFocus
         onFocus={(event) => event.currentTarget.select()}
-        className="h-8 w-full min-w-0 rounded-sm bg-foreground/[0.04] px-2.5 text-body-sm text-foreground ring-[0.5px] ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="text-body-sm"
       />
-    </label>
+    </div>
   );
 }

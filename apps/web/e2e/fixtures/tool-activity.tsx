@@ -82,7 +82,7 @@ function SettingsFixture() {
         onTimezoneChange={async () => {}}
         labs={[]}
         labsAvailable={[]}
-        onLabsChange={async () => {}}
+        onLabToggle={async () => {}}
         onClose={() => {}}
         section="general"
         onSectionChange={() => {}}

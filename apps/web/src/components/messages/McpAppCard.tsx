@@ -3,15 +3,22 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
 import { MCP_APP_VIEWER_PATH } from "@rakazo/contracts/content-security-policy";
-import { createMcpAppHost, mcpAppCardHeight, mcpAppCsp, mcpAppDocument } from "@rakazo/core";
+import {
+  composerDraftKey,
+  createMcpAppHost,
+  mcpAppCardHeight,
+  mcpAppCsp,
+  mcpAppDocument,
+} from "@rakazo/core";
 import { cn } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { composerDraftKey, offerComposerText } from "../../lib/composer/composer-draft";
+import { offerComposerText } from "../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import { fetchArtifactBytes } from "../../lib/pages/artifact-open";
 import { useAppTheme, useMedia } from "../../lib/pages/pages";
 import { useEventListener } from "../../lib/use-event-listener";
+import { BuiCard } from "../ai/primitives";
 
 type AppBlock = Extract<MessageBlock, { kind: "app" }>;
 
@@ -167,8 +174,11 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
       <div className="mb-1.5 px-1 text-label text-muted-foreground" dir="auto">
         {block.server}
       </div>
-      <div
-        className={cn("overflow-hidden", bordered && "rounded-2xl border border-border bg-card")}
+      <BuiCard
+        className={cn(
+          "overflow-hidden",
+          bordered ? "border border-border" : "rounded-none bg-transparent",
+        )}
       >
         {appDocument ? (
           <iframe
@@ -190,7 +200,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
         ) : (
           <div style={{ height: MIN_HEIGHT * 2 }} />
         )}
-      </div>
+      </BuiCard>
       {dialog}
     </div>
   );
