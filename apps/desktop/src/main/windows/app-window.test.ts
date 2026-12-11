@@ -6,7 +6,7 @@ import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
-import { PROBE_TIMEOUT_MS, resolveSessionForTarget } from "./app-window.js";
+import { loadAppUrl, PROBE_TIMEOUT_MS, resolveSessionForTarget } from "./app-window.js";
 
 /** A hidden probe window whose navigation never finishes. */
 type ProbeWindow = EventEmitter & {
@@ -354,5 +354,41 @@ describe("legacy session probe", () => {
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("loadAppUrl", () => {
+  it("rejects immediately when the renderer crashes while waiting for mount", async () => {
+    const mountCheck = deferred<unknown>();
+    let onCompletedHandler:
+      | ((details: { webContentsId: number; resourceType: string; statusCode: number }) => void)
+      | null = null;
+    const contents = Object.assign(new EventEmitter(), {
+      id: 42,
+      session: {
+        webRequest: {
+          onCompleted: vi.fn((_filterOrNull: unknown, listener?: typeof onCompletedHandler) => {
+            onCompletedHandler = typeof _filterOrNull === "function" ? null : (listener ?? null);
+          }),
+        },
+      },
+      loadURL: vi.fn(async () => {
+        onCompletedHandler?.({ webContentsId: 42, resourceType: "mainFrame", statusCode: 200 });
+      }),
+      executeJavaScript: vi.fn(() => mountCheck.promise),
+      isDestroyed: () => false,
+      isCrashed: () => false,
+    });
+
+    const pending = loadAppUrl({ webContents: contents } as never, TARGET, true);
+    await vi.waitFor(() => {
+      expect(contents.executeJavaScript).toHaveBeenCalledTimes(1);
+    });
+
+    contents.emit("render-process-gone", {}, { reason: "oom", exitCode: 137 });
+
+    await expect(pending).rejects.toThrow("Renderer stopped (oom).");
+    expect(contents.listenerCount("render-process-gone")).toBe(0);
+    mountCheck.resolve("pending");
   });
 });
