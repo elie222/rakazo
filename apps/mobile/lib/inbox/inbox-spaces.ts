@@ -117,9 +117,14 @@ export function snoozedHeadingKey(spaceId: string) {
   return `${spaceId}:snoozed`;
 }
 
+/** Folds a whole Space, matching the `space:<id>` keys of the web sidebar. */
+export function spaceHeadingKey(spaceId: string) {
+  return `space:${spaceId}`;
+}
+
 /**
- * `collapsed` holds section heading keys; for the snoozed heading, which starts folded, it holds
- * it open. Snoozed chats leave their sections for that heading, at the end of their space.
+ * `collapsed` holds Space and section heading keys; for the snoozed heading, which starts folded,
+ * it holds it open. Snoozed chats leave their sections for that heading, at the end of their space.
  */
 export function spaceInboxItems(
   spaces: InboxSpace[],
@@ -151,7 +156,23 @@ export function spaceInboxItems(
     const items: InboxSpaceItem[] = [];
     // A Space with guests keeps its heading, which marks them, even as the only one.
     if (spaces.length > 1 || !space.isDefault || allChats.length === 0 || space.hasGuests) {
-      items.push({ type: "heading", key: space.id, title: space.name, space });
+      // Only Spaces with rows beneath their heading (chats or saved sections) can fold; an empty
+      // Space or one whose chats are all pinned tiles above the list has nothing here to hide.
+      if (allChats.length > 0 || space.botSections.length > 0) {
+        const folded = collapsed.has(spaceHeadingKey(space.id));
+        items.push({
+          type: "heading",
+          key: space.id,
+          title: space.name,
+          space,
+          collapsed: folded,
+          count: allChats.length,
+        });
+        // A folded Space hides its chats and its section headings.
+        if (folded) return items;
+      } else {
+        items.push({ type: "heading", key: space.id, title: space.name, space });
+      }
     }
     for (const group of groupBotsForSidebar(chats, space.botSections, {
       includeEmptySections: true,

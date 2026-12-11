@@ -679,6 +679,12 @@ function noticePrisma(run: ReturnType<typeof candidate>, stamps: NoticeStamp[]) 
         stamps.push(stamp);
         return { id: stamp.id, seq: stamps.length };
       }),
+      updateMany: vi.fn(async (args: { where: { id: string }; data: { payload: unknown } }) => {
+        const stamp = stamps.find((item) => item.id === args.where.id);
+        if (!stamp) return { count: 0 };
+        stamp.payload = args.data.payload;
+        return { count: 1 };
+      }),
       update: vi.fn(async (args: { where: { id: string }; data: { payload: unknown } }) => {
         const stamp = stamps.find((item) => item.id === args.where.id);
         if (!stamp) throw new Error("missing notice");

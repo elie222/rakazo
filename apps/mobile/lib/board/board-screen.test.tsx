@@ -55,6 +55,9 @@ vi.mock("../native/native", () => ({
 }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../../components/bots/ask-bot-button", () => ({
+  AskBotButton: () => null,
+}));
 vi.mock("../../components/native/header-filter-menu", () => ({
   HeaderAddButtonFallback: () => null,
   HeaderFilterMenuFallback: () => null,
@@ -153,16 +156,16 @@ it("keeps an older server's board tickets out of the archive view", async () => 
   await vi.waitFor(() => expect(host.textContent).toContain("Example ticket"));
 
   const filterMenu = header.mock.lastCall?.[0].actions[0];
-  expect(header.mock.lastCall?.[0].title).toBe("Board");
+  expect(header.mock.lastCall?.[0].title).toBe("Tasks");
   expect(filterMenu.kind).toBe("menu");
   expect(filterMenu.items).toEqual([
-    { id: "board", label: "All tickets", selected: true },
-    { id: "open", label: "Open tickets", selected: false },
+    { id: "board", label: "All tasks", selected: true },
+    { id: "open", label: "Open tasks", selected: false },
     { id: "archived", label: "Archived", selected: false },
   ]);
   await act(async () => filterMenu.onSelect("archived"));
 
-  await vi.waitFor(() => expect(host.textContent).toContain("No matching tickets"));
+  await vi.waitFor(() => expect(host.textContent).toContain("No matching tasks"));
   expect(header.mock.lastCall?.[0].title).toBe("Archived");
   expect(host.textContent).not.toContain("Example ticket");
 });
@@ -170,7 +173,7 @@ it("keeps an older server's board tickets out of the archive view", async () => 
 it("opens the new ticket sheet from the header button", async () => {
   rpc.mockResolvedValue({ tickets: [] });
   await render();
-  await vi.waitFor(() => expect(button("New ticket")).toBeDefined());
+  await vi.waitFor(() => expect(button("New task")).toBeDefined());
   expect(host.querySelector('[data-testid="new-ticket-sheet"]')).toBeNull();
 
   await act(async () => header.mock.lastCall?.[0].actions[1].onPress());
@@ -205,7 +208,7 @@ it("allows another retry after the retry fails", async () => {
   await vi.waitFor(() => expect(host.textContent).toContain("Still offline"));
   expect(button("Retry")).toBeDefined();
   await act(async () => button("Retry")?.click());
-  await vi.waitFor(() => expect(host.textContent).toContain("No tickets yet."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No tasks yet."));
   expect(button("Retry")).toBeUndefined();
   expect(rpc).toHaveBeenCalledTimes(3);
 });
@@ -215,13 +218,13 @@ it("refreshes an empty board to show the first ticket without leaving", async ()
   rpc.mockResolvedValueOnce({ tickets: [] }).mockReturnValueOnce(refresh.promise);
   await render();
   await vi.waitFor(() => expect(button("Refresh")).toBeDefined());
-  expect(host.textContent).toContain("No tickets yet.");
+  expect(host.textContent).toContain("No tasks yet.");
   expect(button("Retry")).toBeUndefined();
   expect(rpc).toHaveBeenCalledTimes(1);
 
   await act(async () => button("Refresh")?.click());
   await vi.waitFor(() => expect(host.querySelector('[role="progressbar"]')).not.toBeNull());
-  expect(host.textContent).toContain("No tickets yet.");
+  expect(host.textContent).toContain("No tasks yet.");
   expect(button("Refresh")?.disabled).toBe(true);
   await act(async () => button("Refresh")?.click());
   expect(rpc).toHaveBeenCalledTimes(2);
@@ -229,7 +232,7 @@ it("refreshes an empty board to show the first ticket without leaving", async ()
 
   await act(async () => refresh.resolve({ tickets: [ticket] }));
   await vi.waitFor(() => expect(host.textContent).toContain("Example ticket"));
-  expect(host.textContent).not.toContain("No tickets yet.");
+  expect(host.textContent).not.toContain("No tasks yet.");
 });
 
 it("keeps the cached empty board visible during a foreground refetch", async () => {
@@ -246,7 +249,7 @@ it("keeps the cached empty board visible during a foreground refetch", async () 
   await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
   await act(flush);
 
-  expect(host.textContent).toContain("No tickets yet.");
+  expect(host.textContent).toContain("No tasks yet.");
   expect(button("Refresh")).toBe(refreshButton);
   expect(refreshButton?.disabled).toBe(false);
   expect(host.querySelector('[role="progressbar"]')).toBeNull();
@@ -273,7 +276,7 @@ it("keeps refresh available on a still-empty board and offers retry after a fail
   expect(button("Refresh")?.disabled).toBe(true);
   await act(async () => refresh.resolve({ tickets: [] }));
   await vi.waitFor(() => expect(button("Refresh")?.disabled).toBe(false));
-  expect(host.textContent).toContain("No tickets yet.");
+  expect(host.textContent).toContain("No tasks yet.");
   expect(button("Retry")).toBeUndefined();
 
   await act(async () => button("Refresh")?.click());
@@ -283,7 +286,7 @@ it("keeps refresh available on a still-empty board and offers retry after a fail
 
   await act(async () => button("Retry")?.click());
   await vi.waitFor(() => expect(button("Refresh")).toBeDefined());
-  expect(host.textContent).toContain("No tickets yet.");
+  expect(host.textContent).toContain("No tasks yet.");
   expect(button("Retry")).toBeUndefined();
   expect(rpc).toHaveBeenCalledTimes(4);
 });

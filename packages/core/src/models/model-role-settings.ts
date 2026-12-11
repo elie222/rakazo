@@ -6,6 +6,7 @@ import type {
   ModelRoleView,
   RpcOutput,
   SettingsScope,
+  ThinkingLevel,
 } from "@rakazo/contracts";
 import { modelRoleChoiceKey } from "@rakazo/contracts";
 
@@ -161,6 +162,22 @@ export function modelRoleListPatch(
   return primary && modelRoleChoiceKey(primary) === modelRoleChoiceKey(current.primary)
     ? { backups: list.slice(1) }
     : { primary, backups: list.slice(1) };
+}
+
+/**
+ * The save for one row's thinking effort, in that row's place. The primary is sent only
+ * when it is the row, so a fallback's effort never rewrites the main model.
+ */
+export function modelRoleThinkingPatch(
+  current: ModelRoleSettings,
+  target: ModelRoleChoice,
+  level: ThinkingLevel | null,
+): Partial<ModelRoleSettings> {
+  const withLevel = (item: ModelRoleChoice): ModelRoleChoice =>
+    sameModelRoleChoice(item, target) ? { ...item, thinkingLevel: level } : item;
+  return current.primary && sameModelRoleChoice(current.primary, target)
+    ? { primary: withLevel(current.primary) }
+    : { backups: current.backups.map(withLevel) };
 }
 
 /** Shared models are offered in the main list this Space actually runs. */

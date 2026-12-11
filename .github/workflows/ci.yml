@@ -252,6 +252,7 @@ jobs:
         if: steps.ota.outputs.publish == 'true'
         with:
           node-version: 24
+          check-latest: true
           cache: pnpm
       - name: Install dependencies
         if: steps.ota.outputs.publish == 'true'

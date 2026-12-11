@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { isModelRequiredSendError } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
+import { useState } from "react";
 import { Alert, Image, Platform, Pressable, Text, View } from "react-native";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { withUserBubble } from "../../lib/messages/user-bubble";
@@ -140,17 +141,11 @@ export function FailedSendBubble({
             </Text>
           ) : null}
           {payload.attachments.map((attachment) => (
-            <View key={attachment.id} style={{ gap: 4 }}>
-              {attachment.previewUri ? (
-                <Image
-                  source={{ uri: attachment.previewUri }}
-                  style={{ width: 180, height: 120, borderRadius: 12 }}
-                />
-              ) : null}
-              <Text style={{ color: tokens.chatUserForeground, fontSize: 13 }}>
-                {attachment.name}
-              </Text>
-            </View>
+            <FailedAttachmentPreview
+              key={attachment.id}
+              attachment={attachment}
+              textColor={tokens.chatUserForeground}
+            />
           ))}
         </View>
         <View
@@ -189,4 +184,25 @@ export function FailedSendBubble({
       ) : null}
     </View>
   );
+}
+
+function FailedAttachmentPreview({
+  attachment,
+  textColor,
+}: {
+  attachment: SendAttempt["payload"]["attachments"][number];
+  textColor: string;
+}) {
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const previewUri = attachment.previewUri;
+  if (previewUri && failedUri !== previewUri) {
+    return (
+      <Image
+        source={{ uri: previewUri }}
+        onError={() => setFailedUri(previewUri)}
+        style={{ width: 180, height: 120, borderRadius: 12 }}
+      />
+    );
+  }
+  return <Text style={{ color: textColor, fontSize: 13 }}>{attachment.name}</Text>;
 }

@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { WorkspaceAppDescriptor, WorkspaceAppId } from "@rakazo/contracts";
 import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
-import { Button, buttonVariants, cn } from "@rakazo/ui-web";
+import { Button, buttonVariants, cn, TooltipProvider } from "@rakazo/ui-web";
 import { Calendar, Mail, MessagesSquare, SquareKanban, Table2 } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { createContext, Suspense, use, useLayoutEffect, useMemo, useRef } from "react";
@@ -72,6 +72,9 @@ export function AppRailLayout({ apps }: { apps: readonly WorkspaceAppDescriptor[
   );
 }
 
+/** Shorter than the app-wide delay so icon-only navigation reveals its labels promptly. */
+export const SIDEBAR_TOOLTIP_DELAY_MS = 100;
+
 /** Matches the sidebar header's 36px icon controls so the top row aligns across rail and sidebar. */
 const RAIL_TILE = "app-no-drag size-9 rounded-lg focus-visible:ring-inset";
 
@@ -101,44 +104,46 @@ function AppRail({
   const activeAppId =
     apps.find((app) => matchPath({ path: app.webPath, end: false }, pathname) !== null)?.id ?? null;
   return (
-    <nav
-      data-testid="app-rail"
-      aria-label={t`Sections`}
-      className={`app-drag hidden shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-e border-sidebar-border bg-sidebar pb-3 md:flex ${hasWindowChrome ? "w-18 pt-5" : "w-13 pt-2"}`}
-    >
-      {hasWindowChrome ? <WindowChrome className="mb-2" /> : null}
-      {organizations.map((organization) => (
-        <OrganizationButton
-          key={organization.id}
-          organization={organization}
-          current={organization.id === activeOrganizationId}
-          onSwitch={() => void switchOrganization(userId, organization, openSpaceChat.current)}
-        />
-      ))}
-      {organizations.length > 0 && hasApps ? (
-        <div className="my-1 w-9 border-t border-sidebar-border" />
-      ) : null}
-      {hasApps ? (
-        <>
-          <RailLink to="/app" label={t`Chats`} active={activeAppId === null}>
-            <MessagesSquare strokeWidth={1.75} />
-          </RailLink>
-          {apps.map((app) => {
-            const meta = appMeta[app.id as WorkspaceAppId];
-            return (
-              <RailLink
-                key={app.id}
-                to={app.webPath}
-                label={meta.label}
-                active={activeAppId === app.id}
-              >
-                {meta.icon}
-              </RailLink>
-            );
-          })}
-        </>
-      ) : null}
-    </nav>
+    <TooltipProvider delay={SIDEBAR_TOOLTIP_DELAY_MS}>
+      <nav
+        data-testid="app-rail"
+        aria-label={t`Sections`}
+        className={`app-drag hidden shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-e border-sidebar-border bg-sidebar pb-3 md:flex ${hasWindowChrome ? "w-18 pt-5" : "w-13 pt-2"}`}
+      >
+        {hasWindowChrome ? <WindowChrome className="mb-2" /> : null}
+        {organizations.map((organization) => (
+          <OrganizationButton
+            key={organization.id}
+            organization={organization}
+            current={organization.id === activeOrganizationId}
+            onSwitch={() => void switchOrganization(userId, organization, openSpaceChat.current)}
+          />
+        ))}
+        {organizations.length > 0 && hasApps ? (
+          <div className="my-1 w-9 border-t border-sidebar-border" />
+        ) : null}
+        {hasApps ? (
+          <>
+            <RailLink to="/app" label={t`Chats`} active={activeAppId === null}>
+              <MessagesSquare strokeWidth={1.75} />
+            </RailLink>
+            {apps.map((app) => {
+              const meta = appMeta[app.id as WorkspaceAppId];
+              return (
+                <RailLink
+                  key={app.id}
+                  to={app.webPath}
+                  label={meta.label}
+                  active={activeAppId === app.id}
+                >
+                  {meta.icon}
+                </RailLink>
+              );
+            })}
+          </>
+        ) : null}
+      </nav>
+    </TooltipProvider>
   );
 }
 

@@ -712,6 +712,22 @@ describe("graphical computer spec", () => {
     for (const target of targets) expect(created).toContain(target);
   });
 
+  it("turns off browser sign-in only in Chromium's policy directory", () => {
+    const root = path.resolve(import.meta.dirname, "../../computer");
+    const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
+    // Google Chrome reads /etc/opt/chrome and keeps browser sign-in and sync.
+    const targets = [...dockerfile.matchAll(/COPY --chmod=644 chromium-policy\.json (\S+)/g)].map(
+      (match) => match[1],
+    );
+    expect(targets).toEqual(["/etc/chromium/policies/managed/rakazo-chromium.json"]);
+    expect(JSON.parse(readFileSync(path.join(root, "chromium-policy.json"), "utf8"))).toEqual({
+      BrowserSignin: 0,
+    });
+    expect(
+      JSON.parse(readFileSync(path.join(root, "browser-policy.json"), "utf8")),
+    ).not.toHaveProperty("BrowserSignin");
+  });
+
   it.skipIf(process.platform === "win32")(
     "fetches Google's signing key only for a Google Chrome build on amd64",
     () => {
@@ -780,16 +796,18 @@ describe("graphical computer spec", () => {
         const arm = build("chrome", "arm64");
         expect(arm).toMatchObject({ status: 1, calls: [] });
         expect(arm.stderr).toMatch(/amd64 only/);
-        expect(build("chrome", "amd64")).toMatchObject({
-          status: 7,
-          calls: [
-            "apt-security",
-            "apt-get update",
-            "apt-get upgrade -y --no-install-recommends",
-            "apt-get install -y --no-install-recommends ca-certificates curl gnupg",
-            "curl",
-          ],
-        });
+        const chromeCalls = [
+          "apt-security",
+          "apt-get update",
+          "apt-get upgrade -y --no-install-recommends",
+          "apt-get install -y --no-install-recommends ca-certificates curl gnupg",
+          "curl",
+        ];
+        expect(build("chrome", "amd64")).toMatchObject({ status: 7, calls: chromeCalls });
+        // The default picks Chrome on amd64 and falls back to Chromium where Google has no Chrome.
+        expect(build("auto", "amd64")).toMatchObject({ status: 7, calls: chromeCalls });
+        expect(build("auto", "arm64")).toMatchObject({ status: 0, calls: [] });
+        expect(readFileSync(keyring, "utf8")).toBe("");
       } finally {
         rmSync(temp, { recursive: true, force: true });
       }
@@ -1253,18 +1271,27 @@ describe("graphical computer spec", () => {
         expect(result.status, result.error?.message ?? result.stderr).toBe(0);
         return readFileSync(capture, "utf8").trim().split(/\r?\n/);
       };
-      const software = ["--disable-gpu", "--enable-unsafe-swiftshader"];
+      // Software WebGL on Mesa; SwiftShader only as its fallback.
+      const software = [
+        "--use-gl=angle",
+        "--use-angle=gl",
+        "--ignore-gpu-blocklist",
+        "--enable-unsafe-swiftshader",
+      ];
+      const legacy = ["--disable-gpu", "--enable-unsafe-swiftshader"];
       const vulkan = [
         "--use-angle=vulkan",
         "--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan",
       ];
       // The per-screen launcher's flags, then a URL with a space.
-      const launcher = ["--test-type", ...software, "--no-first-run", "https://example.test/a b"];
+      // The flags an older per-screen launcher still passes, then a URL with a space.
+      const launcher = [...legacy, "--no-first-run", "https://example.test/a b"];
       try {
         const plain = run();
         expect(plain).toEqual(expect.arrayContaining(software));
-        for (const flag of [...vulkan, "--disable-software-rasterizer"])
-          expect(plain).not.toContain(flag);
+        // Sites read --test-type and a SwiftShader WebGL renderer as an automated browser.
+        const dropped = ["--disable-software-rasterizer", "--disable-gpu", "--test-type"];
+        for (const flag of [...vulkan, ...dropped]) expect(plain).not.toContain(flag);
 
         const card = path.join(dri, "card0");
         writeFileSync(card, "");
@@ -1276,17 +1303,16 @@ describe("graphical computer spec", () => {
         expect(gpu).toEqual(expect.arrayContaining([...vulkan, "--enable-unsafe-swiftshader"]));
         expect(gpu).not.toContain("--disable-gpu");
         expect(gpu.filter((flag) => flag === "--enable-unsafe-swiftshader")).toHaveLength(1);
-        expect(gpu.slice(-3)).toEqual([
-          "--test-type",
-          "--no-first-run",
-          "https://example.test/a b",
-        ]);
+        expect(gpu.slice(-2)).toEqual(["--no-first-run", "https://example.test/a b"]);
 
         // Without the render node setting (GPUs only for programs), the browser stays in software.
         for (const intent of ["", "0"]) {
           const compute = run(launcher, integrated, intent);
           expect(compute).toEqual(expect.arrayContaining(software));
           expect(compute).not.toContain(vulkan[0]);
+          // A caller's --disable-gpu would put WebGL back on SwiftShader.
+          expect(compute).not.toContain("--disable-gpu");
+          expect(compute.filter((flag) => flag === "--enable-unsafe-swiftshader")).toHaveLength(1);
         }
 
         // A GPU the image's Mesa cannot drive, or only a software Vulkan device, stays in software.
