@@ -244,6 +244,35 @@ describe("buildApprovalAskBlock", () => {
     expect(detail).toContain("Old text for a: Content for billing:\nx");
   });
 
+  it("names the skill and file over each preview", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          {
+            action: "patch",
+            name: "Pricing",
+            file_path: "references/rates.md",
+            old_string: "a",
+            new_string: "b",
+          },
+          {
+            action: "write_file",
+            name: "Billing",
+            file_path: "references/rates.md",
+            file_content: "c",
+          },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).toContain("Old text for Pricing references/rates.md:\na");
+    expect(detail).toContain("Content for Billing references/rates.md:\nc");
+  });
+
   it("keeps a stored name on one action line", () => {
     const block = buildApprovalAskBlock(
       "effect",

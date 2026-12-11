@@ -419,19 +419,19 @@ function formatApprovalDetail(
             ? " (replace all matches)"
             : "";
       lines.push(`${readableToolName(action)} ${name}${file}${scope}`.replace(/[\r\n]+/g, " "));
+      // Each preview names the skill and the file, as its action line does.
+      const target = `${name}${file}`;
       if (typeof op.content === "string" && op.content.trim()) {
-        later.push(`Content for ${name}:\n${redactWritten(op.content, secrets)}`);
+        later.push(`Content for ${target}:\n${redactWritten(op.content, secrets)}`);
       }
       if (typeof op.file_content === "string" && op.file_content.trim()) {
-        later.push(
-          `Content for ${file.trim() || name}:\n${redactWritten(op.file_content, secrets)}`,
-        );
+        later.push(`Content for ${target}:\n${redactWritten(op.file_content, secrets)}`);
       }
       if (typeof op.old_string === "string") {
-        later.push(`Old text for ${name}:\n${redactWritten(op.old_string, secrets)}`);
+        later.push(`Old text for ${target}:\n${redactWritten(op.old_string, secrets)}`);
       }
       if (typeof op.new_string === "string") {
-        later.push(`New text for ${name}:\n${redactWritten(op.new_string, secrets)}`);
+        later.push(`New text for ${target}:\n${redactWritten(op.new_string, secrets)}`);
       }
     }
     lines.push(...paths, ...later);
