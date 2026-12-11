@@ -570,7 +570,6 @@ describePostgres("account import (PostgreSQL)", () => {
       await system.routine.findFirstOrThrow({
         where: { spaceId },
         select: {
-          pageActionId: true,
           active: true,
           nextRunAt: true,
           threadId: true,
@@ -580,7 +579,6 @@ describePostgres("account import (PostgreSQL)", () => {
         },
       }),
     ).toEqual({
-      pageActionId: "src-routine",
       active: false,
       nextRunAt: null,
       threadId: thread.id,
@@ -628,28 +626,6 @@ describePostgres("account import (PostgreSQL)", () => {
     const older = await runImport(archive());
     const olderBots = await system.bot.findMany({ where: { spaceId: older.spaces[0]!.id } });
     expect(olderBots.map((bot) => bot.conversationMode)).toEqual(["shared", "shared"]);
-  });
-
-  it("rejects duplicate portable routine keys as an invalid backup", async () => {
-    const records = sourceRecords();
-    const routine = records.find((record) => record.type === "routine")!;
-    await expect(
-      runImport(
-        archive([...records, { ...routine, id: "other-routine", pageActionId: routine.id }]),
-      ),
-    ).rejects.toMatchObject({ name: "AccountImportError", status: 400 });
-    // A key the Page bridge drops, given or taken from the id, would restore a dead button.
-    const others = records.filter((record) => record !== routine);
-    for (const bad of [
-      { ...routine, pageActionId: "not portable!" },
-      { ...routine, pageActionId: "x".repeat(129) },
-      { ...routine, id: "not portable!", pageActionId: undefined },
-    ]) {
-      await expect(runImport(archive([...others, bad]))).rejects.toMatchObject({
-        name: "AccountImportError",
-        status: 400,
-      });
-    }
   });
 
   it("imports the same archive twice as two independent copies", async () => {

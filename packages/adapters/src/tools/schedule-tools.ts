@@ -33,6 +33,7 @@ import {
   routineEdited,
   routineNoticeTarget,
 } from "../routines/routine-notice.js";
+import { modelSafeWatchState } from "../routines/routine-restock-watch.js";
 import type { RoutineEvents } from "../routines/routine-triggers.js";
 import {
   hasRoutineEvents,
@@ -1036,7 +1037,6 @@ export async function listSchedulesFromTool(
     ...(input.groupThreadId ? { note: GROUP_LIST_NOTE } : {}),
     routines: rows.map((row) => ({
       routineId: row.id,
-      ...(row.pageActionId ? { pageActionId: row.pageActionId } : {}),
       name: row.name,
       prompt: row.prompt,
       crons: row.crons,
@@ -1050,7 +1050,9 @@ export async function listSchedulesFromTool(
         : {}),
       ...describeRoutineTiming(row),
       ...routineTriggerListView(row),
-      ...(row.watch ? { lastCheck: parseRoutineWatchState(row.watchState) } : {}),
+      ...(row.watch
+        ? { lastCheck: modelSafeWatchState(parseRoutineWatchState(row.watchState)) }
+        : {}),
       ...(input.groupThreadId ? { inThisChat: row.threadId === input.groupThreadId } : {}),
     })),
   };

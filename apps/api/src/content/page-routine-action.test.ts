@@ -98,34 +98,6 @@ describe("page routine action scope", () => {
     },
   );
 
-  it("resolves the stable Page key after restoring a routine under a new id", async () => {
-    const { routine, run } = fixture();
-    const saved = {
-      id: "restored-routine",
-      userId: actor.userId,
-      botId: "bot-1",
-      memberUserId: null,
-      threadId: null,
-    };
-    routine.mockResolvedValueOnce(saved).mockResolvedValueOnce(saved);
-    await expect(run()).resolves.toMatchObject({ routine: { id: "restored-routine" } });
-    expect(routine).toHaveBeenNthCalledWith(1, {
-      where: {
-        botId: "bot-1",
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        OR: [{ pageActionId: "routine-1" }, { id: "routine-1", pageActionId: null }],
-      },
-      select: { id: true },
-    });
-    expect(routine).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        where: expect.objectContaining({ id: "restored-routine" }),
-      }),
-    );
-  });
-
   it("accepts the owner's older routine if it resolves to the Page's private chat", async () => {
     const { page, thread, run } = fixture();
     page.mockResolvedValueOnce({ botId: "bot-1", memberUserId: actor.userId, currentVersion: 3 });

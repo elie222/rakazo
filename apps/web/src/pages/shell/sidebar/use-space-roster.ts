@@ -573,8 +573,17 @@ export function useSpaceBootstrap({
     };
   }, []);
   // Held back like the server's signals, so neither re-reads before the first load has answered.
-  useEventListener(window, "focus", rosterSignals.changed);
-  useEventListener(document, "visibilitychange", rosterSignals.changed);
+  // Coalesce rapid focus/visibility flips within 5s so tab switching does not spam spaces.list.
+  const lastFocusRefreshRef = useRef(0);
+  const refreshOnFocus = useCallback(() => {
+    if (document.visibilityState !== "visible") return;
+    const now = Date.now();
+    if (now - lastFocusRefreshRef.current < 5_000) return;
+    lastFocusRefreshRef.current = now;
+    rosterSignals.changed();
+  }, [rosterSignals]);
+  useEventListener(window, "focus", refreshOnFocus);
+  useEventListener(document, "visibilitychange", refreshOnFocus);
   return rosterSignals;
 }
 

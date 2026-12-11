@@ -70,6 +70,8 @@ export const HI_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "अपडेट सर्वर तक नहीं पहुँच सके।",
   "Allow local computer access?": "लोकल कंप्यूटर एक्सेस की अनुमति दें?",
   "Allow bots to use this computer?": "बॉट को इस कंप्यूटर का इस्तेमाल करने दें?",
+  "Let a bot browse through this computer?": "क्या बॉट को इस कंप्यूटर के ज़रिए वेब ब्राउज़ करने दें?",
+  "Approved sites": "अनुमत साइटें",
   Cancel: "रद्द करें",
   Allow: "अनुमति दें",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":

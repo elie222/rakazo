@@ -5,12 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { HostScreen } from "@rakazo/adapters/host-screen";
 import { startUserDeviceClient } from "@rakazo/adapters/user-device-client";
-import type {
-  DesktopLocalStackState,
-  DesktopReachability,
-  DesktopSetup,
-  RakazoDesktopDevice,
-} from "@rakazo/contracts";
+import type { DesktopLocalStackState, DesktopReachability, DesktopSetup } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import {
@@ -32,9 +27,9 @@ import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
 import { createUserDeviceAccess, deviceName } from "./devices/user-device.js";
+import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-device-ipc.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
-import type { IpcCaller } from "./ipc/ipc.js";
-import { handleIpc, sentFrom } from "./ipc/ipc.js";
+import { handleIpc } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { installServerHeaders } from "./setup/server-request-headers.js";
 import {
@@ -348,7 +343,12 @@ function activateDesktopMonitoring(url: string | undefined, targetSession?: Sess
     targetSession.fetch(new URL("/api/monitoring/config", url).href, {
       signal: AbortSignal.timeout(8_000),
     });
-  const refreshMonitoringUser = () => {
+  const targetHost = new URL(url).hostname;
+  const refreshMonitoringUser = (_event: Electron.Event, cookie?: Electron.Cookie) => {
+    if (cookie?.domain) {
+      const domain = cookie.domain.replace(/^\./, "");
+      if (targetHost !== domain && !targetHost.endsWith(`.${domain}`)) return;
+    }
     if (monitoringSession === targetSession && monitoringTargetUrl === url)
       void refreshDesktopMonitoringUser(fetchMonitoringConfig);
   };
@@ -410,7 +410,7 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
       target.partition,
       desktop.currentSetup?.mode === "new",
     );
-    const created = createWindow(targetUrl, target.partition);
+    const created = createWindow(targetUrl, target.partition, { waitForMount: switching });
     win = created.win;
     // Kept until the caller commits (after setup.json is written) or the switch is abandoned.
     desktop.replacedAppWindow =
@@ -679,6 +679,7 @@ app.whenReady().then(async () => {
         process.platform === "win32" || process.platform === "linux" ? process.platform : "darwin",
     }),
     confirm: (host) => confirmRemoteComputerAccess(host),
+    confirmBrowserEgress,
     prepareAccess: prepareComputerAccess,
     // The app window's session carries the sign-in for that server; the token never reaches it.
     fetch: (url, init) =>
@@ -856,19 +857,7 @@ app.whenReady().then(async () => {
   handleIpc("desktop.computer.revokeAccess", async (event) => {
     if (isManagedComputerRequest(event)) await revokeLocalComputerAccess();
   });
-  const remoteDeviceOrigin = (event: IpcCaller) =>
-    sentFrom("app", event) ? remoteServerOrigin() : null;
-  const deviceState = async (origin: string | null): Promise<RakazoDesktopDevice | null> => {
-    const state = origin === null ? null : desktop.userDevices?.state(origin);
-    return state ? { ...state, name: await deviceName() } : null;
-  };
-  handleIpc("desktop.device.state", (event) => deviceState(remoteDeviceOrigin(event)));
-  handleIpc("desktop.device.setAllowed", async (event, allowed) => {
-    const origin = remoteDeviceOrigin(event);
-    if (origin === null || typeof allowed !== "boolean") return null;
-    await desktop.userDevices?.setAllowed(origin, allowed);
-    return deviceState(remoteDeviceOrigin(event));
-  });
+  registerUserDeviceIpc();
   handleIpc(
     "desktop.locale.set",
     createLocaleHandler((locale) => writeUiLocale(userDataDir, locale), installApplicationMenu),

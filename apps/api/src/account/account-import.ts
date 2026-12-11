@@ -28,7 +28,6 @@ import {
   AccountExportManifestSchema,
   AccountExportRecordSchema,
   attachmentSizeLabel,
-  PAGE_ROUTINE_KEY,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import { organicAvatarFamily, STOPPED_HELPER_RESULT } from "@rakazo/core";
@@ -329,7 +328,6 @@ class SpaceImport {
   /** Each page's newest version so far, which it opens on; 0 until one arrives. */
   readonly pageVersions = new Map<string, number>();
   readonly seenPageVersions = new Set<string>();
-  readonly seenPageRoutineKeys = new Set<string>();
   readonly artifacts = new Map<string, PendingArtifact>();
   readonly parentLinks: Array<{ botId: string; parentBotId: string }> = [];
   readonly privateBots: string[] = [];
@@ -878,16 +876,9 @@ class AccountImporter implements ArchiveSink {
       }
       case "routine": {
         const botId = space.mapped(record.botId);
-        const pageActionId = record.pageActionId ?? record.id;
-        // A key the Page bridge drops would restore a button that never works.
-        if (!PAGE_ROUTINE_KEY.test(pageActionId)) throw unreadable();
-        const key = `${botId}:${pageActionId}`;
-        if (space.seenPageRoutineKeys.has(key)) throw unreadable();
-        space.seenPageRoutineKeys.add(key);
         await prisma.routine.create({
           data: {
             id: newId(),
-            pageActionId,
             spaceId,
             botId,
             userId,

@@ -155,9 +155,19 @@ describe("artifact streaming HTTP routes", () => {
     expect(download.headers.get("content-type")).toBe("audio/mp4");
     expect(download.headers.get("x-content-type-options")).toBe("nosniff");
     expect(download.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
-    expect(download.headers.get("cache-control")).toBe("private, no-store");
+    expect(download.headers.get("cache-control")).toBe("private, no-cache");
+    expect(download.headers.get("vary")).toBe("Cookie, Authorization");
+    const etag = download.headers.get("etag");
+    expect(etag).toBeTruthy();
     expect(download.headers.get("content-disposition")).toBe("attachment");
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(payload);
+
+    const cached = await app.request(`${ARTIFACT_HTTP_PATH}/${created.id}?botId=bot-1`, {
+      headers: { "if-none-match": etag! },
+    });
+    expect(cached.status).toBe(304);
+    expect(cached.headers.get("etag")).toBe(etag);
+    expect(cached.headers.get("cache-control")).toBe("private, no-cache");
   });
 
   it("enforces auth, content-type, and streaming size limits without leaving partial files", async () => {

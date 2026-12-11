@@ -428,7 +428,6 @@ export async function createRoutineTestRun(
   target: Awaited<ReturnType<typeof routineTestTarget>>,
   prompt: string,
   nonce: string | undefined,
-  pageRun = false,
 ) {
   const { routine, botId, threadId } = target;
   const task = await tx.task.create({
@@ -458,9 +457,6 @@ export async function createRoutineTestRun(
       status: "queued",
       trigger: "routine",
       routineId: routine.id,
-      routineRecentHistoryOnly: pageRun && !routine.inChat,
-      routineItemsDisabled: pageRun && !routine.rememberItems,
-      startedFromPage: pageRun,
       ...routineRunModelPin(currentModel),
       clientNonce: nonce,
     },

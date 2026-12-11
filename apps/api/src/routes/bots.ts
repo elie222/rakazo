@@ -55,6 +55,7 @@ import {
   botProfileLabelsChanged,
   commitBotUpdate,
   conversationModeOf,
+  deploymentModelChangesScope,
   IsolationError,
   isRecordNotFound,
   recordSecurityEvent,
@@ -62,7 +63,6 @@ import {
   settingsTarget,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { managedAppCatalog } from "../account/onboarding.js";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { AgentImportServices } from "../bots/agent-import.js";
 import {
@@ -76,7 +76,7 @@ import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/age
 import { enqueueBotIntroRun } from "../bots/bot-intro.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
-import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
+import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
 import {
   botEmailAddress,
   botEmailAddresses,
@@ -87,6 +87,8 @@ import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/r
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
+import { botDetailsRoutes } from "./bot-details.js";
+import { botTemplateRoutes } from "./bot-templates.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
 
@@ -292,16 +294,18 @@ export { enqueueBotIntroRun } from "../bots/bot-intro.js";
 export function botsRoutes(ctx: RouterContext) {
   const { deps, repos, botModelValidation, removeBot, agentImportServices, groupRepos, authed } =
     ctx;
+  // Archiving, restoring or deleting a shared bot hides, brings back or removes its listing in
+  // Bot templates for everyone on this server, so open lists read again.
+  const templateListingChanged = async (shared: boolean) => {
+    if (shared) await deps.events.publishSpaceChange?.(deploymentModelChangesScope, "botTemplates");
+  };
   return {
     bots: {
       list: authed.bots.list.handler(async ({ context }) => repos.listBots(context.actor)),
       listArchived: authed.bots.listArchived.handler(async ({ context }) =>
         repos.listBots(context.actor, { archived: true }),
       ),
-      get: authed.bots.get.handler(async ({ context, input }) => {
-        const found = await repos.getBotView(context.actor, input.botId);
-        return { ...found, meetingsEnabled: await deps.meetings?.visible(context.actor, found.id) };
-      }),
+      ...botDetailsRoutes(ctx),
       create: authed.bots.create.handler(async ({ context, input }) => {
         // Older apps always send Original, which would pin every new bot to it.
         const { avatarSet: _ignored, ...request } = input;
@@ -332,19 +336,7 @@ export function botsRoutes(ctx: RouterContext) {
       importSetupState: authed.bots.importSetupState.handler(async ({ context, input }) =>
         agentImportSetupState(agentImportServices as AgentImportServices, context.actor, input),
       ),
-      templates: authed.bots.templates.handler(async ({ context }) =>
-        listBotTemplates(agentImportServices, context.actor),
-      ),
-      // Like an import, the bot starts inert: no intro run, and its routines are paused.
-      createFromTemplate: authed.bots.createFromTemplate.handler(async ({ context, input }) =>
-        createBotFromTemplate(
-          agentImportServices,
-          () => managedAppCatalog(deps.connectors, context.actor, "bots.createFromTemplate"),
-          context.actor,
-          input,
-          context.signal,
-        ),
-      ),
+      ...botTemplateRoutes(ctx),
       duplicate: authed.bots.duplicate.handler(async ({ context, input }) => {
         const source = await repos.getBot(context.actor, input.botId);
         const duplicate = await repos.createBot(context.actor, {
@@ -544,11 +536,13 @@ export function botsRoutes(ctx: RouterContext) {
           input.botId,
           input.mode,
         );
-        if (switched)
+        if (switched) {
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "browserRouting");
           deps.analytics?.capture(context.actor.userId, {
             name: "bot_setting_changed",
             setting: "computer",
           });
+        }
         return bot;
       }),
       archive: authed.bots.archive.handler(async ({ context, input }) => {
@@ -568,18 +562,23 @@ export function botsRoutes(ctx: RouterContext) {
           computerContext(context.actor, bot.id, "archive"),
           { actor: context.actor },
         );
+        await templateListingChanged(await anySharedAsTemplate(deps.prisma, [bot.id]));
         return { ok: true as const };
       }),
       restore: authed.bots.restore.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
         await assertCanChangeBot(deps.prisma, context.actor, bot);
         await restoreBotAndRoutines(deps, context.actor, bot);
+        await templateListingChanged(await anySharedAsTemplate(deps.prisma, [bot.id]));
         return { ok: true as const };
       }),
       remove: authed.bots.remove.handler(async ({ context, input }) => {
+        // Read first: the bot's requests are deleted with it.
+        const shared = await anySharedAsTemplate(deps.prisma, [input.botId]);
         const result = await removeBot(context.actor, input.botId, {
           deleteMemories: input.deleteMemories,
         });
+        await templateListingChanged(shared);
         return { ok: true as const, ...result };
       }),
       removePreview: authed.bots.removePreview.handler(async ({ context, input }) => {
@@ -768,11 +767,9 @@ export function botsRoutes(ctx: RouterContext) {
           where: { groupId: input.groupId, group: { spaceId: context.actor.spaceId } },
           select: { botId: true },
         });
-        await resumeRoutinesAfterRestore(
-          deps,
-          context.actor.userId,
-          members.map((member) => member.botId),
-        );
+        const botIds = members.map((member) => member.botId);
+        await resumeRoutinesAfterRestore(deps, context.actor.userId, botIds);
+        await templateListingChanged(await anySharedAsTemplate(deps.prisma, botIds));
         return { ok: true as const };
       }),
       remove: authed.groups.remove.handler(async ({ context, input }) => {

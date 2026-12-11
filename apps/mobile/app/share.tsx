@@ -16,6 +16,7 @@ import {
   subscribeIncomingShare,
 } from "../lib/composer/incoming-share";
 import { sharePreview } from "../lib/composer/share-preview";
+import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens } from "../lib/native/native";
 import { recordMobileShareAction, reportMobileError } from "../lib/platform/monitoring";
 import { HomeSession } from "./index";
@@ -29,6 +30,7 @@ type LeaveAttempt = {
 const TRANSITION_TIMEOUT_MS = 2_000;
 
 export default function ShareRoute() {
+  const sideInsets = useSideInsets();
   const navigation = useNavigation();
   const focused = useIsFocused();
   const share = useSyncExternalStore(subscribeIncomingShare, getIncomingShare);
@@ -124,13 +126,16 @@ export default function ShareRoute() {
       }}
     >
       <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 12,
-          marginHorizontal: 16,
-          marginBottom: 12,
-        }}
+        style={[
+          {
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            marginHorizontal: 16,
+            marginBottom: 12,
+          },
+          sideInsets,
+        ]}
       >
         <GlassIconButton
           testID="share-close"
@@ -150,7 +155,7 @@ export default function ShareRoute() {
         </Text>
       </View>
       {preview ? (
-        <View style={{ marginHorizontal: 20, paddingBottom: 12, gap: 8 }}>
+        <View style={[{ marginHorizontal: 20, paddingBottom: 12, gap: 8 }, sideInsets]}>
           {preview.text ? (
             <Text numberOfLines={2} style={{ fontSize: 15, color: tokens.mutedForeground }}>
               {preview.text}

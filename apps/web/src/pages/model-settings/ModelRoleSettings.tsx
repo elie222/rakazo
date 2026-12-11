@@ -15,6 +15,7 @@ import {
   MAX_MODEL_BACKUPS,
   modelConnectionNames,
   modelRoleChoiceKey,
+  modelSupportsRole,
 } from "@rakazo/contracts";
 import {
   catalogEntryFor,
@@ -147,17 +148,29 @@ export function ModelRoleSettings({
   const rpc = useSpaceRpc();
   const queryClient = useQueryClient();
   const { t } = useLingui();
-  const controller = useMemo(() => {
-    // The last load is cached per user, space, scope, and role, so a revisit shows it while
-    // refreshing. Which models a role can use does not depend on the scope.
+  const { controller, catalogQuery, catalogueFailed } = useMemo(() => {
     const queries = spaceQueries(userId, spaceId);
-    const catalogInput = { role, expectedUserId: userId };
-    const input = { ...catalogInput, scope };
+    // Approval includes decision models. Computer can use the main catalogue without
+    // the main-only CLI setup entries or models that explicitly lack image input.
+    const catalogInput = {
+      role: role === "approval" ? "approval" : "main",
+      expectedUserId: userId,
+    } as const;
+    const catalogQuery = {
+      queryKey: queries.models.forRole.queryKey({ input: catalogInput }),
+      queryFn: () => rpc.models.forRole(catalogInput, { context: { spaceId } }),
+      staleTime: 5 * 60_000,
+    };
+    const input = { role, expectedUserId: userId, scope };
     const settingsKey = queries.models.role.queryKey({ input });
-    const catalogKey = queries.models.forRole.queryKey({ input: catalogInput });
     const settings = queryClient.getQueryData(settingsKey);
-    const catalog = queryClient.getQueryData(catalogKey);
-    return createModelRoleSettings(
+    const catalog = queryClient.getQueryData(catalogQuery.queryKey);
+    let catalogFailed = false;
+    const forRole = (entries: NonNullable<typeof catalog>) =>
+      role === "computer"
+        ? entries.filter((entry) => !entry.cliSetup && modelSupportsRole(entry, role))
+        : entries;
+    const controller = createModelRoleSettings(
       {
         load: () =>
           queryClient.fetchQuery({
@@ -165,12 +178,17 @@ export function ModelRoleSettings({
             queryFn: () => rpc.models.role(input, { context: { spaceId } }),
             staleTime: 0,
           }),
-        catalog: () =>
-          queryClient.fetchQuery({
-            queryKey: catalogKey,
-            queryFn: () => rpc.models.forRole(catalogInput, { context: { spaceId } }),
-            staleTime: 0,
-          }),
+        catalog: async () => {
+          catalogFailed = false;
+          try {
+            return forRole(await queryClient.fetchQuery(catalogQuery));
+          } catch (error) {
+            const cached = queryClient.getQueryData(catalogQuery.queryKey);
+            catalogFailed = !cached;
+            if (!cached) throw error;
+            return forRole(cached);
+          }
+        },
         save: async (patch) => {
           const saved = await rpc.models.setRole({ ...input, ...patch }, { context: { spaceId } });
           queryClient.setQueryData(settingsKey, saved);
@@ -178,9 +196,11 @@ export function ModelRoleSettings({
         },
       },
       JSON.stringify([window.location.origin, userId, spaceId, scope, role]),
-      settings && catalog ? { settings, catalog } : undefined,
+      settings && catalog ? { settings, catalog: forRole(catalog) } : undefined,
     );
+    return { controller, catalogQuery, catalogueFailed: () => catalogFailed };
   }, [queryClient, rpc, userId, spaceId, scope, role]);
+  const { dataUpdatedAt: catalogUpdatedAt } = useQuery({ ...catalogQuery, enabled: false });
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot);
   // The list as it reads mid-drag: the dragged row moves through it, and the order saves on drop.
   const [drag, setDrag] = useState<{
@@ -211,7 +231,8 @@ export function ModelRoleSettings({
       billing: "",
     }),
     creditOfferingId: choice.creditOfferingId,
-    providerName: choice.creditOfferingId ? t`Rakazo credits` : choice.connectionName,
+    ...(choice.creditOfferingId ? { label: choice.label } : {}),
+    providerName: choice.creditOfferingId ? t`Included` : choice.connectionName,
     ...(choice.credentialId ? { credentialId: choice.credentialId } : {}),
   });
   // Grouped by the connection that runs them. Personal CLI connections can only run as the main
@@ -256,6 +277,11 @@ export function ModelRoleSettings({
   useEffect(() => {
     void controller.load();
   }, [controller, credentials, organizationId]);
+  // A retry from another role can restore the catalogue for a row that failed.
+  useEffect(() => {
+    if (catalogUpdatedAt && catalogueFailed() && controller.snapshot().stale)
+      void controller.load();
+  }, [controller, catalogUpdatedAt, catalogueFailed]);
   const organizationOptions: RoleModelOption[] = organizationConnections.map((connection) => ({
     provider: connection.provider,
     id: connection.modelId,
@@ -291,7 +317,7 @@ export function ModelRoleSettings({
       : [];
   const providerName = (choice: ModelRoleChoice) => {
     const named =
-      (choice.creditOfferingId ? t`Rakazo credits` : undefined) ||
+      (choice.creditOfferingId ? t`Included` : undefined) ||
       (choice.credentialId &&
         options.find((option) => option.credentialId === choice.credentialId)?.providerName);
     if (named) return named;
@@ -309,7 +335,15 @@ export function ModelRoleSettings({
       ? t`Included`
       : providerName(deployment)
     : undefined;
-  const modelLabel = (choice: ModelBackupChoice) => entryFor(choice)?.label ?? choice.modelId;
+  const usesOfferingLabel = (choice: ModelBackupChoice & { creditOfferingId?: string }) =>
+    Boolean(
+      choice.creditOfferingId ||
+        (choice === deployment && (role === "main" || settings?.deploymentIncluded)),
+    );
+  const modelLabel = (choice: ModelBackupChoice & { creditOfferingId?: string }) =>
+    (usesOfferingLabel(choice) ? entryFor(choice)?.offeringLabel : undefined) ??
+    entryFor(choice)?.label ??
+    choice.modelId;
   const busy = state.busy || state.stale || !settings;
   // Picks build their change from the settings loaded when they save, so a reload in flight
   // does not lock them; moves and removals use the rows on screen and wait for it.

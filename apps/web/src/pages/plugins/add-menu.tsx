@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { McpSourcePreset } from "@rakazo/contracts";
+import { addMenuPresets } from "@rakazo/core";
 import {
   Button,
   DropdownMenu,
@@ -46,7 +47,7 @@ export function AddMenu({
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onSource("api")}>OpenAPI</DropdownMenuItem>
         <DropdownMenuItem onClick={() => onSource("graphql")}>GraphQL</DropdownMenuItem>
-        {presets.map((preset) => (
+        {addMenuPresets(presets).map((preset) => (
           <DropdownMenuItem key={preset.id} onClick={() => onSource("mcp", preset)}>
             {preset.name}
           </DropdownMenuItem>

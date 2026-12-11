@@ -1,4 +1,18 @@
 import type { ComputerSize, SandboxKind } from "@rakazo/contracts";
+import type { AdapterContext } from "./types.js";
+
+export interface BrowserEgressRoute {
+  relay: string;
+  ticket: string;
+  hosts: readonly string[];
+}
+
+/** Installs the run's browser-only route on an image that supports it. */
+export type ConfigureBrowserEgress = (
+  computer: ComputerRef,
+  route: BrowserEgressRoute,
+  context: AdapterContext,
+) => Promise<boolean>;
 
 /**
  * A provider machine no stored computer points at: one a start created and has not stored, or a
@@ -9,6 +23,17 @@ export interface UnreferencedMachine {
   provider: string;
   machineId: string;
   homeKey?: string;
+}
+
+/**
+ * Where a provider records machines that can be deleted later if no stored computer claims them.
+ * Supplied when providers are built. A provider built without it only deletes and logs.
+ */
+export interface UnreferencedMachineRecords {
+  /** Records the machine, or moves its record: it is deleted at `deleteAt` unless a computer stores it first. */
+  record(machine: UnreferencedMachine, deleteAt: Date): Promise<void>;
+  /** Drops the record of a machine that is gone. */
+  clear(machine: UnreferencedMachine): Promise<void>;
 }
 
 export interface PortableFile {

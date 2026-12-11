@@ -61,15 +61,6 @@ describe("routineRunUsesOwnerComputer", () => {
     expect(await routineRunUsesOwnerComputer(prisma(routine), run)).toBe(true);
   });
 
-  it("does not give a queued Page run a newly approved owner computer", async () => {
-    expect(
-      await routineRunUsesOwnerComputer(prisma(routine), {
-        ...run,
-        startedFromPage: true,
-      }),
-    ).toBe(false);
-  });
-
   it("refuses once a skill newly matches, as the run's text then differs", async () => {
     const fired = expandSkillReferencesInPrompt("Send the @report", [skill("report", "Upload.")]);
     const approved = {

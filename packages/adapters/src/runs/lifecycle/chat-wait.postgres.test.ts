@@ -70,7 +70,6 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     createdAt?: Date;
     routineId?: string;
     clientNonce?: string;
-    routineRecentHistoryOnly?: boolean;
   }) {
     const userId = data.userId ?? identity.userId;
     const task = await system.task.create({
@@ -89,7 +88,6 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
         createdAt: data.createdAt,
         routineId: data.routineId,
         clientNonce: data.clientNonce,
-        routineRecentHistoryOnly: data.routineRecentHistoryOnly,
         leaseOwner: data.status === "running" ? "worker" : null,
         leaseFence: data.status === "running" ? 1 : 0,
       },
@@ -111,18 +109,6 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       expect(await claimRun(deps, waiting, "worker-2")).toBeDefined();
     },
   );
-
-  it("starts a Page run alongside even if the routine now runs in chat", async () => {
-    await createRun({ trigger: "user", status: "running", startedAt: new Date() });
-    const edited = await routine(undefined, true);
-    const waiting = await createRun({
-      trigger: "routine",
-      status: "queued",
-      routineId: edited.id,
-      routineRecentHistoryOnly: true,
-    });
-    expect(await claimRun(deps, waiting, "worker-2")).toBeDefined();
-  });
 
   it("starts a routine that runs alongside its chat while the chat is busy", async () => {
     await createRun({ trigger: "user", status: "running", startedAt: new Date() });

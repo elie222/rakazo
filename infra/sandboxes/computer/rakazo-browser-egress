@@ -1,0 +1,183 @@
+#!/usr/bin/python3
+"""The bot browser's loopback CONNECT adapter. The site sees the paired desktop."""
+
+import asyncio
+import base64
+import json
+import os
+import select
+import signal
+import subprocess
+import sys
+import tempfile
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from websockets.asyncio.client import connect
+from websockets.exceptions import WebSocketException
+
+MAX_HEADER_BYTES = 8192
+MAX_FRAME_BYTES = 65536
+MAX_CONNECTIONS = 24
+
+
+class RelayConnection(connect):
+    # The Authorization header belongs to the configured Rakazo origin only.
+    def process_redirect(self, exc):
+        return exc
+
+
+async def serve(config):
+    hosts = set(config["hosts"])
+    relay = config["relay"]
+    if urlsplit(relay).scheme != "wss":
+        raise ValueError("Browser routing requires HTTPS")
+    active = set()
+    stopped = asyncio.Event()
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stopped.set)
+
+    async def client(reader, writer):
+        task = asyncio.current_task()
+        if len(active) >= MAX_CONNECTIONS:
+            writer.close()
+            return
+        active.add(task)
+        established = False
+        try:
+            header = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=3)
+            request = header.split(b"\r\n", 1)[0].decode("ascii").split(" ")
+            if len(request) != 3 or request[0] != "CONNECT" or request[2] != "HTTP/1.1":
+                return
+            host, _, port = request[1].lower().rpartition(":")
+            if port != "443" or not host or (hosts and host not in hosts):
+                return
+            async with RelayConnection(
+                relay,
+                additional_headers={
+                    "Authorization": "Bearer " + config["ticket"],
+                    "X-Rakazo-Egress-Host": host,
+                },
+                proxy=None,
+                compression=None,
+                max_size=2 * MAX_FRAME_BYTES,
+                open_timeout=14,
+                close_timeout=1,
+            ) as tunnel:
+                writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                await writer.drain()
+                established = True
+
+                async def upload():
+                    while data := await reader.read(MAX_FRAME_BYTES):
+                        await tunnel.send(data)
+
+                async def download():
+                    async for data in tunnel:
+                        if not isinstance(data, bytes):
+                            return
+                        writer.write(data)
+                        await writer.drain()
+
+                transfers = [asyncio.create_task(upload()), asyncio.create_task(download())]
+                try:
+                    await asyncio.wait(transfers, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    for transfer in transfers:
+                        transfer.cancel()
+                    await asyncio.gather(*transfers, return_exceptions=True)
+        except (OSError, ValueError, TimeoutError, asyncio.LimitOverrunError,
+                asyncio.IncompleteReadError, WebSocketException):
+            pass
+        finally:
+            if not established and not writer.is_closing():
+                writer.write(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+            writer.close()
+            active.discard(task)
+
+    server = await asyncio.start_server(client, "127.0.0.1", 0, limit=MAX_HEADER_BYTES)
+    print(server.sockets[0].getsockname()[1], flush=True)
+    sys.stdout.close()
+    async with server:
+        # EOF before handoff means the launcher died without leaving a usable marker.
+        if sys.stdin.buffer.read(1) == b"\x01":
+            await stopped.wait()
+
+
+def launch(config, marker):
+    route = json.loads(config)
+    instance = uuid4().hex
+    # Keep stdin open until the marker exists so a canceled launch cannot leave an orphan.
+    child = subprocess.Popen(
+        [sys.executable, os.path.realpath(__file__), "--serve", instance],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        child.stdin.write(json.dumps(route, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
+        child.stdin.flush()
+        readable, _, _ = select.select([child.stdout], [], [], 4)
+        port = child.stdout.readline().strip() if readable else b""
+        if not port.isdigit():
+            raise RuntimeError("Browser relay did not start")
+        hosts = route["hosts"]
+        host_check = (
+            f" && {json.dumps(hosts)}.indexOf(host) >= 0"
+            if hosts
+            else r" && !isPlainHostName(host) && !/^(?:\d+\.){3}\d+$/.test(host) && host.indexOf(':') < 0 && !/\.(?:local|internal|localhost)$/i.test(host)"
+        )
+        pac = (
+            "function FindProxyForURL(url, host) {"
+            r"if (/^(https|wss):\/\/[^/:]+(:443)?(\/|$)/.test(url)"
+            f"{host_check})"
+            f"return 'PROXY 127.0.0.1:{int(port)}';"
+            "return 'DIRECT';}"
+        )
+        encoded = base64.b64encode(pac.encode()).decode()
+        os.makedirs(os.path.dirname(marker), exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=os.path.dirname(marker), delete=False, mode="w") as state:
+            state.write(f"{route['lease']}\n{child.pid}\ndata:application/x-ns-proxy-autoconfig;base64,{encoded}\n{instance}\n")
+        try:
+            os.replace(state.name, marker)
+        finally:
+            if os.path.exists(state.name):
+                os.unlink(state.name)
+        child.stdin.write(b"\x01")
+        child.stdin.close()
+    except BaseException:
+        child.kill()
+        child.wait()
+        raise
+    finally:
+        child.stdin.close()
+        child.stdout.close()
+
+
+def stop(pid_text, instance):
+    try:
+        pid = int(pid_text)
+        process = os.pidfd_open(pid)
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as command:
+                args = command.read(4096).rstrip(b"\0").split(b"\0")
+            if args[1:] == [os.fsencode(os.path.realpath(__file__)), b"--serve", os.fsencode(instance)]:
+                signal.pidfd_send_signal(process, signal.SIGTERM)
+        finally:
+            os.close(process)
+    except (OSError, ValueError):
+        # The recorded process may already have exited.
+        pass
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--stop":
+        stop(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) == 3 and sys.argv[1] == "--serve":
+        config = sys.stdin.buffer.readline(16386)
+        if not config.endswith(b"\n") or len(config) > 16385:
+            sys.exit(2)
+        asyncio.run(serve(json.loads(config)))
+    else:
+        config = sys.stdin.buffer.read(16385)
+        if len(config) > 16384:
+            sys.exit(2)
+        launch(config, sys.argv[1])

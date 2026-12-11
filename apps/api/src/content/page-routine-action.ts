@@ -35,10 +35,10 @@ export async function pageRoutineTarget(
 
   const saved = await prisma.routine.findFirst({
     where: {
+      id: input.routineId,
       botId: page.botId,
       spaceId: actor.spaceId,
       userId: actor.userId,
-      OR: [{ pageActionId: input.routineId }, { id: input.routineId, pageActionId: null }],
     },
     select: { id: true },
   });

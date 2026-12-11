@@ -4,7 +4,7 @@ import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageSquare } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { usePageStateSaver } from "../../lib/pages/page-state";
 import type { PageSession } from "../../lib/pages/pages";
@@ -35,7 +35,7 @@ const SHEET = "(pointer: coarse) and (min-width: 900px)";
 const DOCK_CLEARANCE = 72;
 
 /** The page named in the URL, full screen over the chat with the chat's composer docked. */
-export function PageViewHost() {
+export const PageViewHost = memo(function PageViewHost() {
   const [searchParams] = useSearchParams();
   const pageId = searchParams.get(PAGE_PARAM);
   const session = usePageSession();
@@ -51,7 +51,7 @@ export function PageViewHost() {
   return view.shownId && session ? (
     <OpenPage key={view.opening} pageId={pageId} shownId={view.shownId} session={session} />
   ) : null;
-}
+});
 
 function OpenPage({
   pageId,

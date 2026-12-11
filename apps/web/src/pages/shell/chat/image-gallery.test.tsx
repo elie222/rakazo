@@ -106,6 +106,29 @@ it("opens a lone image without navigation", async () => {
   expect(document.querySelector('[aria-label="Show one"]')).toBeNull();
 });
 
+it("offers to mark up a chat picture, but not a GIF or one shown outside a chat", async () => {
+  const open = async (image: GalleryImage) => {
+    await act(async () => {
+      root.render(
+        <ImageGalleryProvider images={[image]}>
+          <Opener image={image} />
+        </ImageGalleryProvider>,
+      );
+    });
+    await act(async () => {
+      container.querySelector("button")?.click();
+    });
+  };
+  await open({ ...images[0]!, mimeType: "image/png" });
+  expect(document.querySelector('[aria-label="Mark up"]')).not.toBeNull();
+  await open({ ...images[0]!, mimeType: "image/gif" });
+  expect(document.querySelector('[aria-label="Mark up"]')).toBeNull();
+  await open(images[0]!);
+  expect(document.querySelector('[aria-label="Mark up"]')).toBeNull();
+  await open({ ...images[0]!, mimeType: "image/png", messageId: "progress:run" });
+  expect(document.querySelector('[aria-label="Mark up"]')).toBeNull();
+});
+
 it("closes when the empty surface beside the picture is clicked", async () => {
   await act(async () => {
     root.render(

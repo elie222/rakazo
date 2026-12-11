@@ -159,6 +159,49 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 describe("shared role editor", () => {
+  async function renderRoles() {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <ModelRoleSettings {...props} />
+          <ModelRoleSettings {...props} modelRole="approval" title="Approval model" />
+          <ModelRoleSettings {...props} modelRole="computer" title="Computer model" />
+        </QueryClientProvider>,
+      ),
+    );
+  }
+
+  it("shares the main and computer catalogue in flight and reuses fresh catalogues on remount", async () => {
+    await renderRoles();
+    expect(api.forRole.mock.calls.map(([input]) => input.role).sort()).toEqual([
+      "approval",
+      "main",
+    ]);
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await renderRoles();
+    expect(api.forRole).toHaveBeenCalledTimes(2);
+  });
+
+  it("recovers both rows when a retry of their shared catalogue succeeds", async () => {
+    api.forRole.mockImplementation(async ({ role }) => {
+      if (role === "approval") return catalog;
+      throw new Error("Request timed out");
+    });
+    await renderRoles();
+    const computer = container.querySelector('[data-testid="model-role-computer"]');
+    expect(computer?.textContent).toContain("Request timed out");
+
+    api.forRole.mockResolvedValue(catalog);
+    const main = container.querySelector('[data-testid="model-role-main"]');
+    await click(
+      [...main!.querySelectorAll("button")].find((button) => button.textContent === "Retry"),
+    );
+    expect(computer?.textContent).not.toContain("Request timed out");
+    expect(trigger("Change Computer model")?.disabled).toBe(false);
+  });
+
   it("selects an approval model through an existing connection and removes it back to the default", async () => {
     await render({ modelRole: "approval", title: "Approval model" });
     expect(container.querySelector('[data-testid="model-role-default"]')?.textContent).toContain(
@@ -635,14 +678,14 @@ it("saves credit and personal routes to the same model without mixing their iden
   const credit = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (entry) =>
       optionName(entry) === "Chat" &&
-      entry.closest("[cmdk-group]")?.textContent?.startsWith("Rakazo credits"),
+      entry.closest("[cmdk-group]")?.textContent?.startsWith("Included"),
   );
   await click(credit);
   expect(saved).toEqual({
     primary: pin(chat),
     backups: [{ ...chat, creditOfferingId: "offering-example" }],
   });
-  expect(rows()).toEqual(["ChatOpenRouter", "ChatRakazo credits"]);
+  expect(rows()).toEqual(["ChatOpenRouter", "ChatIncluded"]);
   await click(
     container.querySelectorAll<HTMLButtonElement>('button[aria-label="Chat options"]')[1],
   );

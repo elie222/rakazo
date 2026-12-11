@@ -164,6 +164,7 @@ export function connectedBackupOptions(
       if (!entry.creditOfferingId || (computerUse && entry.images === false)) continue;
       options.push({
         ...option(entry),
+        label: entry.offeringLabel ?? entry.label,
         creditOfferingId: entry.creditOfferingId,
         connectionName: "Rakazo credits",
       });

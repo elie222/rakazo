@@ -212,6 +212,27 @@ it("dispatches an existing native menu item to the latest selection handler", ()
   expect(latest).toHaveBeenCalledExactlyOnceWith("source");
 });
 
+it("passes destructive flag to native menu items", () => {
+  state.ios26 = true;
+  render({
+    action: {
+      kind: "menu",
+      label: "List options",
+      symbol: "ellipsis.circle",
+      items: [
+        { id: "pin", label: "Pin to sidebar" },
+        { id: "delete", label: "Delete list", destructive: true },
+      ],
+      onSelect: vi.fn(),
+      Fallback: () => null,
+    },
+  });
+  expect(item()?.menu?.items).toEqual([
+    expect.objectContaining({ label: "Pin to sidebar" }),
+    expect.objectContaining({ label: "Delete list", destructive: true }),
+  ]);
+});
+
 it.each([
   ["disabled", { disabled: true }],
   ["busy", { busy: true }],

@@ -20,6 +20,7 @@ import {
   matchesWordPrefixes,
   pluginBrands,
   pluginCategories,
+  presetsOutsideCatalog,
 } from "@rakazo/core";
 import { pluginCategoryLabel } from "@rakazo/i18n/plugin-catalog";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
@@ -46,6 +47,7 @@ import { useConnectionActions } from "../../components/integrations/use-connecti
 import { useCustomSourceForm } from "../../components/integrations/use-custom-source-form";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeMenuPicker } from "../../components/native/native-menu-picker";
+import { LoadFailure } from "../../components/ui/load-failure";
 import { Chevron } from "../../components/ui/row-accessories";
 import { selectedSpaceId } from "../../lib/api/api";
 import { useLiveStream } from "../../lib/api/roster-signals";
@@ -204,7 +206,9 @@ export default function Integrations() {
     pending: sourcePending,
     formProps,
   } = useCustomSourceForm({
-    sourcePresets: sourcePresets.filter(({ url }) => !url || !addedEndpoints.has(url)),
+    sourcePresets: presetsOutsideCatalog(sourcePresets, catalog).filter(
+      ({ url }) => !url || !addedEndpoints.has(url),
+    ),
     stale,
     authorizeMcp,
     setOauthServerId,
@@ -259,8 +263,9 @@ export default function Integrations() {
   const directPresets =
     category || !directReady
       ? []
-      : browseMcpPresets(sourcePresets, query).filter(
-          ({ name }) => !catalog.some((item) => item.name.toLowerCase() === name.toLowerCase()),
+      : presetsOutsideCatalog(
+          browseMcpPresets(sourcePresets, query, { catalogEmpty: catalogReady && !catalog.length }),
+          catalog,
         );
   const showFeatured = !query.trim();
   const catalogApps = useMemo(() => filterConnectionCatalogItems(catalog, query), [catalog, query]);
@@ -525,17 +530,7 @@ export default function Integrations() {
               </View>
             ) : null}
 
-            {catalogError ? (
-              <View style={styles.catalogStack}>
-                <Text style={styles.error}>{catalogError}</Text>
-                <NativeActionButton
-                  label={t`Retry`}
-                  fill={false}
-                  onPress={retry}
-                  prominence="secondary"
-                />
-              </View>
-            ) : null}
+            {catalogError ? <LoadFailure message={catalogError} onRetry={retry} /> : null}
 
             {detailItem ? (
               <IntegrationDetail

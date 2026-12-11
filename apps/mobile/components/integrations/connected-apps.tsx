@@ -11,6 +11,7 @@ import type { PluginParams } from "../../lib/integrations/plugin-marketplace";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { LoadFailure } from "../ui/load-failure";
 import { Chevron } from "../ui/row-accessories";
 import { ConnectorIcon } from "./connector-icon";
 import { createIntegrationsStyles, LOGO_SIZE } from "./integrations-styles";
@@ -193,17 +194,7 @@ export function ConnectedApps({
   return (
     <View testID="connected-apps" style={styles.catalogStack}>
       <Text style={styles.section}>{t`Apps`}</Text>
-      {mcpError ? (
-        <View>
-          <Text style={styles.error}>{mcpError}</Text>
-          <NativeActionButton
-            label={t`Retry`}
-            fill={false}
-            onPress={onRetry}
-            prominence="secondary"
-          />
-        </View>
-      ) : null}
+      {mcpError ? <LoadFailure message={mcpError} onRetry={onRetry} /> : null}
       {connectedCatalog}
       {connectorPlugins.map((install) => {
         const servers = mcpServers.filter((server) => server.installId === install.id);

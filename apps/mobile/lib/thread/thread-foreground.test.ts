@@ -89,6 +89,103 @@ describe("thread foreground subscription", () => {
     act(() => root.unmount());
   });
 
+  it("resumes from the saved snapshot cursor when the opening fetch fails (#8448)", async () => {
+    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+    });
+    // The opening threads/get failed; the saved transcript is already committed at event cursor 50.
+    const snapRef = ref<MobileSnapshot | null>({
+      botId: "bot-1",
+      threadId: "thread-1",
+      cursor: 50,
+      messages: [],
+      run: null,
+    } as unknown as MobileSnapshot);
+    const refresh = vi.fn(async () => undefined);
+    const options = {
+      botId: "bot-1",
+      foreground: true,
+      focused: true,
+      readOnly: false,
+      sessionEpoch: 1,
+      userId: "user-1",
+      historyEpoch: ref(0),
+      expandedHistoryThread: ref(null),
+      pinnedAroundRef: ref(null),
+      jumpScrollTarget: ref(null),
+      jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+      snapRef,
+      terminalRunIds: ref(new Set<string>()),
+      readVisibleTarget: ref(null),
+      showSavedThread: vi.fn(),
+      refresh,
+      commitSnap: vi.fn(),
+      setError: vi.fn(),
+      refreshMentionBots: vi.fn(async () => {}),
+      markReadIfVisible: vi.fn(),
+    };
+    const root = createRoot(document.createElement("div"));
+    function Probe() {
+      useThreadLiveSubscription(options);
+      return null;
+    }
+    await act(async () => root.render(createElement(Probe, null)));
+    await vi.waitFor(() => expect(subscribeThread).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(subscribeThread).mock.calls[0]![1]).toBe(50);
+    act(() => root.unmount());
+  });
+
+  it("waits for a slow saved-scope load before choosing the resume cursor after a failed fetch (#8448)", async () => {
+    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+    });
+    // The saved scope (keychain) resolves after the fast-failing head fetch and then commits cursor 50.
+    const snapRef = ref<MobileSnapshot | null>(null);
+    const savedReady = deferred<void>();
+    const showSavedThread = vi.fn(() => {
+      void savedReady.promise.then(() => {
+        snapRef.current = { cursor: 50 } as MobileSnapshot;
+      });
+      return savedReady.promise;
+    });
+    const options = {
+      botId: "bot-1",
+      foreground: true,
+      focused: true,
+      readOnly: false,
+      sessionEpoch: 1,
+      userId: "user-1",
+      historyEpoch: ref(0),
+      expandedHistoryThread: ref(null),
+      pinnedAroundRef: ref(null),
+      jumpScrollTarget: ref(null),
+      jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+      snapRef,
+      terminalRunIds: ref(new Set<string>()),
+      readVisibleTarget: ref(null),
+      showSavedThread,
+      refresh: vi.fn(async () => undefined),
+      commitSnap: vi.fn(),
+      setError: vi.fn(),
+      refreshMentionBots: vi.fn(async () => {}),
+      markReadIfVisible: vi.fn(),
+    };
+    const root = createRoot(document.createElement("div"));
+    function Probe() {
+      useThreadLiveSubscription(options);
+      return null;
+    }
+    await act(async () => root.render(createElement(Probe, null)));
+    // Resolve the slow saved scope only after the effect has started the failed head fetch.
+    await act(async () => {
+      savedReady.resolve();
+      await savedReady.promise;
+    });
+    await vi.waitFor(() => expect(subscribeThread).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(subscribeThread).mock.calls[0]![1]).toBe(50);
+    act(() => root.unmount());
+  });
+
   it("retains a trailing snapshot after a burst and skips it if history opens", async () => {
     const snapshot = { cursor: 10 } as MobileSnapshot;
     let deliver: (event: LiveEvent) => void = () => {};
@@ -538,7 +635,7 @@ describe("thread foreground subscription", () => {
       });
       const first = deferred<never>();
       const retry = deferred<{ cursor: number; threadId: string }>();
-      // The first request deliberately ignores timeoutMs so the bootstrap bound is independent.
+      // The first request deliberately ignores cancellation so the bootstrap bound is independent.
       vi.mocked(rpc)
         .mockImplementationOnce(async () => first.promise)
         .mockImplementation(async () => retry.promise as never);
@@ -642,22 +739,14 @@ describe("thread foreground subscription", () => {
       (_procedure, _input, options) =>
         new Promise((resolve, reject) => {
           const capturedCursor = headCursor;
-          const budget = options?.timeoutMs ?? 8_000;
           const cancel = () => {
             clearTimeout(timer);
-            reject(new Error("Aborted"));
+            reject(options?.signal?.reason);
           };
-          const timer = setTimeout(
-            () => {
-              options?.signal?.removeEventListener("abort", cancel);
-              if (budget < 500) {
-                reject(Object.assign(new Error("Request timed out"), { name: "TimeoutError" }));
-              } else {
-                resolve({ cursor: capturedCursor, threadId: "thread-1" });
-              }
-            },
-            Math.min(500, budget),
-          );
+          const timer = setTimeout(() => {
+            options?.signal?.removeEventListener("abort", cancel);
+            resolve({ cursor: capturedCursor, threadId: "thread-1" });
+          }, 500);
           options?.signal?.addEventListener("abort", cancel, { once: true });
         }) as never,
     );

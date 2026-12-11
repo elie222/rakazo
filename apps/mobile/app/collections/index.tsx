@@ -1,24 +1,19 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
+import { CALENDAR_COLLECTION_KIND } from "@rakazo/contracts";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { useMemo, useRef, useState } from "react";
+import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { AskBotButton } from "../../components/bots/ask-bot-button";
 import {
   HeaderAddButtonFallback,
-  HeaderPinButtonFallback,
+  HeaderMoreMenuFallback,
 } from "../../components/native/header-filter-menu";
-import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
+import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
+import { Chevron } from "../../components/ui/row-accessories";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CreateListSheet, RecordSheet } from "../../lib/collections/crm-sheets";
@@ -67,6 +62,7 @@ export default function CollectionsScreen() {
   const sideInsets = useSideInsets();
   const [refreshing, setRefreshing] = useState(false);
   const [creatingList, setCreatingList] = useState(false);
+  const [leavingCollectionId, setLeavingCollectionId] = useState<string | null>(null);
   const [editingRecord, setEditingRecord] = useState<CollectionRecord | "new" | null>(null);
 
   const listRead = rpcQuery("collections/list", {});
@@ -83,6 +79,12 @@ export default function CollectionsScreen() {
   const recordsQuery = useScreenQuery(recordsRead, { enabled: Boolean(activeCollection) });
 
   const focused = useIsFocused();
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
+  const currentCollectionIdRef = useRef(collectionId);
+  currentCollectionIdRef.current = collectionId;
+  const canDeleteCollection =
+    activeCollection !== null && activeCollection.kind !== CALENDAR_COLLECTION_KIND;
   useSpaceChanges(
     "collections",
     () => {
@@ -100,9 +102,35 @@ export default function CollectionsScreen() {
         await send("pins/pin", { collectionId: col.id });
       }
     },
-    stale: [listRead.queryKey],
+    stale: [listRead.queryKey, rpcQuery("pins/list", {}).queryKey.slice(0, -1)],
     onFailed: (cause) => Alert.alert(t`CRM`, errorText(cause, t`Try again.`)),
   });
+
+  const deleteCollection = useSave({
+    save: async (id: string, send) => {
+      await send("collections/archive", { collectionId: id, archived: true });
+    },
+    stale: [listRead.queryKey, rpcQuery("pins/list", {}).queryKey.slice(0, -1)],
+    onSaved: (_saved, deletedId) => {
+      if (!focusedRef.current || currentCollectionIdRef.current !== deletedId) return;
+      setLeavingCollectionId(deletedId);
+      if (router.canGoBack()) router.back();
+      else router.replace("/collections");
+    },
+    onFailed: (cause) => Alert.alert(t`Could not delete list`, errorText(cause, t`Try again.`)),
+  });
+
+  function confirmDeleteCollection(col: Collection) {
+    if (deleteCollection.pending || leavingCollectionId === col.id) return;
+    Alert.alert(t`Delete list?`, t`This removes the list and its records from CRM.`, [
+      { text: t`Cancel`, style: "cancel" },
+      {
+        text: t`Delete`,
+        style: "destructive",
+        onPress: () => deleteCollection.run(col.id),
+      },
+    ]);
+  }
 
   useScreenHeader({
     title: activeCollection?.name ?? t`CRM`,
@@ -111,12 +139,31 @@ export default function CollectionsScreen() {
       : activeCollection
         ? [
             {
-              kind: "icon",
-              label: activeCollection.pinned ? t`Unpin` : t`Pin`,
-              symbol: activeCollection.pinned ? "pin.slash" : "pin",
-              disabled: togglePin.pending,
-              onPress: () => togglePin.run(activeCollection),
-              Fallback: HeaderPinButtonFallback,
+              kind: "menu",
+              label: t`List options`,
+              symbol: "ellipsis.circle",
+              items: [
+                {
+                  id: "pin",
+                  label: activeCollection.pinned ? t`Unpin from sidebar` : t`Pin to sidebar`,
+                },
+                ...(canDeleteCollection
+                  ? [
+                      {
+                        id: "delete",
+                        label: t`Delete list`,
+                        destructive: true,
+                      },
+                    ]
+                  : []),
+              ],
+              onSelect: (id) => {
+                if (id === "pin" && !togglePin.pending) togglePin.run(activeCollection);
+                if (id === "delete" && canDeleteCollection) {
+                  confirmDeleteCollection(activeCollection);
+                }
+              },
+              Fallback: HeaderMoreMenuFallback,
             },
             {
               kind: "icon",
@@ -140,7 +187,7 @@ export default function CollectionsScreen() {
   if (listQuery.isPending && !listQuery.data) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator />
+        <LoadingIndicator />
       </View>
     );
   }
@@ -175,18 +222,16 @@ export default function CollectionsScreen() {
             />
           }
           ListEmptyComponent={
-            <View style={styles.empty}>
-              <Text style={styles.emptyTitle}>{t`No CRM lists yet`}</Text>
-              <Text style={styles.emptyBody}>
-                {t`Create a list for contacts, deals, projects, or anything your bots track.`}
-              </Text>
-              <NativeActionButton
-                label={t`New list`}
-                fill={false}
-                onPress={() => setCreatingList(true)}
-                style={styles.emptyAction}
-              />
-            </View>
+            <EmptyState
+              title={t`No CRM lists yet`}
+              action={{
+                label: t`New list`,
+                prominence: "primary",
+                onPress: () => setCreatingList(true),
+              }}
+            >
+              <AskBotButton prompt={t`Create a CRM list for `} />
+            </EmptyState>
           }
           renderItem={({ item }) => (
             <Pressable
@@ -208,12 +253,7 @@ export default function CollectionsScreen() {
                 </Text>
                 <Text style={styles.rowMeta}>{t`${item.recordCount ?? 0} records`}</Text>
               </View>
-              <NativeSymbol
-                ios="chevron.right"
-                android="chevron-forward"
-                size={15}
-                color={native.tertiaryLabel}
-              />
+              <Chevron />
             </Pressable>
           )}
         />
@@ -266,18 +306,22 @@ export default function CollectionsScreen() {
         ListEmptyComponent={
           recordsQuery.isPending ? (
             <View style={styles.empty}>
-              <ActivityIndicator />
+              <LoadingIndicator />
             </View>
           ) : (
-            <View style={styles.empty}>
-              <Text style={styles.emptyTitle}>{t`No records yet`}</Text>
-              <NativeActionButton
-                label={t`New record`}
-                fill={false}
-                onPress={() => setEditingRecord("new")}
-                style={styles.emptyAction}
+            <EmptyState
+              title={t`No records yet`}
+              action={{
+                label: t`New record`,
+                prominence: "primary",
+                onPress: () => setEditingRecord("new"),
+              }}
+            >
+              <AskBotButton
+                conversationMode={activeCollection.memberUserId ? "private" : "shared"}
+                prompt={t`Add records to the "${activeCollection.name}" CRM list: `}
               />
-            </View>
+            </EmptyState>
           )
         }
         renderItem={({ item }) => {
@@ -301,12 +345,7 @@ export default function CollectionsScreen() {
                   </Text>
                 ) : null}
               </View>
-              <NativeSymbol
-                ios="chevron.right"
-                android="chevron-forward"
-                size={15}
-                color={native.tertiaryLabel}
-              />
+              <Chevron />
             </Pressable>
           );
         }}

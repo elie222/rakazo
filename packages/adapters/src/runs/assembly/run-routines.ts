@@ -23,7 +23,6 @@ import {
   SpaceDeletionInProgressError,
   spaceTakesWork,
   THREAD_LOCK_TRANSACTION_OPTIONS,
-  TransactionConflictError,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { routineRunModelPin } from "../../models/model-selection.js";
@@ -483,111 +482,75 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
   }
   let retry: { id: string; taskId: string } | null;
   try {
-    // A Page retry locks the chat, which a busy turn can hold past the default budget.
-    retry = await deps.prisma.$transaction(
-      async (tx) => {
-        if (!(await spaceTakesWork(tx, failed.spaceId))) throw new SpaceDeletionInProgressError();
-        if (failed.startedFromPage) {
-          // Keep the original chat open through insert. A bot being removed may hold the bot
-          // row while waiting on this thread, so the retry must not wait for that bot row.
-          const [thread] = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM threads WHERE id = ${failed.threadId} AND "spaceId" = ${failed.spaceId}
-          FOR KEY SHARE
-        `;
-          if (!thread) return null;
-          const [bot] = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM bots WHERE id = ${failed.botId} AND "spaceId" = ${failed.spaceId} AND "archivedAt" IS NULL
-          FOR SHARE SKIP LOCKED
-        `;
-          if (!bot) {
-            const stillPresent = await tx.bot.findFirst({
-              where: { id: failed.botId, spaceId: failed.spaceId, archivedAt: null },
-              select: { id: true },
-            });
-            if (stillPresent) throw new TransactionConflictError("The bot is changing. Try again.");
-            return null;
-          }
-        }
-        // Claim the still-eligible routine without changing its state. One-shot routines
-        // may already be inactive; match their crons so an edit cannot revive a paused routine.
-        const claimed = await tx.routine.updateMany({
-          where: {
-            id: failed.routineId!,
-            userId: failed.userId,
-            active: routine.active,
-            ...(!routine.active ? { crons: { equals: routine.crons } } : {}),
-            bot: { archivedAt: null },
-          },
-          data: { active: routine.active },
-        });
-        if (claimed.count !== 1) return null;
-        const laterRun = await tx.run.findFirst({
-          where: { routineId: failed.routineId!, createdAt: { gt: failed.createdAt } },
-          select: { id: true },
-        });
-        if (laterRun) return null;
-        const targetThread = await tx.thread.findFirst({
-          where: {
-            id: failed.threadId,
-            spaceId: failed.spaceId,
-            OR: [
-              {
-                botId: failed.botId,
-                ...(failed.startedFromPage ? { bot: { conversationMode: "shared" } } : {}),
+    retry = await deps.prisma.$transaction(async (tx) => {
+      if (!(await spaceTakesWork(tx, failed.spaceId))) throw new SpaceDeletionInProgressError();
+      // Claim the still-eligible routine without changing its state. One-shot routines
+      // may already be inactive; match their crons so an edit cannot revive a paused routine.
+      const claimed = await tx.routine.updateMany({
+        where: {
+          id: failed.routineId!,
+          userId: failed.userId,
+          active: routine.active,
+          ...(!routine.active ? { crons: { equals: routine.crons } } : {}),
+          bot: { archivedAt: null },
+        },
+        data: { active: routine.active },
+      });
+      if (claimed.count !== 1) return null;
+      const laterRun = await tx.run.findFirst({
+        where: { routineId: failed.routineId!, createdAt: { gt: failed.createdAt } },
+        select: { id: true },
+      });
+      if (laterRun) return null;
+      const targetThread = await tx.thread.findFirst({
+        where: {
+          id: failed.threadId,
+          spaceId: failed.spaceId,
+          OR: [
+            { botId: failed.botId },
+            {
+              group: {
+                archivedAt: null,
+                members: { some: { botId: failed.botId } },
               },
-              {
-                memberBotId: failed.botId,
-                memberUserId: failed.userId,
-                memberBot: { conversationMode: "private" },
-              },
-              {
-                group: {
-                  archivedAt: null,
-                  members: { some: { botId: failed.botId } },
-                },
-              },
-            ],
-          },
-          select: { id: true },
-        });
-        if (!targetThread) return null;
-        const retryTask = await tx.task.create({
-          data: {
-            spaceId: failed.spaceId,
-            botId: failed.botId,
-            threadId: failed.threadId,
-            userId: failed.userId,
-            prompt: task.prompt,
-            status: "queued",
-          },
-        });
-        return tx.run.create({
-          data: {
-            spaceId: failed.spaceId,
-            botId: failed.botId,
-            threadId: failed.threadId,
-            taskId: retryTask.id,
-            userId: failed.userId,
-            status: "queued",
-            trigger: "routine",
-            routineId: failed.routineId,
-            retryOfRunId: failed.id,
-            routineRecentHistoryOnly: failed.routineRecentHistoryOnly,
-            routineItemsDisabled: failed.routineItemsDisabled,
-            startedFromPage: failed.startedFromPage,
-            ...(failed.modelPinned
-              ? {
-                  modelProvider: failed.modelProvider,
-                  modelId: failed.modelId,
-                  thinkingLevel: failed.thinkingLevel,
-                  modelPinned: true,
-                }
-              : {}),
-          },
-        });
-      },
-      failed.startedFromPage ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
-    );
+            },
+          ],
+        },
+        select: { id: true },
+      });
+      if (!targetThread) return null;
+      const retryTask = await tx.task.create({
+        data: {
+          spaceId: failed.spaceId,
+          botId: failed.botId,
+          threadId: failed.threadId,
+          userId: failed.userId,
+          prompt: task.prompt,
+          status: "queued",
+        },
+      });
+      return tx.run.create({
+        data: {
+          spaceId: failed.spaceId,
+          botId: failed.botId,
+          threadId: failed.threadId,
+          taskId: retryTask.id,
+          userId: failed.userId,
+          status: "queued",
+          trigger: "routine",
+          routineId: failed.routineId,
+          retryOfRunId: failed.id,
+          ...(failed.modelPinned
+            ? {
+                modelProvider: failed.modelProvider,
+                modelId: failed.modelId,
+                thinkingLevel: failed.thinkingLevel,
+                modelPinned: true,
+              }
+            : {}),
+        },
+      });
+    });
   } catch (error) {
     // retryOfRunId is unique: another delivery of this job already queued the retry.
     if (isUniqueViolation(error)) return;

@@ -33,6 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  Alert,
   Keyboard,
   Linking,
   ScrollView,
@@ -57,6 +58,7 @@ import { MenuPicker } from "../../components/ui/menu-picker";
 import type { MobileMe, MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { useSubscriptionSignIn } from "../../lib/auth/use-subscription-sign-in";
+import { useSideInsets } from "../../lib/layout/side-insets";
 import {
   MODEL_CONNECT_TIMEOUT_MS,
   modelConnectionRequest,
@@ -75,6 +77,7 @@ type FeedbackAnchor = "model" | "connection";
 
 /** Connects or manages one provider for the model list that opened it. */
 export default function ModelConnection() {
+  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createModelsStyles);
   const router = useRouter();
   const { requestId = "" } = useLocalSearchParams<{ requestId?: string }>();
@@ -94,7 +97,9 @@ export default function ModelConnection() {
   const [me, setMe] = useState<MobileMe | null>(null);
   const provider = request?.provider ?? "";
   // The provider whose optional personal-key form is open.
-  const [ownKeyProvider, setOwnKeyProvider] = useState<string | null>(null);
+  const [ownKeyProvider, setOwnKeyProvider] = useState<string | null>(
+    request?.auth === "key" ? request.provider : null,
+  );
   const [modelId, setModelId] = useState("");
   const [enabledModelIds, setEnabledModelIds] = useState<string[]>([]);
   const [apiKey, setApiKey] = useState("");
@@ -139,7 +144,6 @@ export default function ModelConnection() {
     {
       request: (input) =>
         rpc("models/probeOpenAiCompatible", input, { timeoutMs: MODEL_CONNECT_TIMEOUT_MS }),
-      onModels: (models) => setModelId((current) => current.trim() || models[0] || ""),
       errorMessage: (err) => connectionErrorText(err, t`Could not reach this model server`),
     },
   );
@@ -300,7 +304,6 @@ export default function ModelConnection() {
   const selectedProviderLabel = credential
     ? modelConnectionNames(selectedEntry, credential).connectionName
     : (endpointPreset?.name ?? providerDisplayName(selectedEntry));
-  useScreenHeader({ title: selectedProviderLabel || undefined });
   const { needsRouting, needsGateway, needsProject, routingReady } = modelRoutingForm(
     selected?.routingFields,
     {
@@ -321,13 +324,17 @@ export default function ModelConnection() {
     id: (id) => id,
     selectedIds: [modelId, ...enabledModelIds],
   });
-  const acceptsKey = selected?.auth !== "oauth" && selected?.auth !== "cli";
+  const acceptsKey =
+    selected?.auth !== "oauth" &&
+    selected?.auth !== "cli" &&
+    (Boolean(credential) || request?.auth !== "sign-in");
   const isCli = selected?.auth === "cli";
   const onCliModelsLoaded = useCallback((ids: string[], defaultModelId?: string) => {
     setEnabledModelIds(ids);
     setModelId((current) => pickCliModelId(ids, current, defaultModelId));
   }, []);
-  const subscriptionSignIn = selected?.signIn !== undefined;
+  const subscriptionSignIn =
+    selected?.signIn !== undefined && (Boolean(credential) || request?.auth !== "key");
   const busy = pending !== null || oauthPending;
   const openAiCompatibleReady = compatibleConnectionReady({
     apiKey,
@@ -342,6 +349,18 @@ export default function ModelConnection() {
   const gatewayDirty =
     modelRoutingDirty({ accountId, gatewayId, projectId, region }, credential) || retentionDirty;
   const gatewayOnlySave = (needsRouting || retentionDirty) && Boolean(credential) && !apiKey.trim();
+  useScreenHeader({
+    title: selectedProviderLabel || undefined,
+    action:
+      isOpenAiCompatible && selected
+        ? {
+            label: t`Save`,
+            disabled: !openAiCompatibleReady,
+            busy,
+            onPress: () => void connectKey(),
+          }
+        : null,
+  });
 
   function updateBaseUrl(nextBaseUrl: string) {
     setBaseUrl(nextBaseUrl);
@@ -457,9 +476,10 @@ export default function ModelConnection() {
         });
       }
     } catch (err) {
-      publishFeedback("connection", {
-        error: connectionErrorText(err, t`Could not connect this provider`),
-      });
+      const message = connectionErrorText(err, t`Could not connect this provider`);
+      // The compatible form saves from the header, out of sight of its message.
+      if (isOpenAiCompatible) Alert.alert(message);
+      publishFeedback("connection", { error: message });
     } finally {
       setPending(null);
     }
@@ -878,6 +898,7 @@ export default function ModelConnection() {
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
       <ScrollView
+        style={sideInsets}
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
         keyboardDismissMode="on-drag"
@@ -887,12 +908,6 @@ export default function ModelConnection() {
           isOpenAiCompatible ? (
             <>
               {compatConfig}
-              <NativeActionButton
-                disabled={busy || !openAiCompatibleReady}
-                label={pending === "connect" ? t`Saving…` : t`Save`}
-                onPress={() => void connectKey()}
-                style={{ marginTop: 12 }}
-              />
               {feedback}
               {modelList}
               {disconnectButton}

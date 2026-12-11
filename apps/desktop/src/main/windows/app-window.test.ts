@@ -168,7 +168,45 @@ describe("legacy session probe", () => {
     await vi.advanceTimersByTimeAsync(0);
   });
 
-  it("keeps an isolated partition that already has cookies when the probe times out", async () => {
+  it("keeps an isolated partition that already has cookies without opening a probe window", async () => {
+    state.partitioned.cookies.get.mockResolvedValue([{ name: "session" }]);
+
+    await expect(resolveSessionForTarget(TARGET)).resolves.toEqual(isolatedChoice());
+    expect(state.probes).toHaveLength(0);
+    expect(state.partitioned.cookies.get).toHaveBeenCalledWith({ url: ORIGIN });
+    expect(state.fromPartition).toHaveBeenCalledOnce();
+    expect(state.fromPartition).toHaveBeenCalledWith(serverPartition());
+    expect(state.writeFile).toHaveBeenCalledOnce();
+    expect(state.writeFile).toHaveBeenCalledWith(
+      expect.stringContaining("isolated-partition-"),
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      "utf8",
+    );
+    expect(desktop.liveProbeWindows).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("re-checks isolated partition cookies on probe timeout if cookies arrive mid-probe", async () => {
+    state.partitioned.cookies.get
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ name: "session" }]);
+    const pending = resolveSessionForTarget(TARGET);
+    const probe = await openProbe();
+
+    await vi.advanceTimersByTimeAsync(PROBE_TIMEOUT_MS);
+
+    await expect(pending).resolves.toEqual(isolatedChoice());
+    expect(state.partitioned.cookies.get).toHaveBeenCalledTimes(2);
+    expect(state.writeFile).not.toHaveBeenCalled();
+    expect(probe.destroy).toHaveBeenCalledOnce();
+    expect(desktop.liveProbeWindows).toBe(0);
+
+    state.load?.reject(new Error("ERR_ABORTED"));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("keeps an isolated partition that already has cookies when default cookies fail and the probe times out", async () => {
+    state.defaultSession.cookies.get.mockRejectedValue(new Error("profile locked"));
     state.partitioned.cookies.get.mockResolvedValue([{ name: "session" }]);
     const pending = resolveSessionForTarget(TARGET);
     const settled = track(pending);
@@ -264,8 +302,8 @@ describe("legacy session probe", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     await expect(pending).resolves.toEqual(isolatedChoice());
-    expect(state.partitioned.cookies.get).not.toHaveBeenCalled();
-    expect(state.fromPartition).toHaveBeenCalledOnce();
+    expect(state.partitioned.cookies.get).toHaveBeenCalledOnce();
+    expect(state.partitioned.cookies.get).toHaveBeenCalledWith({ url: ORIGIN });
     expect(state.writeFile).not.toHaveBeenCalled();
     expect(probe.webContents.stop).toHaveBeenCalledOnce();
     expect(probe.destroy).toHaveBeenCalledOnce();
@@ -273,7 +311,7 @@ describe("legacy session probe", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("records the legacy flag when the probe finds storage", async () => {
+  it("records the legacy flag when the probe finds persistent storage (and ignores sessionStorage)", async () => {
     const pending = resolveSessionForTarget(TARGET);
     const probe = await openProbe();
     probe.webContents.executeJavaScript.mockResolvedValueOnce(true);
@@ -281,13 +319,15 @@ describe("legacy session probe", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     await expect(pending).resolves.toEqual(defaultChoice);
+    expect(probe.webContents.executeJavaScript).toHaveBeenCalledWith(
+      expect.not.stringContaining("sessionStorage"),
+    );
     expect(state.writeFile).toHaveBeenCalledOnce();
     expect(state.writeFile).toHaveBeenCalledWith(
       legacyFlagPath(),
       expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       "utf8",
     );
-    expect(state.fromPartition).not.toHaveBeenCalled();
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
@@ -301,9 +341,14 @@ describe("legacy session probe", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     await expect(pending).resolves.toEqual(isolatedChoice());
-    expect(state.partitioned.cookies.get).not.toHaveBeenCalled();
-    expect(state.fromPartition).toHaveBeenCalledOnce();
-    expect(state.writeFile).not.toHaveBeenCalled();
+    expect(state.partitioned.cookies.get).toHaveBeenCalledOnce();
+    expect(state.partitioned.cookies.get).toHaveBeenCalledWith({ url: ORIGIN });
+    expect(state.writeFile).toHaveBeenCalledOnce();
+    expect(state.writeFile).toHaveBeenCalledWith(
+      expect.stringContaining("isolated-partition-"),
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      "utf8",
+    );
     expect(probe.webContents.stop).toHaveBeenCalledOnce();
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);

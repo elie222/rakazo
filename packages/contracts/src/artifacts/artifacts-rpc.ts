@@ -39,6 +39,7 @@ import {
   SaveCollectionRecordInput,
   UpdateCollectionInput,
 } from "./collections.js";
+import { ImageMarksSchema } from "./image-markup.js";
 import {
   CreateMailLabelInput,
   DeleteMailLabelInput,
@@ -143,6 +144,20 @@ export const artifactsRpc = {
       .output(ArtifactSchema),
     get: oc.input(threadTarget.and(z.object({ artifactId: Id }))).output(ArtifactWithContentSchema),
     getById: oc.input(z.object({ artifactId: Id })).output(ArtifactWithContentSchema),
+    /** A copy of a chat picture with these marks drawn on it, kept beside the original. */
+    markUp: oc
+      .input(
+        threadTarget.and(
+          z.object({
+            artifactId: Id,
+            marks: ImageMarksSchema,
+            clientNonce: z.string().min(1).max(200).refine(hasNoNulByte, NO_NUL_MESSAGE),
+            /** The chat the client shows; refused when the bot's chat for this person moved. */
+            expectedThreadId: Id.optional(),
+          }),
+        ),
+      )
+      .output(ArtifactSchema),
     remove: oc.input(z.object({ artifactId: Id })).output(z.object({ ok: z.literal(true) })),
   },
   /** Review pages the caller owns or has been granted access to. */

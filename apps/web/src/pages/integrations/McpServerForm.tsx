@@ -26,12 +26,12 @@ import {
   Toggle,
 } from "@rakazo/ui-web";
 import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
-import { ChevronLeft, X } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { AgentAccess } from "../../components/integrations/agent-access";
 import { AgentAccessControl } from "../../components/integrations/agent-access";
 import {
-  McpOAuthIssuerLink,
+  McpOAuthClientLinks,
   McpRedirectUriField,
 } from "../../components/integrations/McpOAuthClientSetup";
 import { mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
@@ -258,7 +258,7 @@ export function McpServerForm({
             disabled={saving}
             onClick={onBack}
           >
-            <ChevronLeft />
+            <ArrowLeft className="rtl:rotate-180" />
           </Button>
         ) : null}
         <SectionHeading variant="heading">
@@ -595,7 +595,7 @@ export function McpOAuthClientFields({
         id="mcp-oauth-redirect-uri"
         value={redirectUri ?? mcpOAuthRedirectUri()}
       />
-      <McpOAuthIssuerLink hint={mcpOAuthIssuerHint(authorizationServer)} />
+      <McpOAuthClientLinks hint={mcpOAuthIssuerHint(authorizationServer)} />
       <Field>
         <FieldLabel htmlFor="mcp-oauth-client-id">
           <Trans>OAuth client ID (optional)</Trans>

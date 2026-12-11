@@ -1478,6 +1478,10 @@ it("opens the Ollama preset with a required key and saves a compatible connectio
     expect(models.probeOpenAiCompatible).toHaveBeenCalledWith(
       expect.objectContaining({ baseUrl: "https://ollama.com/v1", apiKey: "fake-fixture-key" }),
     );
+    // Nothing is chosen for the user: Save waits for a model.
+    expect(buttons(view.container, "Save")[0]!.disabled).toBe(true);
+    await click(view.container.querySelector('[role="combobox"][aria-label="Models from server"]'));
+    await choose("fixture-model");
     await click(buttons(view.container, "Save")[0]);
     expect(models.connect).toHaveBeenCalledWith(
       expect.objectContaining({

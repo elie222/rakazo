@@ -71,6 +71,9 @@ export const UK_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Не вдалося зв'язатися із сервером оновлень.",
   "Allow local computer access?": "Дозволити доступ до локального комп'ютера?",
   "Allow bots to use this computer?": "Дозволити ботам використовувати цей комп'ютер?",
+  "Let a bot browse through this computer?":
+    "Дозволити боту переглядати вебсайти через цей комп’ютер?",
+  "Approved sites": "Дозволені сайти",
   Cancel: "Скасувати",
   Allow: "Дозволити",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":

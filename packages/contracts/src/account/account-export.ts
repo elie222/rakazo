@@ -1,5 +1,4 @@
 import * as z from "zod";
-import { PAGE_ROUTINE_KEY } from "../artifacts/page-abilities.js";
 import { PageIconColorSchema, PageSourceSchema, PageTitleSchema } from "../artifacts/pages.js";
 import { BotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
@@ -221,7 +220,6 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("routine"),
     id: Id,
-    pageActionId: z.string().regex(PAGE_ROUTINE_KEY).optional(),
     botId: Id,
     threadId: Id.nullable(),
     name: z.string(),

@@ -141,8 +141,7 @@ export default function OrganizationMembersScreen() {
   }
 
   const canManage = members?.canManage === true;
-  // compat-shim(after v0.23.0): an older server sends no allowed domains and cannot edit them.
-  const allowedDomains = members?.allowedDomains;
+  const allowedDomains = members?.allowedDomains ?? [];
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"

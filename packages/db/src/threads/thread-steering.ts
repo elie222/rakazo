@@ -19,7 +19,7 @@ import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
 import { spacePaused } from "../spaces/space-pause.js";
 import { appendEventInTransaction } from "./events.js";
 import { mayBeChannelMessage, readMessageBlocks, storedMessageBlocks } from "./message-blocks.js";
-import { createThreadMessageInTransaction } from "./messages.js";
+import { createThreadMessageInTransaction, findNewerReplyInput } from "./messages.js";
 
 export interface ClaimSteeringInput {
   threadId: string;
@@ -304,9 +304,9 @@ export async function settleFailedRunSteering(
   ) {
     return false;
   }
-  const newer = await tx.message.findFirst({
-    where: { threadId: input.threadId, role: "user", seq: { gt: sourceMessage.seq } },
-    select: { id: true },
+  const newer = await findNewerReplyInput(tx, {
+    threadId: input.threadId,
+    afterSeq: sourceMessage.seq,
   });
   return !newer;
 }
@@ -489,14 +489,12 @@ export async function handQueuedRunToWorkingRun(
           threadId: true,
           taskId: true,
           userId: true,
-          startedFromPage: true,
           routine: { select: { watch: true } },
         },
       });
       // Only a saved schedule's own instructions: a watch's note quotes what it read, and other
       // routine-trigger turns, such as check-ins, run with tools of their own.
-      // A Page confirmation starts its own run, never instructions in another turn.
-      if (!queued?.routine || queued.routine.watch !== null || queued.startedFromPage) return null;
+      if (!queued?.routine || queued.routine.watch !== null) return null;
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${queued.threadId} FOR UPDATE`;
       const candidates = await tx.run.findMany({
         where: {

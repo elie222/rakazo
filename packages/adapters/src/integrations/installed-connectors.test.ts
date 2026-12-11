@@ -29,6 +29,13 @@ describe("MCP source presets", () => {
     });
   });
 
+  it("installs a public preset without a credential", () => {
+    expect(applyMcpSourcePreset("ignored", { preset: "deepwiki" })).toEqual({
+      source: "https://mcp.deepwiki.com/mcp",
+      config: { preset: "deepwiki", auth: { type: "none" } },
+    });
+  });
+
   it("stores an unknown preset id as custom", () => {
     expect(
       applyMcpSourcePreset("https://mine.example/mcp", { preset: "not-offered" }).config,

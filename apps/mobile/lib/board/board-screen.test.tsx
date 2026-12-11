@@ -40,17 +40,24 @@ vi.mock("../settings/back-to-settings", () => ({ useBackToSettings: () => undefi
 vi.mock("react-native", () => ({
   ActivityIndicator: () => createElement("div", { role: "progressbar" }),
   Alert: { alert: state.alert },
-  Platform: { OS: "android" },
+  Platform: {
+    OS: "android",
+    select: <T,>(values: { android?: T; default?: T }) => values.android ?? values.default,
+  },
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: <T,>(factory: () => T) => factory(),
 }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../../components/bots/ask-bot-button", () => ({
+  AskBotButton: () => null,
+}));
 vi.mock("../../components/native/header-filter-menu", () => ({
   HeaderAddButtonFallback: () => null,
   HeaderFilterMenuFallback: () => null,

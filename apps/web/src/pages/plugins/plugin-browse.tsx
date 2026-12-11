@@ -15,6 +15,7 @@ import {
   isRecommendedPlugin,
   managedAppFor,
   OTHER_PLUGINS,
+  presetsOutsideCatalog,
   publicMcpCatalogQuery,
 } from "@rakazo/core";
 import { Button, SectionHeading, Spinner } from "@rakazo/ui-web";
@@ -91,8 +92,9 @@ export function PluginBrowse({
   const presets =
     category || !directReady
       ? []
-      : browseMcpPresets(sourcePresets, term).filter(
-          ({ name }) => !managedNames.has(name.toLowerCase()),
+      : presetsOutsideCatalog(
+          browseMcpPresets(sourcePresets, term, { catalogEmpty: catalogLoaded && !catalog.length }),
+          catalog,
         );
   const remoteMatches =
     searchingPublic && publicCatalog.data
