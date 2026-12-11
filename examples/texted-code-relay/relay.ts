@@ -144,15 +144,32 @@ async function signedRequest(
     redirect: "error",
     signal,
   });
-  const text = await response.text();
-  if (response.status !== 200 || text.length > ANSWER_MAX_BYTES) return { status: response.status };
+  if (response.status !== 200) {
+    await response.body?.cancel();
+    return { status: response.status };
+  }
+  const text = await boundedText(response);
+  if (text === undefined) throw new Error("The answer was too large.");
   // An answer this server's key did not sign, for this request and this relay, is ignored.
-  const json = JSON.parse(text) as Record<string, unknown>;
-  const signature = response.headers.get("x-tcr-sig") ?? "";
   const serverKey = Buffer.from(config.serverKey, "base64url");
-  if (!answerSigned(serverKey, nonce, text, signature) || json.relayId !== config.relayId)
+  const signed = answerSigned(serverKey, nonce, text, response.headers.get("x-tcr-sig") ?? "");
+  const json = signed ? (JSON.parse(text) as Record<string, unknown>) : undefined;
+  if (!json || json.relayId !== config.relayId)
     throw new Error("The answer was not signed by the paired server.");
   return { status: 200, json };
+}
+
+/** An answer's text, read only up to ANSWER_MAX_BYTES whatever length it declares. */
+async function boundedText(response: Response): Promise<string | undefined> {
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  for await (const chunk of response.body ?? []) {
+    bytes += chunk.byteLength;
+    // Leaving the loop cancels the rest of the answer.
+    if (bytes > ANSWER_MAX_BYTES) return undefined;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 let windows: Window[] = [];

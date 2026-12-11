@@ -60,7 +60,7 @@ async function serving(windows: Window[]) {
   const relayId = "relay-test";
   const asked = deferred();
   const delivered = deferred<Record<string, unknown>>();
-  let pending: ((json: Record<string, unknown>) => void) | undefined;
+  let pending: { res: ServerResponse; nonce: string } | undefined;
   let asks = 0;
   const answer = (res: ServerResponse, nonce: string, json: Record<string, unknown>) => {
     const body = JSON.stringify({ relayId, ...json });
@@ -84,7 +84,7 @@ async function serving(windows: Window[]) {
         return answer(res, nonce, { status: "filled" });
       }
       // Each ask for the cards is answered once the test lets it.
-      pending = (json) => answer(res, nonce, json);
+      pending = { res, nonce };
       asks += 1;
       asked.resolve();
     });
@@ -115,9 +115,16 @@ async function serving(windows: Window[]) {
     output,
     delivered: delivered.promise,
     release: (json: Record<string, unknown> = { enabled: true, windows }) => {
-      const answerAsk = pending;
+      const ask = pending;
       pending = undefined;
-      answerAsk?.(json);
+      if (ask) answer(ask.res, ask.nonce, json);
+    },
+    /** Answers the waiting ask with `bytes` bytes, sent with no declared length. */
+    flood: (bytes: number) => {
+      const ask = pending;
+      pending = undefined;
+      ask?.res.writeHead(200, { "content-type": "application/json" });
+      ask?.res.end("x".repeat(bytes));
     },
     asks: () => asks,
     text: (text: string) =>
@@ -191,6 +198,20 @@ describe("the example relay serving", () => {
     relay.release();
     relay.text(["Your code is 482913", "", "@login.example.test #482913"].join("\n"));
     expect(await relay.delivered).toMatchObject({ cardId: "card-1", method: "origin_bound" });
+  }, 20_000);
+
+  it("reads no more of an answer than its limit, and asks again", async () => {
+    const relay = await serving([
+      card("card-1", "https://login.example.test", -MINUTE, 10 * MINUTE),
+    ]);
+    relay.flood(1024 * 1024);
+    await vi.waitFor(() => expect(relay.output()).toContain("The answer was too large"), {
+      timeout: 10_000,
+    });
+    await vi.waitFor(() => expect(relay.asks()).toBe(2), { timeout: 10_000 });
+    relay.release();
+    relay.text("Your sign-in code is 482913");
+    expect(await relay.delivered).toMatchObject({ cardId: "card-1", code: "482913" });
   }, 20_000);
 
   it("keeps a site-bound code for a page embedded from another host", async () => {
