@@ -872,6 +872,8 @@ export function createRepos(
       // the team one is the Space's.
       const updated = await withTransactionRetry(() =>
         prisma.$transaction(async (tx) => {
+          // The policy's lock before any bot or computer row: see assertCanChangeBotInTransaction.
+          await lockSpacePolicy(tx, actor.spaceId);
           const computer = await ensureComputerRecord(tx, {
             mode,
             spaceId: actor.spaceId,

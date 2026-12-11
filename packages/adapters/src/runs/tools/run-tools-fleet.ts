@@ -1,7 +1,9 @@
 import { BotSettingsValuesSchema } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import {
   appendEventInTransaction,
   canChangeBot,
+  canChangeLockedBot,
   canManageBotConversationMode,
   commitBotUpdate,
   createSpaceForMember,
@@ -95,6 +97,13 @@ async function archiveBot(ctx: RunContext, call: ToolCall) {
   return result;
 }
 
+const NOT_YOURS_ERROR = "Only this bot's creator or a Space owner can change this bot's settings.";
+
+/** Who a run changes its own bot as: the member whose private chat it is, else who started it. */
+function ownBotActor(ctx: RunContext) {
+  return { spaceId: ctx.run.spaceId, userId: ctx.privateMemberUserId ?? ctx.run.userId };
+}
+
 /** Writes this bot's instructions quietly; earlier versions stay restorable in its settings. */
 async function commitOwnInstructions(
   ctx: RunContext,
@@ -119,6 +128,8 @@ async function commitOwnInstructions(
     if (!mayOpenModelStream(live, ctx.workerId, ctx.fence, context.signal.aborted)) {
       throw new Error("Instruction update run is no longer active.");
     }
+    // Asked again under the policy's lock, so a change the owner just made to it holds.
+    if (!(await canChangeLockedBot(tx, ownBotActor(ctx), botId))) return { error: NOT_YOURS_ERROR };
     let undoVersionId: string | null;
     try {
       undoVersionId = await writeBotInstructions(tx, {
@@ -288,7 +299,7 @@ export const fleetTools: ToolHandlers = {
     // owner changes them, from a private chat or a group chat alike. A Space's policy can hold a
     // shared bot to the same.
     const member = ctx.privateMemberUserId;
-    const actor = { spaceId: run.spaceId, userId: member ?? run.userId };
+    const actor = ownBotActor(ctx);
     const allowed = await (member
       ? canManageBotConversationMode(deps.prisma, actor, bot)
       : canChangeBot(deps.prisma, actor, bot));
@@ -296,12 +307,11 @@ export const fleetTools: ToolHandlers = {
       call.finish({
         error: member
           ? "Only this bot's creator or a Space owner can change it from a private chat."
-          : "Only this bot's creator or a Space owner can change this bot's settings.",
+          : NOT_YOURS_ERROR,
       });
     // A Space that keeps members to their own bots still lets them read a shared bot's settings.
     if (!allowed && (member || isPrivateBot(bot))) return refused();
     if (argumentGiven(args.bot_id)) {
-      if (!allowed) return refused();
       if (
         args.settings !== undefined &&
         call.nextApprovedTool !== call.name &&
@@ -412,7 +422,7 @@ export const fleetTools: ToolHandlers = {
     );
     // The profile goes first, so a rejected field leaves everything else unchanged for a retry.
     const updated = Object.values(profile).some(argumentGiven)
-      ? await updateOwnBotFromTool(deps, run, thread.id, bot, profile, context)
+      ? await updateOwnBotFromTool(deps, run, thread.id, bot, profile, context, actor)
       : undefined;
     if (updated && "error" in updated) return call.finish(updated);
     const settingsChanged = Object.entries(settings.data).some(
@@ -426,11 +436,14 @@ export const fleetTools: ToolHandlers = {
           spaceId: run.spaceId,
           threadId: thread.id,
           botId: bot.id,
+          actor,
           emitBotUpdated: true,
           expectedSettings: before,
           data: { ...settings.data, ...botSettingsData(workSettings.patch) },
         });
       } catch (error) {
+        if (error instanceof ClientError && error.kind === "FORBIDDEN")
+          return call.finish({ error: NOT_YOURS_ERROR });
         if (!isRecordNotFound(error)) throw error;
         return call.finish({ error: "Your settings changed meanwhile; read them and try again." });
       }

@@ -773,7 +773,7 @@ export function botsRoutes(ctx: RouterContext) {
           select: { botId: true },
         });
         const botIds = members.map((member) => member.botId);
-        await resumeRoutinesAfterRestore(deps, context.actor.userId, botIds);
+        await resumeRoutinesAfterRestore(deps, context.actor.userId, botIds, context.actor);
         await templateListingChanged(await anySharedAsTemplate(deps.prisma, botIds));
         return { ok: true as const };
       }),

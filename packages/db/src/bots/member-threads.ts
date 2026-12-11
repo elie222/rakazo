@@ -239,13 +239,28 @@ export async function assertCanChangeLockedBot(
   botId: string,
   modeChange = false,
 ) {
+  if (!modeChange) await lockSpacePolicy(tx, actor.spaceId);
   const bot = await lockBotForSettings(tx, actor, botId);
-  await assertCanChangeBotInTransaction(tx, actor, bot, { modeChange });
+  await assertCanChangeBot(tx, actor, bot, { modeChange });
+}
+
+/** As assertCanChangeLockedBot, answering instead of refusing. */
+export async function canChangeLockedBot(
+  tx: Prisma.TransactionClient,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  botId: string,
+): Promise<boolean> {
+  await lockSpacePolicy(tx, actor.spaceId);
+  return canChangeBot(tx, actor, await lockBotForSettings(tx, actor, botId));
 }
 
 /**
  * The check for a transaction that goes on to write the bot. When the answer rests on the Space's
  * policy it holds that policy too, so the write lands wholly before a save of it or wholly after.
+ *
+ * Lock order: the policy's lock comes before any bot row. A save holds it exclusively and locks
+ * no bot, so a writer that took a bot row first could wait behind a queued save while another
+ * writer, holding the shared lock, waits for that row.
  */
 export async function assertCanChangeBotInTransaction(
   tx: Prisma.TransactionClient,

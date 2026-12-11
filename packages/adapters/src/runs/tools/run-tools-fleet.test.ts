@@ -191,10 +191,18 @@ describe("update_bot", () => {
 
   it("holds a shared bot to the same rule once the Space keeps members to their own bots", async () => {
     const shared = { userId: "member-1", conversationMode: "shared", membersChangeBots: false };
-    await expect(update({ ...shared, role: "member" })).resolves.toEqual({
+    const own = { args: { previousInstructions: "Be brief." } };
+    await expect(update({ ...shared, ...own, role: "member" })).resolves.toEqual({
       error: "Only this bot's creator or a Space owner can change this bot's settings.",
     });
-    await expect(update({ ...shared, role: "owner" })).resolves.toEqual({
+    await expect(update({ ...shared, ...own, role: "owner" })).resolves.toEqual({
+      error: "This instruction change needs the owner's approval.",
+    });
+  });
+
+  it("leaves another bot named by bot_id to that bot's own check", async () => {
+    const shared = { userId: "member-1", conversationMode: "shared", membersChangeBots: false };
+    await expect(update({ ...shared, role: "member" })).resolves.toEqual({
       error: "Change another bot's instructions with set_child_instructions.",
     });
   });
