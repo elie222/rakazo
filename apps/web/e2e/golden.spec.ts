@@ -287,6 +287,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
     "GraphQL",
     // Only editable-URL presets appear in the Add menu; fixed-URL apps live in the main list.
     "Executor",
+    "T3 Code",
     "Browse MCP servers",
     "Search by domain",
     "Manage MCP servers",

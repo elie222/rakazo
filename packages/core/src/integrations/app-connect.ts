@@ -7,6 +7,7 @@ import type {
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { connectionLabelFrom } from "./connection-catalog.js";
 import { featuredConnectorProvidersMatch } from "./featured-connectors.js";
+import { presetAuth } from "./integration-catalog.js";
 import { MCP_SOURCE_PRESETS } from "./mcp-source-presets.js";
 
 /** Synthetic connector id for inline `app_connect` cards backed by a built-in MCP preset. */
@@ -14,17 +15,33 @@ export const MCP_PRESET_CONNECTOR_ID = "mcp_preset";
 
 export type AppConnectBlock = Extract<MessageBlock, { kind: "app_connect" }>;
 
-/** Fixed-URL built-in MCP preset for an `app_connect` block, when the card is preset-backed. */
+/** Built-in MCP preset for an `app_connect` block, when the card is preset-backed. */
 export function mcpPresetForBlock(
   block: Pick<AppConnectBlock, "connectorId" | "provider">,
-): (McpSourcePreset & { url: string }) | undefined {
+): McpSourcePreset | undefined {
   if (block.connectorId !== MCP_PRESET_CONNECTOR_ID) return undefined;
   const preset = MCP_SOURCE_PRESETS.find(
-    (entry) => entry.id.toLowerCase() === block.provider.toLowerCase() && Boolean(entry.url),
+    (entry) => entry.id.toLowerCase() === block.provider.toLowerCase(),
   );
-  if (!preset?.url) return undefined;
+  if (!preset) return undefined;
   const { signInOrigins: _, replacedBy: __, ...publicPreset } = preset;
-  return { ...publicPreset, url: preset.url };
+  return publicPreset;
+}
+
+/** Shared form gating and endpoint resolution for preset-backed `AppConnectCard` on web and mobile. */
+export function mcpPresetFormState(
+  preset: McpSourcePreset | undefined,
+  input: { endpointUrl: string; token: string },
+) {
+  const authMode = preset ? presetAuth(preset) : null;
+  const hasDeviceFlow = Boolean(preset?.deviceFlow);
+  const needsUrl = Boolean(preset && !preset.url);
+  const needsToken = !hasDeviceFlow && authMode === "bearer";
+  const needsForm = needsUrl || needsToken;
+  const endpoint = preset ? (preset.url ?? input.endpointUrl.trim()) : "";
+  const token = input.token.trim();
+  const canSubmit = (!needsUrl || Boolean(endpoint)) && (!needsToken || Boolean(token));
+  return { authMode, hasDeviceFlow, needsUrl, needsToken, needsForm, endpoint, token, canSubmit };
 }
 
 /** Shared `capabilities/install` input for non-OAuth MCP presets across every client. */
