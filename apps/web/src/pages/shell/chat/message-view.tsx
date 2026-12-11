@@ -177,7 +177,11 @@ export const MessageView = memo(function MessageView({
     message.role === "bot" &&
     message.blocks.length > 0 &&
     message.blocks.every(
-      (block) => block.kind === "text" || block.kind === "progress" || block.kind === "steps",
+      (block) =>
+        block.kind === "text" ||
+        block.kind === "progress" ||
+        block.kind === "steps" ||
+        block.kind === "thinking",
     );
   const isLive = message.id.startsWith("progress:");
   const quoteMessageId = message.id.includes(":") ? undefined : message.id;
@@ -401,11 +405,14 @@ export const MessageView = memo(function MessageView({
       >
         {blocks.map((block, i) => {
           if (block.kind === "thinking" && shouldRenderToolCard(block, showToolActivity)) {
+            const trailingOnlyActivity = blocks
+              .slice(i + 1)
+              .every((later) => later.kind === "progress" && later.activity === true);
             return (
               <StandaloneThinkingActivity
                 key={i}
                 text={block.text}
-                live={isLive && i === blocks.length - 1}
+                live={isLive && trailingOnlyActivity}
               />
             );
           }

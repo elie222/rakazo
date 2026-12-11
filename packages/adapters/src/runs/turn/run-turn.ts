@@ -77,15 +77,26 @@ export async function consumeRunEvents(
     const delta = pendingThinking;
     pendingThinking = "";
     lastThinkingAt = Date.now();
-    if (ctx.scripted || holdsTransientProgress(ctx)) return;
-    await deps.events.append({
-      spaceId: run.spaceId,
-      threadId: ctx.thread.id,
-      botId: bot.id,
-      type: "thread.progress",
-      runId,
-      payload: { thinkingDelta: delta },
-    });
+    if (
+      ctx.scripted ||
+      holdsTransientProgress(ctx) ||
+      ctx.groupReplyOptional ||
+      ctx.allowSilentEmptyRun
+    )
+      return;
+    try {
+      await deps.events.append({
+        spaceId: run.spaceId,
+        threadId: ctx.thread.id,
+        botId: bot.id,
+        type: "thread.progress",
+        runId,
+        lease: { owner: ctx.workerId, fence: ctx.fence },
+        payload: { thinkingDelta: delta },
+      });
+    } catch (error) {
+      if (!(error instanceof RunHistoryWriteError)) throw error;
+    }
   };
   const publishThinking = async (active: boolean) => {
     if (thinking === active) return;

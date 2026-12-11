@@ -9,7 +9,7 @@ import {
 } from "@rakazo/ui-web/components/ui/collapsible";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { toolStepCount } from "../../lib/chat/tool-activity-view";
 
 type ToolStep = Extract<ThreadMessage["blocks"][number], { kind: "steps" }>["steps"][number];
@@ -158,9 +158,11 @@ export function StandaloneToolActivity({
  * Expanding it reveals the model's reasoning stream along the same trace rail as tool steps.
  */
 export function ThinkingDisclosure({ text, live }: { text: string; live: boolean }) {
+  const [open, setOpen] = useState(false);
   return (
     <Collapsible
-      defaultOpen={false}
+      open={open}
+      onOpenChange={setOpen}
       data-testid="thinking-activity"
       data-live={live || undefined}
       className="group"
@@ -178,13 +180,15 @@ export function ThinkingDisclosure({ text, live }: { text: string; live: boolean
         />
         <span>{live ? <Trans>Thinking…</Trans> : <Trans>Thought</Trans>}</span>
       </CollapsibleTrigger>
-      <CollapsibleContent hiddenUntilFound>
-        <div
-          className="ms-[7px] mt-0.5 max-h-64 overflow-y-auto border-s border-border ps-3 text-body-sm text-muted-foreground"
-          data-testid="thinking-content"
-        >
-          <ChatMarkdown streaming={live}>{text}</ChatMarkdown>
-        </div>
+      <CollapsibleContent>
+        {open ? (
+          <div
+            className="ms-[7px] mt-0.5 max-h-64 overflow-y-auto border-s border-border ps-3 text-body-sm text-muted-foreground"
+            data-testid="thinking-content"
+          >
+            <ChatMarkdown streaming={live}>{text}</ChatMarkdown>
+          </div>
+        ) : null}
       </CollapsibleContent>
     </Collapsible>
   );

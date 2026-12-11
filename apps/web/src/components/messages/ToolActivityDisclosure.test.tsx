@@ -265,6 +265,7 @@ describe("ThinkingDisclosure", () => {
     const trigger = container.querySelector<HTMLButtonElement>("button[aria-expanded]");
     expect(trigger?.getAttribute("aria-expanded")).toBe("false");
     expect(trigger?.textContent).toBe("Thinking…");
+    expect(container.querySelector('[data-testid="thinking-content"]')).toBeNull();
 
     flushSync(() => trigger?.click());
     expect(trigger?.getAttribute("aria-expanded")).toBe("true");

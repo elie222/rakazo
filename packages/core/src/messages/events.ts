@@ -351,14 +351,14 @@ export function reduceLiveMessageBlocks(
     const delta = update.payload.thinkingDelta;
     if (!delta) return [...current];
     const tail = current.at(-1);
-    const hasActivityTail = tail?.kind === "progress" && tail.activity === true;
-    const base = hasActivityTail ? current.slice(0, -1) : current;
+    const hasProgressTail = tail?.kind === "progress";
+    const base = hasProgressTail ? current.slice(0, -1) : current;
     const last = base.at(-1);
     const updated: MessageBlock[] =
       last?.kind === "thinking"
         ? [...base.slice(0, -1), { kind: "thinking", text: last.text + delta }]
         : [...base, { kind: "thinking", text: delta }];
-    return hasActivityTail ? [...updated, tail] : updated;
+    return hasProgressTail ? [...updated, tail] : updated;
   }
   // A reset drops the text streamed so far (it will not be in the reply) and keeps the steps,
   // including tools still waiting on that text to finish its sentence.
