@@ -11,6 +11,7 @@ import {
   TEAM_CHAT_RULES_MAX_LENGTH,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
+import { SKILL_MANAGE_ACTIONS } from "@rakazo/core";
 import { scheduleCreateBranch } from "./builtin-work.tool-definition.js";
 
 const childRoutineTargetProperties = {
@@ -91,7 +92,7 @@ export const fleetTools: ConnectorTool[] = [
             properties: {
               action: {
                 type: "string",
-                enum: ["create", "patch", "write_file", "remove_file"],
+                enum: [...SKILL_MANAGE_ACTIONS],
               },
               name: { type: "string", description: "Exact skill name." },
               content: {

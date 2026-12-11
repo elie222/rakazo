@@ -1,7 +1,12 @@
 import type { SkillCatalogEntry } from "./agent-skill.js";
 
 /** Upper bound for a category label, which lands in the prompt as data. */
-export const MAX_SKILL_CATEGORY_CHARS = 80;
+const MAX_SKILL_CATEGORY_CHARS = 80;
+
+/** A category label as one bounded line, wherever it comes from. */
+export function boundedSkillCategory(category: string): string {
+  return category.replace(/\s+/g, " ").trim().slice(0, MAX_SKILL_CATEGORY_CHARS);
+}
 
 /** The prompt carries a short index; skills_list is the full list. */
 export const MAX_SKILL_CATALOG_ENTRIES = 50;
@@ -9,7 +14,7 @@ export const MAX_SKILL_CATALOG_ENTRIES = 50;
 export function skillCatalogLine(
   entry: Pick<SkillCatalogEntry, "name" | "description" | "category">,
 ): string {
-  const category = entry.category?.replace(/\s+/g, " ").trim().slice(0, MAX_SKILL_CATEGORY_CHARS);
+  const category = entry.category ? boundedSkillCategory(entry.category) : "";
   return `- ${category ? `[${category}] ` : ""}${entry.name}: ${entry.description}`;
 }
 

@@ -64,6 +64,14 @@ describe("bindSkillManageRequest", () => {
     ).toMatchObject({ error: expect.stringContaining("read-only") });
   });
 
+  it("pins a delete whose id is blank by its name", async () => {
+    const request = { name: "skill_delete", args: { name: "Invoices", skillId: "" } };
+
+    await bindSkillManageRequest(prisma as never, owner, request);
+
+    expect(request.args).toEqual({ name: "Invoices", skillId: "skill-1" });
+  });
+
   it("refuses a delete whose name no longer exists", async () => {
     const missing = {
       agentSkill: { findFirst: async () => null, findMany: async () => [] },

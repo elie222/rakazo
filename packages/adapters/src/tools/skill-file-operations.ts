@@ -4,6 +4,7 @@ import {
   MAX_SKILL_FILES_BYTES,
   UpdateAgentSkillInput,
 } from "@rakazo/contracts";
+import { byteLength } from "@rakazo/core";
 import { availableInSpace, JsonColumnMismatchError, Prisma, readJsonColumn } from "@rakazo/db";
 import { z } from "zod";
 
@@ -82,10 +83,7 @@ export function checkSkillFileLimits(files: Record<string, string>): string | un
   if (Object.keys(files).length > MAX_SKILL_FILES) {
     return `A skill can have at most ${MAX_SKILL_FILES} files.`;
   }
-  const bytes = Object.values(files).reduce(
-    (total, content) => total + new TextEncoder().encode(content).byteLength,
-    0,
-  );
+  const bytes = Object.values(files).reduce((total, content) => total + byteLength(content), 0);
   if (bytes > MAX_SKILL_FILES_BYTES) {
     return `Skill files can use at most ${MAX_SKILL_FILES_BYTES} UTF-8 bytes in total.`;
   }
@@ -121,9 +119,7 @@ export function replaceInText(
     const parts = text.split(oldString);
     // Refuse an expansion that cannot fit before building it: a short match can repeat enough
     // times to exhaust the worker long before the size check sees it.
-    const encoder = new TextEncoder();
-    const size = (value: string) =>
-      limit.unit === "chars" ? value.length : encoder.encode(value).byteLength;
+    const size = (value: string) => (limit.unit === "chars" ? value.length : byteLength(value));
     const total = size(text) + (parts.length - 1) * (size(newString) - size(oldString));
     if (total > limit.value) return "x".repeat(limit.value + 1);
     return parts.join(newString);

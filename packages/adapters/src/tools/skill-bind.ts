@@ -60,7 +60,9 @@ export async function bindSkillManageRequest(
   if (request.nextApprovedTool === request.name) return undefined;
   if (request.name === "skill_delete") {
     const name = typeof request.args.name === "string" ? request.args.name.trim() : "";
-    if (!name || request.args.skillId !== undefined) return undefined;
+    // A blank id counts as none, as the delete handler reads it, so the name still gets pinned.
+    const skillId = request.args.skillId;
+    if (!name || (typeof skillId === "string" && skillId.trim())) return undefined;
     const row = await findOwnedSkillRow(prisma, run, { name });
     // A name that names nothing now must not reach approval: a later skill could take it.
     if (!row) return refusal("skill_management_request_invalid", `No skill named "${name}".`);

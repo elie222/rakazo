@@ -10,7 +10,7 @@ import type {
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
-import { batchActions, humanizeToolName, redactSecrets } from "@rakazo/core";
+import { batchActions, humanizeToolName, redactSecrets, SKILL_MANAGE_ACTIONS } from "@rakazo/core";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../../approvals/approval-ask.js";
 import {
   isInternalAgentToolResult,
@@ -217,9 +217,9 @@ function batchStepActions(tool: ConnectorTool | undefined, args: unknown): strin
   return actions.map(humanizeToolName);
 }
 
-/** One human-readable line describing a tool call, shown live in the thread. */
-const SKILL_MANAGE_ACTIONS = new Set(["create", "patch", "write_file", "remove_file"]);
+const skillManageActions: ReadonlySet<string> = new Set(SKILL_MANAGE_ACTIONS);
 
+/** One human-readable line describing a tool call, shown live in the thread. */
 export function describeToolActivity(
   toolName: string,
   args: unknown,
@@ -307,7 +307,7 @@ export function describeToolActivity(
           // Only known actions: the activity is recorded before the call is validated.
           .filter(
             (action): action is string =>
-              typeof action === "string" && SKILL_MANAGE_ACTIONS.has(action),
+              typeof action === "string" && skillManageActions.has(action),
           ),
       ),
     ];
