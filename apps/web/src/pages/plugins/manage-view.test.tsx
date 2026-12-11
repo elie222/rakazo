@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import type { CapabilityInstall, ConnectionCatalogItem } from "@rakazo/contracts";
-import type { ReactElement, ReactNode } from "react";
-import { act, cloneElement } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ManageView } from "./manage-view";
@@ -23,45 +22,6 @@ vi.mock("../../components/integrations/space-availability", () => ({
   AvailabilityControl: () => null,
   AvailabilityLabel: () => null,
 }));
-vi.mock("@rakazo/ui-web", async () => {
-  const { createElement } = await import("react");
-  return {
-    Button: ({
-      children,
-      onClick,
-      disabled,
-      type,
-      "aria-label": ariaLabel,
-      "aria-describedby": describedBy,
-    }: {
-      children?: ReactNode;
-      onClick?: () => void;
-      disabled?: boolean;
-      type?: "button" | "submit";
-      "aria-label"?: string;
-      "aria-describedby"?: string;
-    }) =>
-      createElement(
-        "button",
-        {
-          type: type ?? "button",
-          onClick,
-          disabled,
-          "aria-label": ariaLabel,
-          "aria-describedby": describedBy,
-        },
-        children,
-      ),
-    DropdownMenu: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
-    DropdownMenuTrigger: ({ render, children }: { render: ReactElement; children?: ReactNode }) =>
-      cloneElement(render, undefined, children),
-    DropdownMenuContent: ({ children }: { children?: ReactNode }) =>
-      createElement("div", { role: "menu" }, children),
-    DropdownMenuItem: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) =>
-      createElement("button", { type: "button", role: "menuitem", onClick }, children),
-    DropdownMenuSeparator: () => null,
-  };
-});
 
 function source(id: string, name: string): CapabilityInstall {
   return {
@@ -128,7 +88,7 @@ it("names each Remove button after the source it removes", () => {
   expect(described).toEqual(["Billing API", "Docs GraphQL"]);
 });
 
-it("lets connected apps open, manage, and remove from Your apps without an Added button", () => {
+it("lets connected apps open, manage, and remove from Your apps without an Added button", async () => {
   const item = {
     connectorId: "composio",
     slug: "postiz",
@@ -156,7 +116,7 @@ it("lets connected apps open, manage, and remove from Your apps without an Added
     onOpenDetail,
   } as unknown as TileContext;
 
-  act(() => {
+  await act(async () => {
     root.render(
       <ManageView
         state={state}
@@ -178,16 +138,98 @@ it("lets connected apps open, manage, and remove from Your apps without an Added
 
   const buttons = [...host.querySelectorAll("button")];
   expect(buttons.some((button) => button.textContent === "Added")).toBe(false);
-  act(() => {
+  await act(async () => {
     buttons.find((button) => button.textContent === "Postiz")?.click();
   });
   expect(onOpenApp).toHaveBeenCalledWith(item);
-  act(() => {
-    buttons.find((button) => button.textContent === "Manage")?.click();
+
+  const actionsTrigger = host.querySelector<HTMLButtonElement>(
+    'button[aria-label="Actions for Postiz"]',
+  );
+  expect(actionsTrigger).not.toBeNull();
+  await act(async () => {
+    actionsTrigger?.click();
+  });
+  const menuItems = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  expect(menuItems().map((el) => el.textContent)).toEqual(["Manage", "Remove"]);
+  await act(async () => {
+    menuItems()
+      .find((el) => el.textContent === "Manage")
+      ?.click();
   });
   expect(onOpenDetail).toHaveBeenCalledWith(item);
-  act(() => {
-    buttons.find((button) => button.textContent === "Remove")?.click();
+
+  await act(async () => {
+    actionsTrigger?.click();
+  });
+  const removeItem = menuItems().find((el) => el.textContent === "Remove");
+  expect(removeItem?.dataset.variant).toBe("destructive");
+  await act(async () => {
+    removeItem?.click();
   });
   expect(uninstall).toHaveBeenCalledWith(item);
+});
+
+it("disables Remove for other connected apps while another uninstall is pending", async () => {
+  const first = {
+    connectorId: "composio",
+    slug: "screenshotone",
+    name: "ScreenshotOne",
+    logo: null,
+    connected: true,
+    noAuth: false,
+  } as ConnectionCatalogItem;
+  const second = {
+    connectorId: "composio",
+    slug: "postiz",
+    name: "Postiz",
+    logo: null,
+    connected: true,
+    noAuth: false,
+  } as ConnectionCatalogItem;
+  const state = {
+    mcpError: null,
+    mcpQuery: { refetch: vi.fn() },
+    sources: [],
+    connections: [],
+    pending: "uninstall:composio:screenshotone",
+    refresh: vi.fn(),
+    uninstall: vi.fn(),
+  } as unknown as PluginConnections;
+  const tileContext = {
+    connections: state,
+    pluginForApp: new Map(),
+    onOpenApp: vi.fn(),
+    onOpenDetail: vi.fn(),
+  } as unknown as TileContext;
+
+  await act(async () => {
+    root.render(
+      <ManageView
+        state={state}
+        tileContext={tileContext}
+        connectedItems={[first, second]}
+        connectorInstalls={[]}
+        standaloneServers={[]}
+        appCount={2}
+        sourceError={null}
+        confirmingSource={null}
+        onRemoveSource={vi.fn()}
+        installedSelection={vi.fn()}
+        pluginServers={() => []}
+        onOpenPlugin={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    );
+  });
+
+  expect(host.textContent).toContain("Removing…");
+  const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Actions for Postiz"]');
+  await act(async () => {
+    trigger?.click();
+  });
+  const removeItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (el) => el.textContent === "Remove",
+  );
+  expect(removeItem?.getAttribute("aria-disabled")).toBe("true");
 });

@@ -292,6 +292,7 @@ function ConnectedAppRow({ item, context }: { item: ConnectionCatalogItem; conte
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   variant="destructive"
+                  disabled={Boolean(connections.pending)}
                   onClick={() => void connections.uninstall(item)}
                 >
                   <Trans>Remove</Trans>

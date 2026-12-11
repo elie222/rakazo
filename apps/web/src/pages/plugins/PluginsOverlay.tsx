@@ -249,8 +249,10 @@ export function PluginsOverlay({
     setDetailKey({ connectorId: item.connectorId, slug: item.slug });
   }
 
-  function closeDetail() {
-    setDetailKey(null);
+  function closeDetail(item?: ConnectionCatalogItem) {
+    setDetailKey((open) =>
+      !item || (open?.connectorId === item.connectorId && open.slug === item.slug) ? null : open,
+    );
   }
 
   const tileContext: TileContext = {
