@@ -61,6 +61,7 @@ export default function CollectionsScreen() {
   const sideInsets = useSideInsets();
   const [refreshing, setRefreshing] = useState(false);
   const [creatingList, setCreatingList] = useState(false);
+  const [leavingCollectionId, setLeavingCollectionId] = useState<string | null>(null);
   const [editingRecord, setEditingRecord] = useState<CollectionRecord | "new" | null>(null);
 
   const listRead = rpcQuery("collections/list", {});
@@ -109,9 +110,9 @@ export default function CollectionsScreen() {
       await send("collections/archive", { collectionId: id, archived: true });
     },
     stale: [listRead.queryKey, rpcQuery("pins/list", {}).queryKey.slice(0, -1)],
-    closesScreen: true,
     onSaved: (_saved, deletedId) => {
       if (!focusedRef.current || currentCollectionIdRef.current !== deletedId) return;
+      setLeavingCollectionId(deletedId);
       if (router.canGoBack()) router.back();
       else router.replace("/collections");
     },
@@ -119,7 +120,7 @@ export default function CollectionsScreen() {
   });
 
   function confirmDeleteCollection(col: Collection) {
-    if (deleteCollection.pending) return;
+    if (deleteCollection.pending || leavingCollectionId === col.id) return;
     Alert.alert(t`Delete list?`, t`This removes the list and its records from CRM.`, [
       { text: t`Cancel`, style: "cancel" },
       {
