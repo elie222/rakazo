@@ -67,6 +67,20 @@ must be on the same Hindsight server or Cloud account; an app that runs Hindsigh
 own machine keeps its banks there. All names starting with `rakazo-` are reserved and cannot be
 listed there, including banks created by another app using that prefix.
 
+### Mem0 OSS
+
+Choose **Mem0 OSS** in **Settings → Memory** on web or desktop. Enter the API base URL of a
+[self-hosted Mem0 OSS server](https://github.com/mem0ai/mem0/tree/main/server), including any
+reverse-proxy path prefix. A public endpoint requires HTTPS and an API key. A private endpoint
+requires `MCP_ALLOW_PRIVATE_ENDPOINT=true` and can omit the key if the server has authentication
+disabled. The address must be reachable from the Rakazo API and worker. On Docker, use the Mem0
+service name on a shared network; loopback reaches the Rakazo container itself.
+
+Rakazo sends explicitly saved facts to Mem0, where they are embedded for recall. Chat summaries
+stay in Rakazo. Bots can forget a fact in their own memory or in a shared Space they can recall.
+Mem0's identifiers filter records. For separate trust boundaries, use separate instances or
+an authorization layer that enforces access to those records.
+
 ## MCP servers
 
 Remote MCP servers and installed API / GraphQL connectors default to public HTTPS. The deployment
