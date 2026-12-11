@@ -95,7 +95,7 @@ export async function runSsoFlow(
   const callbacks = callbackURLs.map((url) => new URL(url, window.location.href));
   if (desktop.sso && !options.appSession)
     return signInThroughBrowser(desktop.sso, begin, callbacks);
-  // compat-shim(after v0.27.0): desktop releases without the sso bridge sign in through an in-app popup.
+  // compat-shim(after v0.26.0): desktop releases without the sso bridge sign in through an in-app popup.
   const nonce = newClientId();
   const callbackURL = (url: string) => {
     const callback = new URL(SSO_CALLBACK_PATH, window.location.origin);
