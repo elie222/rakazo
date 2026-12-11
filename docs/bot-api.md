@@ -33,11 +33,13 @@ with the bot, oldest message first. It is the read side of the chat the API alre
 it to render history in your own chat module, resume after reconnecting, hand a conversation to a
 person, or export it.
 
-The default page is the newest. `before` opens the page older than an opaque cursor, while `after`
-opens the page newer than one; do not send both. `limit` is 1–100 (default 50). A complete backfill
-follows `before` until `has_more` is false; an incremental sync follows `after` from the last cursor.
-`latest_cursor` names the newest message seen in the page; store it and use it as the next `after`,
-even when `has_more` is false or the page has no visible message.
+The default page is the newest. Use `before` with the `next_cursor` from an older page to backfill;
+do not send `before` and `after` together. `limit` is 1–100 (default 50). Store `latest_cursor` from
+the first page: it is a change cursor. Pass it as `after` to receive messages created or updated
+since, including a chart that became an image at the same message sequence. Merge results by message
+`id`, because an updated message can appear again. `after` pages also return `latest_cursor`; store
+it for the next sync. `latest_cursor` is null on `before` pages and when no conversation exists, so
+`after` requires the change cursor from `latest_cursor`, not a message `next_cursor`.
 
 ```sh
 curl -s "https://rakazo.example.com/api/v1/spaces/<spaceId>/bots/<botId>/messages?limit=50" \

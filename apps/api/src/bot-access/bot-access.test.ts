@@ -176,6 +176,26 @@ function setup(
         return task && { ...task, createdAt: at, updatedAt: at, runs: [] };
       }),
     },
+    event: {
+      findFirst: vi.fn(async ({ where }: { where: { threadId: string } }) =>
+        where.threadId === "thread-1" ? { seq: 10 } : null,
+      ),
+      findMany: vi.fn(
+        async ({
+          where,
+          take,
+        }: {
+          where: { threadId: string; seq: { gt: number } };
+          take?: number;
+        }) => {
+          const events = [
+            { seq: 11, payload: { messageId: "m2" } },
+            { seq: 12, payload: { messageId: "m4" } },
+          ];
+          return events.filter((event) => event.seq > where.seq.gt).slice(0, take);
+        },
+      ),
+    },
     message: {
       findMany: vi.fn(
         async ({
@@ -183,11 +203,14 @@ function setup(
           orderBy,
           take,
         }: {
-          where: { threadId: string; seq?: { lt?: number; gt?: number } };
+          where: { threadId: string; id?: { in?: string[] }; seq?: { lt?: number; gt?: number } };
           orderBy?: { seq?: "asc" | "desc" };
           take?: number;
         }) => {
           let rows = chatMessages.filter((message) => message.threadId === where.threadId);
+          if (where.id?.in) {
+            rows = rows.filter((message) => where.id!.in!.includes(message.id));
+          }
           if (where.seq?.lt !== undefined) {
             rows = rows.filter((message) => message.seq < where.seq!.lt!);
           }
@@ -452,11 +475,12 @@ describe("chat history", () => {
     });
     expect(older.data.map((message) => message.id)).toEqual(["m1", "m2"]);
     expect(older.has_more).toBe(false);
+    expect(older.latest_cursor).toBeNull();
     const newer = await access.listBotMessages(caller, "space-team", "bot-c", {
       limit: 2,
-      after: older.latest_cursor!,
+      after: all.latest_cursor!,
     });
-    expect(newer.data.map((message) => message.id)).toEqual(["m4"]);
+    expect(newer.data.map((message) => message.id)).toEqual(["m2", "m4"]);
     expect(newer.has_more).toBe(false);
     expect(newer.latest_cursor).not.toBeNull();
   });
@@ -535,10 +559,31 @@ describe("chat history", () => {
         runId: "run-chat",
         createdAt: new Date("2026-12-11T10:00:04.000Z"),
       },
+      {
+        id: "ask",
+        threadId: "thread-1",
+        seq: 6,
+        role: "bot",
+        botId: "bot-c",
+        blocks: [
+          {
+            kind: "ask",
+            text: "Pick a color",
+            actions: [
+              { id: "red", label: "Red" },
+              { id: "blue", label: "Blue" },
+            ],
+            status: "answered",
+            answer: "blue",
+          },
+        ],
+        runId: "run-chat",
+        createdAt: new Date("2026-12-11T10:00:05.000Z"),
+      },
     ];
     const { access, caller } = setup(undefined, "task-sent", null, [], messages);
     const page = await access.listBotMessages(caller, "space-team", "bot-c", { limit: 10 });
-    expect(page.data.map((message) => message.id)).toEqual(["channel", "other", "own"]);
+    expect(page.data.map((message) => message.id)).toEqual(["channel", "other", "own", "ask"]);
     expect(page.data[0]).toMatchObject({
       text: "Hello from Slack",
       sender: { type: "person", name: "Customer" },
@@ -551,6 +596,11 @@ describe("chat history", () => {
     });
     expect(page.data[2]).toMatchObject({
       text: "Reply",
+      sender: { type: "bot", id: "bot-c", name: "Twin" },
+      task_id: "task-chat",
+    });
+    expect(page.data[3]).toMatchObject({
+      text: "Pick a color\n\n- A. Red\n- B. Blue ✓",
       sender: { type: "bot", id: "bot-c", name: "Twin" },
       task_id: "task-chat",
     });

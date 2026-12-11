@@ -13,14 +13,24 @@ import type { McpOAuthGrant } from "@rakazo/auth/mcp-oauth";
 import type {
   Actor,
   ChatHistoryQuery,
+  MessageBlock,
   PublicBot,
   PublicChatMessage,
   PublicChatMessageList,
   PublicTask,
   ThreadMessage,
 } from "@rakazo/contracts";
-import { taskSettled } from "@rakazo/contracts";
-import { ClientError, deadlineSignal, isDeliveryMessage, isPeerReceiptBlocks } from "@rakazo/core";
+import { AGENT_IMPORT_ASK_ACTION_ID, taskSettled } from "@rakazo/contracts";
+import {
+  askOptionLetter,
+  ClientError,
+  deadlineSignal,
+  isDeliveryMessage,
+  isPeerReceiptBlocks,
+  isQuestionAskBlock,
+  isSecretAskBlock,
+  resolveAskChoice,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertSpaceNotPaused,
@@ -32,7 +42,7 @@ import {
 import { clientErrorStatus } from "../client-error-status.js";
 import type { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
-import { loadNewerMessagePage, loadOlderMessagePage } from "../threads/thread-message-pages.js";
+import { loadMessagesByIds, loadOlderMessagePage } from "../threads/thread-message-pages.js";
 import { ownSentTask, TASK_EVENTS } from "../threads/thread-send.js";
 
 /** Live task streams and waits one key may hold open in one process. */
@@ -59,15 +69,15 @@ export function presentedApiKey(headers: Headers): string | null {
   return bearer ?? headers.get("x-api-key")?.trim() ?? null;
 }
 
-type HistoryCursor = { v: 1; threadId: string; seq: number };
+type HistoryCursor = { v: 1; threadId: string; seq: number; kind: "message" | "event" };
 
-/** `Message.seq` is a PostgreSQL 32-bit integer; larger cursors cannot name a row. */
+/** `Message.seq` and `Event.seq` are PostgreSQL 32-bit integers. */
 const MAX_MESSAGE_SEQ = 2_147_483_647;
 
-function encodeHistoryCursor(threadId: string, seq: number): string {
-  return Buffer.from(JSON.stringify({ v: 1, threadId, seq } satisfies HistoryCursor)).toString(
-    "base64url",
-  );
+function encodeHistoryCursor(threadId: string, seq: number, kind: HistoryCursor["kind"]): string {
+  return Buffer.from(
+    JSON.stringify({ v: 1, threadId, seq, kind } satisfies HistoryCursor),
+  ).toString("base64url");
 }
 
 function decodeHistoryCursor(raw: string): HistoryCursor {
@@ -78,6 +88,12 @@ function decodeHistoryCursor(raw: string): HistoryCursor {
     throw new ClientError("BAD_REQUEST", "Invalid cursor");
   }
   const cursor = value as Partial<Record<keyof HistoryCursor, unknown>> | null;
+  const kind =
+    cursor?.kind === "event"
+      ? "event"
+      : cursor?.kind === "message" || !cursor?.kind
+        ? "message"
+        : null;
   if (
     !cursor ||
     cursor.v !== 1 ||
@@ -85,10 +101,27 @@ function decodeHistoryCursor(raw: string): HistoryCursor {
     typeof cursor.seq !== "number" ||
     !Number.isSafeInteger(cursor.seq) ||
     cursor.seq < 0 ||
-    cursor.seq > MAX_MESSAGE_SEQ
+    cursor.seq > MAX_MESSAGE_SEQ ||
+    kind === null
   )
     throw new ClientError("BAD_REQUEST", "Invalid cursor");
-  return { v: 1, threadId: cursor.threadId, seq: cursor.seq };
+  return { v: 1, threadId: cursor.threadId, seq: cursor.seq, kind };
+}
+
+/** The visible option labels and chosen label of an ordinary question card, never a secret. */
+function publicAskText(block: Extract<MessageBlock, { kind: "ask" }>): string | null {
+  if (isSecretAskBlock(block) || !isQuestionAskBlock(block)) return null;
+  const actions = block.actions?.filter((action) => action.id !== AGENT_IMPORT_ASK_ACTION_ID);
+  const answer =
+    block.status === "answered" && !block.dismissed && !block.expired ? block.answer : undefined;
+  const chosen = answer ? resolveAskChoice(answer, actions) : undefined;
+  const lines = (actions ?? []).map(
+    (action, index) =>
+      `- ${askOptionLetter(index)}. ${action.label}${action.id === chosen?.id ? " ✓" : ""}`,
+  );
+  // A typed answer with its own message is already in the transcript.
+  if (answer && !chosen && !block.answerMessageId) lines.push(answer);
+  return lines.length ? lines.join("\n") : null;
 }
 
 /** The public message projection: text and attachments, without system or tool-internal blocks. */
@@ -103,7 +136,11 @@ function publicChatMessage(
   const channel = message.blocks.find((block) => block.kind === "channel_message");
   const text = message.blocks
     .flatMap((block) => {
-      if (block.kind === "text" || block.kind === "ask") return [block.text];
+      if (block.kind === "text") return [block.text];
+      if (block.kind === "ask") {
+        const choices = publicAskText(block);
+        return choices ? [block.text, choices] : [block.text];
+      }
       if (block.kind === "channel_message" && message.role === "user") return [block.text];
       return [];
     })
@@ -337,6 +374,10 @@ export function createBotAccess(deps: BotAccessDeps) {
       : query.after
         ? decodeHistoryCursor(query.after)
         : undefined;
+    if (query.before && cursor?.kind === "event")
+      throw new ClientError("BAD_REQUEST", "Use a message cursor with before");
+    if (query.after && cursor?.kind === "message")
+      throw new ClientError("BAD_REQUEST", "Use latest_cursor with after");
     const actor = await memberActorOrThrow(caller, spaceId);
     await runAsTenant(actor, () => assertSpaceNotPaused(prisma, spaceId));
     const bot = await runAsTenant(actor, () =>
@@ -369,13 +410,70 @@ export function createBotAccess(deps: BotAccessDeps) {
     }
     if (cursor && cursor.threadId !== thread.id)
       throw new ClientError("BAD_REQUEST", "Cursor does not belong to this conversation");
-    const page = await runAsTenant(actor, () =>
-      query.after
-        ? loadNewerMessagePage(prisma, thread.id, cursor?.seq ?? 0, query.limit)
-        : loadOlderMessagePage(prisma, thread.id, cursor?.seq, query.limit),
-    );
+
+    let messages: ThreadMessage[];
+    let hasMore: boolean;
+    let nextCursor: string | null;
+    let latestCursor: string | null;
+    if (query.after) {
+      // A change event names a message whose current row must be re-read: a chart can turn
+      // into an image at the same message sequence, so a message-sequence cursor would miss it.
+      const afterSeq = cursor?.seq ?? 0;
+      const events = await runAsTenant(actor, () =>
+        prisma.event.findMany({
+          where: {
+            threadId: thread.id,
+            seq: { gt: afterSeq },
+            type: { in: ["thread.message.created", "thread.message.updated"] },
+          },
+          orderBy: { seq: "asc" },
+          take: query.limit + 1,
+          select: { seq: true, payload: true },
+        }),
+      );
+      hasMore = events.length > query.limit;
+      const pageEvents = events.slice(0, query.limit);
+      const messageIds = [
+        ...new Set(
+          pageEvents.flatMap((event) => {
+            const payload = event.payload as { messageId?: unknown } | null;
+            return typeof payload?.messageId === "string" ? [payload.messageId] : [];
+          }),
+        ),
+      ];
+      messages = await runAsTenant(actor, () => loadMessagesByIds(prisma, thread.id, messageIds));
+      const lastEventSeq = pageEvents.at(-1)?.seq ?? cursor?.seq;
+      nextCursor =
+        hasMore && pageEvents.at(-1)
+          ? encodeHistoryCursor(thread.id, pageEvents.at(-1)!.seq, "event")
+          : null;
+      latestCursor =
+        lastEventSeq != null ? encodeHistoryCursor(thread.id, lastEventSeq, "event") : null;
+    } else {
+      // The change position is read before the page so an update during the request is not
+      // folded into the cursor and then skipped.
+      const eventHead = await runAsTenant(actor, () =>
+        prisma.event.findFirst({
+          where: { threadId: thread.id },
+          orderBy: { seq: "desc" },
+          select: { seq: true },
+        }),
+      );
+      const page = await runAsTenant(actor, () =>
+        loadOlderMessagePage(prisma, thread.id, cursor?.seq, query.limit),
+      );
+      messages = page.messages;
+      hasMore = page.olderCursor != null;
+      nextCursor =
+        page.olderCursor != null
+          ? encodeHistoryCursor(thread.id, page.olderCursor, "message")
+          : null;
+      latestCursor =
+        !query.before && eventHead ? encodeHistoryCursor(thread.id, eventHead.seq, "event") : null;
+    }
+
     const runIds = [
-      ...new Set(page.messages.flatMap((message) => (message.runId ? [message.runId] : []))),
+      ...new Set(messages.flatMap((message) => (message.runId ? [message.runId] : []))),
     ];
     const runs = runIds.length
       ? await runAsTenant(actor, () =>
@@ -390,18 +488,16 @@ export function createBotAccess(deps: BotAccessDeps) {
         run.userId === caller.userId && run.taskId ? [[run.id, run.taskId] as const] : [],
       ),
     );
-    const data = page.messages.flatMap((message) => {
+    const data = messages.flatMap((message) => {
       const projected = publicChatMessage(message, bot, caller, taskIds);
       return projected ? [projected] : [];
     });
-    const nextSeq = query.after ? page.newerCursor : page.olderCursor;
-    const latestSeq = page.messages.at(-1)?.seq ?? cursor?.seq;
     return {
       object: "list",
       data,
-      has_more: nextSeq != null,
-      next_cursor: nextSeq != null ? encodeHistoryCursor(thread.id, nextSeq) : null,
-      latest_cursor: latestSeq != null ? encodeHistoryCursor(thread.id, latestSeq) : null,
+      has_more: hasMore,
+      next_cursor: nextCursor,
+      latest_cursor: latestCursor,
     };
   }
 

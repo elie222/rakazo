@@ -38,7 +38,7 @@ export const PublicChatMessageListSchema = z.object({
   has_more: z.boolean(),
   /** The cursor for the next page in the requested direction, or null at the end. */
   next_cursor: z.string().nullable(),
-  /** The newest message seen in this page; use it as `after` to sync from there, even at the end. */
+  /** A change cursor for the newest event in this page; use it as `after`, which returns new and updated messages. */
   latest_cursor: z.string().nullable(),
 });
 export type PublicChatMessageList = z.infer<typeof PublicChatMessageListSchema>;

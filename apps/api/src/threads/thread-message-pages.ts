@@ -118,6 +118,20 @@ export async function loadMessagePage(
   }
 }
 
+/** Loads the current rows named by a change event, in message order. */
+export async function loadMessagesByIds(
+  prisma: MessageDb,
+  threadId: string,
+  messageIds: string[],
+): Promise<ThreadMessage[]> {
+  if (messageIds.length === 0) return [];
+  const rows = await prisma.message.findMany({
+    where: { threadId, id: { in: messageIds } },
+    orderBy: { seq: "asc" },
+  });
+  return toThreadMessages(prisma, rows);
+}
+
 /** A bounded ordinary page for a read-only transcript; unlike the chat UI it never carries receipts. */
 export async function loadOlderMessagePage(
   prisma: MessageDb,
