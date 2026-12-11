@@ -145,7 +145,11 @@ export function CollectionsPage() {
         <Trans>New record</Trans>
       </Button>
       <AskBotButton
-        bots={bots}
+        bots={bots.filter((bot) =>
+          activeCollection.memberUserId
+            ? bot.conversationMode === "private"
+            : bot.conversationMode !== "private",
+        )}
         prompt={t`Add records to the "${activeCollection.name}" CRM list: `}
       />
     </>

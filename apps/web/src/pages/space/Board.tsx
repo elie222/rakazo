@@ -220,7 +220,10 @@ export function BoardPage() {
                         <Plus data-icon="inline-start" aria-hidden="true" />
                         <Trans>New ticket</Trans>
                       </Button>
-                      <AskBotButton bots={bots} prompt={t`Create a ticket on the board for `} />
+                      <AskBotButton
+                        bots={bots.filter((bot) => bot.conversationMode !== "private")}
+                        prompt={t`Create a ticket on the board for `}
+                      />
                     </>
                   ) : botsQuery.isSuccess ? (
                     <Link to="/app/new" className={buttonVariants()}>

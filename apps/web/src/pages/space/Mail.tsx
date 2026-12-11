@@ -624,7 +624,7 @@ export function MailPage() {
                   <Trans>Give a bot an email address</Trans>
                 </Button>
               </EmptyContent>
-            ) : botsQuery.isSuccess && activeBots.length === 0 ? (
+            ) : emailDomain && botsQuery.isSuccess && claimableBots.length === 0 ? (
               <EmptyContent>
                 <Link to="/app/new" className={buttonVariants()}>
                   <Trans>Create a bot</Trans>

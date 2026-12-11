@@ -343,7 +343,7 @@ export default function MailScreen() {
               });
             },
           }
-        : botsQuery.isSuccess && activeBots.length === 0
+        : emailDomain && botsQuery.isSuccess && claimableBots.length === 0
           ? {
               label: t`Create a bot`,
               prominence: "primary" as const,

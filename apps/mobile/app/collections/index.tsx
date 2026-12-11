@@ -317,7 +317,10 @@ export default function CollectionsScreen() {
                 onPress: () => setEditingRecord("new"),
               }}
             >
-              <AskBotButton prompt={t`Add records to the "${activeCollection.name}" CRM list: `} />
+              <AskBotButton
+                conversationMode={activeCollection.memberUserId ? "private" : "shared"}
+                prompt={t`Add records to the "${activeCollection.name}" CRM list: `}
+              />
             </EmptyState>
           )
         }

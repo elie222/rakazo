@@ -136,7 +136,10 @@ export default function BoardScreen() {
             }
           >
             {scope === "board" ? (
-              <AskBotButton prompt={t`Create a ticket on the board for `} />
+              <AskBotButton
+                conversationMode="shared"
+                prompt={t`Create a ticket on the board for `}
+              />
             ) : null}
             <NativeActionButton
               label={t`Refresh`}

@@ -6,6 +6,7 @@ import {
   readComposerDraft,
   writeComposerDraft,
 } from "../../lib/composer/composer-draft";
+import { offerComposerText } from "../../lib/composer/composer-offer";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import { useResolvedAppearance } from "../../lib/native/native";
 import { accountRpcQuery, rpcQuery } from "../../lib/query/query";
@@ -16,14 +17,29 @@ import { NativeActionButton } from "../native/native-action-button";
  * Opens a bot thread with a starter prompt in its composer, letting the user
  * pick a bot when the space has more than one.
  */
-export function AskBotButton({ prompt, label }: { prompt: string; label?: string }) {
+export function AskBotButton({
+  prompt,
+  label,
+  conversationMode,
+}: {
+  prompt: string;
+  label?: string;
+  conversationMode?: "shared" | "private";
+}) {
   const { t } = useLingui();
   const router = useRouter();
   const colorScheme = useResolvedAppearance();
   const botsQuery = useScreenQuery(rpcQuery("bots/list"), { onForeground: false });
   const meQuery = useScreenQuery(accountRpcQuery("me"), { onForeground: false });
   const userId = meQuery.data?.userId;
-  const activeBots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
+  const activeBots = (botsQuery.data ?? []).filter(
+    (bot) =>
+      !bot.archivedAt &&
+      (conversationMode === undefined ||
+        (conversationMode === "private"
+          ? bot.conversationMode === "private"
+          : bot.conversationMode !== "private")),
+  );
   if (!userId || activeBots.length === 0) return null;
 
   function openBot(bot: Bot) {
@@ -33,6 +49,7 @@ export function AskBotButton({ prompt, label }: { prompt: string; label?: string
       const nextText = existing?.text.trim() ? `${existing.text} ${prompt}` : prompt;
       writeComposerDraft(scope, nextText, existing?.bindings ?? []);
     }
+    offerComposerText(bot.id, prompt);
     router.push({ pathname: "/thread", params: { botId: bot.id } });
   }
 
