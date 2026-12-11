@@ -701,7 +701,10 @@ async function copyDir(
   if (!current || visited.has(current)) return;
   await mkdir(dest, { recursive: true });
   visited.add(current);
-  const entries = await readdir(current, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir(current, { withFileTypes: true }).catch((error: unknown) => {
+    if (isMissing(error)) return [];
+    throw error;
+  });
   for (const entry of entries) {
     const from = await traversalTarget(root, path.join(current, entry.name)).catch(() => null);
     if (!from) continue;

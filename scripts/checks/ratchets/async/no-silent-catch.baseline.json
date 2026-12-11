@@ -238,7 +238,7 @@
   "packages/adapters/src/secrets/secret-store-factory.ts": 1,
   "packages/adapters/src/storage/artifacts.ts": 2,
   "packages/adapters/src/storage/home-object-store.ts": 3,
-  "packages/adapters/src/storage/home.ts": 10,
+  "packages/adapters/src/storage/home.ts": 9,
   "packages/adapters/src/storage/thread-artifacts.ts": 1,
   "packages/adapters/src/storage/workspace-archive.ts": 1,
   "packages/adapters/src/storage/workspace-save-policy.ts": 2,

@@ -565,6 +565,32 @@ describe("LocalAgentHomeStore path containment", () => {
     await store.commit("bot-2", dest, context);
     expect(await readFile(path.join(store.pathFor("bot-2"), "nested/run"))).toEqual(bytes);
   });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "fails a checkout or copied commit with an unreadable folder instead of copying it empty",
+    async () => {
+      const { root, store, home } = await fixture();
+      await writeFile(path.join(home, "keep.txt"), "previous");
+      const source = path.join(root, "source");
+      const locked = [path.join(source, "notes"), path.join(home, "notes")];
+      for (const dir of locked) {
+        await mkdir(dir, { recursive: true });
+        await writeFile(path.join(dir, "draft.txt"), "draft");
+      }
+      try {
+        for (const dir of locked) await chmod(dir, 0o000);
+        await expect(store.commit("bot-1", source, context)).rejects.toMatchObject({
+          code: "EACCES",
+        });
+        expect(await readFile(path.join(home, "keep.txt"), "utf8")).toBe("previous");
+        await expect(
+          store.checkout("bot-1", path.join(root, "checkout"), context),
+        ).rejects.toMatchObject({ code: "EACCES" });
+      } finally {
+        for (const dir of locked) await chmod(dir, 0o700);
+      }
+    },
+  );
 });
 
 describe("LocalAgentHomeStore with Go's read-only module cache", () => {
