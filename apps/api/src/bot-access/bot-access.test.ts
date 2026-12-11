@@ -1,10 +1,13 @@
 import { os } from "@orpc/server";
 import type { VerifiedApiKey } from "@rakazo/auth";
 import type { Actor } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import type { BotAccessDeps } from "./bot-access.js";
+import type { BotAccess, BotAccessDeps, KeyCaller } from "./bot-access.js";
 import { createBotAccess, presentedApiKey } from "./bot-access.js";
+import { mountPublicApiRoutes } from "./public-api-routes.js";
 
 type Bot = { id: string; name: string };
 
@@ -288,5 +291,59 @@ describe("bot access", () => {
     await expect(access.getTask(caller, "task-theirs")).rejects.toMatchObject({
       kind: "NOT_FOUND",
     });
+  });
+
+  it("rejects GET /api/v1/tasks/:id/events with 429 before opening an SSE stream", async () => {
+    const caller: KeyCaller = {
+      keyId: "key-1",
+      userId: "user-1",
+      spaceId: "space-1",
+      email: "user@rakazo.test",
+      rateLimitPerMinute: 60,
+    };
+    const runningTask = {
+      id: "task-1",
+      bot_id: "bot-a",
+      status: "working" as const,
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+      messages: [],
+    };
+    const completedTask = { ...runningTask, id: "task-done", status: "completed" as const };
+    const followTask = vi.fn(async function* (
+      _c: KeyCaller,
+      started: { task: typeof runningTask },
+    ) {
+      yield started.task;
+    });
+    const access = {
+      authenticate: vi.fn(async () => caller),
+      getTask: vi.fn(async (_c: KeyCaller, id: string) => ({
+        task: id === "task-done" ? completedTask : runningTask,
+        cursor: 1,
+      })),
+      assertCanFollow: vi.fn(() => {
+        throw new ClientError("TOO_MANY_REQUESTS", "Too many open streams");
+      }),
+      followTask,
+    } as unknown as BotAccess;
+
+    const app = new Hono();
+    mountPublicApiRoutes(app, access);
+
+    const limited = await app.request("/api/v1/tasks/task-1/events", {
+      headers: { authorization: "Bearer rk_test" },
+    });
+    expect(limited.status).toBe(429);
+    await expect(limited.json()).resolves.toEqual({
+      error: { message: "Too many open streams", status: 429 },
+    });
+    expect(followTask).not.toHaveBeenCalled();
+
+    const settled = await app.request("/api/v1/tasks/task-done/events", {
+      headers: { authorization: "Bearer rk_test" },
+    });
+    expect(settled.status).toBe(200);
+    expect(settled.headers.get("content-type")).toContain("text/event-stream");
   });
 });
