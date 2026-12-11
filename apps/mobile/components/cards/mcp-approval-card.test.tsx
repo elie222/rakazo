@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { ComponentProps, ReactNode } from "react";
@@ -9,7 +10,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { McpApprovalCard } from "./McpApprovalCard";
 
-const { rpc, alert } = vi.hoisted(() => ({ rpc: vi.fn(), alert: vi.fn() }));
+const { rpc, alert, openAuthSessionAsync } = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  alert: vi.fn(),
+  openAuthSessionAsync: vi.fn(),
+}));
+vi.mock("expo-web-browser", () => ({ openAuthSessionAsync }));
 vi.mock("../../lib/api/api", () => ({
   rpc,
   currentApiBase: () => "http://api.test",
@@ -44,13 +50,22 @@ vi.mock("../native/native-action-button", () => ({
   ),
 }));
 
-const block = {
+const card = { botId: "bot-1", threadId: "thread-1", messageId: "message-1" };
+const block: ComponentProps<typeof McpApprovalCard>["block"] = {
   kind: "mcp_approval",
   serverId: "server-1",
   name: "Files",
   endpoint: "https://mcp.example.test",
+  transport: "streamable_http",
+  needsOAuth: false,
   status: "pending",
-} as unknown as ComponentProps<typeof McpApprovalCard>["block"];
+};
+const oauthBlock = { ...block, needsOAuth: true };
+const signIn = {
+  status: "authorization_required",
+  sessionId: "session-1",
+  authorizationUrl: "https://auth.example.test/authorize",
+};
 
 let root: Root;
 let container: HTMLDivElement;
@@ -70,12 +85,8 @@ afterEach(async () => {
 });
 const button = (label: string) =>
   [...container.querySelectorAll("button")].find((item) => item.textContent === label);
-const render = () =>
-  act(async () =>
-    root.render(
-      <McpApprovalCard botId="bot-1" threadId="thread-1" messageId="message-1" block={block} />,
-    ),
-  );
+const render = (props: Partial<ComponentProps<typeof McpApprovalCard>> = {}) =>
+  act(async () => root.render(<McpApprovalCard {...card} block={block} {...props} />));
 
 it("approves once on a double tap, holds both buttons, then shows it connected", async () => {
   await render();
@@ -101,3 +112,84 @@ it("alerts a failed dismissal and offers both buttons again", async () => {
   expect(button("Approve")!.disabled).toBe(false);
   expect(button("Not now")!.disabled).toBe(false);
 });
+
+it("opens one sign-in for the tapped card and waits for assignment before showing Connected", async () => {
+  const browser = deferred<{ type: "success"; url: string }>();
+  openAuthSessionAsync.mockReturnValueOnce(browser.promise);
+  rpc.mockResolvedValueOnce(signIn).mockResolvedValueOnce({ ok: true });
+  await render({ block: oauthBlock });
+  await act(async () => {
+    button("Authorize")!.click();
+    button("Authorize")!.click();
+  });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith(
+    "mcp/oauth/begin",
+    { serverId: block.serverId, client: "mobile", card },
+    expect.anything(),
+  );
+  expect(openAuthSessionAsync).toHaveBeenCalledTimes(1);
+  expect(button("Not now")!.disabled).toBe(true);
+  await act(async () =>
+    browser.resolve({
+      type: "success",
+      url: `${MOBILE_MCP_OAUTH_CALLBACK_URL}?code=example&state=session-1`,
+    }),
+  );
+  expect(rpc.mock.calls.map(([path]) => path)).toEqual([
+    "mcp/oauth/begin",
+    "mcp/oauth/complete",
+    "mcp/assignments/approve",
+  ]);
+  expect(container.textContent).not.toContain("Connected.");
+  await act(async () => answer.resolve({}));
+  expect(container.textContent).toContain("Connected.");
+});
+
+it("keeps a cancelled sign-in retryable and lets the user dismiss without assigning", async () => {
+  rpc.mockResolvedValueOnce(signIn);
+  openAuthSessionAsync.mockResolvedValueOnce({ type: "cancel" });
+  await render({ block: oauthBlock });
+  await act(async () => button("Authorize")!.click());
+  expect(button("Authorize")!.disabled).toBe(false);
+  expect(alert).not.toHaveBeenCalled();
+  await act(async () => button("Not now")!.click());
+  await act(async () => answer.resolve({}));
+  expect(rpc.mock.calls.map(([path]) => path)).toEqual([
+    "mcp/oauth/begin",
+    "mcp/assignments/dismiss",
+  ]);
+  expect(container.textContent).toContain("Dismissed.");
+});
+
+it("does not start sign-in until the card can identify its thread", async () => {
+  await render({ block: oauthBlock, threadId: undefined });
+  expect(button("Authorize")!.disabled).toBe(true);
+  await act(async () => button("Authorize")!.click());
+  expect(rpc).not.toHaveBeenCalled();
+  await render({ block: oauthBlock });
+  expect(button("Authorize")!.disabled).toBe(false);
+});
+
+it("reports a failed sign-in without approving the card", async () => {
+  rpc.mockRejectedValueOnce(new Error("Offline"));
+  await render({ block: oauthBlock });
+  await act(async () => button("Authorize")!.click());
+  expect(alert).toHaveBeenCalledWith("Could not approve this server", "Offline");
+  expect(rpc.mock.calls.map(([path]) => path)).toEqual(["mcp/oauth/begin"]);
+  expect(button("Authorize")!.disabled).toBe(false);
+});
+
+it.each(["already_connected", "authorization_not_requested"])(
+  "approves without reopening the browser when the server reports %s",
+  async (status) => {
+    rpc.mockResolvedValueOnce({ status }).mockResolvedValueOnce({});
+    await render({ block: oauthBlock });
+    await act(async () => button("Authorize")!.click());
+    expect(openAuthSessionAsync).not.toHaveBeenCalled();
+    expect(rpc.mock.calls.map(([path]) => path)).toEqual([
+      "mcp/oauth/begin",
+      "mcp/assignments/approve",
+    ]);
+    expect(container.textContent).toContain("Connected.");
+  },
+);

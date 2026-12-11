@@ -1,13 +1,17 @@
 import { t } from "@lingui/core/macro";
-import type { RpcOutput } from "@rakazo/contracts";
+import type { RpcInput, RpcOutput } from "@rakazo/contracts";
 import { MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
 import type { SaveSend } from "../query/query";
 
 export type McpSignIn = "connected" | "cancelled" | RpcOutput<"mcp/oauth/begin">["status"];
 
 /** Signs in to an MCP server in the in-app browser, which the web callback hands back to the app. */
-export async function signInToMcpServer(send: SaveSend, serverId: string): Promise<McpSignIn> {
-  return finishMcpSignIn(send, await send("mcp/oauth/begin", { serverId, client: "mobile" }));
+export async function signInToMcpServer(
+  send: SaveSend,
+  serverId: string,
+  card?: RpcInput<"mcp/oauth/begin">["card"],
+): Promise<McpSignIn> {
+  return finishMcpSignIn(send, await send("mcp/oauth/begin", { serverId, client: "mobile", card }));
 }
 
 /** Runs a sign-in the server started, such as one from connecting a catalog server. */
