@@ -12,7 +12,6 @@ import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import { estimateTextTokens, lowTextTokens } from "../runtime/context/context-selection.js";
 import { readBodyCapped } from "../web/web-ssrf.js";
-import { decisionInputCost, decisionModel } from "./decision-models.js";
 
 const answerSchema = z.object({
   type: z.literal("choice"),
@@ -63,6 +62,7 @@ export class HttpDecisionProvider implements DecisionProvider {
       this.options.zeroDataRetention ? { ...request, provider: { zdr: true } } : request,
     );
     const callId = randomUUID();
+    const { decisionInputCost, decisionModel } = await import("./decision-models.js");
     const pricing = decisionModel(this.provider, request.model);
     // Byte count plus a generous protocol allowance bounds tokenizer expansion.
     const inputTokensEstimate = Buffer.byteLength(body, "utf8") + 4096;
