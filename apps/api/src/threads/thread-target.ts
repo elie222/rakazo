@@ -541,6 +541,8 @@ export async function sendThreadMessage(
     clientNonce?: string;
     nativeCalendarSessionId?: string;
     nativeCalendarDeviceDigest?: string;
+    /** Server-issued call scope. Voice input may only steer or stop its own run. */
+    liveCallId?: string;
     /** No model to start a turn: the send may only stop active work. */
     noModel?: boolean;
   },
@@ -698,11 +700,27 @@ export async function sendThreadMessage(
             userId: true,
             modelProvider: true,
             modelId: true,
+            sourceMessage: { select: { clientNonce: true } },
             modelPinned: true,
             thinkingLevel: true,
             routine: { select: { inChat: true } },
           },
         });
+        if (input.liveCallId) {
+          const prefix = `call:${input.liveCallId}:handoff-`;
+          if (
+            activeRuns.some(
+              (run) =>
+                run.userId !== actor.userId || !run.sourceMessage?.clientNonce?.startsWith(prefix),
+            ) ||
+            activeRuns.length > 1
+          ) {
+            throw new ORPCError("CONFLICT", { message: "Other work is active in this chat." });
+          }
+          if (isStopMessage(input) && !activeRuns.length) {
+            throw new ORPCError("CONFLICT", { message: "There is no active call task to stop." });
+          }
+        }
         if (input.imageHandling === "confirm") {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
@@ -740,7 +758,11 @@ export async function sendThreadMessage(
         const targetedRunId = targetedQuestionRun(activeRuns);
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
-          (run) => !stopping && run.status === "waiting_input" && run.userId === actor.userId,
+          (run) =>
+            !input.liveCallId &&
+            !stopping &&
+            run.status === "waiting_input" &&
+            run.userId === actor.userId,
         )) {
           if (targetedRunId && run.id !== targetedRunId) continue;
           if (
@@ -800,7 +822,8 @@ export async function sendThreadMessage(
           ? activeRuns
           : activeRuns.filter(
               (run) =>
-                QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
+                (input.liveCallId ||
+                  QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status)) &&
                 !messageBypassesTakeoverWait(run) &&
                 runHoldsChat(run),
             );
@@ -817,7 +840,7 @@ export async function sendThreadMessage(
               messageId: message.id,
               botId: target.botId,
               userId: actor.userId,
-              runId: steersMessageFrom(active, actor) ? active.id : null,
+              runId: input.liveCallId || steersMessageFrom(active, actor) ? active.id : null,
             },
           });
           if (ownRunId) {
@@ -843,7 +866,12 @@ export async function sendThreadMessage(
             },
           });
           if (stopping) {
-            const stop = await cancelThreadRuns(actor, target, { botId: target.botId })(tx);
+            const stop = await cancelThreadRuns(
+              actor,
+              target,
+              { botId: target.botId },
+              input.liveCallId ? { runId: active.id, userId: actor.userId } : undefined,
+            )(tx);
             return { message, runs: [active], routineRuns, eventSeq: event.seq, stop };
           }
           return { message, runs: [active], routineRuns, eventSeq: event.seq };

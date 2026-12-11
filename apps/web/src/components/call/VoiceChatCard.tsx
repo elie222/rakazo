@@ -69,6 +69,13 @@ export function VoiceChatCard({
     ...(request && !missed && !ringing && request.opening
       ? [{ id: `${group.key}:opening`, role: "bot", text: request.opening }]
       : []),
+    ...(group.marker?.blocks.find((block) => block.kind === "voice_call")?.transcript ?? []).map(
+      (line, index) => ({
+        id: `${group.key}:speech:${index}`,
+        role: line.role,
+        text: line.text,
+      }),
+    ),
     ...group.messages.map((message) => ({
       id: message.id,
       role: message.role,

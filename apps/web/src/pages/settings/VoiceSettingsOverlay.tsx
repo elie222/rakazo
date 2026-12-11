@@ -42,7 +42,7 @@ import {
   SettingsRow,
   SettingsSwitchRow,
 } from "../../components/settings/SettingsRows";
-import { callAutoLanguage } from "../../lib/calls/call-language-preference";
+import { callAutoLanguage, conversationModel } from "../../lib/calls/call-language-preference";
 import { useCallSession } from "../../lib/calls/call-session";
 import { speaker } from "../../lib/calls/tts";
 import { useModelOAuthSignIn } from "../../lib/models/use-model-oauth-signin";
@@ -97,6 +97,7 @@ export function VoiceSettingsOverlay({
   });
   const { t } = useLingui();
   const call = useCallSession();
+  const chosenConversation = conversationModel.use();
   const autoLanguage = callAutoLanguage.use();
   const apiKeyId = useId();
   const voiceSelectId = useId();
@@ -935,6 +936,16 @@ export function VoiceSettingsOverlay({
                     />
                   )}
                 </div>
+              }
+            />
+          ) : null}
+          {status?.conversationModel ? (
+            <SettingsSwitchRow
+              label={t`Live calls on this device`}
+              description={t`Your voice provider receives continuous microphone audio and delegated task results. The transcript is saved in the chat.`}
+              checked={chosenConversation === status.conversationModel}
+              onCheckedChange={(enabled) =>
+                conversationModel.set(enabled ? (status.conversationModel ?? null) : null)
               }
             />
           ) : null}

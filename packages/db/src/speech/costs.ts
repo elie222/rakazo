@@ -49,7 +49,7 @@ export async function admitSpeech(
   prisma: Pick<PrismaClient, "$transaction">,
   scope: { userId: string; spaceId: string; callId?: string },
   provider: string,
-  operation: "synthesize" | "transcribe",
+  operation: "synthesize" | "transcribe" | "conversation",
   price: SpeechPrice,
 ) {
   const context = currentDbContext();

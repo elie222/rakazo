@@ -103,9 +103,7 @@ export function voiceContext(
   };
 }
 
-export function catalogEntry(provider: string) {
-  return voiceCatalogEntry(provider);
-}
+export const catalogEntry = voiceCatalogEntry;
 
 export function toVoiceStatus(cred: { provider: string; voiceId: string } | null): VoiceStatus {
   const entry = cred ? catalogEntry(cred.provider) : undefined;
@@ -114,6 +112,7 @@ export function toVoiceStatus(cred: { provider: string; voiceId: string } | null
     ready: Boolean(cred?.voiceId),
     transcribe: Boolean(entry?.transcribe && cred),
     provider: cred?.provider ?? null,
+    ...(entry?.conversationModel ? { conversationModel: entry.conversationModel } : {}),
     voiceId: cred?.voiceId ?? "",
   };
 }
@@ -261,6 +260,9 @@ export async function includedVoice(
   const affords = (micros: number) => remaining === null || remaining >= BigInt(micros);
   return {
     deployment,
+    conversation: Boolean(
+      deployment.pricing.conversation && affords(deployment.pricing.conversation.maxRequestMicros),
+    ),
     synthesize: affords(deployment.pricing.synthesize.maxRequestMicros),
     transcribe:
       Boolean(catalogEntry(deployment.provider)?.transcribe) &&
@@ -273,13 +275,17 @@ export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?
   const cred = await findDefaultVoiceCredential(deps.prisma, actor, scope);
   if (cred) return toVoiceStatus(cred);
   const included = await includedVoice(deps, actor, scope);
-  if (!included || (!included.synthesize && !included.transcribe)) return toVoiceStatus(null);
+  if (!included || (!included.synthesize && !included.transcribe && !included.conversation))
+    return toVoiceStatus(null);
   const status = toVoiceStatus({
     provider: included.deployment.provider,
     voiceId: included.deployment.voiceId,
   });
   return {
     ...status,
+    conversationModel: included.conversation
+      ? included.deployment.pricing.conversation?.model
+      : undefined,
     ready: status.ready && included.synthesize,
     transcribe: status.transcribe && included.transcribe,
   };
@@ -290,7 +296,7 @@ export async function loadDefaultVoiceCredential(
   actor: Pick<Actor, "userId" | "spaceId">,
   scope?: SettingsScope,
   signal?: AbortSignal,
-  operation: "synthesize" | "transcribe" = "synthesize",
+  operation: "synthesize" | "transcribe" | "conversation" = "synthesize",
 ) {
   return loadVoiceCredential(deps, actor, undefined, scope, signal, operation);
 }
@@ -349,7 +355,7 @@ export async function loadVoiceCredential(
   provider?: string,
   scope?: SettingsScope,
   signal?: AbortSignal,
-  operation: "synthesize" | "transcribe" = "synthesize",
+  operation: "synthesize" | "transcribe" | "conversation" = "synthesize",
 ) {
   const cred = provider
     ? await findVoiceCredential(deps.prisma, actor, provider, scope)

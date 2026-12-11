@@ -612,6 +612,15 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/head"],
       ["threads/react"],
       ["threads/endCall"],
+      [
+        "threads/converse",
+        {
+          botId: "missing-bot",
+          expectedThreadId: "missing-thread",
+          model: "test",
+          offerSdp: "offer",
+        },
+      ],
       ["threads/answerCall"],
       ["threads/confirmCallAnswer"],
       ["threads/releaseCallAnswer"],

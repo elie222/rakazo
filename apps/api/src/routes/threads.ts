@@ -37,6 +37,7 @@ import {
 import { bestEffort } from "@rakazo/logging";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed, teachingHoldsChat } from "../bots/taught-skills.js";
+import { converseWithBot } from "../calls/voice-conversation.js";
 import {
   createRoutineTestRun,
   routineTestRunNonce,
@@ -641,6 +642,9 @@ export function threadsRoutes(ctx: RouterContext) {
         if (declined?.status !== input.outcome)
           throw new ORPCError("CONFLICT", { message: "This call is no longer ringing." });
         return { ok: true as const };
+      }),
+      converse: callsEnabled.threads.converse.handler(async function* ({ context, input }) {
+        yield* converseWithBot(deps, context, input, send);
       }),
       endCall: callsEnabled.threads.endCall.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);

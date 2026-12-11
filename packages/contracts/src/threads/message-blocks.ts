@@ -256,6 +256,16 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     callId: z.string().optional(),
     title: z.string(),
     farewell: z.string(),
+    transcript: z
+      .array(
+        z.object({
+          role: z.enum(["user", "bot"]),
+          text: z.string(),
+          startMs: z.number().nonnegative(),
+          endMs: z.number().nonnegative(),
+        }),
+      )
+      .optional(),
     /** Connected time the caller's client measured; absent when the bot hung up. */
     durationSeconds: z.number().int().nonnegative().optional(),
   }),

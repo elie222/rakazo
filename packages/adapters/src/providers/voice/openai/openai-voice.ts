@@ -23,6 +23,7 @@ import {
   voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
+import { LIVE_MODEL, openOpenAILiveSession } from "./openai-live.js";
 import { openOpenAIRealtimeSession } from "./openai-realtime.js";
 
 const API = "https://api.openai.com/v1";
@@ -157,6 +158,8 @@ export class OpenAIVoiceProvider implements VoiceProvider {
     };
   }
 
+  converse = openOpenAILiveSession;
+
   openRealtimeSession(
     request: RealtimeVoiceSessionRequest,
     context: AdapterContext,
@@ -169,6 +172,7 @@ export const openaiVoice: VoiceProviderDefinition = {
   transcriptionUsageUnit: (model) => (model === "whisper-1" ? "seconds" : undefined),
   catalog: {
     name: "OpenAI",
+    conversationModel: LIVE_MODEL,
     description: "Simple TTS plus Whisper-class transcription. Reuse an OpenAI key.",
     transcribe: true,
   },

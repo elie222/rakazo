@@ -1,0 +1,307 @@
+import { createHash, randomUUID } from "node:crypto";
+import { ORPCError } from "@orpc/server";
+import type { VoiceConversation } from "@rakazo/adapter-kit";
+import type { Actor, MessageBlock, VoiceConversationEvent } from "@rakazo/contracts";
+import { MessageBlock as Blocks } from "@rakazo/contracts";
+import { pendingCallSecretAsk, realtimeHandoffClientNonce, VoiceTranscript } from "@rakazo/core";
+import {
+  admitSpeech,
+  appendEventInTransaction,
+  createThreadMessageInTransaction,
+  IsolationError,
+  settleSpeech,
+} from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { aiConsentStatus } from "../account/ai-consent.js";
+import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
+import type { RouterDeps } from "../router.js";
+import { assertShownThread } from "../threads/chat-moved.js";
+import type { sendAsUser } from "../threads/thread-send.js";
+import { threadSnapshot } from "../threads/thread-snapshot.js";
+import { resolveThreadTarget } from "../threads/thread-target.js";
+import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
+import {
+  catalogEntry,
+  loadDefaultVoiceCredential,
+  voiceContext,
+  voiceProviderFor,
+  withVoiceConnection,
+} from "./voice.js";
+import { conversationInstructions } from "./voice-conversation.prompt.js";
+
+type CallInput = { botId: string; expectedThreadId: string; model: string; offerSdp: string };
+type Send = (actor: Actor, input: Parameters<typeof sendAsUser>[2]) => Promise<{ runId: string }>;
+type Caller = { actor: Actor; signal?: AbortSignal; stillAuthorized?: () => Promise<boolean> };
+
+export async function* converseWithBot(
+  deps: RouterDeps,
+  caller: Caller,
+  input: CallInput,
+  send: Send,
+): AsyncGenerator<VoiceConversationEvent> {
+  const { actor } = caller;
+  const target = await resolveThreadTarget(deps.prisma, actor, input);
+  if (target.kind !== "bot") throw new IsolationError();
+  assertShownThread(target, input.expectedThreadId);
+  await assertTeachingSendAllowed(deps.prisma, actor, target.botId);
+  const { threadId, botId } = target;
+  if (pendingCallSecretAsk(await threadSnapshot(deps, target, actor.userId))) {
+    throw new ORPCError("CONFLICT", { message: "Complete private entry in chat before calling." });
+  }
+  const consent = await aiConsentStatus(deps, actor, { botId, uses: ["voice", "model", "memory"] });
+  if (consent.recipients.some((r) => !r.optional && !r.allowed))
+    throw new ORPCError("FORBIDDEN", { message: "Review data sharing before starting this call." });
+  const voice = await loadDefaultVoiceCredential(
+    deps,
+    actor,
+    undefined,
+    caller.signal,
+    "conversation",
+  );
+  if (!voice || input.model !== catalogEntry(voice.cred.provider)?.conversationModel)
+    throw new ORPCError("BAD_REQUEST", {
+      message: "This connection does not offer the selected call model.",
+    });
+  if (!(await hasCredentialVoiceConsent(deps.prisma, actor, voice.cred.provider, voice.apiKey)))
+    throw new ORPCError("FORBIDDEN");
+  if (caller.stillAuthorized && !(await caller.stillAuthorized()))
+    throw new ORPCError("UNAUTHORIZED");
+  const provider = await voiceProviderFor(deps, voice.cred.provider);
+  if (!provider.converse) throw new ORPCError("BAD_REQUEST");
+  const price = voice.deployment ? deps.env.deploymentVoice?.pricing.conversation : undefined;
+  if (voice.deployment && price?.model !== input.model) throw new ORPCError("FORBIDDEN");
+  const callId = randomUUID();
+  const costId = price
+    ? await admitSpeech(
+        deps.prisma,
+        { ...actor, callId },
+        voice.cred.provider,
+        "conversation",
+        price,
+      )
+    : undefined;
+  const controller = new AbortController();
+  const signal = caller.signal
+    ? AbortSignal.any([caller.signal, controller.signal])
+    : controller.signal;
+  const openSession = provider.converse.bind(provider);
+  const session = await withVoiceConnection(voice.cred.provider, voice.linked, () =>
+    openSession(
+      {
+        apiKey: voice.apiKey,
+        voiceId: target.bot.voiceId || voice.cred.voiceId,
+        offerSdp: input.offerSdp,
+        instructions: conversationInstructions(target.bot.name),
+      },
+      voiceContext(actor, signal),
+    ),
+  );
+  const transcript = new VoiceTranscript();
+  const delegated = new Set<string>();
+  const started = Date.now();
+  let checkpoint = 0;
+  let dirty = false;
+  let markerId: string | undefined;
+  let lastAuthorized = 0;
+  const authorize = async () => {
+    signal.throwIfAborted();
+    if (caller.stillAuthorized && !(await caller.stillAuthorized()))
+      throw new ORPCError("UNAUTHORIZED");
+    const current = await resolveThreadTarget(deps.prisma, actor, input);
+    assertShownThread(current, threadId);
+    if (pendingCallSecretAsk(await threadSnapshot(deps, current, actor.userId))) {
+      throw new ORPCError("CONFLICT", {
+        message: "Complete private entry in chat before calling.",
+      });
+    }
+    if (!(await hasCredentialVoiceConsent(deps.prisma, actor, voice.cred.provider, voice.apiKey)))
+      throw new ORPCError("FORBIDDEN");
+    lastAuthorized = Date.now();
+  };
+  const save = async () => {
+    if (!dirty) return;
+    const blocks: MessageBlock[] = [
+      {
+        kind: "voice_call",
+        title: "",
+        farewell: "",
+        callId,
+        transcript: transcript.entries(),
+        durationSeconds: Math.round((Date.now() - started) / 1000),
+      },
+    ];
+    const committed = await deps.prisma.$transaction(async (tx) => {
+      const message = markerId
+        ? await tx.message.update({ where: { id: markerId, threadId }, data: { blocks } })
+        : await createThreadMessageInTransaction(tx, {
+            threadId,
+            botId,
+            role: "bot",
+            blocks,
+            clientNonce: `call:${callId}:marker`,
+          });
+      const event = await appendEventInTransaction(tx, {
+        spaceId: actor.spaceId,
+        threadId,
+        botId,
+        type: markerId ? "thread.message.updated" : "thread.message.created",
+        payload: { messageId: message.id, role: "bot", blocks, callId },
+      });
+      return { id: message.id, seq: event.seq };
+    });
+    markerId = committed.id;
+    checkpoint = Date.now();
+    dirty = false;
+    await deps.events.notify(threadId, committed.seq);
+  };
+  let watch: AbortController | undefined;
+  try {
+    lastAuthorized = Date.now();
+    yield { type: "connected", answerSdp: session.answerSdp };
+    for await (const event of session.events) {
+      if (signal.aborted) break;
+      if (Date.now() - lastAuthorized >= 10000 || event.type === "delegation") await authorize();
+      if (event.type === "transcript") {
+        if (!transcript.append(event)) continue;
+        dirty = true;
+      }
+      if (dirty && Date.now() - checkpoint >= 15000) await save();
+      if (event.type === "delegation") {
+        if (delegated.has(event.id)) continue;
+        if (delegated.size >= 1000) throw new ORPCError("TOO_MANY_REQUESTS");
+        delegated.add(event.id);
+        const text = transcript.takeRequest(event.offsetMs);
+        if (!text || text.length > 12000) {
+          session.respond(event.id, "Ask the caller to repeat the request.");
+          continue;
+        }
+        await save();
+        const cursor = await deps.prisma.event.findFirst({
+          where: { threadId },
+          orderBy: { seq: "desc" },
+          select: { seq: true },
+        });
+        const key = createHash("sha256")
+          .update(session.sessionId)
+          .update(":")
+          .update(event.id)
+          .digest("hex");
+        try {
+          const { runId } = await send(actor, {
+            botId,
+            expectedThreadId: threadId,
+            liveCallId: callId,
+            text,
+            clientNonce: realtimeHandoffClientNonce(callId, key),
+          });
+          watch?.abort();
+          watch = new AbortController();
+          const watching = AbortSignal.any([signal, watch.signal]);
+          void followDelegation(
+            deps,
+            actor,
+            threadId,
+            runId,
+            cursor?.seq ?? 0,
+            event.id,
+            session,
+            watching,
+            authorize,
+          ).catch(() => {
+            if (!watching.aborted)
+              session.respond(event.id, "Check the chat for the task's current status.");
+          });
+        } catch {
+          session.respond(
+            event.id,
+            "The request could not be started. Check the chat for active work or an outstanding approval.",
+          );
+        }
+        continue;
+      }
+      yield event;
+      if (event.type === "closed" || event.type === "error") break;
+    }
+  } finally {
+    controller.abort();
+    watch?.abort();
+    await session.close();
+    if (costId) {
+      const seconds = session.finalSeconds();
+      await bestEffort(
+        "Settle live conversation cost",
+        settleSpeech(
+          deps.prisma,
+          costId,
+          seconds === undefined
+            ? undefined
+            : { model: input.model, unit: "seconds", units: seconds },
+          session.sessionId,
+        ),
+      );
+    }
+    await save();
+  }
+}
+
+async function followDelegation(
+  deps: RouterDeps,
+  actor: Actor,
+  threadId: string,
+  runId: string,
+  cursor: number,
+  id: string,
+  session: VoiceConversation,
+  signal: AbortSignal,
+  authorize: () => Promise<void>,
+) {
+  const run = await deps.prisma.run.findFirst({
+    where: { id: runId, threadId, userId: actor.userId, spaceId: actor.spaceId },
+    select: { id: true },
+  });
+  if (!run) throw new IsolationError();
+  for await (const event of deps.events.follow(threadId, cursor, signal)) {
+    if (signal.aborted) return;
+    if (event.runId !== runId) continue;
+    if (event.type === "run.started")
+      session.respond(id, "The bot is working on the request.", true);
+    if (event.type === "run.waiting_input" || event.type === "computer.takeover.requested") {
+      try {
+        await authorize();
+      } catch {
+        await session.close();
+        return;
+      }
+      if (!signal.aborted) session.respond(id, "Open the chat to respond on screen.");
+    }
+    if (event.type === "run.cancelled" || event.type === "run.failed") {
+      session.respond(
+        id,
+        event.type === "run.cancelled"
+          ? "Work stopped. Actions already completed remain in effect."
+          : "The task failed. Check the chat.",
+      );
+      return;
+    }
+    if (event.type !== "run.completed") continue;
+    await authorize();
+    const reply = await deps.prisma.message.findFirst({
+      where: { threadId, runId, role: "bot" },
+      orderBy: { seq: "desc" },
+      select: { blocks: true },
+    });
+    const parsed = Blocks.array().safeParse(reply?.blocks);
+    const text = parsed.success
+      ? parsed.data
+          .filter((block) => block.kind === "text")
+          .map((block) => block.text)
+          .join("\n")
+      : "";
+    if (!signal.aborted)
+      session.respond(
+        id,
+        text && text.length <= 4000 ? text : "The task finished. Check the chat for the result.",
+      );
+    return;
+  }
+}
