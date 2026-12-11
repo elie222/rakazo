@@ -288,7 +288,7 @@ export function CollectionsPage() {
             </Link>
           </IconTooltip>
           {activeCollection ? (
-            <h2 className="min-w-0">
+            <SectionHeading as="h2" variant="title" className="min-w-0">
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
@@ -328,7 +328,7 @@ export function CollectionsPage() {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            </h2>
+            </SectionHeading>
           ) : (
             <SectionHeading as="h2" variant="title" className="truncate">
               <Trans>CRM</Trans>
