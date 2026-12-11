@@ -631,6 +631,39 @@ describePostgres("content encryption (PostgreSQL)", () => {
       expect(await rawBlocks(message.id)).not.toContain("first words");
     }));
 
+  // An id-only projection of a freshly created parent thread must still teach
+  // the key ring the thread's space/owner, otherwise sealing an attachment
+  // message in the same transaction fails with "Cannot resolve the space for
+  // threads row" (#8492). The internal context columns are read for the ring and
+  // stripped from the caller's result.
+  it("remembers a parent thread created with an id-only select before a child write (#8492)", () =>
+    runAsSystem("test fixture", async () => {
+      const attachedName = `quarterly-brief-${suffix}.pdf`;
+      const message = await prisma.$transaction(async (tx) => {
+        const thread = await tx.thread.create({
+          data: { spaceId, userId, helperBotId: botId },
+          select: { id: true },
+        });
+        expect(Object.keys(thread).sort()).toEqual(["id"]);
+        return createThreadMessageInTransaction(tx, {
+          threadId: thread.id,
+          role: "user",
+          authorUserId: userId,
+          botId,
+          blocks: [
+            {
+              kind: "file",
+              artifactId: `art-${suffix}`,
+              name: attachedName,
+              mimeType: "application/pdf",
+              size: 2048,
+            },
+          ],
+        });
+      });
+      expect(await rawBlocks(message.id)).not.toContain(attachedName);
+    }));
+
   it("rejects nested writes that would store plaintext", () =>
     runAsSystem("test fixture", async () => {
       await expect(

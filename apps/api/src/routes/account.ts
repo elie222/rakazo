@@ -96,6 +96,7 @@ import {
 } from "../models/model-connect-analytics.js";
 import type { RouterDeps } from "../router.js";
 import { switchOffTextedCodes } from "../texted-codes/texted-code-delivery.js";
+import { updaterRoutes } from "../updater/updater-routes.js";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, meDto, mergeStreams, withHeartbeats } from "./shared.js";
 
@@ -416,17 +417,7 @@ export function accountRoutes(ctx: RouterContext) {
         );
       }),
     },
-    updater: {
-      status: authed.updater.status.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-      check: authed.updater.check.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-      apply: authed.updater.apply.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-    },
+    updater: updaterRoutes(ctx),
     approvalRules: {
       effective: authed.approvalRules.effective.handler(async ({ context }) => {
         const { target, rules, preference } = await readEffectiveApprovalRules(
@@ -568,12 +559,14 @@ export function accountRoutes(ctx: RouterContext) {
               if (
                 special
                   ? spaceChange === special ||
-                    (special === "preferences" && spaceChange === "memory")
+                    (special === "preferences" && spaceChange === "memory") ||
+                    (special === "deploymentModel" && spaceChange === "botTemplates")
                   : spaceChange !== "meetingCalendar" &&
                     spaceChange !== "nativeCalendar" &&
                     spaceChange !== "deviceWork" &&
                     spaceChange !== "pages" &&
                     spaceChange !== "deploymentModel" &&
+                    spaceChange !== "botTemplates" &&
                     spaceChange !== "preferences" &&
                     spaceChange !== "vault"
               )

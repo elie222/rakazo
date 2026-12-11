@@ -412,7 +412,12 @@ export class MeetingService {
               const provider = this.provider();
               if (retired.externalId) {
                 const current = await provider.get(retired.externalId, signal);
-                if (current && !["ended", "processing"].includes(current.status ?? "")) {
+                const alreadyLeft =
+                  current?.status === "ended" ||
+                  current?.status === "processing" ||
+                  (current?.status === "failed" &&
+                    (current.error === "join" || current.error === "admission"));
+                if (current && !alreadyLeft) {
                   await provider.leave(retired.externalId, signal);
                 }
                 if (current?.recordingId)
@@ -765,7 +770,15 @@ function nextObservation(
   actions: JobAction[];
 } {
   const actions: JobAction[] = [];
-  if (row.status === "ready" || (row.status === "ended" && row.transcriptId)) return { actions };
+  if (
+    row.status === "ready" ||
+    (row.status === "ended" && row.transcriptId) ||
+    (row.status === "failed" &&
+      row.closedAt &&
+      (event.status === "ended" || event.status === "processing") &&
+      !event.recordingId)
+  )
+    return { actions };
   if (!event.status) return { actions };
   if (event.recordingId && row.recordingId && event.recordingId !== row.recordingId)
     return { actions };

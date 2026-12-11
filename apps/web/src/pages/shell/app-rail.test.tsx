@@ -53,6 +53,7 @@ const collapsedSidebarHeader = (
     setMobileSidebarOpen={noop}
     setPanel={noop}
     navigate={noop}
+    openNewSection={noop}
     setNewSpaceOpen={noop}
     openAgentImport={noop}
     setCreateBotOpen={noop}
@@ -150,18 +151,20 @@ it.each([
   window.rakazoDesktop = desktop;
   await render("/app", WORKSPACE_APPS);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
-  expect(rail.classList).toContain("pt-0.5");
+  expect(rail.classList).toContain("w-13");
+  expect(rail.classList).toContain("pt-2");
   expect(rail.classList).not.toContain("pt-5");
   const chats = rail.querySelector('a[aria-label="Chats"]')!;
-  expect(chats.classList).toContain("size-12");
-  expect(chats.classList).toContain("rounded-xl");
-  expect(chats.classList).not.toContain("size-9");
+  expect(chats.classList).toContain("size-9");
+  expect(chats.classList).toContain("rounded-lg");
+  expect(chats.classList).not.toContain("size-12");
 });
 
 it("clears the macOS window controls at the top of the rail", async () => {
   window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
   await render("/app", WORKSPACE_APPS);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
+  expect(rail.classList).toContain("w-18");
   expect(rail.classList).toContain("pt-5");
   expect(rail.querySelector('div.app-drag[aria-hidden="true"]')).not.toBeNull();
 });

@@ -159,7 +159,7 @@ it("reads a request and a stored card that name no connector as the server's def
 
 it("marks an mcp_preset card connected only once the preset endpoint is connected", async () => {
   const { deps, actor, tx } = fixture([]);
-  const installs: { source: string }[] = [];
+  const installs: { source: string; secretId: string | null }[] = [];
   Object.assign(deps.prisma, {
     capabilityInstall: { findMany: vi.fn(async () => installs) },
     mcpServer: { findMany: vi.fn(async () => []) },
@@ -176,7 +176,11 @@ it("marks an mcp_preset card connected only once the preset endpoint is connecte
   await markAppConnected(deps, actor, "bot", "github", "mcp_preset");
   expect(tx.message.update).not.toHaveBeenCalled();
 
-  installs.push({ source: "https://api.githubcopilot.com/mcp/readonly" });
+  installs.push({ source: "https://api.githubcopilot.com/mcp/readonly", secretId: null });
+  await markAppConnected(deps, actor, "bot", "github", "mcp_preset");
+  expect(tx.message.update).not.toHaveBeenCalled();
+
+  installs[0]!.secretId = "secret-1";
   await markAppConnected(deps, actor, "bot", "github", "mcp_preset");
   expect(tx.message.update).toHaveBeenCalledWith({
     where: { id: "cards" },

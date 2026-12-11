@@ -20,7 +20,6 @@ import { botId } from "../rpc/inputs.js";
 import { settingsScopeInput } from "../settings-scope.js";
 import { GroupSchema } from "../spaces/groups.js";
 import { SpaceMemoryConfigSchema } from "../spaces/space.js";
-import { threadTarget } from "../threads/thread-send.js";
 import {
   AgentSecretInputSchema,
   AgentSecretSchema,
@@ -54,8 +53,13 @@ import {
 } from "./bot-secrets.js";
 import {
   BotTemplateListingSchema,
+  BotTemplateShareSchema,
+  BotTemplateShareStatusSchema,
+  BotTemplateSharingSchema,
   CreateBotFromTemplateInput,
   CreateBotFromTemplateOutput,
+  ReviewBotTemplateShareInput,
+  ShareBotTemplateInput,
 } from "./bot-template.js";
 import { credentialProvidersContract } from "./external-credentials.js";
 import {
@@ -99,6 +103,17 @@ export const botsRpc = {
     importSetupState: oc.input(AgentImportSetupStateInput).output(AgentImportSetupStateSchema),
     templates: oc.output(z.array(BotTemplateListingSchema)),
     createFromTemplate: oc.input(CreateBotFromTemplateInput).output(CreateBotFromTemplateOutput),
+    templateSharing: oc.input(botId).output(BotTemplateSharingSchema),
+    /** Asks this server's admins to list the bot's configuration as a template. */
+    shareTemplate: oc.input(ShareBotTemplateInput).output(BotTemplateShareSchema),
+    /** Withdraws a request and takes any listed version down; copies already made stay. */
+    unshareTemplate: oc.input(botId).output(z.object({ ok: z.literal(true) })),
+    /** Admins only. */
+    templateShares: oc
+      .input(z.object({ status: BotTemplateShareStatusSchema.default("pending") }))
+      .output(z.array(BotTemplateShareSchema)),
+    /** Admins only. */
+    reviewTemplateShare: oc.input(ReviewBotTemplateShareInput).output(BotTemplateShareSchema),
     duplicate: oc.input(botId).output(BotSchema),
     reorder: oc.input(ReorderBotsInput).output(z.object({ ok: z.literal(true) })),
     update: oc.input(UpdateBotInput).output(BotSchema),
@@ -158,7 +173,25 @@ export const botsRpc = {
   },
   botSections: {
     list: oc.output(z.array(BotSectionSchema)),
-    create: oc.input(threadTarget.safeExtend({ name: BotSectionName })).output(BotSectionSchema),
+    create: oc
+      .input(
+        z
+          .object({
+            botId: Id.optional(),
+            groupId: Id.optional(),
+            name: BotSectionName,
+          })
+          .superRefine((input, ctx) => {
+            if (input.botId && input.groupId) {
+              ctx.addIssue({
+                code: "custom",
+                message: "Provide at most one of botId or groupId",
+                path: ["botId"],
+              });
+            }
+          }),
+      )
+      .output(BotSectionSchema),
     update: oc.input(z.object({ sectionId: Id, name: BotSectionName })).output(BotSectionSchema),
     remove: oc.input(z.object({ sectionId: Id })).output(
       z.object({

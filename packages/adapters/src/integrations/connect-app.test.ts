@@ -218,9 +218,17 @@ describe("built-in MCP presets", () => {
     signIn: true,
     featured: true,
   };
+  const openPreset: McpSourcePreset = {
+    id: "open-docs",
+    name: "Open Docs",
+    description: "Search public documentation",
+    site: "https://docs.example.com",
+    url: "https://docs.example.com/mcp",
+    noAuth: true,
+  };
 
   function presetFixture(
-    installs: { source: string }[] = [],
+    installs: { source: string; secretId: string | null }[] = [],
     servers: { endpoint: string | null; secretId: string | null }[] = [],
   ) {
     const f = fixture([]);
@@ -247,11 +255,39 @@ describe("built-in MCP presets", () => {
   });
 
   it("treats an installed bearer preset as connected without posting a card", async () => {
-    const f = presetFixture([{ source: "https://api.githubcopilot.com/mcp/readonly" }]);
+    const f = presetFixture([
+      { source: "https://api.githubcopilot.com/mcp/readonly", secretId: "secret-1" },
+    ]);
     const result = await connectApp(f.deps, [], f.context, f.target, "github", "effect", [
       githubPreset,
     ]);
     expect(result).toMatchObject({ status: "connected" });
+    expect(stored).toHaveLength(0);
+  });
+
+  it("asks for a token when a bearer preset is saved without one", async () => {
+    const endpoint = "https://api.githubcopilot.com/mcp/readonly";
+    for (const f of [
+      presetFixture([], [{ endpoint, secretId: null }]),
+      presetFixture([{ source: endpoint, secretId: null }]),
+    ]) {
+      stored.length = 0;
+      expect(
+        await connectApp(f.deps, [], f.context, f.target, "github", "effect", [githubPreset]),
+      ).toMatchObject({ status: "pending" });
+      expect(stored[0]?.blocks[0]).toMatchObject({ kind: "app_connect", provider: "github" });
+    }
+  });
+
+  it("treats a preset that needs no sign-in as connected without a secret", async () => {
+    for (const f of [
+      presetFixture([], [{ endpoint: openPreset.url!, secretId: null }]),
+      presetFixture([{ source: openPreset.url!, secretId: null }]),
+    ]) {
+      expect(
+        await connectApp(f.deps, [], f.context, f.target, "open-docs", "effect", [openPreset]),
+      ).toMatchObject({ status: "connected" });
+    }
     expect(stored).toHaveLength(0);
   });
 

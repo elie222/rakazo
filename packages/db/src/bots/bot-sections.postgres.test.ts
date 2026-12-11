@@ -73,6 +73,20 @@ describePostgres("deleteBotSection (PostgreSQL)", () => {
     await close?.();
   });
 
+  it("creates an empty section without moving a bot or group into it", async () => {
+    const repos = createRepos(prisma);
+    const actor = actorFor(owner);
+
+    const created = await runAsTenant(owner, () =>
+      repos.createBotSection(actor, { name: "Projects" }),
+    );
+    const listed = await runAsTenant(owner, () => repos.listBotSections(actor));
+    expect(listed).toEqual([created]);
+    await expect(
+      runAsTenant(owner, () => repos.createBotSection(actor, { name: "Projects" })),
+    ).rejects.toBeInstanceOf(BotSectionNameConflictError);
+  });
+
   it("deletes the section and keeps its bots and groups, now unsectioned", async () => {
     const repos = createRepos(prisma);
     const system = asSystem(prisma);
