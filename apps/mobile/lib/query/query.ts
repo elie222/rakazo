@@ -5,7 +5,7 @@ import {
   refreshQueriesAfterInFlight,
   refreshQueriesAfterSignal,
 } from "@rakazo/core";
-import type { DataTag, QueryFilters, QueryFunction, QueryKey } from "@tanstack/react-query";
+import type { DataTag, Query, QueryFilters, QueryFunction, QueryKey } from "@tanstack/react-query";
 import { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiRequestContext, RpcArgs } from "../api/api";
@@ -332,12 +332,46 @@ export function removeSpaceQueries(spaceIds: readonly string[]): void {
  * again, so open screens recover without the user leaving and reopening them.
  */
 export function retryUnreachableQueries(): () => void {
-  return subscribeServerReachable(() => {
+  // Active reads already in flight when the server answers again can still settle with an
+  // unreachable error from before recovery; give each such attempt one retry.
+  const retryOnSettle = new WeakSet<Query>();
+  const stopWatchingCache = queryClient.getQueryCache().subscribe((event) => {
+    if (event.type === "removed") {
+      retryOnSettle.delete(event.query);
+      return;
+    }
+    if (event.type !== "updated" || !retryOnSettle.has(event.query)) return;
+    if (event.action.type === "success") {
+      retryOnSettle.delete(event.query);
+      return;
+    }
+    if (event.action.type !== "error") return;
+    retryOnSettle.delete(event.query);
+    if (
+      isServerReachable() &&
+      event.query.isActive() &&
+      isServerUnreachable(event.query.state.error)
+    ) {
+      void queryClient.refetchQueries({
+        queryKey: event.query.queryKey,
+        exact: true,
+        type: "active",
+      });
+    }
+  });
+  const stopWatchingReachable = subscribeServerReachable(() => {
     if (!isServerReachable()) return;
+    for (const query of queryClient.getQueryCache().findAll({ type: "active" })) {
+      if (query.state.fetchStatus === "fetching") retryOnSettle.add(query);
+    }
     void queryClient.refetchQueries({
       type: "active",
       predicate: (query) =>
         query.state.status === "error" && isServerUnreachable(query.state.error),
     });
   });
+  return () => {
+    stopWatchingReachable();
+    stopWatchingCache();
+  };
 }

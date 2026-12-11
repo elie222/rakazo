@@ -221,4 +221,35 @@ describe("retryUnreachableQueries", () => {
       stopRetrying();
     }
   });
+
+  it("retries an in-flight query once when its unreachable error settles after recovery", async () => {
+    const firstAttempt = deferred<string>();
+    scope.rpc
+      .mockImplementationOnce(() => firstAttempt.promise)
+      .mockResolvedValueOnce("recovered-after-flight");
+
+    const stopRetrying = retryUnreachableQueries();
+    scope.reachable = false;
+
+    const observer = new QueryObserver(queryClient, rpcQuery("voice/status"));
+    const stopObserver = observer.subscribe(() => {});
+
+    try {
+      await vi.waitFor(() => expect(scope.rpc).toHaveBeenCalledTimes(1));
+
+      // Server answers another request while this read is still in flight.
+      scope.reachable = true;
+      for (const listener of scope.reachableListeners) listener();
+
+      // Now the stale in-flight attempt rejects with a network error.
+      firstAttempt.reject(new TypeError("Network request failed"));
+      await vi.waitFor(() =>
+        expect(observer.getCurrentResult().data).toBe("recovered-after-flight"),
+      );
+      expect(scope.rpc).toHaveBeenCalledTimes(2);
+    } finally {
+      stopObserver();
+      stopRetrying();
+    }
+  });
 });

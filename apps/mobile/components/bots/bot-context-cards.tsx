@@ -14,6 +14,10 @@ import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 import { useTextEditDialog } from "./profile-edit-dialog";
 
+function reportableReadError(error: Error | null, hasVisibleItems: boolean): Error | null {
+  return !hasVisibleItems && error && !isServerUnreachable(error) ? error : null;
+}
+
 /** A bot's open work, or its memory notes; each shows only once it has something. */
 export function BotContextCards({
   botId,
@@ -94,12 +98,10 @@ export function BotContextCards({
   // recover once the server answers again. Explicit adds, completes, and reopens still report.
   const readError =
     section === "work"
-      ? workQuery.data
-        ? null
-        : workQuery.error
-      : ((isPrivate && !memberDocsQuery.data ? memberDocsQuery.error : null) ??
-        (docsQuery.data ? null : docsQuery.error));
-  const failure = change.error ?? (readError && !isServerUnreachable(readError) ? readError : null);
+      ? reportableReadError(workQuery.error, work.length > 0)
+      : ((isPrivate ? reportableReadError(memberDocsQuery.error, memberDocs.length > 0) : null) ??
+        reportableReadError(docsQuery.error, docs.length > 0));
+  const failure = change.error ?? readError;
   const error = failure ? errorText(failure) : null;
   const addWork = useTextEditDialog(t`Add open work`, 200);
   function createWork(title: string) {
