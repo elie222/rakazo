@@ -189,8 +189,9 @@ function setup(
           take?: number;
         }) => {
           const events = [
-            { seq: 11, payload: { messageId: "m2" } },
-            { seq: 12, payload: { messageId: "m4" } },
+            { seq: 11, type: "thread.message.updated", payload: { messageId: "m2" } },
+            { seq: 12, type: "thread.message.updated", payload: { messageId: "m4" } },
+            { seq: 13, type: "thread.cleared", payload: {} },
           ];
           return events.filter((event) => event.seq > where.seq.gt).slice(0, take);
         },
@@ -491,8 +492,17 @@ describe("chat history", () => {
       after: all.latest_cursor!,
     });
     expect(newer.data.map((message) => message.id)).toEqual(["m2", "m4"]);
-    expect(newer.has_more).toBe(false);
+    expect(newer.has_more).toBe(true);
     expect(newer.latest_cursor).not.toBeNull();
+    expect(newer.reset).toBe(false);
+
+    const cleared = await access.listBotMessages(caller, "space-team", "bot-c", {
+      limit: 10,
+      after: all.latest_cursor!,
+    });
+    expect(cleared.reset).toBe(true);
+    expect(cleared.data).toEqual([]);
+    expect(cleared.latest_cursor).not.toBeNull();
   });
 
   it("returns only visible history and the caller's own task links", async () => {
@@ -661,6 +671,7 @@ describe("chat history", () => {
       has_more: false,
       next_cursor: null,
       latest_cursor: null,
+      reset: false,
     });
     expect(prisma.message.findMany).not.toHaveBeenCalled();
   });

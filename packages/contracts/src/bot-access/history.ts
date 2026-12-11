@@ -40,6 +40,8 @@ export const PublicChatMessageListSchema = z.object({
   next_cursor: z.string().nullable(),
   /** A change cursor for the newest event in this page; use it as `after`, which returns new and updated messages. */
   latest_cursor: z.string().nullable(),
+  /** The conversation was cleared after the cursor: discard local messages, then apply `data`. */
+  reset: z.boolean(),
 });
 export type PublicChatMessageList = z.infer<typeof PublicChatMessageListSchema>;
 

@@ -12,6 +12,7 @@ const EMPTY_PAGE = {
   has_more: false,
   next_cursor: null,
   latest_cursor: null,
+  reset: false,
 };
 
 function setup(overrides: Partial<BotAccess> = {}) {

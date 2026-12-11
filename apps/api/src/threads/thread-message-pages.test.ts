@@ -4,6 +4,7 @@ import {
   createThreadRunClassifier,
   loadAllMessages,
   loadMessagePage,
+  loadMessagesByIds,
   loadNewerMessagePage,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
@@ -81,6 +82,28 @@ describe("thread message pages", () => {
     expect(page.messages.map((message) => message.id)).toEqual(["m3", "m4"]);
     expect(page.olderCursor).toBeNull();
     expect(page.newerCursor).toBe(4);
+  });
+
+  it("loads only ordinary rows for a sync page", async () => {
+    const row = {
+      id: "peer",
+      threadId: "thread-1",
+      seq: 1,
+      role: "bot",
+      blocks: [{ kind: "progress", text: "peer progress" }],
+      botId: "bot-1",
+      authorUserId: null,
+      replyToMessageId: null,
+      replyQuote: null,
+      replyTo: null,
+      runId: "run-peer",
+      createdAt: new Date("2026-10-22T00:00:00.000Z"),
+    };
+    const prisma = {
+      message: { findMany: vi.fn(async () => [row]) },
+      run: { findMany: vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]) },
+    } as unknown as PrismaClient;
+    await expect(loadMessagesByIds(prisma, "thread-1", ["peer"])).resolves.toEqual([]);
   });
 
   it("loads a page whose row holds no block list as a message without blocks", async () => {

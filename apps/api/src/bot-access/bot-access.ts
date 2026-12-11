@@ -408,6 +408,7 @@ export function createBotAccess(deps: BotAccessDeps) {
         has_more: false,
         next_cursor: null,
         latest_cursor: null,
+        reset: false,
       };
     }
     if (cursor && cursor.threadId !== thread.id)
@@ -417,6 +418,7 @@ export function createBotAccess(deps: BotAccessDeps) {
     let hasMore: boolean;
     let nextCursor: string | null;
     let latestCursor: string | null;
+    let reset = false;
     if (query.after) {
       // A change event names a message whose current row must be re-read: a chart can turn
       // into an image at the same message sequence, so a message-sequence cursor would miss it.
@@ -426,18 +428,20 @@ export function createBotAccess(deps: BotAccessDeps) {
           where: {
             threadId: thread.id,
             seq: { gt: afterSeq },
-            type: { in: ["thread.message.created", "thread.message.updated"] },
+            type: { in: ["thread.message.created", "thread.message.updated", "thread.cleared"] },
           },
           orderBy: { seq: "asc" },
           take: query.limit + 1,
-          select: { seq: true, payload: true },
+          select: { seq: true, type: true, payload: true },
         }),
       );
       hasMore = events.length > query.limit;
       const pageEvents = events.slice(0, query.limit);
+      const lastClear = pageEvents.findLastIndex((event) => event.type === "thread.cleared");
+      reset = lastClear >= 0;
       const messageIds = [
         ...new Set(
-          pageEvents.flatMap((event) => {
+          (reset ? pageEvents.slice(lastClear + 1) : pageEvents).flatMap((event) => {
             const payload = event.payload as { messageId?: unknown } | null;
             return typeof payload?.messageId === "string" ? [payload.messageId] : [];
           }),
@@ -500,6 +504,7 @@ export function createBotAccess(deps: BotAccessDeps) {
       has_more: hasMore,
       next_cursor: nextCursor,
       latest_cursor: latestCursor,
+      reset,
     };
   }
 

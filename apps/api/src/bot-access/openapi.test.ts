@@ -29,6 +29,7 @@ describe("publicApiOpenApi", () => {
         "has_more",
         "next_cursor",
         "latest_cursor",
+        "reset",
       ]),
       properties: expect.objectContaining({ data: expect.objectContaining({ type: "array" }) }),
     });

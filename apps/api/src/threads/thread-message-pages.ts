@@ -139,7 +139,7 @@ export async function loadMessagesByIds(
     where: { threadId, id: { in: messageIds } },
     orderBy: { seq: "asc" },
   });
-  return toThreadMessages(prisma, rows);
+  return toThreadMessages(prisma, await withoutPeerRunMessages(prisma, rows));
 }
 
 /** The bounded mode of loadMessagePage: one ordinary page, no receipt carry. */
