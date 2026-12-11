@@ -282,6 +282,13 @@ const SIGN_IN_PRESETS: PresetRow[] = [
     "Run web scrapers and automations",
   ],
   [
+    "dataforseo",
+    "DataForSEO",
+    "https://mcp.dataforseo.com/v3/mcp",
+    "https://dataforseo.com",
+    "Query SERP, keyword, backlink, and SEO data",
+  ],
+  [
     "inbox-zero",
     "Inbox Zero",
     "https://www.getinboxzero.com/mcp",
