@@ -1295,6 +1295,28 @@ describe("findOwnedSkillRow", () => {
     ).resolves.toMatchObject({ id: "right", name: "100%" });
   });
 
+  it("finds nothing when the skill is renamed between its two reads", async () => {
+    const renamed = {
+      id: "skill-1",
+      name: "Billing",
+      description: "",
+      content: "---\nname: Billing\n---\nBody",
+      files: {},
+      source: "user",
+      organizationId: null,
+    };
+    const prisma = {
+      agentSkill: {
+        findFirst: async () => renamed,
+        findMany: async () => [{ id: "skill-1", name: "Invoices" }],
+      },
+    } as never;
+
+    await expect(
+      findOwnedSkillRow(prisma, { spaceId: "space-1", userId: "user-1" }, { name: "Invoices" }),
+    ).resolves.toBeUndefined();
+  });
+
   it("picks the skill a read of that name returns", async () => {
     const row = (id: string, name: string, organizationId: string | null) => ({
       id,

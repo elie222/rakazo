@@ -164,6 +164,26 @@ describe("buildApprovalAskBlock", () => {
     expect(second).toContain("APAC");
   });
 
+  it("shows two long names that differ only in the middle in full", () => {
+    const name = (team: string) =>
+      `Customer onboarding ${team} checklist for every region and quarter`;
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "patch", name: name("sales"), old_string: "a", new_string: "b" },
+          { action: "patch", name: name("legal"), old_string: "a", new_string: "b" },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).toContain(name("sales"));
+    expect(detail).toContain(name("legal"));
+  });
+
   it("spells out a shortened file path", () => {
     const path = (part: string) => `references/${part}/${"deep/".repeat(8)}rates.md`;
     const block = buildApprovalAskBlock(

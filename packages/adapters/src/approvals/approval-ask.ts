@@ -32,7 +32,6 @@ export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
  * review reason inside the detail the card shows. Each part is cut on its own: a long name cannot
  * push the file a call edits, or its replace-all or category scope, off the card.
  */
-const SKILL_NAME_REF_LIMIT = 40;
 /** Room the action lines of a skill batch may take, leaving the rest of the card for the reason. */
 const SKILL_ACTIONS_CARD_CHARS = 3_000;
 const SKILL_CATEGORY_REF_LIMIT = 24;
@@ -615,11 +614,8 @@ function skillManageCardLines(
     if (!operation || typeof operation !== "object") continue;
     const op = operation as Record<string, unknown>;
     const action = typeof op.action === "string" ? op.action : "unknown";
-    // Both ends stay, so two long names that differ late still read as different skills.
-    const name = shortRef(
-      oneLine(typeof op.name === "string" ? op.name : "unnamed skill"),
-      SKILL_NAME_REF_LIMIT,
-    );
+    // The whole name: two shortened names could look the same. A name is at most 80 characters.
+    const name = oneLine(typeof op.name === "string" ? op.name : "unnamed skill");
     // The whole path: two shortened paths could look the same.
     const filePath = typeof op.file_path === "string" ? oneLine(op.file_path.trim()) : "";
     const target = filePath ? `${name} ${filePath}` : name;
@@ -657,13 +653,6 @@ function pickScopeLabel(args: Record<string, unknown>): string | undefined {
     if (value != null && value !== "") return String(value);
   }
   return undefined;
-}
-
-/** Keeps both ends of a long path, so the folder it sits in and the file it names stay readable. */
-function shortRef(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const head = Math.ceil((max - 1) * 0.6);
-  return `${text.slice(0, head)}\u2026${text.slice(text.length - (max - 1 - head))}`;
 }
 
 export function truncate(value: string, maxLength: number): string {

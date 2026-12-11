@@ -690,7 +690,8 @@ export async function findOwnedSkillRow(
     where: { id: match.id, ...personalOrOrganizationItemIn(owner) },
     select: SKILL_ROW_SELECT,
   });
-  return found ?? undefined;
+  // A rename between the two reads must not bind the renamed skill under the old name.
+  return found && matchSkill([found], input) ? found : undefined;
 }
 
 function optionalText(value: unknown): string | undefined {
