@@ -1,18 +1,14 @@
 import type { ModelCatalogEntry } from "@rakazo/contracts";
-import { openCodeDecisionModels } from "../providers/decision/opencode/decision-model.js";
-import {
-  openRouterDecisionModel,
-  openRouterMicrosoftDecisionModel,
-} from "../providers/decision/openrouter/decision-model.js";
-import { typesafeDecisionModel } from "../providers/decision/typesafe/decision-model.js";
+import { DECISION_MODEL_SPECS, decisionInputCost } from "./decision-specs.js";
+import { HttpDecisionProvider } from "./http-decisions.js";
 import type { DecisionCalibration, DecisionModelDescriptor } from "./model-descriptor.js";
 
-const models: readonly DecisionModelDescriptor[] = [
-  openRouterDecisionModel,
-  openRouterMicrosoftDecisionModel,
-  typesafeDecisionModel,
-  ...openCodeDecisionModels,
-];
+export { decisionInputCost };
+
+const models: readonly DecisionModelDescriptor[] = DECISION_MODEL_SPECS.map((spec) => ({
+  ...spec,
+  create: (options) => new HttpDecisionProvider(spec.provider, options),
+}));
 
 export function decisionModel(provider: string, id: string) {
   return models.find(
@@ -36,13 +32,6 @@ export function decisionModelCatalog(): ModelCatalogEntry[] {
 export function includedDecisionModel(env: NodeJS.ProcessEnv = process.env) {
   const defaults = models.filter((model) => model.includedByDefault && model.deploymentApiKey(env));
   return defaults.length === 1 ? defaults[0] : undefined;
-}
-
-export function decisionInputCost(
-  pricing: Pick<DecisionModelDescriptor, "inputUsdPerMillion">,
-  tokens: number,
-) {
-  return (tokens * pricing.inputUsdPerMillion) / 1_000_000;
 }
 
 /** Each scale's confidence for a chosen answer of probability p; a new scale must add its own. */

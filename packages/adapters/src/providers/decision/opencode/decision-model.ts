@@ -1,5 +1,4 @@
-import { HttpDecisionProvider } from "../../../approvals/http-decisions.js";
-import type { DecisionModelDescriptor } from "../../../approvals/model-descriptor.js";
+import type { DecisionModelSpec } from "../../../approvals/model-descriptor.js";
 
 const PRICING_VERSION = "decision-pricing-2026-12-11";
 const CALIBRATION = { confidenceScale: "linear", minPassProbability: 0.75 } as const;
@@ -38,28 +37,26 @@ const OPENCODE_MODELS = [
   },
 ] as const;
 
-export const openCodeDecisionModels: readonly DecisionModelDescriptor[] = OPENCODE_HOSTS.flatMap(
-  (host) =>
-    OPENCODE_MODELS.map(
-      (model): DecisionModelDescriptor => ({
-        create: (options) => new HttpDecisionProvider(host.provider, options),
-        deploymentApiKey: noDeploymentKey,
+export const openCodeDecisionModels: readonly DecisionModelSpec[] = OPENCODE_HOSTS.flatMap((host) =>
+  OPENCODE_MODELS.map(
+    (model): DecisionModelSpec => ({
+      deploymentApiKey: noDeploymentKey,
+      provider: host.provider,
+      id: model.id,
+      ...("aliases" in model ? { aliases: model.aliases } : {}),
+      inputUsdPerMillion: model.inputUsdPerMillion,
+      pricingVersion: PRICING_VERSION,
+      pricingUrl: host.pricingUrl,
+      calibration: CALIBRATION,
+      catalog: {
         provider: host.provider,
+        providerName: host.providerName,
         id: model.id,
-        ...("aliases" in model ? { aliases: model.aliases } : {}),
-        inputUsdPerMillion: model.inputUsdPerMillion,
-        pricingVersion: PRICING_VERSION,
-        pricingUrl: host.pricingUrl,
-        calibration: CALIBRATION,
-        catalog: {
-          provider: host.provider,
-          providerName: host.providerName,
-          id: model.id,
-          label: model.label,
-          protocol: "decisions",
-          billing: "Uses your API key",
-          auth: "api-key",
-        },
-      }),
-    ),
+        label: model.label,
+        protocol: "decisions",
+        billing: "Uses your API key",
+        auth: "api-key",
+      },
+    }),
+  ),
 );

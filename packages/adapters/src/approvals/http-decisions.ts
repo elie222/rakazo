@@ -12,7 +12,12 @@ import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import { estimateTextTokens, lowTextTokens } from "../runtime/context/context-selection.js";
 import { readBodyCapped } from "../web/web-ssrf.js";
-import { decisionInputCost, decisionModel } from "./decision-models.js";
+import { decisionInputCost, decisionModelSpec } from "./decision-specs.js";
+import type { DecisionHost } from "./model-descriptor.js";
+import { DECISION_HOSTS, isDecisionHost } from "./model-descriptor.js";
+
+export type { DecisionHost };
+export { DECISION_HOSTS, isDecisionHost };
 
 const answerSchema = z.object({
   type: z.literal("choice"),
@@ -31,12 +36,6 @@ const responseSchema = z.object({
     })
     .optional(),
 });
-
-/** The hosts that serve the decision protocol. */
-export const DECISION_HOSTS = ["openrouter", "typesafe", "opencode-go", "opencode"] as const;
-export type DecisionHost = (typeof DECISION_HOSTS)[number];
-export const isDecisionHost = (value: string): value is DecisionHost =>
-  (DECISION_HOSTS as readonly string[]).includes(value);
 
 const DECISION_HOST_ENDPOINTS: Record<DecisionHost, string> = {
   openrouter: "https://openrouter.ai/api/alpha/decisions",
@@ -64,7 +63,7 @@ export class HttpDecisionProvider implements DecisionProvider {
       this.options.zeroDataRetention ? { ...request, provider: { zdr: true } } : request,
     );
     const callId = randomUUID();
-    const pricing = decisionModel(this.provider, request.model);
+    const pricing = decisionModelSpec(this.provider, request.model);
     // Byte count plus a generous protocol allowance bounds tokenizer expansion.
     const inputTokensEstimate = Buffer.byteLength(body, "utf8") + 4096;
     const reservation = await this.options.callObserver?.beforeCall({
