@@ -2393,6 +2393,100 @@ describe("deliverRun for team chat", () => {
     ]);
   });
 
+  it("posts the files a waiting approval is about in the message with its buttons, and not again with the reply", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    t.world.artifacts.push(
+      {
+        id: "art-1",
+        spaceId: "ws-1",
+        userId: "user-1",
+        name: "take.mp4",
+        mimeType: "video/mp4",
+        storageKey: "key-1",
+      },
+      {
+        id: "art-2",
+        spaceId: "ws-1",
+        userId: "user-1",
+        name: "plan.pdf",
+        mimeType: "application/pdf",
+        storageKey: "key-2",
+      },
+    );
+    const file = (artifactId: string, name: string, mimeType: string) => ({
+      kind: "file",
+      artifactId,
+      name,
+      mimeType,
+      size: 3,
+    });
+    teamChatRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        { id: "m-1", blocks: [file("art-1", "take.mp4", "video/mp4")] },
+        {
+          id: "ask-1",
+          blocks: [file("art-2", "plan.pdf", "application/pdf"), approvalAsk("Spend 77 credits?")],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+    await t.delivery.deliverRun("run-1");
+
+    const link = "https://app.example.test/app/c/conv-1?space=ws-1";
+    expect(requests(t)).toEqual([
+      {
+        threadId: teamThread,
+        body: `Spend 77 credits?\nDetails: ${link}\n\`\`\`\nrm -rf ~/projects/old\n\`\`\``,
+        idempotencyKey: "external-message:em-1:ask:ask-1:files:art-1,art-2:buttons",
+        files: [
+          { name: "take.mp4", mimeType: "video/mp4", data: bytes("key-1") },
+          { name: "plan.pdf", mimeType: "application/pdf", data: bytes("key-2") },
+        ],
+        buttons: approvalButtons("ask-1"),
+      },
+    ]);
+
+    t.world.runs[0]!.status = "completed";
+    addReply(t.world, "run-1", text("m-2", "Done."));
+    await t.delivery.deliverRun("run-1");
+    expect(requests(t).slice(1)).toEqual([
+      { threadId: teamThread, body: "Done.", idempotencyKey: "external-message:em-1" },
+    ]);
+  });
+
+  it("posts a waiting question's files after it, each as its own message, where buttons cannot answer it", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-1",
+      userId: "user-1",
+      name: "chart.png",
+      mimeType: "image/png",
+      storageKey: "key-1",
+    });
+    teamChatRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        {
+          id: "ask-1",
+          blocks: [
+            { kind: "image", artifactId: "art-1", name: "chart.png", mimeType: "image/png" },
+            { kind: "ask", text: "Which folder?", status: "pending" },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(
+      requests(t).map((request) => [request.idempotencyKey, request.attachment?.name]),
+    ).toEqual([
+      ["external-message:em-1:ask:ask-1", undefined],
+      ["external-message:em-1:file:art-1", "chart.png"],
+    ]);
+  });
+
   it("answers once, in the thread the message came from, and never in the bot's 1:1 chat", async () => {
     const t = setup();
     teamChatRun(t.world, { replies: [text("m-1", "Here is the summary.")] });

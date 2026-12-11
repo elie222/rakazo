@@ -17,6 +17,7 @@ import {
   MESSAGING_SEND_TIMEOUT_MS,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
+import { postSlackFilesCard, SLACK_CARD_FILES_MAX, slackPlatformError } from "./slack-cards.js";
 
 /** What Slack supports, for both the deployment's own bot and workspace installs. */
 export const SLACK_MESSAGING_CAPABILITIES: MessagingCapabilities = {
@@ -120,6 +121,8 @@ export const slackMessaging = defineMessagingPlatform({
         const sent = await broadcastReply.run(true, () => slack.postMessage(threadId, message));
         return { id: typeof sent.id === "string" ? sent.id : "" };
       },
+      postFilesCard: (threadId, card, files) =>
+        postSlackFilesCard(slackClient(), env.slackBotToken, threadId, card, files),
       getMessageLink: async (threadId, handle) => {
         if (!SLACK_MESSAGE_TS_RE.test(handle)) return null;
         const slack = slackClient();
@@ -214,6 +217,7 @@ export function slackPayloads(markdown: string): string[] {
 export const slackOutbound: MessagingOutbound = {
   markdown: true,
   split: (body) => splitMarkdown(body, { limit: SLACK_MARKDOWN_LIMIT, sent: slackPayloads }),
+  buttonFiles: { max: SLACK_CARD_FILES_MAX },
 };
 
 /**
@@ -285,10 +289,4 @@ export function enrichSlackTeamRoom(
     enrichment.kind = eventType === "app_mention" || base.mentionsBot ? "mention" : "ambient";
   }
   return enrichment;
-}
-
-function slackPlatformError(error: unknown): string | undefined {
-  const record = asRecord(error);
-  if (record?.code !== "slack_webapi_platform_error") return undefined;
-  return stringField(asRecord(record.data) ?? {}, "error");
 }

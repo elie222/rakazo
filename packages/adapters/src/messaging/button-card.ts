@@ -1,4 +1,4 @@
-import type { MessagingButton } from "@rakazo/adapter-kit";
+import type { MessagingButton, MessagingOutboundAttachment } from "@rakazo/adapter-kit";
 import type { PostableCard } from "chat";
 import { Actions, Button, Card, CardText } from "chat";
 
@@ -20,3 +20,10 @@ export function buttonCard(
     fallbackText: cardText(body),
   };
 }
+
+/** Posts files in the same message as a card's buttons; `threadId` is the adapter's own. */
+export type PostFilesCard = (
+  threadId: string,
+  card: PostableCard,
+  files: readonly MessagingOutboundAttachment[],
+) => Promise<{ id: string }>;

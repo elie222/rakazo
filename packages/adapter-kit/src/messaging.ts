@@ -37,6 +37,11 @@ export interface MessagingOutbound {
   /** Shows an image this size or smaller inline as a photo, for these content types. */
   photo?: { maxBytes: number; types: ReadonlySet<string> };
   /**
+   * Sends up to `max` files in the same message as buttons, so a request about the files arrives
+   * with them. Needs the `buttons` and `files` capabilities.
+   */
+  buttonFiles?: { max: number };
+  /**
    * Free-form direct replies must stay within this many milliseconds of the customer's latest
    * eligible inbound message (for example WhatsApp's 24-hour customer service window).
    */
@@ -60,6 +65,8 @@ export interface MessagingSendRequest {
   idempotencyKey?: string;
   /** A file to post as this message; only sent to platforms with the `files` capability. */
   attachment?: MessagingOutboundAttachment;
+  /** Files to post in the message with `buttons`, for platforms with `outbound.buttonFiles`. */
+  files?: MessagingOutboundAttachment[];
   /** Also show this thread reply in its parent channel; needs `broadcastReply`. */
   broadcastToChannel?: boolean;
   /**

@@ -22,6 +22,8 @@ const slack = vi.hoisted(() => ({
   postMessageResponse: null as SlackResponse | null,
   /** A method's answer for one test, in place of its usual one. */
   results: {} as Record<string, Record<string, unknown>>,
+  /** A method's next answers for one test, each used once before `results`. */
+  queued: {} as Record<string, Record<string, unknown>[]>,
 }));
 
 const slackResults: Record<string, () => Record<string, unknown>> = {
@@ -44,7 +46,8 @@ function slackResponse(method: string): SlackResponse {
   return {
     status: 200,
     headers: {},
-    data: slack.results[method] ??
+    data: slack.queued[method]?.shift() ??
+      slack.results[method] ??
       slackResults[method]?.() ?? { ok: false, error: "unknown_method" },
   };
 }
@@ -672,5 +675,105 @@ describe("Slack approval buttons", () => {
     } finally {
       await surface.shutdown();
     }
+  });
+});
+
+describe("Slack request files", () => {
+  const thread = "slack:CTEST:1700000000.000001";
+  const shared = "1700000000.000005";
+  const take = { name: "take.mp4", mimeType: "video/mp4", data: new Uint8Array([1, 2, 3]) };
+  const plan = { name: "plan.pdf", mimeType: "application/pdf", data: new Uint8Array([4, 5]) };
+  const buttons = [
+    { id: "allow", label: "Allow once", value: "message-1", style: "primary" as const },
+    { id: "deny", label: "Deny", value: "message-1", style: "danger" as const },
+  ];
+
+  beforeEach(() => {
+    slack.requests.length = 0;
+    slack.postMessageResponse = null;
+    slack.queued = {};
+    slack.results = {
+      "files.getUploadURLExternal": {
+        ok: true,
+        upload_url: "https://files.slack.test/upload",
+        file_id: "F1",
+      },
+      "https://files.slack.test/upload": { ok: true },
+      "files.completeUploadExternal": { ok: true, files: [{ id: "F1" }, { id: "F2" }] },
+      "files.info": {
+        ok: true,
+        file: {
+          id: "F1",
+          shares: { public: { CTEST: [{ ts: shared, thread_ts: "1700000000.000001" }] } },
+        },
+      },
+    };
+  });
+
+  const requests = (method: string) => slack.requests.filter((r) => r.method === method);
+
+  async function send() {
+    const surface = createSlackSurface();
+    try {
+      return await surface.sendToThread(
+        { threadId: thread, body: "Spend 77 credits?", buttons, files: [take, plan] },
+        context,
+      );
+    } finally {
+      await surface.shutdown();
+    }
+  }
+
+  function sharedMessage(blocks: unknown[]) {
+    slack.results["conversations.replies"] = {
+      ok: true,
+      messages: [{ ts: "1700000000.000001" }, { ts: shared, blocks }],
+    };
+  }
+
+  it("posts the files in the thread in one message with the request's text and buttons", async () => {
+    sharedMessage([{ type: "section" }, { type: "actions" }]);
+
+    await expect(send()).resolves.toEqual({ handle: shared });
+
+    const [complete] = requests("files.completeUploadExternal");
+    expect(complete?.params).toMatchObject({ channel_id: "CTEST", thread_ts: "1700000000.000001" });
+    expect(JSON.parse(complete!.params.files!)).toHaveLength(2);
+    expect(JSON.parse(complete!.params.blocks!)).toEqual([
+      { type: "section", text: { type: "mrkdwn", text: "Spend 77 credits?" } },
+      {
+        type: "actions",
+        elements: [
+          expect.objectContaining({ action_id: "allow", value: "message-1" }),
+          expect.objectContaining({ action_id: "deny", value: "message-1" }),
+        ],
+      },
+    ]);
+    expect(requests("chat.postMessage")).toEqual([]);
+  });
+
+  it("posts the request under the files when Slack shared them without its buttons", async () => {
+    sharedMessage([{ type: "section" }]);
+
+    await expect(send()).resolves.toEqual({ handle: "1700000000.000002" });
+
+    const [post] = requests("chat.postMessage");
+    expect(post?.params).toMatchObject({
+      thread_ts: "1700000000.000001",
+      text: "Spend 77 credits?",
+    });
+    expect(JSON.parse(post!.params.blocks!)).toContainEqual(
+      expect.objectContaining({ type: "actions" }),
+    );
+  });
+
+  it("shares the files alone and posts the request under them when Slack refuses its blocks", async () => {
+    slack.queued["files.completeUploadExternal"] = [{ ok: false, error: "invalid_blocks" }];
+
+    await expect(send()).resolves.toEqual({ handle: "1700000000.000002" });
+
+    const completes = requests("files.completeUploadExternal");
+    expect(completes.map((request) => request.params.blocks !== undefined)).toEqual([true, false]);
+    expect(requests("chat.postMessage")).toHaveLength(1);
   });
 });

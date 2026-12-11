@@ -398,7 +398,9 @@ Enterprise Grid org-wide installs and rotating tokens are rejected explicitly.
 The older `SLACK_BOT_TOKEN` plus `SLACK_SIGNING_SECRET` configuration still supports
 a single workspace. Its bot token needs the `files:write` scope to post files bots attach
 to their replies; without it, the reply's text still posts and the thread says the file
-could not be sent. OAuth mode takes precedence when configured; existing static
+could not be sent. A request about files, such as an approval, posts them in the message
+with its buttons; Slack's answer is read back with `files:read` and the channel's history
+scope, and without them the request follows its files as its own message. OAuth mode takes precedence when configured; existing static
 Slack identities/conversations must be relinked before using workspace installs.
 `TEAM_CHAT_BOT_ID` only selects a channel bot for the static configuration. It does
 not override workspace installations or personal DMs. Slack tools authorized from

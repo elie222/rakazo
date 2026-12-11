@@ -49,7 +49,11 @@ import type { OutboundLane, OutboundRow } from "./messaging-outbound-queue.js";
 import { lockLane, MessagingOutboundQueue } from "./messaging-outbound-queue.js";
 import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
 import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
-import { loadTeamChatReply } from "./team-chat/team-chat-delivery.js";
+import {
+  filesSentWithRequests,
+  loadTeamChatReply,
+  teamChatAskRows,
+} from "./team-chat/team-chat-delivery.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
 import { teamChatBroadcastKeyPrefix } from "./team-chat/team-chat-tools.js";
 import { directChatIdentity } from "./tool-question-chat.js";
@@ -601,7 +605,10 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
     const ambient = message.kind === "ambient";
     const { provider } = message.externalConversation;
-    const files = await this.teamChatFiles(reply, provider);
+    const sent = await filesSentWithRequests(this.deps.prisma, message.id);
+    const files = (await this.teamChatFiles(reply, provider)).filter(
+      (file) => !sent.has(file.artifactId),
+    );
     // A run that already broadcast its answer may end without more to say in the thread.
     const answeredByBroadcast =
       run.status === "completed" &&
@@ -683,25 +690,16 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       orderBy: { seq: "asc" },
       select: { id: true, blocks: true },
     });
-    const rows = waiting.flatMap((reply) => {
-      const asks = storedMessageBlocks(reply).filter((block) => block.kind === "ask");
-      const body = extractText(asks, new Set(), { asks: true, appUrl, buttons });
-      const key = `external-message:${message.id}:ask:${reply.id}`;
-      const ask = buttons ? messageButtonAsk(reply) : undefined;
-      return [
-        ...(body ? splitOutboundBody(outbound, body) : []).map((part, index) => ({
-          idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
-          body: part,
-        })),
-        ...(ask
-          ? [
-              {
-                idempotencyKey: `${key}${BUTTONS_ROW_SUFFIX}`,
-                body: chatAppButtonAskText(ask, appUrl),
-              },
-            ]
-          : []),
-      ].map((row) => ({ ...row, kind: "team", threadId, sourceMessageId: reply.id }));
+    const rows = teamChatAskRows({
+      messages: waiting,
+      externalMessageId: message.id,
+      threadId,
+      outbound,
+      buttons,
+      files: platform?.capabilities.files === true,
+      appUrl,
+      sent: await filesSentWithRequests(this.deps.prisma, message.id),
+      askText: (asks) => extractText(asks, new Set(), { asks: true, appUrl, buttons }),
     });
     if (rows.length === 0) return undefined;
     const lane = { identityId: null, threadId };

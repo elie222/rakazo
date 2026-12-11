@@ -27,6 +27,7 @@ import {
   peekEarlyDeliveryReceipt,
   pruneStaleDeliveryReceipts,
 } from "./messaging-delivery-status.js";
+import { cardFileIds, escapeAttachmentName, fileArtifactId } from "./outbound-files.js";
 
 /**
  * Margin under vendor consecutive-outbound caps (sendblue enforces one hard):
@@ -656,10 +657,13 @@ export class MessagingOutboundQueue {
       userId: "",
       signal: AbortSignal.timeout(MESSAGING_SEND_TIMEOUT_MS),
     };
-    // The row's file, read from the Space it must belong to: undefined for a text row, null when
-    // the file is gone or not in that Space.
-    const attach = async (spaceId: string, markdown: boolean | undefined) => {
-      const artifactId = fileArtifactId(row.idempotencyKey);
+    // A file of the row, read from the Space it must belong to: undefined for a text row, null
+    // when the file is gone or not in that Space.
+    const attach = async (
+      spaceId: string,
+      markdown: boolean | undefined,
+      artifactId = fileArtifactId(row.idempotencyKey),
+    ) => {
       if (!artifactId) return undefined;
       const artifact = await this.deps.prisma.artifact.findFirst({
         where: { id: artifactId, spaceId },
@@ -767,11 +771,13 @@ export class MessagingOutboundQueue {
     attach: (
       spaceId: string,
       markdown: boolean | undefined,
+      artifactId?: string,
     ) => Promise<MessagingOutboundAttachment | null | undefined>,
   ): Promise<SendOutcome> {
     if (!row.threadId) return { kind: "failed" };
     const provider = providerOfThreadId(row.threadId);
-    const file = fileArtifactId(row.idempotencyKey) !== null;
+    const cardFiles = cardFileIds(row.idempotencyKey);
+    const file = fileArtifactId(row.idempotencyKey) !== null || cardFiles.length > 0;
     const group = row.kind === "group" || row.kind === "intro";
     const source =
       row.sourceMessageId && (group || file)
@@ -786,6 +792,12 @@ export class MessagingOutboundQueue {
     const markdown = file ? (await this.resolvePlatform(provider))?.outbound?.markdown : undefined;
     const attachment = file ? source && (await attach(source.thread.spaceId, markdown)) : undefined;
     if (attachment === null) return { kind: "failed" };
+    // A request's files that are gone leave the request to go without them.
+    const files = source
+      ? (
+          await Promise.all(cardFiles.map((id) => attach(source.thread.spaceId, markdown, id)))
+        ).filter((found) => found != null)
+      : [];
     const buttons = await rowButtons(this.deps.prisma, row);
     const sent = await this.deps.messaging.sendToThread(
       {
@@ -793,6 +805,7 @@ export class MessagingOutboundQueue {
         body: row.body,
         idempotencyKey: row.idempotencyKey,
         ...(attachment ? { attachment } : {}),
+        ...(files.length ? { files } : {}),
         ...(buttons ? { buttons } : {}),
       },
       context,
@@ -982,21 +995,3 @@ function isUnsolicitedDirectKey(idempotencyKey: string): boolean {
 }
 
 export { applyMessagingOutboundStatus };
-
-function escapeAttachmentName(name: string): string {
-  // Slack rewrites bare @mentions before rendering Markdown.
-  return name
-    .replace(/[\r\n]+/g, " ")
-    .replace(/[\\`*_~[\]()|:!<>&]/g, "\\$&")
-    .replace(/@/g, "&#64;");
-}
-
-/**
- * The artifact a reply's file row sends, from the end of its key: `msg:<message>:file:<artifact>`
- * in a 1:1 chat, `<reply key>:file:<artifact>` in a team-chat thread.
- */
-function fileArtifactId(idempotencyKey: string): string | null {
-  return (
-    /^(?:msg|external-message|team-chat-run):[^:]+:file:([^:]+)$/.exec(idempotencyKey)?.[1] ?? null
-  );
-}

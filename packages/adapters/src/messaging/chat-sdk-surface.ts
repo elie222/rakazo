@@ -23,6 +23,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } from "chat";
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
 import { getLarkTextParts } from "../providers/messaging/lark/text-parts.js";
+import type { PostFilesCard } from "./button-card.js";
 import { buttonCard } from "./button-card.js";
 
 /** Link destinations, omitting platforms that cannot currently verify one. */
@@ -128,6 +129,8 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    * `broadcastReply`. `threadId` is the adapter's own.
    */
   postBroadcast?: (threadId: string, message: string | PostableMarkdown) => Promise<{ id: string }>;
+  /** Posts files in the message with a card's buttons, for platforms with `outbound.buttonFiles`. */
+  postFilesCard?: PostFilesCard;
   /** A link that opens a message, for platforms with `messageLinks`; null when none is found. */
   getMessageLink?: (threadId: string, handle: string) => Promise<string | null>;
   /**
@@ -373,7 +376,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     await this.ensureInitialized();
     context.signal.throwIfAborted();
     const outbound = mounted.platform.outbound;
-    const { attachment } = request;
+    const { attachment, files = [] } = request;
     if (
       outbound?.attachmentLimitBytes !== undefined &&
       attachment &&
@@ -384,7 +387,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         retryAfterMs: null,
       });
     }
-    const { postBroadcast } = mounted.platform;
+    const { postBroadcast, postFilesCard } = mounted.platform;
     if (request.broadcastToChannel) {
       if (attachment) throw permanentSendError("Broadcast replies do not support file attachments");
       if (!mounted.platform.capabilities.broadcastReply || !postBroadcast)
@@ -392,22 +395,25 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     }
     const text = outbound?.markdown ? { markdown: request.body } : request.body;
     const buttons = mounted.platform.capabilities.buttons ? request.buttons : undefined;
+    const card = () => buttonCard(request.body, buttons ?? [], mounted.platform.cardText);
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
       const postOnce = mounted.platform.postOnce;
       const sent = request.broadcastToChannel
         ? await postBroadcast!(threadId, text)
-        : buttons && !attachment
-          ? await mounted.chat
-              .thread(threadId)
-              .post(buttonCard(request.body, buttons, mounted.platform.cardText))
-          : postOnce && request.idempotencyKey && !attachment
-            ? await postOnce(threadId, text, request.idempotencyKey)
-            : await mounted.chat
-                .thread(threadId)
-                .post(
-                  attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
-                );
+        : buttons && files.length > 0 && postFilesCard
+          ? await postFilesCard(threadId, card(), files)
+          : buttons && !attachment
+            ? await mounted.chat.thread(threadId).post(card())
+            : postOnce && request.idempotencyKey && !attachment
+              ? await postOnce(threadId, text, request.idempotencyKey)
+              : await mounted.chat
+                  .thread(threadId)
+                  .post(
+                    attachment
+                      ? attachmentMessage(outbound?.photo, request.body, attachment)
+                      : text,
+                  );
       const handle = "id" in sent && typeof sent.id === "string" ? sent.id : "";
       const transport =
         "transport" in sent && typeof sent.transport === "string" ? sent.transport : undefined;
