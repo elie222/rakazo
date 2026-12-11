@@ -36,6 +36,7 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
+import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
 import { OptionRow } from "./OptionRow";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
@@ -315,7 +316,7 @@ function PromptAskCard({
     );
 
   return (
-    <BuiCard
+    <ChatCard
       data-testid={
         routineUpdate
           ? "routine-approval-card"
@@ -325,9 +326,9 @@ function PromptAskCard({
               ? "question-card"
               : undefined
       }
+      size={routineUpdate ? "md" : "xl"}
       className={cn(
-        "@container w-full min-w-0 px-5 py-4",
-        routineUpdate ? "max-w-md" : "max-w-xl",
+        "@container",
         answeredQuestion && !optionQuestion && "opacity-50 [&_button:disabled]:opacity-100",
       )}
     >
@@ -601,6 +602,6 @@ function PromptAskCard({
           {error}
         </p>
       ) : null}
-    </BuiCard>
+    </ChatCard>
   );
 }

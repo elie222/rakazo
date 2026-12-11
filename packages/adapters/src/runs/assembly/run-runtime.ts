@@ -15,6 +15,7 @@ import type { LabFeature } from "@rakazo/contracts";
 import {
   attachmentCountFromEnv,
   availableChatApps,
+  mcpSourcePresetsFor,
   messagingProviderName,
   phoneCallSettings,
   uploadSizeFromEnv,
@@ -370,6 +371,8 @@ export function createRunRuntime(
     maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
     connector: connectors.stack.connector,
     connectors: connectors.stack.connector,
+    mcpSourcePresets: async () =>
+      mcpSourcePresetsFor(env.webOrigin, await connectors.integrationSettings.configuredIds()),
     mcpEvents: connectors.mcpEvents,
     userCloudAgents: connectors.userCloudAgents,
     listConnectedPlugins: (userId) => connectors.integrationSettings.listConnectedPlugins(userId),

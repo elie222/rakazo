@@ -254,7 +254,10 @@ export function saveInbox(
 
 export function savedThreadSnapshot(snapshot: MobileSnapshot): MobileSnapshot {
   snapshot = identitySource(snapshot);
-  const { cursor: _cursor, activeRuns: _activeRuns, computer: _computer, ...rest } = snapshot;
+  // Keep the event `cursor` so a reopening that cannot reach threads/get can resume the
+  // subscription from the saved watermark instead of replaying events from -1 (#8448). Replay
+  // from a slightly old cursor is idempotent; runs/computer are live-only and stay stripped.
+  const { activeRuns: _activeRuns, computer: _computer, ...rest } = snapshot;
   return {
     ...rest,
     messages: snapshot.messages.slice(-SAVED_CHAT_MESSAGES).map((message) => ({
@@ -314,6 +317,7 @@ function writeSavedFile(
   // An inbox makes room among inboxes and a chat among chats; only chats give way to bytes.
   folder.write(spaceFile(scope, target), text, {
     totalBytes: SAVED_CHATS_MAX_BYTES,
+    bytes,
     evictable: (name) => !isInbox(name),
     counts: [
       { matches: isInbox, max: SAVED_INBOXES },

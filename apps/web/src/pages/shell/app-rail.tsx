@@ -72,8 +72,8 @@ export function AppRailLayout({ apps }: { apps: readonly WorkspaceAppDescriptor[
   );
 }
 
-/** Matches the mini sidebar's tiles so both rails align vertically and share one hover box. */
-const RAIL_TILE = "app-no-drag size-12 rounded-xl";
+/** Matches the sidebar header's 36px icon controls so the top row aligns across rail and sidebar. */
+const RAIL_TILE = "app-no-drag size-9 rounded-lg focus-visible:ring-inset";
 
 /** As wide as the macOS window controls, which sit at its top on desktop. */
 function AppRail({
@@ -104,7 +104,7 @@ function AppRail({
     <nav
       data-testid="app-rail"
       aria-label={t`Sections`}
-      className={`app-drag hidden w-18 shrink-0 flex-col items-center gap-1 overflow-y-auto border-e border-sidebar-border bg-sidebar pb-3 md:flex ${hasWindowChrome ? "pt-5" : "pt-0.5"}`}
+      className={`app-drag hidden shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-e border-sidebar-border bg-sidebar pb-3 md:flex ${hasWindowChrome ? "w-18 pt-5" : "w-13 pt-2"}`}
     >
       {hasWindowChrome ? <WindowChrome className="mb-2" /> : null}
       {organizations.map((organization) => (
@@ -116,7 +116,7 @@ function AppRail({
         />
       ))}
       {organizations.length > 0 && hasApps ? (
-        <div className="my-1 w-12 border-t border-sidebar-border" />
+        <div className="my-1 w-9 border-t border-sidebar-border" />
       ) : null}
       {hasApps ? (
         <>
@@ -163,7 +163,7 @@ function OrganizationButton({
       >
         <span
           aria-hidden="true"
-          className={`flex size-8 items-center justify-center rounded-lg text-body font-medium ${current ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}
+          className={`flex size-7 items-center justify-center rounded-md text-body-sm font-medium ${current ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}
         >
           {Array.from(organization.name.trim())[0]?.toUpperCase() ?? ""}
         </span>

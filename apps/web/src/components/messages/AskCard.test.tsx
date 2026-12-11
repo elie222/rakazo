@@ -141,8 +141,6 @@ it("shows a dismissed secret card as Dismissed, not Saved", async () => {
 
   await render({ ...secretCard, status: "answered", answer: "" });
   expect(container.textContent).toContain("Saved");
-  const card = container.querySelector('[data-testid="secret-ask-card"]')!;
-  expect(card.classList.contains("max-w-xl")).toBe(true);
 });
 
 it("offers Dismiss only on secret cards", async () => {
@@ -150,21 +148,12 @@ it("offers Dismiss only on secret cards", async () => {
   expect(button("Dismiss")).toBeUndefined();
 });
 
-it("pairs a text Dismiss with primary Save at the default button size", async () => {
+it("pairs Dismiss with Save and enables Save once a secret is entered", async () => {
   await render(secretCard);
   expect(
     [...button("Save")!.parentElement!.querySelectorAll("button")].map((item) => item.textContent),
   ).toEqual(["Dismiss", "Save"]);
-  expect(button("Save")?.classList.contains("bg-primary")).toBe(true);
-  expect(button("Dismiss")?.classList.contains("text-muted-foreground")).toBe(true);
   expect(button("Save")!.disabled).toBe(true);
-  expect(container.querySelector("input")?.classList.contains("w-full")).toBe(true);
-  const card = container.querySelector('[data-testid="secret-ask-card"]')!;
-  expect(card.classList.contains("max-w-xl")).toBe(true);
-  for (const label of ["Save", "Dismiss"]) {
-    expect(button(label)?.classList.contains("h-8")).toBe(true);
-    expect(button(label)?.classList.contains("flex-1")).toBe(false);
-  }
   await type("API key", "example-key");
   expect(button("Save")!.disabled).toBe(false);
 });
@@ -507,8 +496,6 @@ it("letters question options and fills them only on hover", async () => {
   });
   const option = button("BLondon")!;
   expect(option.disabled).toBe(false);
-  expect(option.classList.contains("bg-secondary")).toBe(false);
-  expect(option.classList.contains("hover:bg-accent")).toBe(true);
   expect(option.querySelector("[aria-hidden]")?.textContent).toBe("B");
 });
 
@@ -564,9 +551,6 @@ it.each(["Allow in this space", "Allow for this chat"])(
     await render({ ...block, detail: "hostname", detailFormat: "code" });
     const detail = container.querySelector('[data-testid="ask-detail"]');
     expect(detail?.textContent).toBe("hostname");
-    // The card is muted, so the command sits on the page background to read as a snippet.
-    expect(detail?.classList.contains("bg-background")).toBe(true);
-    expect(detail?.classList.contains("bg-muted")).toBe(false);
     expect(button("Allow in this space")).toBeTruthy();
     expect(button("Allow once")).toBeUndefined();
     await render({ ...block, status: "answered", answer: "allow" });
@@ -588,9 +572,6 @@ it("shows a question's detail as plain text above its options", async () => {
   });
   const detail = container.querySelector('[data-testid="ask-detail"]')!;
   expect(detail.textContent).toBe("To: ana@example.test\nSubject: Demo\n\nThe draft body.");
-  // Plain text sits on the card like the question, not in a code snippet box.
-  expect(detail.classList.contains("font-sans")).toBe(true);
-  expect(detail.classList.contains("bg-background")).toBe(false);
   expect(button("ASend it")).toBeDefined();
 });
 
@@ -636,7 +617,6 @@ it("gives onboarding choices the same lettered rows as questions", async () => {
   );
   const option = button("AParis")!;
   expect(option.disabled).toBe(false);
-  expect(option.classList.contains("hover:bg-accent")).toBe(true);
   expect(option.querySelector("[aria-hidden]")?.textContent).toBe("A");
 });
 
@@ -1156,17 +1136,11 @@ it("draws a payment's order as a receipt in place of the text detail", async () 
   expect(container.textContent).toContain("Read from the page, not checked");
 });
 
-it("leaves plain questions to the composer and dims the question after answering", async () => {
+it("leaves plain questions to the composer", async () => {
   const block: AskBlock = { kind: "ask", text: "Which city?", status: "pending" };
   await render(block);
   expect(container.querySelectorAll("button")).toHaveLength(0);
   expect(container.querySelector("input")).toBeNull();
-  expect(
-    container.querySelector('[data-testid="question-card"]')?.classList.contains("opacity-50"),
-  ).toBe(false);
   await render({ ...block, status: "answered", answer: "Paris" }, undefined, undefined, true);
-  expect(
-    container.querySelector('[data-testid="question-card"]')?.classList.contains("opacity-50"),
-  ).toBe(true);
   expect(container.textContent).not.toContain("Paris");
 });

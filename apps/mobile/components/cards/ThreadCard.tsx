@@ -40,7 +40,25 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
+  actions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 4,
+  },
 });
+
+/** Canonical horizontal action row inside a `ThreadCard`. */
+export function ThreadCardActions({
+  style,
+  children,
+}: {
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  return <View style={[styles.actions, style]}>{children}</View>;
+}
 
 function ThreadSizedCard({
   children,

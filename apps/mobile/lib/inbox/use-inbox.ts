@@ -51,6 +51,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     null,
   );
   const [refreshing, setRefreshing] = useState(false);
+  const [billingReady, setBillingReady] = useState(false);
   // While the server makes a new account's first bot, the empty inbox offers no New bot.
   const [creatingFirstBot, setCreatingFirstBot] = useState(false);
   const [badgeLoad, setBadgeLoad] = useState<{ generation: number } | null>(null);
@@ -85,8 +86,10 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
         apiBase !== currentApiBase()
       )
         return;
-      if (!nextMe.billingEnabled) forgetReferrals();
-      else {
+      if (!nextMe.billingEnabled) {
+        forgetReferrals();
+        setBillingReady(true);
+      } else {
         // Filed under the Space it was fetched for, so a late answer never shows in another.
         const spaceId = selectedSpaceId();
         void rpc("billing/status")
@@ -97,7 +100,10 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
               apiBase === currentApiBase();
             // Only while this session is still the live one: a reply after sign-out must not
             // restore the previous owner's link.
-            if (current) rememberReferral(spaceId, billing.referral);
+            if (current) {
+              rememberReferral(spaceId, billing.referral);
+              setBillingReady(Boolean(billing.access));
+            }
             if (current && billing.funding !== undefined && !billing.access && !isPaywallShown())
               router.push("/paywall");
           })
@@ -218,6 +224,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     inboxLoading,
     loadFailure,
     refreshing,
+    billingReady,
     creatingFirstBot,
     badgeLoad,
     inboxRequestId,

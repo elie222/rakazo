@@ -97,6 +97,8 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     // The deployment's provider: an account's own choice covers only its Team Computers.
     sandboxProvider,
     computerSettingsEnabled: Boolean(deps.env.computerSettingsEnabled),
+    // A shared bot waits for an admin, so a server without admins takes none.
+    templateSharingEnabled: (deps.env.adminEmails ?? []).length > 0,
     mcpStdioEnabled:
       admin &&
       mcpStdioAvailable({
@@ -117,6 +119,9 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
       !user.billingTrialUsedAt &&
       (user.signupSurface === "web" || user.signupSurface === "desktop") &&
       deps.experiments?.variant("signup-survey-order", actor.userId) === "survey-first",
+    onboardingWalkthrough:
+      Boolean(deps.billing) &&
+      deps.experiments?.variant("onboarding-walkthrough", actor.userId) === "walkthrough",
     paymentWalletProvider: deps.paymentWallet
       ? { id: deps.paymentWallet.describe().id, name: deps.paymentWallet.displayName }
       : null,

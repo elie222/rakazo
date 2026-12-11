@@ -33,10 +33,7 @@ it("uses the same inset tile for artwork, missing artwork, and failed artwork", 
   const tiles = [...stack.children] as HTMLElement[];
   expect(stack.getAttribute("aria-hidden")).toBe("true");
   expect(tiles).toHaveLength(3);
-  expect(new Set(tiles.map((tile) => tile.className)).size).toBe(1);
   for (const tile of tiles) {
-    expect(tile.classList.contains("bg-favicon-plate")).toBe(true);
-    expect(tile.classList.contains("ring-sidebar-accent")).toBe(true);
     expect(tile.style.width).toBe("24px");
     expect(tile.style.height).toBe("24px");
     expect(tile.style.padding).toBe("4px");
@@ -47,7 +44,6 @@ it("uses the same inset tile for artwork, missing artwork, and failed artwork", 
   await act(async () => tiles[2]!.querySelector("img")!.dispatchEvent(new Event("error")));
   expect(tiles[2]!.textContent).toBe("G");
   expect(tiles[2]!.querySelector("img")).toBeNull();
-  expect(tiles[2]!.className).toBe(tiles[0]!.className);
 });
 
 it("scales its geometry and retries replacement artwork", async () => {

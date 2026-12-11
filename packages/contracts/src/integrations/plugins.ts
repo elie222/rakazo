@@ -113,6 +113,11 @@ export type SkillDirectoryEntry = z.infer<typeof SkillDirectoryEntrySchema>;
 
 export const PLUGIN_SUBMISSIONS_PATH = "/api/v1/plugin-submissions";
 export const PLUGIN_SUBMISSION_PREVIEW_PATH = `${PLUGIN_SUBMISSIONS_PATH}/preview`;
+/** Approved plugins, public so the marketing site can list each one at build time. */
+export const APPROVED_PLUGINS_PATH = `${PLUGIN_SUBMISSIONS_PATH}/approved`;
+/** A page that previews as an approved plugin's congratulations card when someone posts its link. */
+export const pluginSharePath = (id: string) => `${PLUGIN_SUBMISSIONS_PATH}/${id}/share`;
+export const pluginShareImagePath = (id: string) => `${pluginSharePath(id)}.jpg`;
 /** Approved claims, public so the marketing site can show each owner's page at build time. */
 export const INTEGRATION_CLAIMS_PATH = "/api/v1/integration-claims";
 /** Opened from the email that proves a claimant reads mail at the app's domain. */
@@ -178,8 +183,27 @@ export const IntegrationClaimSchema = z.object({
 });
 export type IntegrationClaim = z.infer<typeof IntegrationClaimSchema>;
 
+const ApprovedPluginListingSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  description: z.string(),
+  logo: z.string().nullable(),
+  website: z.string().nullable(),
+  category: z.string().nullable(),
+  hasConnector: z.boolean(),
+  skillCount: z.number().int().nonnegative(),
+});
+export type ApprovedPluginListing = z.infer<typeof ApprovedPluginListingSchema>;
+
 export const PluginSubmissionStatusSchema = z.enum(["pending", "approved", "rejected"]);
 export type PluginSubmissionStatus = z.infer<typeof PluginSubmissionStatusSchema>;
+
+export const PluginSubmissionCountsSchema = z.object({
+  pending: z.number().int().nonnegative(),
+  approved: z.number().int().nonnegative(),
+  rejected: z.number().int().nonnegative(),
+});
+export type PluginSubmissionCounts = z.infer<typeof PluginSubmissionCountsSchema>;
 
 export const PluginSubmissionSchema = PluginSubmissionInputSchema.omit({
   tested: true,

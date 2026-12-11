@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
-import { Section, Text } from "react-email";
-import { Button, emailText, FinePrint, message } from "./email.js";
+import { Img, Link, Section, Text } from "react-email";
+import { Button, emailText, FinePrint, linkStyle, message, withNodes } from "./email.js";
 import { emailCopy, emailCopyAvailable } from "./email-copy/deployment-copy.js";
 
 // Anyone can submit with any address, so the submitter's copy repeats nothing they typed.
@@ -80,6 +80,12 @@ export function pluginSubmissionReviewedEmail(
     reason: string | null;
     claim?: boolean;
     integrationUrl?: string;
+    /** The page that previews as the plugin's congratulations card, its image, and site badges. */
+    share?: {
+      page: string;
+      image: string;
+      badges: readonly { image: string; link: string; alt: string }[];
+    };
   },
   locale = "en",
 ): Promise<TransactionalEmail> {
@@ -93,12 +99,36 @@ export function pluginSubmissionReviewedEmail(
     emailCopyAvailable("plugin-approved")
   ) {
     const copy = emailCopy("plugin-approved", locale);
+    const share = submission.share;
+    const post = share && copy("sharePost", { plugin_name: name });
     return message(
       submission.email,
       locale,
       copy("subject", { plugin_name: name }),
       <>
         <Text>{copy("thanks", { plugin_name: name })}</Text>
+        {share && post ? (
+          <Text>
+            {withNodes(copy("share"), {
+              x: (
+                <Link
+                  href={`https://x.com/intent/post?${new URLSearchParams({ text: post, url: share.page })}`}
+                  style={linkStyle}
+                >
+                  X
+                </Link>
+              ),
+              linkedin: (
+                <Link
+                  href={`https://www.linkedin.com/sharing/share-offsite/?${new URLSearchParams({ url: share.page })}`}
+                  style={linkStyle}
+                >
+                  LinkedIn
+                </Link>
+              ),
+            })}
+          </Text>
+        ) : null}
         <Text>{copy("about")}</Text>
         <Text>{copy("request")}</Text>
         <Text>{copy("placement")}</Text>
@@ -111,7 +141,27 @@ export function pluginSubmissionReviewedEmail(
             })}
           </Text>
         </Section>
+        {share?.badges.length ? (
+          <>
+            <Text>{copy("badge")}</Text>
+            <Section>
+              {share.badges.map((badge) => (
+                <Link key={badge.link} href={badge.link} style={{ marginRight: "12px" }}>
+                  <Img
+                    src={badge.image}
+                    alt={badge.alt}
+                    width="180"
+                    height="54"
+                    style={{ display: "inline-block" }}
+                  />
+                </Link>
+              ))}
+            </Section>
+          </>
+        ) : null}
       </>,
+      undefined,
+      share && { src: share.image, alt: copy("subject", { plugin_name: name }) },
     );
   }
   return message(

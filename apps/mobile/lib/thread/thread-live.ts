@@ -9,6 +9,7 @@ import {
   reconnectDelayMs,
   reduceThreadSnapshot,
   rememberTerminalRun,
+  requestDeadline,
   retryDelayMs,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -82,7 +83,7 @@ export function useThreadLiveSubscription({
   snapRef: RefObject<MobileSnapshot | null>;
   terminalRunIds: RefObject<Set<string>>;
   readVisibleTarget: RefObject<string | null>;
-  showSavedThread: (signal: AbortSignal) => void;
+  showSavedThread: (signal: AbortSignal) => void | Promise<void>;
   refresh: () => Promise<MobileSnapshot | undefined>;
   commitSnap: (next: MobileSnapshot | null) => void;
   setError: (error: string | null) => void;
@@ -128,10 +129,13 @@ export function useThreadLiveSubscription({
       let firstAttempt = true;
       while (current() && getHapticsEnabled()) {
         let failure: unknown;
+        // The feedback budget is a local cancellation, independent of server reachability.
+        const deadline = firstAttempt
+          ? requestDeadline(FEEDBACK_HEAD_BUDGET_MS, "Feedback baseline timed out", abort.signal)
+          : undefined;
         try {
           const head = await rpc("threads/head", groupId ? { groupId } : { botId: botId! }, {
-            signal: abort.signal,
-            ...(firstAttempt ? { timeoutMs: FEEDBACK_HEAD_BUDGET_MS } : {}),
+            signal: deadline?.signal ?? abort.signal,
           });
           if (!current()) return;
           boundary.cursor = head.cursor;
@@ -144,6 +148,7 @@ export function useThreadLiveSubscription({
           failure = error;
           boundary.pending.clear();
         } finally {
+          deadline?.dispose();
           if (firstAttempt) settleFirst(boundary.cursor);
           firstAttempt = false;
         }
@@ -182,7 +187,7 @@ export function useThreadLiveSubscription({
     });
     liveSubscribed.current = false;
     let progressFrame: number | null = null;
-    showSavedThread(abort.signal);
+    const savedReady = showSavedThread(abort.signal);
     void (async () => {
       // Pending search jumps load the around-page separately; avoid replacing it with latest.
       const resuming = liveCursor.current !== null;
@@ -200,7 +205,12 @@ export function useThreadLiveSubscription({
               return null;
             });
       if (abort.signal.aborted || readOnly) return;
-      let cursor = liveCursor.current ?? next?.cursor ?? -1;
+      // A failed/empty opening fetch leaves no head cursor. Wait for the saved copy to commit
+      // (its scope read can lag the fast-failing fetch), then resume from its event cursor
+      // instead of -1, which would replay the whole history (#8448).
+      if (!resuming && next?.cursor == null) await savedReady;
+      if (abort.signal.aborted || readOnly) return;
+      let cursor = liveCursor.current ?? next?.cursor ?? snapRef.current?.cursor ?? -1;
       if (!resuming) liveProjectionFloor.current = next?.cursor ?? -1;
       const projectionFloor = liveProjectionFloor.current;
       if (!resuming) {

@@ -20,8 +20,12 @@ const UNCOVERED: Record<string, string> = {
   "meeting-transcript": "the catalog fixtures produce no meeting transcripts",
   meetings: "the catalog fixtures do not enable a meeting provider",
   "model-settings": "opens only for a model the catalog cannot describe; the fixtures connect none",
+  "new-section":
+    "opens on Android or when the account has multiple spaces; single-space iOS uses the native prompt",
   pair: "requires a desktop This computer pairing code; the catalog fixtures run without a desktop host",
   share: "Android only: iOS has no share extension yet",
+  "bot-templates/share":
+    "opens from a bot's own menu with its id; the catalog flow does not open one yet",
   "this-phone": "Android only: iOS has no app usage action yet",
 };
 

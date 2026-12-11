@@ -187,17 +187,22 @@ export function MailPage() {
 
   const invalidateMail = () => void spaceChanged("mail", queryClient);
 
-  const stateMutation = useSave({
-    save: (
-      input: {
-        mailboxId: string;
-        threadId: string;
-        throughMessageId?: string;
-        read?: boolean;
-        archived?: boolean;
-      },
-      client,
-    ) => client.mail.setThreadState(input),
+  type ThreadStateInput = {
+    mailboxId: string;
+    threadId: string;
+    throughMessageId?: string;
+    read?: boolean;
+    archived?: boolean;
+  };
+  // Reading and archiving save apart, so an archive is not dropped while opening a conversation
+  // still marks it read.
+  const readSave = useSave({
+    save: (input: ThreadStateInput, client) => client.mail.setThreadState(input),
+    failed: t`Couldn't update conversation`,
+    onSaved: () => invalidateMail(),
+  });
+  const archiveSave = useSave({
+    save: (input: ThreadStateInput, client) => client.mail.setThreadState(input),
     failed: t`Couldn't update conversation`,
     onSaved: () => invalidateMail(),
   });
@@ -245,7 +250,7 @@ export function MailPage() {
     setSelectedThreadId(summary.id);
     setSelectedThreadMailboxId(summary.mailboxId);
     if (summary.unread) {
-      stateMutation.run({
+      readSave.run({
         mailboxId: summary.mailboxId,
         threadId: summary.id,
         throughMessageId: summary.lastMessageId,
@@ -319,7 +324,9 @@ export function MailPage() {
           const lastMsg = openDetail.messages[openDetail.messages.length - 1];
           const isArchived = openDetail.messages.every((m) => Boolean(m.archivedAt));
           event.preventDefault();
-          stateMutation.run({
+          // A press while the last archive saves would be dropped, so it must not leave either.
+          if (archiveSave.pending) return;
+          archiveSave.run({
             mailboxId: openDetail.mailboxId,
             threadId: openDetail.id,
             throughMessageId: lastMsg?.id,
@@ -331,7 +338,7 @@ export function MailPage() {
         const focusedThread = clampedFocusIndex >= 0 ? threads[clampedFocusIndex] : undefined;
         if (focusedThread) {
           event.preventDefault();
-          stateMutation.run({
+          archiveSave.run({
             mailboxId: focusedThread.mailboxId,
             threadId: focusedThread.id,
             throughMessageId: focusedThread.lastMessageId,
@@ -697,7 +704,7 @@ export function MailPage() {
                     selectThread(thread);
                   }}
                   onToggleArchive={(item) => {
-                    stateMutation.run({
+                    archiveSave.run({
                       mailboxId: item.mailboxId,
                       threadId: item.id,
                       throughMessageId: item.lastMessageId,
@@ -705,7 +712,7 @@ export function MailPage() {
                     });
                   }}
                   onToggleRead={(item) => {
-                    stateMutation.run({
+                    readSave.run({
                       mailboxId: item.mailboxId,
                       threadId: item.id,
                       throughMessageId: item.lastMessageId,
@@ -738,12 +745,13 @@ export function MailPage() {
                   key={selectedThreadId}
                   detail={threadDetailQuery.data}
                   allLabels={labels}
-                  statePending={stateMutation.pending}
+                  archivePending={archiveSave.pending}
+                  readPending={readSave.pending}
                   labelsPending={threadLabelsSave.pending}
                   replyInputRef={replyInputRef}
                   onBack={() => setSelectedThreadId(null)}
                   onToggleArchive={(archived, throughMessageId) => {
-                    stateMutation.run({
+                    archiveSave.run({
                       mailboxId: threadDetailQuery.data!.mailboxId,
                       threadId: threadDetailQuery.data!.id,
                       throughMessageId,
@@ -751,7 +759,7 @@ export function MailPage() {
                     });
                   }}
                   onToggleRead={(read, throughMessageId) => {
-                    stateMutation.run({
+                    readSave.run({
                       mailboxId: threadDetailQuery.data!.mailboxId,
                       threadId: threadDetailQuery.data!.id,
                       throughMessageId,

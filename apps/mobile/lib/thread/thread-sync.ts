@@ -103,7 +103,7 @@ export function useThreadSync({
   }
 
   /** Shows the chat's saved copy until live data for it arrives; never under a search jump. */
-  function showSavedThread(signal: AbortSignal) {
+  function showSavedThread(signal: AbortSignal): Promise<void> {
     const target = savedChatTarget({ botId, groupId });
     // Another chat's messages must never stay on screen under this chat's name.
     if (snapRef.current && !matchesSavedChat(snapRef.current, target, chatThreadId)) {
@@ -124,9 +124,9 @@ export function useThreadSync({
     const known = currentSavedChatsScope();
     if (known) {
       show(known);
-      return;
+      return Promise.resolve();
     }
-    void savedChatsScope().then((scope) => {
+    return savedChatsScope().then((scope) => {
       if (!signal.aborted && scope) show(scope);
     });
   }
@@ -177,12 +177,18 @@ export function useThreadSync({
     if (result.commit) {
       snapshotOrigin.current = scope;
       pendingSave.current = null;
-      writeSavedThread(scope, savedChatTarget(next), next);
-      // A refresh at the cursor already applied keeps a waiting_takeover its events set. The
-      // computer screen loads its own status, so the thread's copy is not reconciled here.
+      // Paint fresh messages before flushing the snapshot to disk.
       const preserveHistory = expandedHistoryThread.current === next.threadId;
-      commitSnap(reconcileRefreshedThread(snapRef.current, next, null, preserveHistory).snapshot);
+      const windowCursor =
+        pinnedAroundRef.current?.threadId === next.threadId
+          ? pinnedAroundRef.current.newerCursor
+          : null;
+      commitSnap(
+        reconcileRefreshedThread(snapRef.current, next, null, preserveHistory, windowCursor)
+          .snapshot,
+      );
       setShowingSaved(false);
+      writeSavedThread(scope, savedChatTarget(next), next);
     }
     if (isCurrentTarget(targetBotId, targetGroupId)) {
       onRefreshed(targetGroupId ?? targetBotId);

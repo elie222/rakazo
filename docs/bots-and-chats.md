@@ -27,6 +27,19 @@ until you turn it on. Nothing is connected for you: the new chat asks for the ap
 with, and it still works without them where it can. Creating the same template again opens the bot
 you already made.
 
+### Share a bot as a template
+
+On a server with admins, the person who made a bot can choose **Share as template** in the bot's
+menu. Add a one-line summary, then **Send for review**. Sharing includes the bot's name,
+description and instructions, its scheduled routines and the skills they mention. It never includes chats, memory, files, connections, keys or
+approvals. A bot whose text holds keys, secrets, email addresses or home folder paths cannot be
+sent; an admin still reads everything else before approving, so leave other private details out.
+
+Once an admin approves it under **Admin** > **Shared bots**, it shows for everyone on the server in
+**Bot templates** under **Shared on this server**. Send it again after a change and
+the listed version stays until the new one is approved. **Stop sharing** takes it down, and archiving
+the bot hides it until you restore the bot; bots people already made from it stay.
+
 ## Talk to it
 
 Type in the composer and press Enter. You can keep chatting while a bot works, and **Stop** ends

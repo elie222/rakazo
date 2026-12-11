@@ -1,5 +1,5 @@
 import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import { MessageBlock as MessageBlockSchema, peerReceiptMarksUnread } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
@@ -8,6 +8,7 @@ import {
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
   isPeerReplyBlock,
+  peerReceiptHasFiles,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -73,7 +74,9 @@ export async function loadMessagePage(
   }
 
   let cursor = before;
+  const carriedReceipts: MessageRow[] = [];
   while (true) {
+    const remaining = pageSize - carriedReceipts.length;
     const rows = await prisma.message.findMany({
       where: {
         threadId,
@@ -85,18 +88,32 @@ export async function loadMessagePage(
     const hasOlder = rows.length > pageSize;
     const pageRows = rows.slice(0, pageSize).reverse();
     const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
-    // Web hides receipts client-side, so its receipt-only pages keep scanning.
-    // Mobile explicitly retains them and must receive each page for pagination.
-    const hasSubstantive = visibleRows.some(
+    const lastOrdinary = visibleRows.findLastIndex(
       (row) => !isPeerReceiptBlocks(storedMessageBlocks(row)),
     );
-    if (hasSubstantive || includePeerReceipts || !hasOlder || includePeerRuns) {
+    const keepPage = includePeerReceipts || includePeerRuns || !hasOlder || lastOrdinary >= 0;
+    // Carry saved updates and file deliveries across receipt-only pages without using the
+    // viewer's read state, which can change while the chat opens.
+    const eligible = keepPage
+      ? visibleRows
+      : visibleRows.filter((row) => {
+          const blocks = storedMessageBlocks(row);
+          return peerReceiptMarksUnread(blocks) || peerReceiptHasFiles(blocks);
+        });
+    const pageStart = Math.max(0, eligible.length - remaining);
+    // Include the latest ordinary reply and every receipt after it if carried receipts would
+    // push it out of view. The page can grow by at most the number of carried receipts.
+    const start = lastOrdinary < 0 ? pageStart : Math.min(pageStart, lastOrdinary);
+    const pageMessages = eligible.slice(start);
+    if (keepPage || pageMessages.length === remaining) {
+      const oldestConsumed = start > 0 ? pageMessages[0] : pageRows[0];
       return {
         threadId,
-        messages: await toThreadMessages(prisma, visibleRows),
-        olderCursor: hasOlder ? (pageRows[0]?.seq ?? null) : null,
+        messages: await toThreadMessages(prisma, [...pageMessages, ...carriedReceipts.reverse()]),
+        olderCursor: hasOlder || start > 0 ? (oldestConsumed?.seq ?? null) : null,
       };
     }
+    carriedReceipts.push(...pageMessages.reverse());
     cursor = pageRows[0]?.seq;
   }
 }
