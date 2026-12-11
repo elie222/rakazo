@@ -30,6 +30,7 @@ import {
 import {
   formatCompactedSummary,
   formatRecalledMemory,
+  historyCompactionPrompt,
   TRUNCATED_TRANSCRIPT_MESSAGE_NOTE,
 } from "./history-compaction.prompt.js";
 
@@ -1590,6 +1591,55 @@ describe("compactHistory", () => {
     expect(request.prompt.endsWith(`\n\n${TRUNCATED_TRANSCRIPT_MESSAGE_NOTE}`)).toBe(true);
     expect(request.prompt).not.toContain("after oversized");
     expect(harness.thread.historyCompactedUpToSeq).toBe(50);
+  });
+
+  it("refuses an oversized message when an escaped summary leaves no room for any body text", async () => {
+    const marker = `\n\n${TRUNCATED_TRANSCRIPT_MESSAGE_NOTE}`;
+    // Craft a valid summary (<= MAX_COMPACTED_SUMMARY_CHARS) whose escaped prompt leaves room
+    // for the speaker prefix and truncation marker, but not a single character of message body.
+    const emptyPromptOverhead = historyCompactionPrompt("x", "").length - 1;
+    const targetEscapedLen =
+      MAX_SUMMARIZE_PROMPT_CHARS - emptyPromptOverhead - "User: ".length - marker.length;
+    const ampersands = Math.floor((targetEscapedLen - MAX_COMPACTED_SUMMARY_CHARS) / 4);
+    const previousSummary = `${"&".repeat(ampersands)}${"a".repeat(MAX_COMPACTED_SUMMARY_CHARS - ampersands)}`;
+    const remainingBudget =
+      MAX_SUMMARIZE_PROMPT_CHARS - historyCompactionPrompt(previousSummary, "").length;
+    expect(remainingBudget).toBeGreaterThan(marker.length);
+    expect(remainingBudget).toBeLessThanOrEqual("User: ".length + marker.length);
+
+    const harness = compactionHarness({
+      deploymentModelKey: "openrouter-key",
+      historyCompactedUpToSeq: 49,
+      historyCompactionSummary: previousSummary,
+      messages: [
+        {
+          seq: 50,
+          role: "user",
+          blocks: [{ kind: "text", text: "x".repeat(MAX_TRANSCRIPT_CHARS + 500) }],
+        },
+      ],
+      nextMessageSeq: 51,
+    });
+    const sink = installCompactionLogger();
+
+    try {
+      await compactHistory(harness.deps, "thread-1");
+    } finally {
+      silenceLogger();
+    }
+
+    expect(harness.runtime.run).not.toHaveBeenCalled();
+    expect(harness.prisma.thread.updateMany).not.toHaveBeenCalled();
+    expect(harness.thread.historyCompactedUpToSeq).toBe(49);
+    expect(sink.events).toContainEqual(
+      expect.objectContaining({
+        level: "error",
+        message: "history.compact failed permanently",
+        "thread.id": "thread-1",
+        "history.compact.reason": "prompt_exceeds_timeout_budget",
+        "history.compact.retryable": false,
+      }),
+    );
   });
 
   it("keeps local compaction when the optional provider save fails", async () => {
