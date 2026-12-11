@@ -18,31 +18,34 @@ export function messageRowLayout(
   },
 ) {
   const wideAsk = blocks.some(isSecretAskBlock);
-  const full = wideAsk || isCenteredAgentEvent(blocks);
+  const centered = isCenteredAgentEvent(blocks);
+  const full = wideAsk || centered;
   const fillsBubble = blocks.some(
     (block) =>
       block.kind === "app_connect" ||
+      block.kind === "feedback_receipt" ||
       block.kind === "mcp_approval" ||
       block.kind === "tool_question" ||
       block.kind === "app" ||
       block.kind === "page" ||
+      block.kind === "phone_call" ||
+      block.kind === "products" ||
+      // An answered question still shows its options, so it keeps the card width too.
       (block.kind === "ask" &&
-        block.status !== "answered" &&
         Boolean(block.actions?.length) &&
         !isApprovalAskBlock(block) &&
         !block.instructionUpdate &&
         !block.settingsUpdate),
   );
-  // A routine row is one centered line, so its menu host spans the column instead of the text.
-  const routineRow = blocks.some((block) => block.kind === "routine_event");
   const gutter = activityBotId ? (inGroup ? 28 : 36) : 0;
   return {
     width: full ? "100%" : fillsBubble && !activityBotId ? "90%" : undefined,
     maxWidth: full ? "100%" : activityBotId ? undefined : "90%",
-    menuFullWidth: wideAsk || fillsBubble || routineRow,
+    // A centered event is one line, so its menu host spans the column instead of the text.
+    menuFullWidth: wideAsk || fillsBubble || centered,
     menuMaxWidth: wideAsk
       ? columnWidth - COLUMN_PADDING - gutter
-      : isCenteredAgentEvent(blocks)
+      : centered
         ? columnWidth - COLUMN_PADDING
         : activityBotId
           ? columnWidth - COLUMN_PADDING - gutter

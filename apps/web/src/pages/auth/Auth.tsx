@@ -1,59 +1,79 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { BOT_COLOR_LIST, signInProviders } from "@rakazo/contracts";
+import type { AuthMode } from "@rakazo/core";
 import {
+  authCapabilities,
+  authFlow,
   credentialIssue,
+  initialAuthFlow,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   signupRequiresEmailVerification,
   suggestEmailCorrection,
 } from "@rakazo/core";
-import {
-  Button,
-  Input,
-  InputOTP,
-  InputOTPGroup,
-  InputOTPSlot,
-  Label,
-  LogoAvatar,
-} from "@rakazo/ui-web";
+import { Button, Field, FieldGroup, FieldLabel, Input, Label, LogoAvatar } from "@rakazo/ui-web";
 import { ChevronLeft } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { EMAIL_CODE_LENGTH, EmailCodeInput } from "../../components/account/EmailCodeInput";
 import { PasskeySignIn, usePasskeySignIn } from "../../components/account/PasskeySignIn";
 import { SocialSignInButtons } from "../../components/account/SocialSignInButtons";
 import { WindowChrome } from "../../components/WindowChrome";
+import { cancelAddingAccount } from "../../lib/auth/account-switching";
 import { authClient } from "../../lib/auth/auth";
 import type { AuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
+import {
+  readFirstAccountSetupToken,
+  storeFirstAccountSetupToken,
+} from "../../lib/auth/first-account-token";
 import { newAccountDestination, signInNext } from "../../lib/auth/sign-in-next";
 import { holdSsoAutoStart, ssoAutoStartAllowed } from "../../lib/auth/sso-auto-start";
 import { runSsoFlow } from "../../lib/auth/sso-flow";
-import { desktopBridge } from "../../lib/platform/desktop";
+import { clearComposerDrafts } from "../../lib/composer/composer-draft";
+import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { clearSpaceSelection } from "../../lib/query/rpc";
 import { authErrorText, credentialIssueText } from "../../lib/query/user-error";
-
-type AuthMode = "in" | "up" | "forgot";
+import { PasswordResetUnavailable } from "./PasswordResetUnavailable";
 
 const fieldClass = "mt-2";
-const CODE_LENGTH = 6;
 export const submitClass = "mt-3 w-full";
 
-export function AuthPage({ mode }: { mode: AuthMode }) {
+export function AuthPage({
+  mode,
+  at,
+  addingAccount = false,
+}: {
+  mode: AuthMode;
+  /** Where the form lives when another screen shows it in place of sign-in's own address. */
+  at?: string;
+  /** Someone signed in is adding another account, so the page offers a way back. */
+  addingAccount?: boolean;
+}) {
   const { t } = useLingui();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const chooserPath = mode === "up" ? "/sign-up" : "/sign-in";
+  const chooserPath = at ?? (mode === "up" ? "/sign-up" : "/sign-in");
   const emailStep = location.pathname === `${chooserPath}/email`;
   const next = signInNext(searchParams.get("next"));
-  // Switching between sign-in and sign-up keeps where the person was going.
-  const nextQuery = next ? `?next=${encodeURIComponent(next)}` : "";
+  // Switching between sign-in and sign-up keeps where the person was going; a form shown in place
+  // of sign-in also keeps the rest of its own address, such as a page app's Space.
+  const kept = new URLSearchParams(at ? searchParams : undefined);
+  kept.delete("error");
+  if (next) kept.set("next", next);
+  const nextQuery = kept.toString() ? `?${kept}` : "";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const setupPage = mode !== "forgot" && !at;
+  const fragmentSetupToken = setupPage
+    ? new URLSearchParams(location.hash.slice(1)).get("setup")
+    : null;
+  const [capturedSetupToken, setCapturedSetupToken] = useState(readFirstAccountSetupToken);
+  const setupToken = fragmentSetupToken ?? capturedSetupToken;
   const [emailBlurred, setEmailBlurred] = useState(false);
   const [warnedEmail, setWarnedEmail] = useState<string | null>(null);
-  const emailSuggestion = mode === "up" ? suggestEmailCorrection(email) : null;
   const [error, setError] = useState<string | null>(() => {
     const code = searchParams.get("error");
     if (!code) return null;
@@ -62,19 +82,53 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
   const [pending, setPending] = useState(false);
   const entering = useRef(false);
   const passkey = usePasskeySignIn({ onSignedIn: enterApp, onError: setError });
-  const [resetSent, setResetSent] = useState(false);
+  // The mode comes from the route here, so the flow's own mode stays as it started.
+  const [flow, dispatch] = useReducer(
+    authFlow<AuthCapabilities>,
+    mode,
+    initialAuthFlow<AuthCapabilities>,
+  );
   // Signup triggers a session refresh that remounts the anonymous auth page.
-  const sent = resetSent || searchParams.get("verify") === "email";
-  const [reset, setReset] = useState<AuthCapabilities | null>(null);
+  const sent = flow.step === "sent" || searchParams.get("verify") === "email";
+  const reset = authCapabilities(flow);
+  const firstAccountCreated = mode === "in" && location.state?.firstAccountCreated === true;
+  const firstAccountSetup = setupPage && !firstAccountCreated && reset?.firstAccountSetup === true;
+  const setupClosed = firstAccountCreated || (reset !== null && reset.firstAccountSetup !== true);
+  const emailSuggestion = mode === "up" || firstAccountSetup ? suggestEmailCorrection(email) : null;
+  useEffect(() => {
+    if (setupClosed && capturedSetupToken) {
+      storeFirstAccountSetupToken(null);
+      setCapturedSetupToken(null);
+    }
+    if (!fragmentSetupToken) return;
+    if (!setupClosed) {
+      storeFirstAccountSetupToken(fragmentSetupToken);
+      setCapturedSetupToken(fragmentSetupToken);
+      setError(null);
+    }
+    navigate(
+      { pathname: location.pathname, search: location.search, hash: "" },
+      { replace: true, state: location.state },
+    );
+  }, [
+    capturedSetupToken,
+    fragmentSetupToken,
+    location.pathname,
+    location.search,
+    location.state,
+    navigate,
+    setupClosed,
+  ]);
   const showAccountSwitch = mode !== "in" || reset?.registrationOpen !== false;
-  const [capabilityError, setCapabilityError] = useState(false);
-  const [capabilityAttempt, setCapabilityAttempt] = useState(0);
-  const [codeSent, setCodeSent] = useState(false);
+  const resetUnavailable =
+    mode === "forgot" && Boolean(reset && (!reset.passwordReset || !reset.resetUrl));
+  const capabilityError = flow.capabilities.status === "failed";
   const [code, setCode] = useState("");
-  const useCode = Boolean(reset?.passwordAuth && reset.emailCode) && mode !== "forgot";
+  const useCode =
+    Boolean(reset?.passwordAuth && reset.emailCode) && mode !== "forgot" && !firstAccountSetup;
   // A blank password asks for an emailed code, so code-only accounts need no toggle.
   const codeMode = useCode && !password;
-  const codeStep = useCode && codeSent;
+  const codeStep = useCode && flow.step === "code";
   const providers = reset ? signInProviders(reset) : [];
   const chooser = Boolean(
     reset?.passwordAuth && providers.length > 0 && !emailStep && mode !== "forgot" && !codeStep,
@@ -98,15 +152,14 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
     );
 
   useEffect(() => {
-    setReset(null);
-    setCapabilityError(false);
+    dispatch({ type: "load" });
     let active = true;
     void fetchAuthCapabilities()
       .then((capabilities) => {
-        if (active) setReset(capabilities);
+        if (active) dispatch({ type: "loaded", capabilities });
       })
       .catch(() => {
-        if (active) setCapabilityError(true);
+        if (active) dispatch({ type: "loadFailed" });
       });
     return () => {
       // Do not abort on unmount: a guard redirect that bounces through this
@@ -115,7 +168,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
       // keeps its own time bound.
       active = false;
     };
-  }, [mode, capabilityAttempt]);
+  }, [mode, flow.attempt]);
 
   // A server whose only way in is one provider starts it at once, on sign-up too since a first
   // visit lands there, but never after the provider sent back an error. Desktop keeps the click,
@@ -137,12 +190,30 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
     }
   }, [onlyProvider]);
 
+  function updateEmail(value: string) {
+    setEmail(value);
+    setEmailBlurred(false);
+  }
+
+  function clearSetupToken() {
+    storeFirstAccountSetupToken(null);
+    setCapturedSetupToken(null);
+  }
+
+  function goToSetupSignIn(accountCreated: boolean) {
+    setPassword("");
+    navigate(`/sign-in${nextQuery}`, {
+      replace: true,
+      state: { firstAccountCreated: accountCreated },
+    });
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!reset?.passwordAuth) return;
     if (codeStep) {
       // An unfinished code would spend one of the code's three attempts.
-      if (code.length === CODE_LENGTH) await verifyCode(code);
+      if (code.length === EMAIL_CODE_LENGTH) await verifyCode(code);
       return;
     }
     const issue = credentialIssue({
@@ -160,7 +231,51 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
     }
     setPending(true);
     setError(null);
+    let setupAccountCreated = false;
     try {
+      if (firstAccountSetup) {
+        if (!setupToken) return;
+        const response = await fetch("/api/auth/first-account", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), password, token: setupToken }),
+        });
+        if (response.status === 409) {
+          clearSetupToken();
+          dispatch({ type: "loaded", capabilities: { ...reset, firstAccountSetup: false } });
+          goToSetupSignIn(false);
+          return;
+        }
+        if (response.status === 403) {
+          clearSetupToken();
+          setPassword("");
+          setError(t`This setup link is invalid or expired.`);
+          return;
+        }
+        if (!response.ok) {
+          const problem =
+            response.status === 400 &&
+            response.headers.get("content-type")?.includes("application/json")
+              ? await response.json()
+              : null;
+          setError(
+            response.status === 429
+              ? t`Setup is busy. Try again shortly.`
+              : authErrorText(problem, t`Could not create your account`),
+          );
+          return;
+        }
+        setupAccountCreated = true;
+        storeFirstAccountSetupToken(null);
+        const result = await authClient.signIn.email({ email: email.trim(), password });
+        setCapturedSetupToken(null);
+        if (result.error) {
+          goToSetupSignIn(true);
+          return;
+        }
+        enterApp();
+        return;
+      }
       if (mode === "forgot") {
         if (!reset?.passwordReset || !reset.resetUrl) {
           setError(t`Password recovery is not configured for this server`);
@@ -174,7 +289,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
           setError(authErrorText(result.error, t`Could not send reset email`));
           return;
         }
-        setResetSent(true);
+        dispatch({ type: "emailSent" });
         return;
       }
       const trimmedEmail = email.trim();
@@ -188,7 +303,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
           return;
         }
         setCode("");
-        setCodeSent(true);
+        dispatch({ type: "codeSent" });
         return;
       }
       const result =
@@ -209,7 +324,12 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
       }
       enterApp();
     } catch {
-      setError(t`Could not reach the server`);
+      if (setupAccountCreated) {
+        clearSetupToken();
+        goToSetupSignIn(true);
+      } else {
+        setError(t`Could not reach the server`);
+      }
     } finally {
       if (!entering.current) setPending(false);
     }
@@ -242,6 +362,8 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
 
   function enterApp() {
     clearSpaceSelection();
+    // Another account signed in: the one left keeps no drafts here, as switching does.
+    if (addingAccount) clearComposerDrafts();
     // The routes move a signed-in user on once the session refetch lands. Navigating
     // first beats it, so the guards bounce through sign-in and the shell.
     entering.current = true;
@@ -268,7 +390,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
   }
 
   function leaveCodeStep() {
-    setCodeSent(false);
+    dispatch({ type: "back" });
     setCode("");
     setError(null);
   }
@@ -283,7 +405,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
             provider,
             newUserCallbackURL: callbackURL(newAccountDestination(next)),
             callbackURL: callbackURL(next ?? "/app"),
-            errorCallbackURL: callbackURL("/sign-in"),
+            errorCallbackURL: callbackURL(at ? `${at}${nextQuery}` : "/sign-in"),
           }),
         ["/app", "/onboarding", "/integrations/setup", "/sign-in", ...(next ? [next] : [])],
       );
@@ -293,9 +415,92 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
     }
   }
 
+  const emailTypoHint =
+    emailSuggestion && emailBlurred ? (
+      <p role="status" className="mt-2 text-body text-warning">
+        <Trans>
+          Did you mean{" "}
+          <button
+            type="button"
+            className="font-medium underline"
+            onClick={() => updateEmail(emailSuggestion)}
+          >
+            {emailSuggestion}
+          </button>
+          ?
+        </Trans>
+      </p>
+    ) : null;
+
   if (!sent && !reset && !capabilityError) {
     return <div className="h-full bg-background" />;
   }
+  if (firstAccountSetup) {
+    const setupError = error ? (
+      <p role="alert" className="mt-3 text-body-sm text-destructive">
+        {error}
+      </p>
+    ) : null;
+    return (
+      <AuthFrame title={<Trans>Set up Rakazo</Trans>} onSubmit={submit}>
+        {setupToken ? (
+          <>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="setup-email">
+                  <Trans>Email</Trans>
+                </FieldLabel>
+                <Input
+                  id="setup-email"
+                  type="email"
+                  autoComplete="username"
+                  required
+                  value={email}
+                  onChange={(event) => updateEmail(event.target.value)}
+                  onBlur={() => setEmailBlurred(true)}
+                />
+                {emailTypoHint}
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="setup-password">
+                  <Trans>Password</Trans>
+                </FieldLabel>
+                <Input
+                  id="setup-password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={16}
+                  maxLength={MAX_PASSWORD_LENGTH}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </Field>
+            </FieldGroup>
+            {setupError}
+            <Button className={submitClass} type="submit" disabled={pending}>
+              <Trans>Create account</Trans>
+            </Button>
+          </>
+        ) : (
+          <>
+            {setupError ?? (
+              <p className="text-center text-body text-muted-foreground">
+                <Trans>Open the setup link from your server.</Trans>
+              </p>
+            )}
+            <a
+              className="text-body text-muted-foreground underline"
+              href="https://github.com/elie222/rakazo/blob/main/docs/self-host-accounts.md#first-account-setup-link"
+            >
+              <Trans>Get a setup link</Trans>
+            </a>
+          </>
+        )}
+      </AuthFrame>
+    );
+  }
+
   if (!sent && mode === "up" && reset?.registrationOpen === false) {
     return <Navigate to={`/sign-in${nextQuery}`} replace />;
   }
@@ -321,9 +526,25 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
             <ChevronLeft />
             <Trans>Back</Trans>
           </Button>
+        ) : addingAccount ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={cancelAddingAccount}
+          >
+            <ChevronLeft />
+            <Trans>Cancel</Trans>
+          </Button>
         ) : null
       }
     >
+      {firstAccountCreated ? (
+        <p role="status" className="mb-4 text-center text-body text-muted-foreground">
+          <Trans>Your account was created.</Trans>
+        </p>
+      ) : null}
       {sent ? (
         <div className="w-full text-center">
           <Link to={`/sign-in${nextQuery}`} className="font-medium text-foreground">
@@ -337,11 +558,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
               <p>
                 <Trans>Could not load sign-in options</Trans>
               </p>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCapabilityAttempt((attempt) => attempt + 1)}
-              >
+              <Button type="button" variant="outline" onClick={() => dispatch({ type: "retry" })}>
                 <Trans>Retry</Trans>
               </Button>
             </div>
@@ -404,169 +621,143 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
           ) : null}
           {reset?.passwordAuth && !chooser ? (
             <>
-              {mode === "up" && !codeStep ? (
-                <div className="mb-4 w-full">
-                  <Label htmlFor="name" className="text-muted-foreground">
-                    <Trans>Name</Trans>
-                  </Label>
-                  <Input
-                    id="name"
-                    name="name"
-                    autoComplete="name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={t`Your name`}
-                    size="xl"
-                    className={fieldClass}
-                  />
-                </div>
-              ) : null}
-              {codeStep ? (
-                <div className="flex w-full justify-center">
-                  <InputOTP
-                    aria-label={t({ message: "Code", context: "email sign-in" })}
-                    maxLength={CODE_LENGTH}
-                    pattern={"^\\d+$"}
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    autoFocus
-                    value={code}
-                    onChange={setCode}
-                    onComplete={(value: string) => void verifyCode(value)}
-                  >
-                    <InputOTPGroup>
-                      {[0, 1, 2, 3, 4, 5].map((index) => (
-                        <InputOTPSlot
-                          key={index}
-                          index={index}
-                          className="size-12 text-heading3 first:rounded-l-xl last:rounded-r-xl"
-                        />
-                      ))}
-                    </InputOTPGroup>
-                  </InputOTP>
-                </div>
+              {resetUnavailable ? (
+                <PasswordResetUnavailable />
               ) : (
-                <div className="w-full">
-                  <Label htmlFor="email" className="text-muted-foreground">
-                    <Trans>Email</Trans>
-                  </Label>
-                  <Input
-                    id="email"
-                    name="email"
-                    autoComplete={mode === "in" ? "username webauthn" : "username"}
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      setEmailBlurred(false);
-                    }}
-                    onBlur={() => setEmailBlurred(true)}
-                    placeholder={t`Your email address`}
-                    type="email"
-                    required
-                    size="xl"
-                    className={fieldClass}
-                  />
-                  {emailSuggestion && emailBlurred ? (
-                    <p role="status" className="mt-2 text-body text-warning">
-                      <Trans>
-                        Did you mean{" "}
-                        <button
-                          type="button"
-                          className="font-medium underline"
-                          onClick={() => setEmail(emailSuggestion)}
-                        >
-                          {emailSuggestion}
-                        </button>
-                        ?
-                      </Trans>
-                    </p>
-                  ) : null}
-                </div>
-              )}
-              {mode !== "forgot" && !codeStep ? (
-                <div className="mt-4 w-full">
-                  <Label htmlFor={passwordFieldId} className="text-muted-foreground">
-                    <Trans>Password</Trans>
-                  </Label>
-                  <Input
-                    id={passwordFieldId}
-                    name="password"
-                    autoComplete={mode === "in" ? "current-password" : "new-password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={t`Password`}
-                    type="password"
-                    required={!useCode}
-                    minLength={mode === "up" ? MIN_PASSWORD_LENGTH : undefined}
-                    maxLength={MAX_PASSWORD_LENGTH}
-                    size="xl"
-                    className={fieldClass}
-                  />
-                  {mode === "in" && reset?.passwordReset ? (
-                    <div className="mt-2 text-right text-body">
-                      <Link to="/forgot-password" className="font-medium text-foreground">
-                        <Trans>Forgot password?</Trans>
-                      </Link>
+                <>
+                  {mode === "up" && !codeStep ? (
+                    <div className="mb-4 w-full">
+                      <Label htmlFor="name" className="text-muted-foreground">
+                        <Trans>Name</Trans>
+                      </Label>
+                      <Input
+                        id="name"
+                        name="name"
+                        autoComplete="name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder={t`Your name`}
+                        size="xl"
+                        className={fieldClass}
+                      />
                     </div>
                   ) : null}
-                </div>
-              ) : null}
-              {error ? (
-                <p role="alert" className="mt-3 w-full text-body text-destructive">
-                  {error}
-                </p>
-              ) : null}
-              <Button
-                type="submit"
-                size="xl"
-                disabled={pending || (codeStep && code.length < CODE_LENGTH)}
-                className={submitClass}
-              >
-                {pending ? (
-                  <Trans>Working…</Trans>
-                ) : codeMode ? (
-                  <Trans>Continue</Trans>
-                ) : mode === "in" ? (
-                  <Trans>Sign in</Trans>
-                ) : mode === "forgot" ? (
-                  <Trans>Send reset link</Trans>
-                ) : (
-                  <Trans>Create account</Trans>
-                )}
-              </Button>
-              {mode === "in" && !codeStep ? (
-                <PasskeySignIn
-                  autoFillOnly={presented}
-                  disabled={pending}
-                  className={submitClass}
-                  onSignedIn={enterApp}
-                  onError={setError}
-                />
-              ) : null}
-              {reset?.demoAccount && mode !== "forgot" && !codeStep ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xl"
-                  disabled={pending}
-                  className={submitClass}
-                  onClick={() => reset.demoAccount && void signInAsDemo(reset.demoAccount)}
-                >
-                  <Trans>Sign in with demo account</Trans>
-                </Button>
-              ) : null}
-              {codeStep ? (
-                <Button
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  disabled={pending}
-                  className="mt-3 text-muted-foreground"
-                  onClick={leaveCodeStep}
-                >
-                  <Trans>Back</Trans>
-                </Button>
-              ) : null}
+                  {codeStep ? (
+                    <EmailCodeInput
+                      value={code}
+                      onChange={setCode}
+                      onComplete={(value) => void verifyCode(value)}
+                    />
+                  ) : (
+                    <div className="w-full">
+                      <Label htmlFor="email" className="text-muted-foreground">
+                        <Trans>Email</Trans>
+                      </Label>
+                      <Input
+                        id="email"
+                        name="email"
+                        autoComplete={mode === "in" ? "username webauthn" : "username"}
+                        value={email}
+                        onChange={(event) => updateEmail(event.target.value)}
+                        onBlur={() => setEmailBlurred(true)}
+                        placeholder={t`Your email address`}
+                        type="email"
+                        required
+                        size="xl"
+                        className={fieldClass}
+                      />
+                      {emailTypoHint}
+                    </div>
+                  )}
+                  {mode !== "forgot" && !codeStep ? (
+                    <div className="mt-4 w-full">
+                      <Label htmlFor={passwordFieldId} className="text-muted-foreground">
+                        <Trans>Password</Trans>
+                      </Label>
+                      <Input
+                        id={passwordFieldId}
+                        name="password"
+                        autoComplete={mode === "in" ? "current-password" : "new-password"}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={t`Password`}
+                        type="password"
+                        required={!useCode}
+                        minLength={mode === "up" ? MIN_PASSWORD_LENGTH : undefined}
+                        maxLength={MAX_PASSWORD_LENGTH}
+                        size="xl"
+                        className={fieldClass}
+                      />
+                      {mode === "in" ? (
+                        <div className="mt-2 text-right text-body">
+                          <Link
+                            to={`/forgot-password${next ? `?next=${encodeURIComponent(next)}` : ""}`}
+                            className="font-medium text-foreground"
+                          >
+                            <Trans>Forgot password?</Trans>
+                          </Link>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {error ? (
+                    <p role="alert" className="mt-3 w-full text-body text-destructive">
+                      {error}
+                    </p>
+                  ) : null}
+                  <Button
+                    type="submit"
+                    size="xl"
+                    disabled={pending || (codeStep && code.length < EMAIL_CODE_LENGTH)}
+                    className={submitClass}
+                  >
+                    {pending ? (
+                      <Trans>Working…</Trans>
+                    ) : codeMode ? (
+                      <Trans>Continue</Trans>
+                    ) : mode === "in" ? (
+                      <Trans>Sign in</Trans>
+                    ) : mode === "forgot" ? (
+                      <Trans>Send reset link</Trans>
+                    ) : (
+                      <Trans>Create account</Trans>
+                    )}
+                  </Button>
+                  {mode === "in" && !codeStep ? (
+                    <PasskeySignIn
+                      autoFillOnly={presented}
+                      disabled={pending}
+                      className={submitClass}
+                      onSignedIn={enterApp}
+                      onError={setError}
+                    />
+                  ) : null}
+                  {reset?.demoAccount && mode !== "forgot" && !codeStep ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xl"
+                      disabled={pending}
+                      className={submitClass}
+                      onClick={() => reset.demoAccount && void signInAsDemo(reset.demoAccount)}
+                    >
+                      <Trans>Sign in with demo account</Trans>
+                    </Button>
+                  ) : null}
+                  {codeStep ? (
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      disabled={pending}
+                      className="mt-3 text-muted-foreground"
+                      onClick={leaveCodeStep}
+                    >
+                      <Trans>Back</Trans>
+                    </Button>
+                  ) : null}
+                </>
+              )}
               {!codeStep && showAccountSwitch ? (
                 <p className="mt-8 text-center text-muted-foreground">
                   {mode === "in" ? (
@@ -704,15 +895,19 @@ export function AuthFrame({
   onSubmit: (event: React.FormEvent) => void;
   children: React.ReactNode;
 }) {
-  const server = desktopBridge()?.server;
+  const desktop = desktopBridge();
+  const server = desktop?.server;
+  const hasWindowChrome = windowChromeKind(desktop) !== "none";
   return (
     <div
       className="flex min-h-full flex-col bg-background text-foreground"
       data-rakazo-surface="auth"
     >
-      <div className="app-drag flex items-center gap-2 px-5 py-[18px]">
-        <WindowChrome />
-      </div>
+      {hasWindowChrome ? (
+        <div className="app-drag flex items-center gap-2 px-5 py-[18px]">
+          <WindowChrome />
+        </div>
+      ) : null}
       <div className="flex flex-1 items-center justify-center px-6 pb-16">
         <form
           onSubmit={onSubmit}

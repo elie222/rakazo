@@ -1,6 +1,6 @@
 import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { isBackgroundRunTrigger, redactSecrets, redactSecretsAfter } from "@rakazo/core";
-import { RunHistoryWriteError, recordUsage } from "@rakazo/db";
+import { RunHistoryWriteError, recordUsage, runLeaseTopic } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { withRuntimeCleanup } from "../../runtime/runtime-stream.js";
@@ -8,12 +8,14 @@ import { snapshotReply } from "../assembly/reply-snapshot.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { saveTurnCheckpoint } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
+import { isExactNoResponse } from "../assembly/silent-reply.js";
 import { requeueComputerRun, requeueInterruptedRun } from "../lifecycle/run-lifecycle.js";
 import { subagentMarksUnread } from "../lifecycle/run-notifications.js";
 import {
   canPublishDurableNarration,
   flushProgress,
   holdsTransientProgress,
+  isSilentEnding,
   mayBeSilentEnding,
   narrationBecomesMessages,
   progressHeldForSilence,
@@ -51,6 +53,7 @@ export async function consumeRunEvents(
 ): Promise<boolean> {
   const { deps, run, runId, bot } = ctx;
   const { reply } = ctx.state;
+  const heldTurn: HeldSilentTurn = { active: true, separator: "", text: "" };
   let thinking = false;
   const publishThinking = async (active: boolean) => {
     if (thinking === active) return;
@@ -73,22 +76,13 @@ export async function consumeRunEvents(
     }
   };
   // A quiet model call or a long tool streams no events, so Stop would otherwise go unseen
-  // until the next event or heartbeat. The shared throttle keeps this at one read a second.
+  // until the next event or heartbeat.
   let watching = true;
-  const watch = setInterval(() => {
-    void runLeaseLost(ctx, () => watching)
-      .then((lost) => {
-        // A read still in flight when the turn ended must not cancel the work that follows it.
-        if (lost && watching) ctx.abortController.abort();
-      })
-      .catch(() => {});
-  }, 1_000);
-  watch.unref?.();
+  const watch = watchRunLease(ctx, () => watching);
   try {
     for await (const event of withRuntimeCleanup(events, ctx.abortController)) {
       if (ctx.state.approval.pausePending) return true;
       if (!ctx.state.lease.valid) return true;
-      if (await runLeaseLost(ctx)) return true;
 
       if (
         isStrategicInitiativeRun(run) &&
@@ -115,24 +109,32 @@ export async function consumeRunEvents(
       // without treating a partial identifier (NO_RESPONSE_POLICY) as silence.
       if (event.type === "tool" || event.type === "takeover") {
         recordExplicitNoResponse(reply, reply.assistantTurnText);
-        reply.assistantTurnText = "";
+        if (event.type === "takeover") reply.assistantTurnText = "";
       }
       if (event.type === "text") {
-        await streamText(ctx, event);
+        await streamText(ctx, event, heldTurn);
       } else if (event.type === "turn") {
+        settleHeldTurn(ctx, heldTurn, true);
+        resetHeldTurn(reply, heldTurn);
         reply.assistantTurnBreakPending = true;
       } else if (event.type === "steered") {
+        settleHeldTurn(ctx, heldTurn, true);
         await onSteered(ctx, event);
+        resetHeldTurn(reply, heldTurn);
       } else if (event.type === "progress") {
         await streamProgress(ctx, event);
       } else if (event.type === "ask") {
+        settleHeldTurn(ctx, heldTurn, true);
         await pauseForAnswer(ctx, event);
         return true;
       } else if (event.type === "takeover") {
+        settleHeldTurn(ctx, heldTurn, true);
         await pauseForTakeover(ctx, event);
         return true;
       } else if (event.type === "tool") {
+        settleHeldTurn(ctx, heldTurn, true);
         if (await onToolCalled(ctx, event)) return true;
+        resetHeldTurn(reply, heldTurn);
       } else if (event.type === "yielded") {
         const ended = await handBackBetweenSteps(ctx, event.checkpoint);
         event.answer(ended);
@@ -149,6 +151,7 @@ export async function consumeRunEvents(
           operationId: runId,
         });
       } else if (event.type === "done") {
+        settleHeldTurn(ctx, heldTurn, false);
         recordExplicitNoResponse(reply, event.text ?? "");
         if (!reply.assembled && event.text) {
           if (reply.publishedMidTurnUserMessage || reply.discardedMidTurnNarration) {
@@ -165,22 +168,70 @@ export async function consumeRunEvents(
     return false;
   } finally {
     watching = false;
-    clearInterval(watch);
+    await watch.stop();
     // Run completion clears thinking too; never let this replace the turn's own outcome.
     await publishThinking(false).catch(() => {});
   }
 }
 
+/** Without a database-backed signal, such as on an embedded database, a turn looks this often. */
+const UNSIGNALLED_LEASE_CHECK_MS = 1_000;
+
 /**
- * At most once a second, check the run is still this attempt's and not cancelled or released.
- * A read that answers after `active` turns false acts on nothing.
+ * Look at the run whenever the database signals a change to its status, lease or takeover,
+ * and once right after listening so a change made before then is not missed. A lost lease
+ * aborts the turn. The heartbeat stays the backup when a signal could not arrive.
  */
+function watchRunLease(ctx: RunContext, active: () => boolean) {
+  const { realtime } = ctx.deps;
+  let checking = false;
+  let again = false;
+  const check = () => {
+    if (!active()) return;
+    if (checking) {
+      again = true;
+      return;
+    }
+    checking = true;
+    void bestEffort(
+      "check run lease",
+      runLeaseLost(ctx, active).then((lost) => {
+        // A read still in flight when the turn ended must not cancel the work that follows it.
+        if (lost && active()) ctx.abortController.abort();
+      }),
+    ).finally(() => {
+      checking = false;
+      if (again) {
+        again = false;
+        check();
+      }
+    });
+  };
+  const subscribed = realtime
+    ? bestEffort(
+        "watch run lease",
+        realtime.subscribe(runLeaseTopic(ctx.runId), check).then((unsubscribe) => {
+          check();
+          return unsubscribe;
+        }),
+      )
+    : Promise.resolve(undefined);
+  const backup = realtime?.describe().capabilities.distributed
+    ? undefined
+    : setInterval(check, UNSIGNALLED_LEASE_CHECK_MS);
+  backup?.unref?.();
+  return {
+    async stop() {
+      clearInterval(backup);
+      await (await subscribed)?.();
+    },
+  };
+}
+
+/** Whether the run is no longer this attempt's: cancelled, released, or its takeover ended. */
 async function runLeaseLost(ctx: RunContext, active = () => true) {
   const { deps, runId, workerId, fence } = ctx;
   const { lease } = ctx.state;
-  const now = Date.now();
-  if (now - lease.lastCheckAt < 1_000) return false;
-  lease.lastCheckAt = now;
   const still = await deps.prisma.run.findUnique({
     where: { id: runId },
     select: { status: true, leaseOwner: true, leaseFence: true, checkpoint: true },
@@ -206,25 +257,92 @@ async function runLeaseLost(ctx: RunContext, active = () => true) {
   return false;
 }
 
-async function streamText(ctx: RunContext, event: RuntimeEvent<"text">) {
+type HeldSilentTurn = {
+  active: boolean;
+  separator: string;
+  text: string;
+};
+
+function resetHeldTurn(reply: RunContext["state"]["reply"], held: HeldSilentTurn) {
+  reply.assistantTurnText = "";
+  held.active = true;
+  held.separator = "";
+  held.text = "";
+}
+
+function releaseHeldTurn(reply: RunContext["state"]["reply"], held: HeldSilentTurn) {
+  if (!held.active) return;
+  held.active = false;
+  if (held.separator) reply.pendingProgress += reply.redactor.push(held.separator);
+  if (held.text) reply.pendingProgress += reply.redactor.push(held.text);
+  held.separator = "";
+  held.text = "";
+}
+
+/**
+ * Resolves a turn that was held out of live progress while it could still become a silent
+ * sentinel. Exact NO_RESPONSE turns never enter the streaming redactor or live progress and are
+ * stripped from the reply buffers at mid-run boundaries; legitimate short answers (like "NO")
+ * release normally.
+ */
+function settleHeldTurn(ctx: RunContext, held: HeldSilentTurn, stripFromReply: boolean) {
+  const { reply } = ctx.state;
+  if (!held.active) return;
+  if (!held.text) {
+    held.separator = "";
+    return;
+  }
+  if (isExactNoResponse(held.text)) {
+    recordExplicitNoResponse(reply, held.text);
+    if (stripFromReply) {
+      const added = held.separator + held.text;
+      if (reply.assembled.endsWith(added)) {
+        reply.assembled = reply.assembled.slice(0, -added.length);
+      }
+      if (reply.currentTextSegment.endsWith(added)) {
+        reply.currentTextSegment = reply.currentTextSegment.slice(0, -added.length);
+      }
+      if (held.separator) reply.assistantTurnBreakPending = true;
+    }
+    held.separator = "";
+    held.text = "";
+    return;
+  }
+  if (isSilentEnding(ctx, held.text)) {
+    held.separator = "";
+    held.text = "";
+    return;
+  }
+  releaseHeldTurn(reply, held);
+}
+
+async function streamText(ctx: RunContext, event: RuntimeEvent<"text">, held: HeldSilentTurn) {
   const { reply } = ctx.state;
   reply.assistantTurnText += event.text;
   if (event.text) reply.narrationStatusShowing = false;
   reply.textSinceLastStep += event.text;
+  let separator = "";
   if (reply.assistantTurnBreakPending && event.text) {
     reply.assistantTurnBreakPending = false;
-    const separator = assistantTurnSeparator(reply.assembled, event.text);
+    separator = assistantTurnSeparator(reply.assembled, event.text);
     if (separator) {
       reply.assembled += separator;
       reply.currentTextSegment += separator;
-      reply.pendingProgress += reply.redactor.push(separator);
     }
   }
   reply.assembled += event.text;
   reply.currentTextSegment += event.text;
   ctx.state.toolCallStreak = { key: undefined, count: 0 };
   tryFlushPendingTools(reply);
-  reply.pendingProgress += reply.redactor.push(event.text);
+  if (held.active) {
+    held.separator += separator;
+    held.text += event.text;
+    if (mayBeSilentEnding(ctx, reply.assistantTurnText)) return;
+    releaseHeldTurn(reply, held);
+  } else {
+    if (separator) reply.pendingProgress += reply.redactor.push(separator);
+    reply.pendingProgress += reply.redactor.push(event.text);
+  }
   const now = Date.now();
   if (!ctx.scripted && reply.pendingProgress && now - reply.lastProgressAt >= 250) {
     await flushProgress(ctx);
@@ -290,9 +408,10 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
     const before = extractNarrationText(reply.messageSegments, reply.currentTextSegment).text;
     const text = redactSecretsAfter(reply.narrationSoFar, before, ctx.secrets).trim();
     if (
+      text &&
       text.length <= USER_PROGRESS_MESSAGE_MAX_LENGTH &&
       canPublishDurableNarration(ctx) &&
-      !mayBeSilentEnding(ctx, text)
+      !isSilentEnding(ctx, text)
     )
       await publishMidTurnNarration(ctx);
     reply.steeringReplyPending = true;
@@ -303,7 +422,7 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
   await flushProgress(ctx);
   const before = extractNarrationText(reply.messageSegments, reply.currentTextSegment);
   const text = redactSecretsAfter(reply.narrationSoFar, before.text, ctx.secrets).trim();
-  if (text && narrationBecomesMessages(ctx) && !mayBeSilentEnding(ctx, text)) {
+  if (text && narrationBecomesMessages(ctx) && !isSilentEnding(ctx, text)) {
     reply.narrationSoFar += before.text;
     reply.messageSegments = before.remaining;
     reply.currentTextSegment = "";

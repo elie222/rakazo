@@ -75,6 +75,32 @@ attempts needing no computer before tuning `SANDBOX_IDLE_MS`. Increasing the idl
 resumes between nearby uses but increases billed runtime; changing it does not remove unnecessary
 starts caused by tools. Provider rolling-window limits remain the source of truth for quota.
 
+## Browser memory
+
+On Boat computers, `computer.page_browser_health` records available and total guest VM memory
+in bytes alongside the open tab count for the browser on the tool's display. Successful
+`browser_navigate`, `browser_snapshot`, and `browser_act` calls report at most once per browser
+per minute per process. A `computer.page_browser_failed` event includes the same measurements if
+the helper returned them. A call that could not finish counting tabs reports memory alone. Older helpers
+report failures without these measurements until the computer prepares the new helper.
+
+Use `sandbox.provider_ref` to find the VM in the provider dashboard and `sandbox.id` to find
+related Rakazo failures. The memory figures include the whole guest, so check the process list
+when memory falls with the tab count steady. The samples cover page-tool activity.
+
+For example, chart both series for an affected sandbox in Axiom:
+
+```apl
+['YOUR_DATASET']
+| where message in ('computer.page_browser_health', 'computer.page_browser_failed')
+| where ['sandbox.id'] == 'SANDBOX_ID'
+| summarize availableBytes=min(['computer.memory.available_bytes']),
+    openTabs=max(['browser.tabs']) by bin(_time, 1m)
+```
+
+For an alert, start by looking for sustained low available RAM across several sampled minutes
+for the same sandbox. Keep the tab count as diagnostic context.
+
 ## Scheduled routines
 
 `routine.paused_after_failures` records an automatic pause with `routine.id`,
@@ -139,6 +165,13 @@ best effort, and flushed when the worker shuts down; collector failures do not f
 The standard `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS` are
 also passed through, for a collector that takes traces at a different address.
 
+Traces are sent as JSON. For a collector that accepts only protobuf, set
+`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, or `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` to choose
+it for traces alone. gRPC is not supported.
+
+A worker that cannot deliver traces logs `OTLP trace export failed` once, and again only after an
+export has succeeded in between.
+
 ## Product analytics
 
 Product analytics is off by default. To enable the PostHog adapter, set
@@ -151,9 +184,11 @@ secret to the browser or collector. Set `ANALYTICS_PROVIDER=none` to disable it.
 The public website uses its separate `PUBLIC_POSTHOG_KEY` configuration.
 
 The backend sends account creation, session creation, fixed screen names, message
-counts, and run starts/outcomes. Run events include the shared trigger enum;
+counts, run starts/outcomes, and (on billing deployments) signup survey answers with
+email addresses redacted from free-text responses (other user-typed text in those
+two optional fields is sent as entered). Run events include the shared trigger enum;
 analytics does not read or classify error text. User identifiers are pseudonymized
-with the server-only secret. No names,
+with the server-only secret. Aside from those email-redacted signup survey fields, no names,
 emails, prompts, responses, message text, DOM, URLs, search parameters, document
 contents, request metadata, or raw errors are exported. There is no browser or
 mobile analytics SDK, autocapture, session replay, or third-party script.

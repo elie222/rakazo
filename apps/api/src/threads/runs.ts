@@ -1,4 +1,10 @@
-import type { Actor, RunActivityRow, RunStatus, RunTrigger } from "@rakazo/contracts";
+import type {
+  Actor,
+  RunActivityChatFilter,
+  RunActivityRow,
+  RunStatus,
+  RunTrigger,
+} from "@rakazo/contracts";
 import { MessageBlock } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -10,7 +16,7 @@ import {
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import { memberVisibleWhere, Prisma } from "@rakazo/db";
 
 const RECENT_LIMIT = 20;
 // Background ticket work belongs on the board, not in the activity list. A background helper and
@@ -77,6 +83,7 @@ export async function listSpaceRuns(
   actor: Actor,
   filter: "active" | "recent",
   status?: RunStatus,
+  chats?: RunActivityChatFilter,
 ): Promise<RunActivityRow[]> {
   const sectionStatuses: readonly RunStatus[] =
     filter === "active" ? ACTIVE_RUN_STATUSES : TERMINAL_STATUSES;
@@ -86,11 +93,30 @@ export async function listSpaceRuns(
     where: {
       spaceId: actor.spaceId,
       bot: { archivedAt: null },
+      // Another member's private chat never shows up in anyone else's activity, nor a direct
+      // chat the bot's current mode hides.
+      thread: memberVisibleWhere(actor.userId),
+      AND: [
+        {
+          OR: [
+            { thread: { groupId: { not: null } } },
+            { thread: { memberUserId: null }, bot: { conversationMode: { not: "private" } } },
+            { thread: { memberUserId: actor.userId }, bot: { conversationMode: "private" } },
+          ],
+        },
+      ],
       trigger: { notIn: [...ACTIVITY_HIDDEN_TRIGGERS] },
       status: { in: statuses },
       ...(filter === "recent"
-        ? { id: { in: await latestFinishedRunPerChat(prisma, actor, statuses) } }
-        : {}),
+        ? { id: { in: await latestFinishedRunPerChat(prisma, actor, statuses, chats) } }
+        : chats
+          ? {
+              OR: [
+                { botId: { in: chats.bots }, thread: { groupId: null } },
+                { thread: { groupId: { in: chats.groups } } },
+              ],
+            }
+          : {}),
     },
     include: {
       bot: { select: { name: true, archivedAt: true, notifyOnFinish: true } },
@@ -118,6 +144,11 @@ export async function listSpaceRuns(
     threadId: row.threadId,
     status: row.status as RunActivityRow["status"],
     trigger: row.trigger as RunActivityRow["trigger"],
+    browserEgressRoute:
+      row.userId === actor.userId &&
+      (row.browserEgressRoute === "desktop" || row.browserEgressRoute === "cloud")
+        ? row.browserEgressRoute
+        : undefined,
     notificationsEnabled: activityNotificationsEnabled(row.thread.groupId, row.bot.notifyOnFinish),
     ...activityPreview({
       trigger: row.trigger,
@@ -136,6 +167,7 @@ async function latestFinishedRunPerChat(
   prisma: PrismaClient,
   actor: Actor,
   statuses: RunStatus[],
+  chats?: RunActivityChatFilter,
 ): Promise<string[]> {
   const rows = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM (
@@ -145,8 +177,14 @@ async function latestFinishedRunPerChat(
       JOIN bots b ON b.id = r."botId"
       WHERE r."spaceId" = ${actor.spaceId}
         AND b."archivedAt" IS NULL
+        AND (
+          t."groupId" IS NOT NULL
+          OR (t."memberUserId" IS NULL AND b."conversationMode" <> 'private')
+          OR (t."memberUserId" = ${actor.userId} AND b."conversationMode" = 'private')
+        )
         AND r.trigger NOT IN (${Prisma.join([...ACTIVITY_HIDDEN_TRIGGERS])})
         AND r.status IN (${Prisma.join(statuses)})
+        ${chats ? Prisma.sql`AND ((t."groupId" IS NULL AND r."botId" = ANY(${chats.bots}::text[])) OR t."groupId" = ANY(${chats.groups}::text[]))` : Prisma.empty}
       ORDER BY COALESCE('group:' || t."groupId", 'bot:' || r."botId"), r."completedAt" DESC, r."updatedAt" DESC, r.id DESC
     ) latest
     ORDER BY "completedAt" DESC, "updatedAt" DESC, id DESC

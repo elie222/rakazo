@@ -1,7 +1,12 @@
 import type { MenuAction } from "@expo/ui/community/menu";
 import { t } from "@lingui/core/macro";
 import type { OrganizationList } from "@rakazo/contracts";
-import { organizationLandingSpaceId, organizationOfSpace } from "@rakazo/core";
+import {
+  activeOrganizationForSpace,
+  organizationLandingSpaceId,
+  organizationOfSpace,
+} from "@rakazo/core";
+import { tokens } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { selectedSpaceId } from "../api/api";
@@ -61,11 +66,7 @@ export function ensureOrganizations(): Promise<void> {
 
 /** The organization of the selected Space, which the server's answer may not have caught up to. */
 export function activeOrganization(list: OrganizationList | undefined): Organization | undefined {
-  if (!list) return undefined;
-  return (
-    organizationOfSpace(list.organizations, selectedSpaceId()) ??
-    list.organizations.find((organization) => organization.id === list.activeOrganizationId)
-  );
+  return activeOrganizationForSpace(list, selectedSpaceId());
 }
 
 export function refreshOrganizations(): Promise<void> {
@@ -84,7 +85,17 @@ export function refreshOrganizationReads(): Promise<void> {
       queryKey.includes("organizations/list") ||
       queryKey.includes("organizations/members/list") ||
       queryKey.includes("billing/status") ||
-      queryKey.includes("cloudComputers/list"),
+      queryKey.includes("cloudComputers/size/get") ||
+      queryKey.includes("models/organizationConnections/available"),
+  });
+}
+
+/** On a roster signal, someone in several organizations re-reads which ones have unread chats. */
+export function refreshOrganizationUnread(): Promise<void> {
+  return queryClient.invalidateQueries({
+    predicate: ({ queryKey, state }) =>
+      queryKey.includes("organizations/list") &&
+      ((state.data as OrganizationList | undefined)?.organizations.length ?? 0) > 1,
   });
 }
 
@@ -98,11 +109,17 @@ export function organizationSwitchActions(list: OrganizationList | undefined): M
 export function organizationActions(list: OrganizationList | undefined): MenuAction[] {
   if (!list) return [];
   const active = activeOrganization(list);
-  return list.organizations.map((organization) => ({
-    id: `${ORGANIZATION_ACTION_PREFIX}${organization.id}`,
-    title: organization.name,
-    state: organization.id === active?.id ? "on" : "off",
-  }));
+  return list.organizations.map((organization) => {
+    const current = organization.id === active?.id;
+    const unread = !current && organization.hasUnread === true;
+    return {
+      id: `${ORGANIZATION_ACTION_PREFIX}${organization.id}`,
+      title: organization.name,
+      state: current ? "on" : "off",
+      // iOS draws the symbol, Android the tinted name.
+      ...(unread ? { image: "circle.fill" as const, titleColor: tokens.unread } : {}),
+    };
+  });
 }
 
 export function organizationForAction(

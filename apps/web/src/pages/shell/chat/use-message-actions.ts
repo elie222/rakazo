@@ -7,8 +7,8 @@ import { hasOpenDialog } from "../../../lib/platform/has-open-dialog";
 export function useMessageActions({
   activeId,
   groupId,
-  setReplyTarget,
-  setReplyQuote,
+  replyToMessage,
+  addQuote,
   focusComposer,
   quoteBlocked,
   markBotUnread,
@@ -16,29 +16,22 @@ export function useMessageActions({
 }: {
   activeId: string | undefined;
   groupId: string | undefined;
-  setReplyTarget: (message: ThreadMessage | null) => void;
-  setReplyQuote: (quote: string | null) => void;
+  replyToMessage: (message: ThreadMessage) => void;
+  /** Adds a passage after any quotes already waiting in the composer. */
+  addQuote: (message: ThreadMessage, quote: string) => void;
   focusComposer: () => boolean;
   /** Something covers the chat (the computer, the drawer or a panel on a phone), so a quote waits. */
   quoteBlocked: boolean;
   markBotUnread: (id: string, messageId?: string) => Promise<unknown>;
   markGroupUnreadFrom: (groupId: string, messageId: string) => void;
 }) {
-  const replyToMessage = useCallback(
-    (message: ThreadMessage) => {
-      setReplyTarget(message);
-      setReplyQuote(null);
-    },
-    [setReplyQuote, setReplyTarget],
-  );
   const quoteMessage = useCallback(
     (message: ThreadMessage, quote: string) => {
       if (quoteBlocked || hasOpenDialog(document, true)) return;
-      setReplyTarget(message);
-      setReplyQuote(quote);
+      addQuote(message, quote);
       focusComposer();
     },
-    [setReplyQuote, setReplyTarget, focusComposer, quoteBlocked],
+    [addQuote, focusComposer, quoteBlocked],
   );
   const markMessageUnread = useCallback(
     (message: ThreadMessage) => {

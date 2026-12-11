@@ -1,17 +1,19 @@
 import { createHash } from "node:crypto";
-import type { AssistantMessage, Context, Message, ToolCall } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, ToolCall } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, AgentSteeringMessage } from "@rakazo/adapter-kit";
 import { TOOL_STEP_CALLS_KEPT, toolStepOutcomeText } from "@rakazo/core";
 import {
   bounded,
   IMAGE_NOT_KEPT,
+  RESULT_NOT_KEPT,
   TOOL_CALL_SAVED_TEXT_MAX_CHARS,
 } from "../../runs/turn/tool-step-calls.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import {
-  CONVERSATION_START,
+  earlierImagesNote,
   imageNotKeptNote,
   REPLAYED_SCREENSHOT_LEAD,
+  resultNotKeptNote,
   toolNotAvailableNote,
 } from "../context/history-replay.prompt.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
@@ -30,7 +32,7 @@ export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
  * Bump when the shape of replayed history changes (roles, labels, tool steps, images), so runs
  * record which replay format they used. Part of the prompt version.
  */
-export const HISTORY_FORMAT_VERSION = 4;
+export const HISTORY_FORMAT_VERSION = 6;
 
 /**
  * Provider, api and model stamped on replayed own replies. None matches a real model, so Pi
@@ -135,6 +137,7 @@ function replayedResult(
   const isError = call.failed === true || outcome === "failed" || outcome === "stopped";
   const ended = outcome ? `${outcome.charAt(0).toUpperCase()}${outcome.slice(1)}.` : "Done.";
   if (typeof call.result !== "string" || !call.result) return { text: ended, isError };
+  if (call.result === RESULT_NOT_KEPT) return { text: resultNotKeptNote(ended), isError };
   // A saved result replays as saved; this only holds one saved any other way to the same size.
   if (!call.result.includes(IMAGE_NOT_KEPT))
     return { text: bounded(call.result, TOOL_CALL_SAVED_TEXT_MAX_CHARS), isError };
@@ -373,12 +376,14 @@ export function toHistory(
     // step's calls and results, and the reply.
     if (turn) {
       // The prompt keeps its message's id, so history lookups still list what the person said;
-      // the rest of the turn belongs to the reply.
+      // the rest of the turn belongs to the reply. Recorded usage measured that turn's whole
+      // request, not this one, and Pi sizes the output budget from the last usage it finds.
       const { prompt } = turn;
       return turn.messages.map(
         (message, at) =>
           ({
             ...message,
+            ...(message.role === "assistant" ? { usage: NO_USAGE } : {}),
             ...common,
             ...(prompt && at === prompt.at ? { rakazoMessageId: prompt.id } : {}),
           }) as HistoryMessage,
@@ -413,7 +418,19 @@ export function toHistory(
     return [
       {
         role: "user" as const,
-        content: images.length ? [{ type: "text" as const, text }, ...images] : text,
+        content: images.length
+          ? [
+              ...(text.trim() ? [{ type: "text" as const, text }] : []),
+              {
+                type: "text" as const,
+                text: earlierImagesNote(
+                  images.length,
+                  Number.isNaN(created) ? undefined : new Date(created),
+                ),
+              },
+              ...images,
+            ]
+          : text,
         ...common,
       },
     ];
@@ -426,21 +443,6 @@ export function isHistoryReply(message: Message | undefined): boolean {
     (message?.role === "assistant" || message?.role === "toolResult") &&
     Boolean((message as Message & { rakazoHistory?: true }).rakazoHistory)
   );
-}
-
-/**
- * Every provider needs the first message to be the user's (Bedrock rejects anything else, and
- * chat templates assume it), but a window or a trim can start on one of this bot's replies.
- * Called on each model call, so it holds whatever the context policy kept.
- */
-export function withLeadingUser(context: Context): Context {
-  const first = context.messages.findIndex((message) => (message.role as string) !== "system");
-  if (first < 0 || context.messages[first]!.role === "user") return context;
-  const start: Message = { role: "user", content: CONVERSATION_START, timestamp: 0 };
-  return {
-    ...context,
-    messages: [...context.messages.slice(0, first), start, ...context.messages.slice(first)],
-  };
 }
 
 export function withoutSteeringMessages(

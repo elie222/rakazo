@@ -1,4 +1,4 @@
-import { onError } from "@orpc/server";
+import { getRouter, isProcedure, onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { databaseOutage } from "@rakazo/db";
 import { enrichLogContext } from "@rakazo/logging";
@@ -26,6 +26,13 @@ export function mountRpcRoute(
   const rpc = new RPCHandler(router, {
     clientInterceptors: [onError((error, { path, signal }) => handleRpcError(error, path, signal))],
   });
+  app.use("/rpc/*", async (c, next) => {
+    const procedure = c.req.path.slice("/rpc/".length);
+    if (isProcedure(getRouter(router, procedure.split("/")))) {
+      enrichLogContext({ "rpc.procedure": procedure });
+    }
+    await next();
+  });
   app.use(
     "/rpc/*",
     clientBuildMiddleware({
@@ -34,6 +41,9 @@ export function mountRpcRoute(
     }),
   );
   const limitRpcBody = rpcBodyLimit(env.maxUploadSizeBytes);
+  // Coalesce simultaneous in-flight SSE auth rechecks for the same session and space selector
+  // without caching past completion, so revocations are never delayed.
+  const authRecheckInFlight = new Map<string, Promise<boolean>>();
   app.use("/rpc/*", async (c, next) => {
     if (crossSiteCookieRequest(c.req.raw, env)) {
       return c.json({ error: "Request origin is not allowed." }, 403);
@@ -45,11 +55,19 @@ export function mountRpcRoute(
     if (actor) {
       enrichLogContext({ "user.id": actor.userId, "space.id": actor.spaceId });
     }
+    const requestedSpaceHeader = c.req.header("x-rakazo-space-id") ?? "";
+    const recheckKey =
+      actor && session?.sessionId
+        ? `${session.sessionId}:${requestedSpaceHeader}:${actor.spaceId}`
+        : undefined;
     const { matched, response } = await rpc.handle(c.req.raw, {
       prefix: "/rpc",
       context: {
         actor,
+        spacePaused: session?.spacePaused,
+        userLabs: session?.userLabs,
         sessionId: session?.sessionId,
+        browserSessionCookie: c.req.header("authorization") ? undefined : c.req.header("cookie"),
         nativeSessionId:
           c.req.header("origin") === "rakazo://" &&
           c.req.header("authorization")?.startsWith("Bearer ")
@@ -59,10 +77,25 @@ export function mountRpcRoute(
         // Same user in the same space, so leaving the space also ends a stream.
         // A database failure rejects this check; only a missing membership is unauthorized.
         stillAuthorized: async () => {
-          const current = (await requestSession(c.req.raw, true))?.actor;
-          return Boolean(
-            actor && current?.userId === actor.userId && current.spaceId === actor.spaceId,
-          );
+          if (!actor) return false;
+          if (recheckKey) {
+            const inFlight = authRecheckInFlight.get(recheckKey);
+            if (inFlight) return inFlight;
+          }
+          const check = (async () => {
+            const current = (await requestSession(c.req.raw, true))?.actor;
+            return Boolean(current?.userId === actor.userId && current.spaceId === actor.spaceId);
+          })();
+          if (recheckKey) {
+            authRecheckInFlight.set(recheckKey, check);
+            const clear = () => {
+              if (authRecheckInFlight.get(recheckKey) === check) {
+                authRecheckInFlight.delete(recheckKey);
+              }
+            };
+            check.then(clear, clear);
+          }
+          return check;
         },
       },
     });
@@ -76,6 +109,12 @@ export function mountRpcRoute(
   });
 }
 
+/** Sends the browser's cookies and no bearer token, so another page may have started it. */
+export function cookieAuthenticated(request: Request): boolean {
+  if (!request.headers.has("cookie")) return false;
+  return !request.headers.get("authorization")?.startsWith("Bearer ");
+}
+
 /**
  * SameSite=Lax still sends cookies on a form post from a sibling subdomain, and the RPC
  * handler reads form bodies as full input, so a cookie request must come from a trusted page.
@@ -84,8 +123,23 @@ export function crossSiteCookieRequest(
   request: Request,
   env: Parameters<typeof isTrustedOrigin>[1],
 ): boolean {
-  if (!request.headers.has("cookie")) return false;
-  if (request.headers.get("authorization")?.startsWith("Bearer ")) return false;
+  if (!cookieAuthenticated(request)) return false;
   const origin = request.headers.get("origin");
   return origin !== null && !isTrustedOrigin(origin, env);
+}
+
+/**
+ * `crossSiteCookieRequest`, and also a GET that a navigation or an embedded element started on
+ * another site. A browser sends no Origin on those, so the Fetch Metadata header says where the
+ * request began: `cross-site` and `same-site` are refused unless a trusted page's Origin came with
+ * the request. An untrusted Origin is already refused by `crossSiteCookieRequest`.
+ */
+export function crossSiteCookieGet(
+  request: Request,
+  env: Parameters<typeof isTrustedOrigin>[1],
+): boolean {
+  if (crossSiteCookieRequest(request, env)) return true;
+  if (!cookieAuthenticated(request)) return false;
+  const site = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  return (site === "cross-site" || site === "same-site") && request.headers.get("origin") === null;
 }

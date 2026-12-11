@@ -124,6 +124,13 @@ name: Settings
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 09-voice
+- openLink: "rakazo:///agent-import"
+- extendedWaitUntil:
+    visible: "Choose .zip or export file"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 09b-agent-import
 - openLink: "rakazo:///ai-data-sharing"
 - extendedWaitUntil:
     visible: "AI data sharing"
@@ -175,7 +182,7 @@ name: Settings
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 14-bot-profile-menu
-- tapOn: "Delete…"
+- tapOn: "Delete"
 - extendedWaitUntil:
     visible: ".*will be deleted too.*"
     timeout: 15000
@@ -228,6 +235,13 @@ name: Settings
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 18-language
+- openLink: "rakazo:///app-icon"
+- extendedWaitUntil:
+    visible: "Sunglasses"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 18b-app-icon
 - openLink: "rakazo:///account"
 - scrollUntilVisible:
     element: "Artifacts"

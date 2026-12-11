@@ -1,17 +1,22 @@
 import type { SpaceChangeKind } from "@rakazo/contracts";
+import { CAPABILITY_READ_PATHS } from "@rakazo/contracts";
 import { abortableDelay, isRetryableError, reconnectDelayMs, retryDelayMs } from "@rakazo/core";
 import { useEffect, useRef } from "react";
 import { computerUpdates } from "../computers/computer-updates";
 import { invalidateWatchChat } from "../notifications/watch-chat";
 import { useAppForeground } from "../platform/app-foreground";
-import { refreshRpcQueries } from "../query/query";
-import { refreshOrganizationReads } from "../spaces/organizations";
+import { refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
+import { refreshOrganizationReads, refreshOrganizationUnread } from "../spaces/organizations";
 import { subscribeSpaceSelection } from "./api";
 import { subscribeRosterSignals } from "./api-live";
 import { subscribeSessionGeneration } from "./session";
 
 // One stream for the whole app, open while any screen holds it.
 const rosterListeners = new Set<() => void>();
+function refreshCapabilities() {
+  for (const path of CAPABILITY_READ_PATHS) void refreshRpcQueriesAfterInFlight(path);
+}
+
 const spaceChangeListeners = new Set<(kind: SpaceChangeKind) => void>();
 let holders = 0;
 let close: (() => void) | undefined;
@@ -24,19 +29,6 @@ function followIdentity(listener: () => void): () => void {
     unfollowSpace();
     unfollowSession();
   };
-}
-
-function nextIdentity(signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      unfollow();
-      signal.removeEventListener("abort", done);
-      resolve();
-    };
-    const unfollow = followIdentity(done);
-    signal.addEventListener("abort", done);
-    if (signal.aborted) done();
-  });
 }
 
 async function follow(signal: AbortSignal) {
@@ -53,6 +45,7 @@ async function follow(signal: AbortSignal) {
         () => {
           if (connection.signal.aborted) return;
           opened = true;
+          void refreshOrganizationUnread();
           invalidateWatchChat("roster");
           // Each connection opens with a signal, so a reconnect catches up on what it missed.
           for (const listener of rosterListeners) listener();
@@ -60,43 +53,96 @@ async function follow(signal: AbortSignal) {
         connection.signal,
         (kind) => {
           if (connection.signal.aborted) return;
-          if (kind === "runs") invalidateWatchChat();
+          if (kind === "capabilities") refreshCapabilities();
+          if (kind === "runs") {
+            invalidateWatchChat();
+            void refreshRpcQueries("mail/threads");
+          }
+          if (kind === "memory") {
+            void refreshRpcQueries("memory/list");
+            void refreshRpcQueries("memory/budget");
+            void refreshRpcQueries("memory/suggestions");
+          }
           if (kind === "preferences") {
             void refreshRpcQueries("me");
             void refreshRpcQueries("approvalRules/list");
             void refreshRpcQueries("approvalRules/effective");
             void refreshRpcQueries("autoReview/get");
             void refreshRpcQueries("spaceSettings/overrides");
+            void refreshRpcQueries("models/organizationConnections/available");
+            void refreshRpcQueries("models/credentials");
+            void refreshRpcQueries("models/list");
+          }
+          if (kind === "integrations") {
+            void refreshRpcQueries("connections/catalog");
+            void refreshRpcQueries("connections/list");
+            void refreshRpcQueries("connections/tools");
+          }
+          if (kind === "vault") {
+            void refreshRpcQueries("vault/list");
+            void refreshRpcQueries("credentialProviders/status");
+            void refreshRpcQueries("credentialProviders/logins");
           }
           if (kind === "deploymentModel") {
             void refreshRpcQueries("me");
             void refreshRpcQueries("models/role");
             void refreshRpcQueries("models/list");
           }
+          if (kind === "pins") {
+            void refreshRpcQueries("pins/list");
+            void refreshRpcQueries("collections/list");
+            void refreshRpcQueries("collections/get");
+          }
+          if (kind === "pages") void refreshRpcQueries("pins/list");
+          if (kind === "collections") {
+            void refreshRpcQueries("collections/list");
+            void refreshRpcQueries("collections/get");
+            void refreshRpcQueries("collections/records/list");
+            void refreshRpcQueries("calendar/range");
+            void refreshRpcQueries("pins/list");
+          }
+          if (kind === "mail") {
+            void refreshRpcQueries("mail/mailboxes");
+            void refreshRpcQueries("mail/threads");
+            void refreshRpcQueries("mail/thread");
+            void refreshRpcQueries("mail/labels/list");
+          }
+          if (kind === "routines" || kind === "meetings" || kind === "meetingCalendar") {
+            void refreshRpcQueries("calendar/range");
+          }
           if (kind === "computerUpdates") computerUpdates.signalled();
           else for (const listener of spaceChangeListeners) listener(kind);
         },
         () => {
-          if (!connection.signal.aborted) void refreshOrganizationReads();
+          if (connection.signal.aborted) return;
+          void refreshOrganizationReads();
+          refreshCapabilities();
         },
       );
     } catch (error) {
       failure = error;
     }
+    const refused = failure !== undefined && !isRetryableError(failure);
+    // The server wait still applies if the identity changed before the rejection resumed here.
+    const waitSignal = !refused && retryDelayMs(failure, 0) > 0 ? signal : connection.signal;
+    if (!waitSignal.aborted) {
+      if (refused) {
+        // A refusal lasts until the identity changes or the last foreground holder leaves.
+        await new Promise<void>((resolve) => {
+          connection.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      } else {
+        if (opened) retry = 1_000;
+        await abortableDelay(
+          opened ? reconnectDelayMs(failure) : retryDelayMs(failure, retry),
+          waitSignal,
+        );
+        retry = Math.min(retry * 2, 30_000);
+      }
+    }
     unfollowIdentity();
     signal.removeEventListener("abort", abort);
-    if (signal.aborted) return;
-    if (connection.signal.aborted) continue;
-    if (failure !== undefined && !isRetryableError(failure)) {
-      // Asking again cannot change a refusal, but another session or Space may answer; signing
-      // out releases the stream anyway.
-      await nextIdentity(signal);
-      retry = 1_000;
-      continue;
-    }
-    if (opened) retry = 1_000;
-    await abortableDelay(opened ? reconnectDelayMs(failure) : retryDelayMs(failure, retry), signal);
-    retry = Math.min(retry * 2, 30_000);
+    if (connection.signal.aborted) retry = 1_000;
   }
 }
 
@@ -151,7 +197,9 @@ export function useSpaceChanges(
   kind: Exclude<SpaceChangeKind, "computerUpdates">,
   onChange: () => unknown,
   enabled: boolean,
+  options?: { onForeground?: boolean },
 ): void {
+  const onForeground = options?.onForeground ?? true;
   useLiveStream(enabled);
   const foreground = useAppForeground();
   const onChangeRef = useRef(onChange);
@@ -169,7 +217,7 @@ export function useSpaceChanges(
   const wasForeground = useRef(foreground);
   useEffect(() => {
     // A server that sends no signals for this kind still gets read when the app comes back.
-    if (enabled && foreground && !wasForeground.current) void onChangeRef.current();
+    if (enabled && onForeground && foreground && !wasForeground.current) void onChangeRef.current();
     wasForeground.current = foreground;
-  }, [enabled, foreground]);
+  }, [enabled, onForeground, foreground]);
 }

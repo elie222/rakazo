@@ -1,7 +1,10 @@
 import { t } from "@lingui/core/macro";
 import {
   cancelResponseBody,
+  combineTranscript,
+  isAbortError,
   MAX_TRANSCRIPTION_RESPONSE_BYTES,
+  normalizedTranscript,
   readJsonObjectWithin,
   recognitionLocaleTag,
   speechLocaleTag,
@@ -128,72 +131,6 @@ export function transcriptionLanguage(): string | undefined {
   return tag ? tag.split("-")[0]?.toLowerCase() : undefined;
 }
 
-function normalizedTranscript(text: string): string {
-  return text.trim().replace(/\s+/g, " ");
-}
-
-/**
- * Scripts written without spaces between words. Every character there is a letter, so
- * the whole-word rule cannot tell where a word ends; they count as word boundaries.
- * The prolonged sound mark (U+30FC) is Script=Common but is used inside Japanese words.
- */
-const UNSPACED_SCRIPT =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー]/u;
-
-function isUnspacedCharacter(char: string | undefined): boolean {
-  return char !== undefined && UNSPACED_SCRIPT.test(char);
-}
-
-/** Last code point of a string, read from its last two UTF-16 units only. */
-function lastCharacter(text: string): string | undefined {
-  return Array.from(text.slice(-2)).at(-1);
-}
-
-function startsWithWholePrefix(text: string, prefix: string): boolean {
-  const head = prefix.toLowerCase();
-  const tail = text.toLowerCase();
-  if (!tail.startsWith(head)) return false;
-  // Index by code point. A supplementary-plane letter is two UTF-16 units, and
-  // the first half alone is not a letter.
-  const point = tail.codePointAt(head.length);
-  if (point === undefined) return true;
-  const next = String.fromCodePoint(point);
-  if (isUnspacedCharacter(next) || isUnspacedCharacter(lastCharacter(head))) return true;
-  // Punctuation ends the retained word. Letters, numbers, and "_" continue it.
-  return !/[\p{L}\p{N}_]/u.test(next);
-}
-
-/** Join carried Web Speech with a restarted session at their longest whole-word overlap. */
-export function combineTranscript(prefix: string, speechText: string): string {
-  const head = normalizedTranscript(prefix);
-  const tail = speechText.trim();
-  if (!head) return tail;
-  if (!tail) return head;
-  if (startsWithWholePrefix(tail, head)) return tail;
-  const normalizedTail = normalizedTranscript(tail);
-  for (let start = 0; start < head.length; start += 1) {
-    const before = lastCharacter(head.slice(0, start));
-    const overlap = head.slice(start);
-    if (start > 0 && !/\s/u.test(before ?? "")) {
-      // No spaces to mark a word start: a short overlap there may be coincidence
-      // ("今日" then "日本" is not "今日本"), so it needs a clause break or 3+ characters.
-      const unspaced =
-        isUnspacedCharacter(before) ||
-        isUnspacedCharacter(String.fromCodePoint(overlap.codePointAt(0) ?? 0));
-      if (!unspaced) continue;
-      if (!/[。、！？，!?,.]/u.test(before ?? "") && Array.from(overlap).length < 3) continue;
-    }
-    if (startsWithWholePrefix(normalizedTail, overlap)) {
-      return head.slice(0, start) + normalizedTail;
-    }
-  }
-  const first = String.fromCodePoint(normalizedTail.codePointAt(0) ?? 0);
-  if (isUnspacedCharacter(lastCharacter(head)) && isUnspacedCharacter(first)) {
-    return head + normalizedTail;
-  }
-  return `${head} ${normalizedTail}`;
-}
-
 function speechRecognitionCtor(): SpeechRecognitionCtor | undefined {
   if (typeof window === "undefined") return undefined;
   // The desktop app listens through the operating system's recognizer instead.
@@ -228,7 +165,10 @@ export class Dictation {
   private vadTimer: ReturnType<typeof setInterval> | undefined;
   private speechSamples = 0;
   private sampleInput: (() => boolean) | undefined;
+  /** Energy in this recording. A Web Speech prefix is not energy and must not start this true. */
   private heardSpeech = false;
+  /** Silence may end an endpoint turn: prior text, or energy in this recording. */
+  private endpointArmed = false;
   private onFinal: ((text: string) => void) | null = null;
   /** Mode of the running session: an endpoint turn reports back even without words. */
   private mode: DictationMode | null = null;
@@ -293,6 +233,7 @@ export class Dictation {
     this.chunks = [];
     this.speechSamples = 0;
     this.heardSpeech = false;
+    this.endpointArmed = false;
     this.onFinal = null;
     this.mode = null;
     if (this.snapshot.status !== "idle" || this.snapshot.error) this.set(IDLE);
@@ -526,9 +467,12 @@ export class Dictation {
       for (const track of stream.getTracks()) track.stop();
       return;
     }
+    // Prior text may end the turn on a quiet gap. It is not energy in this recording:
+    // a silent fallback must not be uploaded on top of the Web Speech prefix.
     const keptSpeech = this.snapshot.transcript.trim().length > 0;
     this.speechSamples = 0;
-    this.heardSpeech = keptSpeech;
+    this.heardSpeech = false;
+    this.endpointArmed = keptSpeech;
     const endpoint = mode === "endpoint";
     const monitoring = this.monitorInput(stream, mine, endpoint ? endpointMs : undefined);
     if (endpoint && !monitoring) {
@@ -598,7 +542,10 @@ export class Dictation {
         }
         this.speechSamples += 1;
         const speech = Math.sqrt(sum / data.length) > SILENCE_RMS;
-        if (speech) this.heardSpeech = true;
+        if (speech) {
+          this.heardSpeech = true;
+          this.endpointArmed = true;
+        }
         return speech;
       };
       let silentFor = 0;
@@ -609,7 +556,7 @@ export class Dictation {
         const speaking = this.sampleInput?.();
         const full =
           endpointMs !== undefined && Date.now() - startedAt >= MAX_ENDPOINT_RECORDING_MS;
-        if (full && !this.heardSpeech) {
+        if (full && !this.endpointArmed) {
           this.finish(this.snapshot.transcript, mine);
           return;
         }
@@ -618,7 +565,7 @@ export class Dictation {
             silentFor = 0;
             return;
           }
-          if (endpointMs === undefined || !this.heardSpeech) return;
+          if (endpointMs === undefined || !this.endpointArmed) return;
           silentFor += ENDPOINT_TICK_MS;
           if (silentFor < endpointMs) return;
         }
@@ -654,6 +601,8 @@ export class Dictation {
     if (this.speechSamples >= 2 && !this.heardSpeech) {
       this.chunks = [];
       this.media = null;
+      // `heardSpeech` is energy in this recording only. Deliver a Web Speech prefix
+      // without asking a model to invent text for the silent fallback.
       const prefix = normalizedTranscript(this.snapshot.transcript);
       if (prefix) {
         this.finish(prefix, mine);
@@ -718,7 +667,7 @@ export class Dictation {
       // means the deadline timer fired. Browsers may reject fetch as AbortError
       // instead of signal.reason; surface the timeout either way.
       if (this.token !== mine) return;
-      if (abort.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
+      if (abort.signal.aborted || isAbortError(error)) {
         this.failListening(mine, timedOutMessage);
         return;
       }

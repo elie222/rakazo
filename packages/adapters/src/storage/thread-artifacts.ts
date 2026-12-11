@@ -26,6 +26,7 @@ import {
 } from "@rakazo/core";
 import type { Artifact, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  privateMemberOfRun,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withResolvedArtifactVersion,
   withTransactionRetry,
@@ -88,6 +89,7 @@ export async function attachWorkspaceFileToThread(
     botId: input.botId,
     signal: new AbortController().signal,
   };
+  const memberUserId = await runPrivateMember(deps.prisma, input.runId);
   const stored = await deps.artifacts.put({ name, mimeType, bytes: input.bytes }, context);
   const hash = createHash("sha256").update(input.bytes).digest("hex");
   // Concurrent runs in one thread contend for its sequence counters when onAttached posts
@@ -99,6 +101,7 @@ export async function attachWorkspaceFileToThread(
         spaceId: input.spaceId,
         botId: input.botId,
         groupId: input.groupId,
+        memberUserId,
         name,
       },
       async (tx, { rootArtifactId, version }) => {
@@ -109,6 +112,7 @@ export async function attachWorkspaceFileToThread(
             botId: input.botId,
             groupId: input.groupId,
             runId: input.runId,
+            memberUserId,
             name,
             description:
               input.description?.trim().slice(0, ARTIFACT_DESCRIPTION_MAX_LENGTH) || null,
@@ -136,6 +140,18 @@ export async function attachWorkspaceFileToThread(
     deps.events?.publishSpaceChange?.(input.spaceId, "artifacts"),
   );
   return { artifactId: row.id, block: messageBlockForArtifact(row) };
+}
+
+/** A file a private chat's run makes is that member's alone. */
+async function runPrivateMember(prisma: PrismaClient, runId: string): Promise<string | null> {
+  const run = await prisma.run.findUnique({
+    where: { id: runId },
+    select: {
+      sourceMessageId: true,
+      thread: { select: { memberUserId: true, helperBotId: true } },
+    },
+  });
+  return run ? privateMemberOfRun(prisma, run, run.thread) : null;
 }
 
 function attachmentBlocks(blocks: MessageBlock[] | undefined) {
@@ -424,6 +440,7 @@ async function storeHiddenArtifact(
     userId: input.userId,
     botId: input.botId,
     groupId: input.groupId ?? null,
+    memberUserId: await runPrivateMember(deps.prisma, input.runId),
   };
   const existing = await deps.prisma.artifact.findFirst({
     where: { ...owner, hash, mimeType: file.mimeType },
@@ -457,7 +474,10 @@ async function storeHiddenArtifact(
       },
     })
     .catch(async (error) => {
-      await deps.artifacts.remove(stored.id, context).catch(() => undefined);
+      await bestEffort(
+        "remove a hidden artifact after its row could not be saved",
+        deps.artifacts.remove(stored.id, context),
+      );
       throw error;
     });
   return row.id;

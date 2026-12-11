@@ -1,7 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Routine } from "@rakazo/contracts";
+import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { cronFromPreset, isOneShotRoutineCrons, routineCanEnd, wallClock } from "@rakazo/core";
+import { eventContainsText } from "@rakazo/core/routine-presets";
 import {
   Button,
   Field,
@@ -22,10 +23,13 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useSpaceQueries } from "../../lib/query/query";
 import type { RoutineDraftState } from "../../lib/routines/routine-draft";
 import {
+  draftEventTriggers,
   routineDraftDirty,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
+  withoutMessageTrigger,
 } from "../../lib/routines/routine-draft";
+import { PanelHeader } from "../shell/panel-header";
 import { RoutineRunHistory } from "./RoutineRunHistory";
 import { RoutineSchedule } from "./RoutineSchedule";
 import { RoutineOwnerNote } from "./routine-editor/access-note";
@@ -33,6 +37,8 @@ import { AddTriggerMenu } from "./routine-editor/add-trigger-menu";
 import { RoutineModelSettings } from "./routine-editor/model-settings";
 import {
   EmailTriggerCard,
+  EventContainsField,
+  EventWhereList,
   InboundTriggerCard,
   MessageTriggerCard,
   WatchTriggerCard,
@@ -58,6 +64,7 @@ export function RoutineEditor({
   onTestRun,
   onDelete,
   onEnsureWebhook,
+  onRotateWebhook,
   onRevealWebhook,
   onHideWebhook,
 }: {
@@ -82,6 +89,7 @@ export function RoutineEditor({
   onTestRun: () => void;
   onDelete: () => void;
   onEnsureWebhook: () => Promise<void>;
+  onRotateWebhook: () => Promise<void>;
   onRevealWebhook: () => Promise<void>;
   onHideWebhook: () => void;
 }) {
@@ -121,6 +129,37 @@ export function RoutineEditor({
     Boolean(draft.messageProvider) ||
     Boolean(draft.emailSenders) ||
     Boolean(draft.watch);
+  const condition = (trigger: RoutineEventTrigger) => {
+    const where = draft.eventWhere[trigger] ?? draft.savedEventFilters[trigger]?.where ?? {};
+    return (
+      <>
+        <EventContainsField
+          id={`${fieldId}-${trigger}-contains`}
+          value={
+            draft.eventContains[trigger] ?? eventContainsText(draft.savedEventFilters, trigger)
+          }
+          onChange={(text) =>
+            onChange({ ...draft, eventContains: { ...draft.eventContains, [trigger]: text } })
+          }
+        />
+        <EventWhereList
+          trigger={trigger}
+          where={where}
+          onRemove={(field) =>
+            onChange({
+              ...draft,
+              eventWhere: {
+                ...draft.eventWhere,
+                [trigger]: Object.fromEntries(
+                  Object.entries(where).filter(([name]) => name !== field),
+                ),
+              },
+            })
+          }
+        />
+      </>
+    );
+  };
   const canTest = Boolean(editing) && !saving && !running;
   // Only the owner changes another member's routine; anyone may still turn it on or off.
   const readOnly = editing?.editable === false;
@@ -134,10 +173,10 @@ export function RoutineEditor({
 
   return (
     <div>
-      <div className="mb-5 flex items-center justify-between">
+      <PanelHeader>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           onClick={() => leave(onBack)}
           className="text-muted-foreground"
           aria-label={t`Back`}
@@ -149,22 +188,19 @@ export function RoutineEditor({
         </div>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           onClick={() => leave(onClose)}
           className="text-muted-foreground"
           aria-label={t`Close`}
         >
           <X className="size-4.5" strokeWidth={1.75} />
         </Button>
-      </div>
+      </PanelHeader>
 
       <RoutineOwnerNote routine={editing} />
 
       <div className="mb-5 flex items-center justify-between gap-3">
-        <label
-          htmlFor={`${fieldId}-active`}
-          className="flex items-center gap-2.5 text-body text-foreground/75"
-        >
+        <Field orientation="horizontal" className="w-fit">
           <Switch
             id={`${fieldId}-active`}
             checked={draft.active}
@@ -174,8 +210,10 @@ export function RoutineEditor({
               readOnly ? onSetActive(active) : onChange({ ...draft, active })
             }
           />
-          <Trans>Active</Trans>
-        </label>
+          <FieldLabel htmlFor={`${fieldId}-active`} className="font-normal text-foreground/75">
+            <Trans>Active</Trans>
+          </FieldLabel>
+        </Field>
         <div className="flex items-center gap-2">
           {/* A draft is discarded by going back; only a saved routine can be deleted. */}
           {editing ? (
@@ -196,29 +234,34 @@ export function RoutineEditor({
       ) : null}
 
       <fieldset disabled={readOnly} className="min-w-0">
-        <label htmlFor={`${fieldId}-name`} className="block text-body text-muted-foreground">
-          <Trans>Name</Trans>
+        <Field>
+          <FieldLabel htmlFor={`${fieldId}-name`} className="font-normal text-muted-foreground">
+            <Trans>Name</Trans>
+          </FieldLabel>
           <Input
             id={`${fieldId}-name`}
             value={draft.name}
             maxLength={ROUTINE_NAME_MAX_LENGTH}
             placeholder={t`Name this routine`}
             onChange={(e) => onChange({ ...draft, name: e.target.value })}
-            className="mt-2"
           />
-        </label>
+        </Field>
 
-        <label htmlFor={`${fieldId}-prompt`} className="mt-5 block text-body text-muted-foreground">
-          <Trans>Instruction</Trans>
+        <Field className="mt-5">
+          <FieldLabel htmlFor={`${fieldId}-prompt`} className="font-normal text-muted-foreground">
+            <Trans>Instruction</Trans>
+          </FieldLabel>
           <Textarea
             id={`${fieldId}-prompt`}
             value={draft.prompt}
             placeholder={t`What should this routine do each time it runs?`}
             onChange={(e) => onChange({ ...draft, prompt: e.target.value })}
+            // Focus reveals a textarea's caret line, not its box, which would leave the top border
+            // under the panel header.
+            onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
             rows={4}
-            className="mt-2"
           />
-        </label>
+        </Field>
 
         <div className="mt-5 text-body text-muted-foreground">
           <div className="flex items-center gap-2">
@@ -257,10 +300,12 @@ export function RoutineEditor({
                 secret={webhook.secret}
                 configured={webhook.configured}
                 onRemove={() => onChange({ ...draft, webhookEnabled: false })}
-                onRotate={() => void onEnsureWebhook()}
+                onRotate={() => void onRotateWebhook()}
                 onReveal={revealWebhook}
                 onHide={onHideWebhook}
-              />
+              >
+                {condition("webhook")}
+              </InboundTriggerCard>
             ) : null}
 
             {draft.githubEnabled ? (
@@ -271,26 +316,35 @@ export function RoutineEditor({
                 secret={webhook.secret}
                 configured={webhook.configured}
                 onRemove={() => onChange({ ...draft, githubEnabled: false })}
-                onRotate={() => void onEnsureWebhook()}
+                onRotate={() => void onRotateWebhook()}
                 onReveal={revealWebhook}
                 onHide={onHideWebhook}
-              />
+              >
+                {condition("git")}
+              </InboundTriggerCard>
             ) : null}
 
             {draft.watch ? (
               <WatchTriggerCard
+                key={editing?.id ?? "draft"}
+                botId={bot.id}
                 watch={draft.watch}
+                savedMcp={editing?.watch?.kind === "mcp"}
                 state={editing?.watch ? editing.watchState : null}
                 onChange={(watch) => onChange({ ...draft, watch })}
                 onRemove={() => onChange({ ...draft, watch: null })}
-              />
+              >
+                {draftEventTriggers(draft).watch ? condition("watch") : null}
+              </WatchTriggerCard>
             ) : null}
 
             {draft.messageProvider ? (
               <MessageTriggerCard
                 provider={draft.messageProvider}
-                onRemove={() => onChange({ ...draft, messageProvider: null })}
-              />
+                onRemove={() => onChange(withoutMessageTrigger(draft))}
+              >
+                {condition("chat")}
+              </MessageTriggerCard>
             ) : null}
 
             {/* Shown without email too, so a server that stopped receiving mail still lets it go. */}
@@ -303,7 +357,9 @@ export function RoutineEditor({
                 senders={draft.emailSenders}
                 onChange={(emailSenders) => onChange({ ...draft, emailSenders })}
                 onRemove={() => onChange({ ...draft, emailSenders: null })}
-              />
+              >
+                {condition("email")}
+              </EmailTriggerCard>
             ) : null}
 
             {repeats ? (
@@ -335,20 +391,21 @@ export function RoutineEditor({
             ) : null}
 
             {needsOneShotArm ? (
-              <label
-                htmlFor={`${fieldId}-run-at`}
-                className="block text-body text-muted-foreground"
-              >
-                <Trans>Run at</Trans>
+              <Field>
+                <FieldLabel
+                  htmlFor={`${fieldId}-run-at`}
+                  className="font-normal text-muted-foreground"
+                >
+                  <Trans>Run at</Trans>
+                </FieldLabel>
                 <Input
                   id={`${fieldId}-run-at`}
                   type="datetime-local"
                   value={draft.runAtLocal}
                   onChange={(e) => onChange({ ...draft, runAtLocal: e.target.value })}
                   aria-label={t`Run at`}
-                  className="mt-2"
                 />
-              </label>
+              </Field>
             ) : null}
           </div>
 

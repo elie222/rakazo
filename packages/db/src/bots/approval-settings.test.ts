@@ -7,6 +7,7 @@ import {
   removeApprovalRule,
   saveApprovalRule,
   saveAutoReviewPreference,
+  saveStandingApproval,
 } from "./approval-settings.js";
 
 const scope = { userId: "user", spaceId: "space" };
@@ -77,6 +78,41 @@ describe("approval rules", () => {
     });
   });
 
+  it("refuse to replace a rule that asks about every site when a card allows every site", async () => {
+    const everySite = { matchKind: "site", matchValue: "*" };
+    const asking = confirmationsClient();
+    asking.userActionApprovalRule.findMany.mockResolvedValue([
+      { id: "rule", effect: "require_approval", ...everySite },
+    ]);
+    await expect(saveStandingApproval(asking.prisma, scope, everySite)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(asking.userActionApprovalRule.deleteMany).not.toHaveBeenCalled();
+
+    const allowing = confirmationsClient();
+    allowing.userActionApprovalRule.findMany.mockResolvedValue([
+      { id: "rule", effect: "always_allow", ...everySite },
+    ]);
+    await saveStandingApproval(allowing.prisma, scope, everySite);
+    expect(allowing.userActionApprovalRule.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("lock, compare and save by the match value as its row stores it", async () => {
+    const client = confirmationsClient();
+    const stored = { ...rule, matchValue: "a\uFFFDb" };
+
+    await saveApprovalRule(client.prisma, scope, { ...rule, matchValue: "a\u0000b" });
+
+    // The member's settings row lock is the first raw query; the rule's own lock is the second.
+    const lock = vi.mocked(client.prisma.$queryRaw).mock.calls[1]?.[0] as { values: unknown[] };
+    expect(lock.values).toEqual(["approval-rule:account:user:tool:a\uFFFDb"]);
+    expect(client.userActionApprovalRule.upsert).toHaveBeenCalledWith({
+      where: { userId_effect_matchKind_matchValue: { userId: "user", ...stored } },
+      create: { userId: "user", ...stored },
+      update: {},
+    });
+  });
+
   it("use the Space's own copy when it overrides confirmations", async () => {
     const client = confirmationsClient({ overridden: true });
 
@@ -121,6 +157,26 @@ describe("approval rules", () => {
     ).rejects.toMatchObject({ kind: "CONFLICT", code: APPROVAL_RULES_CHANGED });
   });
 
+  it("rejects saving always_allow for a renamed MCP continuation while allowing deny", async () => {
+    const client = confirmationsClient();
+
+    await expect(
+      saveApprovalRule(client.prisma, scope, {
+        effect: "always_allow",
+        matchKind: "tool",
+        matchValue: "installed__install-1__resume",
+      }),
+    ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
+    expect(client.userActionApprovalRule.upsert).not.toHaveBeenCalled();
+
+    await saveApprovalRule(client.prisma, scope, {
+      effect: "deny",
+      matchKind: "tool",
+      matchValue: "installed__install-1__resume",
+    });
+    expect(client.userActionApprovalRule.upsert).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects resetting a displayed rule that no longer exists", async () => {
     const client = confirmationsClient({ overridden: true });
     client.actionApprovalRule.deleteMany.mockResolvedValueOnce({ count: 0 });
@@ -135,6 +191,22 @@ describe("approval rules", () => {
 });
 
 describe("auto review", () => {
+  it("refuses a mode change when the Space no longer uses its own approvals", async () => {
+    const client = confirmationsClient();
+    await expect(
+      saveAutoReviewPreference(
+        client.prisma,
+        scope,
+        { enabled: true },
+        { enabled: false, skipApprovals: false },
+        "space",
+        { scope: "space", spaceId: scope.spaceId },
+      ),
+    ).rejects.toMatchObject({ kind: "CONFLICT", code: APPROVAL_RULES_CHANGED });
+    expect(client.actionAutoReviewPreference.upsert).not.toHaveBeenCalled();
+    expect(client.userActionAutoReviewPreference.upsert).not.toHaveBeenCalled();
+  });
+
   it("reads and writes the account's choice when the Space follows it", async () => {
     const client = confirmationsClient();
     client.userActionAutoReviewPreference.findUnique.mockResolvedValue({
@@ -160,6 +232,26 @@ describe("auto review", () => {
     });
     expect(client.actionAutoReviewPreference.findUnique).not.toHaveBeenCalled();
     expect(client.actionAutoReviewPreference.upsert).not.toHaveBeenCalled();
+  });
+
+  it("locks the account's approvals after the member's settings and before writing its mode", async () => {
+    const client = confirmationsClient();
+
+    await saveAutoReviewPreference(
+      client.prisma,
+      scope,
+      { skipApprovals: true },
+      { enabled: false, skipApprovals: false },
+    );
+
+    const locks = vi.mocked(client.prisma.$queryRaw).mock;
+    const locked = (text: string) =>
+      locks.calls.findIndex((call) => JSON.stringify(call[0]).includes(text));
+    expect(locked("space_members")).toBeGreaterThanOrEqual(0);
+    expect(locked("space_members")).toBeLessThan(locked("approval-account"));
+    expect(locks.invocationCallOrder[locked("approval-account")]).toBeLessThan(
+      client.userActionAutoReviewPreference.upsert.mock.invocationCallOrder[0]!,
+    );
   });
 
   it("writes the Space's own choice when asked for the Space", async () => {

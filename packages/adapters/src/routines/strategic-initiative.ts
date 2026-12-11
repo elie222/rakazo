@@ -60,7 +60,11 @@ export async function parkForgottenOpenWork(deps: {
     status: "open",
     updatedAt: { lte: new Date(deps.now.getTime() - PARK_SCRATCHPAD_ITEM_MS) },
   };
-  const tidied = { archivedAt: null, dailyCheckIns: true, space: { deletingAt: null } };
+  const tidied = {
+    archivedAt: null,
+    dailyCheckIns: true,
+    space: { deletingAt: null, pausedAt: null },
+  };
   let parked = 0;
   let cursor: string | undefined;
   for (;;) {
@@ -103,10 +107,14 @@ function strategicBotEligibility(now: Date): Prisma.BotWhereInput {
   return {
     archivedAt: null,
     dailyCheckIns: true,
-    space: { deletingAt: null },
+    space: { deletingAt: null, pausedAt: null },
     thread: { isNot: null },
+    // A check-in posts in the shared chat: a private bot has none to post in, and a member's
+    // private notes never reach it.
+    conversationMode: "shared",
     scratchpadItems: {
       some: {
+        memberUserId: null,
         status: "open",
         updatedAt: { lte: new Date(now.getTime() - STALE_SCRATCHPAD_ITEM_MS) },
       },
@@ -198,6 +206,7 @@ export async function reconcileStrategicInitiatives(deps: {
         thread: { select: { id: true } },
         scratchpadItems: {
           where: {
+            memberUserId: null,
             status: "open",
             updatedAt: { lte: new Date(deps.now.getTime() - STALE_SCRATCHPAD_ITEM_MS) },
           },
@@ -282,7 +291,11 @@ async function queueStrategicInitiativeRun(
         where: {
           id: bot.id,
           ...strategicBotEligibility(now),
-          space: { deletingAt: null, memberships: { some: { userId: bot.userId } } },
+          space: {
+            deletingAt: null,
+            pausedAt: null,
+            memberships: { some: { userId: bot.userId } },
+          },
         },
         select: { id: true },
       });

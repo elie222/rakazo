@@ -9,6 +9,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";
+import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { McpServersOverlay } from "./McpServersOverlay";
 
 const mocks = vi.hoisted(() => ({
@@ -17,13 +18,16 @@ const mocks = vi.hoisted(() => ({
   createForBots: vi.fn(),
   createForOrganization: vi.fn(),
   test: vi.fn(),
+  tools: vi.fn(),
   update: vi.fn(),
   agents: vi.fn(),
+  addAccount: vi.fn(),
 }));
 const access = vi.hoisted(() => ({ all: vi.fn(), bots: vi.fn() }));
 const api = vi.hoisted(() => ({
   mcp: { servers: mocks, assignments: { all: access.all }, oauth: { disconnect: vi.fn() } },
   bots: { list: access.bots },
+  me: vi.fn(),
 }));
 // One space, so no "Available in" choice appears.
 vi.mock("../../components/integrations/space-availability", () => ({
@@ -35,7 +39,13 @@ vi.mock("../../components/integrations/space-availability", () => ({
 
 const organizations = vi.hoisted(() => ({
   current: {
-    organizations: [] as Array<{ id: string; name: string; role: string; memberCount: number }>,
+    organizations: [] as Array<{
+      id: string;
+      name: string;
+      role: string;
+      memberCount: number;
+      spaceIds?: string[];
+    }>,
     activeOrganizationId: null as string | null,
   },
 }));
@@ -51,16 +61,11 @@ vi.mock("../../lib/query/rpc", () => ({
 }));
 vi.mock("../../lib/integrations/mcp-connect", () => ({
   MCP_OAUTH_CHANNEL: "test",
-  mcpOAuthRedirectUri: () => "",
+  mcpOAuthRedirectUri: () => "https://app.example.test/mcp/oauth/callback",
   connectMcpOauth: vi.fn(),
 }));
-vi.mock("@lingui/react/macro", () => ({
-  Plural: () => null,
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, i) => text + (i ? String(values[i - 1]) : "") + part, ""),
-  }),
+vi.mock("../../lib/copy-text", () => ({
+  useCopyText: () => [false, vi.fn()] as const,
 }));
 vi.mock("@rakazo/ui-web", async () => {
   const { cloneElement, createElement } = await import("react");
@@ -78,6 +83,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "Dialog",
       "DialogClose",
       "DialogContent",
+      "DialogDescription",
       "DialogHeader",
       "DialogTitle",
       "DropdownMenu",
@@ -89,6 +95,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "FieldLabel",
       "FieldTitle",
       "SectionHeading",
+      "Spinner",
       "Tabs",
       "TabsList",
       "TabsTrigger",
@@ -217,6 +224,7 @@ beforeEach(() => {
   mocks.agents.mockReset();
   access.bots.mockReset().mockResolvedValue([]);
   organizations.current = { organizations: [], activeOrganizationId: null };
+  api.me.mockReset().mockResolvedValue({ spaceId: "space_1" });
 });
 
 function overlay(editServerId?: string, stdioEnabled = true) {
@@ -246,12 +254,14 @@ function oauthServer(id: string) {
   return {
     id,
     name: id,
+    spaceId: "space_1",
     transport: "streamable_http",
     endpoint: "https://provider.example.com/mcp",
     oauthStatus: "connected",
     health: { status: "ok" },
     enabled: true,
-  } as McpServer;
+    headerKeys: [],
+  } as unknown as McpServer;
 }
 
 it("disconnecting also empties the server's own sign-in browser", async () => {
@@ -582,6 +592,97 @@ it("never shows stored stdio arguments and sends none back when they were not ed
   }
 });
 
+it("keeps a stored OAuth client it shows when the edit leaves it alone", async () => {
+  const server = {
+    id: "srv_3",
+    slug: "mail",
+    name: "mail",
+    description: "",
+    transport: "stdio",
+    endpoint: null,
+    command: "npx",
+    hasArgs: false,
+    envKeys: ["TOKEN"],
+    fileKeys: [],
+    headerKeys: [],
+    oauthStatus: "connected",
+    oauthClientId: "client-placeholder",
+    oauthAuthorizationServer: "https://issuer.example.test/",
+    hasSecret: true,
+    health: { status: "unknown" },
+    enabled: true,
+  } as unknown as McpServer;
+  mocks.list.mockReset().mockResolvedValue([server]);
+  mocks.update.mockReset().mockResolvedValue(server);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay("srv_3")));
+    const advanced = await vi.waitFor(() => {
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (item) => item.textContent === "Advanced",
+      );
+      expect(button).toBeDefined();
+      return button;
+    });
+    await act(async () => advanced?.click());
+    expect(host.querySelector<HTMLInputElement>("#mcp-oauth-client-id")?.value).toBe(
+      "client-placeholder",
+    );
+    const save = Array.from(host.querySelectorAll("button")).find(
+      (item) => item.textContent === "Save",
+    );
+    await act(async () => save?.click());
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+    expect(mocks.update.mock.calls[0]?.[0].config.oauthClient).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("asks for a stdio client's authorization server instead of sending it blank", async () => {
+  const server = {
+    id: "srv_4",
+    slug: "mail",
+    name: "mail",
+    description: "",
+    transport: "stdio",
+    endpoint: null,
+    command: "npx",
+    hasArgs: false,
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+    oauthStatus: "connected",
+    oauthClientId: "client-placeholder",
+    oauthAuthorizationServer: "https://issuer.example.test/",
+    hasSecret: true,
+    health: { status: "unknown" },
+    enabled: true,
+  } as unknown as McpServer;
+  mocks.list.mockReset().mockResolvedValue([server]);
+  mocks.update.mockReset().mockResolvedValue(server);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () => root.render(overlay("srv_4")));
+    await vi.waitFor(() => expect(button("Advanced")).toBeDefined());
+    await act(async () => button("Advanced")?.click());
+    await act(async () => {
+      const input = host.querySelector<HTMLInputElement>("#mcp-oauth-authorization-server")!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Save")?.click());
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Add the OAuth client's authorization server.");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("reopens with cached servers and refreshes them in the background", async () => {
   mocks.list.mockReset().mockResolvedValue([server("cached")]);
   const host = document.createElement("div");
@@ -657,6 +758,64 @@ it.each([
     if (state === "failed") {
       await vi.waitFor(() => expect(host.textContent).toContain("Could not load MCP servers"));
     }
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("waits for one bot access change before taking the next", async () => {
+  // Each change sends the whole list, so a second one built on the old list would undo the first.
+  mocks.list.mockReset().mockResolvedValue([server("docs")]);
+  mocks.agents.mockReturnValue(deferred().promise);
+  access.bots.mockResolvedValue([
+    { id: "bot_1", name: "Ada", color: "#F97316" },
+    { id: "bot_2", name: "Grace", color: "#6366F1" },
+  ]);
+  access.all.mockResolvedValue(
+    ["bot_1", "bot_2"].map((botId) => ({
+      botId,
+      serverId: "docs",
+      allowAllTools: true,
+      allowedTools: [],
+    })),
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    const option = (name: string) =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>("button[aria-checked]")).find(
+        (item) => item.textContent === name,
+      );
+    await vi.waitFor(() => expect(option("Ada")?.getAttribute("aria-checked")).toBe("true"));
+    await act(async () => option("Ada")!.click());
+    await act(async () => option("Grace")!.click());
+    expect(mocks.agents.mock.calls).toEqual([[{ id: "docs", allBots: false, botIds: ["bot_2"] }]]);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("says that a bot access change failed and takes another", async () => {
+  mocks.list.mockReset().mockResolvedValue([{ ...server("docs"), allBots: true }]);
+  mocks.agents.mockRejectedValue(new Error("offline"));
+  access.bots.mockResolvedValue([
+    { id: "bot_1", name: "Ada", color: "#F97316" },
+    { id: "bot_2", name: "Grace", color: "#6366F1" },
+  ]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    const option = () =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>("button[aria-checked]")).find(
+        (item) => item.textContent === "Ada",
+      );
+    await vi.waitFor(() => expect(option()?.disabled).toBe(false));
+    await act(async () => option()!.click());
+    await vi.waitFor(() => expect(host.textContent).toContain("offline"));
+    await act(async () => option()!.click());
+    expect(mocks.agents).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
   }
@@ -928,10 +1087,18 @@ it("shows an organization server the member cannot manage without its actions", 
   }
 });
 
-it("lets an organization admin add a server for the whole organization", async () => {
+it.each([
+  ["its shell's Space", "space_1"],
+  ["the Space a shell without a saved one acts in", null],
+])("lets an organization admin add a server for the organization of %s", async (_, bound) => {
+  // Another tab selected a Space in Globex; this overlay saves to space_1, in Acme.
+  api.me.mockReset().mockResolvedValue({ spaceId: "space_1" });
   organizations.current = {
-    organizations: [{ id: "org_1", name: "Acme", role: "admin", memberCount: 3 }],
-    activeOrganizationId: "org_1",
+    organizations: [
+      { id: "org_1", name: "Acme", role: "admin", memberCount: 3, spaceIds: ["space_1"] },
+      { id: "org_2", name: "Globex", role: "admin", memberCount: 3, spaceIds: ["space_2"] },
+    ],
+    activeOrganizationId: "org_2",
   };
   const created = { ...server("docs"), organization: true } as McpServer;
   mocks.list.mockReset().mockResolvedValueOnce([]).mockResolvedValue([created]);
@@ -952,8 +1119,12 @@ it("lets an organization admin add a server for the whole organization", async (
   const button = (label: string) =>
     Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
   try {
-    await act(async () => root.render(overlay()));
+    await act(async () =>
+      root.render(<SpaceRpcProvider spaceId={bound}>{overlay()}</SpaceRpcProvider>),
+    );
     await vi.waitFor(() => expect(button("Ada")).toBeDefined());
+    await vi.waitFor(() => expect(button("Acme")).toBeDefined());
+    expect(button("Globex")).toBeUndefined();
     await act(async () => {
       type("#mcp-name", "docs");
       type("#mcp-endpoint", "https://mcp.example.test/mcp");
@@ -968,6 +1139,139 @@ it("lets an organization admin add a server for the whole organization", async (
       ),
     );
     expect(mocks.create).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("shows the Redirect URI inside Advanced before a client ID is typed and links known issuers", async () => {
+  const srv = {
+    ...server("gmail"),
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+    oauthClientId: null,
+    oauthAuthorizationServer: "https://accounts.google.com",
+    oauthRedirectUri: "https://deploy.example.test/mcp/oauth/callback",
+  } as McpServer;
+  mocks.list.mockReset().mockResolvedValue([srv]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay(srv.id)));
+    const advanced = await vi.waitFor(() => {
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (item) => item.textContent === "Advanced",
+      );
+      expect(button).toBeDefined();
+      return button;
+    });
+    await act(async () => advanced?.click());
+    expect(host.querySelector<HTMLInputElement>("#mcp-oauth-client-id")?.value).toBe("");
+    expect(host.querySelector<HTMLInputElement>("#mcp-oauth-redirect-uri")?.value).toBe(
+      "https://deploy.example.test/mcp/oauth/callback",
+    );
+    const link = host.querySelector("a");
+    expect(link?.textContent).toContain("Create Google OAuth client");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("lists a server's accounts under it and adds one with its own header and OAuth client", async () => {
+  const personal = { ...oauthServer("gmail"), name: "Gmail", headerKeys: ["X-Api-Key"] };
+  const home = { ...oauthServer("gmail-home"), name: "Gmail (Home)", accountOfId: "gmail" };
+  mocks.list
+    .mockReset()
+    .mockResolvedValue([home, personal, { ...oauthServer("docs"), name: "Docs" }]);
+  mocks.addAccount.mockReset().mockResolvedValue({ ...home, id: "gmail-work" });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(host.textContent).toContain("Gmail (Home)"));
+    const names = Array.from(host.querySelectorAll('[data-testid="mcp-server"]')).map(
+      (row) => row.querySelector("span")?.textContent,
+    );
+    expect(names).toEqual(["Gmail", "Gmail (Home)", "Docs"]);
+
+    await act(async () => button("Add account")?.click());
+    const type = async (input: HTMLInputElement, value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await type(host.querySelector<HTMLInputElement>("#mcp-account-name")!, "Work");
+    // The header name follows the server's; the value is the account's own.
+    await type(host.querySelector<HTMLInputElement>('[aria-label="Header value"]')!, "work-key");
+    await type(host.querySelector<HTMLInputElement>("#mcp-oauth-client-id")!, "cid-work");
+    await act(async () => button("Add account")?.click());
+    await vi.waitFor(() =>
+      expect(mocks.addAccount).toHaveBeenCalledWith({
+        id: "gmail",
+        name: "Work",
+        headers: { "X-Api-Key": "work-key" },
+        oauthClient: {
+          clientId: "cid-work",
+          clientSecret: undefined,
+          scope: undefined,
+          authorizationParams: undefined,
+        },
+        expectedEndpoint: "https://provider.example.com/mcp",
+        expectedTransport: "streamable_http",
+      }),
+    );
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("adds an account to a remote server with a remote form after editing a stdio server", async () => {
+  const local = {
+    id: "local",
+    slug: "local",
+    name: "Local",
+    transport: "stdio",
+    endpoint: null,
+    command: "npx",
+    hasArgs: false,
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+    oauthStatus: "none",
+    oauthClientId: null,
+    health: { status: "ok" },
+    enabled: true,
+  } as unknown as McpServer;
+  mocks.list.mockReset().mockResolvedValue([local, { ...oauthServer("gmail"), name: "Gmail" }]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find(
+      (item) => item.textContent === label || item.getAttribute("aria-label") === label,
+    );
+  try {
+    await act(async () => root.render(overlay("local")));
+    await vi.waitFor(() => expect(button("Back")).toBeDefined());
+    await act(async () => button("Back")?.click());
+    await vi.waitFor(() => expect(button("Add account")).toBeDefined());
+    await act(async () => button("Add account")?.click());
+    await act(async () => {
+      const input = host.querySelector<HTMLInputElement>("#mcp-oauth-client-id")!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "work-client",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(host.querySelector("#mcp-oauth-client-id")).not.toBeNull();
+    // The authorization server is asked for a stdio client only; a remote one discovers it.
+    expect(host.querySelector("#mcp-oauth-authorization-server")).toBeNull();
   } finally {
     await act(async () => root.unmount());
   }

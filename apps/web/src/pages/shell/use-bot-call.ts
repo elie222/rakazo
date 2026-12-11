@@ -25,6 +25,7 @@ export function useBotCall({
       botColor: bot.color,
       botAvatarSet: bot.avatarSet,
       transcribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
+      threadId: bot.threadId,
     });
   }
   /** Returns to the call with this bot when there is one, or starts it. */

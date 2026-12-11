@@ -1,7 +1,6 @@
-import { bestEffort } from "@rakazo/logging";
+import { memoryHttpRequest } from "../../../memory/memory-http.js";
 import type { LocalServiceConnection } from "../../../network/local-service-endpoint.js";
 import { fetchLocalService } from "../../../network/local-service-endpoint.js";
-import { readBodyCapped } from "../../../web/web-ssrf.js";
 
 export const HINDSIGHT_CLOUD_BASE_URL = "https://api.hindsight.vectorize.io";
 
@@ -17,18 +16,21 @@ export const HINDSIGHT_PURGE_TIMEOUT_MS = 10_000;
 export const HINDSIGHT_STATUS_TIMEOUT_MS = 10_000;
 /** Fact extraction writes have a bounded budget separate from long-form reflection. */
 export const HINDSIGHT_WRITE_TIMEOUT_MS = 30_000;
-const MAX_HINDSIGHT_RESPONSE_BYTES = 1024 * 1024;
 
 export interface HindsightConnectionConfig extends LocalServiceConnection {
   /** Empty for a self-hosted server without authentication. */
   apiKey: string;
 }
 
-export type HindsightResponse<T> = { ok: true; value: T } | { ok: false; error: string };
+type HindsightFailure = { ok: false; error: string; accountRefused?: true };
+export type HindsightResponse<T> = { ok: true; value: T } | HindsightFailure;
 /** `status` is the HTTP status of a write the server refused. */
 export type HindsightWriteResponse =
   | { ok: true; value: undefined }
-  | { ok: false; error: string; status?: number };
+  | (HindsightFailure & { status?: number });
+
+/** A rejected key, an unpaid plan or a used-up quota: every request fails until the operator acts. */
+const ACCOUNT_REFUSED_STATUSES = new Set([401, 402, 403]);
 
 export interface HindsightRecallResult {
   text: string;
@@ -37,11 +39,6 @@ export interface HindsightRecallResult {
 }
 
 const INVALID = "Hindsight returned an invalid response.";
-
-function requestSignal(timeoutMs: number, signal?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
-}
 
 async function hindsightRequest(
   config: HindsightConnectionConfig,
@@ -58,46 +55,37 @@ async function hindsightRequest(
     reportStatus?: boolean;
   } = {},
 ): Promise<{ ok: true; value: unknown } | Extract<HindsightWriteResponse, { ok: false }>> {
-  const signal = requestSignal(options.timeoutMs ?? HINDSIGHT_TIMEOUT_MS, options.signal);
-  const url = `${config.baseUrl.replace(/\/+$/, "")}${path}`;
   const method = options.method ?? "POST";
-  const sendsBody = method === "POST";
-  const init: RequestInit = {
+  const result = await memoryHttpRequest({
+    url: `${config.baseUrl.replace(/\/+$/, "")}${path}`,
     method,
-    headers: {
-      ...(config.apiKey !== "" ? { Authorization: `Bearer ${config.apiKey}` } : {}),
-      ...(sendsBody ? { "Content-Type": "application/json" } : {}),
-    },
-    ...(sendsBody ? { body: JSON.stringify(body ?? {}) } : {}),
-    redirect: "error",
-    signal,
-  };
-  let response: Response;
-  try {
-    response =
+    apiKey: config.apiKey,
+    body: method === "POST" ? (body ?? {}) : undefined,
+    timeoutMs: options.timeoutMs ?? HINDSIGHT_TIMEOUT_MS,
+    signal: options.signal,
+    readJson: options.readJson,
+    service: "Hindsight",
+    fetch: (url, init) =>
       config.baseUrl === HINDSIGHT_CLOUD_BASE_URL
-        ? await (config.fetch ?? fetch)(url, init)
-        : await fetchLocalService(config, url, init);
-  } catch {
-    return { ok: false, error: "Hindsight is unreachable or the request timed out." };
+        ? (config.fetch ?? fetch)(url, init)
+        : fetchLocalService(config, url, init),
+  });
+  if (result.ok) return { ok: true, value: result.data };
+  if (result.status === undefined) {
+    return {
+      ok: false,
+      error: result.read
+        ? "Hindsight returned an unreadable response."
+        : "Hindsight is unreachable or the request timed out.",
+    };
   }
-  if (!response.ok || !options.readJson) {
-    await bestEffort("cancel unread response body", response.body?.cancel());
-    if (response.status === 404 && options.allowNotFound) return { ok: true, value: null };
-    return response.ok
-      ? { ok: true, value: undefined }
-      : {
-          ok: false,
-          error: `Hindsight request failed: ${response.status}`,
-          ...(options.reportStatus ? { status: response.status } : {}),
-        };
-  }
-  try {
-    const bytes = await readBodyCapped(response, MAX_HINDSIGHT_RESPONSE_BYTES, signal);
-    return { ok: true, value: JSON.parse(new TextDecoder().decode(bytes)) };
-  } catch {
-    return { ok: false, error: "Hindsight returned an unreadable response." };
-  }
+  if (result.status === 404 && options.allowNotFound) return { ok: true, value: null };
+  return {
+    ok: false,
+    error: `Hindsight request failed: ${result.status}`,
+    ...(ACCOUNT_REFUSED_STATUSES.has(result.status) ? { accountRefused: true as const } : {}),
+    ...(options.reportStatus ? { status: result.status } : {}),
+  };
 }
 
 function bankPath(bank: string): string {

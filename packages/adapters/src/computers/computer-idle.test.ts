@@ -41,6 +41,7 @@ import {
   touchRunningComputer,
   unbilledComputerMaxActiveMs,
 } from "./computer-idle.js";
+import { EXECUTION_LEASE_MS } from "./computer-lifecycle.js";
 import { BrowserStillRunningError } from "./screens/computer-screens.js";
 
 describe("sandbox idle", () => {
@@ -86,8 +87,7 @@ describe("sandbox idle", () => {
 
   it("defaults to ten minutes when SANDBOX_IDLE_MS is unset", () => {
     expect(computerIdleSleepEnabled()).toBe(true);
-    expect(sandboxIdleMs()).toBe(DEFAULT_SANDBOX_IDLE_MS);
-    expect(DEFAULT_SANDBOX_IDLE_MS).toBe(10 * 60 * 1000);
+    expect(sandboxIdleMs()).toBe(10 * 60 * 1000);
   });
 
   it.each(["0", " \t0\n"])("disables idle sleep for %j", async (value) => {
@@ -406,7 +406,7 @@ describe("sandbox idle", () => {
         id: harness.computer.id,
         state: "suspending",
         providerRef: harness.computer.providerRef,
-        updatedAt: expect.any(Date),
+        updatedAt: { gte: expect.any(Date) },
       },
       data: {
         diskUsedBytes: 91n * 1024n,
@@ -506,6 +506,23 @@ describe("sandbox idle", () => {
         error: expect.objectContaining({ name: "SandboxUnresponsiveError" }),
       }),
     );
+  });
+
+  it("stops a computer that does not answer without a checkpoint when its provider keeps its disk", async () => {
+    const harness = idleHarness({
+      exportError: new SandboxUnresponsiveError("Boat did not answer in time"),
+      persistentHome: true,
+    });
+
+    await expect(sleepComputerIfIdle(harness.deps, harness.computer.id)).resolves.toBeUndefined();
+
+    expect(harness.home.commit).not.toHaveBeenCalled();
+    expect(harness.sandbox.stop).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.anything(),
+      undefined,
+    );
+    expect(harness.computer.state).toBe("suspended");
   });
 
   it("stops a computer whose system cannot start programs without a checkpoint", async () => {
@@ -1037,7 +1054,7 @@ describe("sandbox idle", () => {
       harness.prisma.computer.updateMany.mockImplementation(async (args) => {
         if (args.data.homeRevision) {
           if (outcome === "failure") throw new Error("database unavailable");
-          harness.computer.updatedAt = new Date(harness.computer.updatedAt.getTime() + 1);
+          takeOver(harness);
         }
         return updateMany(args);
       });
@@ -1057,9 +1074,7 @@ describe("sandbox idle", () => {
     "preserves a newer lifecycle owner after %s",
     async (stage) => {
       const harness = idleHarness();
-      const invalidate = () => {
-        harness.computer.updatedAt = new Date(harness.computer.updatedAt.getTime() + 1);
-      };
+      const invalidate = () => takeOver(harness);
       if (stage === "checkpoint failure") {
         harness.home.commit.mockImplementationOnce(async () => {
           invalidate();
@@ -1219,6 +1234,69 @@ describe("maximum active lifetime", () => {
     expect(harness.sandbox.stop).toHaveBeenCalledOnce();
     expect(harness.computer.state).toBe("suspended");
     expect(harness.computer.runningSince).toBeNull();
+  });
+
+  it("forces a refused stop past the limit", async () => {
+    const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
+    harness.sandbox.stop.mockRejectedValueOnce(
+      new SandboxUnresponsiveError("Boat sandbox did not reach archived"),
+    );
+
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+    expect(harness.sandbox.stop).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      expect.anything(),
+      undefined,
+    );
+    expect(harness.sandbox.stop).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), {
+      discardUnsaved: true,
+    });
+    expect(harness.computer.state).toBe("suspended");
+  });
+
+  it("tells the computer's bots once and reports it when it still cannot be stopped past the limit", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
+    harness.sandbox.stop.mockRejectedValue(
+      new SandboxUnresponsiveError("Boat sandbox did not reach archived"),
+    );
+
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+    expect(harness.computer.state).toBe("running");
+    expect(harness.prisma.message.create).toHaveBeenCalledOnce();
+    expect(
+      sink.events.filter((event) => event.level === "error" && event.message === "computer.stuck"),
+    ).toHaveLength(2);
+  });
+
+  it("posts no stuck note when a recovery took the computer during the failed stop", async () => {
+    const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
+    harness.sandbox.stop.mockImplementation(async () => {
+      takeOver(harness);
+      throw new SandboxUnresponsiveError("Boat sandbox did not reach archived");
+    });
+
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+    expect(harness.prisma.message.create).not.toHaveBeenCalled();
+  });
+
+  it("leaves a stop its provider account refused past the limit to the operator", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
+    harness.sandbox.stop.mockRejectedValue(new SandboxProviderAccountError());
+
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
+    expect(harness.prisma.message.create).not.toHaveBeenCalled();
+    expect(sink.events.some((event) => event.message === "computer.stuck")).toBe(false);
   });
 
   it("still waits for background work within the limit", async () => {
@@ -1505,7 +1583,7 @@ describe("maximum active lifetime", () => {
       vi.stubEnv("COMPUTER_MAX_ACTIVE_UNBILLED_MS", "60000");
       const harness = idleHarness({
         billsWhileRunning: true,
-        runningSince: new Date(now - DEFAULT_COMPUTER_MAX_ACTIVE_MS + 60_000),
+        runningSince: new Date(now - 10 * 60_000),
         backgroundWorkProbeCode: 0,
       });
 
@@ -1518,6 +1596,36 @@ describe("maximum active lifetime", () => {
       vi.stubEnv("COMPUTER_MAX_ACTIVE_MS", "0");
       harness.computer.runningSince = longAgo;
       await sleepComputerIfIdle(harness.deps, harness.computer.id);
+      expect(harness.sandbox.stop).not.toHaveBeenCalled();
+    });
+
+    it("caps background-work-only holds on a billing provider at 30 minutes", async () => {
+      const harness = idleHarness({
+        billsWhileRunning: true,
+        runningSince: new Date(now - 31 * 60_000),
+        backgroundWorkProbeCode: 0,
+      });
+
+      await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+      expect(harness.sandbox.stop).toHaveBeenCalledOnce();
+      expect(backgroundProbes(harness)).toHaveLength(0);
+    });
+
+    it("keeps active user control past the 30-minute background-work cap", async () => {
+      const harness = idleHarness({
+        billsWhileRunning: true,
+        runningSince: new Date(now - 31 * 60_000),
+        backgroundWorkProbeCode: 0,
+      });
+      Object.assign(harness.computer, {
+        controlHolder: "user",
+        controlLeaseId: "lease-1",
+        controlLeaseExpiresAt: new Date(now + 10 * 60_000),
+      });
+
+      await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
       expect(harness.sandbox.stop).not.toHaveBeenCalled();
     });
 
@@ -2004,13 +2112,18 @@ describe("background work launch and probe", () => {
       `os.${failure.operation} = fail`,
       "exec(sys.stdin.read())",
     ].join("\n");
-    const setup = `python3() { command python3 -c '${script}' "$@"; }`;
+    const setup = `python3() { [ "\${1:-}" = "-I" ] && shift; command python3 -I -c '${script}' "$@"; }`;
     expect(await probeBackgroundWork(computerId, setup)).toBe(failure.status);
     expect(existsSync(marker)).toBe(failure.status === 2);
   });
 });
 
 describe("CANCEL_PRIMARY_BROWSER_WORK", () => {
+  it("runs the background holder probe with python3 isolated mode (-I)", () => {
+    expect(BACKGROUND_WORK_PROBE).toContain('python3 -I - "$prefix" "$@"');
+    expect(CANCEL_COMPUTER_RUN_WORK).toContain('python3 -I - "$prefix" "$@"');
+  });
+
   it("targets the primary profile and matches browser argv0 only", () => {
     expect(CANCEL_PRIMARY_BROWSER_WORK).toContain(".browser-profiles/chromium");
     expect(CANCEL_PRIMARY_BROWSER_WORK).toContain("chromium-screen-");
@@ -2104,7 +2217,13 @@ function idleHarness(
       })),
       findUnique: vi.fn(async () => ({ ...computer })),
       updateMany: vi.fn(async (args) => {
-        if (args.where.updatedAt && args.where.updatedAt.getTime() !== computer.updatedAt.getTime())
+        const stamp = args.where.updatedAt;
+        if (
+          stamp &&
+          (stamp instanceof Date
+            ? stamp.getTime() !== computer.updatedAt.getTime()
+            : computer.updatedAt < stamp.gte)
+        )
           return { count: 0 };
         Object.assign(computer, args.data);
         return { count: 1 };
@@ -2208,6 +2327,13 @@ function idleHarness(
       events: events as unknown as ThreadEvents,
     },
   };
+}
+
+/** Another owner can claim a suspending computer only once its claim is a lease TTL old. */
+function takeOver(harness: ReturnType<typeof idleHarness>) {
+  const later = Date.now() + EXECUTION_LEASE_MS;
+  vi.spyOn(Date, "now").mockReturnValue(later);
+  harness.computer.updatedAt = new Date(later);
 }
 
 function backgroundProbes(harness: ReturnType<typeof idleHarness>) {

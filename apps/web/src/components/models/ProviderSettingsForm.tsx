@@ -17,6 +17,7 @@ import {
   Field,
   FieldError,
   FieldLabel,
+  FormActions,
   Input,
   Label,
   Switch,
@@ -95,15 +96,12 @@ function Segmented({
           const selected = options.find((option) => option.value === next);
           if (selected) onChange(selected.value);
         }}
-        className="grid w-full gap-1 rounded-lg bg-muted p-1"
+        variant="segmented"
+        className="grid w-full gap-1"
         style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
       >
         {options.map((option) => (
-          <ToggleGroupItem
-            key={option.value}
-            value={option.value}
-            className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-          >
+          <ToggleGroupItem key={option.value} value={option.value}>
             {option.label}
           </ToggleGroupItem>
         ))}
@@ -196,6 +194,7 @@ export function ProviderSettingsForm({
   busy,
   advancedSettings,
   onSubmit,
+  onCancel,
 }: {
   fields: readonly ProviderSettingsField[];
   saved?: Record<string, string>;
@@ -203,6 +202,7 @@ export function ProviderSettingsForm({
   /** Shown first in the advanced section, ahead of the provider's own advanced fields. */
   advancedSettings: ReactNode;
   onSubmit: (draft: ProviderSettingsDraft) => void;
+  onCancel?: () => void;
 }) {
   const text = useFieldText();
   const editing = saved !== undefined;
@@ -296,25 +296,26 @@ export function ProviderSettingsForm({
         </Collapsible>
       ) : null}
 
-      <Button
-        type="button"
-        variant="secondary"
-        className="mt-5"
-        disabled={busy || !ready}
-        onClick={submit}
-      >
-        {editing ? (
-          busy ? (
-            <Trans>Saving…</Trans>
+      <FormActions className="mt-5">
+        {onCancel ? (
+          <Button variant="ghost" type="button" disabled={busy} onClick={onCancel}>
+            <Trans>Cancel</Trans>
+          </Button>
+        ) : null}
+        <Button type="button" variant="secondary" disabled={busy || !ready} onClick={submit}>
+          {editing ? (
+            busy ? (
+              <Trans>Saving…</Trans>
+            ) : (
+              <Trans>Save</Trans>
+            )
+          ) : busy ? (
+            <Trans>Connecting…</Trans>
           ) : (
-            <Trans>Save</Trans>
-          )
-        ) : busy ? (
-          <Trans>Connecting…</Trans>
-        ) : (
-          <Trans>Connect</Trans>
-        )}
-      </Button>
+            <Trans>Connect</Trans>
+          )}
+        </Button>
+      </FormActions>
     </>
   );
 }

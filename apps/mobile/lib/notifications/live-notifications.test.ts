@@ -8,7 +8,6 @@ vi.mock("expo-notifications", () => ({
   dismissAllNotificationsAsync: vi.fn(async () => undefined),
 }));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
-vi.mock("expo-secure-store", () => ({}));
 
 import * as Notifications from "expo-notifications";
 import {

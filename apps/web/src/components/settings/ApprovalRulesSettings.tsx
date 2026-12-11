@@ -12,9 +12,11 @@ import {
   approvalRuleApplies,
   approvalRuleChoices,
   approvalRuleEffectChoices,
-  approvalRuleLabel,
+  approvalRulePath,
+  withSavedApprovalRule,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
+import { approvalRuleTitle } from "@rakazo/i18n/approval-action";
 import {
   Button,
   Command,
@@ -25,20 +27,20 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  SectionHeading,
   ToggleGroup,
   ToggleGroupItem,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { SpendingLimitSettings } from "../billing/SpendingLimitSettings";
+import { Notice } from "../Notice";
 import { SettingsGroup, SettingsRow } from "./SettingsRows";
-
-const segmented = "rounded-lg bg-muted p-1";
-const segment = "h-7 px-3 text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm";
 
 type Change =
   | { kind: "mode"; mode: ApprovalMode }
@@ -57,7 +59,13 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
   const autoReview = autoReviewQuery.data ?? null;
   const loading = rulesQuery.isPending || autoReviewQuery.isPending;
   const loadFailed = rulesQuery.error ?? autoReviewQuery.error;
+  const failures: Record<Change["kind"], string> = {
+    mode: t`Could not save Auto Review`,
+    rule: t`Could not save rule`,
+    remove: t`Could not remove rule`,
+  };
   const change = useSave({
+    onFailed: (error, next: Change) => toast.error(errorText(error, failures[next.kind])),
     save: async (next: Change, rpc) => {
       if (next.kind === "mode") {
         return setAutoReview(await rpc.autoReview.set({ scope, mode: next.mode }));
@@ -68,15 +76,6 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
     },
   });
   const saving = change.pending;
-  const failures: Record<Change["kind"], string> = {
-    mode: t`Could not save Auto Review`,
-    rule: t`Could not save rule`,
-    remove: t`Could not remove rule`,
-  };
-  const actionError =
-    change.error && change.input ? errorText(change.error, failures[change.input.kind]) : null;
-  const error =
-    actionError ?? (loadFailed ? errorText(loadFailed, t`Could not load approval rules`) : null);
   const modes: Array<{ mode: ApprovalMode; label: string }> = [
     { mode: "never", label: t`Never ask` },
     // Auto needs an approval model; it stays listed while chosen so the choice is visible.
@@ -107,15 +106,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
       matchKind: rule.matchKind,
       matchValue: rule.matchValue,
     });
-    // Saving replaces any other effect on the same match.
-    await setRules((current) => [
-      ...current.filter(
-        (other) =>
-          other.matchKind !== saved.matchKind ||
-          other.matchValue.toLowerCase() !== saved.matchValue.toLowerCase(),
-      ),
-      saved,
-    ]);
+    await setRules((current) => withSavedApprovalRule(current, saved));
   }
 
   const modeDetail =
@@ -151,10 +142,11 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
               }}
               disabled={loading || saving || !autoReview}
               spacing={1}
-              className={segmented}
+              variant="segmented"
+              size="sm"
             >
               {modes.map(({ mode, label }) => (
-                <ToggleGroupItem key={mode} value={mode} className={segment}>
+                <ToggleGroupItem key={mode} value={mode}>
                   {label}
                 </ToggleGroupItem>
               ))}
@@ -168,48 +160,67 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
       </SettingsGroup>
       {/* Spending is the person's own across every Space, so it is set with the account's approvals. */}
       {scope === "account" ? <SpendingLimitSettings /> : null}
-      <AddRulePicker
-        choices={approvalRuleChoices(rules)}
-        disabled={loading || Boolean(loadFailed) || saving}
-        // An app or tool that already has a rule is not offered, so a pick always adds one.
-        onPick={({ matchKind, matchValue }) =>
-          change.run({ kind: "rule", rule: { effect: "require_approval", matchKind, matchValue } })
-        }
-      />
-      {groups.map(({ effect, title }) => {
-        const matching = rules.filter((rule) => rule.effect === effect);
-        if (matching.length === 0) return null;
-        // Never ask runs everything a block does not stop, so these rules wait for another mode.
-        const unused = !approvalRuleApplies(autoReview?.mode, effect);
-        return (
-          <div
-            key={effect}
-            data-unused={unused || undefined}
-            className={unused ? "opacity-50" : undefined}
-          >
-            <SettingsGroup title={title} data-testid={`approval-rules-${effect}`}>
-              {matching.map((rule) => (
-                <SettingsRow
-                  key={rule.id}
-                  label={approvalRuleLabel(rule)}
-                  control={
-                    <RuleControls
-                      rule={rule}
-                      disabled={saving}
-                      onEffect={(effect) => change.run({ kind: "rule", rule: { ...rule, effect } })}
-                      onRemove={() => change.run({ kind: "remove", rule })}
-                    />
-                  }
-                />
-              ))}
-            </SettingsGroup>
-          </div>
-        );
-      })}
-      {error ? (
-        <p role="alert" className="text-body-sm text-destructive">
-          {error}
-        </p>
+      <section className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <SectionHeading variant="heading">
+            <Trans>Rules</Trans>
+          </SectionHeading>
+          <AddRulePicker
+            choices={approvalRuleChoices(rules)}
+            disabled={loading || Boolean(loadFailed) || saving}
+            // An app or tool that already has a rule is not offered, so a pick always adds one.
+            onPick={({ matchKind, matchValue }) =>
+              change.run({
+                kind: "rule",
+                rule: { effect: "require_approval", matchKind, matchValue },
+              })
+            }
+          />
+        </div>
+        <div className="space-y-6">
+          {groups.map(({ effect, title }) => {
+            const matching = rules.filter((rule) => rule.effect === effect);
+            if (matching.length === 0) return null;
+            // Never ask runs everything a block does not stop, so these rules wait for another mode.
+            const unused = !approvalRuleApplies(autoReview?.mode, effect);
+            return (
+              <div
+                key={effect}
+                data-unused={unused || undefined}
+                className={unused ? "opacity-50" : undefined}
+              >
+                <SettingsGroup title={title} data-testid={`approval-rules-${effect}`}>
+                  {matching.map((rule) => {
+                    const path = approvalRulePath(rule);
+                    return (
+                      <SettingsRow
+                        key={rule.id}
+                        label={approvalRuleTitle(rule)}
+                        control={
+                          <RuleControls
+                            rule={rule}
+                            disabled={saving}
+                            onEffect={(effect) =>
+                              change.run({ kind: "rule", rule: { ...rule, effect } })
+                            }
+                            onRemove={() => change.run({ kind: "remove", rule })}
+                          />
+                        }
+                      >
+                        {path ? (
+                          <p className="break-all text-body-sm text-muted-foreground">{path}</p>
+                        ) : null}
+                      </SettingsRow>
+                    );
+                  })}
+                </SettingsGroup>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+      {loadFailed ? (
+        <Notice tone="error">{errorText(loadFailed, t`Could not load approval rules`)}</Notice>
       ) : null}
     </div>
   );
@@ -253,12 +264,13 @@ function AddRulePicker({
       }}
     >
       <PopoverTrigger
-        render={<Button variant="outline" size="sm" disabled={disabled} />}
+        render={<Button variant="secondary" disabled={disabled} />}
         data-testid="approval-rule-add"
       >
+        <Plus aria-hidden data-icon="inline-start" />
         <Trans>Add rule</Trans>
       </PopoverTrigger>
-      <PopoverContent initialFocus={searchRef} className="w-72 gap-0 p-0" align="start">
+      <PopoverContent initialFocus={searchRef} className="w-72 gap-0 p-0" align="end">
         <Command label={t`Search tools`} shouldFilter={false}>
           <ListSearchInput
             command
@@ -295,7 +307,7 @@ function RuleControls({
   onRemove: () => void;
 }) {
   const { t } = useLingui();
-  const label = approvalRuleLabel(rule);
+  const label = approvalRuleTitle(rule);
   const effects = approvalRuleEffectChoices(rule);
   const options: Record<ActionApprovalRule["effect"], string> = {
     always_allow: t`Allow`,
@@ -314,20 +326,20 @@ function RuleControls({
           }}
           disabled={disabled}
           spacing={1}
-          className={segmented}
+          variant="segmented"
+          size="sm"
         >
           {effects.map((effect) => (
-            <ToggleGroupItem key={effect} value={effect} className={segment}>
+            <ToggleGroupItem key={effect} value={effect}>
               {options[effect]}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
       )}
       <Button
-        variant="ghost"
-        size="icon-sm"
+        variant="destructive-ghost"
+        size="icon"
         aria-label={t`Remove ${label}`}
-        className="text-destructive hover:text-destructive"
         disabled={disabled}
         onClick={onRemove}
       >

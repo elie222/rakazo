@@ -23,10 +23,14 @@ import {
   MODEL_OUTPUT_CUT_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
+  MODEL_REQUIRED_CONTEXT_ERROR,
   MODEL_REQUIRED_SEND_ERROR,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
   modelFallbackFailure,
+  modelImageLimitError,
   normalizeRunError,
+  parseModelFallbackFailure,
   userRunError,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
 } from "./run-error.js";
@@ -68,9 +72,27 @@ it("reads a limit period and reset date from top-level envelope fields", () => {
 });
 
 describe("normalizeRunError", () => {
+  it("keeps the provider status when metadata exceeds the JSON serialization depth", () => {
+    const metadata = `${"[".repeat(12_000)}0${"]".repeat(12_000)}`;
+    const details = `409: {"error":{"message":"The endpoint is paused.","metadata":{"nested":${metadata}}}}`;
+    expect(normalizeRunError(details)).toMatchObject({
+      status: 409,
+      kind: "model",
+      recovery: "model",
+    });
+  });
+
   beforeEach(() => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-01T00:00:00Z"));
   });
+  it("summarizes a run that lost authorization from its originating conversation", () => {
+    const message = "The originating conversation no longer authorizes this task.";
+    expect(normalizeRunError(userRunError(new Error(message)))).toEqual({
+      summary: message,
+      details: message,
+    });
+  });
+
   it("summarizes the weekly OpenRouter key limit without exposing diagnostics", () => {
     const details =
       '403: {"message":"Key limit exceeded (weekly limit). Manage it using https://openrouter.ai/workspaces/default/keys/<long hash> $20.05 of $20.00 used; resets 2026-10-12T00:00:00.000Z.","code":403,"metadata":{"limit_source":"openrouter_key_limit"}}';
@@ -146,6 +168,11 @@ describe("normalizeRunError", () => {
     ["Request timed out", "Your model provider took too long to respond. Try again."],
     [
       '504: {"message":"Gateway error"}',
+      "Your model provider took too long to respond. Try again.",
+    ],
+    [
+      // The gateway answered; only its own upstream never took the connection.
+      '504: {"error":{"message":"Upstream connection failed (UND_ERR_CONNECT_TIMEOUT)"}}',
       "Your model provider took too long to respond. Try again.",
     ],
     [
@@ -268,8 +295,6 @@ describe("normalizeRunError", () => {
         '400: {"code":400,"message":"request (19563 tokens) exceeds the available context size (2048 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":19563,"n_ctx":2048}',
         tooLong,
       ],
-      ['413: {"message":"Request entity too large"}', tooLong],
-      ["Required context exceeds the model context budget", tooLong],
       [
         '400: {"message":"Too many images provided.  This model supports up to 3 images","type":"invalid_request_error"}',
         tooLong,
@@ -279,12 +304,33 @@ describe("normalizeRunError", () => {
       ["socket hang up", tookTooLong],
       ["fetch failed", tookTooLong],
       ["Model stream ended without a terminal event", tookTooLong],
-    ])("summarizes %s without recovery advice", (details, summary) => {
+    ])("summarizes %s and offers a different model for context errors", (details, summary) => {
       expect(classify(details)).toEqual({
         summary,
         details,
-        ...(summary === tooLong ? { kind: "context" } : {}),
+        ...(summary === tooLong ? { kind: "context", recovery: "model" } : {}),
       });
+    });
+
+    it.each([
+      [MODEL_REQUIRED_CONTEXT_ERROR, MODEL_REQUIRED_CONTEXT_ERROR, "context"],
+      [
+        "Required context exceeds the model context budget",
+        MODEL_REQUIRED_CONTEXT_ERROR,
+        "context",
+      ],
+      [
+        '413: {"message":"Request entity too large"}',
+        "The model provider rejected the request as too large. Send less content or choose another model.",
+        "context",
+      ],
+      [
+        '409: {"error":{"message":"This endpoint is paused"}}',
+        "The model endpoint is paused. Resume it with your provider or choose another model.",
+        "model",
+      ],
+    ])("offers a different model after %s", (details, summary, kind) => {
+      expect(classify(details)).toEqual({ summary, details, kind, recovery: "model" });
     });
 
     it.each([
@@ -297,6 +343,8 @@ describe("normalizeRunError", () => {
       "connect ENETUNREACH 10.0.0.5:8000",
       "getaddrinfo EAI_AGAIN vllm",
       "Connection refused",
+      // The server never accepted the connection, so it was not slow to answer.
+      "Request timed out.: Connect Timeout Error (attempted address: 192.168.1.20:8000, timeout: 30000ms) (UND_ERR_CONNECT_TIMEOUT)",
     ])("says an unreachable provider %s should be checked", (details) => {
       expect(classify(details)).toEqual({
         summary: "Your model provider couldn't be reached. Check that it's running.",
@@ -415,6 +463,7 @@ describe("normalizeRunError", () => {
         status: "PERMISSION_DENIED",
       }),
       '400: {"message":"The model `example/model` requires terms acceptance.","type":"invalid_request_error","code":"model_terms_required"}',
+      '400: {"type":"invalid_request_error","message":"This example model trains on request data. Turn on \\"Allow paid endpoints that train on request data\\" at https://example.test/settings/privacy to use it."}',
     ])("explains a provider refusing the model to the account: %s", (details) => {
       expect(normalizeRunError(details)).toMatchObject({
         summary: "Your model provider denied access to this model.",
@@ -452,6 +501,14 @@ describe("normalizeRunError", () => {
       });
     });
 
+    it("offers another model when the user's images exceed its image limit", () => {
+      expect(normalizeRunError(modelImageLimitError(5))).toMatchObject({
+        summary: modelImageLimitError(5),
+        kind: "context",
+        recovery: "model",
+      });
+    });
+
     it("says a reply was cut off at the output limit, with the model's fix", () => {
       expect(normalizeRunError(MODEL_OUTPUT_CUT_ERROR)).toEqual({
         summary: MODEL_OUTPUT_CUT_ERROR,
@@ -461,12 +518,18 @@ describe("normalizeRunError", () => {
       });
     });
 
+    it("keeps HTTP 413 size guidance when the body describes an empty reply", () => {
+      const error = normalizeRunError("413: Provider returned an empty response");
+      expect(error).toMatchObject({ status: 413, kind: "context", recovery: "model" });
+      expect(error.retryMayHelp).toBeUndefined();
+    });
+
     it("treats a request over the plan's token window as too long", () => {
       expect(
         normalizeRunError(
-          '413: {"code":"rate_limit_exceeded","type":"tokens","message":"Request too large for model `fixture-model` on tokens per minute (TPM): Limit 2000, Requested 3000."}',
+          '413: {"code":"rate_limit_exceeded","type":"tokens","message":"Request too large for model `fixture-model` on tokens per minute (TPM): quota 2000, requested 3000."}',
         ),
-      ).toMatchObject({ kind: "context" });
+      ).toMatchObject({ kind: "context", recovery: "model" });
     });
 
     it.each([
@@ -483,6 +546,11 @@ describe("normalizeRunError", () => {
       'unexpected tokens remaining in message header: Some("credit limit, timeout, model not found")',
       "Failed to parse tool call arguments as JSON",
       '400: {"message":"Failed to parse tool call arguments as JSON","code":"tool_use_failed"}',
+      "Model returned invalid JSON arguments for function: shell",
+      "Model returned invalid JSON arguments for tool shell",
+      "Invalid JSON arguments for function call",
+      "invalid function arguments json string",
+      "Failed to parse function arguments",
       "Tool call validation failed: attempted to call tool 'commentary' which was not in request.tools",
       "tool call validation failed: attempted to call tool 'commentary' which was not in request.tools",
       "Parsing failed. The model generated output that could not be parsed. Please adjust your prompt. See 'failed_generation' for more details.",
@@ -493,15 +561,41 @@ describe("normalizeRunError", () => {
       "SAFETY",
       "PROHIBITED_CONTENT",
       '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
+      "Output data may contain inappropriate content.",
       MODEL_OUTPUT_LIMIT_ERROR,
       "Upstream error from Example: HttpError: HTTP 400: Tool calls cutoff by max_tokens.",
     ])("calls unusable model output what it is: %s", (details) => {
-      expect(classify(details)).toEqual({
+      expect(classify(details)).toMatchObject({
         summary: "The model returned an unusable response. Try again.",
         details,
         kind: "output",
         recovery: "model",
       });
+    });
+
+    it("says a retry may help only when the answer was garbled or empty", () => {
+      for (const garbled of [
+        "Unhandled stop reason: MALFORMED_RESPONSE",
+        "Provider returned an empty response",
+        "Provider finish_reason: error",
+        '400: {"error":{"message":"Model returned invalid JSON arguments for function: shell"}}',
+      ]) {
+        expect(normalizeRunError(garbled).retryMayHelp).toBe(true);
+      }
+      for (const sameAgain of [
+        "The model refused to complete the request",
+        "Provider stopped with: SAFETY",
+        "Provider stopped with: sensitive",
+        "Provider finish_reason: content_filter",
+        "Provider stopped with: IMAGE_PROHIBITED_CONTENT",
+        "Output data may contain inappropriate content.",
+        '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
+        MODEL_OUTPUT_LIMIT_ERROR,
+        MODEL_OUTPUT_CUT_ERROR,
+        "Upstream error from Example: HttpError: HTTP 400: Tool calls cutoff by max_tokens.",
+      ]) {
+        expect(normalizeRunError(sameAgain).retryMayHelp).toBeUndefined();
+      }
     });
 
     it("shows an operator cap without suggesting buying credits or changing connections", () => {
@@ -764,6 +858,24 @@ it("sends spent computer hours to billing", () => {
   });
 });
 
+it("only reads the known fields from persisted fallback outcomes", () => {
+  const outcome = {
+    provider: "fixture",
+    modelId: "fixture-model",
+    status: "failed",
+    reason: "Request timed out",
+  };
+  expect(
+    parseModelFallbackFailure(
+      JSON.stringify({
+        modelFallbackVersion: 1,
+        primaryError: "Request timed out",
+        backups: [{ ...outcome, internalMetadata: "fixture-only diagnostic" }],
+      }),
+    ),
+  ).toEqual({ primaryError: "Request timed out", backups: [outcome] });
+});
+
 it("does not expose malformed fallback metadata as user-facing copy", () => {
   expect(
     normalizeRunError(
@@ -972,6 +1084,28 @@ describe("the one action that fixes a failed run", () => {
     });
   });
 
+  it("treats too many tokens per minute as a rate limit on HTTP 400", () => {
+    expect(
+      normalizeRunError(
+        '400: {"error":{"code":"rate_limit_exceeded","message":"Too many tokens per minute"}}',
+      ),
+    ).toMatchObject({ kind: "rate", status: 400 });
+  });
+
+  it("gives a context refusal precedence over generic token quota wording", () => {
+    const providerMessage = "This request exceeds the token quota.";
+    const details = `422: ${JSON.stringify({
+      error: { code: "context_length_exceeded", message: providerMessage },
+    })}`;
+    expect(normalizeRunError(details)).toMatchObject({
+      kind: "context",
+      recovery: "model",
+      status: 422,
+      details,
+      providerMessage,
+    });
+  });
+
   it("offers another model when its output cap is below every request", () => {
     expect(
       action(
@@ -1012,6 +1146,14 @@ describe("the one action that fixes a failed run", () => {
       });
     },
   );
+
+  it("says a model sign-in expired and opens the connections", () => {
+    expect(normalizeRunError(MODEL_SIGN_IN_EXPIRED_ERROR)).toEqual({
+      summary: MODEL_SIGN_IN_EXPIRED_ERROR,
+      details: MODEL_SIGN_IN_EXPIRED_ERROR,
+      recovery: "connection",
+    });
+  });
 });
 
 it("reads a reset date after spacing and a separator, and stays fast on long spacing", () => {

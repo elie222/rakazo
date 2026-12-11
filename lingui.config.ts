@@ -17,11 +17,16 @@ export default defineConfig({
     "es",
     "ru",
     "fr",
+    "ar",
     "he",
+    "id",
+    "it",
     "nl",
     "ja",
     "pl",
+    "uk",
     "th",
+    "vi",
   ],
   catalogs: [
     {

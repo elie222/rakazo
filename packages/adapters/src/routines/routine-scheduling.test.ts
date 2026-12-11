@@ -51,7 +51,7 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
   };
   const tx = {
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     computerExecutionLease: { findMany: vi.fn(async () => []) },
     computer: { findMany: vi.fn(async () => []) },
     routine: {
@@ -75,6 +75,7 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
       create: vi.fn(async () => ({ id: "task-1" })),
       deleteMany: vi.fn(async () => ({ count: 1 })),
     },
+    thread: { findUnique: vi.fn(async () => null) },
   };
   const prisma = {
     user: { findUnique: vi.fn(async () => null) },
@@ -84,6 +85,7 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
       deleteMany: vi.fn(async () => ({ count: 1 })),
     },
     bot: { findUnique: vi.fn(async () => ({ id: "bot-1", thread: { id: "thread-1" } })) },
+    space: { findFirst: vi.fn(async () => null) },
     agentSkill: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(async (callback: (client: unknown) => Promise<unknown>) => callback(tx)),
   };
@@ -108,6 +110,7 @@ describe("recurring routine catch-up", () => {
       where: {
         routineId: "routine-1",
         userId: "user-1",
+        threadId: "thread-1",
         trigger: "routine",
         status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
         clientNonce: { startsWith: "routine-timer:routine-1:" },

@@ -139,6 +139,10 @@ function fixture({
     member: { findMany: vi.fn(async () => []) },
     messagingIdentity: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     messagingLinkCode: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    pageApp: {
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+    },
     account: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     userDevice: { updateMany: vi.fn(async () => ({ count: 0 })) },
     passkey: {
@@ -283,7 +287,11 @@ function fixture({
 beforeEach(() => vi.clearAllMocks());
 
 it("stores validated signup attribution once, hides it from auth responses, and captures it", async () => {
-  const analytics = { capture: vi.fn(), flush: vi.fn(async () => undefined) };
+  const analytics = {
+    capture: vi.fn(),
+    setPersonProperties: vi.fn(),
+    flush: vi.fn(async () => undefined),
+  };
   const f = fixture({ analytics });
   const attribution = { surface: "web", utmSource: "community", utmCampaign: "launch" };
   const response = await f.auth.handler(
@@ -1075,7 +1083,12 @@ describe("passkeys", () => {
     const f = fixture({ baseURL: "https://auth.example.test", webOrigin, ...options });
     const call = async (
       path: string,
-      { body, token, cookie }: { body?: unknown; token?: string; cookie?: string } = {},
+      {
+        body,
+        token,
+        cookie,
+        headers,
+      }: { body?: unknown; token?: string; cookie?: string; headers?: Record<string, string> } = {},
     ) =>
       f.auth.handler(
         new Request(`https://auth.example.test/api/auth${path}`, {
@@ -1085,6 +1098,7 @@ describe("passkeys", () => {
             origin: webOrigin,
             ...(token ? { authorization: `Bearer ${token}` } : {}),
             ...(cookie ? { cookie } : {}),
+            ...headers,
           },
           body: body ? JSON.stringify(body) : undefined,
         }),
@@ -1100,12 +1114,13 @@ describe("passkeys", () => {
         body: { response: authenticator.create(challenge) },
       });
     };
-    const signInWithPasskey = async () => {
+    const signInWithPasskey = async (headers?: Record<string, string>) => {
       const options = await call("/passkey/generate-authenticate-options");
       const { challenge } = (await options.json()) as { challenge: string };
       return call("/passkey/verify-authentication", {
         cookie: challengeCookie(options),
         body: { response: authenticator.get(challenge) },
+        headers,
       });
     };
     return { ...f, call, register, signInWithPasskey };
@@ -1212,30 +1227,96 @@ describe("passkeys", () => {
     const f = fixture({ webOrigin: "http://web.example.test" });
     expect(f.auth.passkeyRpId).toBeNull();
     expect((await f.request("/passkey/generate-authenticate-options")).status).toBe(404);
+    expect((await f.request("/mobile-passkey/start", { method: "POST" })).status).toBe(404);
+  });
+
+  it("hands a PKCE-bound one-time code to mobile after browser passkey sign-in", async () => {
+    const f = passkeyFixture({ delivery: false });
+    const { token } = (await (await f.signup()).json()) as { token: string };
+    expect((await f.register(token)).status).toBe(200);
+
+    const started = await f.auth.handler(
+      new Request("https://auth.example.test/api/auth/mobile-passkey/start", {
+        method: "POST",
+        headers: { origin: "rakazo://" },
+      }),
+    );
+    expect(started.status).toBe(200);
+    const { url, verifier } = (await started.json()) as { url: string; verifier: string };
+    expect(new URL(url).origin).toBe(webOrigin);
+    const challenge = new URL(url).searchParams.get("challenge")!;
+    expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    const page = await f.auth.handler(
+      new Request(`https://auth.example.test/api/auth/mobile-passkey?challenge=${challenge}`),
+    );
+    expect(page.status).toBe(200);
+    expect(page.headers.get("content-security-policy")).toContain("script-src 'self'");
+    expect(
+      (await f.auth.handler(new Request("https://auth.example.test/api/auth/mobile-passkey")))
+        .status,
+    ).toBe(400);
+
+    const verified = await f.signInWithPasskey({ "x-mobile-passkey-challenge": challenge });
+    expect(verified.status).toBe(200);
+    const code = verified.headers.get("x-mobile-passkey-code")!;
+    expect(code).toBeTruthy();
+    expect(JSON.stringify(f.data.verification)).not.toContain(code);
+
+    const exchange = (body: Record<string, string>) =>
+      f.auth.handler(
+        new Request("https://auth.example.test/api/auth/mobile-passkey/exchange", {
+          method: "POST",
+          headers: { origin: "rakazo://", "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    const exchanged = await exchange({ code, verifier });
+    expect(exchanged.status).toBe(200);
+    const { token: mobileToken } = (await exchanged.json()) as { token: string };
+    expect(
+      await f.auth.api.getSession({
+        headers: new Headers({ authorization: `Bearer ${mobileToken}` }),
+      }),
+    ).toMatchObject({ user: { id: f.data.user![0]!.id } });
+
+    // Code is one-time only.
+    expect((await exchange({ code, verifier })).status).toBe(400);
+
+    // Wrong verifier fails and spends the code so it cannot be retried.
+    const verified2 = await f.signInWithPasskey({ "x-mobile-passkey-challenge": challenge });
+    const code2 = verified2.headers.get("x-mobile-passkey-code")!;
+    expect((await exchange({ code: code2, verifier: "wrong-verifier" })).status).toBe(400);
+    expect((await exchange({ code: code2, verifier })).status).toBe(400);
   });
 });
 
 describe("account export tokens", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("names the issuing user once, and stores only a hash", async () => {
+  it("names the issuing user until spent, and stores only a hash", async () => {
     const f = fixture({ delivery: false });
     const token = await f.auth.issueAccountExportToken("user-a");
     const other = await f.auth.issueAccountExportToken("user-b");
     expect(JSON.stringify(f.data.verification)).not.toContain(token);
-    expect(await f.auth.consumeAccountExportToken(token)).toBe("user-a");
-    expect(await f.auth.consumeAccountExportToken(token)).toBeNull();
-    expect(await f.auth.consumeAccountExportToken(other)).toBe("user-b");
-    expect(await f.auth.consumeAccountExportToken("")).toBeNull();
-    expect(await f.auth.consumeAccountExportToken("made-up")).toBeNull();
+    expect(await f.auth.readAccountExportToken(token)).toBe("user-a");
+    expect(await f.auth.readAccountExportToken(token)).toBe("user-a");
+    expect(await f.auth.spendAccountExportToken(token)).toBe("user-a");
+    expect(await f.auth.readAccountExportToken(token)).toBeNull();
+    expect(await f.auth.spendAccountExportToken(token)).toBeNull();
+    expect(await f.auth.readAccountExportToken(other)).toBe("user-b");
+    expect(await f.auth.readAccountExportToken("")).toBeNull();
+    expect(await f.auth.readAccountExportToken("made-up")).toBeNull();
   });
 
-  it("expires after a minute", async () => {
+  it("expires after a minute, but a download that started in time can still spend it", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const f = fixture({ delivery: false });
     const token = await f.auth.issueAccountExportToken("user-a");
     vi.setSystemTime(Date.now() + 60_000);
-    expect(await f.auth.consumeAccountExportToken(token)).toBeNull();
+    expect(await f.auth.readAccountExportToken(token)).toBeNull();
+    expect(await f.auth.spendAccountExportToken(token)).toBe("user-a");
   });
 });
 
@@ -1439,6 +1520,13 @@ describe("ending sessions", () => {
     expect(reset.status).toBe(200);
     expect(f.data.session).toHaveLength(0);
     expect(ended(afterDeleteSession)).toEqual([...ids].sort());
+  });
+
+  it("still reports an ended session when its page apps could not be removed", async () => {
+    const { f, first, ids, afterDeleteSession } = await signedInTwice();
+    vi.mocked(f.prisma.pageApp.deleteMany).mockRejectedValue(new Error("database unavailable"));
+    await f.request("/sign-out", {}, first);
+    expect(ended(afterDeleteSession)).toEqual([ids[0]]);
   });
 
   it("reports every session that signing out everywhere ends", async () => {

@@ -598,13 +598,15 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
     pageFrame(page, title).getByRole("heading", { name: "Test dashboard", level: 1 }),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "page-full-screen");
-  // Opening lands on Close, and Tab reaches the title, Download PDF and Share before anything in
-  // the page.
+  // Opening lands on Close, and Tab reaches the title, Download PDF, Install app and Share before
+  // anything in the page.
   await expect(view.getByRole("button", { name: "Close page" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: title })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: "Download PDF" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(view.getByRole("button", { name: "Install app" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: "Share" })).toBeFocused();
 
@@ -1117,7 +1119,7 @@ test("a page's failures, a deleted page's card, and the Library's Share, search 
   await page.reload();
   // Its card stops looking like it is still loading.
   const betaCard = cards.filter({ hasText: "Beta" }).first();
-  const stillLoading = betaCard.locator(".motion-safe\\:animate-pulse");
+  const stillLoading = betaCard.locator('[data-slot="skeleton"].animate-pulse:not(.animate-none)');
   await expect(betaCard).toBeVisible();
   await expect(stillLoading).toHaveCount(0, { timeout: 15_000 });
   await open("Beta");
@@ -1555,8 +1557,17 @@ test("specific people review a version and lose access when removed", async ({
     await page.goBack();
     await shareButton.click();
     await share.getByRole("button", { name: `Remove access for ${reviewerEmail}` }).click();
-    await expect(reviewer.getByText("This page isn't available", { exact: true })).toBeVisible();
+    const unavailable = reviewer.getByRole("alert").filter({
+      has: reviewer.getByRole("heading", { name: "This page isn't available" }),
+    });
+    await expect(unavailable).toContainText(
+      "This page may not be shared with your account, or the link may be outdated. Ask the sender to check your access and the link.",
+    );
+    await expect(unavailable.getByRole("button", { name: "Try again" })).toHaveCount(0);
     await expect(reviewer.locator(`iframe[title="${title}"]`)).toHaveCount(0);
+    await captureScreenshot(reviewer, testInfo, "page-review-unavailable");
+    await unavailable.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(reviewer.getByRole("heading", { name: "Pages shared with you" })).toBeVisible();
     await shareButton.click();
     await page.getByRole("button", { name: "Close page", exact: true }).click();
     const card = page.getByTestId("page-card").filter({ hasText: title });

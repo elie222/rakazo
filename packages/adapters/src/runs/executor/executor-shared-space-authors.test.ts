@@ -1,20 +1,18 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
+import { APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX } from "@rakazo/core";
+import { personalOrManagedOrganizationItemIn } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
+import { toHistory } from "../../runtime/pi/pi-runtime-history.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({ ...input, fence: 7 }),
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-  renewComputerExecutionLease: async () => true,
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    fenced: ["screen"],
+    renewComputerExecutionLease: async () => true,
+  }),
+);
 
 type Space = { members: number; authors: boolean } | "legacy";
 
@@ -58,6 +56,8 @@ function historyMessages(authors: boolean) {
 
 type RunOptions = {
   trigger?: string;
+  clientNonce?: string;
+  sourceMessageId?: string;
   taskPrompt?: string;
   taughtSkills?: Array<Record<string, unknown>>;
   /** The bot is linked to its creator's chat app and may talk to other people's agents. */
@@ -75,7 +75,8 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
     userId: "user-b",
     status: "queued",
     trigger,
-    sourceMessageId: trigger === "user" ? "current" : null,
+    clientNonce: options.clientNonce ?? null,
+    sourceMessageId: options.sourceMessageId ?? (trigger === "user" ? "current" : null),
     leaseFence: 0,
   };
   let request: AgentRunRequest | undefined;
@@ -90,7 +91,10 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: {
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => ({ organizationId: "org-1" })),
+    },
     user: { findUnique: vi.fn(async () => null), findMany: users },
     spaceMember: {
       findUnique: vi.fn(async () => ({ id: "member-1" })),
@@ -140,8 +144,13 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
         historyCompactionSummary: null,
         historyCompactedUpToSeq: null,
         nextMessageSeq: 5,
-        ...(space === "legacy" ? {} : { space: { _count: { memberships: space.members } } }),
+        ...(space === "legacy"
+          ? {}
+          : { space: { memberships: Array.from({ length: space.members }, (_, id) => ({ id })) } }),
       })),
+    },
+    steeringMessage: {
+      findMany: vi.fn(async () => []),
     },
     message: {
       findMany: vi.fn(async (args: { where?: { threadId?: string } }) =>
@@ -170,6 +179,7 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
       })),
     },
     chatGroup: { findMany: vi.fn(async () => []) },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => options.taughtSkills ?? []) },
     agentSkill: { findMany: vi.fn(async (_args: unknown) => []) },
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
@@ -180,29 +190,26 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
     artifact: { findMany: vi.fn(async () => []) },
   };
   const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
-  const executor = createRunExecutor({
-    prisma,
-    deploymentModelKey: "fake-deployment-key",
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    sandbox: {
-      describe: () => ({ capabilities: { graphical: false } }),
-      releaseScreen: vi.fn(async () => undefined),
-      writeFile: vi.fn(async () => undefined),
-      listFiles: vi.fn(async () => []),
-      readFile: vi.fn().mockRejectedValue(new Error("missing")),
-      exportWorkspace: vi.fn(async function* () {
-        yield* [];
-      }),
-    },
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    artifacts: { get: vi.fn(async () => new Uint8Array()) },
-    events: { append: vi.fn(async () => undefined), finalizeRun },
-    jobs: { enqueue: vi.fn(async () => undefined) },
-    secrets: [],
-    ...(options.chatLinkedBotOf ? { messaging: { hasIdentity: async () => true } } : {}),
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+  const executor = createRunExecutor(
+    executorDeps({
+      prisma,
+      deploymentModelKey: "fake-deployment-key",
+      runtime: fakeRuntime(runtimeRun),
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: false } }),
+        releaseScreen: vi.fn(async () => undefined),
+        writeFile: vi.fn(async () => undefined),
+        listFiles: vi.fn(async () => []),
+        readFile: vi.fn().mockRejectedValue(new Error("missing")),
+        exportWorkspace: vi.fn(async function* () {
+          yield* [];
+        }),
+      },
+      artifacts: { get: vi.fn(async () => new Uint8Array()) },
+      events: { append: vi.fn(async () => undefined), finalizeRun },
+      ...(options.chatLinkedBotOf ? { messaging: { hasIdentity: async () => true } } : {}),
+    }),
+  );
 
   await executor.continueRun(run.id, "worker-1");
   expect(finalizeRun).not.toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
@@ -269,14 +276,36 @@ describe("message authors in the prompt", () => {
       content: "Find us a restaurant",
     });
   });
+
+  it("replays the user's request when the new prompt is an app connection notice", async () => {
+    const { request } = await runInSpace("legacy", {
+      trigger: "follow_up",
+      clientNonce: `${APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX}app-card`,
+      sourceMessageId: "current",
+      taskPrompt: "The requested app is connected.",
+    });
+
+    expect(toHistory(request.history, request.prompt, request.sourceMessageId)).toContainEqual(
+      expect.objectContaining({
+        role: "user",
+        rakazoMessageId: "current",
+        content: "Book the table",
+      }),
+    );
+  });
 });
 
 describe("skills in a shared space", () => {
-  it("lists only the run user's own agent skills", async () => {
+  it("lists the personal and organization skills available to the run user", async () => {
     const { agentSkillQuery } = await runInSpace({ members: 2, authors: true });
 
     expect(agentSkillQuery).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ userId: "user-b" }) }),
+      expect.objectContaining({
+        where: personalOrManagedOrganizationItemIn(
+          { userId: "user-b", spaceId: "space-1" },
+          "org-1",
+        ),
+      }),
     );
   });
 

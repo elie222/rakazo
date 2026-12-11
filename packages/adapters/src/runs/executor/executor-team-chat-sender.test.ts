@@ -1,18 +1,13 @@
 import type { AgentRunRequest, MemoryReadRequest } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({ ...input, fence: 7 }),
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    fenced: ["screen"],
+  }),
+);
 
 const OWNER_MEMORY = "Owner's door code is 4821";
 const OWNER_NOTE = "Plan the owner's surprise party";
@@ -109,7 +104,7 @@ async function teamChatRun(input: {
     });
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     $queryRaw: vi.fn(async () => []),
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
@@ -151,10 +146,11 @@ async function teamChatRun(input: {
       update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 2 })),
     },
     message: {
-      // The history loader asks for tool history; an earlier reply read the owner's inbox.
+      // The history loader selects steeringMessages (and toolHistory when replay is allowed);
+      // an earlier reply read the owner's inbox.
       findMany: vi.fn(
         async (args: {
-          select?: { toolHistory?: boolean };
+          select?: { steeringMessages?: unknown; toolHistory?: boolean };
           where: { threadId?: string; OR?: HistoryClause[] };
         }) => {
           if (input.attachment && args.where?.threadId === "hidden-thread" && !args.where.OR)
@@ -180,7 +176,7 @@ async function teamChatRun(input: {
                 ],
               },
             ];
-          if (!args.select?.toolHistory) return [];
+          if (!args.select?.steeringMessages) return [];
           const row = {
             threadId: "thread-1",
             botId: null as string | null,
@@ -231,7 +227,11 @@ async function teamChatRun(input: {
                 },
               ],
             },
-          ].filter((message) => inHistory(message, args.where));
+          ]
+            .filter((message) => inHistory(message, args.where))
+            .map(({ toolHistory, ...rest }) =>
+              args.select?.toolHistory ? { ...rest, toolHistory } : rest,
+            );
         },
       ),
       findFirst: vi.fn(async () => null),
@@ -250,7 +250,7 @@ async function teamChatRun(input: {
     task: {
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.taskId,
-        prompt: "Use @Private recipe and @Rakazo and @Interrogate",
+        prompt: "Use @Private recipe and @Rakazo and @Grill Me",
       })),
     },
     connection: { findMany: vi.fn(async () => []) },
@@ -263,6 +263,7 @@ async function teamChatRun(input: {
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: {
       findMany: vi.fn(async () => [
         {
@@ -286,7 +287,7 @@ async function teamChatRun(input: {
         },
         {
           id: "shadow-1",
-          name: "Interrogate",
+          name: "Grill Me",
           description: "PRIVATE_SKILL_SHADOW",
           content: "PRIVATE_SKILL_OVERRIDE",
           source: "user",
@@ -317,7 +318,7 @@ async function teamChatRun(input: {
       findFirst: vi.fn(async () => null),
       findUnique: vi.fn(async () => null),
     },
-    steeringMessage: { findFirst: vi.fn(async () => null) },
+    steeringMessage: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
     externalConversation: {
       findUnique: vi.fn(async () => ({
         provider: "slack",
@@ -365,39 +366,38 @@ async function teamChatRun(input: {
     request = next;
     yield { type: "done" as const, text: "Done" };
   });
-  const executor = createRunExecutor({
-    deploymentModelKey: "fixture-model-key",
-    prisma: {
-      ...prisma,
-      $transaction: async (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
-    },
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    connector: {
-      discoverTools: async () => [],
-      resolveCall: async () => undefined,
-      execute: async function* () {},
-    },
-    sandbox: { describe: () => ({ capabilities: { graphical: false } }) },
-    memory: {
-      describe: () => ({ capabilities: {} }),
-      read: async (_request: MemoryReadRequest) => ({
-        documents: [{ path: "MEMORY.md", content: OWNER_MEMORY, revision: "rev-1" }],
-      }),
-      search: async () => [],
-      commit: vi.fn(async () => ({ revision: "rev-2" })),
-      remove: vi.fn(async () => ({ removed: false })),
-      exportMarkdown: async function* () {},
-    },
-    memoryProviders: { resolve: async () => null },
-    events: {
-      append: vi.fn(async () => undefined),
-      notify: vi.fn(async () => undefined),
-      pauseRunForInput: vi.fn(async () => true),
-      finalizeRun: vi.fn(async () => ({ continuationRunId: null })),
-    },
-    jobs: { enqueue: vi.fn(async () => undefined) },
-    secrets: [],
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+  const executor = createRunExecutor(
+    executorDeps({
+      deploymentModelKey: "fixture-model-key",
+      prisma: {
+        ...prisma,
+        $transaction: async (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
+      },
+      runtime: fakeRuntime(runtimeRun),
+      connector: {
+        discoverTools: async () => [],
+        resolveCall: async () => undefined,
+        execute: async function* () {},
+      },
+      sandbox: { describe: () => ({ capabilities: { graphical: false } }) },
+      memory: {
+        describe: () => ({ capabilities: {} }),
+        read: async (_request: MemoryReadRequest) => ({
+          documents: [{ path: "MEMORY.md", content: OWNER_MEMORY, revision: "rev-1" }],
+        }),
+        search: async () => [],
+        commit: vi.fn(async () => ({ revision: "rev-2" })),
+        remove: vi.fn(async () => ({ removed: false })),
+        exportMarkdown: async function* () {},
+      },
+      events: {
+        append: vi.fn(async () => undefined),
+        notify: vi.fn(async () => undefined),
+        pauseRunForInput: vi.fn(async () => true),
+        finalizeRun: vi.fn(async () => ({ continuationRunId: null })),
+      },
+    }),
+  );
   await executor.continueRun(run.id, "worker-1");
   if (!request) throw new Error("the run never reached the model");
   const tools = request.tools.map((tool) => tool.name);
@@ -517,7 +517,7 @@ describe("private skills in shared-channel prompts", () => {
     expect(result.context).not.toContain("PRIVATE_SKILL");
     expect(result.context).not.toContain("PRIVATE_TAUGHT");
     expect(result.context).toContain("Use skill: Rakazo");
-    expect(result.context).toContain("Use skill: Interrogate");
+    expect(result.context).toContain("Use skill: Grill Me");
   });
 
   it("keeps private skills available to the owner", async () => {

@@ -14,12 +14,13 @@ import {
   scrollContentBackground,
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { findNodeHandle, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AvatarViewport } from "../../lib/bots/avatar-life";
 import type { InboxSignal } from "../../lib/inbox/offscreen-unreads";
 import { offscreenUnreads } from "../../lib/inbox/offscreen-unreads";
+import { readableGutters } from "../../lib/layout/adaptive-layout";
 import { useFloatingHeaderInset, useTopBarInset } from "../../lib/layout/floating-header";
 import { native } from "../../lib/native/native";
 import { canScrollNativeList, scrollNativeListToRow } from "../../lib/native/native-list-scroll";
@@ -34,16 +35,19 @@ import { UnreadJumpOverlay } from "./unread-jump-overlay";
 /** Rows scrolled out of view freeze their avatars, as the list's visible rows tell it. */
 function useVisibleRows(viewport: AvatarViewport) {
   const [visible] = useState(() => new Set<string>());
-  return (key: string): ViewModifier[] => [
-    onAppear(() => {
-      visible.add(key);
-      viewport.update(visible);
-    }),
-    onDisappear(() => {
-      visible.delete(key);
-      viewport.update(visible);
-    }),
-  ];
+  return useCallback(
+    (key: string): ViewModifier[] => [
+      onAppear(() => {
+        visible.add(key);
+        viewport.update(visible);
+      }),
+      onDisappear(() => {
+        visible.delete(key);
+        viewport.update(visible);
+      }),
+    ],
+    [viewport, visible],
+  );
 }
 
 // Keys of the rows around the chats, which say which end of the list is on screen.
@@ -110,8 +114,7 @@ export function NativeInboxList<Item>({
   header,
   empty,
   footer,
-  gutters,
-  column,
+  sideInsets,
   width,
   avatarViewport,
   onRefresh,
@@ -123,28 +126,44 @@ export function NativeInboxList<Item>({
   const openSwipe = useRef<OpenSwipe | null>(null);
   const floatingHeader = useFloatingHeaderInset() > 0;
   const headerInset = useTopBarInset();
-  const { bottom, left, right } = useSafeAreaInsets();
+  const { bottom } = useSafeAreaInsets();
   const visibility = useVisibleRows(avatarViewport);
-  // Hosted content sizes its row, so it is given the width the list gives a row: the width of
-  // the last spacer, which fills its row. That spacer reports only while it is on screen, so a
-  // resize after it scrolls away (dragging the split divider) moves the measured width by the
-  // change in the room the rows get.
-  const room = width - left - right - gutters.left - gutters.right;
+  const column = readableGutters(width, sideInsets);
+  // The last spacer measures the native row width while it is visible. When it scrolls out of
+  // view, use the change in the inbox column's usable width. A status bar on the chat side can
+  // change the window's safe area during rotation without taking space from this pane.
+  const room = width - column.left - column.right;
   const [measured, setMeasured] = useState<{ row: number; room: number }>();
   const rowWidth = measured && measured.row + room - measured.room;
-  const rowInsets = listRowInsets({
-    top: 0,
-    leading: gutters.left,
-    bottom: 0,
-    trailing: gutters.right,
-  });
-  const rowModifiers = (key: string): ViewModifier[] => [
-    rowInsets,
-    listRowSeparator("hidden"),
-    listRowBackground(native.page),
-    ...visibility(key),
-  ];
-  const rowContext = (key: string) => ({ modifiers: rowModifiers(key), width: rowWidth });
+  const leadingInset = column.left - sideInsets.left;
+  const trailingInset = column.right - sideInsets.right;
+  const rowInsets = useMemo(
+    () =>
+      listRowInsets({
+        top: 0,
+        leading: leadingInset,
+        bottom: 0,
+        trailing: trailingInset,
+      }),
+    [leadingInset, trailingInset],
+  );
+  const baseRowModifiers = useMemo<ViewModifier[]>(
+    () => [rowInsets, listRowSeparator("hidden"), listRowBackground(native.page)],
+    [rowInsets],
+  );
+  const rowContextCache = useMemo(
+    () => new Map<string, { modifiers: ViewModifier[]; width: number | undefined }>(),
+    // Re-create the cache only when shared row modifiers, width, or visibility callbacks change.
+    [baseRowModifiers, rowWidth, visibility],
+  );
+  const rowContext = (key: string) => {
+    let cached = rowContextCache.get(key);
+    if (!cached) {
+      cached = { modifiers: [...baseRowModifiers, ...visibility(key)], width: rowWidth };
+      rowContextCache.set(key, cached);
+    }
+    return cached;
+  };
   // Content around the rows (the activity strip, errors, the end of the list): hosted as is.
   const hosted = (key: string, content: ReactNode) => (
     <NativeListRowContext.Provider key={key} value={rowContext(key)}>

@@ -7,9 +7,18 @@ import type {
 } from "@rakazo/contracts";
 import { preserveIdentitySource } from "../bots/identity-source.js";
 import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
-import { sliceWellFormed } from "../primitives/utf8.js";
-import { modelFallbackFailure, parseModelFallbackFailure } from "../runs/run-error.js";
+import { sliceWellFormed } from "../primitives/slice-well-formed.js";
+import {
+  isPausedModelEndpoint,
+  MODEL_CONTEXT_TOO_SMALL_ERROR,
+  MODEL_REQUIRED_CONTEXT_ERROR,
+  modelFallbackFailure,
+  normalizeRunError,
+  parseModelFallbackFailure,
+  providerRejection,
+} from "../runs/run-error.js";
 import { payloadAuthor } from "./message-replies.js";
+import { isMidTurnCardMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
 import { createSecretMatcher } from "./secret-matcher.js";
 
@@ -75,9 +84,9 @@ export function projectMessages(
     const createdAt =
       typeof event.createdAt === "string" ? event.createdAt : event.createdAt.toISOString();
     if (event.type === "thread.message.created") {
-      clearLive(event);
       const role = (payload.role as ThreadMessage["role"]) ?? "bot";
       const blocks = (payload.blocks as MessageBlock[]) ?? [];
+      if (!isMidTurnCardMessage(blocks)) clearLive(event);
       for (const block of blocks) {
         if (block.kind === "subagent") {
           durableSubagents.add(block.agentId);
@@ -318,9 +327,16 @@ export function runFailureError(event: {
 // A provider can fail with a stack or a whole response body; the run record keeps the full
 // text while the UI shows a bounded first line.
 function clampRunFailure(message: string): string {
-  return message.length > RUN_FAILURE_ERROR_MAX
-    ? `${sliceWellFormed(message, RUN_FAILURE_ERROR_MAX)}…`
-    : message;
+  if (message.length <= RUN_FAILURE_ERROR_MAX) return message;
+  const { status, providerMessage, kind } = normalizeRunError(message);
+  if (isPausedModelEndpoint(status, providerMessage)) return "409: The model endpoint is paused.";
+  if (kind === "context" && providerRejection(message).requestLimit === "output")
+    return MODEL_CONTEXT_TOO_SMALL_ERROR;
+  const diagnostic = status === 413 && !message.startsWith("413:") ? `413: ${message}` : message;
+  const excerpt = `${sliceWellFormed(diagnostic, RUN_FAILURE_ERROR_MAX)}…`;
+  return kind === "context" && status !== 413 && normalizeRunError(excerpt).kind !== "context"
+    ? MODEL_REQUIRED_CONTEXT_ERROR
+    : excerpt;
 }
 
 export type LiveMessageUpdate =

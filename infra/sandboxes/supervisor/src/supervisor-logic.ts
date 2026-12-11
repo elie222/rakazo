@@ -25,6 +25,7 @@ import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
+import { isAbortError, isTimeoutError } from "@rakazo/core";
 import { canReleaseScreenLease, canTakeScreenLease } from "@rakazo/core/node/screen-lease";
 import type Docker from "dockerode";
 import { z } from "zod";
@@ -149,7 +150,7 @@ function errorText(error: unknown) {
 export function isComputerControlUnavailable(error: unknown) {
   if (error instanceof ComputerControlUnavailableError) return true;
   if (!(error instanceof Error)) return false;
-  if (error.name === "TimeoutError" || error.name === "AbortError") return false;
+  if (isTimeoutError(error) || isAbortError(error)) return false;
   const text = errorText(error);
   // Only pre-connect failures prove no actions ran. Mid-flight resets/hang-ups can
   // happen after the service already applied steps. undici's connect timeout
@@ -277,7 +278,9 @@ export function nextScreenIndex(
   const used = new Set([...assigned.values()].map((slot) => slot.index));
   for (let index = 0; index < limit; index += 1) {
     if (!used.has(index)) {
-      assigned.set(screenId, { index, leaseId });
+      const slot: ScreenAssignment = { index, leaseId };
+      if (leaseId === undefined) slot.idleAt = Date.now();
+      assigned.set(screenId, slot);
       return index;
     }
   }
@@ -324,15 +327,19 @@ export function completeWarmReleasedScreen(
   }
 }
 
+/** A screen with no run on it and nobody controlling it: its idle time counts from `idleAt`. */
+export function screenIsIdle(
+  slot: ScreenAssignment | undefined,
+): slot is ScreenAssignment & { idleAt: number } {
+  return slot !== undefined && !slot.releasing && !slot.controlled && slot.idleAt !== undefined;
+}
+
 export function oldestIdleScreen(
   assigned: Map<string, ScreenAssignment>,
   limit: number,
 ): string | undefined {
   return [...assigned.entries()]
-    .filter(
-      ([, slot]) =>
-        !slot.releasing && !slot.controlled && slot.idleAt !== undefined && slot.index < limit,
-    )
+    .filter(([, slot]) => screenIsIdle(slot) && slot.index < limit)
     .sort(
       ([screenA, a], [screenB, b]) =>
         (a.idleAt ?? 0) - (b.idleAt ?? 0) || a.index - b.index || screenA.localeCompare(screenB),
@@ -416,6 +423,9 @@ export function refusedCommand(stdout: string): { ok: false; error: string } | u
 
 /** How long a page-browser request trusts the last setup instead of rerunning it. */
 export const SCREEN_REUSE_MS = 30_000;
+
+/** How long a screen stays open with no run on it and nobody controlling it before it is closed. */
+export const SCREEN_IDLE_MS = 30 * 60_000;
 
 /** A screen set up moments ago on this boot still runs; a human-held one may need its viewer back. */
 export function screenRecentlyEnsured(slot: ScreenAssignment | undefined, now: number) {

@@ -33,6 +33,7 @@ export type MobileBot = Pick<
   | "computerMode"
   | "modelProvider"
   | "modelId"
+  | "modelCredentialId"
   | "thinkingLevel"
   | "autoSpeak"
   | "fleetManagement"
@@ -50,6 +51,7 @@ export type MobileMe = Pick<
   | "spaceId"
   | "defaultProvider"
   | "defaultModel"
+  | "defaultCredentialId"
   | "hostCredentialProvider"
   | "hostCredentialSource"
   | "needsModel"
@@ -84,7 +86,8 @@ export type MobileSpace = Space;
 export type MobileSpaceNavigation = SpaceNavigation;
 /**
  * A thread as the screen holds it: live events patch it between refreshes, and a saved chat
- * reopens without its cursor, runs, or computer.
+ * reopens with its event cursor (so a failed fetch can resume without replaying history) but
+ * without its runs or computer.
  */
 export type MobileSnapshot = Omit<
   ThreadSnapshot,

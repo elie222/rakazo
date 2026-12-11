@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MediaModelOption, MediaModelRole, SettingsScope } from "@rakazo/contracts";
-import { SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
+import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { spaceQueries, useSave } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import type { RoleModelOption } from "./role-model-picker";
@@ -38,6 +38,7 @@ export function MediaModelSettings({
     queryFn: () => rpc.models.media(input, { context: { spaceId } }),
   });
   const save = useSave({
+    failed: t`Something went wrong. Try again.`,
     stale: [queries.models.media.key()],
     save: (choice: { role: MediaModelRole; option: MediaModelOption }, client) =>
       client.models.setMedia({
@@ -61,42 +62,38 @@ export function MediaModelSettings({
           option.modelId === view.selected.modelId,
       );
     return (
-      <section key={role} className="mb-8" data-testid={`model-role-${role}`}>
-        <div className="mb-2.5 flex min-h-7 items-center">
-          <SectionHeading variant="heading">{titles[role]}</SectionHeading>
-        </div>
-        <ol className="divide-y divide-border rounded-xl border border-border">
-          <li className="flex min-h-[52px] items-center gap-2.5 py-2 ps-3 pe-2">
-            <RoleModelPicker
-              trigger={rolePickerTrigger(shown?.label ?? " ", shown?.connectionLabel)}
-              label={t`Change ${titles[role]}`}
-              options={view.options.map(pickerOption)}
-              current={
-                shown && {
-                  provider: shown.provider,
-                  modelId: shown.modelId,
-                  credentialId: shown.credentialId,
-                }
+      <SettingsGroup
+        key={role}
+        as="ol"
+        title={titles[role]}
+        className="mb-8"
+        data-testid={`model-role-${role}`}
+      >
+        <li className="flex min-h-[52px] items-center gap-2.5 py-2 ps-3 pe-2">
+          <RoleModelPicker
+            trigger={rolePickerTrigger(shown?.label ?? " ", shown?.connectionLabel)}
+            label={t`Change ${titles[role]}`}
+            options={view.options.map(pickerOption)}
+            current={
+              shown && {
+                provider: shown.provider,
+                modelId: shown.modelId,
+                credentialId: shown.credentialId,
               }
-              providers={[]}
-              disabled={save.pending}
-              onPick={(picked) => {
-                const option = view.options.find(
-                  (entry) =>
-                    entry.credentialId === picked?.credentialId && entry.modelId === picked.id,
-                );
-                if (option) save.run({ role, option });
-              }}
-              onConnect={() => undefined}
-            />
-          </li>
-        </ol>
-        {save.error && save.input?.role === role ? (
-          <p role="alert" className="mt-2 text-body text-destructive">
-            {save.error.message}
-          </p>
-        ) : null}
-      </section>
+            }
+            providers={[]}
+            disabled={save.pending}
+            onPick={(picked) => {
+              const option = view.options.find(
+                (entry) =>
+                  entry.credentialId === picked?.credentialId && entry.modelId === picked.id,
+              );
+              if (option) save.run({ role, option });
+            }}
+            onConnect={() => undefined}
+          />
+        </li>
+      </SettingsGroup>
     );
   });
 }

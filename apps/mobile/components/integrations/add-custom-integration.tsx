@@ -2,6 +2,7 @@ import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpSourcePreset } from "@rakazo/contracts";
+import type { ConnectionOwnerChoice } from "@rakazo/core";
 import { Text, TextInput, View } from "react-native";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import type { ScreenHeaderMenuProps } from "../../lib/navigation/screen-header";
@@ -9,11 +10,13 @@ import { openExternalUrl } from "../../lib/platform/open-url";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { MenuPicker } from "../ui/menu-picker";
-import { createIntegrationsStyles } from "./integrations-styles";
+import { ConnectionOwnerPicker } from "./connection-owner-picker";
+import { createIntegrationsStyles, LOGO_SIZE } from "./integrations-styles";
+import { PluginIcon } from "./plugin-icon";
 
 export type SourceAuth = "none" | "bearer" | "header" | "oauth";
 export type SourceKind = "mcp" | "api" | "graphql";
-export type SourceOwner = "me" | "organization";
+export type SourceOwner = ConnectionOwnerChoice;
 export type AddCustomOption = {
   id: string;
   label: string;
@@ -126,15 +129,37 @@ export function AddCustomForm({
       {sourceError ? <Text style={styles.error}>{sourceError}</Text> : null}
       {adding === "source" && sourceKind ? (
         <View style={styles.card}>
-          <Text style={styles.title}>
-            {sourcePreset
-              ? t`Connect ${ph({ name: sourcePreset.name })}`
-              : sourceKind === "mcp"
+          {sourcePreset ? (
+            <>
+              <View style={styles.rowLink}>
+                <PluginIcon
+                  name={sourcePreset.name}
+                  logo={sourcePreset.logo}
+                  site={sourcePreset.site}
+                  size={LOGO_SIZE}
+                />
+                <View style={styles.grow}>
+                  <Text style={styles.title}>{t`Connect ${ph({ name: sourcePreset.name })}`}</Text>
+                  {sourcePreset.url ? (
+                    <Text numberOfLines={1} style={styles.secondary}>
+                      {sourcePreset.url}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+              {sourcePreset.description ? (
+                <Text style={styles.explanation}>{sourcePreset.description}</Text>
+              ) : null}
+            </>
+          ) : (
+            <Text style={styles.title}>
+              {sourceKind === "mcp"
                 ? t`Remote MCP server`
                 : sourceKind === "graphql"
                   ? t`GraphQL endpoint`
                   : t`OpenAPI JSON`}
-          </Text>
+            </Text>
+          )}
           {!sourcePreset?.featured ? (
             <TextInput
               value={name}
@@ -163,15 +188,10 @@ export function AddCustomForm({
             />
           ) : null}
           {organizationName ? (
-            <MenuPicker
-              label={t`Available to`}
-              plain
+            <ConnectionOwnerPicker
+              organizationName={organizationName}
               value={owner}
-              choices={[
-                { key: "me", label: t`Just me` },
-                { key: "organization", label: organizationName },
-              ]}
-              onChange={(key) => setOwner(key as SourceOwner)}
+              onChange={setOwner}
             />
           ) : null}
           {!sourcePreset ? (

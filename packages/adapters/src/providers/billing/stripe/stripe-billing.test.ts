@@ -8,7 +8,6 @@ import {
   encodeStripeForm,
   mapStripeSubscriptionStatus,
   parseStripeWebhook,
-  STRIPE_API_VERSION,
   StripeBillingProvider,
   signStripeWebhook,
   stripeBillingConfigFromEnv,
@@ -65,8 +64,7 @@ describe("Stripe billing HTTP boundary", () => {
 
     await provider.createCheckout({ customerId, seats: 4, ...urls });
     const plain = wire.requests.at(-1)!;
-    expect(STRIPE_API_VERSION).toBe("2026-09-30.endive");
-    expect(plain.headers.get("stripe-version")).toBe(STRIPE_API_VERSION);
+    expect(plain.headers.get("stripe-version")).toBe("2026-09-30.endive");
     expect(plain.form["subscription_data[billing_mode][type]"]).toBe("classic");
     expect(plain.headers.get("content-type")).toBe("application/x-www-form-urlencoded");
     expect(plain.form).toMatchObject({
@@ -313,6 +311,19 @@ describe("Stripe billing HTTP boundary", () => {
       status: "active",
       paidAt: expect.any(Date),
     });
+  });
+
+  it("finds the first paid invoice even when the newest one is a renewal", async () => {
+    const { wire, provider } = setup();
+    const { customerId } = await provider.createCustomer(owner);
+    await provider.createCheckout({ customerId, seats: 1, ...urls });
+    const subscriptionId = wire.completeCheckout(customerId);
+    const firstInvoice = wire.invoices.at(-1)!;
+    firstInvoice.status_transitions.paid_at = 1720000000;
+    wire.billPeriod(customerId, "paid");
+    await expect(provider.firstPaymentAt(subscriptionId)).resolves.toEqual(
+      new Date(1720000000 * 1000),
+    );
   });
 
   it("still counts a subscription as paid once a later charge fails and it ends", async () => {

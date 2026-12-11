@@ -3,32 +3,19 @@ import type { MessageBlock } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps } from "./executor.test-support.js";
 
 const lifecycleMocks = vi.hoisted(() => ({
   renewComputerExecutionLease: vi.fn(async () => true),
 }));
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({ ...input, fence: 7 }),
-  acquireDedicatedScreenLeaseFence: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({
-    computerId: input.computerId,
-    botId: input.botId,
-    runId: input.runId,
-    fence: 7,
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    fenced: ["screen", "run"],
+    renewComputerExecutionLease: lifecycleMocks.renewComputerExecutionLease,
   }),
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-  renewComputerExecutionLease: lifecycleMocks.renewComputerExecutionLease,
-}));
+);
 
 const TEXT_ONLY_MODEL = "deepseek/deepseek-v4-flash-0731";
 const VISION_MODEL = "openai/gpt-4o";
@@ -167,7 +154,7 @@ async function runWithModel(
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: {
       findUnique: vi.fn(async () => ({ id: "member-1" })),
       findMany: vi.fn(async () => [{ userId: "user-1" }]),
@@ -230,6 +217,9 @@ async function runWithModel(
         nextMessageSeq: 3,
       })),
     },
+    steeringMessage: {
+      findMany: vi.fn(async () => []),
+    },
     message: {
       findMany: vi.fn(async (args: { where?: { threadId?: string } }) =>
         args.where?.threadId
@@ -257,6 +247,7 @@ async function runWithModel(
     },
     secret: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
     userModelCredential: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
+    aiDataDecline: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
       findMany: vi.fn(async ({ where }: { where: { role: string } }) => {
         if (where.role !== "main") return [];
@@ -275,6 +266,7 @@ async function runWithModel(
         defaultModelId: modelId,
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
@@ -356,43 +348,40 @@ async function runWithModel(
     hooks.notificationGate.reached.resolve(undefined);
     await hooks.notificationGate.release.promise;
   });
-  const executor = createRunExecutor({
-    prisma,
-    deploymentModelKey: "fake-deployment-key",
-    runtime: { describe: () => ({ capabilities: { scripted } }), run: runtimeRun },
-    sandbox: {
-      describe: () => ({ capabilities: { graphical: Boolean(hooks?.computer) } }),
-      releaseScreen,
-      writeFile,
-      listFiles: vi.fn(async () => []),
-      readFile: vi.fn().mockRejectedValue(new Error("missing")),
-      exportWorkspace,
-    },
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    artifacts: { get },
-    events: {
-      append: vi.fn(async () => undefined),
-      finalizeRun,
-      claimSteering: vi.fn(async ({ seenIds }: { seenIds: string[] }) =>
-        hooks?.steeringBlocks && !seenIds.includes("reply-steering")
-          ? [
-              {
-                id: "reply-steering",
-                messageId: "reply",
-                text: "Here it is",
-                blocks: hooks.steeringBlocks,
-              },
-            ]
-          : [],
-      ),
-    },
-    jobs: { enqueue: vi.fn(async () => undefined) },
-    notifications: hooks?.notificationGate ? { send: notificationSend } : undefined,
-    secrets: [],
-    secretStore: { load: async () => "fake-key" },
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+  const executor = createRunExecutor(
+    executorDeps({
+      prisma,
+      deploymentModelKey: "fake-deployment-key",
+      runtime: { describe: () => ({ capabilities: { scripted } }), run: runtimeRun },
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: Boolean(hooks?.computer) } }),
+        releaseScreen,
+        writeFile,
+        listFiles: vi.fn(async () => []),
+        readFile: vi.fn().mockRejectedValue(new Error("missing")),
+        exportWorkspace,
+      },
+      artifacts: { get },
+      events: {
+        append: vi.fn(async () => undefined),
+        finalizeRun,
+        claimSteering: vi.fn(async ({ seenIds }: { seenIds: string[] }) =>
+          hooks?.steeringBlocks && !seenIds.includes("reply-steering")
+            ? [
+                {
+                  id: "reply-steering",
+                  messageId: "reply",
+                  text: "Here it is",
+                  blocks: hooks.steeringBlocks,
+                },
+              ]
+            : [],
+        ),
+      },
+      notifications: hooks?.notificationGate ? { send: notificationSend } : undefined,
+      secretStore: { load: async () => "fake-key" },
+    }),
+  );
 
   const execution = executor.continueRun(run.id, "worker-1");
   if (hooks?.runtimeGate) await hooks.runtimeGate.reached.promise;

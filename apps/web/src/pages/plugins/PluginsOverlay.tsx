@@ -12,9 +12,13 @@ import {
   addedMcpEndpoints,
   CONNECTION_CATALOG_PAGE_SIZE,
   catalogItemKey,
+  connectionSharingOrganization,
   customMcpServerInput,
   installedPluginParts,
+  installedPluginSelection,
   managedAppFor,
+  organizationOfSpace,
+  presetsOutsideCatalog,
 } from "@rakazo/core";
 import {
   Button,
@@ -30,6 +34,7 @@ import {
   Input,
   Spinner,
 } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, LayoutTemplate, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { IntegrationSetup } from "../../components/integrations/IntegrationSetup";
@@ -40,8 +45,10 @@ import type {
 import { PluginDetail, pluginSelection } from "../../components/integrations/plugin-marketplace";
 import { reachesOtherSpaces, useOwnSpaces } from "../../components/integrations/space-availability";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";
-import { rpc } from "../../lib/query/rpc";
+import { useSpaceQueries } from "../../lib/query/query";
+import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode, errorText } from "../../lib/query/user-error";
+import { useOrganizations } from "../../lib/spaces/organizations";
 import { AddMenu } from "./add-menu";
 import { ConnectorDetail } from "./connector-detail";
 import { DomainSearch, useDomainSearch } from "./domain-search";
@@ -76,6 +83,19 @@ export function PluginsOverlay({
 }) {
   const { t } = useLingui();
   const [confirmingSource, setConfirmingSource] = useState<string | null>(null);
+  const client = useSpaceRpc();
+  const boundSpaceId = useBoundSpaceId();
+  const queries = useSpaceQueries();
+  const { organizations, activeOrganizationId } = useOrganizations();
+  const me = useQuery({
+    ...queries.me.queryOptions(),
+    enabled: boundSpaceId === null,
+  }).data;
+  const organization =
+    boundSpaceId === undefined
+      ? organizations.find(({ id }) => id === activeOrganizationId)
+      : organizationOfSpace(organizations, boundSpaceId ?? me?.spaceId);
+  const organizationName = connectionSharingOrganization(organization);
   const spaceCount = useOwnSpaces().length;
   const [sourceError, setSourceError] = useState<string | null>(null);
   const sourceAction = useRef(0);
@@ -200,10 +220,7 @@ export function PluginsOverlay({
   };
 
   function installedSelection(install: CapabilityInstall): PluginSelection {
-    const entry = catalogEntries.find((row) => row.installedSource === install.source);
-    return entry
-      ? pluginSelection(entry)
-      : { source: install.source, installedSource: install.source, name: install.name };
+    return installedPluginSelection(install, catalogEntries);
   }
 
   function managedLink(selection: PluginSelection): ManagedAppLink | undefined {
@@ -214,7 +231,12 @@ export function PluginsOverlay({
       logo: item.logo,
       connected: itemConnected(item),
       connecting: pending === catalogItemKey(item),
-      onConnect: () => void connect(item),
+      onConnect: () => {
+        if (organizationName) {
+          setPlugin(null);
+          openDetail(item);
+        } else connect(item);
+      },
       onManage: () => {
         setPlugin(null);
         openDetail(item);
@@ -236,6 +258,7 @@ export function PluginsOverlay({
     pluginForApp,
     onOpenApp: openApp,
     onOpenDetail: openDetail,
+    organizationName,
     onOpenChatApp: onOpenMessaging,
   };
 
@@ -270,8 +293,17 @@ export function PluginsOverlay({
   }
 
   async function installSource() {
-    const { sourceKind, sourcePreset, sourceName, sourceUrl, credential, authType, authName } =
-      sourceForm;
+    const {
+      sourceKind,
+      sourcePreset,
+      sourceName,
+      sourceUrl,
+      credential,
+      authType,
+      authName,
+      oauthClientId,
+      oauthClientSecret,
+    } = sourceForm;
     if (!sourceKind) return;
     const name =
       sourceName.trim() ||
@@ -285,7 +317,17 @@ export function PluginsOverlay({
     try {
       // OAuth is the MCP server itself signing in, so it is saved first and then authorized.
       if (sourceKind === "mcp" && authType === "oauth") {
-        const server = await rpc.mcp.servers.create(customMcpServerInput(name, sourceUrl));
+        const trimmedClientId = oauthClientId.trim();
+        const oauthClient = trimmedClientId
+          ? {
+              clientId: trimmedClientId,
+              ...(oauthClientSecret ? { clientSecret: oauthClientSecret } : {}),
+            }
+          : undefined;
+        const server = await client.mcp.servers.create({
+          ...customMcpServerInput(name, sourceUrl),
+          ...(oauthClient ? { oauthClient } : {}),
+        });
         savedForOauth = true;
         if (action !== sourceAction.current) {
           await refresh().catch(() => undefined);
@@ -293,11 +335,14 @@ export function PluginsOverlay({
         }
         setPending(null);
         sourceForm.setCredential("");
+        sourceForm.setOauthClientId("");
+        sourceForm.setOauthClientSecret("");
+        sourceForm.setOauthClientOpen(false);
         sourceForm.setSourceKind(null);
         setView("manage");
         await refresh().catch(() => undefined);
         if (action !== sourceAction.current) return;
-        const result = await connectMcpOauth(server.id);
+        const result = await connectMcpOauth(server.id, boundSpaceId);
         await refresh().catch(() => undefined);
         if (action !== sourceAction.current) return;
         if (result === "cancelled") {
@@ -312,7 +357,7 @@ export function PluginsOverlay({
         authType === "header"
           ? { type: "header" as const, name: authName.trim() }
           : { type: authType === "bearer" ? ("bearer" as const) : ("none" as const) };
-      await rpc.capabilities.install({
+      await client.capabilities.install({
         kind: sourceKind,
         name,
         source: sourceUrl.trim(),
@@ -358,7 +403,7 @@ export function PluginsOverlay({
     setOauthError(null);
     sourceAction.current += 1;
     try {
-      await rpc.capabilities.remove({ id: install.id });
+      await client.capabilities.remove({ id: install.id });
       await updateIntegrations((current) => ({
         ...current,
         sources: current.sources.filter((source) => source.id !== install.id),
@@ -456,7 +501,7 @@ export function PluginsOverlay({
                 </Button>
               ) : null}
               <AddMenu
-                presets={sourcePresets}
+                presets={presetsOutsideCatalog(sourcePresets, catalog)}
                 onGithub={() => openAddView("github")}
                 onSource={beginSource}
                 onBrowseMcp={() => openAddView("browseMcp")}
@@ -578,7 +623,7 @@ export function PluginsOverlay({
 
           {plugin ? (
             <PluginDetail
-              key={plugin.installedSource}
+              key={plugin.installId ?? plugin.installedSource}
               selection={plugin}
               installs={pluginInstalls}
               servers={mcpServers}
@@ -590,7 +635,9 @@ export function PluginsOverlay({
             />
           ) : detailItem ? (
             <ConnectorDetail
+              key={catalogItemKey(detailItem)}
               item={detailItem}
+              organizationName={organizationName}
               state={state}
               onBack={closeDetail}
               onOpenChatApp={onOpenMessaging}

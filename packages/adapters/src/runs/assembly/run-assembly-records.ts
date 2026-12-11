@@ -1,23 +1,36 @@
-import type { SemanticMemoryProvider } from "@rakazo/adapter-kit";
-import { hasLab, resolveLabs } from "@rakazo/contracts";
+import type { AgentRunModel, SemanticMemoryProvider } from "@rakazo/adapter-kit";
+import {
+  commandVariableName,
+  hasLab,
+  resolveLabs,
+  spaceToolAllowed,
+  spaceToolKey,
+} from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@rakazo/core";
 import {
+  connectionListIn,
   effectiveMemoryScope,
   expireRunToolQuestions,
+  isPrivateBot,
   loadRunHistoryMessages,
   loadRunTurnState,
+  ModelLockedError,
+  privateMemberOfRun,
   readMessageBlocks,
+  readSpacePolicy,
   teamChatRunFromOwner,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { cloudAgentForActor } from "../../cloud-agents/cloud-agent-service.js";
 import { screenLeaseIdForRun } from "../../computers/computer-lifecycle.js";
 import {
-  computerCheckpointResolver,
   isLostPinnedModel,
   PINNED_COMPUTER_MODEL_LOST_RUN_ERROR,
+  turnCheckpointModelResolver,
 } from "../../computers/computer-model-settings.js";
+import { privateChatComputer } from "../../computers/member-computers.js";
 import { formatAgentEnvironmentInstruction } from "../../computers/sandbox/agent-environment.prompt.js";
+import { credentialProxyInstruction } from "../../credential-proxy/credential-proxy.prompt.js";
 import {
   connectedContext,
   loadLivePlugins,
@@ -35,10 +48,14 @@ import { loadPurchaseRedactions } from "../../payments/purchase-service.js";
 import {
   mergeConnectedPlugins,
   needsLivePluginSync,
+  personalComposioConnections,
 } from "../../providers/integration/composio/composio-connector.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { LEGACY_HISTORY_WINDOW_SIZE } from "../../runtime/context/history-compaction.js";
-import { restoreComputerModels } from "../../runtime/pi/tools/pi-runtime-computer-mode.js";
+import {
+  restoreComputerModels,
+  restoreTurnModel,
+} from "../../runtime/pi/tools/pi-runtime-computer-mode.js";
 import {
   loadCommandVariables,
   loadLoginPasswordRedactions,
@@ -54,14 +71,12 @@ import {
   RunOriginUnauthorizedError,
 } from "../lifecycle/run-origin.js";
 import { runReplaysToolHistory } from "../turn/tool-step-calls.js";
-import { restoreTurnCheckpoint } from "../turn/turn-checkpoint.js";
 import type { HistoryReach } from "./run-instructions.prompt.js";
 
 export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold) {
   const { resolveConnectedModel } = services;
   const { deps, run, secrets: runSecrets } = hold;
-  // A saved computer turn owns both identities. Resolve them before consulting
-  // today's main selection, whose connection may have changed while paused.
+  // The checkpoint can pin accounts independently of the current model settings.
   let saved: Awaited<ReturnType<typeof loadRunTurnState>> | undefined;
   let checkpointLoadError: Error | undefined;
   try {
@@ -87,27 +102,27 @@ export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold
       connectionId,
     );
   const checkpointIdentity = { provider: run.modelProvider ?? "", id: run.modelId ?? "" };
-  const checkpointModelResolver = computerCheckpointResolver(
+  const checkpointModelResolver = turnCheckpointModelResolver(
     turnCheckpoint,
     checkpointIdentity,
     resolveCheckpointModel,
   );
-  const savedComputerMode = checkpointModelResolver
-    ? restoreTurnCheckpoint(turnCheckpoint!, checkpointIdentity).computerMode
-    : undefined;
-  let pinnedComputerModels: Awaited<ReturnType<typeof restoreComputerModels>> | undefined;
-  let pinnedComputerFailure: string | undefined;
-  if (savedComputerMode) {
+  const { computerMode: savedComputerMode, backupModel: savedBackup } =
+    checkpointModelResolver?.checkpoint ?? {};
+  let pinnedTurnModels: { main: AgentRunModel; computer?: AgentRunModel } | undefined;
+  let pinnedTurnFailure: string | undefined;
+  if (savedComputerMode || savedBackup) {
     try {
-      pinnedComputerModels = await restoreComputerModels(
-        { resolveFallbackModel: checkpointModelResolver },
-        savedComputerMode,
-      );
+      const resolver = { resolveFallbackModel: checkpointModelResolver };
+      if (savedComputerMode)
+        pinnedTurnModels = await restoreComputerModels(resolver, savedComputerMode);
+      else if (savedBackup)
+        pinnedTurnModels = { main: await restoreTurnModel(resolver, savedBackup) };
     } catch (error) {
       const unlisted = error instanceof Error && error.message === UNKNOWN_PROVIDER_MODEL;
       // A paused turn whose model or account is gone cannot resume; retrying will not help.
       if (isLostPinnedModel(error))
-        pinnedComputerFailure = unlisted
+        pinnedTurnFailure = unlisted
           ? new PausedTurnModelUnlistedError().message
           : PINNED_COMPUTER_MODEL_LOST_RUN_ERROR;
       // A failed catalog read reports this too, so setup tries again before giving up.
@@ -123,8 +138,8 @@ export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold
     resolveCheckpointModel,
     checkpointModelResolver,
     savedComputerMode,
-    pinnedComputerModels,
-    pinnedComputerFailure,
+    pinnedTurnModels,
+    pinnedTurnFailure,
   };
 }
 
@@ -150,14 +165,31 @@ export function runHistoryReach(run: {
   return run.routine.inChat ? "all" : "recent";
 }
 
+/** A routine tracks items only in its bot's own chat: the shared one or a member's private one. */
+export function tracksRoutineItemsIn(
+  thread: {
+    botId: string | null;
+    memberBotId: string | null;
+    groupId: string | null;
+    externalConversationId: string | null;
+  },
+  botId: string,
+): boolean {
+  return (
+    !thread.groupId &&
+    !thread.externalConversationId &&
+    (thread.botId ?? thread.memberBotId) === botId
+  );
+}
+
 export async function loadRunRecords(
   services: RunExecutorServices,
   hold: RunHold,
   parts: { saved: SavedTurn },
 ) {
-  const { contextStrategy } = services;
+  const { contextStrategy, credentialProxy } = services;
   const { deps, run, secrets: runSecrets } = hold;
-  const { pinnedComputerModels } = parts.saved;
+  const { pinnedTurnModels } = parts.saved;
   const origin = await loadRunOrigin(deps.prisma, run);
   if (isDelegatedRun(run.trigger) && run.delegatedFromRunId && !origin)
     throw new RunOriginUnauthorizedError();
@@ -183,6 +215,11 @@ export async function loadRunRecords(
   // A routine the owner let use their computer reads only its own prompt.
   const ownerComputerRoutine = await routineRunUsesOwnerComputer(deps.prisma, run);
   const historyReach = ownerComputerRoutine ? "none" : runHistoryReach(run);
+  // Skip fetching and decrypting toolHistory whenever the trigger or channel already rules out replay.
+  const mayReplayToolHistory = runReplaysToolHistory(run.trigger, {
+    fromUser: true,
+    nonOwnerChat: (isDelegatedRun(run.trigger) && !origin) || messagingChannelRun,
+  });
   const [
     { bot, ownerLabs },
     thread,
@@ -217,9 +254,8 @@ export async function loadRunRecords(
       })),
     deps.prisma.thread.findUniqueOrThrow({
       where: { id: run.threadId },
-      include: {
-        space: { select: { _count: { select: { memberships: true } } } },
-      },
+      // Two members are enough to tell a shared Space from a personal one.
+      include: { space: { select: { memberships: { select: { id: true }, take: 2 } } } },
     }),
     loadRunHistoryMessages(
       deps.prisma,
@@ -239,27 +275,35 @@ export async function loadRunRecords(
       run.trigger === "routine" && run.routineId
         ? {
             routineId: run.routineId,
+            // Keep recent owner decisions visible even when scheduled reports fill the window.
+            ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
             earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
           }
         : undefined,
+      { includeToolHistory: mayReplayToolHistory },
     ),
     run.trigger === "bot_message"
       ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
       : Promise.resolve(undefined),
     deps.prisma.task.findUniqueOrThrow({ where: { id: run.taskId } }),
-    deps.prisma.connection.findMany({
-      where: { userId: run.userId, spaceId: run.spaceId },
-      select: {
-        id: true,
-        connectorId: true,
-        provider: true,
-        providerRef: true,
-        displayName: true,
-        status: true,
-        updatedAt: true,
-      },
-    }),
-    pinnedComputerModels ? Promise.resolve(null) : resolveMemberMainModel(deps, run),
+    connectionListIn(deps.prisma, run).then((where) =>
+      deps.prisma.connection.findMany({
+        where,
+        // This order feeds the system prompt and must survive updates to the same rows.
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          organizationId: true,
+          connectorId: true,
+          provider: true,
+          providerRef: true,
+          displayName: true,
+          status: true,
+          updatedAt: true,
+        },
+      }),
+    ),
+    pinnedTurnModels ? Promise.resolve(null) : resolveMemberMainModel(deps, run),
     deps.prisma.deploymentSettings.findUnique({
       where: { id: "default" },
     }),
@@ -290,11 +334,24 @@ export async function loadRunRecords(
           sourceClientNonce: messagingSource?.clientNonce,
         }))
       : false);
+  const routineItems =
+    run.trigger === "routine" &&
+    run.routineId &&
+    run.routine?.rememberItems &&
+    !run.routine.computerPromptHash &&
+    !ownerComputerRoutine &&
+    !nonOwnerChatRun &&
+    tracksRoutineItemsIn(conversationThread, run.botId)
+      ? { routineId: run.routineId, spaceId: run.spaceId, botId: run.botId, userId: run.userId }
+      : undefined;
   const replaysToolHistory = runReplaysToolHistory(run.trigger, {
     fromUser: messages.find((message) => message.id === run.sourceMessageId)?.role === "user",
     nonOwnerChat: nonOwnerChatRun,
   });
-  const ticketBoardEnabled = hasLab(resolveLabs(ownerLabs, deps.deploymentLabs), "board");
+  const effectiveLabs = resolveLabs(ownerLabs, deps.deploymentLabs);
+  const ticketBoardEnabled = hasLab(effectiveLabs, "board");
+  const calendarEnabled = hasLab(effectiveLabs, "calendar");
+  const collectionsEnabled = hasLab(effectiveLabs, "collections");
   const historySearchBeforeSeq =
     contextStrategy !== "current" && conversationRun.sourceMessageId
       ? (messages.find((message) => message.id === conversationRun.sourceMessageId)?.seq ??
@@ -321,22 +378,52 @@ export async function loadRunRecords(
   const agentEnvironmentInstruction = formatAgentEnvironmentInstruction(
     initialBotCommandEnvironment,
   );
-  // modelPinned distinguishes the captured choice from an attempt's recorded model.
-  const modelChoice = runModelChoice(run, bot);
+  // For a Linux shell, which goes through the credential proxy when the vault gives this bot one.
+  const shellProxyInstruction =
+    credentialProxy &&
+    initialBotCommandEnvironment[commandVariableName(credentialProxy.credentialName)]
+      ? credentialProxyInstruction(credentialProxy.displayName)
+      : undefined;
+  const policy = await readSpacePolicy(deps.prisma, run.spaceId);
+  // modelPinned distinguishes the captured choice from an attempt's recorded model. A model the
+  // Space locks wins over both, keeping the bot's thinking level unless it was for another model.
+  const ownChoice = runModelChoice(run, bot);
+  const modelChoice = policy.model
+    ? {
+        modelProvider: policy.model.provider,
+        modelId: policy.model.modelId,
+        thinkingLevel:
+          !ownChoice.modelProvider ||
+          (ownChoice.modelProvider === policy.model.provider &&
+            ownChoice.modelId === policy.model.modelId)
+            ? ownChoice.thinkingLevel
+            : null,
+      }
+    : ownChoice;
   const hasModelOverride = Boolean(modelChoice.modelProvider && modelChoice.modelId);
-  const overrideCredential =
-    !pinnedComputerModels && hasModelOverride && modelChoice.modelProvider
-      ? await findConnectedModelCredential(
+  const [overrideCredential, privateMemberUserId] = await Promise.all([
+    !pinnedTurnModels && hasModelOverride && modelChoice.modelProvider
+      ? findConnectedModelCredential(
           deps.prisma,
           deps.secretStore,
           run,
           modelChoice.modelProvider,
           modelChoice.modelId,
+          { preferredCredentialId: modelChoice.modelCredentialId },
         )
-      : null;
+      : Promise.resolve(null),
+    privateMemberOfRun(deps.prisma, run, thread),
+  ]);
+  const memberComputer = privateMemberUserId
+    ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
+    : undefined;
   return {
+    privateMemberUserId,
+    // A private bot's shared computer is off for every chat; a private chat's run gets its member's own.
+    computerOff: !memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot)),
     historyReach,
     ownerComputerRoutine,
+    routineItems,
     origin,
     conversationRun,
     conversationThread,
@@ -344,23 +431,40 @@ export async function loadRunRecords(
     channelId,
     messagingChannelRun,
     unknownChannelSourceId,
-    bot,
+    bot: memberComputer ? { ...bot, computerId: memberComputer.id, computer: memberComputer } : bot,
     thread,
     messages,
     peerMessage,
     task,
-    storedConnections,
+    storedConnections: storedConnections.filter((row) =>
+      spaceToolAllowed(policy.allowedTools, [spaceToolKey("app", row.provider)]),
+    ),
     main,
     settings,
     configuredMemory,
-    savedSkills,
+    // A member's private skills reach only their own private chat.
+    savedSkills: savedSkills.filter(
+      (skill) => !skill.memberUserId || skill.memberUserId === privateMemberUserId,
+    ),
     agentSkills,
     nonOwnerChatRun,
     replaysToolHistory,
     ticketBoardEnabled,
+    calendarEnabled,
+    collectionsEnabled,
     historySearchBeforeSeq,
     agentEnvironmentInstruction,
+    shellProxyInstruction,
     modelChoice,
+    modelLocked: Boolean(policy.model),
+    // A saved turn can't switch models midway, so a lock set since it started ends it.
+    lockedTurnError:
+      policy.model &&
+      pinnedTurnModels &&
+      (pinnedTurnModels.main.provider !== policy.model.provider ||
+        pinnedTurnModels.main.id !== policy.model.modelId)
+        ? new ModelLockedError().message
+        : undefined,
     overrideCredential,
   };
 }
@@ -374,7 +478,7 @@ export async function connectRun(
 ) {
   const { executorDeps } = services;
   const { deps, run, runId, fence, computerLease, lease } = hold;
-  const { bot, configuredMemory, storedConnections, thread } = parts.records;
+  const { bot, configuredMemory, privateMemberUserId, storedConnections, thread } = parts.records;
   const runAbortController = new AbortController();
   hold.abort.controller = runAbortController;
   if (!lease.valid) runAbortController.abort();
@@ -382,9 +486,7 @@ export async function connectRun(
   const onShutdown = () => runAbortController?.abort(deps.shutdownSignal?.reason);
   deps.shutdownSignal?.addEventListener("abort", onShutdown);
   hold.detachShutdown = () => deps.shutdownSignal?.removeEventListener("abort", onShutdown);
-  const composioRows = storedConnections.filter(
-    (connection) => connection.connectorId === "composio",
-  );
+  const composioRows = personalComposioConnections(storedConnections);
   let liveSlugs: string[] = [];
   if (needsLivePluginSync(composioRows)) {
     const listing = await loadLivePlugins(deps.listConnectedPlugins, run.userId);
@@ -411,12 +513,14 @@ export async function connectRun(
     screenLeaseId: screenLeaseIdForRun(computerLease, runId, fence),
     signal: runAbortController.signal,
     ...connectedContext(connectedPlugins),
-    connectedProviders: connectedComposio.map((row) => row.provider),
   };
   const memoryScope = configuredMemory
     ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
     : null;
-  const semanticMemory: SemanticMemoryProvider | null = configuredMemory?.provider ?? null;
+  // A member's private chat sends nothing to the Space's outside memory connection.
+  const semanticMemory: SemanticMemoryProvider | null = privateMemberUserId
+    ? null
+    : (configuredMemory?.provider ?? null);
 
   await deps.events.append({
     spaceId: run.spaceId,

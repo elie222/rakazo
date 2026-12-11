@@ -218,7 +218,21 @@ export class FakeComposioClient implements ComposioClient {
   private githubReleases: EmulatedGithubRelease[] = [...DEFAULT_RAKAZO_EMULATED_RELEASES];
   private nextId = 0;
 
-  constructor(private readonly directory: readonly ToolkitDirectoryEntry[] = DEFAULT_DIRECTORY) {}
+  private readonly directory: readonly ToolkitDirectoryEntry[];
+
+  /** `logoFor` answers an app's artwork by its slug in lower case; the others keep none. */
+  constructor(
+    directory: readonly ToolkitDirectoryEntry[] = DEFAULT_DIRECTORY,
+    options: { logoFor?: (slug: string) => string | undefined } = {},
+  ) {
+    const { logoFor } = options;
+    this.directory = logoFor
+      ? directory.map((entry) => ({
+          ...entry,
+          logo: logoFor(entry.slug.toLowerCase()) ?? entry.logo,
+        }))
+      : directory;
+  }
 
   readonly sessions = {
     use: async (sessionId: string): Promise<ComposioSession> => {
@@ -230,6 +244,22 @@ export class FakeComposioClient implements ComposioClient {
 
   getClient(): ReturnType<ComposioClient["getClient"]> {
     return {
+      toolkits: {
+        list: async ({ limit, cursor }) => {
+          const offset = Number(cursor ?? 0);
+          const end = offset + limit;
+          return {
+            items: this.directory.slice(offset, end).map((entry) => ({
+              slug: entry.slug,
+              meta: { description: entry.description },
+              no_auth: entry.noAuth,
+              composio_managed_auth_schemes:
+                entry.needsSignInSetup || entry.noAuth ? [] : ["OAUTH2"],
+            })),
+            next_cursor: end < this.directory.length ? String(end) : null,
+          };
+        },
+      },
       tools: {
         list: async (query) => {
           const tools = toolsFor(query.toolkit_slug.toUpperCase());
@@ -239,6 +269,13 @@ export class FakeComposioClient implements ComposioClient {
             items: tools.slice(offset, end),
             next_cursor: end < tools.length ? String(end) : null,
           };
+        },
+        retrieve: async (slug) => {
+          const tool = toolsFor(slug.split("_")[0] ?? "").find(
+            (candidate) => candidate.type === "function" && candidate.function.name === slug,
+          );
+          if (!tool) throw Object.assign(new Error(`Tool ${slug} not found`), { status: 404 });
+          return tool;
         },
       },
     };
@@ -288,15 +325,6 @@ export class FakeComposioClient implements ComposioClient {
     },
   };
 
-  readonly toolkits: ComposioClient["toolkits"] = {
-    get: async () =>
-      this.directory.map((entry) => ({
-        slug: entry.slug,
-        noAuth: entry.noAuth,
-        composioManagedAuthSchemes: entry.needsSignInSetup || entry.noAuth ? [] : ["OAUTH2"],
-      })),
-  };
-
   readonly authConfigs: ComposioClient["authConfigs"] = {
     list: async () => ({ items: [], nextCursor: null }),
   };
@@ -331,6 +359,9 @@ export class FakeComposioClient implements ComposioClient {
           return refused(`Toolkit for ${tool} is not enabled in this session`);
         }
         const pinned = toolkit ? (config.connectedAccounts?.[toolkit] ?? []) : [];
+        if (options?.account && config.multiAccount?.enable !== true) {
+          return refused("The 'account' parameter is not supported for this project");
+        }
         if (options?.account && !pinned.includes(options.account)) {
           return refused(`Account ${options.account} is not available in this session`);
         }

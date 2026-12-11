@@ -1,7 +1,7 @@
 import type { AdapterContext, ConnectorTool } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected } from "@rakazo/adapter-kit";
-import type { McpServer, PrismaClient } from "@rakazo/db";
-import { mcpServerIn } from "@rakazo/db";
+import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
+import { usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
   CloudAgentActor,
@@ -50,19 +50,21 @@ export class T3CodeConnections implements UserCloudAgents {
   ) {
     const servers = await this.prisma.mcpServer.findMany({
       where: {
-        ...usable(actor),
         secretId: { not: null },
-        // The same per-agent access the server's own tools follow.
-        ...(botIds && {
-          AND: [
-            {
-              OR: [
-                { allBots: true },
-                { assignments: { some: { botId: { in: botIds }, spaceId: actor.spaceId } } },
-              ],
-            },
-          ],
-        }),
+        AND: [
+          await this.usable(actor),
+          // The same per-agent access the server's own tools follow.
+          ...(botIds
+            ? [
+                {
+                  OR: [
+                    { allBots: true },
+                    { assignments: { some: { botId: { in: botIds }, spaceId: actor.spaceId } } },
+                  ],
+                },
+              ]
+            : []),
+        ],
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
@@ -92,7 +94,7 @@ export class T3CodeConnections implements UserCloudAgents {
   ): Promise<CloudAgentConnection | null> {
     if (!key.startsWith(USER_CLOUD_AGENT_KEY_PREFIX)) return null;
     const server = await this.prisma.mcpServer.findFirst({
-      where: { id: key.slice(USER_CLOUD_AGENT_KEY_PREFIX.length), ...usable(actor) },
+      where: { id: key.slice(USER_CLOUD_AGENT_KEY_PREFIX.length), ...(await this.usable(actor)) },
     });
     if (
       actor.botIds &&
@@ -190,7 +192,7 @@ export class T3CodeConnections implements UserCloudAgents {
   private async authorized(serverId: string, actor: CloudAgentActor, botIds: string[]) {
     if (!botIds.length) return false;
     const server = await this.prisma.mcpServer.findFirst({
-      where: { id: serverId, ...usable(actor) },
+      where: { id: serverId, ...(await this.usable(actor)) },
       include: {
         assignments: {
           where: { botId: { in: botIds }, userId: actor.userId, spaceId: actor.spaceId },
@@ -206,6 +208,11 @@ export class T3CodeConnections implements UserCloudAgents {
           return Object.keys(PROTOCOL).every((tool) => mcpToolAllowed(assignment, tool));
         }),
     );
+  }
+
+  /** A server the Space doesn't allow is as gone as a removed one: its agents take no more work. */
+  private async usable(actor: CloudAgentActor): Promise<Prisma.McpServerWhereInput> {
+    return { endpoint: { not: null }, AND: [await usableMcpServerIn(this.prisma, actor)] };
   }
 
   private fingerprint(server: McpServer, token: string): Promise<boolean> {
@@ -245,10 +252,6 @@ function sameUrl(a: string | undefined, b: string | null) {
     }
   };
   return a !== undefined && b !== null && normal(a) === normal(b);
-}
-
-function usable(actor: CloudAgentActor) {
-  return { enabled: true, endpoint: { not: null }, ...mcpServerIn(actor) };
 }
 
 // Representative calls cover both launch paths and the model-selection retry. This is

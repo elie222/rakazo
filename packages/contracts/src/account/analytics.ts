@@ -5,7 +5,13 @@ import {
   ByokTierSchema,
 } from "../billing/billing.js";
 import { RUN_ERROR_KINDS, RunTriggerSchema } from "../runs/runs.js";
-import { SIGNUP_SURVEY_TEAM_SIZES, SIGNUP_SURVEY_USES } from "./me.js";
+import {
+  SIGNUP_SURVEY_REASON_MAX,
+  SIGNUP_SURVEY_SOURCE_MAX,
+  SIGNUP_SURVEY_TEAM_SIZES,
+  SIGNUP_SURVEY_USES,
+} from "./me.js";
+import { OnboardingChecklistStepIdSchema } from "./onboarding-checklist.js";
 import { SignupAttribution } from "./signup-attribution.js";
 
 // Explicitly validated fields only: this is also the final allowlist at the external boundary.
@@ -122,10 +128,31 @@ const planTerms = {
   amountCents: z.number().int().positive(),
 };
 /**
+ * The billing provider's id for the paying organization's customer, so billing data joins to the
+ * owner's pseudonymous analytics person. Never an email or a name.
+ */
+export const AnalyticsBillingCustomerId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+const billing = { ...planTerms, billingCustomerId: AnalyticsBillingCustomerId };
+/** How a trial ended: its first charge paid, failed and awaiting payment, or stopped without one. */
+export const AnalyticsTrialOutcome = z.enum(["paid", "payment_failed", "cancelled"]);
+export type AnalyticsTrialOutcome = z.infer<typeof AnalyticsTrialOutcome>;
+/** Properties set on a person rather than on one event. */
+export const AnalyticsPersonProperties = z
+  .object({
+    billingCustomerId: AnalyticsBillingCustomerId.optional(),
+    signupSurveyReason: z.string().min(1).max(SIGNUP_SURVEY_REASON_MAX).optional(),
+    signupSurveySource: z.string().min(1).max(SIGNUP_SURVEY_SOURCE_MAX).optional(),
+  })
+  .strict()
+  .refine((properties) => Object.keys(properties).length > 0, {
+    message: "At least one person property is required",
+  });
+export type AnalyticsPersonProperties = z.infer<typeof AnalyticsPersonProperties>;
+/**
  * The mails of a person's lifecycle sequence. One job sends each, no two within a day of each
  * other, and each at most once per person.
  */
-export const LIFECYCLE_EMAIL_KINDS = ["model-connection", "agent-import"] as const;
+export const LIFECYCLE_EMAIL_KINDS = ["model-credit", "agent-import"] as const;
 export const LifecycleEmailKind = z.enum(LIFECYCLE_EMAIL_KINDS);
 export type LifecycleEmailKind = z.infer<typeof LifecycleEmailKind>;
 
@@ -200,26 +227,68 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
       action: z.enum(["reset", "recover"]),
     })
     .strict(),
-  // Only the fixed choices; free-text answers stay in the database.
+  // Free-text fields have email addresses redacted via signupSurveyAnalyticsText.
+  // Named surveySource because the collector reserves source: "product".
   z
     .object({
       name: z.literal("signup_survey_answered"),
       skipped: z.boolean(),
       use: z.enum(SIGNUP_SURVEY_USES).optional(),
       teamSize: z.enum(SIGNUP_SURVEY_TEAM_SIZES).optional(),
+      reason: z.string().min(1).max(SIGNUP_SURVEY_REASON_MAX).optional(),
+      surveySource: z.string().min(1).max(SIGNUP_SURVEY_SOURCE_MAX).optional(),
     })
     .strict(),
   z.object({ name: z.literal("checkout_opened"), ...planTerms }).strict(),
-  z.object({ name: z.literal("subscription_started"), ...planTerms, trial: z.boolean() }).strict(),
-  // A trial's end: its first payment, or access lost without one. A failed first charge that is
-  // settled later reports again as converted, so a subscription converted if any report says so.
-  z.object({ name: z.literal("trial_ended"), ...planTerms, converted: z.boolean() }).strict(),
+  z.object({ name: z.literal("subscription_started"), ...billing, trial: z.boolean() }).strict(),
+  z
+    .object({
+      name: z.literal("subscription_first_paid"),
+      ...billing,
+      paymentDateEstimated: z.literal(true).optional(),
+    })
+    .strict(),
+  // Once per trial: converted only when its first charge was paid.
+  z
+    .object({
+      name: z.literal("trial_ended"),
+      ...billing,
+      converted: z.boolean(),
+      outcome: AnalyticsTrialOutcome,
+    })
+    .strict(),
+  // A trial that ended on a failed first charge, paid later. Its trial_ended stays unconverted.
+  z.object({ name: z.literal("payment_recovered"), ...billing }).strict(),
   // Which lifecycle mail went out; never the address or the person.
   z.object({ name: z.literal("lifecycle_email_sent"), email: LifecycleEmailKind }).strict(),
+  // An own-key plan's owner was given the one-time model credit, and a model call first spent it.
+  z.object({ name: z.literal("model_credit_granted") }).strict(),
+  z.object({ name: z.literal("model_credit_grant_spent") }).strict(),
+  // How a person answered an onboarding opener card; never the answer text.
+  z
+    .object({
+      name: z.literal("onboarding_opener_answered"),
+      opener: z.enum(["intro_ask", "focus_choice"]),
+      method: z.enum(["option", "freeform", "dismissed"]),
+      optionId: z
+        .string()
+        .regex(/^[a-z0-9_-]{1,32}$/)
+        .optional(),
+    })
+    .strict(),
+  // A getting-started milestone was credited on Cloud.
+  z
+    .object({
+      name: z.literal("onboarding_checklist_reward_granted"),
+      step: OnboardingChecklistStepIdSchema,
+      rewardCents: z.number().int().positive(),
+    })
+    .strict(),
   // Only the fixed reason; the comment stays in the database.
   z
     .object({
       name: z.literal("subscription_cancel_feedback"),
+      billingCustomerId: AnalyticsBillingCustomerId,
       reason: z.enum(BILLING_CANCELLATION_REASONS).optional(),
       commented: z.boolean(),
     })

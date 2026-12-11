@@ -31,11 +31,6 @@ const state = vi.hoisted(() => ({
   options: {} as { headerRight?: () => ReactNode; title?: string },
 }));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
-vi.mock("expo-secure-store", () => ({
-  getItem: () => null,
-  getItemAsync: async () => null,
-  setItemAsync: async () => {},
-}));
 vi.mock("../inbox/activity", () => ({ formatActivityRelativeTime: () => "now" }));
 vi.mock("../notifications/live-notifications", () => ({}));
 vi.mock("expo-router", () => ({
@@ -91,7 +86,10 @@ vi.mock("react-native", () => {
     Image: component,
     FlatList: component,
     ActivityIndicator: () => null,
-    Platform: { OS: "android" },
+    Platform: {
+      OS: "android",
+      select: <T,>(values: { android?: T; default?: T }) => values.android ?? values.default,
+    },
     StyleSheet: { create: (value: unknown) => value },
     Alert: { alert: state.alert },
   };
@@ -129,6 +127,7 @@ vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
   useThemedStyles: () => ({}),
 }));
@@ -327,6 +326,35 @@ it("does not load the artifact the route left", async () => {
     slow.resolve({ id: "a", name: "a", mimeType: state.mimeType, contentBase64: "" }),
   );
   expect(state.options.title).toBe("b");
+});
+
+it("loads the artifact again from Retry after its content fails", async () => {
+  state.getArtifact.mockRejectedValueOnce(new Error("Offline"));
+  await act(async () => root.render(createElement(ArtifactDetail)));
+  const retry = await vi.waitFor(async () => {
+    await act(async () => flush());
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Retry"]');
+    expect(button).not.toBeNull();
+    return button!;
+  });
+  await act(async () => retry.click());
+  await vi.waitFor(async () => {
+    await act(async () => flush());
+    expect(state.options.title).toBe("a");
+  });
+  expect(container.querySelector('button[aria-label="Retry"]')).toBeNull();
+});
+
+it("offers no retry for an artifact that is gone", async () => {
+  state.listVersions.mockRejectedValue(
+    Object.assign(new Error("Artifact not found"), { status: 404, code: "NOT_FOUND" }),
+  );
+  await act(async () => root.render(createElement(ArtifactDetail)));
+  await vi.waitFor(async () => {
+    await act(async () => flush());
+    expect(container.textContent).toContain("Artifact not found");
+  });
+  expect(container.querySelector('button[aria-label="Retry"]')).toBeNull();
 });
 
 it("keeps the preview after a failed focus refresh without re-downloading it", async () => {

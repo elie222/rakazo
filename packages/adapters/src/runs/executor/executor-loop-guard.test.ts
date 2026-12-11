@@ -2,18 +2,16 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { isLoopGuardStopText, MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS } from "../turn/tool-loop.js";
+import { fakePrisma } from "./executor.test-support.js";
 
 const provisionComputer = vi.hoisted(() => vi.fn());
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async () => null,
-  provisionComputer,
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    provisionComputer,
+  }),
+);
 
 const REFUSAL =
   "computer_act accepts at most 24 actions but got 30; none ran. Send the first 24 or fewer now, then the rest in a separate call.";
@@ -128,17 +126,6 @@ async function runLoop(
     leaseExpiresAt: null as Date | null,
     wakeAt: null as Date | null,
   };
-  const empty = {
-    findMany: async () => [],
-    findFirst: async () => null,
-    findUnique: async () => null,
-    count: async () => 0,
-    updateMany: async () => ({ count: 0 }),
-    createMany: async () => ({ count: 0 }),
-    create: async () => ({}),
-    upsert: async () => ({}),
-    update: async () => ({}),
-  };
   // The run records each computer action as an effect so a crashed one is never replayed.
   type Effect = { id: string; status: string; idempotencyKey?: string } & Record<string, unknown>;
   const effects: Effect[] = [];
@@ -182,8 +169,6 @@ async function runLoop(
       findMany: vi.fn(async () => answeredMessageIds.map((messageId) => ({ messageId }))),
     },
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
-    $transaction: async (work: unknown): Promise<unknown> =>
-      typeof work === "function" ? work(proxied) : Promise.all(work as unknown[]),
     run: {
       findUnique: vi.fn(async () => run),
       findUniqueOrThrow: vi.fn(async () => run),
@@ -242,6 +227,7 @@ async function runLoop(
         historyCompactedUpToSeq: null,
         nextMessageSeq: 2,
       })),
+      update: vi.fn(async () => ({})),
     },
     message: {
       findMany: vi.fn(async () => [
@@ -282,19 +268,7 @@ async function runLoop(
       })),
     },
   };
-  // Models and methods the run touches but this test does not care about behave as empty tables.
-  const table = (model: object) =>
-    new Proxy(model, {
-      get: (target, key) => (key in target ? target[key as keyof typeof target] : emptyMethod(key)),
-    });
-  const emptyMethod = (key: string | symbol) =>
-    empty[key as keyof typeof empty] ?? (async () => ({}));
-  const proxied: object = new Proxy(prisma, {
-    get: (target, key) =>
-      typeof key === "string" && key.startsWith("$") && !(key in target)
-        ? async () => []
-        : table(key in target ? target[key as keyof typeof target] : empty),
-  });
+  const proxied = fakePrisma(prisma);
   const act = vi.fn(async (_computer: unknown, request: { actions: unknown[] }) => ({
     completed: request.actions.length,
   }));

@@ -1,9 +1,16 @@
 import type { ConnectorTool, SemanticMemoryProvider } from "@rakazo/adapter-kit";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
 import { memoryTools } from "../runs/tools/run-tools-memory.js";
-import { appendMemoryFact, editMemory, selectMemoryTools } from "./memory-tools.js";
+import { builtinAgentTools } from "../tools/builtin.tool-definition.js";
+import {
+  appendMemoryFact,
+  droppedQuotes,
+  editMemory,
+  readMemoryArchiveEntries,
+  selectMemoryTools,
+} from "./memory-tools.js";
 
 function tool(name: string): ConnectorTool {
   return { name, description: name, inputSchema: { type: "object", properties: {} } };
@@ -60,6 +67,7 @@ describe("reflect_memory", () => {
   function reflectWith(reflect: SemanticMemoryProvider["reflect"]) {
     const context = { operationId: "op-1" };
     const ctx = {
+      secrets: [],
       bot: { id: "bot-1" },
       context,
       runId: "run-1",
@@ -77,7 +85,7 @@ describe("reflect_memory", () => {
 
     expect(ctx.state.tainted).toBe(true);
     expect(reflect).toHaveBeenCalledWith(
-      { query: "What does the user prefer?", botId: "bot-1" },
+      { query: "What does the user prefer?", botId: "bot-1", scope: "shared" },
       context,
     );
   });
@@ -104,6 +112,7 @@ describe("recall_memory", () => {
   async function recallWith(value: Array<{ memory: string; score: number; external?: true }>) {
     const ctx = {
       runId: "run-1",
+      secrets: [],
       bot: { id: "bot-1" },
       thread: { historyCompactedUpToSeq: null, historyCompactionGeneration: 0 },
       context: { operationId: "op-1" },
@@ -249,6 +258,18 @@ describe("editMemory", () => {
     });
   });
 
+  it("matches old_text and saves content copied from the escaped memory in the prompt", () => {
+    const doc = "- Alert when load > 3 for <api> & <db>\n- Likes tea\n";
+    expect(
+      editMemory(doc, [
+        replace(
+          "load &gt; 3 for &lt;api&gt; &amp; &lt;db&gt;",
+          "- Alert when load &gt; 4 for &lt;api&gt;",
+        ),
+      ]),
+    ).toEqual({ content: "- Alert when load > 4 for <api>\n- Likes tea\n" });
+  });
+
   it("refuses old_text found in more than one different entry", () => {
     expect(editMemory(memory, [replace("- ", "x")])).toEqual({
       error: expect.stringContaining("more than one"),
@@ -281,6 +302,30 @@ describe("editMemory", () => {
     });
   });
 
+  it("names an added fact memory already had and leaves memory as it was", () => {
+    const saved = "# Memory\n- Lives in London. (saved 2026-03-01)\n";
+    expect(editMemory(saved, [add("- Lives in London. (saved 2026-03-09)")])).toEqual({
+      content: saved,
+      alreadySaved: ["- Lives in London."],
+    });
+    expect(editMemory(saved, [add("- Lives in London."), add("Works at Combient.")])).toEqual({
+      content: `${saved}Works at Combient.\n`,
+      alreadySaved: ["- Lives in London."],
+    });
+    expect(editMemory(saved, [add("- Lives in London."), add("- Lives in London.")])).toEqual({
+      content: saved,
+      alreadySaved: ["- Lives in London."],
+    });
+    const multiline = "Office:\nBerlin (saved 2026-03-01)\n";
+    expect(editMemory(multiline, [add("Office:\nBerlin (saved 2026-03-01)")])).toEqual({
+      content: multiline,
+      alreadySaved: ["Office:\nBerlin"],
+    });
+    expect(editMemory(saved, [add("- Lives in London."), remove("London")])).toEqual({
+      content: "# Memory\n",
+    });
+  });
+
   it("applies every operation or none", () => {
     const result = editMemory(memory, [add("Works at Combient."), remove("Paris")]);
     expect(result).toMatchObject({
@@ -302,5 +347,165 @@ describe("editMemory", () => {
   it("lets a save that shrinks oversized memory through", () => {
     const oversized = `${"a".repeat(40)}\n${"b".repeat(40)}\n`;
     expect(editMemory(oversized, [remove("bbb")], 32)).toEqual({ content: `${"a".repeat(40)}\n` });
+  });
+
+  describe("bot memory limit", () => {
+    afterEach(() => vi.unstubAllEnvs());
+    const fiveKilobytes = "x".repeat(5 * 1024);
+    const rememberDescription = () =>
+      builtinAgentTools.find((entry) => entry.name === "remember")?.description;
+
+    it("refuses a save over 4 KB by default", () => {
+      vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", undefined);
+      expect(editMemory("", [add(fiveKilobytes)])).toMatchObject({
+        error: expect.stringContaining("over the 4096-byte limit"),
+      });
+      expect(rememberDescription()).toContain("the 4 KB limit");
+    });
+
+    it("takes RAKAZO_BOT_MEMORY_MAX_KB for saves and the remember description", () => {
+      vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", " 32 ");
+      expect(editMemory("", [add(fiveKilobytes)])).toEqual({ content: `${fiveKilobytes}\n` });
+      expect(editMemory("", [add("x".repeat(33 * 1024))])).toMatchObject({
+        error: expect.stringContaining("over the 32768-byte limit"),
+      });
+      expect(rememberDescription()).toContain("the 32 KB limit");
+    });
+
+    it.each(["0", "-5", "12.5", "lots"])("keeps 4 KB for RAKAZO_BOT_MEMORY_MAX_KB=%j", (value) => {
+      vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", value);
+      expect(editMemory("", [add(fiveKilobytes)])).toMatchObject({
+        error: expect.stringContaining("over the 4096-byte limit"),
+      });
+    });
+  });
+});
+
+describe("readMemoryArchiveEntries", () => {
+  const botArchive = [
+    "# Archive",
+    "",
+    "## Q3 Customs",
+    "2026-07-01 to 2026-09-30: temporary broker Vega Freight Iberia under VF-2026-Q3.",
+    "2026-08-05: port pass at Algeciras ended 2026-09-15.",
+  ].join("\n");
+
+  it("returns all non-empty archives when query is omitted", () => {
+    const result = readMemoryArchiveEntries([
+      { scope: "bot", content: botArchive },
+      { scope: "user", content: "Old shared rule." },
+    ]);
+    expect(result.truncated).toBeUndefined();
+    expect(result.content).toContain("## Your archive");
+    expect(result.content).toContain("VF-2026-Q3");
+    expect(result.content).toContain("## Shared archive\nOld shared rule.");
+  });
+
+  it("filters entries by keywords and preserves section headings", () => {
+    const result = readMemoryArchiveEntries(
+      [{ scope: "bot", content: botArchive }],
+      "customs VF-2026-Q3",
+    );
+    expect(result.content).toContain("## Q3 Customs");
+    expect(result.content).toContain("Vega Freight Iberia");
+    expect(result.content).not.toContain("Algeciras");
+  });
+
+  it("tells the caller to retry without a query when nothing matches", () => {
+    const result = readMemoryArchiveEntries([{ scope: "bot", content: botArchive }], "unmatched");
+    expect(result.content).toBe("");
+    expect(result.note).toContain("without a query");
+  });
+
+  it("truncates oversized archives from the tail, keeping headings and top-scoring matches", () => {
+    const multi = [
+      `Low match with alpha only. ${"z".repeat(80)}`,
+      "Best match with alpha beta gamma.",
+    ].join("\n");
+    const result = readMemoryArchiveEntries(
+      [{ scope: "bot", content: multi }],
+      "alpha beta gamma delta",
+      90,
+    );
+    expect(result.truncated).toBe(true);
+    expect(result.content).toContain("## Your archive");
+    expect(result.content).toContain("Best match with alpha beta gamma.");
+    expect(Buffer.byteLength(result.content, "utf8")).toBeLessThanOrEqual(90);
+  });
+
+  it("matches hashtag notes and unspaced CJK queries", () => {
+    const archive = [
+      "# Archive",
+      "#urgent Hold billing emails until Friday.",
+      "Q3临时报关行是织女星货运，合同号VF-2026-Q3。",
+    ].join("\n");
+    expect(
+      readMemoryArchiveEntries([{ scope: "bot", content: archive }], "billing").content,
+    ).toContain("#urgent Hold billing emails");
+    expect(
+      readMemoryArchiveEntries([{ scope: "bot", content: archive }], "上季度的报关行").content,
+    ).toContain("织女星货运");
+  });
+});
+
+describe("droppedQuotes", () => {
+  it("names quoted wording the edit leaves nowhere", () => {
+    const before =
+      'Nov 3: approved subject "Your kit is here".\nNov 7: switched to subject “Ready in one click”.\nNov 9: legal checked "ready in one click".\n';
+    expect(droppedQuotes(before, 'Nov 9: legal checked "ready in one click".\n')).toEqual([
+      '"Your kit is here"',
+    ]);
+  });
+
+  it("names dropped wording as it was written, matching only whole words", () => {
+    expect(
+      droppedQuotes('Title “Ready — set”.\nTitle "Art".\nA partial list.\n', "A partial list.\n"),
+    ).toEqual(["“Ready — set”", '"Art"']);
+  });
+
+  it("finds kept wording only inside one entry, not across two", () => {
+    const after = "Ships in one\nclick to buy.\n";
+    expect(droppedQuotes(`Subject "Ready in one click".\n${after}`, after)).toEqual([
+      '"Ready in one click"',
+    ]);
+  });
+
+  it("keeps a straight quote inside curly quotes as part of the wording", () => {
+    expect(droppedQuotes('Headline “Say "hello" today”.\nKeep.\n', "Keep.\n")).toEqual([
+      '“Say "hello" today”',
+    ]);
+  });
+
+  it("does not take an accented spelling for the unaccented wording", () => {
+    const after = "Visit Cafe\u0301 Lumen.\n";
+    expect(droppedQuotes(`Title "Cafe".\n${after}`, after)).toEqual(['"Cafe"']);
+  });
+
+  it("skips an empty quote pair instead of pairing across it", () => {
+    expect(
+      droppedQuotes('Placeholder ""; approved subject "Ready to ship".\nKeep.\n', "Keep.\n"),
+    ).toEqual(['"Ready to ship"']);
+  });
+
+  it("does not count a save stamp as keeping quoted wording", () => {
+    const after = "Keep. (saved 2026-12-08)\n";
+    expect(droppedQuotes(`Launch date "2026-12-08".\n${after}`, after)).toEqual(['"2026-12-08"']);
+  });
+
+  it("does not open a quote at an inch mark", () => {
+    expect(
+      droppedQuotes('Screen 27" display with headline "Ready to ship".\nKeep.\n', "Keep.\n"),
+    ).toEqual(['"Ready to ship"']);
+  });
+
+  it("reads German-style quotes", () => {
+    expect(droppedQuotes("Titel „Bereit“ und „Los“.\nKeep.\n", "Keep.\n")).toEqual([
+      "„Bereit“",
+      "„Los“",
+    ]);
+  });
+
+  it("finishes and names nothing for a quote of only spaces", () => {
+    expect(droppedQuotes('Columns split on " ".\nKeep.\n', "Keep.\n")).toEqual([]);
   });
 });

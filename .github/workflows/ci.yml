@@ -53,6 +53,27 @@ jobs:
     with:
       runner: ubuntu-latest
 
+  windows-renderer:
+    name: Desktop renderer (Windows)
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.web != 'false' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+        with:
+          filter: "@rakazo/web..."
+      - run: pnpm db:generate
+        env:
+          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+      - run: pnpm --filter @rakazo/web build
+        env:
+          RAKAZO_ALLOW_DEV_SECRETS: "1"
+          RAKAZO_DESKTOP_RELEASE: "1"
+
   # Desktop + its workspace deps only. A full-workspace install on Windows also links supervisor
   # (dockerode → cpu-features) and spends about a minute on a node-gyp rebuild that fails without
   # Visual Studio and is unused by these tests. Electron's binary is cached separately from the
@@ -87,10 +108,16 @@ jobs:
       - run: pnpm --filter @rakazo/desktop build
         env:
           electron_config_cache: ${{ runner.temp }}/electron-cache
-      - run: pnpm exec vitest run packages/adapters/src/computers/host/host-computer.test.ts packages/adapters/src/storage/file-handle-path.test.ts packages/adapters/src/providers/computer/desktop/desktop-sandbox-command.test.ts packages/adapters/src/computers/screens/desktop-sandbox-paths.test.ts packages/adapters/src/providers/computer/desktop/desktop-workspace-cleanup.test.ts packages/adapters/src/computers/screens/computer-support.test.ts apps/desktop/src/main/this-computer/host-computer.test.ts
-      - name: Screen control on a real Windows desktop
-        if: runner.os == 'Windows'
-        run: pnpm exec vitest run apps/desktop/src/main/this-computer/host-screen.windows.test.ts
+      - run: >-
+          pnpm exec vitest run
+          packages/adapters/src/computers/host/host-computer.test.ts
+          packages/adapters/src/storage/file-handle-path.test.ts
+          packages/adapters/src/providers/computer/desktop/desktop-sandbox-command.test.ts
+          packages/adapters/src/computers/screens/desktop-sandbox-paths.test.ts
+          packages/adapters/src/providers/computer/desktop/desktop-workspace-cleanup.test.ts
+          packages/adapters/src/computers/screens/computer-support.test.ts
+          apps/desktop/src/main/this-computer/host-computer.test.ts
+          ${{ runner.os == 'Windows' && 'apps/desktop/src/main/this-computer/host-screen.windows.test.ts' || '' }}
       - name: Native computer in headless Electron
         run: pnpm --filter @rakazo/desktop exec electron ../../node_modules/vitest/vitest.mjs run --root ../.. packages/adapters/src/computers/host/host-computer.test.ts apps/desktop/src/main/this-computer/host-computer.test.ts
         env:
@@ -225,6 +252,7 @@ jobs:
         if: steps.ota.outputs.publish == 'true'
         with:
           node-version: 24
+          check-latest: true
           cache: pnpm
       - name: Install dependencies
         if: steps.ota.outputs.publish == 'true'
@@ -318,6 +346,9 @@ jobs:
         if: steps.head.outputs.current == 'true'
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
+          # 1.106 or newer adds a post-quantum key exchange to the tunnel; the action defaults to an older release.
+          version: 1.106.4
+          sha256sum: b2ed0c7b6109669d690ceef57e9112a0fc24f45c5cafacdc2ae999a91d1050f1
           oauth-client-id: ${{ vars.TAILSCALE_CLIENT_ID }}
           audience: ${{ vars.TAILSCALE_AUDIENCE }}
           tags: tag:ci

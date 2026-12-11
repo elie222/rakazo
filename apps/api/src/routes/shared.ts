@@ -7,6 +7,7 @@ import {
   hasHostedModelCredits,
   hostCredentialSource,
   mcpStdioAvailable,
+  memberHoldsUnspentCreditGrant,
   resolveMemberMainModel,
   sandboxKindCapabilities,
   selectConfiguredModel,
@@ -49,6 +50,8 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
         notificationSounds: true,
         labs: true,
         signupSurvey: { select: { userId: true } },
+        signupSurface: true,
+        billingTrialUsedAt: true,
       },
     }),
     modelSetup(deps, actor),
@@ -78,6 +81,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     needsModel: setup.needsModel,
     defaultProvider: canonicalPiProviderId(setup.model?.provider ?? deps.env.defaultProvider),
     defaultModel: setup.model?.modelId ?? deps.env.defaultModel,
+    defaultCredentialId: setup.main?.credential?.id ?? null,
     // Set only while the active default is the deployment's own, running on host credentials.
     ...hostCredentials(
       !setup.main &&
@@ -93,6 +97,8 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     // The deployment's provider: an account's own choice covers only its Team Computers.
     sandboxProvider,
     computerSettingsEnabled: Boolean(deps.env.computerSettingsEnabled),
+    // A shared bot waits for an admin, so a server without admins takes none.
+    templateSharingEnabled: (deps.env.adminEmails ?? []).length > 0,
     mcpStdioEnabled:
       admin &&
       mcpStdioAvailable({
@@ -107,6 +113,15 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     billingEnabled: Boolean(deps.billing),
     // Only billing deployments ask; self-hosted installs never see the survey.
     needsSignupSurvey: Boolean(deps.billing) && !user.signupSurvey,
+    signupSurveyBeforePayment:
+      Boolean(deps.billing) &&
+      !user.signupSurvey &&
+      !user.billingTrialUsedAt &&
+      (user.signupSurface === "web" || user.signupSurface === "desktop") &&
+      deps.experiments?.variant("signup-survey-order", actor.userId) === "survey-first",
+    onboardingWalkthrough:
+      Boolean(deps.billing) &&
+      deps.experiments?.variant("onboarding-walkthrough", actor.userId) === "walkthrough",
     paymentWalletProvider: deps.paymentWallet
       ? { id: deps.paymentWallet.describe().id, name: deps.paymentWallet.displayName }
       : null,
@@ -129,13 +144,22 @@ export async function deploymentModelAccess(
   actor: Actor,
   settings: SavedDeploymentModel | null,
 ) {
-  const funding = deps.billing ? await deps.billing.status(actor) : null;
-  const creditsAvailable = modelCreditsUsd(funding) !== null;
+  let creditsAvailable = false;
+  let creditPurchasesEnabled = false;
+  if (deps.billing?.modelFundingAccess) {
+    const access = await deps.billing.modelFundingAccess(actor);
+    creditsAvailable = access.creditsAvailable;
+    creditPurchasesEnabled = access.creditPurchasesEnabled;
+  } else if (deps.billing) {
+    const funding = await deps.billing.status(actor);
+    creditsAvailable = modelCreditsUsd(funding) !== null;
+    creditPurchasesEnabled = Boolean(funding?.creditPurchasesEnabled);
+  }
   return {
     creditsAvailable,
     hasDeployment:
       (Boolean(deps.env.deploymentModelConfigured) || Boolean(adminDeploymentModel(settings))) &&
-      (!funding?.creditPurchasesEnabled || creditsAvailable),
+      (!creditPurchasesEnabled || creditsAvailable),
   };
 }
 
@@ -148,6 +172,7 @@ export async function modelSetup(deps: RouterDeps, actor: Actor) {
   const main =
     member &&
     (member.credential ||
+      member.organizationConnectionId ||
       (deps.billing?.modelCreditsEnabled &&
         (await hasHostedModelCredits(deps.prisma, actor, member.provider))))
       ? member
@@ -160,6 +185,9 @@ export async function modelSetup(deps: RouterDeps, actor: Actor) {
       deploymentModelRole("main", {
         settings,
         deployment: { provider: deps.env.defaultProvider, model: deps.env.defaultModel },
+        unspentCreditGrant:
+          deps.billing?.modelCreditsEnabled === true &&
+          (await memberHoldsUnspentCreditGrant(deps.prisma, actor)),
       }).primary,
     settings,
     ...deploymentAccess,
@@ -171,7 +199,7 @@ export async function modelSetup(deps: RouterDeps, actor: Actor) {
 export async function botsRunOwnModels(deps: RouterDeps, actor: Actor, botIds: string[]) {
   const bots = await deps.prisma.bot.findMany({
     where: { id: { in: botIds }, spaceId: actor.spaceId },
-    select: { modelProvider: true, modelId: true, thinkingLevel: true },
+    select: { modelProvider: true, modelId: true, modelCredentialId: true, thinkingLevel: true },
   });
   const credentials = await Promise.all(
     bots.map(async (bot) => {
@@ -182,6 +210,7 @@ export async function botsRunOwnModels(deps: RouterDeps, actor: Actor, botIds: s
             actor,
             bot.modelProvider,
             bot.modelId,
+            { preferredCredentialId: bot.modelCredentialId },
           )
         : null;
       return selectConfiguredModel({ override: bot, overrideCredential, main: null, defaults: {} })

@@ -1,7 +1,10 @@
-# The bot browser: chromium by default, or BROWSER=chrome (Google Chrome, amd64
-# only) or BROWSER=brave (installed below).
-ARG BROWSER=chromium
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS capture-builder
+# The bot browser. BROWSER=auto (the default) installs Google Chrome on amd64 and
+# Chromium elsewhere, because Google publishes Chrome for amd64 only. Chrome can
+# sign in to Google at the browser level and sync; Debian's Chromium has no Google
+# API keys, so its browser sign-in is turned off (chromium-policy.json). Set
+# BROWSER=chromium, BROWSER=chrome (amd64 only) or BROWSER=brave to choose one.
+ARG BROWSER=auto
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS capture-builder
 COPY apt-security.sh /tmp/apt-security.sh
 RUN /tmp/apt-security.sh && rm -f /tmp/apt-security.sh
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
@@ -22,12 +25,15 @@ RUN cc -O3 -fPIC -shared -Wall -Wextra -Werror -o librakazo-xcapture.so xcapture
 # Only that key goes into the keyring apt trusts for the Google Chrome
 # repository. Other builds never contact Google; the empty file they get is
 # removed below.
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS chrome-keyring
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS chrome-keyring
 ARG BROWSER
 COPY apt-security.sh /tmp/apt-security.sh
 RUN set -eux; \
   fingerprint=EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796; \
   : > /google-chrome.gpg; \
+  if [ "$BROWSER" = auto ]; then \
+    if [ "$(dpkg --print-architecture)" = amd64 ]; then BROWSER=chrome; else BROWSER=chromium; fi; \
+  fi; \
   [ "$BROWSER" = chrome ] || exit 0; \
   if [ "$(dpkg --print-architecture)" != amd64 ]; then \
     echo "Google publishes Chrome for amd64 only; build this platform with BROWSER=chromium" >&2; \
@@ -42,7 +48,7 @@ RUN set -eux; \
   gpg --batch --export "$fingerprint" > /google-chrome.gpg; \
   gpg --batch --show-keys --with-colons /google-chrome.gpg | grep -qx "fpr:::::::::$fingerprint:"
 
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 COPY apt-security.sh /tmp/apt-security.sh
 RUN /tmp/apt-security.sh
 # Dev tools let bots clone repos and fetch artifacts; containers run uid 1000
@@ -53,7 +59,13 @@ RUN /tmp/apt-security.sh
 # GPU works. Without a node nothing loads them.
 # Debian names fd-find's binary fdfind, so the image links it as fd.
 ARG BROWSER
-RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
+# BROWSER=auto resolves here once; /etc/rakazo-browser records the browser the image holds.
+RUN browser="$BROWSER"; \
+  if [ "$browser" = auto ]; then \
+    if [ "$(dpkg --print-architecture)" = amd64 ]; then browser=chrome; else browser=chromium; fi; \
+  fi; \
+  printf '%s\n' "$browser" > /etc/rakazo-browser; \
+  apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
     xvfb \
     x11vnc \
     fluxbox \
@@ -66,11 +78,12 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
     novnc \
     websockify \
     python3 \
+    python3-websockets \
     libnss-wrapper \
     ca-certificates \
     procps \
     bash \
-    $([ "$BROWSER" = chromium ] && echo chromium) \
+    $([ "$browser" = chromium ] && echo chromium) \
     mesa-vulkan-drivers \
     vulkan-tools \
     fonts-liberation \
@@ -114,8 +127,8 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
   && printf '%s\n' '#!/bin/sh' 'exec xsetroot -solid "#111113" "$@"' > /usr/bin/fbsetbg \
   && chmod +x /usr/bin/fbsetbg \
   && ln -sfn /bin/true /usr/bin/xmessage
-# Google Chrome or Brave replaces Chromium only when built with BROWSER=chrome
-# or BROWSER=brave. For the default Chromium build, remove Debian's conflicting
+# Google Chrome or Brave replaces Chromium when the image holds Chrome (BROWSER=chrome,
+# or auto on amd64) or Brave. For a Chromium build, remove Debian's conflicting
 # or duplicate /etc/chromium.d defaults (--enable-gpu-rasterization, --disable-pings,
 # duplicate --no-default-browser-check / --disable-dev-shm-usage, and empty
 # --load-extension=) while keeping --enable-remote-extensions so /usr/bin/chromium
@@ -124,6 +137,7 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
 # without the pinned key.
 COPY --from=chrome-keyring /google-chrome.gpg /usr/share/keyrings/google-chrome.gpg
 RUN set -eux; \
+    BROWSER="$(cat /etc/rakazo-browser)"; \
     [ "$BROWSER" = chrome ] || rm /usr/share/keyrings/google-chrome.gpg; \
     case "$BROWSER" in \
       chromium) \
@@ -156,7 +170,7 @@ RUN set -eux; \
           '  "BraveNewsDisabled": true,' \
           '  "BraveTalkDisabled": true' \
           '}' > /etc/brave/policies/managed/rakazo.json ;; \
-      *) echo "unsupported BROWSER: $BROWSER (use chromium, chrome or brave)" >&2; exit 1 ;; \
+      *) echo "unsupported BROWSER: $BROWSER (use auto, chromium, chrome or brave)" >&2; exit 1 ;; \
     esac
 RUN ln -s "$(dpkg -L libnss-wrapper | grep '/libnss_wrapper.so$')" /usr/local/lib/libnss_wrapper.so
 ARG TARGETARCH
@@ -213,6 +227,7 @@ COPY --chmod=755 control.py /usr/local/bin/rakazo-computer-control
 LABEL rakazo.control.aimedScroll="1"
 COPY --from=capture-builder /build/librakazo-xcapture.so /usr/local/lib/librakazo-xcapture.so
 COPY --chmod=755 rakazo-browser /usr/local/bin/rakazo-browser
+COPY --chmod=755 rakazo-browser-egress /usr/local/bin/rakazo-browser-egress
 COPY --chmod=755 rakazo-focus-or-launch /usr/local/bin/rakazo-focus-or-launch
 COPY --chmod=755 rakazo-page-browser /usr/local/bin/rakazo-page-browser
 COPY --chmod=644 page_secrets.py /usr/local/lib/rakazo/page_secrets.py
@@ -225,6 +240,10 @@ COPY --chmod=644 mimeapps.list /etc/xdg/mimeapps.list
 COPY --chmod=644 browser-policy.json /etc/chromium/policies/managed/rakazo-browser.json
 COPY --chmod=644 browser-policy.json /etc/brave/policies/managed/rakazo-browser.json
 COPY --chmod=644 browser-policy.json /etc/opt/chrome/policies/managed/rakazo-browser.json
+# Chromium only: Debian's Chromium has no Google API keys, so its own browser sign-in cannot
+# finish, and after a failed attempt the next start signs the Google web session out. Google
+# Chrome and Brave do not read this directory, so Chrome keeps browser sign-in and sync.
+COPY --chmod=644 chromium-policy.json /etc/chromium/policies/managed/rakazo-chromium.json
 COPY --chmod=644 fluxbox.init /etc/rakazo/fluxbox/init
 COPY --chmod=644 fluxbox.apps /etc/rakazo/fluxbox/apps
 COPY --chmod=644 fluxbox.menu /etc/rakazo/fluxbox/menu
@@ -237,6 +256,7 @@ COPY --chmod=644 rakazo-local-bin.sh /etc/profile.d/rakazo-local-bin.sh
 # Strip CR so shebangs work even if the build context came from a CRLF checkout.
 RUN ldconfig \
   && sed -i 's/\r$//' /usr/local/bin/rakazo-computer /usr/local/lib/rakazo-user-env.sh /usr/local/bin/rakazo-computer-control /usr/local/bin/rakazo-browser /usr/local/bin/rakazo-focus-or-launch /usr/local/bin/rakazo-page-browser \
+    /usr/local/bin/rakazo-browser-egress \
     /usr/local/lib/rakazo/page_secrets.py \
     /etc/rakazo/fluxbox/init /etc/rakazo/fluxbox/apps /etc/rakazo/fluxbox/menu \
     /etc/profile.d/rakazo-local-bin.sh /etc/xdg/mimeapps.list

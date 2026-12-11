@@ -11,14 +11,6 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray) => strings.join(""),
-    i18n: { locale: "en" },
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
-
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   BotAvatar: () => null,
   Button: ({ children, ...props }: React.ComponentProps<"button">) => (
@@ -28,6 +20,10 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   ),
   buttonVariants: (await importOriginal<typeof UiWeb>()).buttonVariants,
   Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  FieldError: (await importOriginal<typeof UiWeb>()).FieldError,
+  FormActions: (await importOriginal<typeof UiWeb>()).FormActions,
+  SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
+  toast: { error: vi.fn(), success: vi.fn() },
   FieldLabel: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),
@@ -115,6 +111,9 @@ vi.mock("../../components/settings/AccountDataSettings", () => ({
 vi.mock("../../components/settings/ApiKeysSettings", () => ({
   ApiKeysSettings: () => null,
 }));
+vi.mock("../../components/settings/McpClientsSettings", () => ({
+  McpClientsSettings: () => null,
+}));
 vi.mock("../../components/settings/ApprovalRulesSettings", () => ({
   ApprovalRulesSettings: () => null,
 }));
@@ -135,10 +134,6 @@ vi.mock("../../lib/auth/auth", () => ({
 vi.mock("../../lib/locale/i18n", () => ({
   getActiveUiLocale: () => "en",
   setUiLocale: (locale: string) => Promise.resolve(locale),
-}));
-vi.mock("../../lib/preferences/ui-appearance", () => ({
-  getUiAppearancePreference: () => "system",
-  setUiAppearance: vi.fn(),
 }));
 
 import { authClient } from "../../lib/auth/auth";

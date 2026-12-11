@@ -25,9 +25,6 @@ const state = vi.hoisted(() => ({
   prime: vi.fn(),
   applyAccount: vi.fn(),
 }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-}));
 vi.mock("../../../lib/bootstrap", () => ({
   takeInitialBootstrap: state.take,
   applyAccountCapabilities: state.applyAccount,
@@ -448,6 +445,13 @@ describe("a roster re-read while the shell opens a chat in another space", () =>
   });
 });
 
+it("keeps the linked pricing plan when the shell opens an existing chat", async () => {
+  await openApp("/app?plans=pro&interval=month");
+  expect(window.location.pathname + window.location.search).toBe(
+    "/app/home?plans=pro&interval=month",
+  );
+});
+
 describe("a first load that sends an empty space to onboarding", () => {
   let answerFirstLoad: () => void;
   beforeEach(() => {
@@ -469,6 +473,14 @@ describe("a first load that sends an empty space to onboarding", () => {
     });
     expect(window.location.pathname).toBe("/onboarding");
     expect(pageShown).toBe("onboarding");
+  });
+
+  it("carries the linked pricing plan into onboarding", async () => {
+    await openApp("/app?plans=pro&interval=month");
+    await act(async () => answerFirstLoad());
+    expect(window.location.pathname + window.location.search).toBe(
+      "/onboarding?plans=pro&interval=month",
+    );
   });
 
   it("stays on onboarding when the roster is re-read while onboarding's code loads", async () => {

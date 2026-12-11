@@ -160,7 +160,7 @@ export function ComputerUpdateProgress() {
             ) : null}
             {selected.status === "failed" ? (
               <NativeActionButton
-                label={t`Recover computer`}
+                label={t`Restore last save`}
                 busy={busy}
                 onPress={() => {
                   setBusy(true);

@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const calls = vi.hoisted(() => ({
+  list: vi.fn(async () => [] as Array<{ id: string; status: string; manageable: boolean }>),
+  reconnect: vi.fn(async () => ({ connectionId: "shared-connection", authorizationUrl: null })),
   begin: vi.fn(async () => ({ connectionId: "connection", authorizationUrl: null })),
   complete: vi.fn(async () => ({ status: "connected" })),
   mark: vi.fn(async () => ({ ok: true })),
@@ -21,7 +22,12 @@ const calls = vi.hoisted(() => ({
 }));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
-    connections: { begin: calls.begin, complete: calls.complete },
+    connections: {
+      begin: calls.begin,
+      complete: calls.complete,
+      list: calls.list,
+      reconnectOrganization: calls.reconnect,
+    },
     onboarding: {
       appConnected: calls.mark,
       choose: calls.choose,
@@ -31,13 +37,6 @@ vi.mock("../../../lib/query/rpc", () => {
   };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
 });
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, index) => text + (index ? values[index - 1] : "") + part, ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 import { connectMcpOauth } from "../../../lib/integrations/mcp-connect";
 import { AppConnectCard, ChoiceCard, McpApprovalCard } from "./message-cards";
@@ -76,6 +75,7 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
         <McpApprovalCard
           botId="bot"
           threadId="thread"
+          messageId="message"
           block={{
             kind: "mcp_approval",
             name: "Example",
@@ -90,6 +90,9 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
     );
     await act(async () => host.querySelector("button")?.click());
     await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(calls.oauthBegin).toHaveBeenCalledWith(
+      expect.objectContaining({ card: { botId: "bot", threadId: "thread", messageId: "message" } }),
+    );
     expect(calls.approve).not.toHaveBeenCalled();
     await act(async () =>
       channels[0]?.onmessage?.({
@@ -100,6 +103,7 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
       botId: "bot",
       serverId: "server",
       threadId: "thread",
+      messageId: "message",
     });
     expect(vi.getTimerCount()).toBe(0);
   } finally {
@@ -157,6 +161,45 @@ it("authorizes a card in a normal chat and marks its thread connected", async ()
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+it("reconnects the organization account named by a chat card", async () => {
+  calls.list.mockResolvedValueOnce([
+    { id: "shared-connection", status: "error", manageable: true },
+  ]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <AppConnectCard
+          botId="bot"
+          threadId="normal-chat"
+          block={{
+            kind: "app_connect",
+            organizationConnectionId: "shared-connection",
+            connectorId: "fixture",
+            provider: "mail",
+            name: "Mail",
+            description: "",
+            logo: null,
+            status: "pending",
+          }}
+        />,
+      ),
+    );
+    await vi.waitFor(() => expect(host.querySelector("button")?.textContent).toBe("Reconnect"));
+    await act(async () => host.querySelector("button")?.click());
+    expect(calls.reconnect).toHaveBeenCalledWith({ connectionId: "shared-connection" });
+    expect(calls.begin).not.toHaveBeenCalled();
+    expect(calls.mark).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationConnectionId: "shared-connection",
+      }),
+    );
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 

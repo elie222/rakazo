@@ -1,16 +1,26 @@
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
 import { isModelCredentialRejected } from "@rakazo/adapter-kit";
 import type { ModelRoleChoice } from "@rakazo/contracts";
-import { creditOfferingFromConnectionId, modelRoleConnectionId } from "@rakazo/contracts";
+import {
+  AI_CONSENT_REQUIRED,
+  creditOfferingFromConnectionId,
+  modelRoleConnectionId,
+} from "@rakazo/contracts";
 import { MISSING_MODEL_RUN_ERROR, MODEL_ACCESS_REQUIRED_RUN_ERROR } from "@rakazo/core";
 import { memberHasModelAccess } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { HostedModelCreditsRequiredError } from "../../models/credits/model-credit-observer.js";
 import type { SavedDeploymentModel } from "../../models/deployment-model.js";
+import {
+  restoredModelsIncludeDeclinedRecipient,
+  withoutDeclinedModels,
+} from "../../models/model-ai-recipient.js";
 import type { DeploymentModelDefaults } from "../../models/model-roles.js";
-import { effectiveModelRole } from "../../models/model-roles.js";
+import {
+  effectiveModelRole,
+  ORGANIZATION_MODEL_CONNECTION_PREFIX,
+} from "../../models/model-roles.js";
 import { isRetiredModelCredentialError } from "../../runtime/pi/models/pi-oauth.js";
-import type { restoreComputerModels } from "../../runtime/pi/tools/pi-runtime-computer-mode.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
   isTerminalModelSetupError,
@@ -26,18 +36,20 @@ export function runModelBackups(
   defaults: DeploymentModelDefaults,
   scripted: boolean,
   registerSecrets: (values: string[]) => void,
+  fixedPrimaryConnection = false,
 ) {
   let backupChoices: Promise<ModelRoleChoice[]> | undefined;
+  // A fixed primary connection must not silently switch to an account backup.
   const load = () =>
-    (backupChoices ??= scripted
-      ? Promise.resolve([])
-      : effectiveModelRole(deps.prisma, run, "main", defaults).then(
-          (role) => role.backups,
-          (error: unknown) => {
-            getLogger().warn("Backup models could not be loaded", { runId: run.id, error });
-            return [];
-          },
-        ));
+    (backupChoices ??=
+      scripted || fixedPrimaryConnection
+        ? Promise.resolve([])
+        : effectiveModelRole(deps.prisma, run, "main", defaults)
+            .then((role) => withoutDeclinedModels(deps, run, role.backups))
+            .catch((error: unknown) => {
+              getLogger().warn("Backup models could not be loaded", { runId: run.id, error });
+              return [];
+            }));
   // Backups that could not start here are not offered again once the model runs.
   const unavailable = new Set<ModelRoleChoice>();
   // A main model with no connection, or whose provider refused its sign-in, runs on the
@@ -91,19 +103,28 @@ export async function startRunModel(
     credential: Awaited<ReturnType<typeof resolveConnectedModelKey>>["credential"];
     thinkingLevel: AgentRunRequest["model"]["thinkingLevel"];
     connectionId?: string;
+    fixedPersonalConnection?: boolean;
     adminSettings?: SavedDeploymentModel | null;
   },
-  pinned: Awaited<ReturnType<typeof restoreComputerModels>>["main"] | undefined,
+  restored: { main: AgentRunModel; computer?: AgentRunModel } | undefined,
   backups: ReturnType<typeof runModelBackups>,
   registerSecrets: (values: string[]) => void,
 ) {
+  if (restored && (await restoredModelsIncludeDeclinedRecipient(deps.prisma, run, restored))) {
+    return { failure: { message: AI_CONSENT_REQUIRED, accountFailure: false } };
+  }
+  const pinned = restored?.main;
   const modelAccessDenied = async () =>
     (await modelCreditBillingEnabled(deps)) && !(await memberHasModelAccess(deps.prisma, run));
   let start: Awaited<ReturnType<typeof backups.startOnBackup>>;
   let primaryFailure = { message: MISSING_MODEL_RUN_ERROR, accountFailure: true };
   let retryPrimary: unknown;
   if (selected.provider && selected.id) {
-    if (await modelAccessDenied()) {
+    const connectionId = pinned?.connectionId ?? selected.connectionId;
+    if (
+      !connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX) &&
+      (await modelAccessDenied())
+    ) {
       return { failure: { message: MODEL_ACCESS_REQUIRED_RUN_ERROR, accountFailure: true } };
     }
     try {
@@ -134,6 +155,8 @@ export async function startRunModel(
               registerSecrets,
               {
                 adminSettings: selected.adminSettings,
+                connectionId: selected.connectionId,
+                fixedPersonalConnection: selected.fixedPersonalConnection,
                 creditOfferingId: creditOfferingFromConnectionId(selected.connectionId),
                 requireStoredSecret: Boolean(
                   selected.connectionId && !creditOfferingFromConnectionId(selected.connectionId),
@@ -161,5 +184,10 @@ export async function startRunModel(
     if (retryPrimary) throw retryPrimary;
     return { failure: primaryFailure };
   }
-  return { start };
+  return {
+    start: {
+      ...start,
+      resolved: { ...start.resolved, fixedPersonalConnection: selected.fixedPersonalConnection },
+    },
+  };
 }

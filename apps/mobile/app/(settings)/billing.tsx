@@ -3,7 +3,9 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { BillingStatus, HeldCreditAmount } from "@rakazo/contracts";
 import {
+  ByokIntervalSchema,
   byokTierChangeOffered,
+  byokTrialRenewalOffered,
   byokYearlySwitchSavings,
   creditAmountChoices,
   DEFAULT_MONTHLY_CREDIT_AMOUNT,
@@ -14,7 +16,12 @@ import {
 } from "@rakazo/contracts";
 import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
-import { formatBillingAmount, formatBillingDate, formatMonthlyPrice } from "@rakazo/i18n/billing";
+import {
+  formatBillingAmount,
+  formatBillingDate,
+  formatMonthlyPrice,
+  planUsageLabel,
+} from "@rakazo/i18n/billing";
 import { computerUsageDetails, tierComputerDescription } from "@rakazo/i18n/computer-usage";
 import { useIsFocused, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -137,6 +144,38 @@ export default function BillingScreen() {
         },
       ],
     );
+  // Each billing period lists the tiers offered at it; an action's id names both.
+  const renewalChoices = byokTrialRenewalOffered(status)
+    ? ByokIntervalSchema.options.flatMap((period) => {
+        const subactions = tiers.flatMap((offer) => {
+          // The plan the trial already has keeps the price it was started at.
+          const kept = period === interval && offer.tier === currentTier?.tier;
+          const cents = kept ? ownKeyCents : tierPriceCents(offer, period);
+          if (cents === null) return [];
+          const price = usd(cents);
+          return [
+            {
+              id: `${period}:${offer.tier}`,
+              title:
+                period === "year"
+                  ? t`${ph({ name: offer.name })}, ${price} / year`
+                  : t`${ph({ name: offer.name })}, ${price} / month`,
+              state: kept ? ("on" as const) : ("off" as const),
+            },
+          ];
+        });
+        return subactions.length
+          ? [
+              {
+                id: period,
+                title: period === "year" ? t`Yearly` : t`Monthly`,
+                displayInline: true,
+                subactions,
+              },
+            ]
+          : [];
+      })
+    : [];
   const tierRow = currentTier ? (
     <SettingsRow
       title={currentTier.name}
@@ -167,7 +206,9 @@ export default function BillingScreen() {
               : plan === "byok"
                 ? t`Your subscription or API key`
                 : plan === "credits"
-                  ? t`Rakazo credits`
+                  ? status.planUsage
+                    ? t`AI included`
+                    : t`Rakazo credits`
                   : t`None`
           }
         />
@@ -284,7 +325,22 @@ export default function BillingScreen() {
               }
             />
           ) : null}
-          {cancelledTrial && status.canManage && status.hasCustomer ? (
+          {renewalChoices.length ? (
+            <MenuView
+              actions={renewalChoices}
+              onPressAction={({ nativeEvent }) => {
+                const [period, tier] = nativeEvent.event.split(":");
+                const offer = tiers.find((candidate) => candidate.tier === tier);
+                const chosen = ByokIntervalSchema.safeParse(period).data;
+                if (offer && chosen)
+                  action((send) =>
+                    send("billing/renewTrial", { tier: offer.tier, interval: chosen }),
+                  );
+              }}
+            >
+              <SettingsRow title={t`Renew plan`} chevron="down" disabled={pending} />
+            </MenuView>
+          ) : cancelledTrial && status.canManage && status.hasCustomer ? (
             <SettingsRow
               title={t`Renew plan`}
               disabled={pending}
@@ -316,32 +372,63 @@ export default function BillingScreen() {
       ) : null}
       {credits ? (
         <SettingsGroup
-          label={t`Credits`}
+          label={status.planUsage ? t`AI usage` : t`Credits`}
           footer={
-            recurring ? t`Monthly credits expire at renewal. Top-ups do not expire.` : undefined
+            status.planUsage
+              ? status.cancelAtPeriodEnd
+                ? t`Ends ${ph({ date: formatDate(status.planUsage.resetsAt) })}`
+                : t`Resets ${ph({ date: formatDate(status.planUsage.resetsAt) })}`
+              : recurring
+                ? t`Monthly credits expire at renewal. Top-ups do not expire.`
+                : undefined
           }
         >
-          <SettingsRow
-            title={t`Available credits`}
-            value={new Intl.NumberFormat(locale, {
-              style: "currency",
-              currency: "USD",
-            }).format(status.balanceUsd ?? 0)}
-          />
+          {status.planUsage ? (
+            <>
+              <SettingsRow
+                title={t`Used this month`}
+                value={t`${ph({ percent: Math.round(status.planUsage.usedPercent) })}%`}
+              />
+              {status.planUsage.extraUsd ? (
+                <SettingsRow
+                  title={t`Extra usage left`}
+                  value={new Intl.NumberFormat(locale, {
+                    style: "currency",
+                    currency: "USD",
+                  }).format(status.planUsage.extraUsd)}
+                />
+              ) : null}
+            </>
+          ) : (
+            <SettingsRow
+              title={t`Available credits`}
+              value={new Intl.NumberFormat(locale, {
+                style: "currency",
+                currency: "USD",
+              }).format(status.balanceUsd ?? 0)}
+            />
+          )}
           {status.canManage && recurring ? (
             <>
               <MenuView
-                actions={creditAmountChoices(amount).map((value) => ({
-                  id: String(value),
-                  title: monthly(value),
-                  state: amount === value ? ("on" as const) : ("off" as const),
-                }))}
+                actions={creditAmountChoices(
+                  HeldCreditAmountSchema.catch(amount).parse(status.monthlyAmountCents),
+                ).map((value) => {
+                  const usage = planUsageLabel(value, locale);
+                  return {
+                    id: String(value),
+                    title: usage
+                      ? t`${ph({ price: monthly(value) })}, ${ph({ usage })}`
+                      : monthly(value),
+                    state: amount === value ? ("on" as const) : ("off" as const),
+                  };
+                })}
                 onPressAction={({ nativeEvent }) =>
                   setAmount(HeldCreditAmountSchema.parse(Number(nativeEvent.event)))
                 }
               >
                 <SettingsRow
-                  title={t`Monthly credits`}
+                  title={t`Monthly plan`}
                   value={monthly(amount)}
                   chevron="down"
                   disabled={pending}
@@ -385,7 +472,7 @@ export default function BillingScreen() {
               }
             >
               <SettingsRow
-                title={t`Add credits`}
+                title={status.planUsage ? t`Add extra usage` : t`Add credits`}
                 chevron="right"
                 disabled={pending || !status.creditPurchasesEnabled}
               />

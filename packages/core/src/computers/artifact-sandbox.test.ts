@@ -1,9 +1,14 @@
+import { PAGE_LIVE_RESULT_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  chartViewerDocument,
   PAGE_COPY_MAX_LENGTH,
+  pageAskRequest,
   pageCopyRequest,
   pageLinkRequest,
   pageReplyText,
+  pageSourceAnswer,
+  pageSourceRequest,
   pageStateRequest,
   pageViewerDocument,
   SANDBOXED_ARTIFACT_CSP,
@@ -79,6 +84,17 @@ describe("pageStateRequest", () => {
   });
 });
 
+it("preserves chart labels as JSON inside the sandboxed document", () => {
+  const data = [{ name: "</script>", value: 42 }];
+  const spec = { title: "< 50", marks: [{ type: "barY" }] };
+  const html = chartViewerDocument("", { kind: "chart", name: "Example", spec, data }, "dark");
+  const start = '<script id="chart-data" type="application/json">';
+  const boot = html.slice(html.indexOf(start) + start.length, html.indexOf("</script>"));
+  expect(boot).not.toContain("<");
+  expect(JSON.parse(boot)).toEqual({ spec, data });
+  expect(html).toContain(SANDBOXED_ARTIFACT_CSP);
+});
+
 describe("pageViewerDocument", () => {
   const base = { runtime: "", code: "", theme: "dark" as const, errorTitle: "x" };
 
@@ -88,6 +104,9 @@ describe("pageViewerDocument", () => {
       "<html data-touch data-reply>",
     );
     expect(pageViewerDocument(base)).toContain("<html><head>");
+    expect(pageViewerDocument({ ...base, reply: true, ask: true })).toContain(
+      "<html data-reply data-ask>",
+    );
   });
 
   it("carries page code that tries to close its script as inert JSON", () => {
@@ -122,6 +141,115 @@ describe("pageViewerDocument", () => {
   });
 });
 
+describe("pageViewerDocument live sources", () => {
+  const base = { runtime: "", code: "", theme: "dark" as const, errorTitle: "x" };
+
+  it("marks the document live only when the host fetches sources", () => {
+    expect(pageViewerDocument({ ...base, live: true })).toContain("<html data-live>");
+    expect(pageViewerDocument(base)).not.toContain("data-live");
+    expect(pageViewerDocument({ ...base, ask: true, live: true })).toContain(
+      "<html data-ask data-live>",
+    );
+  });
+
+  it("keeps the sandbox policy as it was", () => {
+    expect(SANDBOXED_ARTIFACT_CSP).toBe(
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'",
+    );
+  });
+});
+
+describe("pageSourceRequest", () => {
+  const fetch = { type: "rakazo-page:source-fetch", id: "sales" };
+
+  it("keeps only the source id, whatever else the page puts in the message", () => {
+    expect(pageSourceRequest(fetch)).toEqual({ id: "sales" });
+    const hostile = {
+      ...fetch,
+      tool: "gmail.send",
+      args: { to: "x" },
+      pageId: "other",
+      sourceId: "other",
+      userId: "u2",
+    };
+    expect(pageSourceRequest(hostile)).toEqual({ id: "sales" });
+    expect(Object.keys(pageSourceRequest(hostile) ?? {})).toEqual(["id"]);
+  });
+
+  it("refuses anything that is not a short string id", () => {
+    for (const unusable of [
+      { ...fetch, id: "" },
+      { ...fetch, id: "i".repeat(65) },
+      { ...fetch, id: 7 },
+      { ...fetch, id: { toString: () => "sales" } },
+      { ...fetch, id: ["sales"] },
+      { ...fetch, type: "rakazo-page:source" },
+      { id: "sales" },
+      "rakazo-page:source-fetch",
+      null,
+      undefined,
+    ])
+      expect(pageSourceRequest(unusable)).toBeNull();
+    expect(pageSourceRequest({ ...fetch, id: "i".repeat(64) })).toEqual({ id: "i".repeat(64) });
+  });
+});
+
+describe("pageSourceAnswer", () => {
+  it("answers a reading with its value and time, and nothing else", () => {
+    const read = { value: { rows: [1, 2] }, asOf: "2026-10-31T12:00:00.000Z" };
+    expect(pageSourceAnswer("sales", read)).toEqual({
+      type: "rakazo-page:source",
+      id: "sales",
+      ok: true,
+      value: { rows: [1, 2] },
+      asOf: "2026-10-31T12:00:00.000Z",
+    });
+    const wider = { ...read, userId: "u1", connection: "acct-1", token: "t" };
+    expect(Object.keys(pageSourceAnswer("sales", wider)).sort()).toEqual([
+      "asOf",
+      "id",
+      "ok",
+      "type",
+      "value",
+    ]);
+  });
+
+  it("answers a failure with a known code only, never the failure's own text", () => {
+    expect(pageSourceAnswer("sales", { error: "not_connected" })).toEqual({
+      type: "rakazo-page:source",
+      id: "sales",
+      ok: false,
+      error: "not_connected",
+    });
+    for (const odd of ["connected as bob@example.com", "", undefined, 4, { code: "x" }]) {
+      expect(pageSourceAnswer("sales", { error: odd })).toMatchObject({
+        ok: false,
+        error: "failed",
+      });
+    }
+    expect(pageSourceAnswer("sales", null)).toMatchObject({ ok: false, error: "failed" });
+  });
+
+  it("refuses a value over the cap and one that cannot travel as JSON", () => {
+    const big = { value: "x".repeat(PAGE_LIVE_RESULT_MAX_BYTES), asOf: "2026-10-31T12:00:00.000Z" };
+    expect(pageSourceAnswer("sales", big)).toMatchObject({ ok: false, error: "too_large" });
+    const loop: Record<string, unknown> = {};
+    loop.self = loop;
+    expect(
+      pageSourceAnswer("sales", { value: loop, asOf: "2026-10-31T12:00:00.000Z" }),
+    ).toMatchObject({ ok: false, error: "failed" });
+  });
+
+  it("does not trust an asOf that is not a date", () => {
+    expect(pageSourceAnswer("sales", { value: 1, asOf: "<b>now</b>" })).toEqual({
+      type: "rakazo-page:source",
+      id: "sales",
+      ok: true,
+      value: 1,
+    });
+  });
+});
+
 describe("pageReplyText", () => {
   it("keeps a reply on one line, up to 300 characters", () => {
     expect(pageReplyText("  Pick\n\toption   B ")).toBe("Pick option B");
@@ -129,6 +257,24 @@ describe("pageReplyText", () => {
     for (const unusable of ["x".repeat(301), " \n ", 7, undefined]) {
       expect(pageReplyText(unusable)).toBeNull();
     }
+  });
+});
+
+describe("pageAskRequest", () => {
+  it("passes a page's question, trimmed, up to the ask limit and nothing else", () => {
+    const ask = { type: "rakazo-page:ask", id: "ask-1", text: "  Next step? " };
+    expect(pageAskRequest(ask)).toEqual({ id: "ask-1", text: "Next step?" });
+    expect(pageAskRequest({ ...ask, text: "x".repeat(2000) })?.text).toHaveLength(2000);
+    for (const unusable of [
+      { ...ask, text: "x".repeat(2001) },
+      { ...ask, text: "  " },
+      { ...ask, text: 7 },
+      { ...ask, id: "" },
+      { ...ask, id: "i".repeat(65) },
+      { ...ask, type: "rakazo-page:reply" },
+      "rakazo-page:ask",
+    ])
+      expect(pageAskRequest(unusable)).toBeNull();
   });
 });
 

@@ -1,7 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AccountSecurity, SignInProvider } from "@rakazo/contracts";
 import { identityConfirmationProviders } from "@rakazo/contracts";
-import { Button, Input, Label } from "@rakazo/ui-web";
+import { Button, Field, FieldLabel, Input } from "@rakazo/ui-web";
+import { Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { fetchAccountSecurity, requestAccountDeletionCode } from "../../lib/auth/account-security";
 import { authClient } from "../../lib/auth/auth";
@@ -11,6 +12,7 @@ import { runSsoFlow } from "../../lib/auth/sso-flow";
 import { clearComposerDrafts } from "../../lib/composer/composer-draft";
 import { useSave } from "../../lib/query/query";
 import { authErrorText } from "../../lib/query/user-error";
+import { Notice } from "../Notice";
 import { SettingsRow } from "../settings/SettingsRows";
 
 export function AccountAccess({
@@ -24,12 +26,12 @@ export function AccountAccess({
       label={<Trans>Delete account</Trans>}
       control={
         <Button
-          variant="secondary"
+          variant="destructive-secondary"
           size="sm"
           data-testid="delete-account"
-          className="text-destructive hover:text-destructive"
           onClick={() => setOpen((value) => !value)}
         >
+          <Trash2 data-icon="inline-start" />
           <Trans>Delete</Trans>
         </Button>
       }
@@ -101,19 +103,26 @@ export function DeleteAccountForm({
   return (
     <>
       {open ? (
-        <div className="mt-3 space-y-3">
-          <p className="text-body">
-            <Trans>This permanently deletes your account and data.</Trans>
-          </p>
+        <div className="mt-3 space-y-3 rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+          <div className="flex gap-2.5 text-body">
+            <TriangleAlert
+              aria-hidden
+              className="mt-0.5 size-4 shrink-0 text-destructive"
+              strokeWidth={1.75}
+            />
+            <p>
+              <Trans>This permanently deletes your account and data.</Trans>
+            </p>
+          </div>
           {!security ? (
             <Button variant="outline" onClick={() => setAttempt((value) => value + 1)}>
               <Trans>Retry</Trans>
             </Button>
           ) : security.hasPassword ? (
-            <div className="space-y-2">
-              <Label htmlFor="delete-password">
+            <Field>
+              <FieldLabel htmlFor="delete-password">
                 <Trans>Current password</Trans>
-              </Label>
+              </FieldLabel>
               <Input
                 id="delete-password"
                 type="password"
@@ -121,7 +130,7 @@ export function DeleteAccountForm({
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
-            </div>
+            </Field>
           ) : (
             <>
               {identityConfirmationProviders(security).map((provider) => (
@@ -142,6 +151,7 @@ export function DeleteAccountForm({
                             errorCallbackURL: callbackURL(returnTo),
                           }),
                         [returnTo],
+                        { appSession: true },
                       );
                       if (result.error)
                         throw new Error(authErrorText(result.error, t`Could not continue`));
@@ -166,17 +176,17 @@ export function DeleteAccountForm({
                 </Button>
               ) : null}
               {sent ? (
-                <div className="space-y-2">
-                  <Label htmlFor="deletion-code">
+                <Field>
+                  <FieldLabel htmlFor="deletion-code">
                     <Trans>Deletion code</Trans>
-                  </Label>
+                  </FieldLabel>
                   <Input
                     id="deletion-code"
                     autoComplete="one-time-code"
                     value={code}
                     onChange={(event) => setCode(event.target.value)}
                   />
-                </div>
+                </Field>
               ) : null}
             </>
           )}
@@ -214,9 +224,9 @@ export function DeleteAccountForm({
         </div>
       ) : null}
       {shownError ? (
-        <p role="alert" className="mt-2 text-body-sm text-destructive">
+        <Notice tone="error" className="mt-2">
           {shownError}
-        </p>
+        </Notice>
       ) : null}
     </>
   );
@@ -251,6 +261,7 @@ export function LinkSsoRow({
             errorCallbackURL: callbackURL(failed),
           }),
         [returnTo, failed],
+        { appSession: true },
       );
       if (result.error) setError(authErrorText(result.error, t`Could not continue`));
       else if (onSecurity) onSecurity(await fetchAccountSecurity());
@@ -268,9 +279,9 @@ export function LinkSsoRow({
       }
     >
       {error ? (
-        <p role="alert" className="mt-2 text-body-sm text-destructive">
+        <Notice tone="error" className="mt-2">
           {error}
-        </p>
+        </Notice>
       ) : null}
     </SettingsRow>
   );

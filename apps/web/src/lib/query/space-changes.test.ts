@@ -32,6 +32,50 @@ it("marks only the reads a change kind covers as stale", async () => {
   expect(invalidated()).toEqual(["runs", "history", "usage", "routines"]);
 });
 
+it("marks the nested MCP server list stale after a capabilities signal", async () => {
+  const client = new QueryClient();
+  const servers = key("mcp", "servers", "list");
+  const tools = key("mcp", "servers", "tools");
+  client.setQueryData(servers, []);
+  client.setQueryData(tools, []);
+
+  await spaceChanged("capabilities", client);
+
+  expect(client.getQueryState(servers)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(tools)?.isInvalidated).toBe(false);
+});
+
+it("marks the vault and the credential provider reads stale after a vault signal", async () => {
+  const client = new QueryClient();
+  const vault = key("vault", "list");
+  const providers = [["user:user-1", "space:space-1"], {}, "credential-providers", "status"];
+  const bots = key("bots", "list");
+  for (const queryKey of [vault, providers, bots]) client.setQueryData(queryKey, []);
+
+  await spaceChanged("vault", client);
+
+  expect(client.getQueryState(vault)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(providers)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(bots)?.isInvalidated).toBe(false);
+});
+
+it("invalidates memory settings, notes, budgets and suggestions after a memory change", async () => {
+  const client = new QueryClient();
+  const reads = [
+    key("memory", "providerConfig"),
+    key("memory", "list"),
+    key("memory", "budget"),
+    key("memory", "suggestions"),
+  ];
+  const unrelated = key("bots", "list");
+  for (const queryKey of [...reads, unrelated]) client.setQueryData(queryKey, []);
+
+  await spaceChanged("memory", client);
+
+  expect(reads.every((queryKey) => client.getQueryState(queryKey)?.isInvalidated)).toBe(true);
+  expect(client.getQueryState(unrelated)?.isInvalidated).toBe(false);
+});
+
 it("knows which frames are read changes", () => {
   expect(isReadChangeKind("runs")).toBe(true);
   expect(isReadChangeKind("routines")).toBe(true);
@@ -55,6 +99,31 @@ it("re-reads a completed run when its signal arrives during the first Activity r
     first.resolve(["running"]);
     await changed;
     await vi.waitFor(() => expect(client.getQueryData(queryKey)).toEqual(["completed"]));
+  } finally {
+    stop();
+    client.clear();
+  }
+});
+
+it("lets a Space policy read in flight finish, then reads the policy again", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const first = deferred<{ model: null }>();
+  const read = vi
+    .fn()
+    .mockImplementationOnce(() => first.promise)
+    .mockResolvedValue({ model: "locked" });
+  const queryKey = key("spacePolicy", "get");
+  const observer = new QueryObserver(client, { queryKey, queryFn: read });
+  const stop = observer.subscribe(() => {});
+  try {
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    const signal = read.mock.calls[0]?.[0]?.signal as AbortSignal;
+    const changed = spaceChanged("capabilities", client);
+    first.resolve({ model: null });
+    await changed;
+    await vi.waitFor(() => expect(client.getQueryData(queryKey)).toEqual({ model: "locked" }));
+    expect(signal.aborted).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
   } finally {
     stop();
     client.clear();

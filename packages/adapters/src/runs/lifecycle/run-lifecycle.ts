@@ -1,5 +1,4 @@
 import {
-  SandboxDamagedError,
   SandboxDiskTooLargeError,
   SandboxRateLimitError,
   SandboxUnavailableError,
@@ -18,10 +17,20 @@ import {
   userRunError,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { databaseOutage, retryWhileDatabaseUnavailable, spaceTakesWork } from "@rakazo/db";
+import {
+  databaseOutage,
+  retryWhileDatabaseUnavailable,
+  spaceTakesWork,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
-import { sleepDeferReason } from "../../computers/computer-idle.js";
+import {
+  routineSleepNotAfter,
+  scheduleComputerSleep,
+  sleepDeferReason,
+} from "../../computers/computer-idle.js";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
 import {
   ComputerBusyError,
@@ -41,7 +50,11 @@ import type { ExecutorDeps } from "../executor/executor-deps.js";
 import type { TakeoverResumeCheckpoint } from "../turn/takeover-resume.js";
 import { continueRunClaimFence, TAKEOVER_RESUME_CHECKPOINTS } from "../turn/takeover-resume.js";
 import { wakeRun } from "../wakeups/wake-run.js";
-import { claimWaitsForChat, startRunsWaitingOnChat } from "./chat-wait.js";
+import {
+  claimWaitsForChat,
+  isWaitingForFirstChatTurn,
+  startRunsWaitingOnChat,
+} from "./chat-wait.js";
 import { notifyRun } from "./run-notifications.js";
 import { RunOriginUnauthorizedError } from "./run-origin.js";
 
@@ -183,7 +196,7 @@ export const RUN_SETUP_FAILURE_LIMIT = 8;
 /** The most of a setup failure's reason an attempt keeps; the log line has the whole error. */
 export const RUN_SETUP_FAILURE_REASON_MAX = 2_000;
 
-/** A paused turn's pending tool is not offered right now, such as while the user's own computer is offline. */
+/** A paused turn's pending tool is not offered right now, such as after the user unpaired their computer. */
 export class PausedTurnToolsUnavailableError extends Error {
   constructor() {
     super(
@@ -411,7 +424,9 @@ export async function claimRun(
     id: string;
     spaceId: string;
     botId: string;
+    threadId: string;
     trigger: string;
+    clientNonce: string | null;
     status: string;
     checkpoint: string | null;
     leaseFence: number;
@@ -421,22 +436,28 @@ export async function claimRun(
   workerId: string,
 ) {
   const fence = nextFence(run.leaseFence);
-  const now = new Date();
   // A Space being deleted starts nothing; its runs wait for the deletion to end or be called
-  // off. Its lock comes before the run row, so a claim committing meanwhile is seen.
-  const leased = await deps.prisma.$transaction(async (tx) =>
-    !(await spaceTakesWork(tx, run.spaceId))
-      ? { count: 0 }
-      : tx.run.updateMany({
+  // off. Lock in Space, thread, run order.
+  const waitsForChat = isWaitingForFirstChatTurn(run);
+  const leaseRun = () =>
+    deps.prisma.$transaction(
+      async (tx) => {
+        if (!(await spaceTakesWork(tx, run.spaceId))) return { count: 0 };
+        // A human follow-up is created under the thread lock. Take it before checking the queue
+        // so the run sees the committed follow-up, or its own claim is seen by follow-up creation.
+        if (waitsForChat) {
+          await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
+        }
+        const now = new Date();
+        return tx.run.updateMany({
           where: {
             id: run.id,
             ...continueRunClaimFence(run),
-            AND: [
-              { OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
-              claimWaitsForChat(run, now),
-            ],
+            ...(waitsForChat ? { AND: [claimWaitsForChat(run, now)] } : {}),
             OR: [
-              { status: { in: ["queued", "waiting_input", "waiting_takeover"] } },
+              { status: "queued", OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
+              // Human waits only resume on an explicit wake (answer or due retry), never a stale continue.
+              { status: { in: ["waiting_input", "waiting_takeover"] }, wakeAt: { lte: now } },
               {
                 status: { in: ["leased", "running"] },
                 leaseExpiresAt: { lte: now },
@@ -452,21 +473,18 @@ export async function claimRun(
             checkpoint: null,
             wakeAt: null,
           },
-        }),
-  );
+        });
+      },
+      waitsForChat ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
+    );
+  const leased = await withTransactionRetry(leaseRun);
   if (leased.count !== 1) return undefined;
 
   const current = await deps.prisma.run.findUniqueOrThrow({
     where: { id: run.id },
   });
-  if (
-    current.status === "queued" ||
-    current.status === "leased" ||
-    current.status === "waiting_input" ||
-    current.status === "waiting_takeover"
-  ) {
-    assertTransition(current.status as RunStatus, "running");
-  }
+  if (current.status !== "leased") return undefined;
+  assertTransition(current.status as RunStatus, "running");
   const started = await deps.prisma.run.updateMany({
     where: {
       id: run.id,
@@ -609,7 +627,7 @@ export async function retryRunSetup(
 /** Releases what an attempt held, however it ended, and lets the next waiting run start. */
 export async function finishRunAttempt(
   deps: ExecutorDeps,
-  run: { id: string; botId: string; threadId: string },
+  run: { id: string; botId: string; threadId: string; trigger?: string | null },
   attempt: { id: string; workerId: string; fence: number },
   state: {
     lease: RunLeaseState;
@@ -645,6 +663,9 @@ export async function finishRunAttempt(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
+    if (run.trigger === "routine" && computerLease && computerUse.screenRelease?.computer.started) {
+      scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
+    }
     // A stopping process requeues this run instead, and a run handed back after a database
     // outage resumes here; either must keep its turn.
     if (!deps.shutdownSignal?.aborted && !lease.handedBack) {

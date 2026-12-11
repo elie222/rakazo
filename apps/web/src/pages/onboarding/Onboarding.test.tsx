@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { deferred } from "@rakazo/core/test-async";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -10,11 +9,18 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-rou
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 let account = deferred<unknown>();
+const billing = vi.hoisted(() => ({ showPlans: vi.fn() }));
+
+vi.mock("../../components/billing/SubscriptionGate", () => ({ useBilling: () => billing }));
 
 vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
   rpc: {
     onboarding: { firstBot: vi.fn() },
+    billing: {
+      selectFunding: vi.fn(async () => ({ ok: true })),
+      status: vi.fn(async () => ({ funding: null })),
+    },
     me: vi.fn(() => {
       account = deferred();
       return account.promise;
@@ -35,15 +41,6 @@ vi.mock("../../lib/query/rpc", () => ({
     },
   },
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values);
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children?: ReactNode }) => children,
-    Plural: ({ one, other, value }: { one: string; other: string; value: number }) =>
-      value === 1 ? one : other,
-  };
-});
 
 import { rpc } from "../../lib/query/rpc";
 import { OnboardingPage } from "./Onboarding";
@@ -133,6 +130,11 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
   await act(async () =>
     account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
   );
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "More providers")!
+      .click(),
+  );
   await act(async () => document.querySelector<HTMLElement>('[aria-label="Provider"]')!.click());
   await act(async () =>
     [...document.querySelectorAll<HTMLElement>('[role="option"]')]
@@ -163,8 +165,9 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
       apiProtocol: "chat-completions",
     }),
   );
+  // Nothing is chosen until the user picks a model.
   await act(async () =>
-    document.querySelector<HTMLElement>('[aria-label="Models from server"]')!.click(),
+    document.querySelector<HTMLElement>('[aria-label="Choose a model"]')!.click(),
   );
   await change("Search models", "found-10");
   expect([...document.querySelectorAll("[cmdk-item]")].map((row) => row.textContent)).toEqual([
@@ -173,6 +176,37 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
   ]);
   await act(async () => document.querySelector<HTMLElement>("[cmdk-item]")!.click());
   expect(document.querySelector('[aria-label="Models from server"]')?.textContent).toBe("found-10");
+});
+
+it("offers the plans when included AI is chosen with no credits on the account", async () => {
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, assign });
+  const root = mountRoot();
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: true }),
+  );
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "AI included with Rakazo")!
+      .click(),
+  );
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "Continue")!
+      .click(),
+  );
+  expect(rpc.billing.selectFunding).toHaveBeenCalledWith({ funding: "credits", surface: "web" });
+  expect(billing.showPlans).toHaveBeenCalledOnce();
+  expect(assign).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -235,6 +269,37 @@ it.each([
   );
   await vi.waitFor(() => expect(pathname).toBe(path));
   expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
+});
+
+it("keeps the linked pricing plan when onboarding takes a user with access to their first bot", async () => {
+  const firstBot = deferred<{ botId: string }>();
+  vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(firstBot.promise);
+  const root = mountRoot();
+  let destination = "";
+  function Location() {
+    const { pathname, search } = useLocation();
+    destination = pathname + search;
+    return null;
+  }
+  const search = "?plans=pro&interval=month";
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={[`/onboarding${search}`]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+          <Route path="/app/*" element={null} />
+        </Routes>
+        <Location />
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: false, needsSignupSurvey: false, billingEnabled: true }),
+  );
+  expect(destination).toBe(`/onboarding${search}`);
+
+  await act(async () => firstBot.resolve({ botId: "chief-1" }));
+  expect(destination).toBe(`/app/chief-1${search}`);
 });
 
 it("cleans up the account session before the browser globals are torn down", async () => {

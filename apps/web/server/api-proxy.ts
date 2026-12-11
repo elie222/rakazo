@@ -1,15 +1,22 @@
 import { isIP } from "node:net";
-import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts/user-devices";
+import {
+  BOT_MCP_ISSUER_METADATA_PATH,
+  BOT_MCP_RESOURCE_METADATA_PATH,
+} from "@rakazo/contracts/mcp-paths";
+import {
+  BROWSER_EGRESS_BROWSER_PATH,
+  BROWSER_EGRESS_DESKTOP_PATH,
+  USER_DEVICE_CONNECT_PATH,
+} from "@rakazo/contracts/user-devices";
 import type { ProxyOptions } from "vite";
 import { appendForwardedFor } from "./forwarded-for.js";
 
 /** Vite treats a proxy key starting with `^` as a pattern for the request's path and query. */
-export const DEVICE_SOCKET = `^${USER_DEVICE_CONNECT_PATH}(?:\\?|$)`;
+export const DEVICE_SOCKET = `^(?:${USER_DEVICE_CONNECT_PATH}|${BROWSER_EGRESS_BROWSER_PATH}|${BROWSER_EGRESS_DESKTOP_PATH})(?:\\?|$)`;
 
 /**
  * What the web server forwards to the API, keyed the way Vite's proxy matches: a prefix, or a
- * pattern when the key starts with `^`. True marks the only route that forwards upgrades: a
- * user's own computer keeps its device socket open there, so it is anchored to the exact path.
+ * pattern when the key starts with `^`. Upgrades are limited to the exact paired-device paths.
  */
 export const API_ROUTES: Readonly<Record<string, boolean>> = {
   "/api": false,
@@ -18,6 +25,8 @@ export const API_ROUTES: Readonly<Record<string, boolean>> = {
   // Native app domain association, served by the API from deployment settings.
   "/.well-known/apple-app-site-association": false,
   "/.well-known/assetlinks.json": false,
+  [BOT_MCP_ISSUER_METADATA_PATH]: false,
+  [BOT_MCP_RESOURCE_METADATA_PATH]: false,
 };
 
 /** Whether the API takes this request, or with `upgrade`, this upgrade; matched as Vite does. */

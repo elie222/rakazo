@@ -23,13 +23,13 @@ import {
   BYOK_TIERS,
   ByokTierSchema,
   HeldCreditAmountSchema,
-  ModelCreditAmountSchema,
+  ModelCreditRequestAmountSchema,
 } from "@rakazo/contracts";
 import { readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
 import { stripeInvoiceRefund } from "./stripe-invoice-refund.js";
 
-export const STRIPE_API_VERSION = "2026-09-30.endive";
+const STRIPE_API_VERSION = "2026-09-30.endive";
 const WEBHOOK_TOLERANCE_SECONDS = 300;
 const MAX_RETRIES = 2;
 const MAX_RETRY_DELAY_MS = 5_000;
@@ -226,7 +226,7 @@ export class StripeBillingProvider implements BillingProvider {
   }
 
   async createCreditCheckout(input: BillingCreditCheckoutRequest) {
-    if (!ModelCreditAmountSchema.safeParse(input.amountCents).success)
+    if (!ModelCreditRequestAmountSchema.safeParse(input.amountCents).success)
       throw new Error("Invalid credit amount");
     if (input.monthly) {
       await this.expireOpenCheckouts(input.customerId);
@@ -278,7 +278,7 @@ export class StripeBillingProvider implements BillingProvider {
   }
 
   async setMonthlyCredits(customerId: string, amountCents: number) {
-    if (!ModelCreditAmountSchema.safeParse(amountCents).success)
+    if (!ModelCreditRequestAmountSchema.safeParse(amountCents).success)
       throw new Error("Invalid credit amount");
     const subscription = (await this.listSubscriptions(customerId)).find(
       (s) =>
@@ -351,7 +351,7 @@ export class StripeBillingProvider implements BillingProvider {
   async changeByokPlan(
     customerId: string,
     subscriptionId: string,
-    { from, to }: { from: BillingByokPlan; to: BillingByokPlan },
+    { from, to, resume = false }: { from: BillingByokPlan; to: BillingByokPlan; resume?: boolean },
   ) {
     // Re-read just before charging: a credit checkout may have completed since the caller checked.
     const subscriptions = await this.listSubscriptions(customerId);
@@ -365,9 +365,9 @@ export class StripeBillingProvider implements BillingProvider {
       !item ||
       !isByokPlan(subscription) ||
       // Paid up and not cancelling: an overdue period must not be credited against the new plan.
-      (status !== "active" && status !== "trialing") ||
-      subscription.cancel_at_period_end ||
-      subscription.cancel_at != null ||
+      // Resuming takes only a cancelling trial, which has paid nothing to credit.
+      (resume ? status !== "trialing" : status !== "active" && status !== "trialing") ||
+      (Boolean(subscription.cancel_at_period_end) || subscription.cancel_at != null) !== resume ||
       // Still the one plan the caller saw, as own-key checkout creates it.
       subscription.items.data.length !== 1 ||
       (item.quantity ?? 1) !== 1 ||
@@ -383,7 +383,10 @@ export class StripeBillingProvider implements BillingProvider {
       items: [{ id: item.id, price: await this.byokPrice(to), quantity: 1 }],
       proration_behavior: "always_invoice",
       payment_behavior: "error_if_incomplete",
-    });
+      // An empty date clears a cancellation that was scheduled as a date.
+      ...(resume &&
+        (subscription.cancel_at_period_end ? { cancel_at_period_end: false } : { cancel_at: "" })),
+    }).catch(rethrowUncharged);
     return true;
   }
 
@@ -764,7 +767,7 @@ export class StripeBillingProvider implements BillingProvider {
     return paidAt ? { ...snapshot, paidAt } : snapshot;
   }
 
-  private async firstPaymentAt(subscriptionId: string) {
+  async firstPaymentAt(subscriptionId: string) {
     const invoices = await this.listPages(
       `/v1/invoices?subscription=${encodeURIComponent(subscriptionId)}&status=paid`,
       z.object({

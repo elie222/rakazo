@@ -4,9 +4,17 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Computer Access…": "Acesso ao Computador…",
   "Revoke Local Computer Access": "Revogar Acesso ao Computador Local",
   "Change Rakazo Server…": "Trocar Servidor do Rakazo…",
+  "Switch Server": "Alternar Servidor",
+  "Add Server…": "Adicionar Servidor…",
   "Hide {name}": "Ocultar {name}",
   "Hide Others": "Ocultar Outros",
   "Show All": "Mostrar Tudo",
+  "Quick Ask": "Pergunta rápida",
+  "Open Rakazo": "Abrir o Rakazo",
+  "Recent Bots": "Bots recentes",
+  "{name}, unread": "{name}, não lida",
+  "1 unread chat": "1 conversa não lida",
+  "{count} unread chats": "{count} conversas não lidas",
   "Quit {name}": "Encerrar {name}",
   "Quit and Stop Bots": "Sair e parar bots",
   File: "Arquivo",
@@ -63,12 +71,15 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Não foi possível acessar o servidor de atualizações.",
   "Allow local computer access?": "Permitir acesso ao computador local?",
   "Allow bots to use this computer?": "Permitir que os bots usem este computador?",
+  "Let a bot browse through this computer?":
+    "Permitir que um bot navegue na internet por este computador?",
+  "Approved sites": "Sites aprovados",
   Cancel: "Cancelar",
   Allow: "Permitir",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Os bots em {host} podem executar comandos, ler e alterar arquivos e abrir apps com as permissões da sua conta. Você pode revogar o acesso em Configurações.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Os bots desta instância local podem executar comandos, ler e alterar arquivos e abrir apps com as permissões da sua conta. Você pode revogar o acesso pelo menu do app.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Os bots desta instância local podem executar comandos, ler e alterar arquivos e abrir apps com as permissões da sua conta. Você pode desativar isso em Configurações.",
   "Local computer access requires an app-managed local instance.":
     "O acesso ao computador local requer uma instância local gerenciada pelo app.",
   "Local server is unavailable": "O servidor local não está disponível",
@@ -240,4 +251,14 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "Reiniciar Rakazo",
   "Not Now": "Agora não",
   "Restart Rakazo to finish setup": "Reinicie o Rakazo para concluir a configuração",
+  // Page apps
+  "Keep on Top": "Manter na frente",
+  "Open in Rakazo": "Abrir no Rakazo",
+  "Uninstall…": "Desinstalar…",
+  "Uninstall {name}?": "Desinstalar {name}?",
+  Uninstall: "Desinstalar",
+  "Allow {name} to ask its bot?": "Permitir que {name} pergunte ao bot?",
+  "Allow {name} to show notifications?": "Permitir que {name} mostre notificações?",
+  "{name} was removed.": "{name} foi removido.",
+  "Move to Trash": "Mover para o Lixo",
 };

@@ -22,6 +22,12 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
         message: "This model cannot read images. Choose a model that supports images.",
         values,
       });
+    case "This model's image limit is {limit}. Send fewer images or choose another model.":
+      return i18n._({
+        id: "This model's image limit is {limit}. Send fewer images or choose another model.",
+        message: "This model's image limit is {limit}. Send fewer images or choose another model.",
+        values,
+      });
     case "Your OpenRouter":
       return i18n._({ id: "Your OpenRouter", message: "Your OpenRouter", values });
     case "Your OpenAI":
@@ -34,6 +40,12 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
       return i18n._({
         id: "Connect a model in Settings before running bots.",
         message: "Connect a model in Settings before running bots.",
+        values,
+      });
+    case "The sign-in token expired or was revoked. Connect that model provider again.":
+      return i18n._({
+        id: "The sign-in token expired or was revoked. Connect that model provider again.",
+        message: "The sign-in token expired or was revoked. Connect that model provider again.",
         values,
       });
     case "Connect your own API key in Models or choose Rakazo credits in Billing.":
@@ -94,6 +106,27 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
       return i18n._({
         id: "This model's context window is too small. Choose another model.",
         message: "This model's context window is too small. Choose another model.",
+        values,
+      });
+    case "This request is too large for the model. Send less content or choose a model with a larger context window.":
+      return i18n._({
+        id: "This request is too large for the model. Send less content or choose a model with a larger context window.",
+        message:
+          "This request is too large for the model. Send less content or choose a model with a larger context window.",
+        values,
+      });
+    case "The model provider rejected the request as too large. Send less content or choose another model.":
+      return i18n._({
+        id: "The model provider rejected the request as too large. Send less content or choose another model.",
+        message:
+          "The model provider rejected the request as too large. Send less content or choose another model.",
+        values,
+      });
+    case "The model endpoint is paused. Resume it with your provider or choose another model.":
+      return i18n._({
+        id: "The model endpoint is paused. Resume it with your provider or choose another model.",
+        message:
+          "The model endpoint is paused. Resume it with your provider or choose another model.",
         values,
       });
     case "This server's tool result does not fit the model. Turn off Keep tool results whole for that server, or choose another model.":

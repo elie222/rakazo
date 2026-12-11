@@ -33,6 +33,7 @@ import {
 } from "../../../computers/sandbox/sandbox-test-support.js";
 import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
 import { PREPARE_LINUX_DESKTOP } from "../../../computers/screens/linux-desktop.js";
+import { isEgressRefused } from "../../../network/network-address.js";
 import { BOAT_COMPUTER_SNAPSHOT, BoatSandboxProvider } from "./boat-sandbox.js";
 import type { BoatRecovery } from "./boat-sandbox.test-support.js";
 import {
@@ -100,6 +101,57 @@ describe("stopped workspace files", () => {
     ).rejects.toBeInstanceOf(SandboxFileTooLargeError);
     expect(resume).not.toHaveBeenCalled();
     expect(api.state(computer.id)).toBe("archived");
+  });
+
+  it("lists stopped workspace folders from the snapshot tree without waking the sandbox", async () => {
+    const resume = vi.spyOn(FakeBoatApi.prototype, "resume");
+    const getTree = vi.spyOn(FakeBoatApi.prototype, "getSnapshotTree");
+    const { api, computer, provider } = await boat();
+    await provider.writeFile(
+      computer,
+      { path: "notes.txt", content: new TextEncoder().encode("hello") },
+      context,
+    );
+    await provider.writeFile(
+      computer,
+      { path: "docs/plan.md", content: new TextEncoder().encode("# plan") },
+      context,
+    );
+    await provider.stop(computer, context);
+
+    expect(await provider.listStoppedFiles(computer, "", context)).toEqual([
+      { path: "docs", kind: "dir", size: 0 },
+      { path: "notes.txt", kind: "file", size: 5 },
+    ]);
+    expect(await provider.listStoppedFiles(computer, "docs", context)).toEqual([
+      { path: "docs/plan.md", kind: "file", size: 6 },
+    ]);
+    expect(resume).not.toHaveBeenCalled();
+    expect(api.state(computer.id)).toBe("archived");
+
+    // Falls back to live listing when the snapshot tree is truncated or mismatched.
+    const realTree = await api.getSnapshotTree({ snapshotId: computer.id });
+    getTree.mockResolvedValueOnce({ ...realTree, truncated: true });
+    expect(await provider.listStoppedFiles(computer, "", context)).toBeUndefined();
+    getTree.mockResolvedValueOnce({ ...realTree, snapshotId: "other-snapshot" });
+    expect(await provider.listStoppedFiles(computer, "", context)).toBeUndefined();
+  });
+
+  it("uses Boat small machines for trial standard computers", async () => {
+    const create = vi.spyOn(FakeBoatApi.prototype, "create");
+    const { provider } = await boat();
+    create.mockClear();
+    const ref = await provider.provision(
+      { botId: "trial-bot", homePath: "/tmp/trial", size: "standard", trial: true },
+      context,
+    );
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        createSandboxRequest: expect.objectContaining({ type: "small" }),
+      }),
+      expect.anything(),
+    );
+    expect(ref.size).toBe("standard");
   });
 
   it("falls back for an incomplete snapshot or a rejected snapshot request", async () => {
@@ -1117,9 +1169,17 @@ describe("BoatSandboxProvider", () => {
     const run = vi.spyOn(FakeBoatApi.prototype, "command");
     const { provider, computer } = await boat();
     await provider.prepare(computer, context);
-    run.mockRejectedValueOnce(
-      boatError(502, "sandbox_direct_failed", "sandbox_restoring", { retryable: true }),
-    );
+    run
+      .mockRejectedValueOnce(
+        boatError(502, "sandbox_direct_failed", "sandbox_restoring", { retryable: true }),
+      )
+      .mockRejectedValueOnce(
+        boatError(
+          409,
+          "sandbox_restoring",
+          "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
+        ),
+      );
     const events = [];
     for await (const event of provider.execute(computer, { argv: ["echo", "awake"] }, context)) {
       events.push(event);
@@ -1128,6 +1188,66 @@ describe("BoatSandboxProvider", () => {
       { type: "stdout", data: "awake\n" },
       { type: "exit", code: 0 },
     ]);
+  });
+
+  it("honors long restore retry hints while keeping a 1-second floor for subsecond hints", async () => {
+    const original = FakeBoatApi.prototype.command;
+    const run = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    const start = Date.now();
+    const sentAt: number[] = [];
+    run.mockImplementation(async function (this: FakeBoatApi, ...args) {
+      sentAt.push(Date.now() - start);
+      if (sentAt.length === 1) {
+        throw boatError(
+          409,
+          "sandbox_restoring",
+          "Sandbox bx_example is restoring its disk. The command did not run. Try again in 25 s.",
+        );
+      }
+      if (sentAt.length === 2) {
+        throw boatError(
+          409,
+          "sandbox_restoring",
+          "Sandbox bx_example is restoring its disk. The command did not run. Try again in 0.05 s.",
+        );
+      }
+      return original.apply(this, args);
+    });
+    const events = [];
+    for await (const event of provider.execute(computer, { argv: ["echo", "awake"] }, context)) {
+      events.push(event);
+    }
+    expect(sentAt).toEqual([0, 25_000, 26_000]);
+    expect(events).toEqual([
+      { type: "stdout", data: "awake\n" },
+      { type: "exit", code: 0 },
+    ]);
+  });
+
+  it("reports SandboxUnavailableError without sending after the deadline", async () => {
+    const run = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    const start = Date.now();
+    const sentAt: number[] = [];
+    run.mockImplementation(async () => {
+      sentAt.push(Date.now() - start);
+      throw boatError(
+        409,
+        "sandbox_restoring",
+        "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
+      );
+    });
+    const error = await (async () => {
+      for await (const _ of provider.execute(computer, { argv: ["true"] }, context)) {
+        // drain
+      }
+    })().catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(SandboxUnavailableError);
+    expect(sentAt.length).toBeGreaterThan(1);
+    expect(sentAt.every((elapsed) => elapsed < 5 * 60_000)).toBe(true);
   });
 
   it("retries a Boat server error once for reads but never resends a command", async () => {
@@ -2194,6 +2314,28 @@ describe("BoatSandboxProvider", () => {
     expect(init?.signal).toBe(context.signal);
   });
 
+  it("refuses a private address for an API URL saved in Settings", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    const provider = new BoatSandboxProvider({
+      apiKey: "test-key",
+      apiUrl: "http://127.0.0.1:9/api/v1",
+      publicUrlsOnly: true,
+    });
+    const computer = {
+      id: "bx_private",
+      providerRef: "bx_private",
+      kind: "boat" as const,
+      botId: "bot-a",
+    };
+
+    const error = await provider
+      .readFile(computer, "notes.txt", context)
+      .catch((failure: unknown) => failure);
+
+    expect(isEgressRefused(error)).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("restores mixed workspace files through inline writes and private binary uploads", async () => {
     const create = vi.spyOn(FakeBoatApi.prototype, "create");
     const resume = vi.spyOn(FakeBoatApi.prototype, "resume");
@@ -2439,6 +2581,29 @@ describe("BoatSandboxProvider", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it("falls back to a signed download when the artifact route exhausts retryable 502s", async () => {
+    const read = FakeBoatApi.prototype.artifactRaw;
+    const artifactRaw = vi.spyOn(FakeBoatApi.prototype, "artifactRaw");
+    const { api, provider, computer } = await boat();
+    api.files(computer.id).set("/home/user/rakazo-home/report.pdf", {
+      content: Buffer.from("slow but small"),
+      executable: false,
+    });
+    artifactRaw.mockImplementation(async function (this: FakeBoatApi, request) {
+      if (request.path.endsWith("/report.pdf")) {
+        throw boatError(502, "sandbox_direct_failed", "sandbox_restoring", { retryable: true });
+      }
+      return read.call(this, request);
+    });
+    const fetchMock = vi.mocked(globalThis.fetch);
+
+    const content = await provider.readFile(computer, "report.pdf", context);
+
+    expect(Buffer.from(content).toString()).toBe("slow but small");
+    expect(artifactRaw.mock.calls.length).toBeGreaterThan(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("reports a command Boat's proxy timed out as an unresponsive sandbox without resending it", async () => {
     const run = vi.spyOn(FakeBoatApi.prototype, "command");
     const { provider, computer } = await boat();
@@ -2472,6 +2637,28 @@ describe("BoatSandboxProvider", () => {
     await provider.importWorkspace(computer, files(), context);
 
     expect(api.files(computer.id).get(pack)?.content).toEqual(Uint8Array.from([2]));
+  });
+
+  it("names listed files from the folder it walked when the request repeats the workspace", async () => {
+    const command = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.writeFile(
+      computer,
+      { path: "notes/a.txt", content: Uint8Array.from([1]) },
+      context,
+    );
+
+    const listed = await provider.listFiles(
+      computer,
+      "/home/user/rakazo-home/home/user/rakazo-home/notes",
+      context,
+    );
+
+    expect(listed).toEqual([{ path: "notes/a.txt", kind: "file", size: 1 }]);
+    const listing = command.mock.calls
+      .map(([request]) => request.commandRequest.command)
+      .find((text) => text.includes("directory="));
+    expect(listing).toMatch(/^directory=\W*\/home\/user\/rakazo-home\/notes\W*$/m);
   });
 
   it("lists a folder that is not there as empty", async () => {
@@ -2639,7 +2826,7 @@ describe("BoatSandboxProvider", () => {
   it.each([
     ["timed out", { exitCode: 124, timedOut: true }, "timed out"],
     ["met an unreadable file", { exitCode: 3, timedOut: false }, "an entry could not be read"],
-  ])("reports a workspace archive that %s without its output", async (name, ending, status) => {
+  ])("reports a workspace archive that %s without its output", async (_name, ending, status) => {
     const output = "/home/user/rakazo-home/private.txt\n";
     const run = FakeBoatApi.prototype.command;
     vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(async function (
@@ -2662,7 +2849,7 @@ describe("BoatSandboxProvider", () => {
     const error = await exportAll(provider, computer).catch((failure: Error) => failure);
 
     const failure = error instanceof WorkspaceSaveFailedError ? error.cause : error;
-    expect(error instanceof WorkspaceSaveFailedError).toBe(name === "timed out");
+    expect(error).toBeInstanceOf(WorkspaceSaveFailedError);
     expect((failure as Error).message).toBe(`could not archive Boat workspace (${status})`);
     expect(createDownloadUrl).not.toHaveBeenCalled();
   });
@@ -3051,7 +3238,7 @@ describe("BoatSandboxProvider", () => {
           "bot-a",
           undefined,
           0,
-          "DISPLAY=:20 RAKAZO_CDP_PORT=9241 HOME='/home/user/rakazo-home' RAKAZO_BROWSER_ARGS_STDIN=1 /usr/local/bin/rakazo-page-browser act",
+          "DISPLAY=:20 RAKAZO_CDP_PORT=9241 HOME='/home/user/rakazo-home' RAKAZO_BROWSER_ARGS_STDIN=1 RAKAZO_BROWSER_VM_MEMORY=1 /usr/local/bin/rakazo-page-browser act",
         ),
         input: `${JSON.stringify({ command: "act", actions: [fill] })}\n`,
       },

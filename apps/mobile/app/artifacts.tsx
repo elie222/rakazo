@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { artifactTypeLabel } from "@rakazo/core";
+import { artifactTypeLabel, matchesArtifactQuery } from "@rakazo/core";
 import {
   useFocusEffect,
   useIsFocused,
@@ -12,7 +12,6 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LayoutChangeEvent, ScrollViewInstance } from "react-native";
 import {
-  ActivityIndicator,
   Alert,
   FlatList,
   Pressable,
@@ -25,17 +24,15 @@ import {
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { NativeSegmentedControl } from "../components/native/native-segmented-control";
 import { NativeSymbol } from "../components/native/native-symbol";
+import { EmptyState } from "../components/ui/empty-state";
+import { LoadingIndicator } from "../components/ui/loading-indicator";
 import type { MobileBot } from "../lib/api/mobile-types";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { isMediaArtifact, mediaArtifactGallery } from "../lib/artifacts/artifact-gallery";
 import type { MobileArtifactSummary } from "../lib/artifacts/artifacts";
-import {
-  listSpaceArtifacts,
-  matchesArtifactQuery,
-  removeArtifact,
-} from "../lib/artifacts/artifacts";
+import { listSpaceArtifacts, removeArtifact } from "../lib/artifacts/artifacts";
 import { formatActivityRelativeTime } from "../lib/inbox/activity";
 import { useContentBottomInset } from "../lib/layout/content-bottom-inset";
 import { useSideInsets } from "../lib/layout/side-insets";
@@ -387,11 +384,7 @@ export default function ArtifactsScreen() {
         ListEmptyComponent={
           items === null ? (
             <View style={styles.centered}>
-              {loadError ? (
-                <Text style={styles.empty}>{loadError}</Text>
-              ) : (
-                <ActivityIndicator color={native.secondaryLabel} />
-              )}
+              {loadError ? <EmptyState message={loadError} /> : <LoadingIndicator />}
             </View>
           ) : queryActive && filtered?.length === 0 && nextCursor && searchPageFailed ? (
             <Pressable
@@ -410,18 +403,18 @@ export default function ArtifactsScreen() {
             nextCursor &&
             (loadingMore || autoFetchedCursorRef.current !== nextCursor) ? (
             <View style={styles.centered}>
-              <ActivityIndicator color={native.secondaryLabel} />
+              <LoadingIndicator />
             </View>
           ) : (
-            <Text style={styles.empty}>
-              {queryActive || madeByBots ? t`No matching artifacts` : t`No artifacts yet`}
-            </Text>
+            <EmptyState
+              message={queryActive || madeByBots ? t`No matching artifacts` : t`No artifacts yet`}
+            />
           )
         }
         ListFooterComponent={
           loadingMore ? (
             <View style={styles.footer}>
-              <ActivityIndicator color={native.secondaryLabel} />
+              <LoadingIndicator />
             </View>
           ) : undefined
         }

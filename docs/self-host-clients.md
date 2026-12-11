@@ -9,7 +9,8 @@ The iOS and Android app can also point at a self-hosted origin at runtime. On th
 
 The app accepts plain `http://` only for a private IP, `localhost`, or a `.local` name, but Docker Compose publishes the web port on loopback by default. For LAN access, follow [Connecting a phone on the same network](#connecting-a-phone-on-the-same-network). A hostname reached over a VPN such as WireGuard or Tailscale needs HTTPS with a certificate the phone trusts: see [Connecting a phone over Tailscale](#connecting-a-phone-over-tailscale), or use a real domain with a Let's Encrypt certificate issued through a DNS challenge.
 
-The desktop app's **This computer** server can't be reached from a phone. See
+To pair with the desktop app's **This computer** server, enable **Phone access** in desktop
+**Settings → Computers** first. See
 [Desktop "This computer" servers](#desktop-this-computer-servers).
 
 If a domain login gate redirects the server probe to a browser sign-in page, use the
@@ -38,22 +39,34 @@ reverse proxy is the safer option.
 ## Connecting a phone over Tailscale
 
 Tailscale can put the published-images or Compose stack behind HTTPS with a certificate phones
-trust, without opening any port. Turn on MagicDNS and HTTPS certificates for your tailnet in the
-Tailscale admin console, then on the server run:
+trust, without opening any port. Only devices on your tailnet can reach it. Turn on MagicDNS and
+HTTPS certificates for your tailnet in the Tailscale admin console, create an auth key, and add
+to `.env` (or the Docker panel's environment variables):
 
 ```bash
-tailscale serve --bg 5173
+COMPOSE_PROFILES=tailscale
+TAILSCALE_AUTH_KEY=tskey-auth-...
+TAILSCALE_HOSTNAME=rakazo
+WEB_ORIGIN=https://rakazo.<tailnet>.ts.net
+BETTER_AUTH_URL=https://rakazo.<tailnet>.ts.net
+API_URL=https://rakazo.<tailnet>.ts.net
+RAKAZO_HOST=rakazo.<tailnet>.ts.net
 ```
 
-This serves `https://<machine>.<tailnet>.ts.net` to tailnet devices and proxies it to the web port
-on loopback, so leave `RAKAZO_WEB_BIND` at `127.0.0.1`. Use your `RAKAZO_WEB_PORT` instead of
-`5173` if you changed it. In `.env`, set `WEB_ORIGIN`, `BETTER_AUTH_URL` and `API_URL` to
-`https://<machine>.<tailnet>.ts.net`, and set `RAKAZO_HOST` to `<machine>.<tailnet>.ts.net` (or add
-it to `RAKAZO_ALLOWED_HOSTS` if `RAKAZO_HOST` is already another name). Recreate the services with
-`docker compose up -d`, using the same Compose file and env-file options as your install.
+`<tailnet>` is your tailnet's DNS name (for example `tail1234`), and the first label is
+`TAILSCALE_HOSTNAME`. If you already use a profile, list both:
+`COMPOSE_PROFILES=updater,tailscale`. If `RAKAZO_HOST` is already another name, add the tailnet name
+to `RAKAZO_ALLOWED_HOSTS` instead. Recreate the services with `docker compose up -d`, using the same
+Compose file and env-file options as your install. The `tailscale` service joins your tailnet as
+its own device and serves the web app there; leave `RAKAZO_WEB_BIND` at `127.0.0.1`. The first
+HTTPS request can take a few seconds while the certificate is issued.
 
-On the phone, turn on Tailscale, tap **Use a custom server** and enter
-`https://<machine>.<tailnet>.ts.net`, with no port or path.
+On the phone, turn on Tailscale, tap **Use a custom server** and enter your `WEB_ORIGIN`, with no
+port or path.
+
+If Tailscale already runs on the host, `tailscale serve --bg 5173` does the same without the
+profile; use the host's name (`<machine>.<tailnet>.ts.net`) in the settings above, and your
+`RAKAZO_WEB_PORT` instead of `5173` if you changed it.
 
 To terminate TLS in your own reverse proxy instead, `tailscale cert <machine>.<tailnet>.ts.net`
 writes a certificate and key for that name. If browsers or the desktop app also use another
@@ -62,15 +75,26 @@ address for the same install, list it in
 
 ## Desktop "This computer" servers
 
-The server the desktop app runs under **This computer** is for that computer only. It listens on
-loopback (`http://127.0.0.1:45173` by default, or another loopback port if that one is taken), and
-the app sets its origins to that address each time it starts. It also accepts a single account and
-relaxes some network settings because nothing else can reach it. Exposing it to other devices is
-not supported, so a phone can't connect to it over the LAN or Tailscale.
+The server the desktop app runs under **This computer** is loopback-only by default
+(`http://127.0.0.1:45173`, or another free loopback port). Only the desktop app window can create
+accounts on it, so other devices can never register a new account.
 
-To use the mobile app, run Rakazo with the [published images](./self-host.md#published-images-no-checkout)
-on a server, or on the same computer, and connect the phone as described above. Point the desktop
-app at that server with **Existing instance**.
+On an always-on computer, you can explicitly turn on **Phone access** in desktop
+**Settings → Computers**:
+
+- **Same network**: binds only the web proxy port on your LAN (`0.0.0.0`) so phones on the same
+  Wi-Fi can reach `http://<LAN-IP>:<port>` over plain HTTP. The API, database, Docker supervisor,
+  and host computer services remain loopback-only. Works only on the local network.
+- **Away from home**: keeps the local web proxy on `127.0.0.1` and allowlists an `https://` address
+  you already route to that loopback port (for example `tailscale serve --bg <port>` or your own
+  HTTPS reverse proxy).
+
+Once enabled, choose **Pair phone** to generate a single-use QR code and `rakazo://pair` link
+(valid for 5 minutes, hashed at rest, and scoped to your signed-in account). Scan the QR code on
+iOS or Android, or paste the link in **Use a custom server → Pair with computer**, confirm the
+server address, and connect. You can disconnect individual phones from **Settings → Computers**, or
+switch **Phone access** back to **Off** to revoke all paired phones and return the stack to
+loopback-only.
 
 ## Mobile push notifications
 

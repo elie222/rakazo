@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type {
   VoiceCatalogEntry,
   VoiceCredential,
+  VoiceDraftField,
   VoiceInfo,
   VoiceModelInfo,
   VoiceStatus,
@@ -11,6 +12,7 @@ import {
   DEFAULT_COMPATIBLE_TTS_MODEL,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  remainingVoiceDraftEdits,
   savedVoiceTranscriptionVocabulary,
   voiceConnectionForm,
 } from "@rakazo/contracts";
@@ -19,13 +21,14 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { isCancelledError } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, Text, TextInput, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Text, TextInput, View } from "react-native";
 import { DisclosureRow } from "../../components/models/model-connection-fields";
 import { VoiceModelConnectionActions } from "../../components/models/voice-model-connection-actions";
 import { NativeActionButton } from "../../components/native/native-action-button";
-import { NativeSwitch } from "../../components/native/native-switch";
+import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
 import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../../lib/api/user-error";
 import {
@@ -41,7 +44,6 @@ import {
   saveCallSoundsEnabled,
   saveWaitSoundEnabled,
 } from "../../lib/calls/call-sounds";
-import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { queryClient, rpcQuery } from "../../lib/query/query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
@@ -51,16 +53,6 @@ import { speakText } from "../../lib/voice/voice";
 import { createVoiceStyles } from "../../lib/voice/voice-settings-styles";
 
 const DEVICE_CHOICE = "device";
-
-const CONNECTION_FIELDS = [
-  "speechModel",
-  "baseUrl",
-  "ttsModel",
-  "sttModel",
-  "sttBaseUrl",
-  "transcriptionVocabulary",
-] as const;
-type VoiceField = "voiceId" | (typeof CONNECTION_FIELDS)[number];
 
 /** A Space's override is read from that Space even when another one is selected. */
 const targetSpace = (target: SettingsTarget) =>
@@ -110,7 +102,6 @@ export default function VoiceSettings() {
   const rpc = useMemo(() => settingsRpc(target), [target]);
   const scope = target.scope;
   const deviceSettings = scope === "account";
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createVoiceStyles);
   const { t } = useLingui();
   const [cached] = useState(() => cachedVoiceSettings(target));
@@ -157,7 +148,7 @@ export default function VoiceSettings() {
   };
   // Fields typed into since the last load; an opening refresh keeps them only while their
   // provider stays selected.
-  const edited = useRef(new Set<VoiceField>());
+  const edited = useRef(new Set<VoiceDraftField>());
   // The provider chosen last, ahead of the render that shows it, so a field still showing the
   // previous provider cannot type into the next one.
   const selectedProvider = useRef(provider);
@@ -209,7 +200,7 @@ export default function VoiceSettings() {
       selectedProvider.current = selected;
       setProvider(selected);
       const cred = nextCredentials.find((entry) => entry.provider === selected);
-      const fields: [VoiceField, (value: string) => void, string | undefined][] = [
+      const fields: [VoiceDraftField, (value: string) => void, string | undefined][] = [
         ["voiceId", setVoiceId, cred?.voiceId],
         ["speechModel", setSpeechModel, cred?.speechModel],
         ["baseUrl", setBaseUrl, cred?.endpoint],
@@ -229,7 +220,7 @@ export default function VoiceSettings() {
     [target],
   );
 
-  const edit = (field: VoiceField, set: (value: string) => void) => (value: string) => {
+  const edit = (field: VoiceDraftField, set: (value: string) => void) => (value: string) => {
     if (provider !== selectedProvider.current) return;
     edited.current.add(field);
     set(value);
@@ -426,7 +417,7 @@ export default function VoiceSettings() {
   const keyless = Boolean(selected?.keyless);
   const managesConnection = deviceSettings || !credential;
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
-    entry: selected,
+    entry: selected && { ...selected, serverEndpoint: selected.serverEndpoint ?? selfHosted },
     credential,
     apiKey,
     baseUrl,
@@ -502,18 +493,7 @@ export default function VoiceSettings() {
       // A key typed while the connect ran was not saved; keep it for the next try.
       setApiKey((current) => (current === sentApiKey ? "" : current));
       setSttApiKey((current) => (current === sentSttApiKey ? "" : current));
-      // The connect saved the values it carried, which the server may have normalized or
-      // filled in; fields typed meanwhile keep theirs.
-      for (const field of CONNECTION_FIELDS) {
-        if (connection.current[field] === sent[field]) edited.current.delete(field);
-      }
-      // A key typed meanwhile stays pinned to the address it was typed for.
-      if (connection.current.apiKey !== sent.apiKey) edited.current.add("baseUrl");
-      if (connection.current.sttApiKey !== sent.sttApiKey) edited.current.add("sttBaseUrl");
-      if (connection.current.transcriptionVocabulary !== sent.transcriptionVocabulary) {
-        edited.current.add("baseUrl");
-        edited.current.add("sttBaseUrl");
-      }
+      edited.current = remainingVoiceDraftEdits(edited.current, sent, connection.current);
       await load(selected.id, { keepForm: true }).catch((err: unknown) =>
         setError(errorText(err, t`Could not load voice settings`)),
       );
@@ -647,352 +627,329 @@ export default function VoiceSettings() {
   }
 
   const providerChoices = [
-    ...(deviceSettings ? [{ key: DEVICE_CHOICE, label: t`This device` }] : []),
     ...catalog.map((entry) => ({ key: entry.id, label: entry.name })),
+    ...(deviceSettings ? [{ key: DEVICE_CHOICE, label: t`This device` }] : []),
   ];
   const failure = error ?? loadError;
   const shownError = error ?? (status ? loadError : null);
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
-        style={sideInsets}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-      >
-        {loading || !deviceVoiceReady ? <ActivityIndicator color={native.secondaryLabel} /> : null}
-        {failure && !status ? (
-          <LoadFailure
-            message={failure}
-            onRetry={() => {
-              setLoadError(null);
-              setLoading(true);
-              open();
+    <SettingsScreen contentContainerStyle={styles.content}>
+      {loading || !deviceVoiceReady ? <LoadingIndicator /> : null}
+      {failure && !status ? (
+        <LoadFailure
+          message={failure}
+          onRetry={() => {
+            setLoadError(null);
+            setLoading(true);
+            open();
+          }}
+        />
+      ) : shownError ? (
+        <Text style={styles.error}>{shownError}</Text>
+      ) : null}
+      {providerChoices.length ? (
+        <View style={styles.group}>
+          <MenuPicker
+            label={t`Provider`}
+            disabled={pending !== null || !deviceVoiceReady}
+            choices={providerChoices}
+            value={deviceVoice ? DEVICE_CHOICE : provider}
+            onChange={(key) => {
+              if (key === (deviceVoice ? DEVICE_CHOICE : provider)) return;
+              void (key === DEVICE_CHOICE ? toggleDeviceVoice() : chooseProvider(key));
             }}
           />
-        ) : shownError ? (
-          <Text style={styles.error}>{shownError}</Text>
-        ) : null}
-        {providerChoices.length ? (
-          <View style={styles.group}>
-            <MenuPicker
-              label={t`Provider`}
-              disabled={pending !== null || !deviceVoiceReady}
-              choices={providerChoices}
-              value={deviceVoice ? DEVICE_CHOICE : provider}
-              onChange={(key) => {
-                if (key === (deviceVoice ? DEVICE_CHOICE : provider)) return;
-                void (key === DEVICE_CHOICE ? toggleDeviceVoice() : chooseProvider(key));
-              }}
+        </View>
+      ) : null}
+      {deviceVoiceReady && deviceVoice ? (
+        <Text style={styles.note}>
+          {t`System voice quality varies by device. Connect a voice provider for better calls.`}
+        </Text>
+      ) : null}
+      {/* Connections belong to the account, so a space never removes them. */}
+      {hiddenSelfHosted && scope === "account" ? (
+        <NativeActionButton
+          label={t`Disconnect Self-hosted`}
+          prominence="quiet"
+          disabled={pending !== null}
+          onPress={() => void disconnect(OPENAI_COMPATIBLE_PROVIDER_ID)}
+        />
+      ) : null}
+      {selected && deviceVoiceReady && !deviceVoice ? (
+        <>
+          {managesConnection && selfHosted ? (
+            <TextInput
+              accessibilityLabel={t`Server URL`}
+              autoCapitalize="none"
+              autoComplete="off"
+              autoCorrect={false}
+              inputMode="url"
+              keyboardType="url"
+              value={baseUrl}
+              onChangeText={edit("baseUrl", setBaseUrl)}
+              placeholder="http://192.168.1.10:8880/v1"
+              placeholderTextColor={native.tertiaryLabel}
+              style={styles.input}
+              textContentType="URL"
             />
-          </View>
-        ) : null}
-        {/* Connections belong to the account, so a space never removes them. */}
-        {hiddenSelfHosted && scope === "account" ? (
-          <NativeActionButton
-            label={t`Disconnect Self-hosted`}
-            prominence="quiet"
-            disabled={pending !== null}
-            onPress={() => void disconnect(OPENAI_COMPATIBLE_PROVIDER_ID)}
-          />
-        ) : null}
-        {selected && deviceVoiceReady && !deviceVoice ? (
-          <>
-            {managesConnection && selfHosted ? (
+          ) : null}
+          {managesConnection ? (
+            <VoiceModelConnectionActions
+              provider={selected.id}
+              target={target}
+              choices={modelConnections}
+              signInLabel={modelSignIn}
+              linked={linked}
+              disabled={pending !== null}
+              onChoose={connect}
+              onSignedIn={connectSignedIn}
+            />
+          ) : null}
+          {managesConnection && offersModelConnection && !linked && !credential?.hasKey ? (
+            <DisclosureRow
+              label={t`Or paste an API key`}
+              expanded={showKeyForm}
+              onPress={() =>
+                setKeyFormProvider((current) => (current === provider ? null : provider))
+              }
+            />
+          ) : null}
+          {managesConnection && !keyless && !linked && showKeyForm ? (
+            <TextInput
+              accessibilityLabel={t`API key`}
+              autoCapitalize="none"
+              autoComplete="off"
+              autoCorrect={false}
+              importantForAutofill="no"
+              value={apiKey}
+              // The key belongs to this address, so a refresh must not swap it.
+              onChangeText={edit("baseUrl", setApiKey)}
+              placeholder={
+                selfHosted
+                  ? t`Optional`
+                  : credential
+                    ? t`Paste a replacement key`
+                    : t`Paste your API key`
+              }
+              placeholderTextColor={native.tertiaryLabel}
+              secureTextEntry
+              style={styles.input}
+              textContentType="none"
+            />
+          ) : null}
+          {managesConnection && selfHosted ? (
+            <>
+              <Text style={styles.fieldLabel}>{t`Speech model`}</Text>
               <TextInput
-                accessibilityLabel={t`Server URL`}
+                accessibilityLabel={t`Speech model`}
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={ttsModel}
+                onChangeText={edit("ttsModel", setTtsModel)}
+                placeholder={DEFAULT_COMPATIBLE_TTS_MODEL}
+                placeholderTextColor={native.tertiaryLabel}
+                style={styles.input}
+              />
+              <Text style={styles.fieldLabel}>{t`Transcription model`}</Text>
+              <TextInput
+                accessibilityLabel={t`Transcription model`}
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={sttModel}
+                onChangeText={edit("sttModel", setSttModel)}
+                placeholder={DEFAULT_COMPATIBLE_STT_MODEL}
+                placeholderTextColor={native.tertiaryLabel}
+                style={styles.input}
+              />
+              {selected.transcriptionVocabulary ? (
+                <>
+                  <Text style={styles.fieldLabel}>{t`Transcription vocabulary`}</Text>
+                  <TextInput
+                    accessibilityLabel={t`Transcription vocabulary`}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    maxLength={MAX_TRANSCRIPTION_VOCABULARY_LENGTH}
+                    placeholder={t`Names and terms (optional)`}
+                    placeholderTextColor={native.tertiaryLabel}
+                    value={
+                      transcriptionVocabulary ??
+                      savedVoiceTranscriptionVocabulary(credential, baseUrl, sttBaseUrl)
+                    }
+                    onChangeText={edit("transcriptionVocabulary", (value) => {
+                      edited.current.add("baseUrl");
+                      edited.current.add("sttBaseUrl");
+                      setTranscriptionVocabulary(value);
+                    })}
+                    style={styles.input}
+                  />
+                </>
+              ) : null}
+              <Text style={styles.fieldLabel}>{t`Transcription server URL`}</Text>
+              <TextInput
+                accessibilityLabel={t`Transcription server URL`}
                 autoCapitalize="none"
                 autoComplete="off"
                 autoCorrect={false}
                 inputMode="url"
                 keyboardType="url"
-                value={baseUrl}
-                onChangeText={edit("baseUrl", setBaseUrl)}
-                placeholder="http://192.168.1.10:8880/v1"
+                value={sttBaseUrl}
+                onChangeText={edit("sttBaseUrl", setSttBaseUrl)}
+                placeholder={baseUrl.trim() || "http://192.168.1.10:8880/v1"}
                 placeholderTextColor={native.tertiaryLabel}
                 style={styles.input}
                 textContentType="URL"
               />
-            ) : null}
-            {managesConnection ? (
-              <VoiceModelConnectionActions
-                provider={selected.id}
-                target={target}
-                choices={modelConnections}
-                signInLabel={modelSignIn}
-                linked={linked}
-                disabled={pending !== null}
-                onChoose={connect}
-                onSignedIn={connectSignedIn}
-              />
-            ) : null}
-            {managesConnection && offersModelConnection && !linked && !credential?.hasKey ? (
-              <DisclosureRow
-                label={t`Or paste an API key`}
-                expanded={showKeyForm}
-                onPress={() =>
-                  setKeyFormProvider((current) => (current === provider ? null : provider))
-                }
-              />
-            ) : null}
-            {managesConnection && !keyless && !linked && showKeyForm ? (
-              <TextInput
-                accessibilityLabel={t`API key`}
-                autoCapitalize="none"
-                autoComplete="off"
-                autoCorrect={false}
-                importantForAutofill="no"
-                value={apiKey}
-                // The key belongs to this address, so a refresh must not swap it.
-                onChangeText={edit("baseUrl", setApiKey)}
-                placeholder={
-                  selfHosted
-                    ? t`Optional`
-                    : credential
-                      ? t`Paste a replacement key`
-                      : t`Paste your API key`
-                }
-                placeholderTextColor={native.tertiaryLabel}
-                secureTextEntry
-                style={styles.input}
-                textContentType="none"
-              />
-            ) : null}
-            {managesConnection && selfHosted ? (
-              <>
-                <Text style={styles.fieldLabel}>{t`Speech model`}</Text>
+              {sttBaseUrl.trim() ? (
+                <TextInput
+                  accessibilityLabel={t`Transcription API key`}
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  autoCorrect={false}
+                  importantForAutofill="no"
+                  value={sttApiKey}
+                  // The key belongs to this address, so a refresh must not swap it.
+                  onChangeText={edit("sttBaseUrl", setSttApiKey)}
+                  placeholder={t`Optional`}
+                  placeholderTextColor={native.tertiaryLabel}
+                  secureTextEntry
+                  style={styles.input}
+                  textContentType="none"
+                />
+              ) : null}
+            </>
+          ) : null}
+          {managesConnection && !(keyless && credential) && !linked && showKeyForm ? (
+            <NativeActionButton
+              disabled={pending !== null || !canConnect}
+              prominence={offersModelConnection ? "secondary" : "primary"}
+              label={
+                credential && selfHosted ? t`Reconnect` : credential ? t`Replace key` : t`Connect`
+              }
+              onPress={() => void connect()}
+            />
+          ) : null}
+          {credential && scope === "account" ? (
+            <NativeActionButton
+              disabled={pending !== null}
+              label={pending === "disconnect" ? t`Disconnecting…` : t`Disconnect`}
+              onPress={() => void disconnect()}
+              prominence="destructive"
+            />
+          ) : null}
+          {credential && selected.speechModel ? (
+            <>
+              <Text style={styles.fieldLabel}>{t`Speech model`}</Text>
+              {listsSpeechModels && speechModelChoices.length ? (
+                <View style={styles.group}>
+                  <MenuPicker
+                    label={t`Speech model`}
+                    disabled={pending !== null}
+                    choices={[
+                      { key: "", label: t`Default` },
+                      ...(speechModel &&
+                      !speechModelChoices.some((model) => model.id === speechModel)
+                        ? [{ key: speechModel, label: speechModel }]
+                        : []),
+                      ...speechModelChoices.map((model) => ({
+                        key: model.id,
+                        label: model.label,
+                      })),
+                    ]}
+                    value={speechModel}
+                    onChange={(key) => {
+                      edit("speechModel", setSpeechModel)(key);
+                      void saveSpeechModel(key);
+                    }}
+                  />
+                </View>
+              ) : (
                 <TextInput
                   accessibilityLabel={t`Speech model`}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  value={ttsModel}
-                  onChangeText={edit("ttsModel", setTtsModel)}
-                  placeholder={DEFAULT_COMPATIBLE_TTS_MODEL}
-                  placeholderTextColor={native.tertiaryLabel}
-                  style={styles.input}
-                />
-                <Text style={styles.fieldLabel}>{t`Transcription model`}</Text>
-                <TextInput
-                  accessibilityLabel={t`Transcription model`}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={sttModel}
-                  onChangeText={edit("sttModel", setSttModel)}
-                  placeholder={DEFAULT_COMPATIBLE_STT_MODEL}
-                  placeholderTextColor={native.tertiaryLabel}
-                  style={styles.input}
-                />
-                {selected.transcriptionVocabulary ? (
-                  <>
-                    <Text style={styles.fieldLabel}>{t`Transcription vocabulary`}</Text>
-                    <TextInput
-                      accessibilityLabel={t`Transcription vocabulary`}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      maxLength={MAX_TRANSCRIPTION_VOCABULARY_LENGTH}
-                      placeholder={t`Names and terms (optional)`}
-                      placeholderTextColor={native.tertiaryLabel}
-                      value={
-                        transcriptionVocabulary ??
-                        savedVoiceTranscriptionVocabulary(credential, baseUrl, sttBaseUrl)
-                      }
-                      onChangeText={edit("transcriptionVocabulary", (value) => {
-                        edited.current.add("baseUrl");
-                        edited.current.add("sttBaseUrl");
-                        setTranscriptionVocabulary(value);
-                      })}
-                      style={styles.input}
-                    />
-                  </>
-                ) : null}
-                <Text style={styles.fieldLabel}>{t`Transcription server URL`}</Text>
-                <TextInput
-                  accessibilityLabel={t`Transcription server URL`}
-                  autoCapitalize="none"
-                  autoComplete="off"
-                  autoCorrect={false}
-                  inputMode="url"
-                  keyboardType="url"
-                  value={sttBaseUrl}
-                  onChangeText={edit("sttBaseUrl", setSttBaseUrl)}
-                  placeholder={baseUrl.trim() || "http://192.168.1.10:8880/v1"}
-                  placeholderTextColor={native.tertiaryLabel}
-                  style={styles.input}
-                  textContentType="URL"
-                />
-                {sttBaseUrl.trim() ? (
-                  <TextInput
-                    accessibilityLabel={t`Transcription API key`}
-                    autoCapitalize="none"
-                    autoComplete="off"
-                    autoCorrect={false}
-                    importantForAutofill="no"
-                    value={sttApiKey}
-                    // The key belongs to this address, so a refresh must not swap it.
-                    onChangeText={edit("sttBaseUrl", setSttApiKey)}
-                    placeholder={t`Optional`}
-                    placeholderTextColor={native.tertiaryLabel}
-                    secureTextEntry
-                    style={styles.input}
-                    textContentType="none"
-                  />
-                ) : null}
-              </>
-            ) : null}
-            {managesConnection && !(keyless && credential) && !linked && showKeyForm ? (
-              <NativeActionButton
-                disabled={pending !== null || !canConnect}
-                prominence={offersModelConnection ? "secondary" : "primary"}
-                label={
-                  credential && selfHosted ? t`Reconnect` : credential ? t`Replace key` : t`Connect`
-                }
-                onPress={() => void connect()}
-              />
-            ) : null}
-            {credential && scope === "account" ? (
-              <NativeActionButton
-                disabled={pending !== null}
-                label={pending === "disconnect" ? t`Disconnecting…` : t`Disconnect`}
-                onPress={() => void disconnect()}
-                prominence="destructive"
-              />
-            ) : null}
-            {credential && selected.speechModel ? (
-              <>
-                <Text style={styles.fieldLabel}>{t`Speech model`}</Text>
-                {listsSpeechModels && speechModelChoices.length ? (
-                  <View style={styles.group}>
-                    <MenuPicker
-                      label={t`Speech model`}
-                      disabled={pending !== null}
-                      choices={[
-                        { key: "", label: t`Default` },
-                        ...(speechModel &&
-                        !speechModelChoices.some((model) => model.id === speechModel)
-                          ? [{ key: speechModel, label: speechModel }]
-                          : []),
-                        ...speechModelChoices.map((model) => ({
-                          key: model.id,
-                          label: model.label,
-                        })),
-                      ]}
-                      value={speechModel}
-                      onChange={(key) => {
-                        edit("speechModel", setSpeechModel)(key);
-                        void saveSpeechModel(key);
-                      }}
-                    />
-                  </View>
-                ) : (
-                  <TextInput
-                    accessibilityLabel={t`Speech model`}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    editable={pending === null}
-                    value={speechModel}
-                    onChangeText={edit("speechModel", setSpeechModel)}
-                    onBlur={() => void saveSpeechModel()}
-                    onSubmitEditing={() => void saveSpeechModel()}
-                    placeholder={t`Optional`}
-                    placeholderTextColor={native.tertiaryLabel}
-                    style={styles.input}
-                  />
-                )}
-              </>
-            ) : null}
-            {voices.length ? (
-              <View style={styles.group}>
-                <MenuPicker
-                  label={t`Voice`}
-                  disabled={pending !== null}
-                  choices={voices.map((voice) => ({ key: voice.id, label: voice.label }))}
-                  value={voiceId}
-                  onChange={(key) => void chooseVoice(key)}
-                />
-              </View>
-            ) : credential && selected.freeformVoice ? (
-              <>
-                <Text style={styles.fieldLabel}>{t`Voice`}</Text>
-                <TextInput
-                  accessibilityLabel={t`Voice`}
-                  autoCapitalize="none"
-                  autoCorrect={false}
                   editable={pending === null}
-                  value={voiceId}
-                  onChangeText={edit("voiceId", setVoiceId)}
-                  onBlur={() => {
-                    const next = voiceId.trim();
-                    if (next && next !== credential.voiceId) void chooseVoice(next);
-                    else if (!next) {
-                      edited.current.delete("voiceId");
-                      setVoiceId(credential.voiceId);
-                    }
-                  }}
+                  value={speechModel}
+                  onChangeText={edit("speechModel", setSpeechModel)}
+                  onBlur={() => void saveSpeechModel()}
+                  onSubmitEditing={() => void saveSpeechModel()}
+                  placeholder={t`Optional`}
                   placeholderTextColor={native.tertiaryLabel}
                   style={styles.input}
                 />
-              </>
-            ) : null}
-          </>
-        ) : null}
-        {deviceSettings && (deviceVoice || status?.ready) ? (
-          <NativeActionButton
-            disabled={pending !== null}
-            label={t`Hear a sample`}
-            onPress={() => void testVoice()}
+              )}
+            </>
+          ) : null}
+          {voices.length ? (
+            <View style={styles.group}>
+              <MenuPicker
+                label={t`Voice`}
+                disabled={pending !== null}
+                choices={voices.map((voice) => ({ key: voice.id, label: voice.label }))}
+                value={voiceId}
+                onChange={(key) => void chooseVoice(key)}
+              />
+            </View>
+          ) : credential && selected.freeformVoice ? (
+            <>
+              <Text style={styles.fieldLabel}>{t`Voice`}</Text>
+              <TextInput
+                accessibilityLabel={t`Voice`}
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={pending === null}
+                value={voiceId}
+                onChangeText={edit("voiceId", setVoiceId)}
+                onBlur={() => {
+                  const next = voiceId.trim();
+                  if (next && next !== credential.voiceId) void chooseVoice(next);
+                  else if (!next) {
+                    edited.current.delete("voiceId");
+                    setVoiceId(credential.voiceId);
+                  }
+                }}
+                placeholderTextColor={native.tertiaryLabel}
+                style={styles.input}
+              />
+            </>
+          ) : null}
+        </>
+      ) : null}
+      {deviceSettings && (deviceVoice || status?.ready) ? (
+        <NativeActionButton
+          disabled={pending !== null}
+          label={t`Hear a sample`}
+          onPress={() => void testVoice()}
+        />
+      ) : null}
+      {deviceSettings ? (
+        <SettingsGroup>
+          <SettingsSwitch
+            label={t`Call sounds`}
+            value={callSounds === true}
+            disabled={callSounds === null}
+            onChange={(next) => void toggleCallSounds(next)}
           />
-        ) : null}
-        {deviceSettings ? (
-          <View style={styles.group}>
-            <View style={styles.groupRow}>
-              <View style={styles.rowCopy}>
-                <Text style={styles.cardTitle}>{t`Call sounds`}</Text>
-              </View>
-              <NativeSwitch
-                accessibilityLabel={t`Call sounds`}
-                value={callSounds === true}
-                disabled={callSounds === null}
-                onValueChange={(next) => void toggleCallSounds(next)}
-              />
-            </View>
-            <View style={[styles.groupRow, styles.groupDivider]}>
-              <View style={styles.rowCopy}>
-                <Text style={styles.cardTitle}>{t`Waiting sound`}</Text>
-              </View>
-              <NativeSwitch
-                accessibilityLabel={t`Waiting sound`}
-                value={waitSound === true}
-                disabled={waitSound === null}
-                onValueChange={(next) => void toggleWaitSound(next)}
-              />
-            </View>
-            <View style={[styles.groupRow, styles.groupDivider]}>
-              <View style={styles.rowCopy}>
-                <Text style={styles.cardTitle}>{t`Call greeting`}</Text>
-              </View>
-              <NativeSwitch
-                accessibilityLabel={t`Call greeting`}
-                value={callGreeting === true}
-                disabled={callGreeting === null}
-                onValueChange={(next) => void toggleCallGreeting(next)}
-              />
-            </View>
-            <View style={[styles.groupRow, styles.groupDivider]}>
-              <View style={styles.rowCopy}>
-                <Text style={styles.cardTitle}>{t`Detect call language automatically`}</Text>
-              </View>
-              <NativeSwitch
-                accessibilityLabel={t`Detect call language automatically`}
-                value={autoLanguage === true}
-                disabled={autoLanguage === null}
-                onValueChange={(next) =>
-                  void saveCallPref(next, setAutoLanguage, saveCallAutoLanguage)
-                }
-              />
-            </View>
-          </View>
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
+          <SettingsSwitch
+            label={t`Waiting sound`}
+            value={waitSound === true}
+            disabled={waitSound === null}
+            onChange={(next) => void toggleWaitSound(next)}
+          />
+          <SettingsSwitch
+            label={t`Call greeting`}
+            value={callGreeting === true}
+            disabled={callGreeting === null}
+            onChange={(next) => void toggleCallGreeting(next)}
+          />
+          <SettingsSwitch
+            label={t`Detect call language automatically`}
+            value={autoLanguage === true}
+            disabled={autoLanguage === null}
+            onChange={(next) => void saveCallPref(next, setAutoLanguage, saveCallAutoLanguage)}
+          />
+        </SettingsGroup>
+      ) : null}
+    </SettingsScreen>
   );
 }

@@ -1,6 +1,7 @@
 import { droppedTableHtmlText } from "@rakazo/contracts";
 import type { MarkdownCopy } from "./markdown-copy";
 import { defaultMarkdownCopy } from "./markdown-copy";
+import { tableTextDirection } from "./text-direction";
 
 /** Structural hast subset — avoids a direct @types/hast dependency. */
 export interface HastNode {
@@ -27,6 +28,8 @@ export type ExtractedTable = {
   minWidths: Record<number, string>;
   /** Content-derived React keys; stable across re-parses and sort order. */
   rowKeys: Map<string[], string>;
+  /** Reading direction derived from the table's header/body text. */
+  direction: "rtl" | "ltr";
 };
 
 export type TableSortDirection = "asc" | "desc";
@@ -73,6 +76,7 @@ export function extractTable(node: HastNode | undefined): ExtractedTable | null 
     numericColumns,
     minWidths: columnMinWidths(columns, rows),
     rowKeys,
+    direction: tableTextDirection(columns, rows),
   };
 }
 
@@ -162,13 +166,25 @@ export function columnSortLabel(
   return label;
 }
 
+const tableCollators = new Map<string, Intl.Collator>();
+
+function tableCollatorFor(locale?: string): Intl.Collator {
+  const key = locale ?? "";
+  let collator = tableCollators.get(key);
+  if (!collator) {
+    collator = new Intl.Collator(locale || undefined, { numeric: true, sensitivity: "base" });
+    tableCollators.set(key, collator);
+  }
+  return collator;
+}
+
 /** Compare non-empty cells with numbers before text in ascending order. */
-export function compareCellText(a: string, b: string): number {
+export function compareCellText(a: string, b: string, locale?: string): number {
   const an = parseNumericText(a);
   const bn = parseNumericText(b);
   if (an !== null) return bn !== null ? an - bn : -1;
   if (bn !== null) return 1;
-  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+  return tableCollatorFor(locale).compare(a, b);
 }
 
 /** Stable sort on one column; empty cells always sink to the bottom. */
@@ -176,6 +192,7 @@ export function sortRows(
   rows: string[][],
   columnIndex: number,
   direction: TableSortDirection,
+  locale?: string,
 ): string[][] {
   const factor = direction === "asc" ? 1 : -1;
   return [...rows].sort((a, b) => {
@@ -184,7 +201,7 @@ export function sortRows(
     if (av === "" && bv === "") return 0;
     if (av === "") return 1;
     if (bv === "") return -1;
-    return factor * compareCellText(av, bv);
+    return factor * compareCellText(av, bv, locale);
   });
 }
 

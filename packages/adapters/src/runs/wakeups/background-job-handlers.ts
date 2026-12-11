@@ -22,8 +22,8 @@ import {
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { runAsSystem, runAsTenant } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { runAsSystem, runAsTenant, SpacePausedError, spacePaused } from "@rakazo/db";
+import { enrichLogContext, getLogger } from "@rakazo/logging";
 import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
 import { settleCallRequest } from "../../calls/call-request.js";
@@ -39,10 +39,15 @@ import {
 } from "../../computers/computer-idle.js";
 import { performComputerUpdate } from "../../computers/computer-update.js";
 import { retryMachineCleanup } from "../../computers/machine-cleanup.js";
+import { deleteRetiredMemberComputer } from "../../computers/member-computers.js";
 import {
   expireComputerControl,
   scheduleComputerControlExpiry,
 } from "../../computers/screens/computer-control.js";
+import {
+  deviceInvocationDue,
+  expireDeviceInvocation,
+} from "../../devices/execution/device-invocations.js";
 import { retryConnectionCleanup } from "../../integrations/connection-cleanup.js";
 import type { ConnectorRegistry } from "../../integrations/connector-registry.js";
 import { pollMediaVideo } from "../../media/media-video-poll.js";
@@ -58,6 +63,7 @@ import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import type { TeamChat } from "../../messaging/team-chat/team-chat.js";
 import type { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { pollPurchase } from "../../payments/purchase-poll.js";
+import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
 import { compactHistory } from "../../runtime/context/history-compaction.js";
 import { expireRunSecrets } from "../../secrets/run-secrets-expiry.js";
 import { retrySecretCleanup } from "../../secrets/secret-cleanup.js";
@@ -90,6 +96,8 @@ function asOwner<Key, P extends Key>(
 
 const OWNER = { spaceId: true, userId: true } as const;
 const CONTROL_EXPIRE_RETRY_MS = 30_000;
+const PAUSED_SPACE_RECHECK_MS = 10 * 60_000;
+const MEETING_EXITS = new Set(["leave", "expire", "cleanup"]);
 /**
  * How long to wait before asking again whether the memory provider stored a turn: 5 s, doubling
  * up to 10 min. 150 checks wait about 24 h in all, long enough for a backed-up provider.
@@ -103,6 +111,7 @@ export function createBackgroundJobHandlers(deps: {
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   home: AgentHomeStore;
+  dataDir?: string;
   artifacts: ArtifactStore;
   jobs: JobPublisher & JobQueueOrder;
   events: ThreadEvents;
@@ -120,6 +129,8 @@ export function createBackgroundJobHandlers(deps: {
   paymentWallet?: PaymentWalletProvider | null;
   notifications?: ExpoPushProvider;
   mediaGeneration?: MediaGenerationProvider;
+  /** Absent where telephony is not configured; a call's recovery job is then dropped. */
+  phoneCalls?: PhoneCallService;
   maxUploadSizeBytes?: number;
   /** Sends a lifecycle mail; absent where account mail is not configured, and the job is dropped. */
   meetingCalendarSync?: (job: BackgroundJobPayloads["meeting.calendar-sync"]) => Promise<void>;
@@ -156,6 +167,34 @@ export function createBackgroundJobHandlers(deps: {
         select: { run: { select: OWNER } },
       })
     )?.run ?? null;
+  /**
+   * A job for a paused Space waits without running, and without using up its attempts, until the
+   * Space resumes. Cleanups of what was already removed or expired, and `run.continue`, which
+   * stops a run that slipped in, still run.
+   */
+  const spaceWork = <Key, P extends Key>(
+    owner: (payload: Key) => Promise<Tenant | null>,
+    handler: (
+      payload: P,
+      execution: BackgroundJobExecution | undefined,
+      tenant: Tenant,
+    ) => Promise<void>,
+  ) =>
+    asOwner(owner, async (payload: P, execution, tenant) => {
+      await holdWhilePaused(tenant.spaceId);
+      await handler(payload, execution, tenant);
+    });
+  const holdWhilePaused = async (spaceId: string | null | undefined) => {
+    if (!spaceId || !(await spacePaused(deps.prisma, spaceId))) return;
+    enrichLogContext({ "space.id": spaceId });
+    throw new RetryJobLaterError(PAUSED_SPACE_RECHECK_MS, { held: true });
+  };
+  const holdForSpaceOf = (find: () => Promise<{ spaceId: string | null } | null>) =>
+    runAsSystem("find the Space a background job acts for", async () =>
+      holdWhilePaused((await find())?.spaceId),
+    );
+  const runSpace = (runId: string) => () =>
+    deps.prisma.run.findUnique({ where: { id: runId }, select: { spaceId: true } });
   const updatedComputer = async ({ updateId }: { updateId: string }) =>
     (
       await deps.prisma.computerUpdate.findUnique({
@@ -166,7 +205,32 @@ export function createBackgroundJobHandlers(deps: {
 
   return {
     "page.revise": async ({ requestId }, _execution, attempt) => {
-      await deps.pageRevisionWork?.(requestId, attempt);
+      // The page's Space and the requester's both have to be running.
+      const holdRevision = () =>
+        runAsSystem("find the Spaces a page revision acts for", async () => {
+          const request = await deps.prisma.pageRevisionRequest.findUnique({
+            where: { id: requestId },
+            select: {
+              consentSpaceId: true,
+              comment: { select: { page: { select: { spaceId: true } } } },
+            },
+          });
+          await holdWhilePaused(request?.consentSpaceId);
+          await holdWhilePaused(request?.comment.page.spaceId);
+        });
+      await holdRevision();
+      try {
+        await deps.pageRevisionWork?.(requestId, attempt);
+      } catch (error) {
+        // A pause that landed mid-attempt holds the job like one that came first.
+        if (error instanceof SpacePausedError) await holdRevision();
+        throw error;
+      }
+    },
+    "page.app-unused": async ({ appId }) => {
+      await runAsSystem("remove an unused page app", () =>
+        deps.prisma.pageApp.deleteMany({ where: { id: appId, lastUsedAt: null } }),
+      );
     },
     "run.continue": asOwner(run, async (payload, execution, { spaceId }) => {
       try {
@@ -184,12 +248,30 @@ export function createBackgroundJobHandlers(deps: {
       });
     }),
     "messaging.send": async ({ outboundId }, _execution, attempt) => {
+      await holdForSpaceOf(async () => {
+        const outbound = await deps.prisma.messagingOutbound.findUnique({
+          where: { id: outboundId },
+          select: { threadId: true, identityId: true },
+        });
+        if (outbound?.threadId)
+          return deps.prisma.thread.findUnique({
+            where: { id: outbound.threadId },
+            select: { spaceId: true },
+          });
+        return outbound?.identityId
+          ? deps.prisma.messagingIdentity.findUnique({
+              where: { id: outbound.identityId },
+              select: { spaceId: true },
+            })
+          : null;
+      });
       await delivery?.sendJob(outboundId, attempt);
     },
     "messaging.reply": async ({ runId }) => {
+      await holdForSpaceOf(runSpace(runId));
       await delivery?.deliverRun(runId);
     },
-    "messaging.inbound_settle": asOwner(messagingIdentity, async (payload) => {
+    "messaging.inbound_settle": spaceWork(messagingIdentity, async (payload) => {
       // Fail rather than finish, so the queue keeps the job for a process that can reply.
       if (!delivery) throw new Error("inbound message settling has no messaging delivery");
       await settleInboundMessage({ ...deps, delivery }, payload);
@@ -208,10 +290,38 @@ export function createBackgroundJobHandlers(deps: {
         );
       },
     ),
+    "connection.hosted-sign-in-cleanup": async (payload) => {
+      const connectors = deps.connectors;
+      if (!connectors) throw new Error("connection cleanup has no connector registry");
+      await runAsSystem("remove a cancelled hosted sign-in", () =>
+        retryConnectionCleanup({ prisma: deps.prisma, connectors, jobs: deps.jobs }, payload),
+      );
+    },
+    "connection.organization-cleanup": async (payload) => {
+      const connectors = deps.connectors;
+      if (!connectors) throw new Error("connection cleanup has no connector registry");
+      // The admin or Space that started this authorization can be gone by the time it is retried.
+      await runAsSystem("remove an unused organization authorization", () =>
+        retryConnectionCleanup({ prisma: deps.prisma, connectors, jobs: deps.jobs }, payload),
+      );
+    },
     // The machine belongs to no Space: nothing stores it.
     "computer.machine-cleanup": async (machine, _execution, attempt) => {
       await retryMachineCleanup(deps, machine, attempt);
     },
+    // As the computer's member, who may have left its Space.
+    "computer.member-cleanup": asOwner(
+      async (payload: BackgroundJobPayloads["computer.member-cleanup"]) => payload,
+      async ({ spaceId, userId, computerId }) => {
+        await deleteRetiredMemberComputer(deps, computerId, {
+          operationId: `member-computer-cleanup:${computerId}`,
+          traceId: `member-computer-cleanup:${computerId}`,
+          spaceId,
+          userId,
+          signal: new AbortController().signal,
+        });
+      },
+    ),
     // The previous release's jobs, drained by this one. Jobs under this name can stay queued
     // across releases, so it goes only once none are left.
     "messaging.credential-cleanup": async ({ installationId, ref }) => {
@@ -229,12 +339,27 @@ export function createBackgroundJobHandlers(deps: {
       await delivery?.deliverRun(runId, { progress: true });
     },
     "team_chat.engage": async ({ externalMessageId }) => {
+      await holdForSpaceOf(
+        async () =>
+          (
+            await deps.prisma.externalMessage.findUnique({
+              where: { id: externalMessageId },
+              select: { externalConversation: { select: { spaceId: true } } },
+            })
+          )?.externalConversation ?? null,
+      );
       await deps.teamChat?.engageJob(externalMessageId);
     },
     "team_chat.ambient": async ({ conversationId }) => {
+      await holdForSpaceOf(() =>
+        deps.prisma.externalConversation.findUnique({
+          where: { id: conversationId },
+          select: { spaceId: true },
+        }),
+      );
       await deps.teamChat?.ambientJob(conversationId);
     },
-    "routine.wakeup": asOwner(routine, async (payload, _execution, { spaceId }) => {
+    "routine.wakeup": spaceWork(routine, async (payload, _execution, { spaceId }) => {
       try {
         await deps.executor.wakeRoutine(payload.routineId, payload.scheduledFor);
       } finally {
@@ -243,17 +368,17 @@ export function createBackgroundJobHandlers(deps: {
         await deps.events.publishSpaceChange?.(spaceId, "runs");
       }
     }),
-    "routine.retry": asOwner(run, async (payload, _execution, { spaceId }) => {
+    "routine.retry": spaceWork(run, async (payload, _execution, { spaceId }) => {
       try {
         await deps.executor.retryRoutineRun(payload.runId);
       } finally {
         await deps.events.publishSpaceChange?.(spaceId, "runs");
       }
     }),
-    "computer.update": asOwner(updatedComputer, async ({ updateId }) => {
+    "computer.update": spaceWork(updatedComputer, async ({ updateId }) => {
       await performComputerUpdate(deps, updateId);
     }),
-    "task.callback": asOwner(taskCallback, async ({ taskId }) => {
+    "task.callback": spaceWork(taskCallback, async ({ taskId }) => {
       if (!deps.taskCallbackRootKey) return;
       await deliverTaskCallback(
         { prisma: deps.prisma, jobs: deps.jobs, rootKey: deps.taskCallbackRootKey },
@@ -285,19 +410,44 @@ export function createBackgroundJobHandlers(deps: {
         );
       }
     }),
-    "skill.teaching-expire": asOwner(skill, async (payload) => {
+    "skill.teaching-expire": spaceWork(skill, async (payload) => {
       await expireTaughtSkillTeaching(deps, payload.skillId);
     }),
     "run.forget-secrets": asOwner(run, async ({ runId }) => {
       await expireRunSecrets({ ...deps, now: new Date() }, runId);
     }),
-    "approval.expire": asOwner(run, async (payload) => {
+    "approval.expire": spaceWork(run, async (payload) => {
       await expireApprovalCard(deps, payload);
     }),
-    "call.expire": asOwner(thread, async (payload) => {
-      await settleCallRequest(deps, { ...payload, from: ["ringing"], status: "missed" });
-    }),
-    "cloud_agent.poll": asOwner(cloudAgent, async (payload) => {
+    // A settlement, never new work, so a paused Space does not hold it.
+    "device.invocation-expire": asOwner(
+      ({ invocationId }: { invocationId: string }) =>
+        deps.prisma.deviceInvocation.findUnique({ where: { id: invocationId }, select: OWNER }),
+      async ({ invocationId }) => {
+        const due = await deviceInvocationDue(deps.prisma, invocationId);
+        if (!due) return;
+        if (due.getTime() > Date.now()) throw new RetryJobLaterError(due.getTime() - Date.now());
+        await expireDeviceInvocation(deps, invocationId, { cancelBackup: false });
+      },
+    ),
+    // A paused Space still settles a call already on the line.
+    "phone_call.recover": async ({ callId }) => {
+      // Fails, so the job is retried, rather than dropping a live call this worker cannot see.
+      if (!deps.phoneCalls) throw new Error("Phone calls are not configured in this process");
+      await deps.phoneCalls.recover(callId);
+    },
+    "call.expire": asOwner(
+      thread,
+      async (payload: BackgroundJobPayloads["call.expire"], _execution, tenant) => {
+        if (!payload.releaseAnswerKey) await holdWhilePaused(tenant.spaceId);
+        await settleCallRequest(deps, {
+          ...payload,
+          from: [payload.releaseAnswerKey ? "answered" : "ringing"],
+          status: "missed",
+        });
+      },
+    ),
+    "cloud_agent.poll": spaceWork(cloudAgent, async (payload) => {
       await pollCloudAgent(
         {
           prisma: deps.prisma,
@@ -310,14 +460,28 @@ export function createBackgroundJobHandlers(deps: {
       );
     }),
     "meeting.calendar-sync": async (payload) => {
+      await holdForSpaceOf(() =>
+        deps.prisma.meetingCalendarConnection.findUnique({
+          where: { id: payload.connectionId },
+          select: { spaceId: true },
+        }),
+      );
       if (!deps.meetingCalendarSync) throw new RetryJobLaterError(60_000);
       await deps.meetingCalendarSync(payload);
     },
     "meeting.work": async (payload) => {
+      // Leaving a call still runs, so a paused Space's bot does not sit in someone's meeting.
+      if (!MEETING_EXITS.has(payload.action))
+        await holdForSpaceOf(() =>
+          deps.prisma.meetingSession.findUnique({
+            where: { id: payload.sessionId },
+            select: { spaceId: true },
+          }),
+        );
       if (!deps.meetingWork) throw new RetryJobLaterError(60_000);
       await deps.meetingWork(payload);
     },
-    "purchase.poll": asOwner(purchase, async (payload) => {
+    "purchase.poll": spaceWork(purchase, async (payload) => {
       await pollPurchase(
         {
           prisma: deps.prisma,
@@ -328,7 +492,7 @@ export function createBackgroundJobHandlers(deps: {
         payload,
       );
     }),
-    "media.poll": asOwner(mediaJob, async (payload) => {
+    "media.poll": spaceWork(mediaJob, async (payload) => {
       await pollMediaVideo(deps, payload);
     }),
     // A receipt belongs to a device's push token, not to a Space.
@@ -339,7 +503,7 @@ export function createBackgroundJobHandlers(deps: {
     "email.lifecycle": async (payload) => {
       await runAsSystem("send a lifecycle email", async () => deps.lifecycleEmail?.(payload));
     },
-    "history.compact": asOwner(thread, async (payload) => {
+    "history.compact": spaceWork(thread, async (payload) => {
       // Retrieval policies use stored context without paid message-count compaction.
       // Skip legacy backlog work after a policy change.
       if (deps.executor.contextStrategy && deps.executor.contextStrategy !== "current") return;
@@ -361,7 +525,7 @@ export function createBackgroundJobHandlers(deps: {
       async (payload: BackgroundJobPayloads["memory.purge-history"]) => payload,
       async (payload) => retryConversationMemoryPurge(deps, payload),
     ),
-    "memory.retain-turn": asOwner(
+    "memory.retain-turn": spaceWork(
       async (payload: BackgroundJobPayloads["memory.retain-turn"]) =>
         // Source was captured from the run before submission; group deletion may remove that row.
         payload.pending ? payload.pending.source : run(payload),

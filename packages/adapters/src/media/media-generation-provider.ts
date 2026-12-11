@@ -90,6 +90,7 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
   readonly id = "fal";
   readonly capabilities;
   readonly prices;
+  readonly pricesListed;
   private readonly baseUrl: string;
   constructor(
     private readonly options: {
@@ -125,6 +126,10 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
         FAL_IMAGE_MICROS.get(options.imageModel ?? "") ?? UNKNOWN_MODEL_PRICES.imageMicros,
       videoMicros:
         FAL_VIDEO_MICROS.get(options.videoModel ?? "") ?? UNKNOWN_MODEL_PRICES.videoMicros,
+    };
+    this.pricesListed = {
+      image: FAL_IMAGE_MICROS.has(options.imageModel ?? ""),
+      video: FAL_VIDEO_MICROS.has(options.videoModel ?? ""),
     };
   }
   private path(raw: string) {
@@ -274,7 +279,7 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
 /** Deterministic provider; no network or billing. */
 export class FakeMediaGenerationProvider implements MediaGenerationProvider {
   readonly id = "fake";
-  readonly capabilities = { images: true, video: true, offline: true };
+  readonly capabilities = { images: true, video: true, offline: true, imageEdits: true };
   readonly prices = { imageMicros: 0, videoMicros: 0 };
   async generateImage(
     _input: MediaGenerationInput,

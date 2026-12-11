@@ -9,8 +9,11 @@ import {
   blocksToAgentHistorySegments,
   blocksToAgentHistoryText,
   decodeAttachmentBase64,
+  firstDayOfWeek,
   inferAttachmentMimeType,
   isStaticPng,
+  matchesArtifactDateFilter,
+  matchesArtifactQuery,
   normalizeVoiceTranscript,
   PNG_ANIMATION_HEADER_BYTES,
   promptTextForAttachments,
@@ -20,6 +23,37 @@ import {
 } from "./attachments.js";
 
 describe("attachment helpers", () => {
+  it("records the products, prices and stores in turn history", () => {
+    expect(
+      blocksToAgentHistoryText([
+        {
+          kind: "products",
+          items: [
+            {
+              title: "Kettle\nwith lid",
+              price: "$32",
+              store: "Shop\tWest",
+              images: ["https://images.example.test/photo.png"],
+            },
+            { title: "Mug", images: ["https://images.example.test/photo.png"] },
+          ],
+        },
+      ]),
+    ).toBe("[products: Kettle with lid: $32 (Shop West); Mug]");
+  });
+
+  it("keeps the stored feedback receipt in both history formats", () => {
+    const receipt = {
+      kind: "feedback_receipt",
+      reportKind: "feedback",
+      reportId: "report-1",
+      description: "Please add a larger preview.\nThe current one is hard to read.",
+    } as const;
+    const text = blocksToAgentHistoryText([receipt]);
+    expect(JSON.parse(text)).toEqual({ ...receipt, status: "submitted" });
+    expect(blocksToAgentHistorySegments([receipt])).toEqual([{ text }]);
+  });
+
   it.each([
     ["xls", "application/vnd.ms-excel"],
     ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
@@ -176,6 +210,15 @@ describe("attachment helpers", () => {
     expect(inferAttachmentMimeType("notes.md", "application/pdf")).toBe("application/pdf");
   });
 
+  // Browsers report a .log file as an empty type, text/x-log or application/octet-stream, and it was refused.
+  it("accepts .log files as plain text", () => {
+    expect(inferAttachmentMimeType("debug.log", "")).toBe("text/plain");
+    expect(inferAttachmentMimeType("DEBUG.LOG", "text/x-log")).toBe("text/plain");
+    expect(inferAttachmentMimeType("debug.log", "application/octet-stream")).toBe("text/plain");
+    expect(inferAttachmentMimeType("debug.log", "text/plain")).toBe("text/plain");
+    expect(attachmentExtensionForMimeType("text/plain")).toBe(".txt");
+  });
+
   // A Word document written by a bot was refused as an unsupported attachment type.
   it("accepts Word and PowerPoint files, but not macro-enabled or legacy Office formats", () => {
     const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -186,6 +229,18 @@ describe("attachment helpers", () => {
     expect(attachmentExtensionForMimeType(pptx)).toBe(".pptx");
     for (const name of ["macro.docm", "macro.pptm", "old.doc", "old.ppt"])
       expect(inferAttachmentMimeType(name, "")).toBeNull();
+  });
+
+  it("accepts EPUB books by type or by extension", () => {
+    expect(inferAttachmentMimeType("Oranges.epub", "application/epub+zip")).toBe(
+      "application/epub+zip",
+    );
+    expect(inferAttachmentMimeType("Who Knew.EPUB", "")).toBe("application/epub+zip");
+    expect(inferAttachmentMimeType("book.epub", "application/octet-stream")).toBe(
+      "application/epub+zip",
+    );
+    expect(attachmentExtensionForMimeType("application/epub+zip")).toBe(".epub");
+    expect(artifactTypeLabel("application/epub+zip")).toBe("EPUB");
   });
 
   it("stores an Office file under its type's own extension", () => {
@@ -200,6 +255,12 @@ describe("attachment helpers", () => {
       ),
     ).toBe("deck.pptx");
     expect(attachmentStoredName("script.py", "text/plain")).toBe("script.py");
+    const longDocx = attachmentStoredName("a".repeat(255), docx);
+    expect(longDocx.endsWith(".docx")).toBe(true);
+    expect(longDocx.length).toBeLessThanOrEqual(255);
+    const emojiDocx = attachmentStoredName(`${"a".repeat(249)}🙂`, docx);
+    expect(emojiDocx).toBe(`${"a".repeat(249)}.docx`);
+    expect(emojiDocx.length).toBeLessThanOrEqual(255);
   });
 
   it("keeps a CSV a CSV when Windows reports it as an Excel file", () => {
@@ -753,5 +814,68 @@ describe("normalizeVoiceTranscript emoji limit", () => {
     const text = normalizeVoiceTranscript(`${"a".repeat(3999)}😀 tail`);
     expect(text).toBe("a".repeat(3999));
     expect(() => encodeURIComponent(text)).not.toThrow();
+  });
+});
+
+describe("matchesArtifactQuery", () => {
+  const item = { name: "Landing page draft.html", description: "Hero + pricing section" };
+
+  it("matches an empty query", () => {
+    expect(matchesArtifactQuery(item, "")).toBe(true);
+    expect(matchesArtifactQuery(item, "   ")).toBe(true);
+  });
+
+  it("matches case-insensitively against the name or description", () => {
+    expect(matchesArtifactQuery(item, "LANDING")).toBe(true);
+    expect(matchesArtifactQuery(item, "pricing")).toBe(true);
+    expect(matchesArtifactQuery(item, "nope")).toBe(false);
+  });
+
+  it("matches accented names whether the query or the name is composed or decomposed", () => {
+    expect(matchesArtifactQuery({ name: "José.md", description: null }, "JOSÉ")).toBe(true);
+    expect(matchesArtifactQuery({ name: "José.md", description: null }, "José")).toBe(true);
+  });
+
+  it("handles a null description", () => {
+    expect(matchesArtifactQuery({ name: "Notes.md", description: null }, "notes")).toBe(true);
+    expect(matchesArtifactQuery({ name: "Notes.md", description: null }, "hero")).toBe(false);
+  });
+});
+
+describe("matchesArtifactDateFilter", () => {
+  const wednesday = { year: 2026, month: 0, date: 7, weekday: 3 };
+  const day = (date: number) => ({ year: 2026, month: 0, date, weekday: (date - 4 + 7) % 7 });
+
+  it("starts the week on the given day", () => {
+    expect(matchesArtifactDateFilter(day(4), wednesday, "week", 0)).toBe(true);
+    expect(matchesArtifactDateFilter(day(4), wednesday, "week", 1)).toBe(false);
+    expect(matchesArtifactDateFilter(day(5), wednesday, "week", 1)).toBe(true);
+  });
+
+  it("counts days across a month boundary", () => {
+    const sunday = { year: 2026, month: 1, date: 1, weekday: 0 };
+    const saturday = { year: 2026, month: 0, date: 31, weekday: 6 };
+    expect(matchesArtifactDateFilter(saturday, sunday, "today", 0)).toBe(false);
+    expect(matchesArtifactDateFilter(saturday, sunday, "week", 1)).toBe(true);
+    expect(matchesArtifactDateFilter(saturday, sunday, "month", 1)).toBe(false);
+  });
+});
+
+describe("firstDayOfWeek", () => {
+  it("returns Monday for a Monday-first locale and Sunday for en-US", () => {
+    expect(firstDayOfWeek("de")).toBe(1);
+    expect(firstDayOfWeek("en-US")).toBe(0);
+  });
+
+  it("falls back to Monday for uk when locale week metadata is unavailable", () => {
+    const { Locale } = Intl;
+    // Simulate a runtime without Intl.Locale week metadata.
+    Object.defineProperty(Intl, "Locale", { value: undefined, configurable: true });
+    try {
+      expect(firstDayOfWeek("uk")).toBe(1);
+      expect(firstDayOfWeek("uk-UA")).toBe(1);
+    } finally {
+      Object.defineProperty(Intl, "Locale", { value: Locale, configurable: true });
+    }
   });
 });

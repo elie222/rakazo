@@ -40,6 +40,7 @@ export const COMPUTER_IMAGE_CONTEXT_FILES = [
   "control.py",
   "xcapture.c",
   "rakazo-browser",
+  "rakazo-browser-egress",
   "rakazo-focus-or-launch",
   "rakazo-page-browser",
   "page_secrets.py",
@@ -47,6 +48,7 @@ export const COMPUTER_IMAGE_CONTEXT_FILES = [
   "rakazo-browser.desktop",
   "mimeapps.list",
   "browser-policy.json",
+  "chromium-policy.json",
   "embed.html",
   "clipboard-bridge.js",
   "mobile-keyboard.js",
@@ -110,6 +112,7 @@ export function resolveSpaceComputerLimit(
 const DEFAULT_COMPUTER_MEMORY = "2g";
 const DEFAULT_COMPUTER_CPUS = "2";
 const DEFAULT_COMPUTER_PIDS_LIMIT = "2048";
+const DEFAULT_COMPUTER_SWAP = "0";
 /** The daemon refuses HostConfig.Memory below this at container creation. */
 const MIN_DOCKER_MEMORY_BYTES = 6 * 1024 ** 2;
 
@@ -158,6 +161,17 @@ export function parseNanoCpus(name: string, raw: string): number {
   return nanoCpus;
 }
 
+/**
+ * Swap a computer may use on top of RAKAZO_COMPUTER_MEMORY. "0" or "none" (the default) gives it
+ * no swap, so the memory ceiling is hard; "unlimited" lets it swap as far as the host allows.
+ */
+function parseSwapBytes(name: string, raw: string): number | "unlimited" {
+  const value = raw.trim().toLowerCase();
+  if (value === "0" || value === "none") return 0;
+  if (value === "unlimited") return "unlimited";
+  return parseMemoryBytes(name, raw);
+}
+
 function parsePidsLimit(name: string, raw: string): number {
   if (isUnlimited(raw)) return 0;
   const value = Number(raw.trim());
@@ -178,6 +192,10 @@ export function computerResourceLimits() {
     "RAKAZO_COMPUTER_MEMORY",
     envOrDefault("RAKAZO_COMPUTER_MEMORY", DEFAULT_COMPUTER_MEMORY),
   );
+  const swap = parseSwapBytes(
+    "RAKAZO_COMPUTER_SWAP",
+    envOrDefault("RAKAZO_COMPUTER_SWAP", DEFAULT_COMPUTER_SWAP),
+  );
   const nanoCpus = parseNanoCpus(
     "RAKAZO_COMPUTER_CPUS",
     envOrDefault("RAKAZO_COMPUTER_CPUS", DEFAULT_COMPUTER_CPUS),
@@ -188,9 +206,10 @@ export function computerResourceLimits() {
   );
   return {
     // Memory and MemorySwap are set together: leaving MemorySwap unset lets the
-    // container swap to twice Memory, so the ceiling would not hold.
+    // container swap to twice Memory. MemorySwap is memory plus swap, so with no
+    // RAKAZO_COMPUTER_SWAP the ceiling is hard; -1 is Docker's "no swap cap".
     Memory: memoryBytes,
-    MemorySwap: memoryBytes,
+    MemorySwap: memoryBytes === 0 ? 0 : swap === "unlimited" ? -1 : memoryBytes + swap,
     NanoCpus: nanoCpus,
     PidsLimit: pidsLimit,
   };
@@ -539,6 +558,14 @@ export function isIpv6NetworkUnavailable(error: unknown): boolean {
   return /ipv6|ip6tables/i.test(String(error));
 }
 
+// Older daemons say "fully subnetted", newer ones name the IPv4 pool.
+export function isAddressPoolExhausted(error: unknown): boolean {
+  return /fully subnetted|available, non-overlapping IPv4 address pool/i.test(String(error));
+}
+
+export const ADDRESS_POOL_EXHAUSTED_MESSAGE =
+  "No address space left for another computer network: every subnet in SANDBOX_COMPUTER_SUBNETS is taken. Set a larger range (see docs/self-host-docker-computers.md)";
+
 /**
  * IPv6 for computer networks, open egress only: Docker 27+ allocates each network
  * its own ULA /64 when no subnet is given and, with ip6tables on by default,
@@ -555,12 +582,14 @@ export function computerNetworkCreateOptions(
   owner: string,
   egress: ComputerEgressMode = "open",
   ipv6 = true,
+  subnet?: string,
 ) {
   return {
     Name: computerNetworkNameFor(botId),
     Driver: "bridge",
     CheckDuplicate: true,
     ...(ipv6 && egress === "open" ? { EnableIPv6: true } : {}),
+    ...(subnet ? { IPAM: { Config: [{ Subnet: subnet }] } } : {}),
     Labels: { "rakazo.computerOwner": owner, "rakazo.botId": botId },
     ...(egress === "restricted"
       ? { Options: { "com.docker.network.bridge.name": computerBridgeNameFor(botId) } }
@@ -608,11 +637,12 @@ export function computerPortBindings(publishControlPort = false) {
   return { ExposedPorts, PortBindings };
 }
 
-export function computerHomeStorage(
+export async function computerHomeStorage(
   serviceHomePath: string,
   dataDir: string,
   info: Docker.ContainerInspectInfo | undefined,
-): { homePath: string; homeVolume?: { name: string; subpath: string } } {
+  apiVersion: () => Promise<string>,
+): Promise<{ homePath: string; homeVolume?: { name: string; subpath: string } }> {
   const relative = path.relative(dataDir, serviceHomePath);
   if (
     !relative ||
@@ -625,16 +655,23 @@ export function computerHomeStorage(
   const mount = info?.Mounts.find((entry) => entry.Destination === dataDir);
   if (mount?.Type === "volume") {
     if (!mount.Name) throw new Error("computer data volume has no name");
-    return { homePath: serviceHomePath, homeVolume: { name: mount.Name, subpath: relative } };
+    if (supportsVolumeSubpaths(await apiVersion())) {
+      return { homePath: serviceHomePath, homeVolume: { name: mount.Name, subpath: relative } };
+    }
+    // An older API (Docker Engine before 26, Podman's compatible API) could ignore
+    // the subpath and expose the whole volume, so bind the bot's own directory in it.
+    if (!mount.Source) {
+      throw new Error("Docker Engine 26+ (API 1.45+) is required for bot home volume subpaths");
+    }
   }
   return { homePath: mount?.Source ? path.join(mount.Source, relative) : serviceHomePath };
 }
 
-export function assertVolumeSubpathSupport(apiVersion: string) {
+function supportsVolumeSubpaths(apiVersion: string) {
   const match = /^(\d+)\.(\d+)$/.exec(apiVersion);
-  if (!match || Number(match[1]) < 1 || (Number(match[1]) === 1 && Number(match[2]) < 45)) {
-    throw new Error("Docker Engine 26+ (API 1.45+) is required for bot home volume subpaths");
-  }
+  return Boolean(
+    match && (Number(match[1]) > 1 || (Number(match[1]) === 1 && Number(match[2]) >= 45)),
+  );
 }
 
 export function homeVolumeMatches(
@@ -771,6 +808,21 @@ export function computerNetworkNameFor(botId: string) {
   // name must stay stable so an existing computer can resume.
   const hash = createHash("sha256").update(botId).digest("hex").slice(0, 32);
   return `rakazo-computer-${sanitizeIdentifier(botId).slice(0, 32)}-${hash}`;
+}
+
+/**
+ * The network a container is on. Docker names it in HostConfig.NetworkMode. Podman's compatible
+ * API says "bridge" there for a named network, so a bridge mode the container has not joined is
+ * read as the one network it has.
+ */
+export function containerNetworkName(info: {
+  HostConfig: { NetworkMode?: string };
+  NetworkSettings?: { Networks?: Record<string, unknown> };
+}): string | undefined {
+  const mode = info.HostConfig.NetworkMode;
+  const joined = Object.keys(info.NetworkSettings?.Networks ?? {});
+  if (mode !== "bridge" || joined.includes(mode)) return mode;
+  return joined.length === 1 ? joined[0] : mode;
 }
 
 /** Current and prior network names, for delete cleanup. */

@@ -121,7 +121,7 @@ describe("account preferences", () => {
   it("records only validated screens under the authenticated actor", async () => {
     const { deps, actor } = preferencesDeps("robot");
     const capture = vi.fn();
-    deps.analytics = { capture, flush: async () => undefined };
+    deps.analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
     const client = createRouterClient(createRouter(deps), { context: { actor } as never });
     await expect(client.analytics.screen({ screen: "chat", surface: "desktop" })).resolves.toEqual({
       ok: true,
@@ -568,7 +568,9 @@ describe("account preferences", () => {
   it.each([false, true])("checks work-card support before a token exists (%s)", async (enabled) => {
     const { deps, actor } = preferencesDeps("robot");
     const register = vi.fn().mockResolvedValue(false);
-    deps.workActivities = enabled ? { register, registerStarts: vi.fn() } : undefined;
+    deps.workActivities = enabled
+      ? { register, registerStarts: vi.fn(), endSession: vi.fn() }
+      : undefined;
     const phone = createRouterClient(createRouter(deps), {
       context: { actor, sessionId: "session-phone" } as never,
     });
@@ -641,7 +643,7 @@ describe("account preferences", () => {
     });
   });
 
-  it("ends only the calling session's push registration, keeping another session's", async () => {
+  it("ends only the calling session's push and status card registrations, keeping another session's", async () => {
     const { deps, actor } = preferencesDeps("robot");
     const calls: string[] = [];
     deps.pushTokens = {
@@ -655,17 +657,31 @@ describe("account preferences", () => {
         calls.push(`remove ${userId}`);
       }),
     };
+    deps.workActivities = {
+      register: vi.fn(),
+      registerStarts: vi.fn(),
+      endSession: vi.fn(async (userId: string, sessionId: string) => {
+        calls.push(`endWorkActivities ${userId} ${sessionId}`);
+      }),
+    };
     // A tablet of the same account holds the registration; the phone's session signs out.
     const phone = createRouterClient(createRouter(deps), {
       context: { actor, sessionId: "session-phone" } as never,
     });
     await expect(phone.notifications.unregisterPush()).resolves.toEqual({ ok: true });
-    expect(calls).toEqual([`endSession ${actor.userId} session-phone`]);
+    expect(calls).toEqual([
+      `endSession ${actor.userId} session-phone`,
+      `endWorkActivities ${actor.userId} session-phone`,
+    ]);
 
     // Without a session to end, the account-wide registration is still removed.
     const sessionless = createRouterClient(createRouter(deps), { context: { actor } as never });
     await expect(sessionless.notifications.unregisterPush()).resolves.toEqual({ ok: true });
-    expect(calls).toEqual([`endSession ${actor.userId} session-phone`, `remove ${actor.userId}`]);
+    expect(calls).toEqual([
+      `endSession ${actor.userId} session-phone`,
+      `endWorkActivities ${actor.userId} session-phone`,
+      `remove ${actor.userId}`,
+    ]);
   });
 });
 
@@ -678,6 +694,11 @@ describe("billing", () => {
     billing?: RouterDeps["billing"],
     signupSurvey: { userId: string } | null = null,
     analytics?: RouterDeps["analytics"],
+    experiment?: {
+      assignment: NonNullable<RouterDeps["experiments"]>;
+      surface: string;
+      hadPlan?: boolean;
+    },
   ) {
     const prisma = {
       user: {
@@ -686,6 +707,8 @@ describe("billing", () => {
           name: "Test User",
           avatarStyle: "robot",
           signupSurvey,
+          signupSurface: experiment?.surface,
+          billingTrialUsedAt: experiment?.hadPlan ? surveyCreatedAt : null,
           secrets: [],
         }),
       },
@@ -697,6 +720,7 @@ describe("billing", () => {
       prisma,
       billing,
       analytics,
+      experiments: experiment?.assignment,
       env: {
         defaultProvider: "fake",
         defaultModel: "fake-model",
@@ -752,19 +776,79 @@ describe("billing", () => {
     });
   });
 
-  it("sends only the fixed survey choices to analytics", async () => {
+  it("only moves the survey for web and desktop signups assigned survey-first", async () => {
+    const billing = { status: vi.fn() } as unknown as RouterDeps["billing"];
+    const assignment = {
+      variant: vi.fn().mockReturnValue("survey-first"),
+      tags: vi.fn(),
+      running: vi.fn(),
+    };
+    for (const surface of ["web", "desktop", "ios"]) {
+      const client = billingDeps(false, billing, null, undefined, { assignment, surface });
+      await expect(client.me()).resolves.toMatchObject({
+        signupSurveyBeforePayment: surface !== "ios",
+      });
+    }
+    expect(assignment.variant).toHaveBeenCalledWith("signup-survey-order", "user-1");
+    await expect(
+      billingDeps(false, billing, null, undefined, {
+        assignment,
+        surface: "web",
+        hadPlan: true,
+      }).me(),
+    ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
+    await expect(
+      billingDeps(false, billing, { userId: "user-1" }, undefined, {
+        assignment,
+        surface: "web",
+      }).me(),
+    ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
+  });
+
+  it("sends survey choices and email-redacted text to analytics on billing deployments", async () => {
     const capture = vi.fn();
-    const client = billingDeps(false, undefined, null, { capture, flush: async () => undefined });
+    const setPersonProperties = vi.fn();
+    const billing = { status: vi.fn() } as unknown as NonNullable<RouterDeps["billing"]>;
+    const analytics = {
+      capture,
+      setPersonProperties,
+      aliasVisitor: vi.fn(),
+      flush: async () => undefined,
+    };
+    const client = billingDeps(false, billing, null, analytics);
     await client.onboarding.signupSurvey({
       use: "work",
       teamSize: "2-10",
-      reason: "Private plans",
-      source: "A friend",
+      reason: "Automate inbox for mailto:founder@example.test—and ana@bücher.de.",
+      source: "A friend (pal@example.test/other@example.test)",
     });
     await client.onboarding.signupSurvey({});
+    await billingDeps(false, undefined, null, analytics).onboarding.signupSurvey({
+      use: "work",
+      reason: "Should not export without billing",
+    });
     expect(capture.mock.calls.map(([userId, event]) => [userId, event])).toEqual([
-      ["user-1", { name: "signup_survey_answered", skipped: false, use: "work", teamSize: "2-10" }],
+      [
+        "user-1",
+        {
+          name: "signup_survey_answered",
+          skipped: false,
+          use: "work",
+          teamSize: "2-10",
+          reason: "Automate inbox for mailto:[redacted-email]—and [redacted-email].",
+          surveySource: "A friend ([redacted-email]/[redacted-email])",
+        },
+      ],
       ["user-1", { name: "signup_survey_answered", skipped: true }],
+    ]);
+    expect(setPersonProperties.mock.calls).toEqual([
+      [
+        "user-1",
+        {
+          signupSurveyReason: "Automate inbox for mailto:[redacted-email]—and [redacted-email].",
+          signupSurveySource: "A friend ([redacted-email]/[redacted-email])",
+        },
+      ],
     ]);
     expect(capture.mock.calls.map(([, , identity]) => identity)).toEqual([
       { id: "user-1", at: surveyCreatedAt },
@@ -939,8 +1023,8 @@ describe("server operation authorization", () => {
         () => client.deployment.update({ signupsEnabled: true }),
         () => client.security.events({}),
         () => client.updater.status(),
-        () => client.updater.check({}),
-        () => client.updater.apply({}),
+        () => client.updater.check(),
+        () => client.updater.apply(),
         () => client.computer.releaseInterrupted({ id: "update-1", workersStopped: true }),
         () => client.integrationSetup.save({ provider: "composio", apiKey: "fake-key" }),
       ])
@@ -1084,20 +1168,22 @@ describe("adapter refusals answered by type", () => {
   });
 
   describe("linking a chat identity to a bot", () => {
-    const link = (failure: Error) =>
-      call(
-        {
-          prisma: {
-            messagingIdentity: {
-              findFirst: vi.fn().mockResolvedValue({ id: "identity-1", userId: "user-1" }),
-              update: vi.fn().mockRejectedValue(failure),
-            },
-            bot: { findFirst: vi.fn().mockResolvedValue({ id: "bot-1" }) },
-          },
-        } as unknown as RouterDeps,
-        "messaging/identities/setBot",
-        { identityId: "identity-1", botId: "bot-1" },
-      );
+    const link = (failure: Error) => {
+      const prisma = {
+        messagingIdentity: {
+          findFirst: vi.fn().mockResolvedValue({ id: "identity-1", userId: "user-1" }),
+          update: vi.fn().mockRejectedValue(failure),
+        },
+        bot: { findFirst: vi.fn().mockResolvedValue({ id: "bot-1" }) },
+        // The bot, locked for the move, is the caller's own.
+        $queryRaw: vi.fn().mockResolvedValue([{ userId: "user-1", conversationMode: "shared" }]),
+        $transaction: vi.fn((work: (tx: unknown) => Promise<unknown>) => work(prisma)),
+      };
+      return call({ prisma } as unknown as RouterDeps, "messaging/identities/setBot", {
+        identityId: "identity-1",
+        botId: "bot-1",
+      });
+    };
 
     it("answers a bot already linked elsewhere as a bad request", async () => {
       const response = await link(
@@ -1144,7 +1230,7 @@ describe("export.bot", () => {
   async function exportManifest(
     scope: "team" | "dedicated",
     home: LocalAgentHomeStore,
-    appearance?: { color: string; avatarSet?: "organic" | "rakazo" },
+    botFields?: { color?: string; avatarSet?: "organic" | "rakazo"; conversationMode?: "private" },
   ) {
     const prisma = {
       bot: {
@@ -1154,10 +1240,14 @@ describe("export.bot", () => {
           title: "",
           description: "",
           instructions: "",
-          ...appearance,
+          ...botFields,
           thread: { id: "thread-1" },
           computer: { id: "computer-1", scope, homeKey: "home-1" },
         }),
+      },
+      thread: {
+        findMany: vi.fn().mockResolvedValue([{ id: "member-chat", memberBotId: "bot-1" }]),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "member-chat" }),
       },
       memoryDocument: { findMany: vi.fn().mockResolvedValue([]) },
       routine: { findMany: vi.fn().mockResolvedValue([]) },
@@ -1181,6 +1271,13 @@ describe("export.bot", () => {
   async function exportFiles(scope: "team" | "dedicated", home: LocalAgentHomeStore) {
     return (await exportManifest(scope, home)).files.sort((a, b) => a.path.localeCompare(b.path));
   }
+
+  it("does not read the shared computer when exporting a private bot", async () => {
+    const home = await homeWith({ "bots/bot-1/shared.txt": "team notes" });
+    const exportHome = vi.spyOn(home, "exportHome");
+    expect((await exportManifest("team", home, { conversationMode: "private" })).files).toEqual([]);
+    expect(exportHome).not.toHaveBeenCalled();
+  });
 
   it.each(["#8B5CF6::shape_3", "data:image/png;base64,aGVsbG8="])(
     "exports the selected set and untouched avatar value (%s)",
@@ -1299,6 +1396,7 @@ describe("memory documents", () => {
     await expect(client.memory.remove({ documentId: "doc-1" })).resolves.toEqual({ ok: true });
     expect(memoryDocument.findFirst).toHaveBeenCalledWith({
       where: { id: "doc-1", spaceId: "space-1" },
+      include: { bot: { select: { userId: true, conversationMode: true } } },
     });
     expect(memory.remove).toHaveBeenCalledWith(
       { id: "doc-1", scope: "bot", botId: "bot-1", path: "projects/retired.md" },
@@ -1338,5 +1436,39 @@ describe("memory documents", () => {
     const foreign = memoryClient(null);
     await expect(foreign.client.memory.remove({ documentId: "doc-2" })).rejects.toBeTruthy();
     expect(foreign.memory.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("a paused Space", () => {
+  it("refuses its member's message with the paused error and writes nothing", async () => {
+    const actor = {
+      spaceId: "space-paused",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: false,
+    } satisfies Actor;
+    const write = vi.fn();
+    const deps = {
+      prisma: {
+        space: { findUnique: vi.fn().mockResolvedValue({ pausedAt: new Date() }) },
+        $transaction: write,
+        run: { create: write },
+        message: { create: write },
+      },
+    } as unknown as RouterDeps;
+    const response = await handle(
+      appHandler(deps),
+      new Request("http://127.0.0.1/rpc/threads/send", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: { botId: "bot-1", text: "hello", clientNonce: "n-1" } }),
+      }),
+      { prefix: "/rpc", context: { actor } as never },
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      json: { code: "SPACE_PAUSED", message: "This space is paused" },
+    });
+    expect(write).not.toHaveBeenCalled();
   });
 });

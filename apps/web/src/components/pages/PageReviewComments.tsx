@@ -42,7 +42,7 @@ export function PageReviewComments({
   onRevision: (version: number, anchor: PageSectionAnchor) => void;
   onDraft: (id: string) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const queries = useSpaceQueries();
   const [section, setSection] = useState("");
   const [sectionName, setSectionName] = useState("");
@@ -103,7 +103,8 @@ export function PageReviewComments({
   const anchor = choices.length ? selected?.anchor : { section: sectionName };
   const canPost = !save.pending && Boolean(anchor?.section.trim() && body.trim());
   const rows = comments.isError ? [] : (comments.data?.pages.flatMap(({ items }) => items) ?? []);
-  const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+  const locale = i18n.locale || "en";
+  const date = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" });
   return (
     <div className="flex flex-col gap-3">
       {current ? (
@@ -170,7 +171,7 @@ export function PageReviewComments({
                   <time
                     className="shrink-0"
                     dateTime={comment.createdAt}
-                    title={new Date(comment.createdAt).toLocaleString()}
+                    title={new Date(comment.createdAt).toLocaleString(locale)}
                   >
                     {date.format(new Date(comment.createdAt))}
                   </time>

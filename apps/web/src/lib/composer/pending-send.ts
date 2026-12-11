@@ -1,9 +1,11 @@
-import type { ThreadMessage } from "@rakazo/contracts";
+import type { ReplyQuote, ThreadMessage } from "@rakazo/contracts";
 
 /** A text send shown in its chat before its stored message arrives. */
 export type PendingSend = {
   /** The bot or group id the send went to. */
   threadKey: string;
+  /** The bot's chat it was sent in, so a bot that moves this person shows it in that chat only. */
+  threadId?: string;
   clientNonce: string;
   text: string;
   /** The chat's newest message seq when the send began. */
@@ -12,6 +14,7 @@ export type PendingSend = {
   acceptedSeq?: number;
   replyToMessageId?: string;
   replyQuote?: string;
+  replyQuotes?: ReplyQuote[];
 };
 
 const PENDING_ID_PREFIX = "pending:";
@@ -30,7 +33,10 @@ function messageText(message: ThreadMessage) {
 /** Rows built from live events carry an event seq, or none, rather than a message seq. */
 const LIVE_ROW_PREFIXES = ["progress:", "subagent:", PENDING_ID_PREFIX];
 
-/** The newest stored message seq in a chat, the baseline a pending send compares against. */
+/**
+ * The newest stored message seq in a chat, the baseline a pending send compares against. An empty
+ * chat is -1, because its first stored message is seq 0.
+ */
 export function newestMessageSeq(messages: readonly ThreadMessage[]) {
   return messages.reduce(
     (max, message) =>
@@ -38,7 +44,7 @@ export function newestMessageSeq(messages: readonly ThreadMessage[]) {
       !LIVE_ROW_PREFIXES.some((prefix) => message.id.startsWith(prefix))
         ? Math.max(max, message.seq)
         : max,
-    0,
+    -1,
   );
 }
 
@@ -90,7 +96,9 @@ export function withPendingSends(
   threadId: string | undefined,
   meId: string | undefined,
 ): ThreadMessage[] {
-  const inChat = pending.filter((send) => send.threadKey === threadKey);
+  const inChat = pending.filter(
+    (send) => send.threadKey === threadKey && (!send.threadId || send.threadId === threadId),
+  );
   if (!inChat.length || !threadId) return messages;
   const unmatched = unmatchedSends(messages, inChat, meId);
   if (!unmatched.length) return messages;
@@ -103,9 +111,10 @@ export function withPendingSends(
       threadId,
       seq: ++seq,
       role: "user" as const,
-      blocks: [{ kind: "text" as const, text: send.text }],
+      blocks: send.text ? [{ kind: "text" as const, text: send.text }] : [],
       ...(send.replyToMessageId ? { replyToMessageId: send.replyToMessageId } : {}),
       ...(send.replyQuote ? { replyQuote: send.replyQuote } : {}),
+      ...(send.replyQuotes?.length ? { replyQuotes: send.replyQuotes } : {}),
       createdAt,
     })),
   ];

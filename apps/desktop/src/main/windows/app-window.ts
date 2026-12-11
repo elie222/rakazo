@@ -1,6 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { AppIcon } from "@rakazo/contracts";
+import { DEFAULT_APP_ICON } from "@rakazo/contracts";
+import { requestDeadline, withAbort } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import { app, BrowserWindow, Menu, nativeTheme, net, screen, session, shell } from "electron";
 import {
@@ -10,6 +14,8 @@ import {
 } from "../auth/oauth-callback.js";
 import { appWindowTargets, desktop } from "../desktop-state.js";
 import { t, withDetail } from "../i18n.js";
+import { handleIpc } from "../ipc/ipc.js";
+import { PAGE_APPS_ARGUMENT, pageAppsSupported } from "../page-apps/page-apps-support.js";
 import {
   probeFailureMessage,
   safeExternalUrl,
@@ -17,6 +23,12 @@ import {
   servesBundledRenderer,
   sessionPartitionForServerUrl,
 } from "../setup/setup-config.js";
+import {
+  appIconFile,
+  createAppIconSetHandler,
+  currentAppIcon,
+  loadAppIcon,
+} from "../system/app-icon.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { LAUNCH_CHECK_DELAY_MS } from "../updates/auto-update.js";
 import type { AppDocumentState } from "./app-document-state.js";
@@ -27,9 +39,11 @@ import {
   bundledRendererCandidates,
   bundledRendererHeaders,
   forwardedRendererRequestInit,
+  immutableRendererAsset,
   isRendererAssetMiss,
 } from "./renderer-assets.js";
 import { installRendererRecovery } from "./renderer-recovery.js";
+import { SSO_BROWSER_ARGUMENT, ssoBrowserSupported } from "./sso-browser-support.js";
 import {
   mcpOAuthPartition,
   mcpOAuthPopupServerId,
@@ -61,10 +75,39 @@ export function markOnce(name: string) {
   if (performance.getEntriesByName(name).length === 0) performance.mark(name);
 }
 /** Dock/taskbar icon for unpackaged launches; packaged builds get theirs from electron-builder. */
-export function developmentIcon() {
+function developmentIcon() {
   if (app.isPackaged) return undefined;
   const icon = path.join(app.getAppPath(), "assets", developmentIconFile(process.platform));
   return existsSync(icon) ? icon : undefined;
+}
+function appIconsDir() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, "app-icons")
+    : path.join(app.getAppPath(), "assets", "app-icons");
+}
+function applyAppIcon(icon: AppIcon) {
+  const file = appIconFile(appIconsDir(), icon, process.platform);
+  if (process.platform === "darwin") app.dock?.setIcon(file);
+  else for (const win of BrowserWindow.getAllWindows()) win.setIcon(file);
+}
+/** Before any window opens, so the first one already wears the saved icon. */
+export async function startAppIcon(userDataDir: string) {
+  await loadAppIcon(userDataDir);
+  const icon = windowIcon();
+  if (process.platform === "darwin" && icon) app.dock?.setIcon(icon);
+  handleIpc("desktop.appIcon.get", currentAppIcon, currentAppIcon);
+  handleIpc(
+    "desktop.appIcon.set",
+    createAppIconSetHandler(userDataDir, applyAppIcon, (error) =>
+      reportDesktopError(error, "desktop.ipc"),
+    ),
+  );
+}
+/** The icon the person picked, else the development icon for unpackaged launches. */
+export function windowIcon() {
+  const icon = currentAppIcon();
+  if (icon === DEFAULT_APP_ICON) return developmentIcon();
+  return appIconFile(appIconsDir(), icon, process.platform);
 }
 function sessionPartitionKey(targetUrl: string) {
   return sessionPartitionForServerUrl(targetUrl);
@@ -73,6 +116,12 @@ function legacyDefaultSessionFlag(partition: string) {
   return path.join(
     app.getPath("userData"),
     `legacy-default-${partition.replace(/[^a-zA-Z0-9_-]/g, "_")}.flag`,
+  );
+}
+function isolatedPartitionFlag(partition: string) {
+  return path.join(
+    app.getPath("userData"),
+    `isolated-partition-${partition.replace(/[^a-zA-Z0-9_-]/g, "_")}.flag`,
   );
 }
 /**
@@ -88,10 +137,15 @@ export async function resolveSessionForTarget(targetUrl: string) {
   if (existsSync(legacyDefaultSessionFlag(partition))) {
     return { partition: null, value: session.defaultSession };
   }
+  if (existsSync(isolatedPartitionFlag(partition))) {
+    return { partition, value: session.fromPartition(partition) };
+  }
   const origin = safeOrigin(targetUrl);
   if (origin !== null) {
+    let cookiesChecked = false;
     try {
       const defaultCookies = await session.defaultSession.cookies.get({ url: origin });
+      cookiesChecked = true;
       if (defaultCookies.length > 0) {
         await writeFile(legacyDefaultSessionFlag(partition), new Date().toISOString(), "utf8");
         return { partition: null, value: session.defaultSession };
@@ -99,16 +153,72 @@ export async function resolveSessionForTarget(targetUrl: string) {
     } catch {
       // Continue with a storage probe when the profile looks pre-partition.
     }
-    if (defaultSessionProfileExists() && (await defaultSessionHasOriginData(origin))) {
+    let isolated: Session | undefined;
+    if (cookiesChecked) {
       try {
-        await writeFile(legacyDefaultSessionFlag(partition), new Date().toISOString(), "utf8");
+        isolated = session.fromPartition(partition);
+        const isolatedCookies = await isolated.cookies.get({ url: origin });
+        if (isolatedCookies.length > 0) {
+          try {
+            await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
+          } catch {
+            // Best-effort cache; the next launch can re-check if writing fails.
+          }
+          return { partition, value: isolated };
+        }
       } catch {
-        // Flag is best-effort; still stay on the default session this launch.
+        // Fall through to the default-session probe when the partition cannot be read.
       }
-      return { partition: null, value: session.defaultSession };
+    }
+    if (defaultSessionProfileExists()) {
+      const originData = await defaultSessionHasOriginData(origin);
+      if (originData === "present") {
+        try {
+          await writeFile(legacyDefaultSessionFlag(partition), new Date().toISOString(), "utf8");
+        } catch {
+          // Flag is best-effort; still stay on the default session this launch.
+        }
+        return { partition: null, value: session.defaultSession };
+      }
+      if (originData === "unknown") {
+        // The probe did not read the default profile. Re-check the isolated
+        // partition in case cookies arrived while the probe was in flight;
+        // otherwise stay on the default session without recording a legacy flag.
+        const candidate = isolated ?? session.fromPartition(partition);
+        try {
+          const cookies = await candidate.cookies.get({ url: origin });
+          if (cookies.length > 0) return { partition, value: candidate };
+        } catch {
+          // The partition's cookies could not be read; its session is undetermined.
+        }
+        return { partition: null, value: session.defaultSession };
+      }
+      if (originData === "refused") {
+        // Navigation was refused, so storage was not inspected; use the isolated partition
+        // without caching the negative result.
+        return { partition, value: session.fromPartition(partition) };
+      }
+    }
+    if (cookiesChecked) {
+      try {
+        const postProbeCookies = await session.defaultSession.cookies.get({ url: origin });
+        if (postProbeCookies.length === 0) {
+          await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
+        }
+      } catch {
+        // Best-effort cache; the next launch can re-check if writing fails.
+      }
     }
   }
   return { partition, value: session.fromPartition(partition) };
+}
+/** Gets the showing window's session when available, without opening a profile probe window. */
+export function sessionLoading(url: string): Session {
+  const showing = desktop.mainWindow;
+  if (showing !== null && !showing.isDestroyed() && appWindowTargets.get(showing) === url)
+    return showing.webContents.session;
+  const partition = sessionPartitionForServerUrl(url);
+  return partition === null ? session.defaultSession : session.fromPartition(partition);
 }
 function defaultSessionProfileExists() {
   const root = app.getPath("userData");
@@ -120,8 +230,13 @@ function defaultSessionProfileExists() {
     existsSync(path.join(root, "Cache Storage"))
   );
 }
-/** Page storage in the default session means a pre-partition install for this origin. */
-async function defaultSessionHasOriginData(origin: string): Promise<boolean> {
+/**
+ * Page storage in the default session means a pre-partition install for this origin.
+ * "unknown" means the probe timed out or its window closed before it could read storage.
+ */
+async function defaultSessionHasOriginData(
+  origin: string,
+): Promise<"present" | "absent" | "refused" | "unknown"> {
   const probe = new BrowserWindow({
     show: false,
     width: 1,
@@ -135,10 +250,19 @@ async function defaultSessionHasOriginData(origin: string): Promise<boolean> {
   // Increment only after construction succeeds so a throw cannot leave the
   // counter stuck > 0 and permanently block quit on Windows/Linux.
   desktop.liveProbeWindows++;
+  const cancel = new AbortController();
+  probe.once("closed", () => cancel.abort());
+  const deadline = requestDeadline(PROBE_TIMEOUT_MS, "Session probe timed out.", cancel.signal);
   try {
-    await probe.loadURL(origin);
-    return (await probe.webContents.executeJavaScript(`(async () => {
-      if (localStorage.length > 0 || sessionStorage.length > 0) return true;
+    await withAbort(probe.loadURL(origin), deadline.signal);
+    if (probe.isDestroyed()) return "unknown";
+    const loadedUrl = probe.webContents.getURL?.();
+    if (loadedUrl && safeOrigin(loadedUrl) !== origin) return "unknown";
+    // Only persistent storage can belong to a pre-partition install; sessionStorage
+    // is per-window, so anything there was written by this probe's own navigation.
+    const hasData = await withAbort(
+      probe.webContents.executeJavaScript(`(async () => {
+      if (localStorage.length > 0) return true;
       if (typeof indexedDB !== "undefined" && indexedDB.databases) {
         try {
           const databases = await indexedDB.databases();
@@ -152,11 +276,18 @@ async function defaultSessionHasOriginData(origin: string): Promise<boolean> {
         } catch {}
       }
       return false;
-    })()`)) as boolean;
+    })()`),
+      deadline.signal,
+    );
+    return hasData === true ? "present" : "absent";
   } catch {
-    return false;
+    return deadline.signal.aborted || probe.isDestroyed() ? "unknown" : "refused";
   } finally {
-    if (!probe.isDestroyed()) probe.destroy();
+    deadline.dispose();
+    if (!probe.isDestroyed()) {
+      probe.webContents.stop();
+      probe.destroy();
+    }
     desktop.liveProbeWindows--;
   }
 }
@@ -231,12 +362,21 @@ function rememberWindowBounds(win: BrowserWindow) {
   });
   win.once("closed", () => clearTimeout(timer));
 }
-export function createWindow(url: string, partition: string | null) {
+export function createWindow(
+  url: string,
+  partition: string | null,
+  options?: { waitForMount?: boolean },
+) {
   markOnce("rk:main:window-create-start");
-  const icon = developmentIcon();
+  const icon = windowIcon();
   // A window being replaced may have moved within the save delay; record it so this one opens there.
   if (desktop.mainWindow && !desktop.mainWindow.isDestroyed()) saveWindowBounds(desktop.mainWindow);
   const saved = savedWindowBounds();
+  // What the preload offers depends on where the app runs, so main says so when it starts the window.
+  const additionalArguments = [
+    ...(pageAppsSupported() ? [PAGE_APPS_ARGUMENT] : []),
+    ...(ssoBrowserSupported() ? [SSO_BROWSER_ARGUMENT] : []),
+  ];
   const win = new BrowserWindow({
     ...browserWindowOptions(process.platform, screen.getPrimaryDisplay().workAreaSize),
     backgroundColor: appWindowBackground(lastPaintedBackground(), nativeTheme.shouldUseDarkColors),
@@ -247,7 +387,8 @@ export function createWindow(url: string, partition: string | null) {
           y: saved.y,
           width: saved.width,
           height: saved.height,
-          fullscreen: saved.fullScreen,
+          // On macOS, passing fullscreen: false also disables the native full-screen control.
+          ...(saved.fullScreen ? { fullscreen: true } : {}),
         }),
     ...(icon ? { icon } : {}),
     webPreferences: {
@@ -259,6 +400,7 @@ export function createWindow(url: string, partition: string | null) {
       // seen them run a few times, so the launch right after an update is fast too.
       v8CacheOptions: "bypassHeatCheck",
       ...(partition === null ? {} : { partition }),
+      ...(additionalArguments.length > 0 ? { additionalArguments } : {}),
     },
   });
   if (saved?.maximized === true && !saved.fullScreen) win.maximize();
@@ -286,15 +428,19 @@ export function createWindow(url: string, partition: string | null) {
     if (shouldOpenInAppPopup(appOrigin, childUrl, frameName)) {
       // An MCP server signs in through a jar of its own so accounts never mix.
       const mcpServerId = mcpOAuthPopupServerId(frameName);
+      const icon = windowIcon();
       return {
         action: "allow",
-        overrideBrowserWindowOptions: oauthPopupWindowOptions(
-          mcpServerId === null ? partition : mcpOAuthPartition(url, mcpServerId),
-        ),
+        overrideBrowserWindowOptions: {
+          ...oauthPopupWindowOptions(
+            mcpServerId === null ? partition : mcpOAuthPartition(url, mcpServerId),
+          ),
+          ...(icon ? { icon } : {}),
+        },
       };
     }
     const external = safeExternalUrl(childUrl);
-    if (external !== null) void shell.openExternal(external);
+    if (external !== null) void bestEffort("open external link", shell.openExternal(external));
     return { action: "deny" };
   });
   // Signing in lands on a new page; pair then instead of waiting for the next launch.
@@ -309,7 +455,7 @@ export function createWindow(url: string, partition: string | null) {
     if (targetOrigin !== null && safeOrigin(event.url) === targetOrigin) return;
     event.preventDefault();
     const external = safeExternalUrl(event.url);
-    if (external !== null) void shell.openExternal(external);
+    if (external !== null) void bestEffort("open external link", shell.openExternal(external));
   };
   win.webContents.on("context-menu", (_event, params) => {
     Menu.buildFromTemplate(contextMenuTemplate(params)).popup({ window: win });
@@ -398,7 +544,7 @@ export function createWindow(url: string, partition: string | null) {
   win.webContents.once("did-finish-load", () => markOnce("rk:main:did-finish-load"));
   win.webContents.once("did-stop-loading", () => markOnce("rk:main:did-stop-loading"));
   markOnce("rk:main:load-url-start");
-  const loaded = loadAppUrl(win, url).then(
+  const loaded = loadAppUrl(win, url, options?.waitForMount ?? true).then(
     (state) => {
       installRendererRecovery(win, () => desktop.quitting);
       markOnce("rk:main:load-url-resolved");
@@ -448,7 +594,11 @@ export async function probeDocument(url: string): Promise<ServerUnavailable | nu
  * failures, renderer crashes during load, HTTP 4xx/5xx main-frame responses, and
  * shells that never mount application content.
  */
-function loadAppUrl(win: BrowserWindow, url: string): Promise<AppDocumentState> {
+function loadAppUrl(
+  win: BrowserWindow,
+  url: string,
+  waitForMount = true,
+): Promise<AppDocumentState> {
   const contents = win.webContents;
   const targetSession = contents.session;
   let mainStatus: number | undefined;
@@ -481,6 +631,29 @@ function loadAppUrl(win: BrowserWindow, url: string): Promise<AppDocumentState> 
             t("The server answered with HTTP {status}.", { status: mainStatus }),
           ),
         );
+        return;
+      }
+      if (!waitForMount) {
+        contents.removeListener("render-process-gone", onGone);
+        if (contents.isDestroyed()) {
+          reject(
+            withDetail(
+              new Error("The window closed before the app loaded."),
+              t("The window closed before the app loaded."),
+            ),
+          );
+          return;
+        }
+        if (contents.isCrashed()) {
+          reject(
+            withDetail(
+              new Error("Renderer stopped after load."),
+              t("Renderer stopped after load."),
+            ),
+          );
+          return;
+        }
+        resolve("ready");
         return;
       }
       void waitForMountedAppDocument(contents, APP_MOUNT_TIMEOUT_MS)
@@ -543,6 +716,30 @@ function loadAppUrl(win: BrowserWindow, url: string): Promise<AppDocumentState> 
     );
   });
 }
+const BUNDLED_ASSET_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+const bundledAssetCache = new Map<string, Buffer>();
+let bundledAssetCacheBytes = 0;
+
+function cacheBundledAsset(file: string, body: Buffer) {
+  if (body.byteLength > BUNDLED_ASSET_CACHE_MAX_BYTES) return;
+  const existing = bundledAssetCache.get(file);
+  if (existing) {
+    bundledAssetCacheBytes -= existing.byteLength;
+    bundledAssetCache.delete(file);
+  }
+  while (
+    bundledAssetCacheBytes + body.byteLength > BUNDLED_ASSET_CACHE_MAX_BYTES &&
+    bundledAssetCache.size > 0
+  ) {
+    const oldest = bundledAssetCache.keys().next().value;
+    if (oldest === undefined) break;
+    bundledAssetCacheBytes -= bundledAssetCache.get(oldest)?.byteLength ?? 0;
+    bundledAssetCache.delete(oldest);
+  }
+  bundledAssetCache.set(file, body);
+  bundledAssetCacheBytes += body.byteLength;
+}
+
 export async function installBundledRenderer(
   targetUrl: string,
   targetSession: Session,
@@ -571,6 +768,11 @@ export async function installBundledRenderer(
     const candidates = bundledRendererCandidates(root, request.url, webUrl.origin, acceptsHtml);
     if (!candidates) return forward();
     for (const file of candidates) {
+      const cached = bundledAssetCache.get(file);
+      if (cached) {
+        const headers = bundledRendererHeaders(file, request.url);
+        return new Response(request.method === "HEAD" ? null : cached, { headers });
+      }
       let body: Buffer | null = null;
       try {
         if (request.method === "HEAD") {
@@ -582,7 +784,11 @@ export async function installBundledRenderer(
         if (isRendererAssetMiss(error)) continue;
         throw error;
       }
-      return new Response(body, { headers: bundledRendererHeaders(file, request.url) });
+      const headers = bundledRendererHeaders(file, request.url);
+      if (body && immutableRendererAsset(file)) {
+        cacheBundledAsset(file, body);
+      }
+      return new Response(body, { headers });
     }
     return forward();
   });
