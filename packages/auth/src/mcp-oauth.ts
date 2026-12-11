@@ -31,35 +31,46 @@ const MCP_OAUTH_ENDPOINTS = new Set([
   "/oauth2/token",
 ]);
 
-const mcpProtocolOnly: BetterAuthPlugin = {
-  id: "mcp-protocol-only",
-  hooks: {
-    before: [
-      {
-        matcher: ({ path }) =>
-          Boolean(path?.startsWith("/oauth2/") || path?.startsWith("/admin/oauth2/")),
-        handler: createAuthMiddleware(async (ctx) => {
-          if (!MCP_OAUTH_ENDPOINTS.has(ctx.path)) throw new APIError("NOT_FOUND");
-          // Anonymous registration is for MCP. It cannot configure server-side fetches
-          // outside the client metadata resolver or add OpenID Connect logout callbacks.
-          if (
-            ctx.path === "/oauth2/register" &&
-            (ctx.body?.backchannel_logout_uri !== undefined || ctx.body?.jwks_uri !== undefined)
-          ) {
-            throw new APIError("BAD_REQUEST", { error: "invalid_client_metadata" });
-          }
-        }),
-      },
-    ],
-  },
-};
+function mcpProtocolOnly(resource: string): BetterAuthPlugin {
+  return {
+    id: "mcp-protocol-only",
+    hooks: {
+      before: [
+        {
+          matcher: ({ path }) =>
+            Boolean(path?.startsWith("/oauth2/") || path?.startsWith("/admin/oauth2/")),
+          handler: createAuthMiddleware(async (ctx) => {
+            if (!MCP_OAUTH_ENDPOINTS.has(ctx.path)) throw new APIError("NOT_FOUND");
+            // Anonymous registration is for MCP. It cannot configure server-side fetches
+            // outside the client metadata resolver or add OpenID Connect logout callbacks.
+            if (
+              ctx.path === "/oauth2/register" &&
+              (ctx.body?.backchannel_logout_uri !== undefined || ctx.body?.jwks_uri !== undefined)
+            ) {
+              throw new APIError("BAD_REQUEST", { error: "invalid_client_metadata" });
+            }
+            if (ctx.path === "/oauth2/authorize") {
+              // The issuer serves one resource. Bind a missing indicator before consent, so
+              // the authorization code and refresh token inherit the same audience.
+              const source = ctx.method === "POST" ? "body" : "query";
+              const parameters = ctx[source];
+              if (parameters?.resource === undefined) {
+                return { context: { [source]: { ...parameters, resource } } };
+              }
+            }
+          }),
+        },
+      ],
+    },
+  };
+}
 
 export function mcpOAuthPlugins(
   { resource, issuer, consentPage }: McpOAuthConfig,
   prisma: PrismaClient,
 ) {
   return [
-    mcpProtocolOnly,
+    mcpProtocolOnly(resource),
     jwt({ jwt: { issuer }, disableSettingJwtHeader: true }),
     mcp({
       resource,
