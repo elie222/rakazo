@@ -29,12 +29,15 @@ import {
   Users,
 } from "lucide-react";
 import { IconTooltip } from "../../../components/IconTooltip";
+import { useChatPreload } from "../../../lib/chat/preload-chats";
 import {
   compactRosterStatusLabel,
   rosterHasUndismissedRunError,
   rosterWorkStatusLabel,
 } from "../../../lib/chat/roster-status";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
+import { useQueryUserId, useSpaceQueries } from "../../../lib/query/query";
+import { useSpaceRpc } from "../../../lib/query/space-rpc";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import { ChatMenu } from "../chat/chat-context-menu";
 import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
@@ -99,6 +102,22 @@ export function SidebarRoster({
 }) {
   useRedrawAtMidnight();
   const { t } = useLingui();
+  const userId = useQueryUserId();
+  const queries = useSpaceQueries();
+  const rpc = useSpaceRpc();
+  const currentSpaceId = bootstrapMe?.spaceId ?? null;
+  const currentSpace = spaces.find((space) => space.id === currentSpaceId);
+  const onPrefetchChat = useChatPreload({
+    ready: Boolean(activeSnapshot),
+    userId: userId ?? undefined,
+    spaceId: currentSpaceId,
+    queries,
+    rpc,
+    bots: currentSpace?.bots ?? [],
+    groups: currentSpace?.groups ?? [],
+    activeBotId: inGroup ? undefined : active?.id,
+    activeGroupId: inGroup ? activeGroup?.id : undefined,
+  });
   return (
     <>
       {sidebarGroups.map((group, groupIndex) => {
@@ -377,6 +396,39 @@ export function SidebarRoster({
                       event.preventDefault();
                       reorderRosterBot(item.chat.id, target, groupBotIds);
                     }}
+                    onPointerEnter={
+                      selected
+                        ? undefined
+                        : () =>
+                            onPrefetchChat?.(
+                              item.chat.spaceId,
+                              item.kind === "bot"
+                                ? { botId: item.chat.id }
+                                : { groupId: item.chat.id },
+                            )
+                    }
+                    onMouseDown={
+                      selected
+                        ? undefined
+                        : () =>
+                            onPrefetchChat?.(
+                              item.chat.spaceId,
+                              item.kind === "bot"
+                                ? { botId: item.chat.id }
+                                : { groupId: item.chat.id },
+                            )
+                    }
+                    onFocus={
+                      selected
+                        ? undefined
+                        : () =>
+                            onPrefetchChat?.(
+                              item.chat.spaceId,
+                              item.kind === "bot"
+                                ? { botId: item.chat.id }
+                                : { groupId: item.chat.id },
+                            )
+                    }
                     onClick={() => {
                       openSpaceChat(
                         item.chat.spaceId,

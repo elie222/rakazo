@@ -139,7 +139,7 @@
   "apps/web/src/pages/shell/chat/message-cards.tsx": 2,
   "apps/web/src/pages/shell/chat/use-chat-read.ts": 1,
   "apps/web/src/pages/shell/chat/use-message-jump.ts": 3,
-  "apps/web/src/pages/shell/chat/use-thread-sync.ts": 10,
+  "apps/web/src/pages/shell/chat/use-thread-sync.ts": 7,
   "apps/web/src/pages/shell/composer/use-composer-actions.ts": 8,
   "apps/web/src/pages/shell/composer/use-composer-mentions.ts": 2,
   "apps/web/src/pages/shell/computers/use-computer-controls.tsx": 12,

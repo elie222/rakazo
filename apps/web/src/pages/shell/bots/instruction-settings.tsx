@@ -19,25 +19,41 @@ export function InstructionSettings({ bot }: { bot: ListedBot }) {
   const detailOptions = queries.bots.get.queryOptions({ input: { botId: bot.id } });
   const { data: detail, refetch } = useQuery(detailOptions);
   const history = detail?.instructionHistory;
-  const lastRosterInstructions = useRef(bot.instructions);
+  const detailOwnsInstructions = bot.instructions.length === 0;
+  const lastRosterKey = useRef(`${bot.updatedAt}\0${bot.instructions}`);
   useEffect(() => {
-    if (lastRosterInstructions.current === bot.instructions) return;
-    lastRosterInstructions.current = bot.instructions;
+    const nextKey = `${bot.updatedAt}\0${bot.instructions}`;
+    if (lastRosterKey.current === nextKey) return;
+    lastRosterKey.current = nextKey;
     void refetch();
-  }, [bot.instructions, refetch]);
+  }, [bot.updatedAt, bot.instructions, refetch]);
   const id = useId();
+  const initialSource = detailOwnsInstructions ? (detail ?? bot) : bot;
   const [previousBot, setPreviousBot] = useState(bot);
-  const [current, setCurrent] = useState(bot);
-  const [baseline, setBaseline] = useState(bot.instructions);
-  const [instructions, setInstructions] = useState(bot.instructions);
+  const [previousDetail, setPreviousDetail] = useState(detail);
+  const [current, setCurrent] = useState(initialSource);
+  const [baseline, setBaseline] = useState(initialSource.instructions);
+  const [instructions, setInstructions] = useState(initialSource.instructions);
   const [conflict, setConflict] = useState(false);
+  if (detailOwnsInstructions && detail !== previousDetail) {
+    setPreviousDetail(detail);
+    if (detail) {
+      if (instructions === baseline) {
+        setInstructions(detail.instructions);
+        setBaseline(detail.instructions);
+      }
+      setCurrent(detail);
+    }
+  }
   if (bot !== previousBot) {
     setPreviousBot(bot);
-    if (instructions === baseline) {
-      setInstructions(bot.instructions);
-      setBaseline(bot.instructions);
+    if (!detailOwnsInstructions) {
+      if (instructions === baseline) {
+        setInstructions(bot.instructions);
+        setBaseline(bot.instructions);
+      }
+      setCurrent(bot);
     }
-    setCurrent(bot);
   }
   const change = useSave({
     save: (input: Change, rpc) =>
@@ -64,6 +80,7 @@ export function InstructionSettings({ bot }: { bot: ListedBot }) {
     },
   });
   const pending = change.pending;
+  const ready = detail !== undefined || bot.instructions.length > 0;
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between pe-1">
@@ -124,10 +141,11 @@ export function InstructionSettings({ bot }: { bot: ListedBot }) {
         className="min-h-20 max-h-96 resize-none field-sizing-content"
         value={instructions}
         maxLength={BOT_INSTRUCTIONS_MAX_LENGTH}
-        disabled={pending}
+        disabled={pending || !ready}
         onChange={(event) => setInstructions(event.target.value)}
         onBlur={() => {
-          if (!conflict && instructions !== current.instructions) change.run({ kind: "edit" });
+          if (ready && !conflict && instructions !== current.instructions)
+            change.run({ kind: "edit" });
         }}
       />
       {change.error ? (
