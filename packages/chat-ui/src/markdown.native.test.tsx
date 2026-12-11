@@ -1287,6 +1287,56 @@ describe("user message direction", () => {
     }
   });
 
+  it("aligns each piece of a long message by its own first letter", () => {
+    const english = Array.from({ length: 20 }, (_, i) => `English line ${i} ${"x".repeat(60)}`);
+    const arabic = Array.from({ length: 20 }, (_, i) => `سطر عربي ${i} ${"ب".repeat(60)}`);
+    const text = [...english, ...arabic].join("\n");
+    const blocks = textBlocks(text);
+    const html = renderToStaticMarkup(
+      <LinkifiedText color={darkTokens.foreground} linkColor={darkTokens.link} palette={darkTokens}>
+        {text}
+      </LinkifiedText>,
+    );
+    const paragraphs = [
+      ...(new DOMParser().parseFromString(html, "text/html").body.firstElementChild?.children ??
+        []),
+    ];
+    expect(paragraphs.length).toBe(blocks.length);
+    const aligns = paragraphs.map((paragraph) => paragraph.getAttribute("data-text-align"));
+    expect(aligns[0]).toBeNull();
+    expect(aligns.at(-1)).toBe("right");
+  });
+
+  it("aligns a piece of a long message that has no letter like the message", () => {
+    const arabic = `سطر عربي ${"ب ".repeat(500)}`;
+    const digits = `${"7 ".repeat(500)}= 1`;
+    const text = [arabic, digits, arabic].join("\n");
+    const html = (isRTL: boolean) => {
+      i18n.isRTL = isRTL;
+      try {
+        return renderToStaticMarkup(
+          <LinkifiedText
+            color={darkTokens.foreground}
+            linkColor={darkTokens.link}
+            palette={darkTokens}
+          >
+            {text}
+          </LinkifiedText>,
+        );
+      } finally {
+        i18n.isRTL = false;
+      }
+    };
+    const aligns = (markup: string) =>
+      [
+        ...(new DOMParser().parseFromString(markup, "text/html").body.firstElementChild?.children ??
+          []),
+      ].map((paragraph) => paragraph.getAttribute("data-text-align"));
+    expect(textBlocks(text).some((block) => !/\p{L}/u.test(block))).toBe(true);
+    expect(aligns(html(true)).every((align) => align === null)).toBe(true);
+    expect(aligns(html(false)).every((align) => align === "right")).toBe(true);
+  });
+
   it("aligns an English message to the far side in a right-to-left app", () => {
     i18n.isRTL = true;
     try {
