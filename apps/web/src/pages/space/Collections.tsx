@@ -156,6 +156,26 @@ export function CollectionsPage() {
     },
   });
 
+  const archiveList = useSave({
+    save: (input: { collectionId: string; archived: boolean }, client) =>
+      client.collections.archive(input),
+    failed: t`Could not archive list`,
+    onSaved: (saved, input) => {
+      void listQuery.refetch();
+      if (!input.archived) {
+        toast.success(t`Restored`);
+        return;
+      }
+      if (collectionId === saved.id) navigate("/app/collections");
+      toast.success(t`Archived`, {
+        action: {
+          label: t`Undo`,
+          onClick: () => archiveList.run({ collectionId: saved.id, archived: false }),
+        },
+      });
+    },
+  });
+
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
       <header className="app-drag flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:gap-3 sm:px-4">
@@ -244,6 +264,20 @@ export function CollectionsPage() {
                   ) : (
                     <Pin aria-hidden="true" />
                   )}
+                </Button>
+              </IconTooltip>
+
+              <IconTooltip label={t`Archive list`}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t`Archive list`}
+                  disabled={archiveList.pending}
+                  onClick={() =>
+                    archiveList.run({ collectionId: activeCollection.id, archived: true })
+                  }
+                >
+                  <Archive aria-hidden="true" />
                 </Button>
               </IconTooltip>
 

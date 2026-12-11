@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import {
   HeaderAddButtonFallback,
+  HeaderArchiveButtonFallback,
   HeaderPinButtonFallback,
 } from "../../components/native/header-filter-menu";
 import { NativeSymbol } from "../../components/native/native-symbol";
@@ -97,6 +98,26 @@ export default function CollectionsScreen() {
     onFailed: (cause) => Alert.alert(t`CRM`, errorText(cause, t`Try again.`)),
   });
 
+  const archiveList = useSave({
+    save: async (col: Collection, send) => {
+      await send("collections/archive", { collectionId: col.id, archived: true });
+    },
+    stale: [listRead.queryKey],
+    onSaved: () => {
+      if (router.canGoBack()) router.back();
+    },
+    closesScreen: true,
+    onFailed: (cause) => Alert.alert(t`Could not archive list`, errorText(cause, t`Try again.`)),
+  });
+
+  function confirmArchiveList(col: Collection) {
+    if (archiveList.pending) return;
+    Alert.alert(t`Archive list?`, t`Archived lists are hidden from CRM.`, [
+      { text: t`Cancel`, style: "cancel" },
+      { text: t`Archive`, style: "destructive", onPress: () => archiveList.run(col) },
+    ]);
+  }
+
   useScreenHeader({
     title: activeCollection?.name ?? t`CRM`,
     actions: !listQuery.data
@@ -110,6 +131,14 @@ export default function CollectionsScreen() {
               disabled: togglePin.pending,
               onPress: () => togglePin.run(activeCollection),
               Fallback: HeaderPinButtonFallback,
+            },
+            {
+              kind: "icon",
+              label: t`Archive list`,
+              symbol: "archivebox",
+              disabled: archiveList.pending,
+              onPress: () => confirmArchiveList(activeCollection),
+              Fallback: HeaderArchiveButtonFallback,
             },
             {
               kind: "icon",
