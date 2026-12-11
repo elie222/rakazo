@@ -1,14 +1,16 @@
-import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
+import { MemoryDocumentLimitError, MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import {
   HistoryReadInputSchema,
   HistorySearchInputSchema,
   isDeletableMemoryDocument,
+  isOverlongSharedProjectPagePath,
   isSharedProjectPagePath,
   MEMORY_ARCHIVE_PATH,
   MEMORY_INDEX_PATH,
   MEMORY_SUGGESTION_MAX_LENGTH,
   memoryMaxBytes,
   SHARED_MEMORY_MAX_DOCUMENTS,
+  SHARED_PROJECT_PAGE_MAX_PATH_LENGTH,
 } from "@rakazo/contracts";
 import { escapePromptData, REDACTED_MARKER, redactedRanges, redactSecrets } from "@rakazo/core";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
@@ -258,6 +260,11 @@ export const memoryTools: ToolHandlers = {
       let snapshot = await read(requested);
       let path = requested;
       if (!snapshot.documents[0] && requested !== MEMORY_INDEX_PATH) {
+        if (owner.scope === "user" && isOverlongSharedProjectPagePath(requested)) {
+          return call.finish({
+            error: `Project page path is too long (maximum ${SHARED_PROJECT_PAGE_MAX_PATH_LENGTH} characters); use a shorter projects/<name>.md name.`,
+          });
+        }
         if (startsProjectPage) {
           const pages = (await deps.memory.read(owner, context)).documents.length;
           if (pages >= SHARED_MEMORY_MAX_DOCUMENTS)
@@ -289,6 +296,7 @@ export const memoryTools: ToolHandlers = {
       // Without this, a model reads the unchanged add as a new copy and deletes the original.
       const result = {
         ok: true,
+        ...(path !== requested && { path }),
         ...(alreadySaved && {
           alreadySaved,
           note: ALREADY_SAVED_NOTE,
@@ -308,6 +316,9 @@ export const memoryTools: ToolHandlers = {
             path,
             content,
             expectedRevision: existing?.revision ?? 0,
+            ...(startsProjectPage && !existing
+              ? { maxDocuments: SHARED_MEMORY_MAX_DOCUMENTS }
+              : {}),
             sourceRunId: runId,
             sourceThreadId: thread.id,
           },
@@ -315,6 +326,11 @@ export const memoryTools: ToolHandlers = {
         );
         return call.finish(result);
       } catch (error) {
+        if (error instanceof MemoryDocumentLimitError) {
+          return call.finish({
+            error: `Shared memory already has ${error.count} documents, the most a bot may start, so ${requested} was not created and nothing was saved. Add to an existing page, or ask the user to delete one.`,
+          });
+        }
         if (!(error instanceof MemoryRevisionConflictError) || attempt >= 3) throw error;
       }
     }

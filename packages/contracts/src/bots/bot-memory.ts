@@ -62,9 +62,16 @@ export const MEMORY_ARCHIVE_PATH = "ARCHIVE.md";
 const SHARED_MEMORY_INDEX_MAX_BYTES = 8 * 1024;
 /** How many shared documents there may be before bots can no longer start a project page. */
 export const SHARED_MEMORY_MAX_DOCUMENTS = 16;
+/** Maximum length for a bot-started shared project path, well below Postgres index limits. */
+export const SHARED_PROJECT_PAGE_MAX_PATH_LENGTH = 80;
+const SHARED_PROJECT_PAGE_RE = /^projects\/[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
 /** A bot may start a shared page for one project, such as projects/website-redesign.md. */
 export function isSharedProjectPagePath(path: string): boolean {
-  return /^projects\/[a-z0-9]+(?:-[a-z0-9]+)*\.md$/.test(path);
+  return path.length <= SHARED_PROJECT_PAGE_MAX_PATH_LENGTH && SHARED_PROJECT_PAGE_RE.test(path);
+}
+/** True when a path matches the project-page pattern but exceeds the max length. */
+export function isOverlongSharedProjectPagePath(path: string): boolean {
+  return path.length > SHARED_PROJECT_PAGE_MAX_PATH_LENGTH && SHARED_PROJECT_PAGE_RE.test(path);
 }
 /** What a bot may write to one memory document, given the configured limit for a bot's own. */
 export function memoryMaxBytes(scope: MemoryScope, path: string, botMaxBytes: number): number {

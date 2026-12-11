@@ -60,7 +60,7 @@ export const RememberInputSchema = z.object({
     .string()
     .optional()
     .describe(
-      `Another existing memory document to edit. Defaults to ${MEMORY_INDEX_PATH}. In shared memory, a new projects/<name>.md, such as projects/website-redesign.md, starts a page for one project's details.`,
+      `Another existing memory document to edit. Defaults to ${MEMORY_INDEX_PATH}. In shared memory, a new projects/<name>.md (lowercase letters, digits and hyphens, such as projects/website-redesign.md) starts a page for one project's details; other unknown paths save to ${MEMORY_INDEX_PATH}.`,
     ),
   shared: z
     .boolean()

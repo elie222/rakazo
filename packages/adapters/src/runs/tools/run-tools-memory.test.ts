@@ -1,8 +1,9 @@
-import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
+import { MemoryDocumentLimitError, MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import {
   HistoryReadInputSchema,
   HistorySearchInputSchema,
   SHARED_MEMORY_MAX_DOCUMENTS,
+  SHARED_PROJECT_PAGE_MAX_PATH_LENGTH,
 } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_RECALLED_MEMORY_CHARS } from "../../memory/recalled-memory.js";
@@ -518,21 +519,84 @@ describe("remembering in another private memory document", () => {
         path: "projects/website-redesign.md",
         content: "# Website redesign (saved 2026-03-06)\n",
         expectedRevision: 0,
+        maxDocuments: SHARED_MEMORY_MAX_DOCUMENTS,
       }),
       {},
     );
   });
 
-  it("saves a made-up shared file name to the index instead", async () => {
+  it("saves a made-up shared file name to the index instead and reports the resolved path", async () => {
     const { memory, result } = rememberShared(
       { path: "notes.md", operations: [{ action: "add", content: "Invoices go to Dana." }] },
       [{ path: "MEMORY.md", content: "# Team\n", revision: 2 } as never],
     );
-    await expect(result).resolves.toEqual({ ok: true });
+    await expect(result).resolves.toEqual({ ok: true, path: "MEMORY.md" });
     expect(memory.commit).toHaveBeenCalledWith(
       expect.objectContaining({ path: "MEMORY.md", expectedRevision: 2 }),
       {},
     );
+  });
+
+  it("accepts a project path at the maximum length and rejects one character longer", async () => {
+    const maxSlug = "a".repeat(SHARED_PROJECT_PAGE_MAX_PATH_LENGTH - "projects/.md".length);
+    const maxPath = `projects/${maxSlug}.md`;
+    const ok = rememberShared(
+      { path: maxPath, operations: [{ action: "add", content: "# Max" }] },
+      [{ path: "MEMORY.md", content: "# Team\n", revision: 1 } as never],
+    );
+    await expect(ok.result).resolves.toEqual({ ok: true });
+    expect(ok.memory.commit).toHaveBeenCalledWith(
+      expect.objectContaining({ path: maxPath, maxDocuments: SHARED_MEMORY_MAX_DOCUMENTS }),
+      {},
+    );
+
+    const tooLong = rememberShared(
+      { path: `projects/${maxSlug}a.md`, operations: [{ action: "add", content: "# Long" }] },
+      [{ path: "MEMORY.md", content: "# Team\n", revision: 1 } as never],
+    );
+    await expect(tooLong.result).resolves.toMatchObject({
+      error: expect.stringContaining("too long"),
+    });
+    expect(tooLong.memory.commit).not.toHaveBeenCalled();
+  });
+
+  it("reports the document limit cleanly if a concurrent save fills the last slot", async () => {
+    const memory = {
+      read: vi.fn(async (request: { path?: string }) => ({
+        documents: request.path ? [] : [{ path: "MEMORY.md", content: "# Team\n", revision: 1 }],
+      })),
+      commit: vi.fn(async () => {
+        throw new MemoryDocumentLimitError(SHARED_MEMORY_MAX_DOCUMENTS);
+      }),
+    };
+    const ctx = {
+      runId: "run-1",
+      run: { userId: "user-1" },
+      bot: { id: "bot-1" },
+      thread: { id: "thread-1" },
+      context: {},
+      secrets: [],
+      deps: {
+        memory,
+        now: () => new Date("2026-03-05T23:30:00Z"),
+        prisma: { user: { findUnique: async () => ({ timezone: "Pacific/Auckland" }) } },
+      },
+    };
+    await expect(
+      memoryTools.remember!(
+        ctx as never,
+        {
+          args: {
+            shared: true,
+            path: "projects/race-winner.md",
+            operations: [{ action: "add", content: "# Race" }],
+          },
+          finish: (value: unknown) => value,
+        } as never,
+      ),
+    ).resolves.toMatchObject({
+      error: expect.stringContaining("projects/race-winner.md was not created"),
+    });
   });
 
   it("does not start a project page once shared memory has its most documents", async () => {
