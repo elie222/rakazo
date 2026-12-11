@@ -55,6 +55,9 @@ vi.mock("../native/native", () => ({
 }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../../components/bots/ask-bot-button", () => ({
+  AskBotButton: () => null,
+}));
 vi.mock("../../components/native/header-filter-menu", () => ({
   HeaderAddButtonFallback: () => null,
   HeaderFilterMenuFallback: () => null,

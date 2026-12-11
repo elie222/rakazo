@@ -379,10 +379,7 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     const fallback = main.getByTestId("model-role-row-2");
     await expect(fallback).toContainText(SECOND_MODEL_ID);
     await expect(fallback.getByText("Thinking: High", { exact: true })).toBeVisible();
-    await fallback.getByRole("button", { name: / options$/ }).click();
-    await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("menuitem", { name: "Thinking", exact: true })).toBeFocused();
-    await page.keyboard.press("ArrowRight");
+    await fallback.getByRole("button", { name: /^Thinking: High \(/ }).click();
     const high = page.getByRole("menuitemradio", { name: "High", exact: true });
     await expect(high).toBeVisible();
     await expect(high).toBeChecked();

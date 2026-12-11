@@ -1,24 +1,60 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@rakazo/ui-web";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  useColumnDrag,
+} from "@rakazo/ui-web";
 import { SquareKanban } from "lucide-react";
+import { useId } from "react";
 import { collectionRecordTitle, formatFieldValue } from "./record-format";
+
+const RECORD_DRAG_TYPE = "application/x-rakazo-collection-record";
+const UNASSIGNED_COLUMN = "__none__";
 
 export function CollectionBoardView({
   fields,
   records,
   groupByFieldId,
+  changing = false,
   onSelectRecord,
+  onMoveRecord,
 }: {
   fields: readonly CollectionField[];
   records: readonly CollectionRecord[];
   groupByFieldId?: string;
+  changing?: boolean;
   onSelectRecord: (record: CollectionRecord) => void;
+  onMoveRecord?: (recordId: string, fieldId: string, value: string | null) => void;
 }) {
   const { t } = useLingui();
+  const boardId = useId();
   const groupField =
     fields.find((f) => f.id === groupByFieldId && f.type === "select") ??
     fields.find((f) => f.type === "select");
+  const options = groupField?.options ?? [];
+  const optionIds = new Set(options.map((o) => o.id));
+  const columnKeyOf = (record: CollectionRecord) => {
+    if (!groupField) return UNASSIGNED_COLUMN;
+    const val = record.values[groupField.id];
+    return typeof val === "string" && optionIds.has(val) ? val : UNASSIGNED_COLUMN;
+  };
+  const drag = useColumnDrag<string, string>({
+    dragType: RECORD_DRAG_TYPE,
+    disabled: changing || !groupField,
+    getItemColumn: (id) => {
+      const record = records.find((r) => r.id === id);
+      return record ? columnKeyOf(record) : undefined;
+    },
+    onMove:
+      groupField && onMoveRecord
+        ? (recordId, columnId) =>
+            onMoveRecord(recordId, groupField.id, columnId === UNASSIGNED_COLUMN ? null : columnId)
+        : undefined,
+  });
 
   if (!groupField) {
     return (
@@ -38,32 +74,36 @@ export function CollectionBoardView({
     );
   }
 
-  const options = groupField.options ?? [];
   const columns = [
     ...options.map((opt) => ({ id: opt.id, label: opt.label })),
-    { id: "__none__", label: t`Unassigned` },
+    { id: UNASSIGNED_COLUMN, label: t`Unassigned` },
   ];
-  const optionIds = new Set(options.map((o) => o.id));
   const summaryField = fields.find(
     (f) => !f.primary && f.id !== groupField.id && f.type !== "relation",
   );
+  const canDrag = Boolean(onMoveRecord) && !changing;
 
   return (
     <div className="flex gap-4 overflow-x-auto pb-4">
       {columns.map((column) => {
-        const items = records.filter((record) => {
-          const val = record.values[groupField.id];
-          const key = typeof val === "string" && optionIds.has(val) ? val : "__none__";
-          return key === column.id;
-        });
-        if (column.id === "__none__" && items.length === 0) return null;
+        const items = records.filter((record) => columnKeyOf(record) === column.id);
+        if (column.id === UNASSIGNED_COLUMN && items.length === 0) return null;
+        const headingId = `${boardId}-column-${column.id}`;
         return (
           <section
             key={column.id}
-            className="flex w-72 shrink-0 flex-col rounded-xl border border-border bg-muted/40 p-3"
+            aria-labelledby={headingId}
+            className={`flex w-72 shrink-0 flex-col rounded-xl border p-3 transition-colors ${
+              drag.isDropTarget(column.id)
+                ? "border-ring bg-muted ring-1 ring-border"
+                : "border-border bg-muted/40"
+            }`}
+            {...drag.columnProps(column.id)}
           >
             <div className="mb-2.5 flex items-center justify-between px-1">
-              <span className="text-body-sm font-medium text-foreground">{column.label}</span>
+              <span id={headingId} className="text-body-sm font-medium text-foreground">
+                {column.label}
+              </span>
               <span className="text-caption tabular-nums text-muted-foreground">
                 {items.length}
               </span>
@@ -78,8 +118,12 @@ export function CollectionBoardView({
                   <button
                     key={record.id}
                     type="button"
+                    data-testid={`collection-board-card-${record.id}`}
                     onClick={() => onSelectRecord(record)}
-                    className="rounded-lg border border-border bg-card p-3 text-start transition-colors hover:bg-accent/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                    className={`rounded-lg border border-border bg-card p-3 text-start transition-colors hover:bg-accent/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${
+                      canDrag ? "cursor-grab" : ""
+                    }`}
+                    {...drag.cardProps(record.id)}
                   >
                     <div className="truncate text-body font-medium text-foreground">{title}</div>
                     {meta ? (

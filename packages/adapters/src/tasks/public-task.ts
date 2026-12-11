@@ -49,8 +49,8 @@ function questionOf(block: MessageBlock): string | null {
 }
 
 type TaskRow = { id: string; botId: string; createdAt: Date; updatedAt: Date };
-type RunRow = { status: string; updatedAt: Date };
-type ReplyRow = { id: string; blocks: unknown; createdAt?: Date };
+type RunRow = { id?: string; status: string; updatedAt: Date };
+type ReplyRow = { id: string; runId?: string | null; blocks: unknown; createdAt?: Date };
 
 /** What the public API says about a task: its newest run's state and the bot's replies. */
 export function publicTaskView(task: TaskRow, runs: RunRow[], replies: ReplyRow[]): PublicTask {
@@ -66,7 +66,9 @@ export function publicTaskView(task: TaskRow, runs: RunRow[], replies: ReplyRow[
       question = questionOf(block) ?? question;
     }
   }
-  const toolQuestion = replies
+  const latestReplies =
+    latest?.id !== undefined ? replies.filter((reply) => reply.runId === latest.id) : replies;
+  const toolQuestion = latestReplies
     .flatMap((reply) => storedMessageBlocks(reply))
     .some(openToolQuestion);
   const status = runStatus === "working" && toolQuestion ? "needs_input" : runStatus;
@@ -89,16 +91,12 @@ export function publicTaskView(task: TaskRow, runs: RunRow[], replies: ReplyRow[
   };
 }
 
-/**
- * The task as its owner sees it, or null when it is not theirs. Reads tenant rows, so the caller
- * runs it in that member's Space.
- */
-export async function readPublicTask(
+export async function readPublicTaskWithLatestRun(
   prisma: PrismaClient | Prisma.TransactionClient,
   owner: { taskId: string; userId: string; spaceId: string },
   /** Reads only the replies written before this message seq. */
   beforeSeq?: number,
-): Promise<PublicTask | null> {
+): Promise<{ task: PublicTask; latestRun: { id: string; createdAt: Date } | null } | null> {
   const task = await prisma.task.findFirst({
     where: { id: owner.taskId, userId: owner.userId, spaceId: owner.spaceId },
     select: {
@@ -108,7 +106,7 @@ export async function readPublicTask(
       updatedAt: true,
       runs: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { id: true, status: true, updatedAt: true },
+        select: { id: true, status: true, createdAt: true, updatedAt: true },
       },
     },
   });
@@ -122,7 +120,25 @@ export async function readPublicTask(
       ...(beforeSeq === undefined ? {} : { seq: { lt: beforeSeq } }),
     },
     orderBy: { seq: "asc" },
-    select: { id: true, blocks: true, createdAt: true },
+    select: { id: true, runId: true, blocks: true, createdAt: true },
   });
-  return publicTaskView(task, task.runs, replies);
+  const latest = task.runs.at(-1);
+  return {
+    task: publicTaskView(task, task.runs, replies),
+    latestRun: latest ? { id: latest.id, createdAt: latest.createdAt } : null,
+  };
+}
+
+/**
+ * The task as its owner sees it, or null when it is not theirs. Reads tenant rows, so the caller
+ * runs it in that member's Space.
+ */
+export async function readPublicTask(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  owner: { taskId: string; userId: string; spaceId: string },
+  /** Reads only the replies written before this message seq. */
+  beforeSeq?: number,
+): Promise<PublicTask | null> {
+  const result = await readPublicTaskWithLatestRun(prisma, owner, beforeSeq);
+  return result?.task ?? null;
 }

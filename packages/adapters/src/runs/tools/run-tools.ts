@@ -38,7 +38,7 @@ import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
 import { logToolRefusal } from "../turn/tool-completion-audit.js";
-import { refusal } from "../turn/tool-refusal.js";
+import { refusal, refusalCode } from "../turn/tool-refusal.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolHandler } from "./run-tool-gate.js";
 import { gateToolCall } from "./run-tool-gate.js";
@@ -218,7 +218,7 @@ async function applyOwnUpdateWithInstructions(
       );
   if (profile && isInternalTermination(profile)) return profile;
   if (profile && isToolError(profile))
-    return { error: `${errorText(profile)} Your instructions were not saved either.` };
+    return wrapError(profile, `${errorText(profile)} Your instructions were not saved either.`);
   const set = await dispatchTool(
     ctx,
     "update_bot",
@@ -233,10 +233,16 @@ async function applyOwnUpdateWithInstructions(
     profile && "ok" in (profile as object) ? (profile as Record<string, unknown>) : {};
   const saved = !profile || "ok" in changed ? others : [];
   if (isToolError(set))
-    return {
-      error: `${saved.length ? `Your ${saved.join(", ")} changes were saved, but your instructions were not: ` : ""}${errorText(set)}`,
-    };
+    return wrapError(
+      set,
+      `${saved.length ? `Your ${saved.join(", ")} changes were saved, but your instructions were not: ` : ""}${errorText(set)}`,
+    );
   return { ...changed, ...(set as Record<string, unknown>), saved: [...saved, "instructions"] };
+}
+
+function wrapError(result: unknown, error: string): { error: string } {
+  const code = refusalCode(result);
+  return code ? refusal(code, error) : { error };
 }
 
 function errorText(result: unknown): string {
