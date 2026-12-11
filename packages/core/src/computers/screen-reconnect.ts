@@ -1,5 +1,3 @@
-import { abortableDelay } from "../primitives/async.js";
-
 /** How long a dropped screen waits before it loads again by itself. */
 export const SCREEN_RECONNECT_DELAY_MS = 1_000;
 /**
@@ -173,22 +171,27 @@ export async function waitForScreenPage(
   } = {},
 ): Promise<"ready" | "refused" | "timeout" | "cancelled"> {
   const { signal } = options;
-  const wait = options.sleep
-    ? (ms: number) => {
-        if (!signal) return options.sleep!(ms);
-        if (signal.aborted) return Promise.resolve();
-        let onAbort: () => void = () => {};
-        return Promise.race([
-          options.sleep!(ms),
-          new Promise<void>((resolve) => {
-            onAbort = resolve;
-            signal.addEventListener("abort", onAbort, { once: true });
-          }),
-        ]).finally(() => {
-          signal.removeEventListener("abort", onAbort);
+  const wait = (ms: number) => {
+    if (signal?.aborted) return Promise.resolve();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: () => void = () => {};
+    const pending = options.sleep
+      ? options.sleep(ms)
+      : new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, ms);
         });
-      }
-    : (ms: number) => abortableDelay(ms, signal);
+    if (!signal) return pending;
+    return Promise.race([
+      pending,
+      new Promise<void>((resolve) => {
+        onAbort = resolve;
+        signal.addEventListener("abort", onAbort, { once: true });
+      }),
+    ]).finally(() => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    });
+  };
   const now = options.now ?? Date.now;
   // The limit holds even when a probe never answers: it is raced against the time left.
   const deadline = now() + SCREEN_RECONNECT_WAIT_MS;

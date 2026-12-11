@@ -480,16 +480,10 @@ export async function claimRun(
   const leased = await withTransactionRetry(leaseRun);
   if (leased.count !== 1) return undefined;
 
-  const current = await deps.prisma.run.findUnique({
+  const current = await deps.prisma.run.findUniqueOrThrow({
     where: { id: run.id },
   });
-  if (
-    current?.status !== "leased" ||
-    current.leaseOwner !== workerId ||
-    current.leaseFence !== fence
-  ) {
-    return undefined;
-  }
+  if (current.status !== "leased") return undefined;
   assertTransition(current.status as RunStatus, "running");
   const started = await deps.prisma.run.updateMany({
     where: {
