@@ -656,35 +656,30 @@ class SkillManageError extends ClientError {
   }
 }
 
+const SKILL_ROW_SELECT = {
+  id: true,
+  name: true,
+  description: true,
+  content: true,
+  files: true,
+  source: true,
+  organizationId: true,
+} as const;
+
 export async function findOwnedSkillRow(
   prisma: Pick<Prisma.TransactionClient, "agentSkill">,
   owner: SkillOwner,
   input: SkillLookup,
 ): Promise<AgentSkillRow | undefined> {
-  const where = input.skillId
-    ? { id: input.skillId, ...personalOrOrganizationItemIn(owner) }
-    : input.name
-      ? {
-          name: { equals: input.name.trim(), mode: "insensitive" as const },
-          ...personalOrOrganizationItemIn(owner),
-        }
-      : undefined;
-  if (!where) return undefined;
-  const row = await prisma.agentSkill.findFirst({
-    where,
-    orderBy: [{ organizationId: { sort: "asc", nulls: "first" } }, { id: "asc" }],
-    select: {
-      id: true,
-      name: true,
-      description: true,
-      content: true,
-      files: true,
-      source: true,
-      organizationId: true,
-    },
-  });
-  if (row && (!input.name || findSkillByName([row], input.name))) return row;
-  // A loose name match still narrows the read to names first; only the row it names loads text.
+  if (input.skillId) {
+    const row = await prisma.agentSkill.findFirst({
+      where: { id: input.skillId, ...personalOrOrganizationItemIn(owner) },
+      select: SKILL_ROW_SELECT,
+    });
+    return row ?? undefined;
+  }
+  if (!input.name?.trim()) return undefined;
+  // The same name match and order as skill_read, so an edit lands on the skill the bot read.
   const rows = await prisma.agentSkill.findMany({
     ...visibleSkillQuery(owner),
     select: { id: true, name: true },
@@ -693,15 +688,7 @@ export async function findOwnedSkillRow(
   if (!match) return undefined;
   const found = await prisma.agentSkill.findFirst({
     where: { id: match.id, ...personalOrOrganizationItemIn(owner) },
-    select: {
-      id: true,
-      name: true,
-      description: true,
-      content: true,
-      files: true,
-      source: true,
-      organizationId: true,
-    },
+    select: SKILL_ROW_SELECT,
   });
   return found ?? undefined;
 }

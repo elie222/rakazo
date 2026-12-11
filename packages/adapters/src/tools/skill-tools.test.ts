@@ -52,8 +52,17 @@ function makePrisma(
   const client = {
     space: { findFirst: vi.fn(async () => ({ organizationId: "org-1" })) },
     agentSkill: {
+      // Personal rows first, as VISIBLE_SKILL_ORDER sorts them.
       findMany: vi.fn(async ({ where }: { where?: Scope } = {}) =>
-        store.filter((row) => !where || inScope(row, where)).map((row) => ({ ...row })),
+        store
+          .filter((row) => !where || inScope(row, where))
+          .sort(
+            (a, b) =>
+              Number(Boolean(a.organizationId)) - Number(Boolean(b.organizationId)) ||
+              String(a.name).localeCompare(String(b.name)) ||
+              String(a.id).localeCompare(String(b.id)),
+          )
+          .map((row) => ({ ...row })),
       ),
       findFirst: vi.fn(async ({ where }: { where: Scope & { id?: string } }) => {
         const row = store
@@ -1284,5 +1293,31 @@ describe("findOwnedSkillRow", () => {
     await expect(
       findOwnedSkillRow(prisma, { spaceId: "space-1", userId: "user-1" }, { name: "100%" }),
     ).resolves.toMatchObject({ id: "right", name: "100%" });
+  });
+
+  it("picks the skill a read of that name returns", async () => {
+    const row = (id: string, name: string, organizationId: string | null) => ({
+      id,
+      name,
+      description: "",
+      content: `---\nname: ${name.trim()}\n---\nBody`,
+      files: {},
+      source: "user",
+      organizationId,
+    });
+    // In visible order: the personal legacy row with stray spaces before the organization's.
+    const legacy = row("legacy", " Notes ", null);
+    const shared = row("shared", "Notes", "org-1");
+    const prisma = {
+      agentSkill: {
+        findFirst: async ({ where }: { where: { id?: string } }) =>
+          where.id === legacy.id ? legacy : shared,
+        findMany: async () => [legacy, shared].map(({ id, name }) => ({ id, name })),
+      },
+    } as never;
+
+    await expect(
+      findOwnedSkillRow(prisma, { spaceId: "space-1", userId: "user-1" }, { name: "Notes" }),
+    ).resolves.toMatchObject({ id: "legacy" });
   });
 });
