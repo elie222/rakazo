@@ -27,7 +27,11 @@ import {
   shouldEnqueueCompaction,
   summarizeTimeoutMs,
 } from "./history-compaction.js";
-import { formatCompactedSummary, formatRecalledMemory } from "./history-compaction.prompt.js";
+import {
+  formatCompactedSummary,
+  formatRecalledMemory,
+  TRUNCATED_TRANSCRIPT_MESSAGE_NOTE,
+} from "./history-compaction.prompt.js";
 
 describe("shouldEnqueueCompaction", () => {
   it("is false when nothing has aged out of the window yet", () => {
@@ -1495,16 +1499,26 @@ describe("compactHistory", () => {
     expect(failure?.["history.compact.prompt_chars"]).toBeGreaterThan(MAX_SUMMARIZE_PROMPT_CHARS);
   });
 
-  it("fails permanently when the next message cannot fit the transcript budget", async () => {
+  it("truncates an oversized first message to advance the cursor and continue compacting", async () => {
+    const marker = `\n\n${TRUNCATED_TRANSCRIPT_MESSAGE_NOTE}`;
+    // Place a surrogate pair across the truncation cut to ensure we never emit a lone surrogate.
+    const prefixBeforeEmoji = MAX_TRANSCRIPT_CHARS - marker.length - "User: ".length - 1;
+    const oversizedBody = `${"x".repeat(prefixBeforeEmoji)}😀${"y".repeat(500)}`;
     const harness = compactionHarness({
       deploymentModelKey: "openrouter-key",
       messages: [
         {
           seq: 0,
           role: "user",
-          blocks: [{ kind: "text", text: "x".repeat(MAX_TRANSCRIPT_CHARS + 1) }],
+          blocks: [{ kind: "text", text: oversizedBody }],
+        },
+        {
+          seq: 1,
+          role: "user",
+          blocks: [{ kind: "text", text: "follow-up message" }],
         },
       ],
+      nextMessageSeq: HISTORY_WINDOW_SIZE + COMPACTION_BATCH_SIZE + 1,
     });
     const sink = installCompactionLogger();
 
@@ -1514,18 +1528,35 @@ describe("compactHistory", () => {
       silenceLogger();
     }
 
-    expect(harness.runtime.run).not.toHaveBeenCalled();
-    expect(harness.prisma.thread.updateMany).not.toHaveBeenCalled();
-    expect(harness.thread.historyCompactedUpToSeq).toBeNull();
+    expect(harness.runtime.run).toHaveBeenCalledOnce();
+    const [firstRequest] = harness.runtime.run.mock.calls[0]!;
+    expect(firstRequest.prompt).toBe(`User: ${"x".repeat(prefixBeforeEmoji)}${marker}`);
+    expect(firstRequest.prompt.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS);
+    expect(firstRequest.prompt).not.toContain("follow-up message");
+    expect(harness.thread.historyCompactedUpToSeq).toBe(0);
+    expect(harness.thread.historyCompactionSummary).toBe("Summary of 50 messages.");
+    expect(harness.jobs.enqueue).toHaveBeenCalledWith(historyCompactJob("thread-1", undefined));
     expect(sink.events).toContainEqual(
       expect.objectContaining({
-        level: "error",
-        message: "history.compact failed permanently",
+        level: "warn",
+        message: "history.compact truncated oversized message",
         "thread.id": "thread-1",
-        "history.compact.reason": "message_exceeds_transcript_budget",
-        "history.compact.retryable": false,
+        "history.compact.message_seq": 0,
+        "history.compact.message_chars": `User: ${oversizedBody}`.length,
+        "history.compact.max_transcript_chars": MAX_TRANSCRIPT_CHARS,
       }),
     );
+    expect(
+      sink.events.some((event) => event.message === "history.compact failed permanently"),
+    ).toBe(false);
+
+    // Subsequent compaction picks up normally from the message after the oversized one.
+    await compactHistory(harness.deps, "thread-1");
+    expect(harness.runtime.run).toHaveBeenCalledTimes(2);
+    const [secondRequest] = harness.runtime.run.mock.calls[1]!;
+    expect(secondRequest.prompt).toContain("Summary of 50 messages.");
+    expect(secondRequest.prompt).toContain("User: follow-up message");
+    expect(harness.thread.historyCompactedUpToSeq).toBe(1);
   });
 
   it("keeps local compaction when the optional provider save fails", async () => {
