@@ -86,6 +86,14 @@ it("counts an off-page task without inserting its card into chat, and uses the l
   ]);
   expect(reopened.transcriptProps.olderCursor).toBe(101);
   expect(reopened.tasks.header).toMatchObject({ total: 1, working: 1, needsYou: 1 });
+  const legacy = view({
+    ...snapshot,
+    legacyTaskRunIds: { [card.id]: "helper" },
+    activeTaskMessages: snapshot.activeTaskMessages?.map((message) =>
+      message.id === card.id ? { ...card, blocks: [{ ...block, runId: undefined }] } : message,
+    ),
+  });
+  expect(legacy.tasks.tasks[0]?.ask?.id).toBe("ask");
 
   const settled: ThreadMessage = {
     ...card,

@@ -145,6 +145,7 @@ async function claimSteeringOnce(
             : [{ runId: input.runId }],
         message: {
           threadId: input.threadId,
+          ...(messaging || conversation.trigger === "bot_message" ? { taskPrivate: false } : {}),
           // Private follow-ups remain unclaimed for the existing private continuation.
           ...(channelId
             ? { blocks: { array_contains: [{ kind: "channel_message", channelId }] } }
@@ -257,7 +258,7 @@ export async function discardAnsweredSteering(
     orderBy: { seq: "desc" },
     select: { seq: true },
   });
-  if (!lastReply) return;
+  if (!lastReply) return null;
   const claims = await tx.event.findMany({
     where: { threadId: input.threadId, runId: input.runId, type: "run.steering.claimed" },
     select: { payload: true },
@@ -274,10 +275,12 @@ export async function discardAnsweredSteering(
     }
   }
   // Old runs without a durable claim watermark are deliberately replayed.
-  if (answeredIds.size === 0) return;
-  await tx.steeringMessage.deleteMany({
-    where: { runId: input.runId, claimedAt: { not: null }, id: { in: [...answeredIds] } },
-  });
+  if (answeredIds.size) {
+    await tx.steeringMessage.deleteMany({
+      where: { runId: input.runId, claimedAt: { not: null }, id: { in: [...answeredIds] } },
+    });
+  }
+  return lastReply.seq;
 }
 
 /** Release steering a failed reply never answered. Return whether its source can be retried. */
@@ -336,7 +339,11 @@ export async function createPendingSteeringRun(
       // Helper threads never run hidden follow-ups; unconsumed replies return to the parent chat.
       message: { threadId: input.threadId, thread: { helperBotId: null } },
     },
-    include: { message: { select: { id: true, blocks: true, seq: true, replyToMessageId: true } } },
+    include: {
+      message: {
+        select: { id: true, blocks: true, seq: true, replyToMessageId: true, taskPrivate: true },
+      },
+    },
     orderBy: [{ message: { seq: "asc" } }, { id: "asc" }],
   });
   if (pending.length === 0) return null;
@@ -414,6 +421,7 @@ export async function createPendingSteeringRun(
           ? "follow_up"
           : "messaging",
       sourceMessageId: source.message.id,
+      taskPrivate: batch.some((item) => item.message.taskPrivate),
       ...(modelPin ?? {}),
     },
   });

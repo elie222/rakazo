@@ -314,6 +314,7 @@ export interface RunComputerContext {
 }
 
 export interface RunSource {
+  excludePrivateTasks?: boolean;
   ownerStartedRun: boolean;
   meetingChat: boolean;
   messagingChannelRun: boolean;

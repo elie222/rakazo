@@ -19,7 +19,7 @@ export async function pickReplyQuotes(
 ) {
   const rows = await tx.message.findMany({
     where: { id: { in: [...new Set(requested.map((quote) => quote.messageId))] }, threadId },
-    select: { id: true, role: true, blocks: true },
+    select: { id: true, role: true, blocks: true, taskPrivate: true },
   });
   const byId = new Map(rows.map((row) => [row.id, row]));
   const quotes: ReplyQuote[] = [];
@@ -36,6 +36,7 @@ export async function pickReplyQuotes(
   }
   return {
     quotes,
+    taskPrivate: quotes.some(({ messageId }) => byId.get(messageId)?.taskPrivate),
     /** What the bot reads as the person's words: the kept quotes' comments reach it beside them. */
     ownText,
     text: replyTextWithComments(

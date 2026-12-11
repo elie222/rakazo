@@ -52,6 +52,51 @@ function msg(
 }
 
 describe("TaskThreadsPanel and TaskThreadRow", () => {
+  it("opens the pending question from a legacy helper's Needs you entry", () => {
+    const card = {
+      kind: "subagent",
+      agentId: "call",
+      name: "Review",
+      task: "Review notes",
+      status: "running",
+    } as const;
+    const question = msg("ask", "bot", [{ kind: "ask", text: "Which notes?" }], {
+      runId: "helper",
+    });
+    const tasks = collectTaskThreads(
+      [
+        msg("first", "bot", [{ ...card, name: "Other task" }]),
+        msg("second", "bot", [card]),
+        question,
+      ],
+      new Set([question.id]),
+      { second: "helper" },
+    );
+    const showInChat = vi.fn();
+    const render = (selectedId: string | null) =>
+      root.render(
+        <TaskThreadsPanel
+          tasks={tasks}
+          selectedId={selectedId}
+          onSelect={render}
+          onClose={() => {}}
+          resolved={new Set()}
+          onToggleResolved={() => {}}
+          onShowInChat={showInChat}
+        />,
+      );
+    act(() => render(null));
+    const entry = container.querySelector<HTMLButtonElement>(
+      '[data-testid="task-group-needs-you"] + ul [data-testid="task-thread-list-item"]',
+    )!;
+    expect(entry.textContent).toContain(card.name);
+    act(() => entry.click());
+    const ask = container.querySelector('[data-testid="task-thread-ask"]')!;
+    expect(ask.textContent).toContain("Which notes?");
+    act(() => ask.querySelector("button")!.click());
+    expect(showInChat).toHaveBeenCalledWith(question.id);
+  });
+
   it("groups tasks, toggles Mark done / Reopen on failed tasks, and keeps filters across detail return", () => {
     const messages = [
       msg("m1", "user", [{ kind: "text", text: "Run tasks" }], { runId: "r1" }),

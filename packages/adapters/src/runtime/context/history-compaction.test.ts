@@ -245,6 +245,7 @@ describe("formatRecalledMemory", () => {
 });
 
 type HarnessMessage = {
+  taskPrivate?: boolean;
   seq: number;
   role: string;
   botId?: string;
@@ -848,6 +849,26 @@ describe("compactHistory", () => {
     expect(secondRequest.prompt).toContain("message 50");
     expect(harness.thread.historyCompactionSummary).toBe("Summary through 99.");
     expect(harness.thread.historyCompactedUpToSeq).toBe(99);
+  });
+
+  it("advances over private task replies without sending them to the shared summarizer", async () => {
+    const harness = compactionHarness({
+      deploymentModelKey: "test-key",
+      messages: [
+        { seq: 0, role: "user", blocks: [{ kind: "text", text: "Ordinary chat" }] },
+        {
+          seq: 1,
+          role: "user",
+          taskPrivate: true,
+          blocks: [{ kind: "text", text: "Private invoice choice" }],
+        },
+      ],
+    });
+    await compactHistory(harness.deps, "thread-1");
+    const [request] = harness.runtime.run.mock.calls[0]!;
+    expect(request.prompt).toContain("Ordinary chat");
+    expect(request.prompt).not.toContain("Private invoice choice");
+    expect(harness.thread.historyCompactedUpToSeq).toBe(1);
   });
 
   it("does not advance across a message coverage gap", async () => {

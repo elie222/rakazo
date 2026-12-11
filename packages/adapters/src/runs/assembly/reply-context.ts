@@ -137,11 +137,18 @@ export async function loadReplyContext(
   prisma: PrismaClient,
   threadId: string,
   sourceMessageId: string | null | undefined,
+  excludePrivateTasks = false,
 ): Promise<{ note: string; quotes: ReplyQuote[] } | undefined> {
   if (!sourceMessageId) return undefined;
   const selection = { id: true, threadId: true, role: true, botId: true, blocks: true } as const;
   const source = await prisma.message.findFirst({
-    where: { id: sourceMessageId, threadId },
+    where: {
+      id: sourceMessageId,
+      threadId,
+      ...(excludePrivateTasks
+        ? { taskPrivate: false, NOT: { replyTo: { taskPrivate: true } } }
+        : {}),
+    },
     select: {
       ...selection,
       replyToMessageId: true,

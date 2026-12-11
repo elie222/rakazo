@@ -1,4 +1,4 @@
-import type { Bot, Group, ThreadMessage } from "@rakazo/contracts";
+import type { Bot, Group, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import {
   chatTaskLayout,
   collectTaskThreads,
@@ -28,6 +28,7 @@ export function useShellTasks<
   transcript,
   userId,
   answerableAskIds,
+  legacyTaskRunIds,
 }: {
   messages: readonly ThreadMessage[] | undefined;
   chatKey: string;
@@ -39,6 +40,7 @@ export function useShellTasks<
   transcript: T;
   userId: string | undefined;
   answerableAskIds: ReadonlySet<string>;
+  legacyTaskRunIds: ThreadSnapshot["legacyTaskRunIds"];
 }) {
   const spaceId = useBoundSpaceId();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -46,8 +48,8 @@ export function useShellTasks<
   useEffect(() => setSelectedId(null), [chatKey]);
 
   const tasks = useMemo(
-    () => collectTaskThreads(messages ?? [], answerableAskIds),
-    [messages, answerableAskIds],
+    () => collectTaskThreads(messages ?? [], answerableAskIds, legacyTaskRunIds),
+    [messages, answerableAskIds, legacyTaskRunIds],
   );
   const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
   const layout = useMemo(() => chatTaskLayout(messages ?? [], tasks), [messages, tasks]);

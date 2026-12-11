@@ -253,6 +253,7 @@ export function createRunTrustLoaders(
           role: "user",
           authorUserId: run.userId,
           seq: { lt: source.seq },
+          ...(run.trigger === "messaging" ? { taskPrivate: false } : {}),
           createdAt: {
             gte: new Date(source.createdAt.getTime() - REVIEW_OWNER_MESSAGES_WINDOW_MS),
           },

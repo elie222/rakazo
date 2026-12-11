@@ -410,6 +410,7 @@ function modelTurnRequest(
         {
           messageId: currentTurnMessage?.id,
           hasImages: Boolean(currentTurnImages?.length),
+          excludePrivateTasks: ctx.source.excludePrivateTasks,
           computerAvailable: turn.computer.computerAvailable,
           resumeAnswerReplyContexts,
         },

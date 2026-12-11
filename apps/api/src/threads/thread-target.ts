@@ -543,12 +543,17 @@ function sendAttachmentBlocks(
   });
 }
 
+type SendAdmission = {
+  noModel: boolean;
+  imageAdmission?: Parameters<typeof assertThreadImageInput>[5];
+};
+
 export async function sendThreadMessage(
   deps: {
     prisma: PrismaClient;
     events: ThreadEvents;
     jobs: JobPublisher;
-    imageAdmission?: Parameters<typeof assertThreadImageInput>[5];
+    admit?: () => Promise<SendAdmission>;
     maxAttachmentsPerMessage?: number;
     analytics?: ProductAnalytics;
     sandbox: SandboxProvider;
@@ -569,8 +574,6 @@ export async function sendThreadMessage(
     clientNonce?: string;
     nativeCalendarSessionId?: string;
     nativeCalendarDeviceDigest?: string;
-    /** No model to start a turn: the send may only stop active work. */
-    noModel?: boolean;
   },
   releaseTakeover?: (runId: string) => Promise<void>,
   /** Runs saved with the message, after the thread lock and before the message is routed. */
@@ -593,7 +596,7 @@ export async function sendThreadMessage(
 
   // The person's words as saved: with picked quotes, their comments lead the text.
   let text = input.text;
-  const commit = () =>
+  const commit = (admission?: SendAdmission) =>
     deps.prisma.$transaction(async (tx) => {
       // A Space being deleted takes no new turns; its lock comes before the group and thread rows.
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
@@ -617,6 +620,7 @@ export async function sendThreadMessage(
       let replyQuote: string | undefined;
       let replyPreview: ReplyPreview | null | undefined;
       let repliedBotId: string | undefined;
+      let taskPrivate = Boolean(input.taskReply || picked?.taskPrivate);
       let repliedQuestionRunId: string | undefined;
       if (replyToMessageIdInput) {
         const reply = await tx.message.findFirst({
@@ -628,6 +632,7 @@ export async function sendThreadMessage(
             botId: true,
             authorUserId: true,
             runId: true,
+            taskPrivate: true,
           },
         });
         // A missing target must not lose the send or retain an unverified id.
@@ -637,6 +642,7 @@ export async function sendThreadMessage(
           replyPreview = null;
         } else {
           replyToMessageId = replyToMessageIdInput;
+          taskPrivate ||= reply.taskPrivate;
           if (reply.role === "bot" && reply.botId) repliedBotId = reply.botId;
           const parsed = MessageBlockSchema.array().safeParse(reply.blocks);
           replyPreview = null;
@@ -721,7 +727,7 @@ export async function sendThreadMessage(
           card: taskCard,
         });
         if (!helperRun) return null;
-        if (input.noModel && !(helperRun.modelProvider && helperRun.modelId)) {
+        if (admission?.noModel && !(helperRun.modelProvider && helperRun.modelId)) {
           throw new ClientError("BAD_REQUEST", MODEL_REQUIRED_SEND_ERROR);
         }
         if (input.imageHandling === "confirm") {
@@ -731,7 +737,7 @@ export async function sendThreadMessage(
             taskCard.botId,
             attachmentBlocks,
             helperRun,
-            deps.imageAdmission,
+            admission?.imageAdmission,
           );
         }
         const sentAttachments = sendAttachmentBlocks(
@@ -746,6 +752,7 @@ export async function sendThreadMessage(
           authorUserId: actor.userId,
           blocks,
           replyToMessageId: taskCard.id,
+          taskPrivate: true,
           replyQuote,
           replyQuotes,
           clientNonce: input.clientNonce,
@@ -832,7 +839,7 @@ export async function sendThreadMessage(
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
             runs: repliedHelperCard ? [] : activeRuns,
-            imageAdmission: deps.imageAdmission,
+            imageAdmission: admission?.imageAdmission,
             replyToMessageId,
           });
         }
@@ -849,6 +856,7 @@ export async function sendThreadMessage(
           replyQuote,
           replyQuotes,
           clientNonce: input.clientNonce,
+          taskPrivate,
           nativeCalendarSessionId: input.nativeCalendarSessionId,
           nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
         });
@@ -859,7 +867,7 @@ export async function sendThreadMessage(
           !input.replyQuotes &&
           !repliedHelperCard &&
           isStopMessage(input);
-        if (input.noModel && !stopping) {
+        if (admission?.noModel && !stopping) {
           throw repliedHelperCard
             ? new ClientError("BAD_REQUEST", MODEL_REQUIRED_SEND_ERROR)
             : new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
@@ -1005,6 +1013,7 @@ export async function sendThreadMessage(
             status: "queued",
             trigger: "user",
             clientNonce: sendRunClientNonce(input.clientNonce, message.id),
+            taskPrivate,
             sourceMessageId: message.id,
           },
         });
@@ -1108,7 +1117,7 @@ export async function sendThreadMessage(
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId,
             runs: repliedHelperCard ? [] : activeRuns.filter((run) => run.botId === botId),
-            imageAdmission: deps.imageAdmission,
+            imageAdmission: admission?.imageAdmission,
             replyToMessageId,
           });
         }
@@ -1126,6 +1135,7 @@ export async function sendThreadMessage(
         replyQuote,
         replyQuotes,
         clientNonce: input.clientNonce,
+        taskPrivate,
       });
       // A bare "stop" while any member, or a helper it started, works is the Stop button,
       // as in a bot's own chat.
@@ -1175,7 +1185,7 @@ export async function sendThreadMessage(
         )(tx);
         return { message, runs: [working], routineRuns, eventSeq: event.seq, stop };
       }
-      if (input.noModel) {
+      if (admission?.noModel) {
         throw repliedHelperCard
           ? new ClientError("BAD_REQUEST", MODEL_REQUIRED_SEND_ERROR)
           : new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
@@ -1286,6 +1296,7 @@ export async function sendThreadMessage(
             trigger: "user",
             groupReplyOptional: namesNobody,
             clientNonce: sendRunClientNonce(input.clientNonce, message.id, botId),
+            taskPrivate,
             sourceMessageId: message.id,
           },
         });
@@ -1340,7 +1351,11 @@ export async function sendThreadMessage(
       return { message, runs, routineRuns, eventSeq: event.seq };
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
 
-  const committed = await withTransactionRetry(commit).catch(async (error) => {
+  const accept = async () => {
+    const admission = await deps.admit?.();
+    return withTransactionRetry(() => commit(admission));
+  };
+  const committed = await accept().catch(async (error) => {
     const winner = await replayExistingSend(
       deps,
       target.threadId,

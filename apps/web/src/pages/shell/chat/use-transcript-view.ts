@@ -123,6 +123,7 @@ export function useTranscriptView({
     transcript,
     userId: meId,
     answerableAskIds,
+    legacyTaskRunIds: activeSnapshot?.legacyTaskRunIds,
   });
   return {
     activeSnapshot,

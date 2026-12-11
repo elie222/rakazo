@@ -372,6 +372,7 @@ export async function claimRunSteering(
   currentTurn: {
     messageId?: string;
     hasImages: boolean;
+    excludePrivateTasks?: boolean;
     computerAvailable?: boolean;
     resumeAnswerReplyContexts?: ReadonlyMap<string, string>;
   },
@@ -392,7 +393,12 @@ export async function claimRunSteering(
       const answerReplyContext = currentTurn.resumeAnswerReplyContexts?.get(item.messageId);
       const reply =
         answerReplyContext === undefined
-          ? await loadReplyContext(deps.prisma, lease.threadId, item.messageId)
+          ? await loadReplyContext(
+              deps.prisma,
+              lease.threadId,
+              item.messageId,
+              currentTurn.excludePrivateTasks,
+            )
           : undefined;
       return {
         id: item.id,

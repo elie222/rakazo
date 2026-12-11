@@ -112,14 +112,15 @@ function latestIso(dates: ReadonlyArray<string | undefined>): string {
 }
 
 /**
- * Derive task threads from a chat's loaded messages using server-recorded ids only:
- * `block.runId` links questions, `block.requestMessageId` (or matching `runId`) links the
- * starting request, `block.filesMessageId` links deliverables, and `block.completedAt`
- * records settlement time. Never guesses across unrelated runs or intervening messages.
+ * Derive task threads using server-recorded links only. The helper run ID on the card or its
+ * source-message link identifies questions. `block.requestMessageId` (or matching `runId`)
+ * links the starting request, `block.filesMessageId` links deliverables, and `block.completedAt`
+ * records settlement time.
  */
 export function collectTaskThreads(
   messages: readonly ThreadMessage[],
   answerableAskIds?: ReadonlySet<string>,
+  legacyTaskRunIds?: Readonly<Record<string, string>>,
 ): TaskThread[] {
   const byId = new Map<string, ThreadMessage>();
   const userByRunId = new Map<string, ThreadMessage>();
@@ -200,7 +201,10 @@ export function collectTaskThreads(
   const taskByRunId = new Map<string, TaskThread>();
   for (const task of tasks) {
     for (const id of task.cardMessageIds) {
-      if (!cardOwner.has(id)) cardOwner.set(id, task);
+      if (cardOwner.has(id)) continue;
+      cardOwner.set(id, task);
+      const legacyRunId = !task.block.runId && legacyTaskRunIds?.[id];
+      if (legacyRunId && !taskByRunId.has(legacyRunId)) taskByRunId.set(legacyRunId, task);
     }
     if (task.block.runId) taskByRunId.set(task.block.runId, task);
   }

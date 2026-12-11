@@ -92,6 +92,7 @@ export async function taskHelperRun(
       trigger: true,
       userId: true,
       threadId: true,
+      taskPrivate: true,
       modelProvider: true,
       modelId: true,
       modelPinned: true,
@@ -119,6 +120,20 @@ export async function resumeHelperWithReply(
     attachments: readonly MessageBlock[];
   },
 ) {
+  if (!run.taskPrivate) {
+    await tx.run.update({
+      where: { id: run.id },
+      data: { taskPrivate: true },
+      select: { id: true },
+    });
+    await tx.message.updateMany({
+      where: {
+        threadId: input.threadId,
+        OR: [{ sourceRuns: { some: { id: run.id } } }, { runId: run.id }],
+      },
+      data: { taskPrivate: true },
+    });
+  }
   let resumed = false;
   const answerText = input.text?.trim() || blocksToAgentHistoryText([...input.attachments]).trim();
   if (run.status === "waiting_input" && answerText) {
@@ -136,13 +151,21 @@ export async function resumeHelperWithReply(
         messageId: ask.messageId,
       }));
     if (answered) {
+      // Text reaches the model in its resumed prompt. The helper-thread watermark lets failure
+      // recovery distinguish a later complete reply without delivering that text as steering too.
+      const watermark = input.attachments.length
+        ? null
+        : await tx.thread.findUniqueOrThrow({
+            where: { id: run.threadId },
+            select: { nextMessageSeq: true },
+          });
       await appendEventInTransaction(tx, {
         spaceId: actor.spaceId,
         threadId: input.threadId,
         botId: run.botId,
         runId: run.id,
         type: "run.task_reply.answered",
-        payload: { messageId: input.message.id },
+        payload: { messageId: input.message.id, ...watermark },
       });
       resumed = true;
       run.status = "queued";

@@ -89,6 +89,7 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     threadId: ctx.source.conversationThreadId ?? run.threadId,
     botId: run.botId,
     channelId: ctx.source.channelId,
+    excludePrivateTasks: ctx.source.excludePrivateTasks,
     searchBeforeSeq: ctx.source.historySearchBeforeSeq,
     allowMyChats,
     // Only a private chat reaches its member's other private chats; a shared chat would show them.

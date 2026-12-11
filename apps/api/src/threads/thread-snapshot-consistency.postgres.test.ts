@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Actor, ThreadSnapshot } from "@rakazo/contracts";
+import { ThreadSnapshotSchema } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, reduceThreadSnapshot } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -283,9 +284,14 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
     });
   }, 20_000);
 
-  it.each(["bot", "group"])(
-    "keeps an older active %s task and its question outside the message page",
-    async (kind) => {
+  it.each([
+    ["bot", false],
+    ["group", false],
+    ["bot", true],
+    ["group", true],
+  ] as const)(
+    "keeps an older active %s task and its question outside the message page (legacy card: %s)",
+    async (kind, legacy) => {
       const target = await (kind === "bot" ? botTarget() : groupTarget());
       const threadId = target.threadId;
       const latest = await system.message.findFirst({
@@ -303,8 +309,8 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
           blocks: [
             {
               kind: "subagent",
-              agentId: runId,
-              runId,
+              agentId: randomUUID(),
+              ...(legacy ? {} : { runId }),
               name: "Helper",
               task: "Review notes",
               status: "running",
@@ -337,6 +343,12 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
           blocks: [{ kind: "ask", text: "Which notes?" }],
         },
       });
+      const read = () => runAsTenant(actor, () => threadSnapshot({ prisma }, target, userId));
+      if (legacy) {
+        const onPage = ThreadSnapshotSchema.parse(await read());
+        expect(onPage.messages.some((message) => message.id === card.id)).toBe(true);
+        expect(onPage.legacyTaskRunIds?.[card.id]).toBe(runId);
+      }
       await system.message.createMany({
         data: Array.from({ length: THREAD_MESSAGE_PAGE_SIZE }, (_, i) => ({
           threadId,
@@ -345,9 +357,9 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
           blocks: [{ kind: "text", text: "More context" }],
         })),
       });
-      const read = () => runAsTenant(actor, () => threadSnapshot({ prisma }, target, userId));
-      const snapshot = await read();
+      const snapshot = ThreadSnapshotSchema.parse(await read());
       expect(snapshot.activeTaskMessages?.map((message) => message.id)).toEqual([card.id, ask.id]);
+      expect(snapshot.legacyTaskRunIds?.[card.id]).toBe(legacy ? runId : undefined);
       expect(snapshot.messages).toHaveLength(THREAD_MESSAGE_PAGE_SIZE);
       expect(snapshot.olderCursor).toBe(seq + 2);
       expect(snapshot.messages[0]?.seq).toBe(snapshot.olderCursor);

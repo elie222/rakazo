@@ -61,7 +61,16 @@ const HISTORY_MESSAGE_SELECT_BASE = (botId: string) =>
     replyToMessageId: true,
     replyQuote: true,
     replyQuotes: true,
-    replyTo: { select: { id: true, threadId: true, role: true, botId: true, blocks: true } },
+    replyTo: {
+      select: {
+        id: true,
+        threadId: true,
+        role: true,
+        botId: true,
+        blocks: true,
+        taskPrivate: true,
+      },
+    },
     clientNonce: true,
     steeringMessages: { where: { botId, runId: null }, select: { id: true } },
   }) satisfies Prisma.MessageSelect;
@@ -124,6 +133,7 @@ export async function loadRunHistoryMessages(
      * already knows this run will not replay earlier tool calls. Defaults to `true`.
      */
     includeToolHistory?: boolean;
+    excludePrivateTasks?: boolean;
   },
 ) {
   const includeToolHistory = options?.includeToolHistory ?? true;
@@ -148,6 +158,7 @@ export async function loadRunHistoryMessages(
   const recentLimit = limit > 0 ? limit + (routine?.ownerMessages ?? 0) : 0;
   const recentWhere = {
     threadId: run.threadId,
+    ...(options?.excludePrivateTasks ? { taskPrivate: false } : {}),
     ...(readableIds ? { id: { in: readableIds } } : {}),
     ...(groupTurn
       ? {
@@ -193,7 +204,7 @@ export async function loadRunHistoryMessages(
     // What a message replied to may be anyone's, so a routine reads no reply targets.
     .map((message) => ({
       ...message,
-      ...(routine
+      ...(routine || (options?.excludePrivateTasks && message.replyTo?.taskPrivate)
         ? { replyToMessageId: null, replyQuote: null, replyQuotes: null, replyTo: null }
         : {}),
       // A result already in the recent window uses that window's replay budget.
@@ -373,6 +384,7 @@ export interface CreateThreadMessageInput {
   replyToMessageId?: string;
   /** Link the run's visible reply to its source if that person was answering this bot's task. */
   linkTaskReply?: boolean;
+  taskPrivate?: boolean;
   replyQuote?: string;
   replyQuotes?: ReplyQuote[];
   runId?: string;
@@ -460,6 +472,7 @@ export async function createThreadMessageInTransaction(
         threadId: input.threadId,
         seq: thread.nextMessageSeq - 1,
         role: input.role,
+        taskPrivate: input.taskPrivate || run?.taskPrivate || undefined,
         blocks: split.blocks as Prisma.InputJsonValue,
         ...(toolHistory ? { toolHistory: JSON.stringify(toolHistory) } : {}),
         botId: input.botId,
@@ -546,6 +559,7 @@ export async function assertRunCanWriteHistory(
       status: string;
       trigger: string;
       sourceMessageId: string | null;
+      taskPrivate: boolean;
       startedAt: Date | null;
       firstResponseAt: Date | null;
       userId: string;
@@ -562,6 +576,7 @@ export async function assertRunCanWriteHistory(
       status: true,
       trigger: true,
       sourceMessageId: true,
+      taskPrivate: true,
       startedAt: true,
       firstResponseAt: true,
       userId: true,

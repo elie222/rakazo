@@ -194,6 +194,8 @@ export async function loadRunRecords(
   if (isDelegatedRun(run.trigger) && run.delegatedFromRunId && !origin)
     throw new RunOriginUnauthorizedError();
   const conversationRun = origin ?? run;
+  const excludePrivateTasks =
+    conversationRun.trigger === "messaging" || conversationRun.trigger === "bot_message";
   const messagingSource =
     conversationRun.trigger === "messaging" && conversationRun.sourceMessageId
       ? await deps.prisma.message.findUnique({
@@ -280,7 +282,10 @@ export async function loadRunRecords(
             earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
           }
         : undefined,
-      { includeToolHistory: mayReplayToolHistory },
+      {
+        includeToolHistory: mayReplayToolHistory,
+        excludePrivateTasks: excludePrivateTasks && run.trigger !== BACKGROUND_HELPER_TRIGGER,
+      },
     ),
     run.trigger === "bot_message"
       ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
@@ -426,6 +431,7 @@ export async function loadRunRecords(
     routineItems,
     origin,
     conversationRun,
+    excludePrivateTasks,
     conversationThread,
     sourceBlocks,
     channelId,

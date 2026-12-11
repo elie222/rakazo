@@ -3894,6 +3894,7 @@ describe("sendThreadMessage", () => {
         botId: true,
         authorUserId: true,
         runId: true,
+        taskPrivate: true,
       },
     });
     expect(tx.message.create).toHaveBeenCalledWith({

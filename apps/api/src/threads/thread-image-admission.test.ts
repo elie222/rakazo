@@ -83,7 +83,7 @@ function fixture(group = false) {
   const enqueue = vi.fn().mockResolvedValue(undefined);
   const releaseTakeover = vi.fn().mockResolvedValue(undefined);
   const send = (
-    imageAdmission?: Parameters<typeof sendThreadMessage>[0]["imageAdmission"],
+    imageAdmission?: Parameters<typeof assertThreadImageInput>[5],
     imageHandling: "confirm" | "file" | null = "confirm",
     replyToMessageId?: string,
   ) =>
@@ -93,7 +93,7 @@ function fixture(group = false) {
         sandbox: {} as never,
         events: { notify } as never,
         jobs: { enqueue } as never,
-        imageAdmission,
+        admit: async () => ({ noModel: false, imageAdmission }),
       },
       { userId: "user-1", spaceId: "space-1" } as Actor,
       (group
