@@ -369,6 +369,17 @@ describe("native markdown view", () => {
       rowOddBackgroundColor: "transparent",
     });
   });
+
+  it("reverses RTL table columns for the native view", () => {
+    renderToStaticMarkup(
+      <ChatMarkdown>
+        {"| منبع | آخرین تاریخ محتوا |\n|---|---|\n| The Hacker News | ۵ دسامبر |"}
+      </ChatMarkdown>,
+    );
+    expect(nativeProps().markdown).toBe(
+      "| آخرین تاریخ محتوا | منبع |\n| ---: | ---: |\n| ۵ دسامبر | The Hacker News |",
+    );
+  });
 });
 
 const codeBlock = (code: string, language = ""): MarkdownCodeBlock => ({
@@ -544,6 +555,64 @@ describe("native markdown prose fences", () => {
       // React Native mirrors `right` in a right-to-left layout, so it lands on the left.
       expect(align("```text\nDear team,\n```", "Dear team,")).toBe("right");
       expect(align("```text\nשלום רב.\n```", "שלום רב.")).toBeUndefined();
+    } finally {
+      i18n.isRTL = false;
+    }
+  });
+});
+
+describe("native markdown block direction", () => {
+  const rendered = (markdown: string) => {
+    renderToStaticMarkup(<ChatMarkdown>{markdown}</ChatMarkdown>);
+    return nativeProps().markdown;
+  };
+
+  it("lets a block's words, not its opening inline code, decide its direction", () => {
+    const markdown = [
+      "English intro.",
+      "",
+      "`npm install` لتثبيت الحزم.",
+      "",
+      "## `api` واجهة",
+      "",
+      "- [x] `npm` تثبيت",
+      "",
+      "> `ls` يعرض الملفات.",
+      "",
+      "`مرحبا` means hello.",
+    ].join("\n");
+    expect(rendered(markdown)).toBe(
+      [
+        "English intro.",
+        "",
+        "\u200F`npm install` لتثبيت الحزم.",
+        "",
+        "## \u200F`api` واجهة",
+        "",
+        "- [x] \u200F`npm` تثبيت",
+        "",
+        "> \u200F`ls` يعرض الملفات.",
+        "",
+        "\u200E`مرحبا` means hello.",
+      ].join("\n"),
+    );
+  });
+
+  it("leaves blocks alone when their code agrees or they are code or a table", () => {
+    for (const markdown of [
+      "`npm install` installs packages.\n\nمرحبا `api` بالعالم.",
+      "`npm install`",
+      "```sh\nnpm install لتثبيت\n```",
+      "| أمر | شرح |\n| - | - |\n| `ls` | يعرض |",
+    ]) {
+      expect(rendered(markdown)).toBe(markdown);
+    }
+  });
+
+  it("marks by the block's words in a right-to-left app too", () => {
+    i18n.isRTL = true;
+    try {
+      expect(rendered("`npm install` لتثبيت.")).toBe("\u200F`npm install` لتثبيت.");
     } finally {
       i18n.isRTL = false;
     }

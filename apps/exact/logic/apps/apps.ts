@@ -1,12 +1,14 @@
 import type { Connection, ConnectionCatalogItem } from "@rakazo/contracts";
 import type { CatalogConnectionTarget } from "@rakazo/core/app-catalog";
 import {
+  buildFeaturedConnectorTiles,
   catalogConnectionBegin,
   catalogItemAccounts,
   catalogItemKey,
   catalogWithOrganizationConnections,
   connectedAppMarks,
   isCatalogItemConnected,
+  matchFeaturedConnectorId,
   nextCatalogAccountLabel,
 } from "@rakazo/core/app-catalog";
 import {
@@ -41,18 +43,39 @@ export async function sharingOrganization(store: Store, spaceId: string): Promis
 }
 
 function shown(spaceId: string, { catalog, connections }: Catalog, organization: string): Apps {
+  const tiles = buildFeaturedConnectorTiles(catalog);
+  const featuredNames = new Map(
+    tiles.flatMap(({ item, label }) => (item ? [[catalogItemKey(item), label]] : [])),
+  );
   const rows = catalog.map((item) => ({
     key: catalogItemKey(item),
     name: item.name,
+    featuredName: featuredNames.get(catalogItemKey(item)) ?? "",
     logo: item.logo ?? "",
     initial: initial(item.name),
     connected: isCatalogItemConnected(connections, item),
+    chatApp: item.chatApp === true,
     shared: catalogItemAccounts(connections, item).some((row) => row.organization),
     connectionIds: removable(connections, item).map(({ id }) => id),
   }));
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  const featured = tiles.flatMap(({ id, item, label }) => {
+    if (!item) return [];
+    const row = byKey.get(catalogItemKey(item));
+    if (!row || row.connected) return [];
+    const alreadyConnected = catalog.some(
+      (candidate) =>
+        candidate.connectorId === item.connectorId &&
+        (matchFeaturedConnectorId(candidate.slug) === id ||
+          matchFeaturedConnectorId(candidate.name) === id) &&
+        byKey.get(catalogItemKey(candidate))?.connected,
+    );
+    return alreadyConnected ? [] : [{ ...row, name: label, initial: initial(label) }];
+  });
   return {
     spaceId,
     loaded: true,
+    featured,
     // Connected apps lead; each part keeps the catalog's own order.
     rows: [...rows.filter((row) => row.connected), ...rows.filter((row) => !row.connected)],
     marks: connectedAppMarks(catalog, connections, { suggest: false }).map((mark) => ({
@@ -79,11 +102,16 @@ const NOT_STARTED = { error: "", connectionId: "", url: "" };
 
 export const appsSources: Pick<
   Sources,
-  "apps" | "connectApp" | "checkApp" | "disconnectApp" | "renameConnection"
+  | "apps"
+  | "appMessagingAvailable"
+  | "connectApp"
+  | "checkApp"
+  | "disconnectApp"
+  | "renameConnection"
 > = {
   apps: async ([signedIn, spaceId], store) => {
     if (!signedIn || !spaceId)
-      return { spaceId: "", loaded: false, rows: [], marks: [], organization: "" };
+      return { spaceId: "", loaded: false, rows: [], featured: [], marks: [], organization: "" };
     const [catalog, organization] = await Promise.all([
       readCatalog(store, spaceId),
       // Without the organizations, an app is connected for this person alone.
@@ -91,6 +119,9 @@ export const appsSources: Pick<
     ]);
     return shown(spaceId, catalog, organization);
   },
+
+  appMessagingAvailable: async ([spaceId], store) =>
+    !!spaceId && (await rpc(store, "messaging/status", {}, { space: spaceId })).enabled,
 
   // Starts a connection. An app that needs a sign-in answers with the page to open; any other is
   // finished here, so it shows as connected when this returns.

@@ -2,14 +2,12 @@ import { bestEffort } from "@rakazo/logging";
 import { handleIpc } from "../ipc/ipc.js";
 import type { DesktopAppearancePreference } from "../setup/setup-store.js";
 import {
-  APPEARANCE_PREFERENCES,
   isDesktopAppearancePreference,
   loadUiAppearances,
   writeUiAppearances,
 } from "../setup/setup-store.js";
 
 export type { DesktopAppearancePreference };
-export { APPEARANCE_PREFERENCES, isDesktopAppearancePreference };
 
 /** Minimal subset of Electron's `nativeTheme` needed to sync frame appearance and read OS theme. */
 export interface DesktopThemeTarget {
@@ -45,7 +43,7 @@ let saving: Promise<void> = Promise.resolve();
 let pendingSave: Promise<void> | null = null;
 
 /** Server origin key shared with session isolation and IPC frame checks. */
-export function appearanceOrigin(targetUrl: string): string | null {
+function appearanceOrigin(targetUrl: string): string | null {
   try {
     const url = new URL(targetUrl);
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;

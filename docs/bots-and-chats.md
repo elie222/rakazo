@@ -27,6 +27,19 @@ until you turn it on. Nothing is connected for you: the new chat asks for the ap
 with, and it still works without them where it can. Creating the same template again opens the bot
 you already made.
 
+### Share a bot as a template
+
+On a server with admins, the person who made a bot can choose **Share as template** in the bot's
+menu. Add a one-line summary, then **Send for review**. Sharing includes the bot's name,
+description and instructions, its scheduled routines and the skills they mention. It never includes chats, memory, files, connections, keys or
+approvals. A bot whose text holds keys, secrets, email addresses or home folder paths cannot be
+sent; an admin still reads everything else before approving, so leave other private details out.
+
+Once an admin approves it under **Admin** > **Shared bots**, it shows for everyone on the server in
+**Bot templates** under **Shared on this server**. Send it again after a change and
+the listed version stays until the new one is approved. **Stop sharing** takes it down, and archiving
+the bot hides it until you restore the bot; bots people already made from it stay.
+
 ## Talk to it
 
 Type in the composer and press Enter. You can keep chatting while a bot works, and **Stop** ends
@@ -36,8 +49,10 @@ the current run.
   send the picture as a file for the bot to work with.
 - Type **@** to mention another bot, a group, a routine or a connected app.
 - Type **/** at the start of a message to use a [skill](./skills.md).
-- Hover a message to **React**, **Reply** or **Copy**. Select text in a reply to quote just that
-  part.
+- Hover a message to **React**, **Reply**, **Copy**, or **Pin** (up to 20 pinned messages per chat,
+  accessible from the chat header). Select text in a reply to quote just that part; you can quote
+  several passages in one reply. On an image message, you can skip the image in future model turns
+  while keeping it visible in chat.
 - Hold the microphone to talk instead of typing. See [Voice and calls](./voice-and-calls.md).
 
 Bots reply with formatted text, tables, charts, files and [pages](./pages.md). Files they send open
@@ -82,13 +97,18 @@ Under **Advanced**:
   **Instruction history** lets you restore an earlier version.
 - **How other bots see it**: a short description other bots read when deciding whom to ask.
 - **Tools**: **Disable a tool** the bot should never use.
+- **Reply in short texts** (with the **Short texts** lab enabled): the bot replies in brief
+  text-message bubbles and places long deliverables on a saved page with a short summary in chat.
 - **Export** downloads the bot's setup as a file, which [Import an agent](./import-an-agent.md#from-rakazo)
-  can read. **Clear conversation** empties the chat.
+  can read; a space's settings export several bots as one `.zip`. **Clear conversation** empties
+  the chat.
 
 ## Organize the sidebar
 
 Right-click a bot in the sidebar to **Pin** it, **Move to** a section, **Mark as Unread**,
-**Duplicate**, **Archive** or **Delete** it. Archived bots can be restored later.
+**Duplicate**, **Archive** or **Delete** it. Archived bots can be restored later. **Export chat**
+downloads a bot or group conversation as a Markdown file (from the sidebar menu on web and desktop,
+or from the bot profile and group settings on mobile).
 
 ## Find things
 

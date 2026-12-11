@@ -52,7 +52,8 @@ export function groupAppPermissionTools(tools: readonly AppPermissionTool[]) {
   const reads: AppPermissionTool[] = [];
   const other: AppPermissionTool[] = [];
   for (const tool of tools) {
-    const group = connectorToolRequiresApproval(tool.name, tool.readOnly) ? other : reads;
+    const name = tool.approvalKey?.startsWith("mcp__") ? tool.approvalKey : tool.name;
+    const group = connectorToolRequiresApproval(name, tool.readOnly) ? other : reads;
     group.push(tool);
   }
   return { reads, other };
@@ -102,11 +103,13 @@ export function appToolApprovalKey(route?: {
 export function connectorToolApprovalIdentity(
   name: string,
   route?: Parameters<typeof appToolApprovalKey>[0],
+  previousName?: string,
 ) {
   const approvalName = route?.connectionId ? route.toolName : name;
   const aliases = approvalName === name ? [] : [name];
   const appKey = appToolApprovalKey(route);
   if (appKey) aliases.push(appKey);
+  if (previousName) aliases.push(previousName);
   return { name: approvalName, aliases };
 }
 

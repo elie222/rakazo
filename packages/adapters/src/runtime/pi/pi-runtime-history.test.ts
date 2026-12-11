@@ -53,7 +53,9 @@ vi.mock("./models/pi-openai-compatible-provider.js", () => ({
   registerOpenAiCompatibleRuntime: (models: unknown) => models,
 }));
 
-import { keptToolResult } from "../../runs/turn/tool-step-calls.js";
+import { keptToolResult, RESULT_NOT_KEPT } from "../../runs/turn/tool-step-calls.js";
+import { resultNotKeptNote } from "../context/history-replay.prompt.js";
+import { toolResultRecoveryNotice } from "../context/tool-result-recovery.prompt.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 import { isHistoryReply, toHistory } from "./pi-runtime-history.js";
 
@@ -428,6 +430,24 @@ describe("replaying an earlier reply's tool steps", () => {
     }
   });
 
+  it("saves the connector preview for replay with its recovery reference expired", () => {
+    const saved = keptToolResult(
+      {
+        name: "get_comments",
+        executionId: "call-1",
+        durationMs: 1,
+        result: {
+          content: [
+            { type: "text", text: `${toolResultRecoveryNotice("fixture-id")}\nComment preview` },
+          ],
+        },
+      },
+      [],
+    );
+    expect(saved).toContain("now unavailable.]\nComment preview");
+    expect(saved).not.toContain("fixture-id");
+  });
+
   it("replays a long kept result as it was saved, with how much was left out", () => {
     const saved = keptToolResult(
       {
@@ -588,6 +608,31 @@ describe("replaying an earlier reply's tool steps", () => {
           text: 'computer observed\n{"width":1280}\n[Succeeded. You looked at this image then; it is not kept. What you wrote next: "Done. The page shows dark now."]',
         },
       ],
+    });
+  });
+
+  it("says a result left out for newer ones was left out, not that it returned nothing", () => {
+    const read = {
+      ...toolReply,
+      segments: [
+        {
+          steps: [
+            {
+              label: "Read file",
+              tool: "read_file",
+              count: 1,
+              calls: [{ arguments: "{}", result: RESULT_NOT_KEPT }],
+              outcomes: { succeeded: 1 },
+            },
+          ],
+        },
+        { text: "Done." },
+      ],
+    };
+    const [, result] = toHistory([read], "", undefined, new Set(["read_file"]));
+    expect(result).toMatchObject({
+      role: "toolResult",
+      content: [{ type: "text", text: resultNotKeptNote("Succeeded.") }],
     });
   });
 

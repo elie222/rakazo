@@ -255,6 +255,12 @@ describe("attachment helpers", () => {
       ),
     ).toBe("deck.pptx");
     expect(attachmentStoredName("script.py", "text/plain")).toBe("script.py");
+    const longDocx = attachmentStoredName("a".repeat(255), docx);
+    expect(longDocx.endsWith(".docx")).toBe(true);
+    expect(longDocx.length).toBeLessThanOrEqual(255);
+    const emojiDocx = attachmentStoredName(`${"a".repeat(249)}🙂`, docx);
+    expect(emojiDocx).toBe(`${"a".repeat(249)}.docx`);
+    expect(emojiDocx.length).toBeLessThanOrEqual(255);
   });
 
   it("keeps a CSV a CSV when Windows reports it as an Excel file", () => {
@@ -859,5 +865,17 @@ describe("firstDayOfWeek", () => {
   it("returns Monday for a Monday-first locale and Sunday for en-US", () => {
     expect(firstDayOfWeek("de")).toBe(1);
     expect(firstDayOfWeek("en-US")).toBe(0);
+  });
+
+  it("falls back to Monday for uk when locale week metadata is unavailable", () => {
+    const { Locale } = Intl;
+    // Simulate a runtime without Intl.Locale week metadata.
+    Object.defineProperty(Intl, "Locale", { value: undefined, configurable: true });
+    try {
+      expect(firstDayOfWeek("uk")).toBe(1);
+      expect(firstDayOfWeek("uk-UA")).toBe(1);
+    } finally {
+      Object.defineProperty(Intl, "Locale", { value: Locale, configurable: true });
+    }
   });
 });

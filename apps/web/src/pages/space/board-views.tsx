@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, Ticket, TicketPriority, TicketStatus } from "@rakazo/contracts";
 import { isTicketCompletedStatus, TICKET_STATUSES } from "@rakazo/contracts";
-import { Badge, Button } from "@rakazo/ui-web";
+import { Badge, Button, SectionHeading, useColumnDrag } from "@rakazo/ui-web";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,7 +18,6 @@ import {
 } from "@rakazo/ui-web/components/ui/table";
 import { Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
-import { useState } from "react";
 import { useTicketPriorityLabels } from "./ticket-priority";
 import { useTicketStatusLabels } from "./ticket-status";
 
@@ -103,89 +102,64 @@ export function BoardColumns({
 }) {
   const statuses = useTicketStatusLabels();
   const priorities = useTicketPriorityLabels();
-  const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [destination, setDestination] = useState<TicketStatus | null>(null);
-  const dragged = tickets.find((ticket) => ticket.id === draggedId);
-
-  function finishDrag() {
-    setDraggedId(null);
-    setDestination(null);
-  }
+  const drag = useColumnDrag<string, TicketStatus>({
+    dragType: TICKET_DRAG_TYPE,
+    disabled: changing,
+    getItemColumn: (id) => tickets.find((ticket) => ticket.id === id)?.status,
+    onMove,
+  });
 
   return (
     <div data-testid="board-columns" className="flex min-h-full gap-3">
       {TICKET_STATUSES.filter((status) => !openOnly || !isTicketCompletedStatus(status)).map(
-        (status) => {
-          const canDrop = dragged && dragged.status !== status && !changing;
-          return (
-            <section
-              key={status}
-              aria-labelledby={`board-column-${status}`}
-              className={`min-w-40 flex-1 space-y-2 rounded-lg ${canDrop && destination === status ? "bg-muted ring-1 ring-border" : ""}`}
-              onDragOver={(event) => {
-                if (!canDrop) return;
-                event.preventDefault();
-                event.dataTransfer.dropEffect = "move";
-                setDestination(status);
-              }}
-              onDragLeave={(event) => {
-                if (
-                  !(event.relatedTarget instanceof Node) ||
-                  !event.currentTarget.contains(event.relatedTarget)
-                ) {
-                  setDestination((current) => (current === status ? null : current));
-                }
-              }}
-              onDrop={(event) => {
-                if (!canDrop || event.dataTransfer.getData(TICKET_DRAG_TYPE) !== dragged.id) return;
-                event.preventDefault();
-                finishDrag();
-                onMove(dragged.id, status);
-              }}
+        (status) => (
+          <section
+            key={status}
+            aria-labelledby={`board-column-${status}`}
+            className={`min-w-40 flex-1 space-y-2 rounded-lg ${drag.isDropTarget(status) ? "bg-muted ring-1 ring-border" : ""}`}
+            {...drag.columnProps(status)}
+          >
+            <SectionHeading
+              as="h2"
+              variant="label"
+              id={`board-column-${status}`}
+              className="flex px-1 py-1"
             >
-              <h2 id={`board-column-${status}`} className="flex px-1 py-1">
-                <TicketBadge tone={statusTones[status]}>{statuses[status]}</TicketBadge>
-              </h2>
-              {tickets
-                .filter((ticket) => ticket.status === status)
-                .map((ticket) => (
-                  <div key={ticket.id} className="relative">
-                    <button
-                      type="button"
-                      data-testid={`board-card-${ticket.id}`}
-                      className="flex w-full flex-col items-start gap-1 rounded-lg border bg-background p-3 text-left text-body hover:bg-muted enabled:cursor-grab focus-visible:outline-2 focus-visible:outline-ring"
-                      draggable={!changing}
-                      onDragStart={(event) => {
-                        event.dataTransfer.effectAllowed = "move";
-                        event.dataTransfer.setData(TICKET_DRAG_TYPE, ticket.id);
-                        setDraggedId(ticket.id);
-                      }}
-                      onDragEnd={finishDrag}
-                      onClick={() => onOpen(ticket.id)}
-                    >
-                      <span className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 pr-6">
-                        <span className="text-label text-muted-foreground">{ticket.ref}</span>
-                        {ticket.priority !== "normal" ? (
-                          <TicketBadge tone={priorityTones[ticket.priority]}>
-                            {priorities[ticket.priority]}
-                          </TicketBadge>
-                        ) : null}
-                      </span>
-                      <span className="w-full wrap-break-word font-medium">{ticket.title}</span>
-                      {ticket.assigneeBotId ? (
-                        <span className="text-label text-muted-foreground">
-                          {bots.find((bot) => bot.id === ticket.assigneeBotId)?.name}
-                        </span>
+              <TicketBadge tone={statusTones[status]}>{statuses[status]}</TicketBadge>
+            </SectionHeading>
+            {tickets
+              .filter((ticket) => ticket.status === status)
+              .map((ticket) => (
+                <div key={ticket.id} className="relative">
+                  <button
+                    type="button"
+                    data-testid={`board-card-${ticket.id}`}
+                    className="flex w-full flex-col items-start gap-1 rounded-lg border bg-background p-3 text-left text-body hover:bg-muted enabled:cursor-grab focus-visible:outline-2 focus-visible:outline-ring"
+                    {...drag.cardProps(ticket.id)}
+                    onClick={() => onOpen(ticket.id)}
+                  >
+                    <span className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 pr-6">
+                      <span className="text-label text-muted-foreground">{ticket.ref}</span>
+                      {ticket.priority !== "normal" ? (
+                        <TicketBadge tone={priorityTones[ticket.priority]}>
+                          {priorities[ticket.priority]}
+                        </TicketBadge>
                       ) : null}
-                    </button>
-                    <div className="absolute top-1 right-1">
-                      <TicketActions ticket={ticket} changing={changing} onArchive={onArchive} />
-                    </div>
+                    </span>
+                    <span className="w-full wrap-break-word font-medium">{ticket.title}</span>
+                    {ticket.assigneeBotId ? (
+                      <span className="text-label text-muted-foreground">
+                        {bots.find((bot) => bot.id === ticket.assigneeBotId)?.name}
+                      </span>
+                    ) : null}
+                  </button>
+                  <div className="absolute top-1 right-1">
+                    <TicketActions ticket={ticket} changing={changing} onArchive={onArchive} />
                   </div>
-                ))}
-            </section>
-          );
-        },
+                </div>
+              ))}
+          </section>
+        ),
       )}
     </div>
   );

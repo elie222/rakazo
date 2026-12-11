@@ -39,6 +39,11 @@ browsers otherwise start only when needed. `0`, the default, leaves each to the 
 The supervisor reaches Docker at `/var/run/docker.sock` (or `//./pipe/docker_engine` on Windows). Set
 `DOCKER_SOCKET` for rootless Docker, Colima or another path; `DOCKER_HOST` wins when both are set.
 
+To stream screens, the supervisor joins the web container to each computer's network. If the web
+container starts while still on one, the supervisor takes it off and restarts it once. Otherwise
+Docker can publish the web port on that network, and the port stops answering when the network
+is removed.
+
 ## Restricted computer egress
 
 On a cloud VM, explicitly choose `SANDBOX_COMPUTER_EGRESS=restricted` after installing
@@ -101,11 +106,13 @@ supervisor after changing the host rules to run that check again.
 Screen streaming is unaffected: the supervisor and web proxy join each computer's bridge,
 and the ruleset exempts traffic whose in- and out-interface are both `rakazo-c*` before
 any drop (that exemption is load-bearing on hosts where `br_netfilter` feeds bridged
-frames through `FORWARD`). Rules match interface names rather than subnets, so computer
-create/delete cycles need no firewall maintenance; deleting a computer removes its
-traffic from the match and nothing else. A computer provisioned while egress was open
-is replaced on its next provision — resuming it on an unnamed bridge would bypass the
-restriction.
+frames through `FORWARD`). Replies on connections opened from outside the bridge are also
+returned before the drops, so the web UI stays reachable from LAN clients while the web
+container is on a computer's bridge; computers still cannot open connections there. Rules
+match interface names rather than subnets, so computer create/delete cycles need no firewall
+maintenance; deleting a computer removes its traffic from the match and nothing else. A
+computer provisioned while egress was open is replaced on its next provision — resuming it
+on an unnamed bridge would bypass the restriction.
 
 Computers resolve names through Docker's embedded DNS. Docker 28 and newer forward lookups
 to the host's own resolvers from the host's network, so a private host resolver (a cloud VPC

@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
 import type { OwnerComputerRefusal } from "@rakazo/adapters";
 import {
-  botEventRoutines,
+  botsWithEventRoutines,
   firstWatchCheck,
   listAgentSkillRecords,
   ownerComputerRefusal,
@@ -13,7 +13,11 @@ import {
   routineRunModelPin,
 } from "@rakazo/adapters";
 import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
-import { canonicalPiProviderId, RoutineEmailSendersSchema } from "@rakazo/contracts";
+import {
+  canonicalPiProviderId,
+  RoutineEmailSendersSchema,
+  RoutineEventFiltersSchema,
+} from "@rakazo/contracts";
 import {
   ClientError,
   displayName,
@@ -23,7 +27,13 @@ import {
   routineScheduleDelayed,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import {
+  assertBotChatOpen,
+  IsolationError,
+  isPrivateBot,
+  readJsonColumn,
+  routineActorVisibleWhere,
+} from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
 
@@ -52,11 +62,17 @@ export function routineNextRunAt(input: CreateRoutineInput): Date | null {
   return nextRunAt;
 }
 
-export function routineRowData(actor: Actor, input: CreateRoutineInput, nextRunAt: Date | null) {
+export function routineRowData(
+  actor: Actor,
+  input: CreateRoutineInput,
+  nextRunAt: Date | null,
+  privateBot = false,
+) {
   return {
     spaceId: actor.spaceId,
     botId: input.botId,
     userId: actor.userId,
+    ...(privateBot ? { memberUserId: actor.userId } : {}),
     name: input.name,
     prompt: input.prompt,
     crons: input.crons,
@@ -64,11 +80,13 @@ export function routineRowData(actor: Actor, input: CreateRoutineInput, nextRunA
     notify: input.notify,
     // What a watch read is not the owner's words, so it never runs as a turn in the chat.
     inChat: input.inChat && !input.watch,
+    rememberItems: input.rememberItems,
     active: input.active,
     webhookEnabled: input.webhookEnabled,
     githubEnabled: input.githubEnabled,
     messageProvider: input.messageProvider,
     emailSenders: input.emailSenders,
+    eventFilters: input.eventFilters as Prisma.InputJsonValue,
     modelProvider: input.modelProvider,
     modelId: input.modelId,
     thinkingLevel: input.thinkingLevel,
@@ -100,10 +118,12 @@ export function mapRoutine(row: {
   active: boolean;
   notify: boolean;
   inChat: boolean;
+  rememberItems?: boolean;
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
   emailSenders: string | null;
+  eventFilters: unknown;
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -124,10 +144,17 @@ export function mapRoutine(row: {
     active: row.active,
     notify: row.notify,
     inChat: row.inChat,
+    rememberItems: row.rememberItems ?? false,
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,
     messageProvider: row.messageProvider,
     emailSenders: RoutineEmailSendersSchema.safeParse(row.emailSenders).data ?? null,
+    eventFilters: readJsonColumn(
+      RoutineEventFiltersSchema,
+      row.eventFilters,
+      { table: "routines", column: "eventFilters", id: row.id },
+      { fallback: {} },
+    ),
     modelProvider: row.modelProvider ? canonicalPiProviderId(row.modelProvider) : null,
     modelId: row.modelId ?? null,
     thinkingLevel: (row.thinkingLevel as Routine["thinkingLevel"]) ?? null,
@@ -174,14 +201,14 @@ async function computerSwitches(
   const botIds = [...new Set(own.map((row) => row.botId))];
   const missingBotIds = botIds.filter((id) => !knownBotOwners.has(id));
   const threadIds = [...new Set(own.flatMap((row) => (row.threadId ? [row.threadId] : [])))];
-  const [bots, eventRoutines, groupThreads, pairedSince] = await Promise.all([
+  const [bots, eventBots, groupThreads, pairedSince] = await Promise.all([
     missingBotIds.length > 0
       ? deps.prisma.bot.findMany({
           where: { id: { in: missingBotIds } },
           select: { id: true, userId: true },
         })
       : Promise.resolve([]),
-    deps.prisma.routine.findMany({ where: botEventRoutines(botIds), select: { botId: true } }),
+    botsWithEventRoutines(deps.prisma, botIds),
     deps.prisma.thread.findMany({
       where: { id: { in: threadIds }, groupId: { not: null } },
       select: { id: true },
@@ -191,7 +218,6 @@ async function computerSwitches(
   if (!pairedSince) return new Map();
   const botOwners = new Map(knownBotOwners);
   for (const bot of bots) botOwners.set(bot.id, bot.userId);
-  const eventBots = new Set(eventRoutines.map((routine) => routine.botId));
   const groups = new Set(groupThreads.map((thread) => thread.id));
   const skills = own.some((row) => row.computerPromptHash)
     ? await listAgentSkillRecords(deps.prisma, actor)
@@ -296,7 +322,7 @@ export async function listRoutinesDto(
   knownBotOwners?: ReadonlyMap<string, string>,
 ) {
   const rows = await deps.prisma.routine.findMany({
-    where: { botId, spaceId: actor.spaceId },
+    where: { botId, spaceId: actor.spaceId, AND: [routineActorVisibleWhere(actor.userId)] },
   });
   return routineViews(deps, actor, rows, knownBotOwners);
 }
@@ -331,12 +357,14 @@ export async function routineTestTarget(
   routineId: string,
 ) {
   const routine = await prisma.routine.findFirst({
-    where: { id: routineId, spaceId: actor.spaceId },
+    where: { id: routineId, spaceId: actor.spaceId, AND: [routineActorVisibleWhere(actor.userId)] },
   });
   if (!routine) throw new IsolationError();
   const bot = await repos.getBot(actor, routine.botId);
+  // A private routine runs only in its member's own chat with a private bot.
+  if (routine.memberUserId && !isPrivateBot(bot)) throw new IsolationError();
   if (!bot.thread) throw new IsolationError();
-  return { routine, botId: bot.id, threadId: bot.thread.id };
+  return { routine, botId: bot.id, threadId: bot.thread.id, privateBot: isPrivateBot(bot) };
 }
 
 /**
@@ -350,7 +378,12 @@ export async function routineRunNowTarget(
   routineId: string,
 ) {
   const target = await routineTestTarget(prisma, repos, actor, routineId);
-  const groupThreadId = await routineGroupThreadId(prisma, target.routine, target.botId);
+  const groupThreadId = await routineGroupThreadId(
+    prisma,
+    target.routine,
+    target.botId,
+    target.privateBot,
+  );
   return groupThreadId ? { ...target, threadId: groupThreadId } : target;
 }
 
@@ -407,6 +440,8 @@ export async function createRoutineTestRun(
       status: "queued",
     },
   });
+  // The bot may have switched chats since the target was read.
+  await assertBotChatOpen(tx, threadId);
   const currentModel = await tx.routine.findUnique({
     where: { id: routine.id },
     select: { modelProvider: true, modelId: true, thinkingLevel: true },

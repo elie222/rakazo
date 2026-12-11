@@ -24,7 +24,14 @@ import { ROW_OWNER } from "./content-keys.js";
  * them (`array_contains`, `path`, artifact lookups). Everything else in a block,
  * including these values, is only authoritative inside the sealed copy.
  */
-const MESSAGE_BLOCK_PLAIN_KEYS = new Set(["kind", "status", "channelId", "serverId", "artifactId"]);
+const MESSAGE_BLOCK_PLAIN_KEYS = new Set([
+  "kind",
+  "status",
+  "channelId",
+  "serverId",
+  "artifactId",
+  "peerInline",
+]);
 /** Event payload keys that event queries filter on. */
 const EVENT_PAYLOAD_PLAIN_KEYS = new Set([
   "messageId",
@@ -75,6 +82,12 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "thread",
   },
+  RoutineItem: {
+    table: "routine_items",
+    fields: { itemKey: { hidden: true } },
+    space: { column: "spaceId" },
+    ownerRelation: "routine",
+  },
   NativeCalendarRequest: {
     table: "native_calendar_requests",
     fields: {
@@ -86,7 +99,25 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
   },
   MeetingSession: {
     table: "meeting_sessions",
-    fields: { meetingUrl: { hidden: true }, transcript: { hidden: true } },
+    fields: {
+      meetingUrl: { hidden: true },
+      transcript: { hidden: true },
+      attendees: { hidden: true },
+    },
+    space: { column: "spaceId" },
+    ownerRelation: "user",
+  },
+  /** Who was called, why, what the call agent could say, and everything said. */
+  PhoneCall: {
+    table: "phone_calls",
+    fields: {
+      toNumber: { hidden: true },
+      toLabel: { hidden: true },
+      goal: { hidden: true },
+      outcome: { hidden: true },
+      facts: { plainKeys: NO_PLAINTEXT_KEYS, hidden: true },
+      transcript: { plainKeys: NO_PLAINTEXT_KEYS, hidden: true },
+    },
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
@@ -101,6 +132,25 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     fields: { content: {} },
     space: { parent: "memory_documents" },
     ownerRelation: "document",
+  },
+  MemberMemoryDocument: {
+    table: "member_memory_documents",
+    fields: { content: {} },
+    space: { column: "spaceId" },
+    ownerRelation: "bot",
+  },
+  MemberMemoryRevision: {
+    table: "member_memory_revisions",
+    fields: { content: {} },
+    space: { parent: "member_memory_documents" },
+    ownerRelation: "document",
+  },
+  /** Written from a member's private chat, so it is sealed like their private memory. */
+  MemorySuggestion: {
+    table: "memory_suggestions",
+    fields: { content: {} },
+    space: { column: "spaceId" },
+    ownerRelation: "bot",
   },
   /** The compacted summary of older history is derived message content. */
   Thread: {
@@ -122,6 +172,13 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
+  CollectionRecord: {
+    table: "collection_records",
+    fields: { values: { plainKeys: NO_PLAINTEXT_KEYS } },
+    space: { column: "spaceId" },
+    ownerRelation: "collection",
+    searchTokens: "prefix",
+  },
   /** A bot's inbox. Recipients and file names stay plaintext; `key` and `messageId` are lookups. */
   BotEmailMessage: {
     table: "bot_email_messages",
@@ -136,6 +193,7 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
 const PARENT_SOURCES: Record<string, SpaceSource> = {
   Thread: "threads",
   MemoryDocument: "memory_documents",
+  MemberMemoryDocument: "member_memory_documents",
   Event: "events",
 };
 
@@ -297,6 +355,21 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
             select[column] = true;
             result.strip.push(column);
           }
+      // A parent source (threads/events/...) result teaches the key ring its
+      // space/owner so a child write in the same transaction can resolve the
+      // context without a lookup that cannot see the uncommitted row. An
+      // id-only projection otherwise returns neither spaceId nor the owner
+      // column, so collect() skips remember() and the child seal throws
+      // "Cannot resolve the space for <source> row" (#8492). Add the context
+      // columns unless the caller selected them, and strip the added ones from
+      // the returned row so the projection is unchanged.
+      const parentSource = PARENT_SOURCES[model];
+      if (parentSource)
+        for (const column of ["id", "spaceId", ROW_OWNER[parentSource]]) {
+          if (!column || select[column]) continue;
+          select[column] = true;
+          result.strip.push(column);
+        }
       next.select = select;
     } else {
       if (spec) {

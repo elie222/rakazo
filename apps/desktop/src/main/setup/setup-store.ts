@@ -134,23 +134,19 @@ export async function writeUiLocale(userDataDir: string, locale: string): Promis
   await writePrivateFile(path.join(userDataDir, UI_LOCALE_FILE_NAME), `${locale}\n`);
 }
 
-export const APPEARANCE_PREFERENCES = ["system", "light", "dark"] as const;
-export type DesktopAppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
+export type DesktopAppearancePreference = "system" | "light" | "dark";
 
 export function isDesktopAppearancePreference(
   value: unknown,
 ): value is DesktopAppearancePreference {
-  return (
-    typeof value === "string" &&
-    APPEARANCE_PREFERENCES.includes(value as DesktopAppearancePreference)
-  );
+  return value === "system" || value === "light" || value === "dark";
 }
 
 /** Appearance preferences keyed by server origin so instances keep independent native frames. */
 const UI_APPEARANCE_FILE_NAME = "ui-appearances.json";
 const MAX_UI_APPEARANCE_BYTES = 16 * 1024;
 
-export type UiAppearancesLoad = {
+type UiAppearancesLoad = {
   appearances: Record<string, DesktopAppearancePreference>;
   corruptError?: unknown;
 };

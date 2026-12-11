@@ -1,5 +1,10 @@
 import type { MessageAuthor, MessageBlock, ReplyPreview, ReplyQuote } from "@rakazo/contracts";
-import { MessageAuthorSchema, ReplyPreviewSchema, ReplyQuotesSchema } from "@rakazo/contracts";
+import {
+  MessageAuthorSchema,
+  peerReceiptMarksUnread,
+  ReplyPreviewSchema,
+  ReplyQuotesSchema,
+} from "@rakazo/contracts";
 import { isQuestionAskBlock } from "../asks/ask-kind.js";
 import { displayName } from "../bots/display-name.js";
 import type { ThreadItem, VoiceChatMessage } from "../calls/voice-chat-groups.js";
@@ -9,6 +14,22 @@ import { isDeliveryMessage, isPeerReceiptBlocks } from "./message-visibility.js"
 
 /** Bound the source considered when deriving a reply excerpt. */
 export const MAX_QUOTABLE_SOURCE_LENGTH = 100_000;
+
+/** Text the server can check against a quoted selection, limited before parsing Markdown. */
+export function quotableTextBlocks(
+  blocks: readonly MessageBlock[],
+): Extract<MessageBlock, { kind: "text" }>[] {
+  if (isDeliveryMessage(blocks)) return [];
+  const text: Extract<MessageBlock, { kind: "text" }>[] = [];
+  let length = 0;
+  for (const block of blocks) {
+    if (block.kind !== "text") continue;
+    length += block.text.length;
+    if (length > MAX_QUOTABLE_SOURCE_LENGTH) return [];
+    text.push(block);
+  }
+  return text;
+}
 
 const REPLY_LINE_BREAK = /\r\n?|\n/u;
 
@@ -144,17 +165,18 @@ export function continuedSenderMessageIds(
 
 /**
  * A message that leaves the chat unread for this viewer until they read it: a bot's, or one
- * someone else in the space wrote. Their own never does. Takes a stored message or a live
- * event's payload.
+ * someone else in the space wrote, or a peer receipt marked unread on delivery. Their own
+ * never does. Takes a stored message or a live event's payload.
  */
 export function messageUnreadFor(
-  message: { role?: unknown; author?: unknown },
+  message: { role?: unknown; author?: unknown; blocks?: unknown },
   meId: string | undefined,
 ) {
-  return (
-    message.role === "bot" ||
-    (message.role === "user" && Boolean(otherAuthor(payloadAuthor(message).author, meId)))
-  );
+  if (message.role === "bot") return true;
+  if (message.role !== "user") return false;
+  const { author } = payloadAuthor(message);
+  if (author) return Boolean(otherAuthor(author, meId));
+  return peerReceiptMarksUnread(message.blocks);
 }
 
 /**

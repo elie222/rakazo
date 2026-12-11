@@ -126,10 +126,22 @@ vi.mock("react-native-reanimated", async () => {
   };
 });
 
-vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/notifications/live-notifications", () => ({ resumeLiveNotifications: vi.fn() }));
 vi.mock("../../lib/api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
-vi.mock("../../lib/artifacts/artifact-open", () => ({ openMobileArtifact: vi.fn() }));
+vi.mock("../../lib/artifacts/artifact-open", () => ({
+  openMobileArtifact: vi.fn(),
+  textMobileArtifact: async () => "<p>Example app</p>",
+}));
+
+const appWebView = vi.hoisted(() =>
+  vi.fn(
+    (_props: {
+      onMessage: (event: { nativeEvent: { data: string } }) => void;
+      onRenderProcessGone?: () => void;
+    }) => null,
+  ),
+);
+vi.mock("react-native-webview", () => ({ WebView: appWebView }));
 
 vi.mock("../../lib/native/native", () => ({
   native: { fill: "fill", fillPressed: "fill-pressed" },
@@ -184,13 +196,13 @@ vi.mock("../native/native-action-button", () => ({
 // Cards this file doesn't exercise; each has its own tests.
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
+vi.mock("../cards/PhoneCallCard", () => ({ PhoneCallCard: () => null }));
 vi.mock("./routine-event-row", () => ({ RoutineEventRows: () => null }));
 vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
 vi.mock("../cards/ChoiceCard", () => ({ ChoiceCard: () => null }));
 vi.mock("../cards/ImportSetupCard", () => ({ ImportSetupCard: () => null }));
 vi.mock("../cards/ComputerCard", () => ({ ComputerCard: () => null }));
 vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
-vi.mock("./mcp-app-card", () => ({ McpAppCard: () => null }));
 vi.mock("../media/inline-image-attachment", () => ({
   InlineImageAttachment: ({ name, onOpen }: { name: string; onOpen: () => void }) => (
     <button type="button" aria-label={name} onClick={onOpen} />
@@ -230,6 +242,8 @@ vi.mock("../../lib/api/api", async (original) => ({
 
 import { RemoteImagesContext } from "@rakazo/chat-ui/native";
 import { rpc } from "../../lib/api/api";
+import { subscribeComposerOffer } from "../../lib/composer/composer-offer";
+import { ThreadReadOnlyContext } from "../../lib/thread/thread-read-only";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
 import { MessageBubble } from "./message-bubble";
 
@@ -390,6 +404,95 @@ describe("thread cards", () => {
     expect(styleOf(container.firstElementChild)).toMatchObject({ gap: 8, width: "100%" });
   });
 
+  it("keeps text around an MCP app card when its Android renderer exits", async () => {
+    await act(async () => {
+      root.render(
+        <Bubble
+          message={{
+            id: "message-1",
+            role: "bot",
+            blocks: [
+              text("Before the app"),
+              {
+                kind: "app",
+                artifactId: "app-1",
+                server: "Example app",
+                tool: "search",
+                toolArguments: {},
+                toolResult: {},
+              },
+              text("After the app"),
+            ],
+          }}
+        />,
+      );
+    });
+
+    const renderer = appWebView.mock.lastCall?.[0];
+    expect(renderer).toBeDefined();
+    act(() =>
+      renderer?.onMessage({
+        nativeEvent: {
+          data: JSON.stringify({
+            type: "rakazo-app:view",
+            message: { jsonrpc: "2.0", id: 1, method: "ui/initialize" },
+          }),
+        },
+      }),
+    );
+    act(() => renderer?.onRenderProcessGone?.());
+
+    expect([...container.firstElementChild!.children].map((piece) => piece.textContent)).toEqual([
+      "Before the app",
+      "After the app",
+    ]);
+  });
+
+  it("folds an MCP app card away while its app reports no height", async () => {
+    await act(async () => {
+      root.render(
+        <Bubble
+          message={{
+            id: "message-1",
+            role: "bot",
+            blocks: [
+              text("Before the app"),
+              {
+                kind: "app",
+                artifactId: "app-1",
+                server: "Example app",
+                tool: "search",
+                toolArguments: {},
+                toolResult: {},
+              },
+            ],
+          }}
+        />,
+      );
+    });
+
+    const renderer = appWebView.mock.lastCall?.[0];
+    const send = (message: object) =>
+      act(() =>
+        renderer?.onMessage({
+          nativeEvent: {
+            data: JSON.stringify({
+              type: "rakazo-app:view",
+              message: { jsonrpc: "2.0", ...message },
+            }),
+          },
+        }),
+      );
+    const card = () => styleOf(container.firstElementChild?.children[1]);
+    send({ id: 1, method: "ui/initialize" });
+
+    send({ method: "ui/notifications/size-changed", params: { height: 0 } });
+    expect(card()).toMatchObject({ height: 0, overflow: "hidden" });
+
+    send({ method: "ui/notifications/size-changed", params: { height: 240 } });
+    expect(card()).not.toHaveProperty("height");
+  });
+
   it.each([helper(), cloud])("preserves a lone $kind card's width and padding", (block) => {
     renderBlocks([block]);
     expect(container.children).toHaveLength(1);
@@ -504,6 +607,52 @@ describe("thread cards", () => {
       expect(card.textContent).toContain(detail);
     expect(card.querySelector('[aria-label="Rated 0 out of 5"]')).not.toBeNull();
     expect(card.querySelector('[aria-label="0 reviews"]')).not.toBeNull();
+  });
+
+  const soldOut: MessageBlock = {
+    kind: "products",
+    items: [
+      {
+        title: "Kettle",
+        href: "https://shop.example.test/kettle#top",
+        images: ["https://img.example.test/k.png"],
+        inStock: false,
+        variant: "Matte black",
+      },
+    ],
+  };
+
+  it("offers a sold-out item's restock watch to the composer, outside its link", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    const offered = vi.fn();
+    const stop = subscribeComposerOffer("bot-1", offered);
+    renderBlocks([soldOut]);
+    const card = container.querySelector('[role="link"]')!;
+    expect(card.textContent).toContain("Out of stock");
+    expect(card.textContent).toContain("Matte black");
+    const watch = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Notify me",
+    );
+    expect(watch?.closest('[role="link"]')).toBeNull();
+    act(() => watch!.click());
+    stop();
+    expect(offered).toHaveBeenCalledExactlyOnceWith(
+      'Notify me when "Kettle" (Matte black) is back in stock: https://shop.example.test/kettle',
+    );
+    expect(linkConfirm).not.toHaveBeenCalled();
+  });
+
+  it("offers no restock watch in a chat the reader cannot write in", () => {
+    act(() =>
+      root.render(
+        <ThreadReadOnlyContext.Provider value={true}>
+          <Bubble message={{ id: "message-1", role: "bot", blocks: [soldOut] }} />
+        </ThreadReadOnlyContext.Provider>,
+      ),
+    );
+    expect(container.textContent).toContain("Out of stock");
+    expect(container.textContent).not.toContain("Notify me");
   });
 
   it("tries the next photo when one fails, then the store's letter", () => {
@@ -762,7 +911,8 @@ describe("thread cards", () => {
     const question = [...container.querySelectorAll("span")].find(
       (span) => span.textContent === longQuestion,
     );
-    return question?.parentElement;
+    // The title sits in a row beside the approval menu; the card is that row's parent.
+    return question?.parentElement?.parentElement;
   }
 
   it.each([false, true])(
@@ -799,8 +949,8 @@ describe("thread cards", () => {
     expect(card?.textContent).toContain("Yes");
     expect(card?.textContent).not.toContain("Answered:");
     const buttons = [...container.querySelectorAll("button")];
-    expect(buttons).toHaveLength(2);
-    expect(buttons.every((button) => button.disabled)).toBe(true);
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.disabled).toBe(true);
     expect(buttons[0]?.getAttribute("aria-pressed")).toBe("true");
   });
 
@@ -828,11 +978,11 @@ describe("thread cards", () => {
   });
 
   it.each([
-    ["an unmarked", undefined, undefined, 15],
-    ["a text", "text" as const, undefined, 15],
+    ["an unmarked", undefined, undefined, 17],
+    ["a text", "text" as const, undefined, 17],
     ["a code", "code" as const, "Menlo", 14],
     ["an unmarked approval", undefined, "Menlo", 14, "effect-1"],
-    ["a text approval", "text" as const, undefined, 15, "effect-1"],
+    ["a text approval", "text" as const, undefined, 17, "effect-1"],
   ])(
     "sets %s question detail in its font",
     (_, detailFormat, fontFamily, fontSize, effectId?: string) => {

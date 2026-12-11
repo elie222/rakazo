@@ -10,7 +10,12 @@ import {
   stopsRunHelpers,
   subagentBlockFromPayload,
 } from "../messages/events.js";
-import { mergeThreadHistory, upsertMessageById } from "../messages/message-pages.js";
+import type { ThreadHistory } from "../messages/message-pages.js";
+import {
+  mergeThreadHistory,
+  recordThreadImageSkips,
+  upsertMessageById,
+} from "../messages/message-pages.js";
 import { payloadAuthor, replyMetadata } from "../messages/message-replies.js";
 import { isMidTurnCardMessage } from "../messages/message-text.js";
 import {
@@ -45,12 +50,10 @@ export type LiveThreadMessage = Omit<ThreadMessage, "threadId" | "seq" | "create
   Partial<Pick<ThreadMessage, "threadId" | "seq" | "createdAt">>;
 
 /** The parts of a thread snapshot that live events patch; each app's snapshot extends it. */
-export type LiveThreadSnapshot = {
-  threadId: string;
+export type LiveThreadSnapshot = ThreadHistory<LiveThreadMessage> & {
   groupId?: string;
   botId?: string;
   cursor?: number;
-  olderCursor: number | null;
   messages: LiveThreadMessage[];
   run: LiveThreadRun | null;
   activeRuns?: LiveThreadRun[];
@@ -102,9 +105,15 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   // The replay cursor follows every applied event, including ones that change nothing visible.
   const cursor = event.seq ?? prev.cursor;
   const advanced = () => (cursor === prev.cursor ? prev : { ...prev, cursor });
+  const savedPeerUpdate =
+    event.type === "thread.message.created" &&
+    !event.runId &&
+    !payload.author &&
+    Array.isArray(payload.blocks) &&
+    payload.blocks.some((block) => block?.kind === "bot_message_received");
   if (
     prev.run?.retryable &&
-    ((event.type === "thread.message.created" && payload.role === "user") ||
+    ((event.type === "thread.message.created" && payload.role === "user" && !savedPeerUpdate) ||
       (event.type === "run.started" && event.botId === prev.run.botId))
   ) {
     // Group chats can retain the failure banner after the conversation has moved on.
@@ -116,7 +125,8 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   }
 
   if (event.type === "thread.cleared") {
-    return { ...prev, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
+    const { skippedImageIds: _skips, ...rest } = prev;
+    return { ...rest, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
   }
   if (event.type === "run.started") {
     // Background runs (ticket work) stay invisible in the transcript; the server
@@ -341,6 +351,22 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const blocks = (payload.blocks as ThreadMessage["blocks"] | undefined) ?? [];
     const id = String(payload.messageId ?? event.id ?? `msg:${cursor ?? 0}`);
     const known = prev.messages.find((message) => message.id === id);
+    // An attachment edit changes a saved user message in place. An unloaded older message
+    // comes back with the edit when the reader pages to it.
+    if (event.type === "thread.message.updated" && payload.role === "user") {
+      const skipped = blocks.flatMap((block) =>
+        block.kind === "image" && block.skipModel ? [block.artifactId] : [],
+      );
+      return recordThreadImageSkips(
+        {
+          ...prev,
+          cursor,
+          messages: known ? upsertMessageById(prev.messages, { ...known, blocks }) : prev.messages,
+        },
+        id,
+        skipped,
+      );
+    }
     // The message's own seq, which a pending send matches to recognize its echo.
     const seq = typeof payload.seq === "number" ? payload.seq : known?.seq;
     const next: LiveThreadMessage = {
@@ -521,13 +547,14 @@ export function mergeThreadSnapshot<S extends LiveThreadSnapshot>(
   prev: S | null,
   next: S,
   preserveLoadedHistory = false,
+  windowCursor: number | null = null,
 ): S {
   // A threads.get started before SSE caught up must not wipe newer live state
   // (e.g. ask cards applied after send's post-refresh request was already in flight).
   if (prev && prev.threadId === next.threadId && (prev.cursor ?? -1) > (next.cursor ?? -1)) {
     return prev;
   }
-  return mergeThreadHistory(prev, next, preserveLoadedHistory);
+  return mergeThreadHistory(prev, next, preserveLoadedHistory, windowCursor);
 }
 
 /**
@@ -548,6 +575,7 @@ export function reconcileRefreshedThread<
   snap: S,
   prevComputer: C | null,
   preserveLoadedHistory = false,
+  windowCursor: number | null = null,
 ): { snapshot: S; computer: C | null } {
   const sameThread = Boolean(prev && prev.threadId === snap.threadId);
 
@@ -587,7 +615,7 @@ export function reconcileRefreshedThread<
     };
   }
 
-  let snapshot = mergeThreadSnapshot(prev, snap, preserveLoadedHistory);
+  let snapshot = mergeThreadSnapshot(prev, snap, preserveLoadedHistory, windowCursor);
   let computer = snap.computer ?? null;
 
   const localWaiting =

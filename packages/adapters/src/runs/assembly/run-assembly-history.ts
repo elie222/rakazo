@@ -1,22 +1,21 @@
-import { botMessageAllowsSilence, userTurnMessageForRun } from "@rakazo/core";
+import type { SemanticMemoryResult } from "@rakazo/adapter-kit";
+import { isModelImageBlock } from "@rakazo/contracts";
+import { botMessageAllowsSilence, sliceWellFormed, userTurnMessageForRun } from "@rakazo/core";
 import {
   isPartialReplyClientNonce,
   loadCurrentRunImageMessages,
   storedMessageBlocks,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import { loadAgentMemoryContext } from "../../memory/memory-context.js";
+import { loadAgentMemory } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
+import { runRecallQuery } from "../../memory/recall-query.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
 import {
   historyWindowSize,
   selectCompactedHistory,
 } from "../../runtime/context/history-compaction.js";
-import {
-  formatRecalledMemory,
-  MAX_RECALLED_MEMORIES,
-} from "../../runtime/context/history-compaction.prompt.js";
+import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import {
   historySpeaker,
   loadSpacePeople,
@@ -37,34 +36,56 @@ import type { ConnectedRun, RunRecords } from "./run-assembly-records.js";
 import { threadContextForRun } from "./run-instructions.prompt.js";
 import { DELEGATED_EMPTY_NOTICE, runAllowsSilentEmpty } from "./run-replies.prompt.js";
 
+const ROUTINE_REPLAY_MESSAGE_MAX_CHARS = 2_000;
+const ROUTINE_RECENT_HISTORY_MAX_CHARS = 16_000;
+
+function clipRoutineReplay(text: string): string {
+  const marker = "\n[clipped]";
+  if (text.length <= ROUTINE_REPLAY_MESSAGE_MAX_CHARS) return text;
+  return sliceWellFormed(text, ROUTINE_REPLAY_MESSAGE_MAX_CHARS - marker.length) + marker;
+}
+
 export async function readThreadHistory(hold: RunHold, parts: { records: RunRecords }) {
   const { deps, run } = hold;
   const { bot, historyReach, messages, nonOwnerChatRun, replaysToolHistory, thread } =
     parts.records;
+  // Compaction can advance while the routine's history and thread records are loading.
+  const cursor =
+    run.trigger === "routine" && messages.length > 0
+      ? (
+          await deps.prisma.thread.findUniqueOrThrow({
+            where: { id: thread.id },
+            select: { historyCompactedUpToSeq: true },
+          })
+        ).historyCompactedUpToSeq
+      : null;
+  const readable = cursor == null ? messages : messages.filter((message) => message.seq > cursor);
+  const boundedReplay = historyReach === "recent";
   // Group threads and spaces several people share: who wrote each message, so the model can
   // tell the bots and the people apart. A personal space's direct chat stays plain turns.
   const people = await loadSpacePeople(
     deps.prisma,
     thread.space?.memberships.length ?? 0,
     run.userId,
-    messages,
+    readable,
   );
   const speakers = await loadThreadSpeakers(
     deps.prisma,
     thread,
     { spaceId: run.spaceId, bot },
-    messages,
+    readable,
     people,
   );
   const threadContext = threadContextForRun(
     run.trigger,
     {
-      messages: [...messages].reverse().map((m) => {
+      messages: [...readable].reverse().map((m) => {
         const speaker = historySpeaker(speakers, m);
         // In a group, turns from several speakers are joined, so no line may pose as a label.
         const neutral = (value: string) => (speakers ? neutralizeSpeakerLabels(value) : value);
         const text = neutral(messageToAgentHistoryText(m));
         const partial = isPartialReplyClientNonce(m.clientNonce);
+        const content = partial ? `${text}\n\n${PARTIAL_REPLY_NOTE}` : text;
         // Runs for someone other than the owner replay replies as everyone saw them.
         const segments =
           m.role === "user" || m.role === "system" || speaker || !replaysToolHistory
@@ -108,7 +129,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
             | "system",
           ...(speaker ? { speaker } : {}),
           waiting: m.steeringMessages.length > 0,
-          content: partial ? `${text}\n\n${PARTIAL_REPLY_NOTE}` : text,
+          content: boundedReplay ? clipRoutineReplay(content) : content,
           ...(segments
             ? { segments: partial ? [...segments, { text: PARTIAL_REPLY_NOTE }] : segments }
             : {}),
@@ -127,6 +148,23 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
     summary: threadContext.summary,
     historyCompactedUpToSeq: threadContext.historyCompactedUpToSeq,
   });
+  if (boundedReplay) {
+    const earlierIds = new Set(
+      readable.filter((message) => message.earlierRoutineResult).map((message) => message.id),
+    );
+    let remaining = ROUTINE_RECENT_HISTORY_MAX_CHARS;
+    compactedHistory.history = compactedHistory.history
+      .toReversed()
+      // Keep recent owner decisions even when scheduled reports fill the budget.
+      .sort((left, right) => Number(right.role === "user") - Number(left.role === "user"))
+      .filter((message) => {
+        if (message.id && earlierIds.has(message.id)) return true;
+        if (message.content.length > remaining) return false;
+        remaining -= message.content.length;
+        return true;
+      })
+      .sort((left, right) => left.seq - right.seq);
+  }
   return { people, speakers, threadContext, compactedHistory };
 }
 
@@ -193,7 +231,7 @@ export async function loadTurnContext(
   // The content extension decrypts imageHandling after filtering on plain kind.
   const confirmedRunImages = currentRunImageMessages.flatMap((message) =>
     storedMessageBlocks(message).filter(
-      (block) => block.kind === "image" && block.imageHandling === "confirm",
+      (block) => isModelImageBlock(block) && block.imageHandling === "confirm",
     ),
   );
   const currentRunRequiresImageInput = confirmedRunImages.length > 0;
@@ -232,7 +270,11 @@ export async function loadTurnContext(
     (compacted || recallsEachRun)
       ? semanticMemory.recall(
           {
-            query: task.prompt,
+            query: runRecallQuery({
+              trigger: run.trigger,
+              taskPrompt: task.prompt,
+              peerMessageText: peerMessage?.text,
+            }),
             includeExternal: false,
             scope: memoryScope,
             botId: bot.id,
@@ -242,20 +284,22 @@ export async function loadTurnContext(
           context,
         )
       : Promise.resolve(null);
-  const [discovered, currentTurnImages, memoryContext, scratchpadContext, ticketContext, recalled] =
+  const [discovered, currentTurnImages, memoryResult, scratchpadContext, ticketContext, recalled] =
     await Promise.all([
       discoveredPromise,
       loadCurrentTurnImages(deps, turnBlocks, context),
       savedContextHidden
-        ? Promise.resolve("")
-        : loadAgentMemoryContext(deps.memory, bot.id, context, {
+        ? Promise.resolve({ documents: [], hasArchive: false })
+        : loadAgentMemory(deps.memory, bot.id, context, {
             today: latestEndedDate(deps.now?.() ?? new Date()),
+            memberUserId: parts.records.privateMemberUserId,
           }),
       savedContextHidden
         ? Promise.resolve("")
         : loadAgentScratchpadContext(deps, {
             spaceId: run.spaceId,
             botId: bot.id,
+            memberUserId: parts.records.privateMemberUserId,
           }),
       savedContextHidden || !ticketBoardEnabled
         ? Promise.resolve(undefined)
@@ -266,7 +310,7 @@ export async function loadTurnContext(
       recallPromise,
     ]);
   const semanticMemoryEnabled = Boolean(semanticMemory) && !savedContextHidden;
-  let recalledMemory = "";
+  let recalledMemories: SemanticMemoryResult[] = [];
   let recallSucceeded = false;
   if (recalled) {
     if (recalled.ok) {
@@ -274,7 +318,7 @@ export async function loadTurnContext(
       recallSucceeded = stored.length > 0;
       // Provider extraction and recall return derived knowledge, even when the original
       // conversation was this bot's own. Storage cannot promote it to owner authority.
-      recalledMemory = stored.length ? formatRecalledMemory(stored) : "";
+      recalledMemories = stored;
     } else {
       reportRecallFailure(recalled);
     }
@@ -299,14 +343,12 @@ export async function loadTurnContext(
     emptyResponseText,
     discovered,
     currentTurnImages,
-    memoryContext,
+    memoryDocuments: memoryResult.documents,
+    memoryArchiveAvailable: memoryResult.hasArchive,
     scratchpadContext,
     ticketContext,
     semanticMemoryEnabled,
-    recalledMemory,
-    loadsSavedContext: Boolean(
-      memoryContext || scratchpadContext || ticketContext || recalledMemory,
-    ),
+    recalledMemories,
   };
 }
 

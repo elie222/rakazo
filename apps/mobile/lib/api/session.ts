@@ -83,8 +83,10 @@ export async function loadVerifiedScope(): Promise<SavedVerifiedScope | null> {
   const generation = sessionGeneration;
   if (scopeInvalidated) return null;
   try {
-    const token = await snapshotSessionToken();
-    const stored = await SecureStore.getItemAsync(VERIFIED_SCOPE_KEY);
+    const [token, stored] = await Promise.all([
+      snapshotSessionToken({ fresh: true }),
+      SecureStore.getItemAsync(VERIFIED_SCOPE_KEY),
+    ]);
     if (
       !token.ok ||
       !token.value ||
@@ -124,7 +126,7 @@ export async function saveVerifiedScope(
   if (!(await snapshotSessionToken()).ok) return;
   return enqueueScopeWrite(async () => {
     if (generation !== sessionGeneration) return;
-    const token = await snapshotSessionToken();
+    const token = await snapshotSessionToken({ fresh: true });
     if (!token.ok || !token.value || generation !== sessionGeneration) return;
     try {
       await SecureStore.setItemAsync(
@@ -143,6 +145,8 @@ let sessionInvalidated = false;
 let sessionFallback: string | undefined;
 /** Bumped by every session change, so a late response can tell it no longer owns the session. */
 let sessionGeneration = 0;
+let accountGeneration = 0;
+let cachedSessionToken: { generation: number; value: string } | undefined;
 
 let readySessionGeneration = 0;
 export function currentReadySessionGeneration() {
@@ -168,6 +172,19 @@ function publishSessionGeneration(ready = true) {
 
 export function currentSessionGeneration() {
   return sessionGeneration;
+}
+
+/** Changes when the account or server may change, and survives verified token rotation. */
+export function currentSessionAccountGeneration() {
+  return accountGeneration;
+}
+
+function beginSessionChange(sameAccount = false) {
+  const generation = ++sessionGeneration;
+  cachedSessionToken = undefined;
+  if (!sameAccount) accountGeneration = generation;
+  publishSessionGeneration(false);
+  return generation;
 }
 
 /** Token saves still running; a read during one sees no session until its token lands. */
@@ -217,8 +234,7 @@ export async function loadSessionToken() {
 }
 
 export async function saveSessionToken(token: string) {
-  const generation = ++sessionGeneration;
-  publishSessionGeneration(false);
+  const generation = beginSessionChange();
   sessionInvalidated = true;
   sessionFallback = undefined;
   sessionSaves += 1;
@@ -243,8 +259,7 @@ export async function saveSessionToken(token: string) {
  * out and signing in clear the queue themselves.
  */
 export async function clearSessionToken(options: { keepUnsent?: boolean } = {}): Promise<boolean> {
-  const generation = ++sessionGeneration;
-  publishSessionGeneration(false);
+  const generation = beginSessionChange();
   sessionInvalidated = true;
   sessionFallback = undefined;
   const clearingScope = invalidateSessionCaches(false, false, options.keepUnsent);
@@ -283,8 +298,7 @@ async function clearStoredSessionToken(generation: number): Promise<boolean> {
  * saving the token failed and only memory holds it.
  */
 export async function restoreSessionToken(token: string): Promise<boolean> {
-  const generation = ++sessionGeneration;
-  publishSessionGeneration(false);
+  const generation = beginSessionChange();
   const clearingScope = invalidateSessionCaches();
   if (!token) {
     await clearingScope;
@@ -347,8 +361,7 @@ export async function rotateSessionTokenIfCurrent(
   token: string,
 ): Promise<boolean> {
   if (generation !== sessionGeneration) return false;
-  const rotation = ++sessionGeneration;
-  publishSessionGeneration(false);
+  const rotation = beginSessionChange(true);
   sessionInvalidated = true;
   sessionFallback = undefined;
   unsavedRotation = undefined;
@@ -421,12 +434,17 @@ async function recoverRotatedToken(): Promise<boolean> {
 /** Writes the token unless another session change started; that change then owns the store. */
 function saveRotatedToken(generation: number, token: string): Promise<void> {
   return enqueueScopeWrite(async () => {
-    if (generation === sessionGeneration) await SecureStore.setItemAsync(SESSION_KEY, token);
+    if (generation === sessionGeneration) {
+      await SecureStore.setItemAsync(SESSION_KEY, token);
+      if (generation === sessionGeneration) cachedSessionToken = { generation, value: token };
+    }
   });
 }
 
 /** Snapshots the active token without treating an unreadable store as an empty session. */
-export async function snapshotSessionToken(): Promise<{ ok: true; value: string } | { ok: false }> {
+export async function snapshotSessionToken(options?: {
+  fresh?: boolean;
+}): Promise<{ ok: true; value: string } | { ok: false }> {
   recovery ??= recoverRotatedToken();
   const attempt = recovery;
   if (!(await attempt)) {
@@ -437,12 +455,17 @@ export async function snapshotSessionToken(): Promise<{ ok: true; value: string 
   if (sessionFallback !== undefined) return { ok: true, value: sessionFallback };
   if (sessionInvalidated) return { ok: true, value: "" };
   const generation = sessionGeneration;
+  if (!options?.fresh && cachedSessionToken?.generation === generation) {
+    return { ok: true, value: cachedSessionToken.value };
+  }
   try {
     const value = (await SecureStore.getItemAsync(SESSION_KEY)) ?? "";
-    return {
-      ok: true,
-      value: generation === sessionGeneration && !sessionInvalidated ? value : "",
-    };
+    if (generation === sessionGeneration && !sessionInvalidated) {
+      if (value) cachedSessionToken = { generation, value };
+      else cachedSessionToken = undefined;
+      return { ok: true, value };
+    }
+    return { ok: true, value: "" };
   } catch {
     return { ok: false };
   }

@@ -15,13 +15,11 @@ import {
 } from "@rakazo/contracts/vault-items";
 import { siteHost } from "@rakazo/core/vault";
 import type { Result } from "../../app.contract.d.ts";
+import type { VaultItems } from "./vault-target.ts";
 
 type Field = Result<"vault">["items"][number]["fields"][number];
 export type Draft = Result<"vault">["blanks"][number];
 type Contact = Draft["contact"];
-
-/** The scope every Vault call is sent with: the account's own vault. */
-export const SCOPE = "account" as const;
 
 export const KIND_ONE: Record<VaultKind, string> = {
   login: "Login",
@@ -58,15 +56,6 @@ export const OWN_VAULT_TEXT =
 
 const MASK = "••••••••";
 
-/**
- * The items as last listed, by name: a reveal and a save read the item's saved settings from here,
- * so the screen never sends them back. Metadata only, never a protected value.
- */
-export const listed = new Map<string, BotSecretMetadata>();
-
-/** What the newest read also found: whether the Space keeps its own vault. `reads` orders the reads. */
-export const lastList = { ownVault: false, reads: 0 };
-
 export type Readable = BotSecretMetadata & { auth: NonNullable<BotSecretMetadata["auth"]> };
 
 /** An item that can be edited: its settings still read and its name still saves. */
@@ -76,7 +65,11 @@ export function readable(item: BotSecretMetadata): Readable | null {
 
 export function subtitle(item: BotSecretMetadata): string {
   if (!item.auth) return item.origin;
-  return vaultItemSubtitle(item, { apiKey: "API key", expires: (date) => `Expires ${date}` });
+  return vaultItemSubtitle(item, {
+    apiKey: "API key",
+    expires: (date) => `Expires ${date}`,
+    expired: (date) => `Expired ${date}`,
+  });
 }
 
 export function searchKey(text: string): string {
@@ -132,6 +125,7 @@ function botsLine(kind: VaultKind, item: BotSecretMetadata, ownVault: boolean): 
 export function itemFields(
   item: BotSecretMetadata,
   ownVault: boolean,
+  listed: VaultItems,
   revealed?: VaultRevealed,
 ): Field[] {
   const entry = readable(item);
@@ -267,7 +261,7 @@ export function blankDraft(kind: VaultKind, choosable: boolean): Draft {
  * A saved item's form. A login or card starts from its revealed value, so a save sends all of it;
  * a key's or variable's value is never shown here and stays saved until a new one is typed.
  */
-export function itemDraft(item: Readable, revealed?: VaultRevealed): Draft {
+export function itemDraft(item: Readable, listed: VaultItems, revealed?: VaultRevealed): Draft {
   const kind = vaultKind(item.auth.type);
   const base = blankDraft(kind, item.allBots !== undefined);
   const login = revealed && "fields" in revealed ? revealed : undefined;

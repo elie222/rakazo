@@ -17,12 +17,14 @@ const DESCRIBE_PATH_LIMIT = 20;
 export function executorApprovalFields(
   peer: string | undefined,
   tool: { name: string; inputSchema: { properties?: Record<string, unknown> } },
-  connection: { id: string; name: string; revision?: number },
-  lookup: (
-    tool: string,
-    args: Record<string, unknown>,
-    signal: AbortSignal,
-  ) => Promise<{ result: unknown; binding: object } | undefined>,
+  approval?: {
+    connection: { id: string; name: string; revision?: number };
+    lookup: (
+      tool: string,
+      args: Record<string, unknown>,
+      signal: AbortSignal,
+    ) => Promise<{ result: unknown; binding: object } | undefined>;
+  },
 ): Pick<ConnectorTool, "batch" | "readOnly"> {
   if (
     peer?.toLowerCase() !== "executor" ||
@@ -38,16 +40,16 @@ export function executorApprovalFields(
       action: "path",
       arguments: "input",
       acceptsSingle: true,
-      approvalScope: {
-        connectionId: connection.id,
-        connectionName: connection.name,
-        connectionRevision: connection.revision,
+      approvalScope: approval && {
+        connectionId: approval.connection.id,
+        connectionName: approval.connection.name,
+        connectionRevision: approval.connection.revision,
         resolve: async (paths, signal) => {
           if (!paths.every((path) => ConnectionToolPath.safeParse(path).success)) return undefined;
           let binding: object | undefined;
           for (let start = 0; start < paths.length; start += DESCRIBE_PATH_LIMIT) {
             const group = paths.slice(start, start + DESCRIBE_PATH_LIMIT);
-            const lookupResult = await lookup("describe", { paths: group }, signal);
+            const lookupResult = await approval.lookup("describe", { paths: group }, signal);
             if (!lookupResult || (binding && binding !== lookupResult.binding)) return undefined;
             binding = lookupResult.binding;
             const response = describeResponse.safeParse(lookupResult.result);

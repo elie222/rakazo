@@ -17,12 +17,14 @@ export const iconRoles = {
   card: { lucide: "credit-card", sf: "creditcard" },
   calendarAdd: { lucide: "calendar-plus", sf: "calendar.badge.plus", exact: "calendar" },
   change: { lucide: "activity", sf: "waveform.path.ecg", exact: "activity" },
+  chatDetails: { lucide: "panel-right", sf: "sidebar.right" },
   check: { lucide: "check", sf: "checkmark", exact: "checkmark" },
   chooser: { lucide: "chevrons-up-down", sf: "chevron.up.chevron.down", exact: "chooser" },
   complete: { lucide: "circle", sf: "circle", exact: "circle" },
   close: { lucide: "x", sf: "xmark", exact: "close" },
   contact: { lucide: "map-pin", sf: "mappin.and.ellipse", exact: "location" },
   copy: { lucide: "copy", sf: "doc.on.doc", exact: "copy" },
+  dictate: { lucide: "mic", sf: "mic" },
   document: { lucide: "file-text", sf: "doc", exact: "document" },
   download: { lucide: "download", sf: "arrow.down.to.line", exact: "download" },
   edit: { lucide: "pencil", sf: "pencil", exact: "pencil" },
@@ -38,7 +40,9 @@ export const iconRoles = {
   key: { lucide: "key-round", sf: "key" },
   keyboard: { lucide: "keyboard", sf: "keyboard" },
   labs: { lucide: "flask-conical", sf: "flask", exact: "package" },
+  layoutGrid: { lucide: "layout-grid", sf: "square.grid.2x2" },
   light: { lucide: "sun", sf: "sun.max" },
+  list: { lucide: "list", sf: "list.bullet", exact: "list" },
   lock: { lucide: "lock", sf: "lock", exact: "lock" },
   memory: { lucide: "brain", sf: "brain", exact: "bookmark" },
   message: { lucide: "message-square", sf: "message", exact: "messages" },
@@ -49,6 +53,8 @@ export const iconRoles = {
   people: { lucide: "users", sf: "person.2", exact: "people" },
   person: { lucide: "circle-user", sf: "person.crop.circle", exact: "person" },
   photo: { lucide: "image", sf: "photo", exact: "photo" },
+  play: { lucide: "play", sf: "play.fill", exact: "play" },
+  messagePin: { lucide: "pin", sf: "pin" },
   /** No SF Symbol draws this plug, so every client draws Lucide's. */
   plug: { lucide: "plug" },
   previous: { lucide: "chevron-up", sf: "chevron.up" },
@@ -64,6 +70,8 @@ export const iconRoles = {
   settings: { lucide: "settings", sf: "gearshape", exact: "settings" },
   share: { lucide: "share", sf: "square.and.arrow.up", exact: "share" },
   show: { lucide: "eye", sf: "eye" },
+  sidebarCollapse: { lucide: "panel-left-close", sf: "sidebar.left" },
+  sidebarExpand: { lucide: "panel-left", sf: "sidebar.left" },
   spaces: { lucide: "layers", sf: "square.3.layers.3d", exact: "layers" },
   skill: { lucide: "scroll-text", sf: "scroll", exact: "book" },
   sparkles: { lucide: "sparkles", sf: "sparkles", exact: "sparkles" },
@@ -73,5 +81,3 @@ export const iconRoles = {
   vault: { lucide: "key-round", sf: "key" },
   variable: { lucide: "square-terminal", sf: "terminal" },
 } as const satisfies Record<string, { lucide: string; sf?: string; exact?: string }>;
-
-export type IconRole = keyof typeof iconRoles;

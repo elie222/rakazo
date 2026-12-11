@@ -5,6 +5,7 @@ import type {
   ToolSearchHit,
 } from "@rakazo/adapter-kit";
 import { bestEffort } from "@rakazo/logging";
+import { appendPresetsOutsideCatalog } from "../../integrations/connect-app.js";
 import type { ToolSearchSource } from "./tool-search.js";
 
 /** Shorter words ("use", "the", "app") would match the start of too many app names. */
@@ -24,6 +25,8 @@ const words = (text: string) =>
 export function appCatalogSource(
   providers: readonly ManagedConnectorProvider[],
   context: AdapterContext,
+  connectable: (slug: string) => boolean = () => true,
+  fallbackEntries?: () => Promise<ConnectorCatalogItem[]>,
 ): ToolSearchSource {
   const catalog = async () => {
     const results = await Promise.all(
@@ -31,7 +34,7 @@ export function appCatalogSource(
         bestEffort(`app catalog ${provider.describe().id}`, provider.catalog(context)),
       ),
     );
-    const entries = results
+    const managedEntries = results
       .flatMap((result) => result ?? [])
       .map((entry) =>
         context.connectedConnections?.some(
@@ -42,6 +45,12 @@ export function appCatalogSource(
           ? { ...entry, connected: true }
           : entry,
       );
+    const extra = fallbackEntries
+      ? ((await bestEffort("mcp preset catalog", fallbackEntries())) ?? [])
+      : [];
+    const entries = appendPresetsOutsideCatalog(managedEntries, extra).filter((entry) =>
+      connectable(entry.slug),
+    );
     return { entries, incomplete: results.includes(undefined) };
   };
   return {

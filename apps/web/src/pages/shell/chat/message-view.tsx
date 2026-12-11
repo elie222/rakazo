@@ -13,11 +13,14 @@ import { consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
+  composerDraftKey,
   isPeerReceiptBlocks,
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
 } from "@rakazo/core";
+import { skippedImageLabel } from "@rakazo/i18n/image-skip";
+import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
@@ -39,6 +42,7 @@ import {
 } from "../../../components/messages/ToolActivityDisclosure";
 import { ToolQuestionCard } from "../../../components/messages/ToolQuestionCard";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
+import { PhoneCallCard } from "../../../components/phone-calls/PhoneCallCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import {
   isToolOnlyNarration,
@@ -46,6 +50,7 @@ import {
   shouldRenderToolCard,
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
+import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
@@ -99,6 +104,7 @@ export const MessageView = memo(function MessageView({
   onReleaseComputer,
   onOpenImportSetup,
   onOpenAgentImport,
+  onOpenApprovalSettings,
   rpc,
   showToolActivity,
   onReply,
@@ -156,6 +162,7 @@ export const MessageView = memo(function MessageView({
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
   /** Opens the agent import, for the option a first bot's opening question offers. */
   onOpenAgentImport?: () => void;
+  onOpenApprovalSettings?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
   showToolActivity: boolean;
   onReply: (message: ThreadMessage) => void;
@@ -239,6 +246,7 @@ export const MessageView = memo(function MessageView({
       onReply={onReply}
       onMarkUnread={onMarkUnread}
       markedUnread={markedUnread}
+      skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
       onReact={onReact}
       speech={
         voiceReady && !isLive && canReadAloud && message.role !== "user"
@@ -539,7 +547,17 @@ export const MessageView = memo(function MessageView({
               />
             );
           }
-          if (block.kind === "products") return <ProductsBlockView key={i} items={block.items} />;
+          if (block.kind === "products")
+            return (
+              <ProductsBlockView
+                key={i}
+                items={block.items}
+                onNotifyRestock={(item) => {
+                  const text = restockNotifyText(item);
+                  if (text) offerComposerText(composerDraftKey(artifactTarget), text);
+                }}
+              />
+            );
           if (block.kind === "chart") {
             return (
               <div key={i} className="flex justify-start">
@@ -621,22 +639,40 @@ export const MessageView = memo(function MessageView({
             const pictures: GalleryImage[] = run.map((next) => ({
               artifactId: next.artifactId,
               name: next.name,
+              mimeType: next.mimeType,
               target: artifactTarget,
+              threadId: message.threadId,
+              messageId: message.id,
             }));
             return (
               <div
                 key={i}
-                className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
+                className={cn(
+                  "flex flex-col gap-1",
+                  message.role === "user" ? "items-end" : "items-start",
+                )}
               >
                 {pictures.length === 1 ? (
                   <ArtifactImage
                     target={artifactTarget}
                     artifactId={block.artifactId}
                     name={block.name}
+                    threadId={message.threadId}
+                    messageId={message.id}
                   />
                 ) : (
                   <MessageImageRow images={pictures} />
                 )}
+                {run
+                  .filter((image) => image.skipModel)
+                  .map((image) => (
+                    <span
+                      key={image.artifactId}
+                      className="max-w-full wrap-anywhere text-label text-muted-foreground"
+                    >
+                      {skippedImageLabel(image.name)}
+                    </span>
+                  ))}
               </div>
             );
           }
@@ -742,6 +778,7 @@ export const MessageView = memo(function MessageView({
                     onDismiss={() => onAnswer(message, "", undefined, true)}
                     rpc={rpc}
                     onOpenAgentImport={onOpenAgentImport}
+                    onOpenApprovalSettings={onOpenApprovalSettings}
                   />
                 )}
                 {i === hoverAnchorIndex ? hoverActions : null}
@@ -756,6 +793,8 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
+          if (block.kind === "phone_call")
+            return <PhoneCallCard key={block.callId} block={block} />;
           if (block.kind === "computer") {
             return (
               <ComputerCard

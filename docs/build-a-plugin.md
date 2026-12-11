@@ -137,8 +137,10 @@ become skills that instruct the bot to call `run_subagent`.
 
 ## Compatibility and updates
 
-Rakazo also reads Agent Plugins 1.0.0 and legacy `.cursor-plugin/plugin.json` or
-`.grok-plugin/plugin.json` manifests. Legacy formats use `mcp.json` or `.mcp.json` and also
+Rakazo also reads Agent Plugins 1.0.0 and legacy `.cursor-plugin/plugin.json`,
+`.grok-plugin/plugin.json`, `.claude-plugin/plugin.json` (Claude Code) or
+`.codex-plugin/plugin.json` (Codex) manifests, in that order when a plugin ships more than
+one. Legacy formats use `mcp.json` or `.mcp.json` and also
 accept `http` as an alias for `streamable-http`. Component locations are fixed; manifest
 fields cannot relocate them.
 

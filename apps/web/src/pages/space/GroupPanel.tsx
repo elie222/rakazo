@@ -2,12 +2,13 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, Group } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, GROUP_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { BotAvatar, Button, Checkbox, Input, SectionHeading } from "@rakazo/ui-web";
-import { X } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
 import { DeleteItemDialog } from "../shell/create-delete-dialogs";
+import { PanelHeader, panelBodyFill } from "../shell/panel-header";
 
 function validSelection(name: string, selected: readonly string[]) {
   return (
@@ -175,52 +176,54 @@ export function CreateGroupForm({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="mb-4 flex items-center justify-between">
+    <>
+      <PanelHeader>
         <span className="text-body text-muted-foreground">
           <Trans>New group</Trans>
         </span>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           aria-label={t`Cancel new group`}
           onClick={onCancel}
           className="text-muted-foreground"
         >
           <X className="size-4.5" strokeWidth={1.75} />
         </Button>
-      </div>
-      {error ? (
-        <p role="alert" className="mb-3 text-body text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <label htmlFor={nameId} className="block text-body text-muted-foreground">
-        <Trans>Name</Trans>
-        <Input
-          id={nameId}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={t`Name this group`}
-          maxLength={GROUP_NAME_MAX_LENGTH}
-          className="mt-2"
+      </PanelHeader>
+      <div className={`flex ${panelBodyFill} min-h-0 flex-col`}>
+        {error ? (
+          <p role="alert" className="mb-3 text-body text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <label htmlFor={nameId} className="block text-body text-muted-foreground">
+          <Trans>Name</Trans>
+          <Input
+            id={nameId}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={t`Name this group`}
+            maxLength={GROUP_NAME_MAX_LENGTH}
+            className="mt-2"
+          />
+        </label>
+        <MemberPicker
+          bots={bots}
+          selected={selected}
+          onChange={setSelected}
+          onOpenBot={onOpenBot}
+          initiallyExpanded
         />
-      </label>
-      <MemberPicker
-        bots={bots}
-        selected={selected}
-        onChange={setSelected}
-        onOpenBot={onOpenBot}
-        initiallyExpanded
-      />
-      <Button
-        className="mt-5 w-full"
-        disabled={submitting || !validSelection(name, selected)}
-        onClick={() => void create()}
-      >
-        {submitting ? <Trans>Creating…</Trans> : <Trans>Create group</Trans>}
-      </Button>
-    </div>
+        <Button
+          className="mt-5 w-full"
+          disabled={submitting || !validSelection(name, selected)}
+          onClick={() => void create()}
+        >
+          {submitting ? <Trans>Creating…</Trans> : <Trans>Create group</Trans>}
+        </Button>
+      </div>
+    </>
   );
 }
 
@@ -312,68 +315,76 @@ export function GroupSettings({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="mb-4 flex items-center justify-between">
+    <>
+      <PanelHeader>
         <span className="text-body text-muted-foreground">
           <Trans>Group settings</Trans>
         </span>
         <Button
           variant="floating"
-          size="icon"
+          size="icon-lg"
           aria-label={t`Close panel`}
           disabled={saving}
           onClick={onClose}
         >
           <X className="size-4.5" strokeWidth={1.75} />
         </Button>
+      </PanelHeader>
+      <div className={`flex ${panelBodyFill} min-h-0 flex-col`}>
+        {error ? (
+          <p role="alert" className="mb-3 text-body text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <label htmlFor={nameId} className="block text-body text-muted-foreground">
+          <Trans>Name</Trans>
+          <Input
+            id={nameId}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={GROUP_NAME_MAX_LENGTH}
+            className="mt-2"
+          />
+        </label>
+        <MemberPicker
+          bots={bots}
+          selected={selected}
+          onChange={setSelected}
+          onOpenBot={onOpenBot}
+        />
+        <Button
+          className="mt-5 w-full"
+          disabled={saving || !validSelection(name, selected)}
+          onClick={() => void save()}
+        >
+          {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
+        </Button>
+        {pages ? (
+          <section className="mt-6">
+            <SectionHeading variant="label" className="mb-2">
+              <Trans>Pages</Trans>
+            </SectionHeading>
+            {pages}
+          </section>
+        ) : null}
+        <Button
+          variant="destructive-secondary"
+          className="mt-4 w-full"
+          disabled={saving}
+          onClick={() => setConfirmingDelete(true)}
+        >
+          <Trash2 data-icon="inline-start" />
+          <Trans>Delete group</Trans>
+        </Button>
+        {confirmingDelete ? (
+          <DeleteItemDialog
+            item={group}
+            noun="group"
+            onCancel={() => setConfirmingDelete(false)}
+            onConfirm={onRemove}
+          />
+        ) : null}
       </div>
-      {error ? (
-        <p role="alert" className="mb-3 text-body text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <label htmlFor={nameId} className="block text-body text-muted-foreground">
-        <Trans>Name</Trans>
-        <Input
-          id={nameId}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={GROUP_NAME_MAX_LENGTH}
-          className="mt-2"
-        />
-      </label>
-      <MemberPicker bots={bots} selected={selected} onChange={setSelected} onOpenBot={onOpenBot} />
-      <Button
-        className="mt-5 w-full"
-        disabled={saving || !validSelection(name, selected)}
-        onClick={() => void save()}
-      >
-        {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
-      </Button>
-      {pages ? (
-        <section className="mt-6">
-          <SectionHeading variant="label" className="mb-2">
-            <Trans>Pages</Trans>
-          </SectionHeading>
-          {pages}
-        </section>
-      ) : null}
-      <Button
-        variant="destructive"
-        className="mt-4 w-full"
-        disabled={saving}
-        onClick={() => setConfirmingDelete(true)}
-      >
-        <Trans>Delete group</Trans>
-      </Button>
-      {confirmingDelete ? (
-        <DeleteItemDialog
-          item={group}
-          noun="group"
-          onCancel={() => setConfirmingDelete(false)}
-          onConfirm={onRemove}
-        />
-      ) : null}
-    </div>
+    </>
   );
 }

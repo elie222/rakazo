@@ -260,6 +260,68 @@ test "deleting another Space names its bots, returns to the Spaces list and keep
   expect tree missing "open-space-s2"
   expect state picked == "b1"
 
+test "a Space retries loading bots for export"
+  answer fetch "https://rakazo.test/rpc/bots/list" with 503 {"error":"Unavailable"}
+  answer fetch "https://rakazo.test/rpc/groups/list" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2"
+  clock data
+  clock settle
+  scroll "space-export-retry"
+  expect text "space-export-load-error" == "Could not load bots for export."
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json":[{"id":"b3","name":"Project notes"}]}
+  tap "space-export-retry"
+  clock data
+  expect tree missing "space-export-load-error"
+  expect tree has "space-export-bots"
+
+test "a Space export keeps its chosen bots after an archive size refusal"
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json":[{"id":"b3","name":"Project notes"},{"id":"b4","name":"Project updates"}]}
+  answer fetch "https://rakazo.test/rpc/groups/list" with 200 {"json":[{"id":"g1","name":"Project team","members":[{"botId":"b3"},{"botId":"b4"}]}]}
+  answer fetch "https://rakazo.test/api/bots/export" method POST with 422 {"tooLarge":["Project notes"]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2"
+  clock data
+  clock settle
+  scroll "space-export-bots"
+  tap "space-export-bots"
+  clock settle
+  expect text "space-export-confirm" == "Export 2 bots"
+  tap "space-export-bot-b4"
+  expect text "space-export-confirm" == "Export 1 bot"
+  tap "space-export-confirm"
+  clock data
+  expect text "space-export-error" == "Too large to export: Project notes."
+  expect text "space-export-confirm" == "Export 1 bot"
+
+test "a prepared Space export waits for its download button"
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json":[{"id":"b3","name":"Project notes"}]}
+  answer fetch "https://rakazo.test/rpc/groups/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/api/bots/export" method POST with 200 {"token":"fixture-bot-export"}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2"
+  clock data
+  clock settle
+  scroll "space-export-bots"
+  tap "space-export-bots"
+  clock settle
+  tap "space-export-confirm"
+  clock data
+  expect text "space-export-download" == "Download ZIP"
+  expect tree missing "space-export-confirm"
+
 test "a new space is named from the create menu, given what it can use, and opened" on web, macos
   answer fetch "https://rakazo.test/rpc/spaces/create" with 200 {"json": {"id": "s3", "name": "Support"}}
   answer fetch "https://rakazo.test/rpc/availability/items" with 200 {"json": [{"kind": "skill", "id": "k1", "name": "Writing", "availability": {"allSpaces": true, "spaceIds": ["s1"]}}, {"kind": "mcpServer", "id": "m1", "name": "Docs", "availability": {"allSpaces": false, "spaceIds": ["s1"]}}]}
@@ -458,3 +520,29 @@ test "a new space whose choices fail to save can open as it is" on web, macos
   clock settle
   expect tree missing "new-space-screen"
   expect text "space-name" == "Support"
+
+test "A Space with custom voice opens its own provider and voice picker"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json":["voice"]}
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"speech-fixture","name":"Studio Speech","description":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"warm","speechModel":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[{"id":"warm","label":"Warm"},{"id":"clear","label":"Clear"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2"
+  clock data
+  clock settle
+  tap "space-open-voice"
+  clock data
+  clock settle
+  expect text "settings-title" == "Work voice"
+  expect text "voice-choice" == "warm"
+  answer fetch "https://rakazo.test/rpc/voice/setVoice" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"clear"}}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"clear","speechModel":"","transcribe":true}]}
+  type "voice-choice" "clear"
+  clock data
+  expect text "voice-choice" == "clear"

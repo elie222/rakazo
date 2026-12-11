@@ -149,6 +149,8 @@ describe.skipIf(!databaseAvailable)("bot deliberation eval through the product",
             reply: (turn as { reply: string }).reply,
           })),
         );
+        // The answer went back to the peer and left this chat; the peer's copy is the reply.
+        expect(evidence?.text).toBe((turns.at(-1) as { reply: string }).reply);
         expect(judge).toHaveBeenCalledOnce();
         expect(result.criteria).toContainEqual({ id: "semantic-outcome", pass: true });
       } finally {

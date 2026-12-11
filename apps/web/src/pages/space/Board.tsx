@@ -9,6 +9,7 @@ import {
   TICKET_TITLE_MAX_LENGTH,
   ticketInScope,
 } from "@rakazo/contracts";
+import { followStream } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   Button,
@@ -17,6 +18,11 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Empty,
+  EmptyContent,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
   Field,
   FieldGroup,
   FieldLabel,
@@ -27,15 +33,15 @@ import {
   toast,
 } from "@rakazo/ui-web";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, MessageCircle } from "lucide-react";
+import { ChevronLeft, MessageCircle, Plus, SquareKanban } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
+import { AskBotButton } from "../../components/spaces/AskBotButton";
 import { WindowChrome } from "../../components/WindowChrome";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { followStream } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
@@ -79,6 +85,7 @@ export function BoardPage() {
     : liveUnavailable
       ? t`Live board updates are unavailable.`
       : "";
+  const showEmpty = !error && ticketsQuery.isSuccess && tickets.length === 0;
   useEffect(
     () =>
       followStream(
@@ -127,7 +134,7 @@ export function BoardPage() {
             setParams(next, { replace: true });
           }}
           options={[
-            { value: "board", label: t`All on board` },
+            { value: "board", label: t`All tickets` },
             { value: "open", label: t`Open tickets` },
             { value: "archived", label: t`Archived` },
           ]}
@@ -149,13 +156,15 @@ export function BoardPage() {
                 { value: "table", label: t`Table` },
               ]}
             />
-            <Button
-              className="app-no-drag max-w-full whitespace-normal"
-              onClick={() => setSelectedId("new")}
-              disabled={bots.length === 0}
-            >
-              <Trans>New ticket</Trans>
-            </Button>
+            {!(showEmpty && scope === "board" && botsQuery.isSuccess) ? (
+              <Button
+                className="app-no-drag max-w-full whitespace-normal"
+                onClick={() => setSelectedId("new")}
+                disabled={bots.length === 0}
+              >
+                <Trans>New ticket</Trans>
+              </Button>
+            ) : null}
           </>
         ) : null}
       </header>
@@ -184,16 +193,59 @@ export function BoardPage() {
             onMove={(id, status) => change.run({ id, status })}
           />
         )}
-        {!error && (ticketsQuery.isPending || (ticketsQuery.isSuccess && tickets.length === 0)) ? (
-          <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-body text-muted-foreground">
-            {ticketsQuery.isPending ? (
-              <Spinner />
-            ) : scope === "board" ? (
-              <Trans>No tickets yet</Trans>
-            ) : (
-              <Trans>No matching tickets</Trans>
-            )}
-          </p>
+        {!error && ticketsQuery.isPending ? (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <Spinner />
+          </div>
+        ) : showEmpty ? (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+            <Empty className="pointer-events-auto max-w-md flex-none bg-background/90 backdrop-blur-xs">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <SquareKanban aria-hidden="true" />
+                </EmptyMedia>
+                <EmptyTitle>
+                  {scope === "board" ? (
+                    <Trans>No tickets yet</Trans>
+                  ) : (
+                    <Trans>No matching tickets</Trans>
+                  )}
+                </EmptyTitle>
+              </EmptyHeader>
+              <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+                {scope === "board" ? (
+                  bots.length > 0 ? (
+                    <>
+                      <Button onClick={() => setSelectedId("new")}>
+                        <Plus data-icon="inline-start" aria-hidden="true" />
+                        <Trans>New ticket</Trans>
+                      </Button>
+                      <AskBotButton
+                        bots={bots.filter((bot) => bot.conversationMode !== "private")}
+                        prompt={t`Create a ticket on the board for `}
+                      />
+                    </>
+                  ) : botsQuery.isSuccess ? (
+                    <Link to="/app/new" className={buttonVariants()}>
+                      <Trans>Create a bot</Trans>
+                    </Link>
+                  ) : null
+                ) : (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      const next = new URLSearchParams(params);
+                      next.delete("tickets");
+                      setSelectedId(null);
+                      setParams(next, { replace: true });
+                    }}
+                  >
+                    <Trans>Show all tickets</Trans>
+                  </Button>
+                )}
+              </EmptyContent>
+            </Empty>
+          </div>
         ) : null}
       </main>
       {creating || selected ? (
@@ -346,7 +398,7 @@ function TicketDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-[min(42rem,calc(100%_-_2rem))] sm:px-8">
         <DialogHeader>
           <DialogTitle>{ticket?.title ?? t`New ticket`}</DialogTitle>
         </DialogHeader>
@@ -387,6 +439,7 @@ function TicketDialog({
                   const value = event.target.value;
                   setDescription((draft) => editText(draft, savedDescription, value));
                 }}
+                className="min-h-32"
                 maxLength={TICKET_DESCRIPTION_MAX_LENGTH}
                 disabled={saving.pending}
               />
@@ -398,73 +451,75 @@ function TicketDialog({
                 </Button>
               </div>
             ) : null}
-            <Field>
-              <FieldLabel htmlFor={`${formId}-owner`}>
-                <Trans>Owner</Trans>
-              </FieldLabel>
-              <div className="flex items-center gap-2">
-                <OptionSelect
-                  id={`${formId}-owner`}
-                  className="min-w-0 flex-1"
-                  value={owner || null}
-                  onValueChange={(value) => {
-                    if (!ticket) setOwner(value);
-                    else if (value !== ticket.assigneeBotId)
-                      changeField({ id: ticket.id, assigneeBotId: value });
-                  }}
-                  disabled={busy}
-                  required={!ticket}
-                  options={bots.map((bot) => ({ value: bot.id, label: bot.name }))}
-                />
-                {ownerBot ? (
-                  <IconTooltip label={t`Chat with ${ownerBot.name}`}>
-                    <Link
-                      to={`/app/${ownerBot.id}`}
-                      aria-label={t`Chat with ${ownerBot.name}`}
-                      className={buttonVariants({
-                        variant: "ghost",
-                        size: "icon",
-                        className: "text-muted-foreground",
-                      })}
-                    >
-                      <MessageCircle />
-                    </Link>
-                  </IconTooltip>
-                ) : null}
-              </div>
-            </Field>
-            {ticket ? (
+            <div className={`grid gap-5 ${ticket ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
               <Field>
-                <FieldLabel htmlFor={`${formId}-status`}>
-                  <Trans>Status</Trans>
+                <FieldLabel htmlFor={`${formId}-owner`}>
+                  <Trans>Owner</Trans>
                 </FieldLabel>
-                <OptionSelect<TicketStatus>
-                  id={`${formId}-status`}
-                  value={ticket.status}
-                  onValueChange={(status) => {
-                    if (status !== ticket.status) changeField({ id: ticket.id, status });
+                <div className="flex items-center gap-2">
+                  <OptionSelect
+                    id={`${formId}-owner`}
+                    className="min-w-0 flex-1"
+                    value={owner || null}
+                    onValueChange={(value) => {
+                      if (!ticket) setOwner(value);
+                      else if (value !== ticket.assigneeBotId)
+                        changeField({ id: ticket.id, assigneeBotId: value });
+                    }}
+                    disabled={busy}
+                    required={!ticket}
+                    options={bots.map((bot) => ({ value: bot.id, label: bot.name }))}
+                  />
+                  {ownerBot ? (
+                    <IconTooltip label={t`Chat with ${ownerBot.name}`}>
+                      <Link
+                        to={`/app/${ownerBot.id}`}
+                        aria-label={t`Chat with ${ownerBot.name}`}
+                        className={buttonVariants({
+                          variant: "ghost",
+                          size: "icon",
+                          className: "text-muted-foreground",
+                        })}
+                      >
+                        <MessageCircle />
+                      </Link>
+                    </IconTooltip>
+                  ) : null}
+                </div>
+              </Field>
+              {ticket ? (
+                <Field>
+                  <FieldLabel htmlFor={`${formId}-status`}>
+                    <Trans>Status</Trans>
+                  </FieldLabel>
+                  <OptionSelect<TicketStatus>
+                    id={`${formId}-status`}
+                    value={ticket.status}
+                    onValueChange={(status) => {
+                      if (status !== ticket.status) changeField({ id: ticket.id, status });
+                    }}
+                    disabled={busy}
+                    options={TICKET_STATUSES.map((value) => ({ value, label: statuses[value] }))}
+                  />
+                </Field>
+              ) : null}
+              <Field>
+                <FieldLabel htmlFor={`${formId}-priority`}>
+                  <Trans>Priority</Trans>
+                </FieldLabel>
+                <OptionSelect<TicketPriority>
+                  id={`${formId}-priority`}
+                  value={priority}
+                  onValueChange={(value) => {
+                    if (!ticket) setPriority(value);
+                    else if (value !== ticket.priority)
+                      changeField({ id: ticket.id, priority: value });
                   }}
                   disabled={busy}
-                  options={TICKET_STATUSES.map((value) => ({ value, label: statuses[value] }))}
+                  options={TICKET_PRIORITIES.map((value) => ({ value, label: priorities[value] }))}
                 />
               </Field>
-            ) : null}
-            <Field>
-              <FieldLabel htmlFor={`${formId}-priority`}>
-                <Trans>Priority</Trans>
-              </FieldLabel>
-              <OptionSelect<TicketPriority>
-                id={`${formId}-priority`}
-                value={priority}
-                onValueChange={(value) => {
-                  if (!ticket) setPriority(value);
-                  else if (value !== ticket.priority)
-                    changeField({ id: ticket.id, priority: value });
-                }}
-                disabled={busy}
-                options={TICKET_PRIORITIES.map((value) => ({ value, label: priorities[value] }))}
-              />
-            </Field>
+            </div>
             {!ticket ? (
               <div className="flex justify-end">
                 <Button type="submit" disabled={busy || !title.trim() || !owner}>

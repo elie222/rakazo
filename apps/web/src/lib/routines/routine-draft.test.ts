@@ -1,17 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("@lingui/core/macro", () => ({
-  t: (strings: TemplateStringsArray) => strings.join(""),
-}));
-
 import type { Routine } from "@rakazo/contracts";
 import { ROUTINE_DEFAULT_NAME, ROUTINE_DEFAULT_PROMPT } from "@rakazo/core";
+import { describe, expect, it } from "vitest";
 import {
   draftStateFromRoutine,
   emptyRoutineDraftState,
   emptyWatchDraft,
+  eventFiltersFromDraft,
   routineDefaults,
   watchFromDraft,
+  withoutMessageTrigger,
 } from "./routine-draft";
 
 describe("watchFromDraft", () => {
@@ -72,6 +69,33 @@ it("saves an HTTPS watch with its URL and tracked fields", () => {
   ).toHaveProperty("error");
 });
 
+it("saves a restock watch with its page and its variant when given", () => {
+  const draft = {
+    ...emptyWatchDraft(),
+    kind: "restock" as const,
+    url: " https://shop.example.com/item ",
+    variant: " Blue / M ",
+    track: "id",
+  };
+  const saved = watchFromDraft(draft);
+  expect(saved).toEqual({
+    watch: {
+      kind: "restock",
+      url: "https://shop.example.com/item",
+      variant: "Blue / M",
+      everyMinutes: 15,
+      loud: false,
+    },
+  });
+  expect(watchFromDraft({ ...draft, variant: " " })).toEqual({
+    watch: { kind: "restock", url: "https://shop.example.com/item", everyMinutes: 15, loud: false },
+  });
+  expect(watchFromDraft({ ...draft, url: "http://shop.example.com/item" })).toHaveProperty("error");
+  expect(watchFromDraft({ ...draft, variant: "x".repeat(201) })).toEqual({
+    error: "Variant must be at most 200 characters",
+  });
+});
+
 it("leaves non-URL watch validation to the server, as other watch kinds do", () => {
   for (const invalid of [{ everyMinutes: 1 }, { track: "a,b,c,d,e,f" }]) {
     expect(
@@ -100,6 +124,7 @@ it("reads whether a routine runs in the chat", () => {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
+    eventFilters: {},
     modelProvider: null,
     modelId: null,
     thinkingLevel: null,
@@ -117,4 +142,59 @@ it("reads whether a routine runs in the chat", () => {
 
 it("gives a blank routine core's name and instruction, which native clients save", () => {
   expect(routineDefaults()).toEqual({ name: ROUTINE_DEFAULT_NAME, prompt: ROUTINE_DEFAULT_PROMPT });
+});
+
+it("reads each trigger's words as a comma list, keeping only the triggers it still has", () => {
+  const read = (webhook: string) =>
+    eventFiltersFromDraft({
+      eventContains: { webhook, chat: "invoice" },
+      savedEventFilters: {},
+      eventWhere: {},
+      webhookEnabled: true,
+      githubEnabled: false,
+      messageProvider: null,
+      emailSenders: null,
+      watch: null,
+    });
+  expect(read(" invoice, past due ,, invoice")).toEqual({
+    filters: { webhook: { contains: ["invoice", "past due"] } },
+    edited: true,
+  });
+  expect(read("")).toEqual({ filters: {}, edited: false });
+  expect(read("x".repeat(201))).toHaveProperty("error");
+  expect(read(Array.from({ length: 11 }, (_, index) => `word ${index}`).join(","))).toHaveProperty(
+    "error",
+  );
+});
+
+it("drops the chat condition with its trigger, so another chat app added after starts without it", () => {
+  const draft = {
+    ...emptyRoutineDraftState(),
+    messageProvider: "slack",
+    savedEventFilters: { chat: { contains: ["deploy"], where: { from: ["U123"] } } },
+  };
+  const swapped = { ...withoutMessageTrigger(draft), messageProvider: "teams" };
+  expect(eventFiltersFromDraft(swapped)).toEqual({ filters: {}, edited: true });
+});
+
+it("keeps a trigger's field conditions with its words, and sends the change when one is removed", () => {
+  const savedEventFilters = {
+    webhook: { contains: ["invoice"], where: { status: ["open"], "headers.x-kind": ["a"] } },
+  };
+  const read = (eventWhere: { webhook?: Record<string, string[]> }) =>
+    eventFiltersFromDraft({
+      eventContains: {},
+      savedEventFilters,
+      eventWhere,
+      webhookEnabled: true,
+      githubEnabled: false,
+      messageProvider: null,
+      emailSenders: null,
+      watch: null,
+    });
+  expect(read({})).toEqual({ filters: savedEventFilters, edited: false });
+  expect(read({ webhook: { status: ["open"] } })).toEqual({
+    filters: { webhook: { contains: ["invoice"], where: { status: ["open"] } } },
+    edited: true,
+  });
 });

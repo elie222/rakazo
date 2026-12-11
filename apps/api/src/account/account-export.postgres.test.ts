@@ -19,7 +19,7 @@ import {
   readAccountExport,
   runAsSystem,
 } from "@rakazo/db";
-import { unzipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mountAccountExportRoute } from "./account-export.js";
@@ -103,11 +103,11 @@ describePostgres("account export (PostgreSQL)", () => {
         data: { role: "owner" },
       });
 
-      const bot = (id: string, spaceId: string, userId: string) =>
+      const bot = (id: string, spaceId: string, userId: string, conversationMode = "shared") =>
         prisma.bot.create({
-          data: { id, spaceId, userId, name: id, color: "blue" },
+          data: { id, spaceId, userId, name: id, color: "blue", conversationMode },
         });
-      await bot(`mine-${suffix}`, ownedSpace, exporter);
+      await bot(`mine-${suffix}`, ownedSpace, exporter, "private");
       await bot(`mine-shared-${suffix}`, sharedSpace, exporter);
       await bot(`theirs-${suffix}`, sharedSpace, other);
       const thread = await prisma.thread.create({
@@ -299,7 +299,10 @@ describePostgres("account export (PostgreSQL)", () => {
     const app = new Hono();
     mountAccountExportRoute(app, {
       prisma,
-      auth: { consumeAccountExportToken: async (token) => (token === "good" ? exporter : null) },
+      auth: {
+        readAccountExportToken: async (token) => (token === "good" ? exporter : null),
+        spendAccountExportToken: async (token) => (token === "good" ? exporter : null),
+      },
       artifacts: { get: async (key) => new TextEncoder().encode(`bytes:${key}`) },
       home: { exportHome: async function* () {} },
     });
@@ -319,7 +322,10 @@ describePostgres("account export (PostgreSQL)", () => {
     const app = new Hono();
     mountAccountExportRoute(app, {
       prisma,
-      auth: { consumeAccountExportToken: async (token) => (token === "good" ? exporter : null) },
+      auth: {
+        readAccountExportToken: async (token) => (token === "good" ? exporter : null),
+        spendAccountExportToken: async (token) => (token === "good" ? exporter : null),
+      },
       artifacts: { get: async (key) => new TextEncoder().encode(`bytes:${key}`) },
       home: { exportHome: async function* () {} },
     });
@@ -477,7 +483,10 @@ describePostgres("account export (PostgreSQL)", () => {
     const exportApp = new Hono();
     mountAccountExportRoute(exportApp, {
       prisma,
-      auth: { consumeAccountExportToken: async (token) => token },
+      auth: {
+        readAccountExportToken: async (token) => token,
+        spendAccountExportToken: async (token) => token,
+      },
       artifacts: { get: async (key) => blobs.get(key) ?? new TextEncoder().encode(`bytes:${key}`) },
       home: { exportHome: async function* () {} },
     });
@@ -539,7 +548,7 @@ describePostgres("account export (PostgreSQL)", () => {
         return list.flatMap((record) => {
           switch (record.type) {
             case "bot":
-              return [`bot ${record.name} ${record.instructions}`];
+              return [`bot ${record.name} ${record.instructions} ${record.conversationMode}`];
             case "thread":
               // Every imported bot gets its thread; the fixture's bots were inserted without one.
               return record.historyCompactionSummary
@@ -583,6 +592,11 @@ describePostgres("account export (PostgreSQL)", () => {
         });
       };
 
+      expect(
+        records(archive, ownedSpace).flatMap((record) =>
+          record.type === "bot" ? [record.conversationMode] : [],
+        ),
+      ).toEqual(["private"]);
       const again = await download(importer);
       const imported = new Map(result.spaces.map((space) => [space.name, space.id]));
       expect(content(records(again, imported.get("Mine")!))).toEqual(
@@ -621,6 +635,212 @@ describePostgres("account export (PostgreSQL)", () => {
       });
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+  it("carries the exporter's own private chats and memory, and restores those with their bots", async () => {
+    const member = `export-private-member-${suffix}`;
+    const teammate = `export-private-teammate-${suffix}`;
+    const org = `export-private-org-${suffix}`;
+    const space = `export-private-space-${suffix}`;
+    const ownBot = `own-private-${suffix}`;
+    const teamBot = `team-private-${suffix}`;
+    const seeded = await runAsSystem("test fixture", async () => {
+      const now = new Date();
+      await prisma.user.createMany({
+        data: [member, teammate].map((id) => ({
+          id,
+          name: id,
+          email: `${id}@rakazo.test`,
+          emailVerified: false,
+        })),
+      });
+      await prisma.organization.create({ data: { id: org, name: org, slug: org, createdAt: now } });
+      await prisma.space.create({
+        data: { id: space, organizationId: org, name: "Private", isDefault: true },
+      });
+      await prisma.member.createMany({
+        data: [member, teammate].map((userId) => ({
+          id: `${org}-${userId}`,
+          organizationId: org,
+          userId,
+          role: userId === teammate ? "owner" : "member",
+          createdAt: now,
+        })),
+      });
+      for (const [id, userId] of [
+        [ownBot, member],
+        [teamBot, teammate],
+      ] as const)
+        await prisma.bot.create({
+          data: {
+            id,
+            spaceId: space,
+            userId,
+            name: id,
+            color: "blue",
+            conversationMode: "private",
+          },
+        });
+      const chat = async (userId: string, botId: string, text: string) => {
+        const thread = await prisma.thread.create({
+          data: { spaceId: space, userId, memberUserId: userId, memberBotId: botId },
+        });
+        await createThreadMessage(prisma, {
+          threadId: thread.id,
+          role: "user",
+          blocks: [{ kind: "text", text }],
+        });
+        return thread.id;
+      };
+      const memory = async (userId: string, botId: string, content: string, threadId?: string) => {
+        const document = await prisma.memberMemoryDocument.create({
+          data: { spaceId: space, botId, memberUserId: userId, path: "notes.md", content },
+        });
+        await prisma.memberMemoryRevision.create({
+          data: { documentId: document.id, revision: 1, content, sourceThreadId: threadId },
+        });
+      };
+      const ownChat = await chat(member, ownBot, "Own bot hears AMBER");
+      await chat(member, teamBot, "Team bot hears COBALT");
+      await chat(teammate, teamBot, "Teammate whispers VERMILION");
+      await chat(teammate, ownBot, "Teammate tells your bot OCHRE");
+      await memory(member, ownBot, "Own note AMBER", ownChat);
+      await memory(member, teamBot, "Team note COBALT");
+      await memory(teammate, teamBot, "Teammate note VERMILION");
+      await memory(teammate, ownBot, "Teammate note OCHRE");
+      return { ownChat };
+    });
+    const exportApp = new Hono();
+    mountAccountExportRoute(exportApp, {
+      prisma,
+      auth: {
+        readAccountExportToken: async (token) => token,
+        spendAccountExportToken: async (token) => token,
+      },
+      artifacts: { get: async () => new Uint8Array() },
+      home: { exportHome: async function* () {} },
+    });
+    const download = async (userId: string) =>
+      new Uint8Array(
+        await (await exportApp.request(`/api/account/export?token=${userId}`)).arrayBuffer(),
+      );
+    const recordsOf = (bytes: Uint8Array, spaceId: string) =>
+      new TextDecoder().decode(unzipSync(bytes)[accountExportPaths.records(spaceId)]);
+    const archive = await download(member);
+    const text = recordsOf(archive, space);
+    for (const word of ["AMBER", "COBALT"]) expect(text).toContain(word);
+    for (const word of ["VERMILION", "OCHRE"]) expect(text).not.toContain(word);
+    const records = text
+      .trimEnd()
+      .split("\n")
+      .map((line) => AccountExportRecordSchema.parse(JSON.parse(line)));
+    expect(
+      records.flatMap((record) =>
+        record.type === "thread" && record.memberBotId
+          ? [[record.memberBotId, record.memberBotName]]
+          : [],
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        [ownBot, ownBot],
+        [teamBot, teamBot],
+      ]),
+    );
+    expect(
+      records.find((record) => record.type === "member_memory_revision" && record.sourceThreadId),
+    ).toMatchObject({ sourceThreadId: seeded.ownChat });
+
+    const root = await mkdtemp(path.join(tmpdir(), "rakazo-account-private-"));
+    const noop = new Proxy({}, { get: () => async () => undefined });
+    const importArchive = (bytes: Uint8Array) =>
+      importAccount(
+        {
+          prisma,
+          artifacts: { put: async () => ({ id: "", hash: "" }), remove: async () => {} } as never,
+          home: new LocalAgentHomeStore(root),
+          sandbox: noop as SandboxProvider,
+          jobs: noop as JobPublisher,
+          memoryProviders: { resolve: async () => null },
+          dataDir: root,
+          maxArtifactBytes: 1024 * 1024,
+        },
+        {
+          userId: importer,
+          spaceId: importerSpace,
+          email: `${importer}@rakazo.test`,
+          isDeploymentOwner: false,
+        },
+        (async function* () {
+          yield bytes;
+        })(),
+      );
+    try {
+      const result = await importArchive(archive);
+      const importedSpace = result.spaces[0]!.id;
+      // The own bot's chat and memory come back as the importer's; the team bot's stay behind.
+      const restored = await runAsSystem("test check", () =>
+        prisma.thread.findMany({
+          where: { spaceId: importedSpace, memberUserId: { not: null } },
+          select: {
+            memberUserId: true,
+            memberBot: { select: { name: true, conversationMode: true } },
+            messages: { select: { blocks: true } },
+          },
+        }),
+      );
+      expect(restored).toEqual([
+        {
+          memberUserId: importer,
+          memberBot: { name: ownBot, conversationMode: "private" },
+          messages: [{ blocks: [{ kind: "text", text: "Own bot hears AMBER" }] }],
+        },
+      ]);
+      const again = recordsOf(await download(importer), importedSpace);
+      for (const word of ["Own bot hears AMBER", "Own note AMBER"]) expect(again).toContain(word);
+      expect(again).not.toContain("COBALT");
+
+      // A left-out chat still claims its ids, and naming another owner cannot shed its privacy.
+      const files = unzipSync(archive);
+      const tampered = (change: (records: AccountExportRecord[]) => void) => {
+        const rows = text
+          .trimEnd()
+          .split("\n")
+          .map((line) => JSON.parse(line) as AccountExportRecord);
+        change(rows);
+        const lines = `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`;
+        return zipSync({
+          ...files,
+          [accountExportPaths.records(space)]: new TextEncoder().encode(lines),
+        });
+      };
+      const leftOutChat = (rows: AccountExportRecord[]) =>
+        rows.find(
+          (row): row is Extract<AccountExportRecord, { type: "thread" }> =>
+            row.type === "thread" && row.memberBotId === teamBot,
+        )!;
+      const ownBotRecord = records.find((row) => row.type === "bot" && row.name === ownBot)!;
+      await expect(
+        importArchive(
+          tampered((rows) => {
+            leftOutChat(rows).helperBotId = ownBotRecord.id;
+          }),
+        ),
+      ).rejects.toThrow();
+      await expect(
+        importArchive(
+          tampered((rows) => {
+            const chat = leftOutChat(rows);
+            const message = rows.find((row) => row.type === "message" && row.threadId === chat.id)!;
+            message.id = chat.id;
+          }),
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await runAsSystem("test fixture", async () => {
+        await prisma.organization.deleteMany({ where: { id: org } });
+        await prisma.user.deleteMany({ where: { id: { in: [member, teammate] } } });
+      });
     }
   });
 });

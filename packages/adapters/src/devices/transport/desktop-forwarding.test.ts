@@ -1,3 +1,4 @@
+import { getLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { DesktopDeviceForwarder } from "./desktop-forwarding.js";
 
@@ -72,5 +73,17 @@ describe("the existing desktop forwarding wire format", () => {
     }
     expect(cancel).toHaveBeenCalledOnce();
     expect(body.locked).toBe(false);
+  });
+
+  it("logs a rejected disconnect without exposing the credential or response body", async () => {
+    const warn = vi.spyOn(getLogger(), "warn");
+    const send = vi.fn<typeof fetch>().mockResolvedValue(new Response("details", { status: 502 }));
+    const client = new DesktopDeviceForwarder("fixture-secret", send);
+    try {
+      await client.disconnect(address, route.deviceId);
+      expect(warn).toHaveBeenCalledWith("user device disconnect forward failed", { status: 502 });
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
