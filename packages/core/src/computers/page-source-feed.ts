@@ -23,6 +23,10 @@ export function createPageSourceFeed(now: () => number = Date.now) {
       reading += 1;
       lastAt = now();
     },
+    /** A read was discarded (page left or stopped); release its slot without changing failure state. */
+    cancel() {
+      reading = Math.max(0, reading - 1);
+    },
     end(error?: string) {
       reading = Math.max(0, reading - 1);
       if (error === undefined) {
@@ -108,16 +112,18 @@ export function createPageSourceFollower<Reading extends object>(options: {
               void options.read(id).then(
                 (result) => {
                   if (!options.current() || generation !== followGeneration) {
-                    feed.end();
+                    feed.cancel();
                     return;
                   }
                   feed.end(errorOf(result));
                   push(result);
                 },
                 () => {
-                  feed.end(
-                    options.current() && generation === followGeneration ? "failed" : undefined,
-                  );
+                  if (!options.current() || generation !== followGeneration) {
+                    feed.cancel();
+                    return;
+                  }
+                  feed.end("failed");
                 },
               );
             },

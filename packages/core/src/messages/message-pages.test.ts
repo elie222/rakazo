@@ -180,4 +180,19 @@ describe("thread windows", () => {
     expect(ids(merged.messages)).toEqual(["m11", "m12"]);
     expect(merged.olderCursor).toBe(11);
   });
+
+  it("keeps a pinned older window when a refresh moves the latest tail past a gap", () => {
+    const opened = openThreadWindow(latest(), page(25, 124));
+    const recent = page(400, 499);
+
+    const merged = mergeThreadHistory(opened.snapshot, recent, true, opened.newerCursor);
+
+    expect(merged.olderCursor).toBe(25);
+    expect(ids(threadWindowMessages(merged.messages, opened.newerCursor))).toEqual(
+      ids(range(25, 124)),
+    );
+    expect(ids(leaveThreadWindow(merged, opened.newerCursor).messages)).toEqual(
+      ids(range(400, 499)),
+    );
+  });
 });

@@ -89,6 +89,8 @@ interface LiveDevice {
   socket: UserDeviceSocket;
   pending: Map<string, FrameQueue>;
   alive: boolean;
+  /** Settles once this connection's initial DB upsert finishes or is skipped. */
+  recorded?: Promise<void>;
 }
 
 /** Why a device was revoked, as the device is told. */
@@ -103,8 +105,10 @@ function revokeReason(revokedBy: string | null): UserDeviceRevokeReason | undefi
 export class UserDeviceHub {
   readonly address: string;
   private readonly live = new Map<string, LiveDevice>();
-  /** Per-device queue so connection upserts and deletes never reorder in the DB. */
-  private readonly connectionWrites = new Map<string, Promise<void>>();
+  /** Per-device upsert chain so competing attaches never reorder in the DB. */
+  private readonly connectionUpserts = new Map<string, Promise<void>>();
+  /** In-flight connection deletes tracked so close() waits for cleanup to finish. */
+  private readonly connectionCleanups = new Set<Promise<void>>();
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   private readonly timer: ReturnType<typeof setInterval>;
   private closed = false;
@@ -215,7 +219,7 @@ export class UserDeviceHub {
       this.drop(entry, DISCONNECTED_MESSAGE);
     });
     const now = new Date();
-    await this.enqueueConnectionWrite(device.id, async () => {
+    const recorded = this.enqueueConnectionUpsert(device.id, async () => {
       if (this.closed || this.live.get(device.id) !== entry) return;
       await recordPairedDesktopConnection(this.deps.prisma, {
         deviceId: device.id,
@@ -224,6 +228,8 @@ export class UserDeviceHub {
         now,
       });
     });
+    entry.recorded = recorded;
+    await recorded;
     if (this.closed || this.live.get(device.id) !== entry) return connectionId;
     // A sign-out that revoked this device while it was connecting found no socket to close.
     const current = await readPairedDesktopConnectionSession(this.deps.prisma, device.id);
@@ -303,7 +309,7 @@ export class UserDeviceHub {
     for (const entry of entries)
       this.drop(entry, DISCONNECTED_MESSAGE, [1001, "Server restarting"]);
     this.wss.close();
-    await Promise.allSettled(this.connectionWrites.values());
+    await Promise.allSettled([...this.connectionUpserts.values(), ...this.connectionCleanups]);
     if (entries.length)
       await forgetPairedDesktopConnections(
         this.deps.prisma,
@@ -335,21 +341,28 @@ export class UserDeviceHub {
     } catch {
       entry.socket.terminate();
     }
-    void this.enqueueConnectionWrite(entry.device.id, async () => {
+    const forget = async () => {
       await forgetPairedDesktopConnection(this.deps.prisma, entry.connectionId);
-    }).catch((error) => getLogger().warn("user device connection cleanup failed", { error }));
+    };
+    const cleanup: Promise<void> = (entry.recorded ?? Promise.resolve())
+      .then(forget, forget)
+      .catch((error) => getLogger().warn("user device connection cleanup failed", { error }))
+      .finally(() => {
+        this.connectionCleanups.delete(cleanup);
+      });
+    this.connectionCleanups.add(cleanup);
   }
 
-  private enqueueConnectionWrite(deviceId: string, write: () => Promise<void>): Promise<void> {
-    const previous = this.connectionWrites.get(deviceId) ?? Promise.resolve();
+  private enqueueConnectionUpsert(deviceId: string, write: () => Promise<void>): Promise<void> {
+    const previous = this.connectionUpserts.get(deviceId) ?? Promise.resolve();
     const next = previous.then(write, write);
-    this.connectionWrites.set(deviceId, next);
+    this.connectionUpserts.set(deviceId, next);
     void next.then(
       () => {
-        if (this.connectionWrites.get(deviceId) === next) this.connectionWrites.delete(deviceId);
+        if (this.connectionUpserts.get(deviceId) === next) this.connectionUpserts.delete(deviceId);
       },
       () => {
-        if (this.connectionWrites.get(deviceId) === next) this.connectionWrites.delete(deviceId);
+        if (this.connectionUpserts.get(deviceId) === next) this.connectionUpserts.delete(deviceId);
       },
     );
     return next;

@@ -179,7 +179,14 @@ export function useThreadSync({
       pendingSave.current = null;
       // Paint fresh messages before flushing the snapshot to disk.
       const preserveHistory = expandedHistoryThread.current === next.threadId;
-      commitSnap(reconcileRefreshedThread(snapRef.current, next, null, preserveHistory).snapshot);
+      const windowCursor =
+        pinnedAroundRef.current?.threadId === next.threadId
+          ? pinnedAroundRef.current.newerCursor
+          : null;
+      commitSnap(
+        reconcileRefreshedThread(snapRef.current, next, null, preserveHistory, windowCursor)
+          .snapshot,
+      );
       setShowingSaved(false);
       writeSavedThread(scope, savedChatTarget(next), next);
     }

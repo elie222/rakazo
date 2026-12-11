@@ -160,4 +160,40 @@ describe("a page's live-source follower", () => {
     await Promise.resolve();
     expect(pushed).toEqual([]);
   });
+
+  it("does not clear a newer terminal stop when an older stale tick settles", async () => {
+    const frames: Array<(frame: { type: string; everySeconds?: number }) => void> = [];
+    const pending: Array<(reading: { value?: number; error?: string }) => void> = [];
+    const pushed: unknown[] = [];
+    const follower = createPageSourceFollower({
+      read: () =>
+        new Promise<{ value?: number; error?: string }>((resolve) => pending.push(resolve)),
+      follow: (_id, frame) => {
+        frames.push(frame);
+        return () => {};
+      },
+      current: () => true,
+      hidden: () => false,
+    });
+
+    const first = follower.read("sales", (reading) => pushed.push(reading));
+    pending.shift()!({ value: 1 });
+    await first;
+
+    // Start a tick on generation 0, then stop and restart with a terminal error.
+    frames[0]!({ type: "tick", everySeconds: 0 });
+    const staleTick = pending.shift()!;
+    follower.stop();
+
+    const restarted = follower.read("sales", (reading) => pushed.push(reading));
+    pending.shift()!({ error: "not_connected" });
+    await restarted;
+
+    // Resolving the old stale tick must not clear the terminal stop from the newer read.
+    staleTick({ value: 2 });
+    await Promise.resolve();
+    frames[1]!({ type: "tick", everySeconds: 0 });
+    expect(pending).toHaveLength(0);
+    expect(pushed).toEqual([]);
+  });
 });
