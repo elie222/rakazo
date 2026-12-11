@@ -13,6 +13,8 @@ import { bestEffort } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 
 const ONBOARDING_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+/** PR #8340 launch time: only accounts created after launch are eligible so rewards do not pay retroactively. */
+const ONBOARDING_CHECKLIST_LAUNCH_AT = new Date("2026-12-09T12:37:00.000Z");
 
 type OnboardingChecklistDeps = {
   prisma: PrismaClient;
@@ -40,12 +42,13 @@ export async function getOnboardingChecklist(
     }),
   ]);
 
-  // Only show and reward the checklist in the user's own default Space so invited teammates
-  // joining an established workspace cannot claim rewards for existing work.
+  // Only show and reward the checklist in the user's own default Space for accounts created
+  // after launch, so invited teammates and pre-launch users cannot claim retroactive rewards.
   const eligible = Boolean(
     user &&
       space?.isDefault &&
       space.createdByUserId === actor.userId &&
+      user.createdAt.getTime() >= ONBOARDING_CHECKLIST_LAUNCH_AT.getTime() &&
       now.getTime() - user.createdAt.getTime() <= ONBOARDING_WINDOW_MS,
   );
   if (!eligible) {

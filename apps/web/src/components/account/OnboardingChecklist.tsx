@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { OnboardingChecklistStepId } from "@rakazo/contracts";
+import { summarizeOnboardingChecklist } from "@rakazo/contracts";
 import { Button, cn } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
@@ -63,10 +64,9 @@ export function OnboardingChecklist({
   const data = checklist.data;
   if (dismissed || !data?.eligible || !data.steps.length) return null;
 
-  const completedCount = data.steps.filter((step) => step.completed).length;
-  const totalCount = data.steps.length;
-  const allDone = completedCount === totalCount;
-  const progressPercent = Math.round((completedCount / totalCount) * 100);
+  const { completedCount, totalCount, allDone, progressPercent } = summarizeOnboardingChecklist(
+    data.steps,
+  );
 
   function dismiss() {
     if (dismissedKey) writeFlag(dismissedKey, true);

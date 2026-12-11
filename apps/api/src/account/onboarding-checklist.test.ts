@@ -85,9 +85,27 @@ function makePrisma(options: {
 }
 
 describe("getOnboardingChecklist", () => {
+  it("returns ineligible for accounts created before the checklist launched", async () => {
+    const now = new Date("2026-12-11T12:00:00Z");
+    const { prisma, createdEntries } = makePrisma({
+      createdAt: new Date("2026-12-08T00:00:00Z"),
+      billingStatus: "active",
+      firstMessage: true,
+    });
+    const result = await getOnboardingChecklist({ prisma, billingEnabled: true }, actor, now);
+    expect(result).toEqual({
+      eligible: false,
+      creditsEnabled: false,
+      totalRewardCents: 0,
+      earnedRewardCents: 0,
+      steps: [],
+    });
+    expect(createdEntries).toEqual([]);
+  });
+
   it("returns ineligible for accounts older than 30 days", async () => {
-    const now = new Date("2026-12-09T12:00:00Z");
-    const { prisma } = makePrisma({ createdAt: new Date("2026-10-01T00:00:00Z") });
+    const now = new Date("2027-02-01T12:00:00Z");
+    const { prisma } = makePrisma({ createdAt: new Date("2026-12-10T00:00:00Z") });
     const result = await getOnboardingChecklist({ prisma, billingEnabled: true }, actor, now);
     expect(result).toEqual({
       eligible: false,
@@ -98,11 +116,11 @@ describe("getOnboardingChecklist", () => {
     });
   });
 
-  it("grants one-time Cloud rewards for completed milestones totaling $10", async () => {
-    const now = new Date("2026-12-09T12:00:00Z");
+  it("grants one-time Cloud rewards for completed milestones totaling $8", async () => {
+    const now = new Date("2026-12-11T12:00:00Z");
     const capture = vi.fn();
     const { prisma, createdEntries } = makePrisma({
-      createdAt: new Date("2026-12-08T00:00:00Z"),
+      createdAt: new Date("2026-12-10T00:00:00Z"),
       billingStatus: "active",
       firstMessage: true,
       connectedApp: true,
@@ -146,9 +164,9 @@ describe("getOnboardingChecklist", () => {
   });
 
   it("omits dollar rewards when billing is disabled", async () => {
-    const now = new Date("2026-12-09T12:00:00Z");
+    const now = new Date("2026-12-11T12:00:00Z");
     const { prisma, createdEntries } = makePrisma({
-      createdAt: new Date("2026-12-08T00:00:00Z"),
+      createdAt: new Date("2026-12-10T00:00:00Z"),
       firstMessage: true,
     });
     const result = await getOnboardingChecklist({ prisma, billingEnabled: false }, actor, now);
