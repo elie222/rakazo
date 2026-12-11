@@ -1,11 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
-import type { OnboardingChecklistStepId } from "@rakazo/contracts";
+import type {
+  OnboardingChecklist as OnboardingChecklistData,
+  OnboardingChecklistStepId,
+} from "@rakazo/contracts";
+import { summarizeOnboardingChecklist } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, usePathname } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -20,76 +24,84 @@ const RING_STROKE = 2.4;
 const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-type StoredChecklistState = {
-  userId: string;
+type ChecklistPrefs = {
   dismissed: boolean;
   expanded: boolean;
 };
 
+type StoredChecklistMap = Record<string, ChecklistPrefs>;
+
 let saving: Promise<void> = Promise.resolve();
-let memoryState: StoredChecklistState | null = null;
+let memoryMap: StoredChecklistMap = {};
 let memoryLoaded = false;
 
-async function loadChecklistState(): Promise<StoredChecklistState | null> {
+async function loadChecklistMap(): Promise<StoredChecklistMap> {
   await saving;
   try {
     const raw = await SecureStore.getItemAsync(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredChecklistState> | null;
-    if (typeof parsed?.userId !== "string") return null;
-    return {
-      userId: parsed.userId,
-      dismissed: Boolean(parsed.dismissed),
-      expanded: Boolean(parsed.expanded),
-    };
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const map: StoredChecklistMap = {};
+    // Support legacy single-account shape `{ userId, dismissed, expanded }`.
+    const legacy = parsed as Partial<{ userId: unknown; dismissed: unknown; expanded: unknown }>;
+    if (typeof legacy.userId === "string") {
+      map[legacy.userId] = {
+        dismissed: Boolean(legacy.dismissed),
+        expanded: Boolean(legacy.expanded),
+      };
+      return map;
+    }
+    for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!value || typeof value !== "object") continue;
+      const entry = value as Partial<ChecklistPrefs>;
+      map[id] = { dismissed: Boolean(entry.dismissed), expanded: Boolean(entry.expanded) };
+    }
+    return map;
   } catch {
-    return null;
+    return {};
   }
 }
 
-function saveChecklistState(state: StoredChecklistState) {
-  memoryState = state;
+function saveChecklistPrefs(userId: string, prefs: ChecklistPrefs): StoredChecklistMap {
+  memoryMap = { ...memoryMap, [userId]: prefs };
   memoryLoaded = true;
-  const value = JSON.stringify(state);
+  const value = JSON.stringify(memoryMap);
   saving = saving.then(() =>
     bestEffort("save onboarding checklist state", SecureStore.setItemAsync(STORAGE_KEY, value)),
   );
+  return memoryMap;
 }
 
-export function OnboardingChecklist({
+type OnboardingChecklistState = {
+  visible: boolean;
+  data: OnboardingChecklistData | undefined;
+  expanded: boolean;
+  layoutKey: string | undefined;
+  toggleExpanded: () => void;
+  dismiss: () => void;
+};
+
+export function useOnboardingChecklist({
   userId,
   enabled,
   refreshNonce = 0,
-  onLayoutChange,
-  onWriteMessage,
-  onOpenIntegrations,
-  onOpenRoutines,
-  onCreateBot,
 }: {
   userId: string | undefined;
   enabled: boolean;
   refreshNonce?: number;
-  onLayoutChange?: (key: string) => void;
-  onWriteMessage: () => void;
-  onOpenIntegrations: () => void;
-  onOpenRoutines: () => void;
-  onCreateBot: () => void;
-}) {
-  const { t } = useLingui();
-  const tokens = mobileTokens();
-  const styles = useThemedStyles(createStyles);
-
-  const [stored, setStored] = useState<StoredChecklistState | null>(() => memoryState);
+}): OnboardingChecklistState {
+  const [prefsMap, setPrefsMap] = useState<StoredChecklistMap>(() => memoryMap);
   const [loaded, setLoaded] = useState(() => memoryLoaded);
 
   useEffect(() => {
     if (memoryLoaded) return;
     let active = true;
-    void loadChecklistState().then((value) => {
-      memoryState = value;
+    void loadChecklistMap().then((map) => {
+      memoryMap = map;
       memoryLoaded = true;
       if (!active) return;
-      setStored(value);
+      setPrefsMap(map);
       setLoaded(true);
     });
     return () => {
@@ -97,8 +109,9 @@ export function OnboardingChecklist({
     };
   }, []);
 
-  const dismissed = Boolean(userId && stored?.userId === userId && stored.dismissed);
-  const expanded = Boolean(userId && stored?.userId === userId && stored.expanded);
+  const userPrefs = userId ? prefsMap[userId] : undefined;
+  const dismissed = Boolean(userPrefs?.dismissed);
+  const expanded = Boolean(userPrefs?.expanded);
   const queryEnabled = Boolean(userId && enabled && loaded && !dismissed);
 
   const checklist = useQuery(
@@ -120,6 +133,17 @@ export function OnboardingChecklist({
     }, [queryEnabled, refetch]),
   );
 
+  // In split view the inbox stays mounted beside the active route, so route changes
+  // in the adjacent pane also refresh checklist progress.
+  const pathname = usePathname();
+  const previousPathname = useRef(pathname);
+  useEffect(() => {
+    if (previousPathname.current !== pathname) {
+      previousPathname.current = pathname;
+      if (queryEnabled) void refetch();
+    }
+  }, [pathname, queryEnabled, refetch]);
+
   useEffect(() => {
     if (!queryEnabled || refreshNonce === 0) return;
     void refetch();
@@ -129,37 +153,47 @@ export function OnboardingChecklist({
   const visible = Boolean(queryEnabled && data?.eligible && data.steps.length > 0);
   const layoutKey = visible
     ? `${expanded ? "open" : "closed"}:${data?.steps.length ?? 0}`
-    : "hidden";
+    : undefined;
 
-  useEffect(() => {
-    onLayoutChange?.(layoutKey);
-  }, [layoutKey, onLayoutChange]);
+  const dismiss = useCallback(() => {
+    if (!userId) return;
+    hapticSelection();
+    setPrefsMap(saveChecklistPrefs(userId, { dismissed: true, expanded }));
+  }, [userId, expanded]);
 
+  const toggleExpanded = useCallback(() => {
+    if (!userId) return;
+    hapticSelection();
+    setPrefsMap(saveChecklistPrefs(userId, { dismissed: false, expanded: !expanded }));
+  }, [userId, expanded]);
+
+  return { visible, data, expanded, layoutKey, toggleExpanded, dismiss };
+}
+
+export function OnboardingChecklist({
+  checklist,
+  onWriteMessage,
+  onOpenIntegrations,
+  onOpenRoutines,
+  onCreateBot,
+}: {
+  checklist: OnboardingChecklistState;
+  onWriteMessage: () => void;
+  onOpenIntegrations: () => void;
+  onOpenRoutines: () => void;
+  onCreateBot: () => void;
+}) {
+  const { t } = useLingui();
+  const tokens = mobileTokens();
+  const styles = useThemedStyles(createStyles);
+
+  const { visible, data, expanded, toggleExpanded, dismiss } = checklist;
   if (!visible || !data) return null;
 
-  const completedCount = data.steps.filter((step) => step.completed).length;
-  const totalCount = data.steps.length;
-  const allDone = completedCount === totalCount;
-  const progress = completedCount / totalCount;
+  const { completedCount, totalCount, allDone, progress, nextStep } = summarizeOnboardingChecklist(
+    data.steps,
+  );
   const dashOffset = RING_CIRCUMFERENCE * (1 - progress);
-  const nextStep = data.steps.find((step) => !step.completed) ?? null;
-
-  function persist(next: { dismissed: boolean; expanded: boolean }) {
-    if (!userId) return;
-    const state: StoredChecklistState = { userId, ...next };
-    setStored(state);
-    saveChecklistState(state);
-  }
-
-  function dismiss() {
-    hapticSelection();
-    persist({ dismissed: true, expanded });
-  }
-
-  function toggleExpanded() {
-    hapticSelection();
-    persist({ dismissed: false, expanded: !expanded });
-  }
 
   const labels: Record<OnboardingChecklistStepId, string> = {
     first_message: t`Write a message`,

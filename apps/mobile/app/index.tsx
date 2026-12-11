@@ -43,7 +43,10 @@ import { CompactRowsContext, SelectedChatContext } from "../components/inbox/inb
 import { createInboxStyles } from "../components/inbox/inbox-styles";
 import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-toolbar";
 import { NativeInboxList } from "../components/inbox/native-inbox-list";
-import { OnboardingChecklist } from "../components/inbox/onboarding-checklist";
+import {
+  OnboardingChecklist,
+  useOnboardingChecklist,
+} from "../components/inbox/onboarding-checklist";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
 import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
@@ -208,7 +211,6 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const [spaceBusy, setSpaceBusy] = useState(false);
   const [spaceRecoveryId, setSpaceRecoveryId] = useState<string | null>(null);
   const [checklistRefreshNonce, setChecklistRefreshNonce] = useState(0);
-  const [checklistLayoutKey, setChecklistLayoutKey] = useState("hidden");
   const userId = me?.userId;
   const { collapsed, toggleCollapsed, loaded: collapsedLoaded } = useCollapsedSections(userId);
   // Collapsed sections and the view load before the inbox first renders, so neither jumps on launch.
@@ -772,6 +774,12 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     toggleCollapsed,
   });
 
+  const checklist = useOnboardingChecklist({
+    userId,
+    enabled: Boolean(ready && hasSession && !onShareSelect && !creatingFirstBot && billingReady),
+    refreshNonce: checklistRefreshNonce,
+  });
+
   if (!ready) {
     return (
       <View style={[styles.screen, styles.centered]}>
@@ -790,12 +798,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const showActivity = activityView && !showLoadFailure;
   const showPins = !onShareSelect && !activityView && !showLoadFailure && hasPinnedPages;
   const showChecklist =
-    !onShareSelect && !activityView && !showLoadFailure && !creatingFirstBot && billingReady;
-  const openFirstBot = () => {
-    const first = visible[0];
-    if (first) openBot(first);
-    else newBot();
-  };
+    !onShareSelect && !activityView && !showLoadFailure && !creatingFirstBot && checklist.visible;
   const rows = activityView || showLoadFailure ? [] : listData;
   const hasListHeader = Boolean(
     inlineError || spaceRecoveryId || showActivity || showPins || showChecklist,
@@ -816,13 +819,16 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
       {showPins ? <PinnedPagesSection enabled /> : null}
       {showChecklist ? (
         <OnboardingChecklist
-          userId={userId}
-          enabled={showChecklist}
-          refreshNonce={checklistRefreshNonce}
-          onLayoutChange={setChecklistLayoutKey}
-          onWriteMessage={openFirstBot}
+          checklist={checklist}
+          onWriteMessage={() => (visible[0] ? openBot(visible[0]) : newBot())}
           onOpenIntegrations={() => router.push("/integrations")}
-          onOpenRoutines={() => router.push("/routines")}
+          onOpenRoutines={() => {
+            const first = visible[0];
+            if (!first) return newBot();
+            void openMobileSpace(first.spaceId, () =>
+              router.push({ pathname: "/routines", params: { botId: first.id, name: first.name } }),
+            );
+          }}
           onCreateBot={() => newBot()}
         />
       ) : null}
@@ -908,7 +914,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
                     (!onShareSelect && (item.type === "bot" || item.type === "group"))
                   }
                   header={hasListHeader ? listHeader : null}
-                  headerKey={showChecklist ? checklistLayoutKey : undefined}
+                  headerKey={showChecklist ? checklist.layoutKey : undefined}
                   empty={listEmpty}
                   footer={listFooter}
                   sideInsets={inboxInsets}
