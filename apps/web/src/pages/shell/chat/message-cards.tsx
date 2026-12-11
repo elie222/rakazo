@@ -6,8 +6,8 @@ import {
   appConnectRequest,
   appConnectState,
   mcpPresetForBlock,
+  mcpPresetFormState,
   mcpPresetInstallInput,
-  presetAuth,
   waitForDeviceFlow,
   waitForSignIn,
 } from "@rakazo/core";
@@ -162,13 +162,17 @@ export function AppConnectCard({
   const [busy, setBusy] = useState(false);
   const [localStatus, setLocalStatus] = useState<"pending" | "connected">(block.status);
   const preset = mcpPresetForBlock(block);
-  const presetAuthMode = preset ? presetAuth(preset) : null;
-  const hasDeviceFlow = Boolean(preset?.deviceFlow);
-  const needsUrl = Boolean(preset && !preset.url);
-  const needsToken = !hasDeviceFlow && presetAuthMode === "bearer";
-  const needsForm = needsUrl || needsToken;
   const [endpointUrl, setEndpointUrl] = useState(preset?.defaultUrl ?? "");
   const [token, setToken] = useState("");
+  const {
+    authMode: presetAuthMode,
+    hasDeviceFlow,
+    needsUrl,
+    needsToken,
+    needsForm,
+    endpoint,
+    canSubmit,
+  } = mcpPresetFormState(preset, { endpointUrl, token });
   const [devicePrompt, setDevicePrompt] = useState<{
     userCode: string;
     verificationUri: string;
@@ -199,9 +203,7 @@ export function AppConnectCard({
 
   async function authorize() {
     if (!canAuthorize) return;
-    const endpoint = preset ? (preset.url ?? endpointUrl.trim()) : "";
-    if (preset && needsUrl && !endpoint) return;
-    if (preset && needsToken && !token.trim()) return;
+    if (preset && !canSubmit) return;
     connectionAttempt.current?.abort();
     const controller = new AbortController();
     connectionAttempt.current = controller;
@@ -412,10 +414,7 @@ export function AppConnectCard({
             ) : (
               <span />
             )}
-            <Button
-              type="submit"
-              disabled={busy || (needsUrl && !endpointUrl.trim()) || (needsToken && !token.trim())}
-            >
+            <Button type="submit" disabled={busy || !canSubmit}>
               {busy ? t`Connecting…` : t`Connect`}
             </Button>
           </div>

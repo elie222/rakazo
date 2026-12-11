@@ -6,8 +6,8 @@ import {
   appConnectRequest,
   appConnectState,
   mcpPresetForBlock,
+  mcpPresetFormState,
   mcpPresetInstallInput,
-  presetAuth,
   waitForDeviceFlow,
   waitForSignIn,
 } from "@rakazo/core";
@@ -83,13 +83,18 @@ export function AppConnectCard({
   const tokens = useMobileTokens();
   const [localStatus, setLocalStatus] = useState<"pending" | "connected">(block.status);
   const preset = mcpPresetForBlock(block);
-  const presetAuthMode = preset ? presetAuth(preset) : null;
-  const hasDeviceFlow = Boolean(preset?.deviceFlow);
-  const needsUrl = Boolean(preset && !preset.url);
-  const needsToken = !hasDeviceFlow && presetAuthMode === "bearer";
-  const needsForm = needsUrl || needsToken;
   const [endpointUrl, setEndpointUrl] = useState(preset?.defaultUrl ?? "");
   const [token, setToken] = useState("");
+  const {
+    authMode: presetAuthMode,
+    hasDeviceFlow,
+    needsUrl,
+    needsToken,
+    needsForm,
+    endpoint,
+    token: trimmedToken,
+    canSubmit,
+  } = mcpPresetFormState(preset, { endpointUrl, token });
   const [devicePrompt, setDevicePrompt] = useState<{
     userCode: string;
     verificationUri: string;
@@ -227,10 +232,8 @@ export function AppConnectCard({
 
   function authorize() {
     if (readOnly || !threadId || !canAuthorize) return;
-    const endpoint = preset ? (preset.url ?? endpointUrl.trim()) : "";
-    if (preset && needsUrl && !endpoint) return;
-    if (preset && needsToken && !token.trim()) return;
-    connect.run({ endpoint, credential: token.trim() });
+    if (preset && !canSubmit) return;
+    connect.run({ endpoint, credential: trimmedToken });
   }
 
   return (
@@ -356,7 +359,7 @@ export function AppConnectCard({
               accessibilityLabel={t`Connect ${ph({ name: block.name })}`}
               fill={false}
               busy={busy}
-              disabled={busy || (needsUrl && !endpointUrl.trim()) || (needsToken && !token.trim())}
+              disabled={busy || !canSubmit}
               onPress={authorize}
             />
           </View>
