@@ -134,11 +134,16 @@ function mount(initialEntry = "/app/collections/col-1") {
   };
 }
 
-function openListMenu(container: HTMLElement) {
-  const trigger = container.querySelector(
-    'button[aria-label="List options"]',
-  ) as HTMLButtonElement | null;
-  expect(trigger).toBeTruthy();
+async function openListMenu(container: HTMLElement) {
+  let trigger: HTMLButtonElement | null = null;
+  await act(async () => {
+    await vi.waitFor(() => {
+      trigger = container.querySelector(
+        'button[aria-label="List options"]',
+      ) as HTMLButtonElement | null;
+      expect(trigger).toBeTruthy();
+    });
+  });
   act(() => trigger!.click());
 }
 
@@ -168,7 +173,7 @@ it("deletes a CRM list after confirmation and redirects to the CRM index", async
   const view = mount();
   await act(flush);
 
-  openListMenu(view.container);
+  await openListMenu(view.container);
   const deleteItem = Array.from(document.body.querySelectorAll('[role="menuitem"]')).find((el) =>
     el.textContent?.includes("Delete list"),
   ) as HTMLElement | undefined;
@@ -205,7 +210,7 @@ it("does not redirect away when the user switches lists while a delete is in fli
   const view = mount("/app/collections/col-1");
   await act(flush);
 
-  openListMenu(view.container);
+  await openListMenu(view.container);
   const deleteItem = Array.from(document.body.querySelectorAll('[role="menuitem"]')).find((el) =>
     el.textContent?.includes("Delete list"),
   ) as HTMLElement | undefined;
@@ -234,7 +239,7 @@ it("omits Delete list from the menu for the system Calendar collection", async (
   await act(flush);
   await act(flush);
 
-  openListMenu(view.container);
+  await openListMenu(view.container);
   const menuItems = Array.from(document.body.querySelectorAll('[role="menuitem"]')).map(
     (el) => el.textContent?.trim() ?? "",
   );
