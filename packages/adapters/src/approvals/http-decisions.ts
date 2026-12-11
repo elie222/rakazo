@@ -38,16 +38,43 @@ export type DecisionHost = (typeof DECISION_HOSTS)[number];
 export const isDecisionHost = (value: string): value is DecisionHost =>
   (DECISION_HOSTS as readonly string[]).includes(value);
 
+const OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions";
+const TYPESAFE_DECISIONS_URL = "https://api.typesafe.ai/v1/systemone";
+
+/**
+ * The TypeSafe decisions endpoint. TYPESAFE_DECISIONS_URL points every TypeSafe call at another
+ * host that serves the same protocol, such as a regional or self-hosted one; it must be HTTPS.
+ */
+export function typesafeDecisionsUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const value = env.TYPESAFE_DECISIONS_URL?.trim();
+  if (!value) return TYPESAFE_DECISIONS_URL;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("TYPESAFE_DECISIONS_URL must be an absolute HTTPS URL");
+  }
+  if (url.protocol !== "https:")
+    throw new Error("TYPESAFE_DECISIONS_URL must be an absolute HTTPS URL");
+  if (url.username || url.password)
+    throw new Error("TYPESAFE_DECISIONS_URL must not contain credentials");
+  return url.href;
+}
+
 /** Two implementations of the same decision protocol; endpoint and auth never come from model output. */
 export class HttpDecisionProvider implements DecisionProvider {
+  private readonly url: string;
+
   constructor(
     private readonly provider: DecisionHost,
     private readonly options: DecisionProviderOptions,
+    env: NodeJS.ProcessEnv = process.env,
   ) {
     if (!options.apiKey.trim()) throw new DecisionProviderError("authentication");
     // Only OpenRouter can restrict routing; a host that cannot is never sent the request.
     if (options.zeroDataRetention && provider !== "openrouter")
       throw new DecisionProviderError("invalid");
+    this.url = provider === "openrouter" ? OPENROUTER_DECISIONS_URL : typesafeDecisionsUrl(env);
   }
 
   async decide(request: DecisionRequest, context: AdapterContext): Promise<DecisionResult> {
@@ -85,22 +112,17 @@ export class HttpDecisionProvider implements DecisionProvider {
     try {
       context.signal.throwIfAborted();
       sent = true;
-      const response = await (this.options.fetch ?? fetch)(
-        this.provider === "openrouter"
-          ? "https://openrouter.ai/api/alpha/decisions"
-          : "https://api.typesafe.ai/v1/systemone",
-        {
-          method: "POST",
-          redirect: "error",
-          signal: context.signal,
-          headers: {
-            Authorization: `Bearer ${this.options.apiKey}`,
-            Accept: "application/json",
-            "Content-Type": "application/json",
-          },
-          body,
+      const response = await (this.options.fetch ?? fetch)(this.url, {
+        method: "POST",
+        redirect: "error",
+        signal: context.signal,
+        headers: {
+          Authorization: `Bearer ${this.options.apiKey}`,
+          Accept: "application/json",
+          "Content-Type": "application/json",
         },
-      );
+        body,
+      });
       providerRequestId = response.headers.get("x-request-id")?.trim() || null;
       if (!response.ok) {
         if (response.status >= 400 && response.status < 500)
