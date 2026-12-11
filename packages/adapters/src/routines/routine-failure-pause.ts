@@ -95,7 +95,7 @@ export async function pauseRoutineAfterRepeatedFailures(
       if (!streak) return null;
       await tx.routine.update({
         where: { id: run.routineId },
-        data: { active: false, nextRunAt: null, failurePausedAt: now, failurePaused: true },
+        data: { active: false, nextRunAt: null, failurePausedAt: now },
       });
       return streak;
     }),
