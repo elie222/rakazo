@@ -260,6 +260,7 @@ async function followDelegation(
     select: { id: true },
   });
   if (!run) throw new IsolationError();
+  let lastProgress = 0;
   for await (const event of deps.events.follow(threadId, cursor, signal)) {
     if (signal.aborted) return;
     if (event.runId !== runId) continue;
@@ -273,6 +274,17 @@ async function followDelegation(
         return;
       }
       if (!signal.aborted) session.respond(id, "Open the chat to respond on screen.");
+    }
+    // Only narration shown in chat goes to the voice model. Tool arguments and outputs stay in the run.
+    if (
+      event.type === "thread.progress" &&
+      event.payload.activity === true &&
+      typeof event.payload.text === "string" &&
+      Date.now() - lastProgress >= 5000
+    ) {
+      await authorize();
+      if (!signal.aborted) session.respond(id, event.payload.text.slice(0, 500), true);
+      lastProgress = Date.now();
     }
     if (event.type === "run.cancelled" || event.type === "run.failed") {
       session.respond(

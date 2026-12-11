@@ -6,6 +6,7 @@ import type {
 import type { VoiceConversationEvent } from "@rakazo/contracts";
 import { VoiceConversationEventSchema } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
+import WebSocket from "ws";
 import { readVoiceJson, voiceRequestError } from "../../../voice/voice-http.js";
 
 const FAILURE = "The voice connection failed. Please reconnect.";
@@ -87,7 +88,6 @@ export async function openOpenAILiveSession(
   context: AdapterContext,
   apiRoot = "https://api.openai.com/v1",
 ): Promise<VoiceConversation> {
-  const { default: WebSocket } = await import("ws");
   const response = await fetch(`${apiRoot}/live/sessions`, {
     method: "POST",
     redirect: "error",

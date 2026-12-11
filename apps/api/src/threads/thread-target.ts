@@ -700,7 +700,7 @@ export async function sendThreadMessage(
             userId: true,
             modelProvider: true,
             modelId: true,
-            sourceMessage: { select: { clientNonce: true } },
+            sourceMessage: input.liveCallId ? { select: { clientNonce: true } } : false,
             modelPinned: true,
             thinkingLevel: true,
             routine: { select: { inChat: true } },
@@ -1256,7 +1256,7 @@ export async function sendThreadMessage(
       text: text?.trim() ?? "",
     }).catch((error) => getLogger().error("member message notification", error));
   }
-  if (releaseTakeover) {
+  if (releaseTakeover && !input.liveCallId) {
     for (const run of committed.runs) {
       if (steersMessageFrom(run, actor)) await releaseTakeover(run.id);
     }
