@@ -6,6 +6,7 @@ import {
   groupModelChoices,
   modelChoiceSearchText,
   modelMark,
+  providerMark,
 } from "@rakazo/core";
 import {
   Command,
@@ -23,7 +24,8 @@ import {
 } from "@rakazo/ui-web";
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
+import { ConnectionRail } from "../../../components/models/ConnectionRail";
 import { ModelMarkIcon } from "../../../components/models/ModelMarkIcon";
 import { TextOnlyMark } from "../../../components/models/TextOnlyMark";
 
@@ -88,6 +90,23 @@ export function ChatModelPicker({
     () => collapseOlderModels(groupModelChoices(visible, ""), value, expanded),
     [visible, value, expanded],
   );
+  // Only the bot settings row gets the connection rail; the message box keeps its short list.
+  const connections = sections.flatMap((section) =>
+    !compact && section.heading
+      ? [
+          {
+            name: section.heading,
+            values: section.data.map((choice) => choice.key),
+            mark:
+              sectionMark(section.data) ??
+              providerMark({ provider: section.data[0]?.provider ?? "", name: section.heading }),
+          },
+        ]
+      : [],
+  );
+  const [active, setActive] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const selected = choices.find((choice) => choice.key === value);
   const textOnly = selected?.images === false;
   const model = selectedLabel ?? selected?.label ?? t`Choose a model`;
@@ -95,6 +114,7 @@ export function ChatModelPicker({
   // A list closed by its owner (a keyboard shortcut) starts unfiltered next time too.
   if (!open && query) setQuery("");
   if (!open && expanded.size) setExpanded(new Set());
+  if (!open && active) setActive("");
 
   function openChange(next: boolean) {
     setOpen(next);
@@ -163,11 +183,23 @@ export function ChatModelPicker({
         >
           <Command
             shouldFilter={false}
+            value={active}
+            onValueChange={setActive}
             className={`h-auto min-h-0 max-h-(--available-height) rounded-none bg-popover *:data-[slot=command-input-wrapper]:shrink-0 ${sidePanel ? "sm:flex-1" : ""}`}
           >
+            <ConnectionRail
+              connections={connections}
+              active={active}
+              listRef={listRef}
+              onJump={(next) => {
+                setActive(next);
+                searchRef.current?.focus();
+              }}
+            />
             {showSearch ? (
               <ListSearchInput
                 command
+                inputRef={searchRef}
                 query={query}
                 setQuery={setQuery}
                 label={t`Search models`}
@@ -175,6 +207,7 @@ export function ChatModelPicker({
               />
             ) : null}
             <CommandList
+              ref={listRef}
               className={`min-h-0 flex-1 overflow-y-auto ${compact ? "max-h-[min(28rem,60vh)]" : "max-h-80"}`}
             >
               <CommandEmpty>
@@ -183,6 +216,7 @@ export function ChatModelPicker({
               {sections.map((section) => (
                 <CommandGroup
                   key={section.key}
+                  data-connection={section.heading}
                   heading={
                     section.heading ? (
                       <span className="flex items-center gap-1.5">

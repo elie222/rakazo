@@ -27,3 +27,8 @@ Nous Research, used under the MIT License:
   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
+
+Some model provider marks in packages/core/src/models/model-marks.ts come from
+Lobe Icons, https://github.com/lobehub/lobe-icons, Copyright (c) 2023 LobeHub,
+used under the MIT License, whose permission notice is quoted above. Each mark
+belongs to its maker.

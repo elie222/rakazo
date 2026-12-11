@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
 import { canonicalPiProviderId } from "@rakazo/contracts";
-import { modelCatalogSearchText, newestModelsFirst } from "@rakazo/core";
+import { modelCatalogSearchText, newestModelsFirst, providerMark } from "@rakazo/core";
 import {
   Command,
   CommandEmpty,
@@ -17,6 +17,7 @@ import {
 } from "@rakazo/ui-web";
 import type { ReactElement } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ConnectionRail } from "../../components/models/ConnectionRail";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 
 /** `baseUrl` presets an OpenAI-compatible server, such as a hosted preset. */
@@ -131,6 +132,20 @@ export function RoleModelPicker({
         option.creditOfferingId === current.creditOfferingId,
     );
   const currentValue = currentOption ? optionValue(currentOption) : undefined;
+  const connections = groups.map(([name, entries]) => ({
+    name,
+    values: entries.map(optionValue),
+    // A group offering several providers' models, like credits, is no one provider's connection.
+    mark: providerMark({
+      provider:
+        entries.some((option) => option.creditOfferingId) ||
+        new Set(entries.map((option) => canonicalPiProviderId(option.provider))).size > 1
+          ? ""
+          : entries[0]!.provider,
+      name,
+    }),
+  }));
+  const listRef = useRef<HTMLDivElement>(null);
   // The model in use is active when opened, else the first row, so Enter always picks something;
   // searching moves it to the first match.
   const [activeValue, setActiveValue] = useState("");
@@ -200,6 +215,15 @@ export function RoleModelPicker({
             setActiveValue(settled ? startValue : value);
           }}
         >
+          <ConnectionRail
+            connections={connections}
+            active={activeValue}
+            listRef={listRef}
+            onJump={(value) => {
+              setActiveValue(value);
+              searchRef.current?.focus();
+            }}
+          />
           {showSearch ? (
             <ListSearchInput
               command
@@ -210,7 +234,12 @@ export function RoleModelPicker({
               placeholder={t`Search`}
             />
           ) : null}
-          <CommandList label={t`Model options`} className="rk-scroll max-h-80">
+          <CommandList
+            ref={listRef}
+            label={t`Model options`}
+            // The row of marks takes its height from the list, so the popup fits where it did.
+            className={`rk-scroll ${connections.length > 1 ? "max-h-69" : "max-h-80"}`}
+          >
             <CommandEmpty>
               <Trans>No matching models</Trans>
             </CommandEmpty>
@@ -231,7 +260,7 @@ export function RoleModelPicker({
               </CommandGroup>
             ) : null}
             {groups.map(([name, entries]) => (
-              <CommandGroup key={name} heading={name}>
+              <CommandGroup key={name} heading={name} data-connection={name}>
                 {entries.map((option) => (
                   <CommandItem
                     key={optionValue(option)}
