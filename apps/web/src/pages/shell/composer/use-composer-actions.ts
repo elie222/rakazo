@@ -51,7 +51,7 @@ import { canPrepareImage } from "../../../lib/composer/prepare-image";
 import { uploadAttachment } from "../../../lib/composer/upload-attachment";
 import type { PageSession } from "../../../lib/pages/pages";
 import { requestBrowserNotificationPermission } from "../../../lib/platform/browser-notifications";
-import { useSave, useSpaceQueries } from "../../../lib/query/query";
+import { useQueryUserId, useSave, useSpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { selectedSpaceId } from "../../../lib/query/rpc";
 import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread-events";
@@ -161,7 +161,8 @@ export function useComposerActions({
       setPendingSends((current) => withoutDeliveredSends(current, activeMessages, activeThreadKey));
   }, [activeMessages, activeThreadKey, pendingSends]);
   // The open chat's transcript with its unconfirmed text sends shown last, or null with none.
-  const meId = bootstrapMe?.userId;
+  const sessionUserId = useQueryUserId();
+  const meId = bootstrapMe?.userId ?? sessionUserId ?? undefined;
   const pendingTranscript = useMemo(() => {
     if (!pendingSends.length || !activeSnapshot) return null;
     const { messages, threadId } = activeSnapshot;
@@ -488,7 +489,7 @@ export function useComposerActions({
     ) => {
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
-      if ((!initialBotTarget && !initialGroupTarget) || sending) return false;
+      if (!meId || (!initialBotTarget && !initialGroupTarget) || sending) return false;
       const selectionAtSend = chatSelection.current;
       const originStillOpen = () => chatSelection.current === selectionAtSend;
       const editsAtSend = draftEdits.current;
@@ -596,6 +597,7 @@ export function useComposerActions({
           if (plan.shouldRunRoutines) {
             await rpc.threads.sendWithRoutines({
               ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
+              expectedUserId: meId,
               clientNonce,
               routineIds: plan.routineIds,
             });
@@ -645,6 +647,7 @@ export function useComposerActions({
             uploadNonce,
             spaceId,
             groupTarget ? undefined : expectedThreadId,
+            meId,
           );
           uploaded.set(pending.file, artifact.id);
           artifactIds.push(artifact.id);
@@ -663,6 +666,7 @@ export function useComposerActions({
           replyQuotes: sentQuotes.length ? sentQuotes : undefined,
           fromPage: !reroutedToGroup && replyToMessageId ? true : undefined,
           expectedThreadId,
+          expectedUserId: meId,
         } as const;
         // The routines run in the same server operation as the message: both or neither.
         const sent = plan.shouldRunRoutines
@@ -731,6 +735,7 @@ export function useComposerActions({
       pageSession,
       clearSentReply,
       flushPendingBrowserNotifications,
+      meId,
       navigate,
       pendingAttachments,
       sending,

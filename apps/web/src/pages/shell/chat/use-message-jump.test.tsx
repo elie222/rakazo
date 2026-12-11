@@ -307,7 +307,7 @@ it("opens the hidden task instead of scheduling a scroll when jumping to a hidde
               [
                 "agent-hidden",
                 {
-                  agentId: "agent-hidden",
+                  id: "agent-hidden",
                   messageId: "msg-hidden-card",
                   cardMessageIds: ["msg-hidden-card"],
                 } as never,

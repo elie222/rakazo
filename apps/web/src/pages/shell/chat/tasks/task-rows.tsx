@@ -1,21 +1,12 @@
 import { Plural, Trans } from "@lingui/react/macro";
-import type { HelperBlock, TaskThread, TaskThreadState } from "@rakazo/core";
-import { taskDisplayState, taskThreadState } from "@rakazo/core";
+import type { TaskThread, TaskThreadState } from "@rakazo/core";
+import { taskDisplayState } from "@rakazo/core";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { useTaskThreads } from "./task-model";
 import { StateLabel, stateTone } from "./task-parts";
-
-/** The task's latest state, whichever of its cards this line sits on. */
-function rowState(block: HelperBlock, threads: ReturnType<typeof useTaskThreads>): TaskThreadState {
-  const task = threads?.tasks.get(block.agentId);
-  return taskDisplayState(
-    task ?? { agentId: block.agentId, run: taskThreadState(block) },
-    threads?.resolved ?? new Set(),
-  );
-}
 
 // A shared line remembers it was opened while its cards are replaced by their saved messages.
 const openClusters = new Set<string>();
@@ -25,29 +16,26 @@ const openClusters = new Set<string>();
  * its state in a muted word. Only a question waiting on the reader takes a colour. Tasks one
  * message started share a line, and a stopped task leaves the chat.
  */
-export function TaskThreadRow({ block }: { block: HelperBlock }) {
+export function TaskThreadRow({ task }: { task: TaskThread }) {
   const threads = useTaskThreads();
-  const lead = threads?.layout.lead.get(block.agentId);
-  const cluster = threads?.layout.clusters.get(block.agentId);
-  if (threads && (threads.tasks.get(block.agentId)?.run ?? taskThreadState(block)) === "stopped") {
-    return null;
-  }
-  if (lead && lead !== block.agentId) return null;
-  if (cluster) return <TaskCluster lead={block.agentId} tasks={cluster} />;
-  return <TaskLine block={block} />;
+  const lead = threads?.layout.lead.get(task.id);
+  const cluster = threads?.layout.clusters.get(task.id);
+  if (task.run === "stopped" || (lead && lead !== task.id)) return null;
+  if (cluster) return <TaskCluster lead={task.id} tasks={cluster} />;
+  return <TaskLine task={task} />;
 }
 
-function TaskLine({ block, className }: { block: HelperBlock; className?: string }) {
+function TaskLine({ task, className }: { task: TaskThread; className?: string }) {
   const threads = useTaskThreads();
-  const state = rowState(block, threads);
-  const selected = threads?.selectedId === block.agentId;
+  const state = taskDisplayState(task, threads?.resolved ?? new Set());
+  const selected = threads?.selectedId === task.id;
   return (
     <div data-testid="task-thread" className={cn("flex min-w-0", className)}>
       <button
         type="button"
         data-testid="task-thread-row"
         aria-pressed={selected}
-        onClick={() => threads?.open(block.agentId)}
+        onClick={() => threads?.open(task.id)}
         className={cn(
           "group/row relative flex max-w-full min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-4 py-0.5 text-start text-body text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
           selected && "text-foreground",
@@ -55,7 +43,7 @@ function TaskLine({ block, className }: { block: HelperBlock; className?: string
       >
         <Elbow />
         <span className="min-w-0 truncate" dir="auto">
-          {block.name}
+          {task.block.name}
         </span>
         <span
           data-testid="task-thread-state"
@@ -121,7 +109,7 @@ function TaskCluster({ lead, tasks }: { lead: string; tasks: readonly TaskThread
   const first = tasks[0];
   const key = first?.root ? `${first.root.id}\n${first.botId ?? ""}` : lead;
   const [open, setOpen] = useState(() => openClusters.has(key));
-  const states = tasks.map((task) => rowState(task.block, threads));
+  const states = tasks.map((task) => taskDisplayState(task, threads?.resolved ?? new Set()));
   return (
     <div data-testid="task-cluster" className="flex min-w-0 flex-col">
       <button
@@ -154,7 +142,7 @@ function TaskCluster({ lead, tasks }: { lead: string; tasks: readonly TaskThread
       {open ? (
         <div className="flex flex-col pt-0.5">
           {tasks.map((task) => (
-            <TaskLine key={task.agentId} block={task.block} className="ps-3" />
+            <TaskLine key={task.id} task={task} className="ps-3" />
           ))}
         </div>
       ) : null}

@@ -18,8 +18,9 @@ const RESOLVED_KEY_PREFIX = "rakazo:resolved-tasks";
 function resolvedStorageKey(
   userId: string | undefined,
   spaceId: string | null | undefined,
+  chatKey: string,
 ): string {
-  return `${RESOLVED_KEY_PREFIX}:${userId ?? "anon"}:${spaceId ?? "default"}`;
+  return `${RESOLVED_KEY_PREFIX}:${userId ?? "anon"}:${spaceId ?? "default"}:${chatKey}`;
 }
 
 function readResolved(key: string): Set<string> {
@@ -43,14 +44,15 @@ function writeResolved(key: string, ids: ReadonlySet<string>): void {
 }
 
 /**
- * Tasks the signed-in reader marked done in this Space. Each toggle reads the latest storage
+ * Tasks the signed-in reader marked done in this chat. Each toggle reads the latest storage
  * snapshot and changes only that one task, so open tabs never overwrite each other's decisions.
  */
 export function useResolvedTasks(
   userId: string | undefined,
   spaceId: string | null | undefined,
-): [ReadonlySet<string>, (agentId: string) => void] {
-  const key = resolvedStorageKey(userId, spaceId);
+  chatKey: string,
+): [ReadonlySet<string>, (taskId: string) => void] {
+  const key = resolvedStorageKey(userId, spaceId, chatKey);
   const [resolved, setResolved] = useState<ReadonlySet<string>>(() => readResolved(key));
 
   useEffect(() => {
@@ -62,10 +64,10 @@ export function useResolvedTasks(
   });
 
   const toggle = useCallback(
-    (agentId: string) => {
+    (taskId: string) => {
       const latest = readResolved(key);
-      if (latest.has(agentId)) latest.delete(agentId);
-      else latest.add(agentId);
+      if (latest.has(taskId)) latest.delete(taskId);
+      else latest.add(taskId);
       writeResolved(key, latest);
       setResolved(latest);
     },
@@ -76,7 +78,7 @@ export function useResolvedTasks(
 }
 
 export type TaskThreadsValue = {
-  open: (agentId: string) => void;
+  open: (taskId: string) => void;
   selectedId: string | null;
   resolved: ReadonlySet<string>;
   tasks: ReadonlyMap<string, TaskThread>;

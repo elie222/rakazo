@@ -75,7 +75,9 @@ export function useThreadState(streamResponses: boolean) {
   function clearOpenThread() {
     resetHistory();
     updateSnapshot((current) =>
-      current ? { ...current, messages: [], olderCursor: null, run: null } : current,
+      current
+        ? { ...current, messages: [], activeTaskMessages: [], olderCursor: null, run: null }
+        : current,
     );
   }
 

@@ -776,8 +776,8 @@ export async function findTextAnswerableAsk(
   return found && isTextAnswerableAsk(found.pendingAsk) ? found : null;
 }
 
-/** A waiting run's card that typed text can answer, with the message row that stores it. */
-export type TextAnswerableAsk = NonNullable<Awaited<ReturnType<typeof findTextAnswerableAsk>>>;
+/** A waiting run's question or approval, with the message row that stores it. */
+export type PendingAskMessage = NonNullable<Awaited<ReturnType<typeof findPendingAsk>>>;
 
 /**
  * True for a bot card that only asks a typed question of another group member. Plain messages

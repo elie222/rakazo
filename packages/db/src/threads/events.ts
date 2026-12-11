@@ -961,6 +961,7 @@ async function finalizeRunOnce(
         threadId: input.threadId,
         role: "bot",
         blocks: replyBlocks,
+        linkTaskReply: true,
         toolHistory,
         botId: input.botId,
         runId: input.runId,
@@ -974,7 +975,12 @@ async function finalizeRunOnce(
         botId: input.botId,
         type: "thread.message.created",
         runId: input.runId,
-        payload: { messageId: message.id, role: "bot", blocks: replyBlocks },
+        payload: {
+          messageId: message.id,
+          role: "bot",
+          blocks: replyBlocks,
+          ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
+        },
       });
       firstResponse = response.firstResponse;
     }

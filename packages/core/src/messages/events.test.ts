@@ -5,6 +5,7 @@ import {
   modelFallbackFailure,
   normalizeRunError,
 } from "../runs/run-error.js";
+import { liveHelperMessageId } from "../threads/helper-tasks.js";
 import {
   appendTextSegment,
   appendToolCallSegment,
@@ -1227,11 +1228,15 @@ describe("stale helper projection", () => {
       { ...base, seq: 3, type: "run.started", payload: {} },
       { ...base, seq: 4, type: "thread.subagent", payload: { ...helper, agentId: "resumed" } },
     ]);
-    expect(next.find((m) => m.id === "subagent:helper")?.blocks[0]).toMatchObject({
+    expect(
+      next.find((m) => m.id === liveHelperMessageId("helper", "run-1"))?.blocks[0],
+    ).toMatchObject({
       status: "failed",
       result: "stopped",
     });
-    expect(next.find((m) => m.id === "subagent:resumed")?.blocks[0]).toMatchObject({
+    expect(
+      next.find((m) => m.id === liveHelperMessageId("resumed", "run-1"))?.blocks[0],
+    ).toMatchObject({
       status: "running",
     });
   });

@@ -425,7 +425,7 @@ it("sends a settings Undo through the chat's space client", async () => {
   expect(spaceRpc.bots.update).toHaveBeenCalledTimes(1);
 });
 
-it("stops a background helper from its saved running card, never a turn's live one", () => {
+it("stops a background helper from its saved running card, never a turn's live one", async () => {
   const spaceRpc = { threads: { stopHelper: vi.fn(async () => ({ ok: true })) } };
   const helper = (id: string): ThreadMessage => ({
     id,
@@ -441,7 +441,7 @@ it("stops a background helper from its saved running card, never a turn's live o
   renderView("bot", [], { message: helper("subagent:live"), rpc: spaceRpc as never });
   expect(stopButton()).toBeUndefined();
   renderView("bot", [], { message: helper("card-1"), rpc: spaceRpc as never });
-  act(() => stopButton()?.click());
+  await act(async () => stopButton()?.click());
   expect(spaceRpc.threads.stopHelper).toHaveBeenCalledExactlyOnceWith({
     botId: "bot-1",
     messageId: "card-1",

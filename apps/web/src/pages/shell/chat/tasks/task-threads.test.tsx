@@ -3,9 +3,8 @@ import type { ThreadMessage } from "@rakazo/contracts";
 import { chatTaskLayout, collectTaskThreads } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { act } from "react";
-import type { Root } from "react-dom/client";
-import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createQueryRoot } from "../../../../lib/query/query-root.test-support";
 import { appendTaskDraftText, clearTaskDraft } from "./task-drafts";
 import { hiddenTaskFor, TaskThreadsContext, useResolvedTasks } from "./task-model";
 import { ReplyBox } from "./task-reply-box";
@@ -13,7 +12,7 @@ import { TaskThreadRow } from "./task-rows";
 import { TaskThreadsPanel } from "./task-threads-panel";
 
 let container: HTMLDivElement;
-let root: Root;
+let root: ReturnType<typeof createQueryRoot>;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -26,7 +25,7 @@ beforeEach(() => {
   localStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
-  root = createRoot(container);
+  root = createQueryRoot(container);
 });
 
 afterEach(() => {
@@ -88,6 +87,11 @@ describe("TaskThreadsPanel and TaskThreadRow", () => {
         ],
         { botId: "b2" },
       ),
+      msg("m4", "user", [{ kind: "text", text: "What happened?" }], { replyToMessageId: "m2" }),
+      msg("m5", "bot", [{ kind: "text", text: "The **server** timed out." }], {
+        botId: "b1",
+        replyToMessageId: "m4",
+      }),
     ];
     const tasks = collectTaskThreads(messages);
     let selected: string | null = null;
@@ -130,6 +134,9 @@ describe("TaskThreadsPanel and TaskThreadRow", () => {
     expect(container.querySelector('[data-testid="task-thread-body"]')?.textContent).toContain(
       "Timed out",
     );
+    const detail = container.querySelector('[data-testid="task-thread-detail"]')!;
+    expect(detail.textContent).toContain("What happened?");
+    expect(detail.querySelector("strong")?.textContent).toBe("server");
     const resolveBtn = container.querySelector<HTMLButtonElement>(
       '[data-testid="task-thread-resolve"]',
     )!;
@@ -158,7 +165,7 @@ describe("TaskThreadsPanel and TaskThreadRow", () => {
       msg("m3", "bot", [
         {
           kind: "subagent",
-          agentId: "a2",
+          agentId: "a1",
           name: "Second",
           task: "2",
           status: "running",
@@ -173,17 +180,17 @@ describe("TaskThreadsPanel and TaskThreadRow", () => {
       open,
       selectedId: null,
       resolved: new Set<string>(),
-      tasks: new Map(tasks.map((t) => [t.agentId, t])),
+      tasks: new Map(tasks.map((t) => [t.id, t])),
       layout,
     };
 
-    expect(hiddenTaskFor(ctx, "m3")?.agentId).toBe("a2");
+    expect(hiddenTaskFor(ctx, "m3")).toBe(tasks[1]);
     expect(hiddenTaskFor(ctx, "m2")).toBeUndefined();
 
     act(() =>
       root.render(
         <TaskThreadsContext value={ctx}>
-          <TaskThreadRow block={tasks[0]!.block} />
+          <TaskThreadRow task={tasks[0]!} />
         </TaskThreadsContext>,
       ),
     );
@@ -197,7 +204,7 @@ describe("TaskThreadsPanel and TaskThreadRow", () => {
     ];
     expect(rows).toHaveLength(2);
     act(() => rows[1]!.click());
-    expect(open).toHaveBeenCalledWith("a2");
+    expect(open).toHaveBeenCalledWith(tasks[1]!.id);
   });
 });
 
@@ -206,15 +213,18 @@ describe("useResolvedTasks multi-tab and multi-account safety", () => {
     let toggleA!: (id: string) => void;
     let resolvedA: ReadonlySet<string> = new Set();
     let resolvedB: ReadonlySet<string> = new Set();
+    let otherChat: ReadonlySet<string> = new Set();
 
     function Probe({
       userId,
+      chatKey = "chat-1",
       onUpdate,
     }: {
       userId: string;
+      chatKey?: string;
       onUpdate: (r: ReadonlySet<string>, t: (id: string) => void) => void;
     }) {
-      const [r, t] = useResolvedTasks(userId, "space-1");
+      const [r, t] = useResolvedTasks(userId, "space-1", chatKey);
       onUpdate(r, t);
       return null;
     }
@@ -235,16 +245,24 @@ describe("useResolvedTasks multi-tab and multi-account safety", () => {
               resolvedB = r;
             }}
           />
+          <Probe
+            userId="user-a"
+            chatKey="chat-2"
+            onUpdate={(r) => {
+              otherChat = r;
+            }}
+          />
         </>,
       ),
     );
 
     // Simulate another tab for user-a marking task-1 done directly in localStorage.
-    localStorage.setItem("rakazo:resolved-tasks:user-a:space-1", JSON.stringify(["task-1"]));
+    localStorage.setItem("rakazo:resolved-tasks:user-a:space-1:chat-1", JSON.stringify(["task-1"]));
     act(() => toggleA("task-2"));
 
     expect([...resolvedA].sort()).toEqual(["task-1", "task-2"]);
     expect([...resolvedB]).toEqual([]);
+    expect([...otherChat]).toEqual([]);
   });
 });
 
@@ -310,7 +328,7 @@ describe("ReplyBox draft store guarantees", () => {
     expect(container.querySelector<HTMLInputElement>("input[type='text']")!.value).toBe(
       "dictated while away",
     );
-    clearTaskDraft(keyChatA);
+    act(() => clearTaskDraft(keyChatA));
   });
 
   it("offers Send as file when the server returns an image confirmation refusal", async () => {

@@ -1,11 +1,14 @@
 import { newClientId } from "@rakazo/core";
 import { useSyncExternalStore } from "react";
 
-type TaskDraft = {
+type DraftContents = {
   text: string;
   files: File[];
   nonce: string;
-  sending: boolean;
+};
+
+type TaskDraft = DraftContents & {
+  sending: DraftContents | null;
   imageRefusal: string | null;
 };
 
@@ -13,7 +16,7 @@ const EMPTY_DRAFT: TaskDraft = {
   text: "",
   files: [],
   nonce: "",
-  sending: false,
+  sending: null,
   imageRefusal: null,
 };
 
@@ -106,30 +109,35 @@ export function removeTaskDraftFile(key: string, index: number): void {
   });
 }
 
-/** Ensures a draft has a stable send nonce before submitting and marks it in flight. */
-export function beginTaskDraftSend(key: string): TaskDraft {
+/** New input belongs to the next message even while the submitted draft is in flight. */
+export function beginTaskDraftSend(key: string): DraftContents | null {
   const current = getTaskDraft(key);
-  const next: TaskDraft = {
-    ...current,
-    nonce: current.nonce || newClientId(),
-    sending: true,
-    imageRefusal: null,
-  };
-  updateDraft(key, next);
-  return next;
+  if (current.sending || (!current.text.trim() && !current.files.length)) return null;
+  const submitted = { text: current.text, files: current.files, nonce: current.nonce };
+  updateDraft(key, { ...EMPTY_DRAFT, sending: submitted });
+  return submitted;
 }
 
-export function failTaskDraftSend(key: string, imageRefusal: string | null): void {
+export function failTaskDraftSend(
+  key: string,
+  submitted: DraftContents,
+  imageRefusal: string | null,
+): void {
   const current = getTaskDraft(key);
+  if (current.sending !== submitted) return;
+  const sep = submitted.text && current.text && !/\s$/.test(submitted.text) ? " " : "";
   updateDraft(key, {
-    ...current,
-    sending: false,
-    imageRefusal,
+    text: submitted.text + sep + current.text,
+    files: [...submitted.files, ...current.files],
+    nonce: current.nonce || submitted.nonce,
+    sending: null,
+    imageRefusal: current.nonce ? null : imageRefusal,
   });
 }
 
-/** Clears the draft on send success, whether or not the reply box is currently mounted. */
-export function clearTaskDraft(key: string): void {
-  drafts.delete(key);
-  notify(key);
+/** On success release only the submitted draft, even if the box has since unmounted. */
+export function clearTaskDraft(key: string, submitted?: DraftContents): void {
+  const current = getTaskDraft(key);
+  if (submitted && current.sending !== submitted) return;
+  updateDraft(key, submitted ? { ...current, sending: null } : EMPTY_DRAFT);
 }

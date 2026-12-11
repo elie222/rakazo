@@ -1,6 +1,12 @@
-import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@rakazo/contracts";
+import type {
+  MessageAuthor,
+  ThreadMessage,
+  ThreadMessagePage,
+  ThreadSnapshot,
+} from "@rakazo/contracts";
 import { MessageBlock as MessageBlockSchema, peerReceiptMarksUnread } from "@rakazo/contracts";
 import {
+  ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
@@ -12,7 +18,12 @@ import {
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { loadMessageAuthors, storedMessageBlocks, storedReplyQuotes } from "@rakazo/db";
+import {
+  findPendingAsks,
+  loadMessageAuthors,
+  storedMessageBlocks,
+  storedReplyQuotes,
+} from "@rakazo/db";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 
@@ -116,6 +127,37 @@ export async function loadMessagePage(
     carriedReceipts.push(...pageMessages.reverse());
     cursor = pageRows[0]?.seq;
   }
+}
+
+/** Active helpers outlive their parent's transcript page. Their cards do not extend its cursor. */
+export async function loadSnapshotMessagePage(
+  prisma: MessageDb,
+  threadId: string,
+  pageSize: number,
+): Promise<ThreadMessagePage & Pick<ThreadSnapshot, "activeTaskMessages">> {
+  const page = await loadMessagePage(prisma, threadId, undefined, pageSize);
+  if (page.olderCursor === null) return page;
+  const helpers = await prisma.run.findMany({
+    where: {
+      trigger: BACKGROUND_HELPER_TRIGGER,
+      status: { in: [...ACTIVE_RUN_STATUSES] },
+      sourceMessage: { threadId, seq: { lt: page.olderCursor } },
+    },
+    select: { id: true, status: true, sourceMessage: true },
+    orderBy: { sourceMessage: { seq: "asc" } },
+  });
+  const cards = helpers.flatMap((run) => (run.sourceMessage ? [run.sourceMessage] : []));
+  const pending = await findPendingAsks(prisma, {
+    threadId,
+    runIds: helpers.filter((run) => run.status === "waiting_input").map((run) => run.id),
+  });
+  const askIds = [...pending.values()].map((ask) => ask.messageId);
+  const asks = askIds.length
+    ? await prisma.message.findMany({
+        where: { threadId, id: { in: askIds }, seq: { lt: page.olderCursor } },
+      })
+    : [];
+  return { ...page, activeTaskMessages: await toThreadMessages(prisma, [...cards, ...asks]) };
 }
 
 /** The thread's messages with a card a waiting run still needs answered, oldest first. */

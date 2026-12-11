@@ -660,7 +660,9 @@ const ComposerBody = memo(function Composer({
       <ComposerError
         sendError={sendError}
         imageConfirmation={imageConfirmation}
-        onSendAsFile={imageConfirmation && !sending ? () => void send("file") : undefined}
+        onSendAsFile={
+          imageConfirmation && !sending && !talk.recording ? () => void send("file") : undefined
+        }
         runError={runError}
         runErrorId={runErrorId}
         onRunErrorPresented={onRunErrorPresented}

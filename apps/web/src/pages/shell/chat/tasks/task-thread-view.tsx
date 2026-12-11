@@ -22,11 +22,12 @@ import {
 } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronLeft, Ellipsis, FileText, ImageIcon, NotebookText, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { ArtifactTarget } from "../../../../lib/pages/artifact-open";
 import { downloadArtifact } from "../../../../lib/pages/artifact-open";
 import { useOpenPage } from "../../../../lib/pages/pages";
 import { useArtifactImage } from "../../../../lib/pages/use-artifact-image";
+import { useSave } from "../../../../lib/query/query";
 import { errorText } from "../../../../lib/query/user-error";
 import { useNearViewport } from "../../../../lib/use-near-viewport";
 import { Checklist, TypingDots } from "./task-checklist";
@@ -134,7 +135,10 @@ export function TaskThreadView({
 }: PanelProps & { task: TaskThread; voice?: TaskVoice | null }) {
   const { t, i18n } = useLingui();
   const openPage = useOpenPage();
-  const [stopping, setStopping] = useState(false);
+  const stop = useSave({
+    save: async () => onStop?.(task),
+    failed: t`Couldn't stop the task`,
+  });
   const state = taskDisplayState(task, resolved);
   const working = task.run === "working";
   const steps = taskSteps(task.block);
@@ -144,8 +148,8 @@ export function TaskThreadView({
   const endRef = useRef<HTMLDivElement>(null);
   const replyCount = task.replies.length;
   const owner = taskBot(task, members);
-  // Scope unsent drafts by user + chat thread + agent so repeated call ids never cross chats.
-  const draftKey = `${meId ?? ""}\n${task.threadId}\n${task.agentId}`;
+  // Keep unsent drafts with the account, chat, and task where they were composed.
+  const draftKey = `${meId ?? ""}\n${task.threadId}\n${task.id}`;
   // "Show in chat" goes to a row the chat draws: the request, or the card when the chat shows it.
   const hidden = useTaskThreads()?.layout.hidden;
   const inChat =
@@ -212,7 +216,8 @@ export function TaskThreadView({
       new Date(reply.createdAt).getTime() - new Date(previous?.createdAt ?? task.cardAt).getTime();
     const text = taskMessageText(reply);
     const made = reply.blocks.filter(isTaskOutput);
-    const author = otherAuthor(reply.author, meId);
+    const botReply = reply.role === "bot";
+    const author = !botReply && otherAuthor(reply.author, meId);
     return (
       <div key={reply.id} className="flex flex-col gap-2">
         {!previous || gap > 5 * 60_000 ? (
@@ -225,14 +230,25 @@ export function TaskThreadView({
             {author.name}
           </p>
         ) : null}
-        {text ? <UserBubble>{text}</UserBubble> : null}
+        {text &&
+          (botReply ? (
+            <BotBubble>
+              <ChatMarkdown onOpenPage={openPage}>{text}</ChatMarkdown>
+            </BotBubble>
+          ) : (
+            <UserBubble>{text}</UserBubble>
+          ))}
         {made.length ? (
-          <OutputTiles outputs={made} target={artifactTarget} className="items-end" />
+          <OutputTiles
+            outputs={made}
+            target={artifactTarget}
+            className={botReply ? "items-start" : "items-end"}
+          />
         ) : null}
       </div>
     );
   });
-  const canReply = Boolean(onReply && task.messageId && !owner?.removed);
+  const canReply = Boolean(meId && onReply && task.messageId && !owner?.removed);
   return (
     <section
       data-testid="task-thread-detail"
@@ -273,7 +289,7 @@ export function TaskThreadView({
             data-testid="task-thread-resolve"
             aria-pressed={state === "done"}
             className="me-1 shrink-0"
-            onClick={() => onToggleResolved(task.agentId)}
+            onClick={() => onToggleResolved(task.id)}
           >
             {state === "done" ? <Trans>Reopen</Trans> : <Trans>Mark done</Trans>}
           </Button>
@@ -297,14 +313,8 @@ export function TaskThreadView({
             {working && onStop && task.messageId ? (
               <DropdownMenuItem
                 data-testid="task-thread-stop"
-                disabled={stopping}
-                onClick={() => {
-                  setStopping(true);
-                  onStop(task).catch((error: unknown) => {
-                    setStopping(false);
-                    toast.error(errorText(error, t`Couldn't stop the task`));
-                  });
-                }}
+                disabled={stop.pending}
+                onClick={() => stop.run()}
               >
                 <Trans>Stop task</Trans>
               </DropdownMenuItem>

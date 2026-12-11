@@ -10,6 +10,7 @@ import {
 import type { Prisma } from "@rakazo/db";
 import {
   answerWaitingRunWithTextInTransaction,
+  appendEventInTransaction,
   createThreadMessageInTransaction,
   findTextAnswerableAsk,
 } from "@rakazo/db";
@@ -135,6 +136,14 @@ export async function resumeHelperWithReply(
         messageId: ask.messageId,
       }));
     if (answered) {
+      await appendEventInTransaction(tx, {
+        spaceId: actor.spaceId,
+        threadId: input.threadId,
+        botId: run.botId,
+        runId: run.id,
+        type: "run.task_reply.answered",
+        payload: { messageId: input.message.id },
+      });
       resumed = true;
       run.status = "queued";
       // A helper reads only its own thread, so attachments that came with the answer follow it there.

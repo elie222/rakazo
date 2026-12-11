@@ -17,6 +17,7 @@ export const ProductEventType = z.enum([
   "thread.call.ended",
   "run.started",
   "run.steering.claimed",
+  "run.task_reply.answered",
   "run.checkpointed",
   "run.waiting_input",
   "run.completed",

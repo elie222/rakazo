@@ -48,30 +48,30 @@ export function ReplyBox({
   const draft = useTaskDraft(draftKey);
   const callSession = useCallSession();
   const inCall = Boolean(callSession);
+  const sending = Boolean(draft.sending);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const canSend = Boolean(onSend && !draft.sending && (draft.text.trim() || draft.files.length));
+  const canSend = Boolean(onSend && !sending && (draft.text.trim() || draft.files.length));
 
   const talk = useHoldToTalk({
     transcribe: voice?.transcribe,
-    disabled: !onSend || draft.sending || inCall,
+    disabled: !onSend || sending || inCall,
     // Write straight into the draft store so transcription landing after unmount is kept.
     onText: (words) => appendTaskDraftText(draftKey, words),
   });
 
   const send = async (imageHandling?: "file") => {
-    if (!onSend || draft.sending) return;
-    const trimmed = draft.text.trim();
-    if (!trimmed && !draft.files.length) return;
+    if (!onSend || talk.recording) return;
     const snapshot = beginTaskDraftSend(draftKey);
+    if (!snapshot) return;
     try {
       await onSend(snapshot.text.trim(), [...snapshot.files], snapshot.nonce, imageHandling);
-      clearTaskDraft(draftKey);
+      clearTaskDraft(draftKey, snapshot);
     } catch (error: unknown) {
       if (isImageInputConfirmation(error)) {
-        failTaskDraftSend(draftKey, errorText(error));
+        failTaskDraftSend(draftKey, snapshot, errorText(error));
         return;
       }
-      failTaskDraftSend(draftKey, null);
+      failTaskDraftSend(draftKey, snapshot, null);
       toast.error(errorText(error, t`Couldn't send the reply`));
     }
   };
@@ -103,7 +103,7 @@ export function ReplyBox({
               </span>
               <button
                 type="button"
-                disabled={draft.sending}
+                disabled={sending}
                 aria-label={t`Remove ${file.name}`}
                 onClick={() => removeTaskDraftFile(draftKey, index)}
                 className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
@@ -134,7 +134,7 @@ export function ReplyBox({
               variant="ghost"
               size="icon"
               aria-label={t`Attach files`}
-              disabled={!onSend || draft.sending || Boolean(talk.recording)}
+              disabled={!onSend || sending || Boolean(talk.recording)}
               onClick={() => fileInputRef.current?.click()}
               className="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
             >
@@ -149,7 +149,7 @@ export function ReplyBox({
           <input
             type="text"
             value={draft.text}
-            disabled={!onSend || draft.sending}
+            disabled={!onSend || sending}
             aria-label={placeholder}
             placeholder={placeholder}
             onChange={(event) => setTaskDraftText(draftKey, event.target.value)}
@@ -158,7 +158,7 @@ export function ReplyBox({
         )}
 
         {voice && (!canSend || talk.recording) ? (
-          <HoldToTalkControls talk={talk} disabled={!onSend || draft.sending || inCall} />
+          <HoldToTalkControls talk={talk} disabled={!onSend || sending || inCall} />
         ) : null}
 
         {!talk.recording ? (
@@ -185,7 +185,7 @@ export function ReplyBox({
             type="button"
             variant="outline"
             size="sm"
-            disabled={draft.sending}
+            disabled={!canSend || Boolean(talk.recording)}
             onClick={() => void send("file")}
           >
             <FileIcon data-icon="inline-start" aria-hidden="true" />

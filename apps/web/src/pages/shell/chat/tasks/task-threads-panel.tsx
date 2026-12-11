@@ -15,10 +15,10 @@ import { TaskThreadView } from "./task-thread-view";
 export type PanelProps = {
   tasks: readonly TaskThread[];
   selectedId: string | null;
-  onSelect: (agentId: string | null) => void;
+  onSelect: (taskId: string | null) => void;
   onClose: () => void;
   resolved: ReadonlySet<string>;
-  onToggleResolved: (agentId: string) => void;
+  onToggleResolved: (taskId: string) => void;
   onStop?: (task: TaskThread) => Promise<unknown>;
   /** Sends a reply to the helper's card; absent where the chat can't take one. */
   onReply?: (
@@ -42,13 +42,13 @@ export type PanelProps = {
 
 /** The side panel's task view: this chat's threads, or one thread as its own chat. */
 export function TaskThreadsPanel(props: PanelProps) {
-  const selected = props.tasks.find((task) => task.agentId === props.selectedId);
+  const selected = props.tasks.find((task) => task.id === props.selectedId);
   const enter = "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200";
   // The list stays mounted under a thread so search and bot filter survive returning to it.
   return (
     <>
       {selected ? (
-        <div key={selected.agentId} className={cn("flex min-h-full flex-col", enter)}>
+        <div key={selected.id} className={cn("flex min-h-full flex-col", enter)}>
           <TaskThreadView task={selected} {...props} />
         </div>
       ) : null}
@@ -155,13 +155,13 @@ function TaskThreadList({
     const over = state === "done" || state === "stopped";
     const waits = state === "input" || state === "review" || state === "failed";
     return (
-      <li key={task.agentId}>
+      <li key={task.id}>
         <button
           type="button"
           data-testid="task-thread-list-item"
           data-resolved={state === "done" ? "" : undefined}
           data-state={state}
-          onClick={() => onSelect(task.agentId)}
+          onClick={() => onSelect(task.id)}
           className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2.5 text-start outline-none transition-colors duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
         >
           <span

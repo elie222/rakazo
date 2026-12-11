@@ -98,7 +98,7 @@ export function useThreadSnapshot(accountStreamReplies?: boolean | null): Thread
     historyEpoch.current += 1;
     commitSnap(
       snapRef.current
-        ? { ...snapRef.current, messages: [], olderCursor: null, run: null }
+        ? { ...snapRef.current, messages: [], activeTaskMessages: [], olderCursor: null, run: null }
         : snapRef.current,
     );
   }

@@ -96,6 +96,15 @@ export type ThreadTarget =
 export const RUNS_NEEDING_CONTINUE = new Set(["queued", "waiting_takeover"]);
 
 const STEERABLE_RUN_STATUSES = new Set<string>(QUEUE_HOLDING_RUN_STATUSES);
+
+function holdsThreadSend(
+  run: Parameters<typeof runHoldsChat>[0] & { status: string },
+  taskReply: boolean,
+) {
+  if (taskReply && run.status === "waiting_takeover") return true;
+  return runHoldsChat(run) && !messageBypassesTakeoverWait(run);
+}
+
 /**
  * An answer steers the waiting run it resumes when the model must see its image, or when the run
  * reads no thread history and would otherwise never get the attachment.
@@ -232,10 +241,15 @@ async function replayExistingSend(
   const pendingSteering = releaseTakeover
     ? await deps.prisma.steeringMessage.findFirst({
         where: { messageId: message.id, claimedAt: null },
-        select: { runId: true },
+        select: { runId: true, originTrigger: true },
       })
     : null;
-  if (releaseTakeover && pendingSteering?.runId) await releaseTakeover(pendingSteering.runId);
+  if (
+    releaseTakeover &&
+    pendingSteering?.runId &&
+    pendingSteering.originTrigger !== TASK_REPLY_STEERING_ORIGIN
+  )
+    await releaseTakeover(pendingSteering.runId);
   await enqueueRunsNeedingContinue(deps.jobs, runs);
   const latestEvent = await deps.prisma.event.findFirst({
     where: { threadId },
@@ -711,12 +725,14 @@ export async function sendThreadMessage(
           throw new ClientError("BAD_REQUEST", MODEL_REQUIRED_SEND_ERROR);
         }
         if (input.imageHandling === "confirm") {
-          await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
-            botId: taskCard.botId,
-            runs: [helperRun],
-            imageAdmission: deps.imageAdmission,
-            replyToMessageId: taskCard.id,
-          });
+          await assertThreadImageInput(
+            tx as unknown as PrismaClient,
+            actor,
+            taskCard.botId,
+            attachmentBlocks,
+            helperRun,
+            deps.imageAdmission,
+          );
         }
         const sentAttachments = sendAttachmentBlocks(
           attachmentBlocks,
@@ -917,8 +933,7 @@ export async function sendThreadMessage(
           : activeRuns.filter(
               (run) =>
                 QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
-                !messageBypassesTakeoverWait(run, !repliedHelperCard) &&
-                runHoldsChat(run),
+                holdsThreadSend(run, repliedHelperCard),
             );
         const active =
           holdingRuns.find((run) => steersMessageFrom(run, actor)) ??
@@ -947,6 +962,7 @@ export async function sendThreadMessage(
             type: "thread.message.created",
             runId: ownRunId ?? undefined,
             payload: {
+              runIds: [active.id],
               messageId: message.id,
               seq: message.seq,
               role: "user",
@@ -1195,11 +1211,7 @@ export async function sendThreadMessage(
           }
           continue;
         }
-        if (
-          !STEERABLE_RUN_STATUSES.has(run.status) ||
-          messageBypassesTakeoverWait(run, !repliedHelperCard) ||
-          !runHoldsChat(run)
-        )
+        if (!STEERABLE_RUN_STATUSES.has(run.status) || !holdsThreadSend(run, repliedHelperCard))
           continue;
         const current = activeByBotId.get(run.botId);
         if (!current || rank(run) > rank(current)) activeByBotId.set(run.botId, run);

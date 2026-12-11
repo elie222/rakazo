@@ -25,6 +25,12 @@ export type UserSendInput = Parameters<typeof sendThreadMessage>[3] & {
   expectedUserId?: string;
 };
 
+export function assertSendingAccount(actor: Actor, expectedUserId?: string): void {
+  if (expectedUserId && expectedUserId !== actor.userId) {
+    throw new ClientError("FORBIDDEN", "You're signed in to a different account now.");
+  }
+}
+
 /**
  * A message the signed-in person sends into a chat, from the composer or on their behalf: the
  * model and teaching checks every such send passes before the message is saved and routed.
@@ -36,9 +42,7 @@ export async function sendAsUser(
   startRoutines?: Parameters<typeof sendThreadMessage>[5],
   nativeSessionId?: string,
 ) {
-  if (input.expectedUserId && input.expectedUserId !== actor.userId) {
-    throw new ClientError("FORBIDDEN", "You're signed in to a different account now.");
-  }
+  assertSendingAccount(actor, input.expectedUserId);
   const setup = await modelSetup(deps, actor);
   const target = await resolveThreadTarget(deps.prisma, actor, input);
   assertShownThread(target, input.expectedThreadId);

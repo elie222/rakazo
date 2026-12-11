@@ -20,7 +20,7 @@ export type TaskOutput = Extract<
 
 /** One background helper as a thread: its latest card, what started it, outputs, and replies. */
 export type TaskThread = {
-  agentId: string;
+  id: string;
   block: HelperBlock;
   /** The latest saved message holding the card; absent while only the turn's live card exists. */
   messageId?: string;
@@ -32,7 +32,7 @@ export type TaskThread = {
   run: TaskRunState;
   /** The user message whose turn started the helper; anchors clustering and Show in chat. */
   root?: ThreadMessage;
-  /** User replies addressed to this helper's card, oldest first. */
+  /** User replies to the helper's card and the bot's answers to those replies, oldest first. */
   replies: ThreadMessage[];
   /** Deliverables linked from the helper's files message or card. */
   outputs: TaskOutput[];
@@ -60,13 +60,26 @@ export function taskThreadState(block: HelperBlock): TaskRunState {
 
 /** What a thread shows: a finished or failed helper waits on the reader until marked done. */
 export function taskDisplayState(
-  task: Pick<TaskThread, "agentId" | "run" | "ask">,
+  task: Pick<TaskThread, "id" | "run" | "ask">,
   resolved: ReadonlySet<string>,
 ): TaskThreadState {
   if (task.run === "working" && task.ask) return "input";
-  if (task.run === "failed") return resolved.has(task.agentId) ? "done" : "failed";
+  if (task.run === "failed") return resolved.has(task.id) ? "done" : "failed";
   if (task.run !== "done") return task.run;
-  return resolved.has(task.agentId) ? "done" : "review";
+  return resolved.has(task.id) ? "done" : "review";
+}
+
+export function liveHelperMessageId(agentId: string, runId: string | null | undefined): string {
+  return `subagent:${JSON.stringify([runId ?? null, agentId])}`;
+}
+
+export function taskThreadId(
+  block: HelperBlock,
+  message: { id: string; runId?: string; threadId?: string },
+): string {
+  if (block.runId) return `helper:${block.runId}`;
+  if (message.runId) return liveHelperMessageId(block.agentId, message.runId);
+  return `card:${JSON.stringify([message.threadId, message.id, block.agentId])}`;
 }
 
 function hasPendingAsk(message: ThreadMessage): boolean {
@@ -117,14 +130,14 @@ export function collectTaskThreads(
     }
   }
 
-  const tasks: TaskThread[] = [];
-  const byAgent = new Map<string, TaskThread>();
+  const byTask = new Map<string, TaskThread>();
 
   for (const message of messages) {
     for (const block of message.blocks) {
       if (block.kind !== "subagent") continue;
       const savedId = isLiveCardId(message.id) ? undefined : message.id;
-      const existing = byAgent.get(block.agentId);
+      const id = taskThreadId(block, message);
+      const existing = byTask.get(id);
       const merged: HelperBlock = existing
         ? {
             ...block,
@@ -160,7 +173,7 @@ export function collectTaskThreads(
         existing.cardAt = cardAt;
       } else {
         const task: TaskThread = {
-          agentId: block.agentId,
+          id,
           block: merged,
           messageId: savedId,
           cardMessageIds: savedId ? [savedId] : [],
@@ -175,25 +188,36 @@ export function collectTaskThreads(
           settledAt,
           updatedAt: cardAt || message.createdAt,
         };
-        byAgent.set(block.agentId, task);
-        tasks.push(task);
+        byTask.set(id, task);
       }
     }
   }
 
+  const tasks = [...byTask.values()];
   if (!tasks.length) return tasks;
 
   const cardOwner = new Map<string, TaskThread>();
   const taskByRunId = new Map<string, TaskThread>();
   for (const task of tasks) {
-    for (const id of task.cardMessageIds) cardOwner.set(id, task);
+    for (const id of task.cardMessageIds) {
+      if (!cardOwner.has(id)) cardOwner.set(id, task);
+    }
     if (task.block.runId) taskByRunId.set(task.block.runId, task);
   }
 
   for (const message of messages) {
-    if (message.role === "user" && message.replyToMessageId) {
-      const owner = cardOwner.get(message.replyToMessageId);
-      if (owner) owner.replies.push(message);
+    if (message.replyToMessageId) {
+      const source = byId.get(message.replyToMessageId);
+      const cardId =
+        message.role === "user"
+          ? message.replyToMessageId
+          : message.role === "bot" && source?.role === "user"
+            ? source.replyToMessageId
+            : undefined;
+      const owner = cardId ? cardOwner.get(cardId) : undefined;
+      if (owner && (message.role === "user" || message.botId === owner.botId)) {
+        owner.replies.push(message);
+      }
     }
     if (
       message.role === "bot" &&
@@ -248,40 +272,32 @@ export function chatTaskLayout(
   messages: readonly ThreadMessage[],
   tasks: readonly TaskThread[],
 ): ChatTaskLayout {
-  const byAgent = new Map(tasks.map((task) => [task.agentId, task]));
+  const taskIds = new Set(tasks.map((task) => task.id));
   const firstCard = new Map<string, string>();
   for (const message of messages) {
     for (const block of message.blocks) {
-      if (block.kind === "subagent" && !firstCard.has(block.agentId)) {
-        firstCard.set(block.agentId, message.id);
-      }
+      if (block.kind !== "subagent") continue;
+      const id = taskThreadId(block, message);
+      if (!firstCard.has(id)) firstCard.set(id, message.id);
     }
   }
 
-  const groups = new Map<string, string[]>();
+  const groups = new Map<string, TaskThread[]>();
   for (const task of tasks) {
     if (task.run === "stopped") continue;
-    const key = task.root?.id ?? `solo:${task.agentId}`;
+    const key = task.root?.id ?? `solo:${task.id}`;
     const group = groups.get(key);
-    if (group) group.push(task.agentId);
-    else groups.set(key, [task.agentId]);
+    if (group) group.push(task);
+    else groups.set(key, [task]);
   }
 
   const lead = new Map<string, string>();
   const clusters = new Map<string, TaskThread[]>();
-  for (const [first, ...rest] of groups.values()) {
+  for (const group of groups.values()) {
+    const first = group[0];
     if (!first) continue;
-    lead.set(first, first);
-    for (const id of rest) lead.set(id, first);
-    if (rest.length) {
-      clusters.set(
-        first,
-        [first, ...rest].flatMap((id) => {
-          const task = byAgent.get(id);
-          return task ? [task] : [];
-        }),
-      );
-    }
+    for (const task of group) lead.set(task.id, first.id);
+    if (group.length > 1) clusters.set(first.id, group);
   }
 
   const hidden = new Set<string>();
@@ -289,12 +305,10 @@ export function chatTaskLayout(
     const helpers = message.blocks.filter((block) => block.kind === "subagent");
     if (!helpers.length || helpers.length !== message.blocks.length) continue;
     if (
-      helpers.every(
-        (block) =>
-          byAgent.has(block.agentId) &&
-          (lead.get(block.agentId) !== block.agentId ||
-            firstCard.get(block.agentId) !== message.id),
-      )
+      helpers.every((block) => {
+        const id = taskThreadId(block, message);
+        return taskIds.has(id) && (lead.get(id) !== id || firstCard.get(id) !== message.id);
+      })
     ) {
       hidden.add(message.id);
     }

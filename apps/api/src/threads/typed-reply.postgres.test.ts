@@ -10,6 +10,7 @@ import {
   createDb,
   createPendingSteeringRun,
   createThreadMessage,
+  finalizeRun,
   loadRunTurnCheckpoint,
   provisionMessagingIdentity,
   RUN_TURN_CHECKPOINT_KIND,
@@ -1359,8 +1360,8 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           status: opts.status ?? "running",
           trigger: BACKGROUND_HELPER_TRIGGER,
           sourceMessageId: card.id,
-          leaseOwner: opts.status === "running" ? "worker-1" : null,
-          leaseFence: opts.status === "running" ? 1 : 0,
+          leaseOwner: (opts.status ?? "running") === "running" ? "worker-1" : null,
+          leaseFence: (opts.status ?? "running") === "running" ? 1 : 0,
           ...(opts.pinnedModel ? { ...opts.pinnedModel, modelPinned: true } : {}),
         },
       });
@@ -1455,6 +1456,153 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       ]);
     });
 
+    it("records a task answer even when no helper steering copy is needed", async () => {
+      const fx = await createHelperFixture({ status: "waiting_input" });
+      await createThreadMessage(system, {
+        threadId,
+        botId,
+        role: "bot",
+        runId: fx.helperRun.id,
+        blocks: [{ kind: "ask", text: "Which invoice?", status: "pending" }],
+      });
+      const result = await runAsTenant(actor, () =>
+        sendThreadMessage(
+          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          actor,
+          fx.target,
+          { text: "The private one", replyToMessageId: fx.card.id, taskReply: true },
+        ),
+      );
+      const answer = await system.message.findUniqueOrThrow({
+        where: { threadId_seq: { threadId, seq: result.seq } },
+      });
+      expect(
+        await system.event.findFirst({
+          where: { runId: fx.helperRun.id, type: "run.task_reply.answered" },
+        }),
+      ).toMatchObject({
+        payload: { messageId: answer.id },
+      });
+      expect(await system.steeringMessage.count({ where: { runId: fx.helperRun.id } })).toBe(0);
+    });
+
+    it("checks a working helper's pinned text-only model before accepting images", async () => {
+      const fx = await createHelperFixture({
+        status: "running",
+        pinnedModel: { modelProvider: "openrouter", modelId: "deepseek/deepseek-v4-pro" },
+      });
+      const image = await privateImage();
+      await expect(
+        runAsTenant(actor, () =>
+          sendThreadMessage(
+            {
+              prisma,
+              sandbox: {} as never,
+              events: { notify } as never,
+              jobs: { enqueue } as never,
+            },
+            actor,
+            fx.target,
+            {
+              artifactIds: [image.id],
+              imageHandling: "confirm",
+              replyToMessageId: fx.card.id,
+              taskReply: true,
+            },
+          ),
+        ),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        data: { reason: "model_image_input_unsupported" },
+      });
+      expect(await system.message.count({ where: { threadId, role: "user" } })).toBe(0);
+    });
+
+    it.each(["bot", "group"] as const)(
+      "queues and replays a %s task reply behind takeover, then links the continuation's answer",
+      async (kind) => {
+        const target = kind === "bot" ? privateTarget() : groupTarget;
+        const fx = await createHelperFixture({ target, status: "completed" });
+        const holding = await send(target, "Working on something else");
+        await system.run.update({
+          where: { id: holding.runId },
+          data: { status: "waiting_takeover" },
+        });
+        const clientNonce = randomUUID();
+        const release = vi.fn(async () => undefined);
+        const submit = () =>
+          runAsTenant(actor, () =>
+            sendThreadMessage(
+              {
+                prisma,
+                sandbox: {} as never,
+                events: { notify } as never,
+                jobs: { enqueue } as never,
+              },
+              actor,
+              target,
+              {
+                text: "Revise the result",
+                taskReply: true,
+                replyToMessageId: fx.card.id,
+                clientNonce,
+              },
+              release,
+            ),
+          );
+        const receipt = await submit();
+        expect(receipt.runIds).toEqual([holding.runId]);
+        expect(await submit()).toEqual(receipt);
+        const message = await system.message.findUniqueOrThrow({
+          where: { threadId_clientNonce: { threadId: target.threadId, clientNonce } },
+        });
+        expect(message.runId).toBeNull();
+        expect(
+          await system.steeringMessage.findFirst({ where: { messageId: message.id } }),
+        ).toMatchObject({ runId: null, originTrigger: TASK_REPLY_STEERING_ORIGIN });
+        expect(await system.run.count({ where: { threadId: target.threadId } })).toBe(1);
+
+        await system.run.update({ where: { id: holding.runId }, data: { status: "completed" } });
+        const continuation = await system.$transaction((tx) =>
+          createPendingSteeringRun(tx, {
+            spaceId: actor.spaceId,
+            threadId: target.threadId,
+            botId,
+          }),
+        );
+        expect(continuation).toBeTruthy();
+        expect(await submit()).toEqual(receipt);
+        expect(release).not.toHaveBeenCalled();
+        const run = await system.run.update({
+          where: { id: continuation! },
+          data: { status: "running", leaseFence: 1, leaseOwner: "worker" },
+        });
+        const attempt = await system.attempt.create({
+          data: { runId: run.id, fence: 1, status: "running" },
+        });
+        await finalizeRun(system, {
+          spaceId: actor.spaceId,
+          threadId: target.threadId,
+          botId,
+          runId: run.id,
+          taskId: run.taskId,
+          attemptId: attempt.id,
+          leaseFence: 1,
+          leaseOwner: "worker",
+          outcome: "completed",
+          blocks: [{ kind: "text", text: "Revised" }],
+        });
+        expect(
+          await system.message.findFirst({ where: { runId: run.id, role: "bot" } }),
+        ).toMatchObject({ replyToMessageId: message.id });
+        expect(
+          await system.event.findFirst({
+            where: { runId: run.id, type: "thread.message.created" },
+          }),
+        ).toMatchObject({ payload: { replyToMessageId: message.id } });
+      },
+    );
+
     it("accepts a task reply to a pinned active helper even when noModel is true", async () => {
       const fx = await createHelperFixture({
         pinnedModel: { modelProvider: "openai", modelId: "gpt-4o" },
@@ -1493,6 +1641,15 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       );
 
       const fx = await createHelperFixture({ target: groupTarget, cardBotId: peerBotId });
+      await system.bot.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          name: "Third member",
+          color: "primary",
+          groupMembers: { create: { groupId: groupTarget.groupId } },
+        },
+      });
       await system.chatGroupMember.deleteMany({
         where: { groupId: groupTarget.groupId, botId: peerBotId },
       });

@@ -20,7 +20,11 @@ import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
 import { spacePaused } from "../spaces/space-pause.js";
 import { appendEventInTransaction } from "./events.js";
 import { mayBeChannelMessage, readMessageBlocks, storedMessageBlocks } from "./message-blocks.js";
-import { createThreadMessageInTransaction, findNewerReplyInput } from "./messages.js";
+import {
+  createThreadMessageInTransaction,
+  findNewerReplyInput,
+  partialReplyClientNonce,
+} from "./messages.js";
 
 export interface ClaimSteeringInput {
   threadId: string;
@@ -244,6 +248,7 @@ export async function discardAnsweredSteering(
       threadId: input.threadId,
       runId: input.runId,
       role: "bot",
+      OR: [{ clientNonce: null }, { clientNonce: { not: partialReplyClientNonce(input.runId) } }],
       blocks: { array_contains: [{ kind: "text" }] },
       NOT: ["ask", "computer", "steps", "subagent"].map((kind) => ({
         blocks: { array_contains: [{ kind }] },

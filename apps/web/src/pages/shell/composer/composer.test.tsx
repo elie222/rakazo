@@ -2435,6 +2435,28 @@ it("never carries file confirmation into a later run error after send error dism
   ).toBe(false);
 });
 
+it("holds the image retry while the composer is recording", () => {
+  const listen = vi.spyOn(dictation, "listen").mockResolvedValue(undefined);
+  try {
+    renderComposer(async () => false, {
+      phoneCallsEnabled: true,
+      sendError: "Image input is not configured for this model.",
+      imageConfirmation: true,
+    });
+    const retry = () =>
+      Array.from(container!.querySelectorAll("button")).find(
+        (button) => button.textContent === "Send as file",
+      );
+    expect(retry()?.disabled).toBe(false);
+    const mic = container!.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]')!;
+    act(() => mic.click());
+    expect(listen).toHaveBeenCalledOnce();
+    expect(retry()?.disabled).toBe(true);
+  } finally {
+    listen.mockRestore();
+  }
+});
+
 it("invalidates confirmation on user text, attachment removal and replacement only", async () => {
   const onDraftEdited = vi.fn();
   const attachment = { id: "attachment", file: new File(["old"], "old.txt"), threadKey: "bot-1" };

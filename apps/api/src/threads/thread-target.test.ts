@@ -1,6 +1,6 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { callClientNonce } from "@rakazo/core";
+import { callClientNonce, liveHelperMessageId } from "@rakazo/core";
 import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import { flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
@@ -5170,17 +5170,22 @@ describe("helper snapshot settlement", () => {
         members: [],
         memberBotIds: [],
       } as unknown as ThreadTarget);
-      expect(result.messages.find((m) => m.id === "subagent:paused")?.blocks[0]).toMatchObject({
-        status: "failed",
-        result: "stopped",
-      });
       expect(
-        result.messages.find((m) => m.id === "subagent:before-resume")?.blocks[0],
+        result.messages.find((m) => m.id === liveHelperMessageId("paused", "paused"))?.blocks[0],
       ).toMatchObject({
         status: "failed",
         result: "stopped",
       });
-      expect(result.messages.find((m) => m.id === "subagent:working")?.blocks[0]).toMatchObject({
+      expect(
+        result.messages.find((m) => m.id === liveHelperMessageId("before-resume", "working"))
+          ?.blocks[0],
+      ).toMatchObject({
+        status: "failed",
+        result: "stopped",
+      });
+      expect(
+        result.messages.find((m) => m.id === liveHelperMessageId("working", "working"))?.blocks[0],
+      ).toMatchObject({
         status: "running",
       });
     },

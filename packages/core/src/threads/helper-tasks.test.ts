@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   chatTaskLayout,
   collectTaskThreads,
+  liveHelperMessageId,
   needsYouCount,
   taskDisplayState,
   taskSteps,
@@ -27,6 +28,74 @@ function msg(
 }
 
 describe("collectTaskThreads", () => {
+  it("keeps repeated call ids independent while joining live and saved copies of one task", () => {
+    const card = {
+      kind: "subagent" as const,
+      agentId: "call_0",
+      name: "Research",
+      task: "Look up venues",
+      status: "completed" as const,
+    };
+    const messages = [
+      msg("m1", "bot", [card], { runId: "first-turn" }),
+      msg(liveHelperMessageId("call_0", "next-turn"), "bot", [{ ...card, status: "running" }], {
+        runId: "next-turn",
+      }),
+      msg("m3", "bot", [card], { runId: "next-turn" }),
+      msg("m4", "bot", [card]),
+      msg("m5", "bot", [card]),
+      msg("m6", "bot", [{ ...card, runId: "helper-run" }]),
+      msg("m7", "bot", [{ ...card, runId: "other-helper-run" }]),
+    ];
+    const tasks = collectTaskThreads(messages);
+    expect(tasks.map((task) => task.messageId)).toEqual(["m1", "m3", "m4", "m5", "m6", "m7"]);
+    const resolved = new Set([tasks[1]!.id]);
+    expect(tasks.map((task) => taskDisplayState(task, resolved))).toEqual([
+      "review",
+      "done",
+      "review",
+      "review",
+      "review",
+      "review",
+    ]);
+    expect(chatTaskLayout(messages, tasks).hidden).toEqual(new Set(["m3"]));
+  });
+
+  it("shows only the task bot's explicit answers to its user replies, without hiding chat messages", () => {
+    const messages = [
+      msg(
+        "card",
+        "bot",
+        [
+          {
+            kind: "subagent",
+            agentId: "call_0",
+            name: "Research",
+            task: "Check",
+            status: "completed",
+          },
+        ],
+        { botId: "owner" },
+      ),
+      msg("question", "user", [{ kind: "text", text: "Which venue?" }], {
+        replyToMessageId: "card",
+        runId: "reply-run",
+      }),
+      msg("unrelated", "bot", [{ kind: "text", text: "Other work" }], {
+        botId: "owner",
+        runId: "reply-run",
+      }),
+      msg("other-bot", "bot", [], { replyToMessageId: "question", botId: "other" }),
+      msg("answer", "bot", [{ kind: "text", text: "Venue A" }], {
+        botId: "owner",
+        replyToMessageId: "question",
+      }),
+    ];
+    const tasks = collectTaskThreads(messages);
+    expect(tasks[0]?.replies.map((reply) => reply.id)).toEqual(["question", "answer"]);
+    expect(chatTaskLayout(messages, tasks).hidden.size).toBe(0);
+  });
+
   it("matches pending questions strictly by helper runId, never guessing across parallel helpers or routines", () => {
     const messages = [
       msg("m1", "user", [{ kind: "text", text: "Check both sites" }], { runId: "parent-run" }),
@@ -218,7 +287,7 @@ describe("collectTaskThreads", () => {
 
     const tasks = collectTaskThreads(messages);
     const layout = chatTaskLayout(messages, tasks);
-    expect(layout.clusters.get("a1")?.map((t) => t.agentId)).toEqual(["a1", "a2"]);
+    expect(layout.clusters.get(tasks[0]!.id)?.map((t) => t.block.agentId)).toEqual(["a1", "a2"]);
     expect(layout.hidden.has("m2")).toBe(false);
     expect(layout.hidden.has("m3")).toBe(true);
     expect(layout.hidden.has("m4")).toBe(true);

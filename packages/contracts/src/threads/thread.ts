@@ -57,6 +57,8 @@ export const ThreadSnapshotSchema = z.object({
   spaceId: Id.optional(),
   cursor: z.number().int().min(-1),
   messages: z.array(ThreadMessageSchema),
+  /** Off-page cards and pending questions for active helpers, outside the transcript window. */
+  activeTaskMessages: z.array(ThreadMessageSchema).optional(),
   olderCursor: z.number().int().nonnegative().nullable(),
   botId: Id.optional(),
   groupId: Id.optional(),

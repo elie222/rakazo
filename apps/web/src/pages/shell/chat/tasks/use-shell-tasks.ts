@@ -5,7 +5,7 @@ import {
   needsYouCount,
   withoutTaskMessages,
 } from "@rakazo/core";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useBoundSpaceId } from "../../../../lib/query/space-rpc";
 import type { Panel } from "../../right-panel-state";
 import type { TaskBot, TaskThreadsValue } from "./task-model";
@@ -42,13 +42,14 @@ export function useShellTasks<
 }) {
   const spaceId = useBoundSpaceId();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [resolved, toggleResolved] = useResolvedTasks(userId, spaceId);
+  const [resolved, toggleResolved] = useResolvedTasks(userId, spaceId, chatKey);
+  useEffect(() => setSelectedId(null), [chatKey]);
 
   const tasks = useMemo(
     () => collectTaskThreads(messages ?? [], answerableAskIds),
     [messages, answerableAskIds],
   );
-  const tasksByAgent = useMemo(() => new Map(tasks.map((task) => [task.agentId, task])), [tasks]);
+  const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
   const layout = useMemo(() => chatTaskLayout(messages ?? [], tasks), [messages, tasks]);
   const chatTranscript = useMemo(
     () => withoutTaskMessages(transcript, layout.hidden),
@@ -65,16 +66,16 @@ export function useShellTasks<
   );
   const context = useMemo<TaskThreadsValue>(
     () => ({
-      open: (agentId) => {
-        setSelectedId(agentId);
+      open: (taskId) => {
+        setSelectedId(taskId);
         setPanel("tasks");
       },
       selectedId: panel === "tasks" ? selectedId : null,
       resolved,
-      tasks: tasksByAgent,
+      tasks: tasksById,
       layout,
     }),
-    [panel, selectedId, resolved, tasksByAgent, layout, setPanel],
+    [panel, selectedId, resolved, tasksById, layout, setPanel],
   );
 
   return {

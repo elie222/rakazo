@@ -17,6 +17,7 @@ import {
   parseModelFallbackFailure,
   providerRejection,
 } from "../runs/run-error.js";
+import { liveHelperMessageId } from "../threads/helper-tasks.js";
 import { payloadAuthor } from "./message-replies.js";
 import { isMidTurnCardMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
@@ -75,10 +76,7 @@ export function projectMessages(
   for (const event of events) {
     if (stopsRunHelpers(event)) {
       const settled = settleRunSubagents([...liveSubagents.values()], event.runId);
-      for (const message of settled) {
-        const block = message.blocks[0];
-        if (block?.kind === "subagent") liveSubagents.set(block.agentId, message);
-      }
+      for (const message of settled) liveSubagents.set(message.id, message);
     }
     const payload = asRecord(event.payload);
     const createdAt =
@@ -88,9 +86,10 @@ export function projectMessages(
       const blocks = (payload.blocks as MessageBlock[]) ?? [];
       if (!isMidTurnCardMessage(blocks)) clearLive(event);
       for (const block of blocks) {
-        if (block.kind === "subagent") {
-          durableSubagents.add(block.agentId);
-          liveSubagents.delete(block.agentId);
+        if (block.kind === "subagent" && !block.runId) {
+          const id = liveHelperMessageId(block.agentId, event.runId);
+          durableSubagents.add(id);
+          liveSubagents.delete(id);
         }
       }
       messages.push({
@@ -151,9 +150,10 @@ export function projectMessages(
     }
     if (event.type === "thread.subagent") {
       const block = subagentBlockFromPayload(payload);
-      if (durableSubagents.has(block.agentId)) continue;
-      liveSubagents.set(block.agentId, {
-        id: `subagent:${block.agentId}`,
+      const id = liveHelperMessageId(block.agentId, event.runId);
+      if (durableSubagents.has(id)) continue;
+      liveSubagents.set(id, {
+        id,
         threadId: event.threadId,
         seq: event.seq,
         role: "bot",

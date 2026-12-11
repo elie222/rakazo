@@ -18,6 +18,7 @@ import {
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
+  taskThreadId,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { restockNotifyText } from "@rakazo/i18n/restock-notify";
@@ -500,7 +501,8 @@ export const MessageView = memo(function MessageView({
               botId && !message.id.startsWith("subagent:")
                 ? () => rpc.threads.stopHelper({ botId, messageId: message.id })
                 : undefined;
-            return <SubagentCard key={i} block={block} onStop={onStop} />;
+            const taskId = taskThreadId(block, message);
+            return <SubagentCard key={taskId} taskId={taskId} block={block} onStop={onStop} />;
           }
           if (block.kind === "child_bot") {
             return (

@@ -222,7 +222,7 @@ export function useMessageJump({
   }, [transcript, tasks]);
   const openHiddenTask = useCallback((messageId: string) => {
     const task = hiddenTaskFor(tasksRef.current, messageId);
-    if (task) tasksRef.current.open(task.agentId);
+    if (task) tasksRef.current.open(task.id);
     return Boolean(task);
   }, []);
   // A search or permalink jump that loaded the chat around a hidden card opens its task instead.

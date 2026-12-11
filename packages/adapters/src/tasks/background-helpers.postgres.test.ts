@@ -11,10 +11,12 @@ import {
 } from "@rakazo/core";
 import {
   asSystem,
+  claimSteering,
   createDb,
   createPendingSteeringRun,
   createThreadMessage,
   expireStuckRun,
+  finalizeRun,
   provisionMessagingIdentity,
   runAsSystem,
   storedMessageBlocks,
@@ -339,14 +341,14 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
   it("forwards late unconsumed task replies as detached task_reply steering preserving model pins and isolating from private steering", async () => {
     const me = await provision("helper-late-reply");
     const h = await helper(me, me.threadId);
-    const parentReply = await createThreadMessage(db.prisma, {
+    const parentReply = await createThreadMessage(system, {
       threadId: me.threadId,
       role: "user",
       authorUserId: me.userId,
       replyToMessageId: h.run.sourceMessageId!,
       blocks: [{ kind: "text", text: "Also check Tuesday" }],
     });
-    const copy = await createThreadMessage(db.prisma, {
+    const copy = await createThreadMessage(system, {
       threadId: h.threadId,
       role: "user",
       authorUserId: me.userId,
@@ -367,7 +369,7 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
       },
     });
     // Also queue an unrelated private message in the parent chat.
-    const ordinary = await createThreadMessage(db.prisma, {
+    const ordinary = await createThreadMessage(system, {
       threadId: me.threadId,
       role: "user",
       authorUserId: me.userId,
@@ -402,7 +404,7 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
       where: { delegatedFromRunId: h.run.id },
       data: { status: "completed", completedAt: new Date() },
     });
-    const firstContId = await db.prisma.$transaction((tx) =>
+    const firstContId = await system.$transaction((tx) =>
       createPendingSteeringRun(tx, { spaceId: me.spaceId, threadId: me.threadId, botId: me.botId }),
     );
     expect(firstContId).toBeTruthy();
@@ -422,7 +424,7 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
         where: { id: firstCont.id },
         data: { status: "completed", completedAt: new Date() },
       });
-      const secondContId = await db.prisma.$transaction((tx) =>
+      const secondContId = await system.$transaction((tx) =>
         createPendingSteeringRun(tx, {
           spaceId: me.spaceId,
           threadId: me.threadId,
@@ -441,16 +443,16 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
 
   it("recovers claimed-but-unanswered replies on failed helpers and detached replies on expired helpers", async () => {
     const me = await provision("helper-failed-expired-reply");
-    // Case 1: failed helper that had already claimed a reply without saving a bot answer.
+    // A failed helper saved its truncated stream after it claimed the reply.
     const failedHelper = await helper(me, me.threadId);
-    const failedParent = await createThreadMessage(db.prisma, {
+    const failedParent = await createThreadMessage(system, {
       threadId: me.threadId,
       role: "user",
       authorUserId: me.userId,
       replyToMessageId: failedHelper.run.sourceMessageId!,
       blocks: [{ kind: "text", text: "Retry with budget" }],
     });
-    const failedCopy = await createThreadMessage(db.prisma, {
+    const failedCopy = await createThreadMessage(system, {
       threadId: failedHelper.threadId,
       role: "user",
       authorUserId: me.userId,
@@ -465,15 +467,39 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
         userId: me.userId,
         runId: failedHelper.run.id,
         originTrigger: TASK_REPLY_STEERING_ORIGIN,
-        claimedAt: new Date(),
       },
     });
     await system.run.update({
       where: { id: failedHelper.run.id },
-      data: { status: "failed", error: "boom" },
+      data: { leaseFence: 1, leaseOwner: "worker" },
+    });
+    const claim = await claimSteering(system, {
+      threadId: failedHelper.threadId,
+      botId: me.botId,
+      runId: failedHelper.run.id,
+      leaseFence: 1,
+      leaseOwner: "worker",
+      seenIds: [],
+    });
+    expect(claim.map((row) => row.messageId)).toEqual([failedCopy.id]);
+    const attempt = await system.attempt.create({
+      data: { runId: failedHelper.run.id, fence: 1, status: "running" },
+    });
+    await finalizeRun(system, {
+      spaceId: me.spaceId,
+      botId: me.botId,
+      threadId: failedHelper.threadId,
+      runId: failedHelper.run.id,
+      taskId: failedHelper.run.taskId,
+      attemptId: attempt.id,
+      leaseOwner: "worker",
+      leaseFence: 1,
+      outcome: "failed",
+      error: "boom",
+      partialReply: [{ kind: "text", text: "I was checking the" }],
     });
     await returnHelperOutcome(
-      { prisma: db.prisma, events: { notify: vi.fn(async () => undefined) } } as never,
+      { prisma: system, events: { notify: vi.fn(async () => undefined) } } as never,
       { ...failedHelper.run, sourceMessageId: failedHelper.run.sourceMessageId },
       { status: "failed", text: "boom" },
     );
@@ -498,14 +524,14 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
       where: { id: expiredHelper.run.id },
       select: { updatedAt: true },
     });
-    const expiredParent = await createThreadMessage(db.prisma, {
+    const expiredParent = await createThreadMessage(system, {
       threadId: me.threadId,
       role: "user",
       authorUserId: me.userId,
       replyToMessageId: expiredHelper.run.sourceMessageId!,
       blocks: [{ kind: "text", text: "Queued before expiry" }],
     });
-    const expiredCopy = await createThreadMessage(db.prisma, {
+    const expiredCopy = await createThreadMessage(system, {
       threadId: expiredHelper.threadId,
       role: "user",
       authorUserId: me.userId,
@@ -522,7 +548,7 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
         originTrigger: TASK_REPLY_STEERING_ORIGIN,
       },
     });
-    await db.prisma.$transaction((tx) =>
+    await system.$transaction((tx) =>
       expireStuckRun(tx, {
         runId: expiredHelper.run.id,
         threadId: expiredHelper.threadId,
@@ -538,7 +564,7 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
       }),
     ).toBe(0);
     await returnHelperOutcome(
-      { prisma: db.prisma, events: { notify: vi.fn(async () => undefined) } } as never,
+      { prisma: system, events: { notify: vi.fn(async () => undefined) } } as never,
       { ...expiredHelper.run, sourceMessageId: expiredHelper.run.sourceMessageId },
       { status: "failed", text: "Timed out waiting for input" },
     );

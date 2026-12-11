@@ -1,8 +1,9 @@
-import { ORPCError } from "@orpc/server";
+import { createRouterClient, ORPCError } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { answerComputerRequest } from "../computers/computer-control.js";
 import type { RouterDeps } from "../router.js";
+import { createRouter } from "../router.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { takeoverReleaser } from "../threads/thread-takeover.js";
 import type { ThreadTarget } from "../threads/thread-target.js";
@@ -12,6 +13,23 @@ vi.mock("../computers/computer-control.js", () => ({
 }));
 
 const actor = { spaceId: "space-1", userId: "user-1" } as Actor;
+
+it("refuses a routines-only submission from a different account before starting a run", async () => {
+  const router = createRouter({
+    prisma: {},
+    env: { webOrigin: "http://localhost:5173", defaultProvider: "fake", defaultModel: "fake" },
+    dataDir: "/tmp/thread-send-test",
+  } as unknown as RouterDeps);
+  const client = createRouterClient(router, { context: { actor, spacePaused: false } });
+  await expect(
+    client.threads.sendWithRoutines({
+      botId: "bot-1",
+      routineIds: ["routine-1"],
+      clientNonce: "submission-1",
+      expectedUserId: "user-2",
+    }),
+  ).rejects.toMatchObject({ message: "You're signed in to a different account now." });
+});
 
 describe("takeoverReleaser", () => {
   const findUnique = vi.fn();

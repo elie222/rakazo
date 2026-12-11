@@ -17,7 +17,9 @@ function mountCard(
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  flushSync(() => root.render(<SubagentCard block={block} onStop={onStop} />));
+  flushSync(() =>
+    root.render(<SubagentCard taskId={`test:${block.agentId}`} block={block} onStop={onStop} />),
+  );
   const get = (id: string) => container.querySelector(`[data-testid="${id}"]`);
   const toggle = () => container.querySelector<HTMLButtonElement>("button[aria-expanded]");
   const click = () => flushSync(() => toggle()?.click());
@@ -121,14 +123,18 @@ describe("SubagentCard", () => {
     saved.unmount();
   });
 
-  it("offers Stop only while a background helper runs", () => {
+  it("offers Stop only while a background helper runs", async () => {
     const onStop = vi.fn(async () => ({ ok: true }));
     const stopButton = () =>
       [...document.querySelectorAll("button")].find((button) => button.textContent === "Stop");
     const running = mountCard({ ...finished, agentId: "bg-1", status: "running" }, onStop);
-    flushSync(() => stopButton()?.click());
+    flushSync(() => {
+      stopButton()?.click();
+      stopButton()?.click();
+    });
     expect(onStop).toHaveBeenCalledOnce();
     expect(stopButton()?.disabled).toBe(true);
+    await vi.waitFor(() => expect(stopButton()?.disabled).toBe(false));
     running.unmount();
     for (const [block, stop] of [
       [{ ...finished, agentId: "bg-2", status: "running" as const }, undefined],

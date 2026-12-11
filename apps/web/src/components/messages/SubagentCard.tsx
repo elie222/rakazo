@@ -4,7 +4,7 @@ import type { ThreadMessage } from "@rakazo/contracts";
 import { helperCardState } from "@rakazo/core";
 import { Badge, Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from "@rakazo/ui-web";
 import { ChevronDown } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTaskThreads } from "../../pages/shell/chat/tasks/task-model";
 import { TaskThreadRow } from "../../pages/shell/chat/tasks/task-rows";
 import { BuiCard } from "../ai/primitives";
@@ -12,7 +12,7 @@ import { BuiCard } from "../ai/primitives";
 type SubagentBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
 
 // A running helper's live card and the saved message that replaces it have different ids, so
-// its row mounts again when the helper finishes. Remember open cards by agent id across that.
+// its row mounts again when the helper finishes. Remember open cards across that.
 const openHelpers = new Set<string>();
 
 /**
@@ -22,18 +22,28 @@ const openHelpers = new Set<string>();
  */
 export function SubagentCard({
   block,
+  taskId,
   onStop,
 }: {
   block: SubagentBlock;
+  taskId: string;
   /** Stops this background helper; absent for a helper inside a turn. */
   onStop?: () => Promise<unknown>;
 }) {
-  const [open, setOpen] = useState(() => openHelpers.has(block.agentId));
+  const [open, setOpen] = useState(() => openHelpers.has(taskId));
   const [stopping, setStopping] = useState(false);
+  const stopState = useRef<"ready" | "pending" | "unmounted">("ready");
+  useEffect(() => {
+    stopState.current = "ready";
+    return () => {
+      stopState.current = "unmounted";
+    };
+  }, []);
   const running = block.status === "running";
   const { stopped, failed, body } = helperCardState(block);
   // In the chat the helper is a one-line task thread that opens in the side panel.
-  if (useTaskThreads()) return <TaskThreadRow block={block} />;
+  const task = useTaskThreads()?.tasks.get(taskId);
+  if (task) return <TaskThreadRow task={task} />;
   return (
     <BuiCard
       data-testid="subagent-card"
@@ -42,8 +52,8 @@ export function SubagentCard({
       <Collapsible
         open={open}
         onOpenChange={(next) => {
-          if (next) openHelpers.add(block.agentId);
-          else openHelpers.delete(block.agentId);
+          if (next) openHelpers.add(taskId);
+          else openHelpers.delete(taskId);
           setOpen(next);
         }}
       >
@@ -100,10 +110,20 @@ export function SubagentCard({
             size="sm"
             className="mt-3"
             disabled={stopping}
-            onClick={() => {
+            onClick={async () => {
+              if (stopState.current !== "ready") return;
+              stopState.current = "pending";
               setStopping(true);
-              // The card settles from the chat's events once the helper stops.
-              onStop().catch(() => setStopping(false));
+              try {
+                await onStop();
+              } catch {
+                // The card remains available to retry.
+              } finally {
+                if (stopState.current === "pending") {
+                  stopState.current = "ready";
+                  setStopping(false);
+                }
+              }
             }}
           >
             <Trans>Stop</Trans>

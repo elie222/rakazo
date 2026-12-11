@@ -9,6 +9,7 @@ import {
   isQuestionAskBlock,
   messagingProviderLabel,
   selectedAskActionLabel,
+  taskThreadId,
 } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps } from "react";
@@ -208,8 +209,9 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
       return <McpAppCard key={`app-${index}`} block={first} target={target} />;
     return isSpecialMessageBlock(first) ? (
       <SpecialMessageCard
-        key={first.kind === "subagent" ? first.agentId : `${first.kind}-${index}`}
+        key={first.kind === "subagent" ? taskThreadId(first, message) : `${first.kind}-${index}`}
         special={first}
+        message={message}
         actionProps={props.actionProps}
         bots={props.bots}
         members={props.members}

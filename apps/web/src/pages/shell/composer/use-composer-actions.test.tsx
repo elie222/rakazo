@@ -108,7 +108,7 @@ async function flush() {
 beforeEach(() => {
   i18n.loadAndActivate({ locale: "en", messages: {} });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  me = null;
+  me = { userId: "user-1" } as Me;
   navigate = vi.fn();
   activeChat = "bot-1";
   refreshThread = async () => ({}) as ThreadSnapshot;
@@ -192,6 +192,42 @@ it("keeps an attachment added while a send is in flight", async () => {
     expect.objectContaining({ artifactIds: ["artifact-a.txt"] }),
   );
   expect(latest.activePendingAttachments.map((pending) => pending.file)).toEqual([fileB]);
+});
+
+it("binds every upload and the final send to the account that started the submission", async () => {
+  const first = deferred<{ id: string }>();
+  vi.mocked(uploadArtifactFile)
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce({ id: "artifact-2" });
+  const files = ["one.txt", "two.txt"].map((name) => new File(["a"], name, { type: "text/plain" }));
+  act(() => void latest.onAttachmentPick(files));
+  let sending!: Promise<boolean>;
+  act(() => {
+    sending = latest.sendMessage("", [], "nonce-1");
+  });
+  await flush();
+  me = { userId: "user-2" } as Me;
+  act(() => root.render(<Harness />));
+  first.resolve({ id: "artifact-1" });
+  await act(async () => void (await sending));
+  expect(vi.mocked(uploadArtifactFile).mock.calls.map((call) => call[2].expectedUserId)).toEqual([
+    "user-1",
+    "user-1",
+  ]);
+  expect(rpc.threads.send).toHaveBeenCalledWith(
+    expect.objectContaining({ expectedUserId: "user-1" }),
+  );
+});
+
+it("keeps the draft rather than uploading or sending before an account is known", async () => {
+  me = null;
+  act(() => root.render(<Harness />));
+  const file = new File(["a"], "one.txt", { type: "text/plain" });
+  act(() => void latest.onAttachmentPick([file]));
+  expect(await send("first", [])).toBe(false);
+  expect(uploadArtifactFile).not.toHaveBeenCalled();
+  expect(rpc.threads.send).not.toHaveBeenCalled();
+  expect(latest.activePendingAttachments.map((item) => item.file)).toEqual([file]);
 });
 
 it("discards a deleted chat's attachments with their previews and unsaved-work flag", () => {
@@ -366,6 +402,7 @@ it("sends text and routines as one request and gives the draft back when it fail
       clientNonce: "nonce-1",
       routineIds: ["routine-1", "routine-2"],
       text: expect.stringContaining("and the notes"),
+      expectedUserId: "user-1",
     }),
   );
 });
@@ -393,6 +430,7 @@ it("runs routines without text in one request", async () => {
     botId: "bot-1",
     clientNonce: "nonce-1",
     routineIds: ["routine-1", "routine-2"],
+    expectedUserId: "user-1",
   });
 
   rpc.threads.sendWithRoutines.mockResolvedValueOnce({ routineRunIds: ["a", "b"] });
@@ -479,6 +517,7 @@ it("names the open page only on text the chat itself sends", async () => {
     botId: "bot-1",
     clientNonce: "nonce-1",
     routineIds: ["routine-1"],
+    expectedUserId: "user-1",
   });
   await act(async () => void (await latest.sendMessage("@Team", [team], "nonce-2")));
   expect(navigate).toHaveBeenLastCalledWith("/app/g/group-2");
