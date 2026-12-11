@@ -388,6 +388,7 @@ function formatApprovalDetail(
   }
   if (toolName === "skill_manage" && Array.isArray(args.operations)) {
     // Every action is named before any long content, so a truncated card cannot hide one.
+    const paths: string[] = [];
     const later: string[] = [];
     for (const operation of args.operations) {
       if (!operation || typeof operation !== "object") continue;
@@ -402,9 +403,9 @@ function formatApprovalDetail(
       );
       const filePath = typeof op.file_path === "string" ? oneLine(op.file_path.trim()) : "";
       const file = filePath ? ` ${shortRef(filePath, SKILL_FILE_REF_LIMIT)}` : "";
-      // Two long paths can share both ends, so a shortened one is spelled out below.
+      // Two long paths can share both ends, so a shortened one is spelled out before any content.
       if (filePath.length > SKILL_FILE_REF_LIMIT) {
-        later.push(`Full path for ${file.trim()}:\n${filePath}`);
+        paths.push(`Full path for ${file.trim()}: ${filePath}`);
       }
       // Redacted before it is shortened: a secret cut below its own length would not match.
       const category =
@@ -433,7 +434,7 @@ function formatApprovalDetail(
         later.push(`New text for ${name}:\n${redactWritten(op.new_string, secrets)}`);
       }
     }
-    lines.push(...later);
+    lines.push(...paths, ...later);
     return lines.join("\n");
   }
   if (toolName === "create_space") {

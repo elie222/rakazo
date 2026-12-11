@@ -184,6 +184,30 @@ describe("buildApprovalAskBlock", () => {
     expect(detail).toContain(path("archive"));
   });
 
+  it("spells out shortened paths before any content", () => {
+    const path = (part: string) => `references/${part}/${"deep/".repeat(8)}rates.md`;
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          {
+            action: "write_file",
+            name: "Pricing",
+            file_path: path("current"),
+            file_content: "x".repeat(10_000),
+          },
+          { action: "remove_file", name: "Pricing", file_path: path("archive") },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).toContain(path("archive"));
+    expect(detail.indexOf(path("archive"))).toBeLessThan(detail.indexOf("Content for"));
+  });
+
   it("hides a secret written the way JSON escapes it", () => {
     const secret = 'sk-test/quote"inside';
     const escaped = JSON.stringify(secret).slice(1, -1);

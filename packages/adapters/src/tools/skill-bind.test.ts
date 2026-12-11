@@ -46,6 +46,24 @@ describe("bindSkillManageRequest", () => {
     });
   });
 
+  it("refuses an edit to a plugin skill before it reaches approval", async () => {
+    const plugin = { ...row, source: "plugin" };
+    const request = {
+      name: "skill_manage",
+      args: {
+        operations: [{ action: "patch", name: "Invoices", old_string: "a", new_string: "b" }],
+      } as Record<string, unknown>,
+    };
+
+    expect(
+      await bindSkillManageRequest(
+        { agentSkill: { ...prisma.agentSkill, findFirst: async () => plugin } } as never,
+        owner,
+        request,
+      ),
+    ).toMatchObject({ error: expect.stringContaining("read-only") });
+  });
+
   it("refuses a delete whose name no longer exists", async () => {
     const missing = {
       agentSkill: { findFirst: async () => null, findMany: async () => [] },

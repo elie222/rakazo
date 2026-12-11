@@ -36,6 +36,8 @@ async function bindSkillManageOperations(
     }
     const row = await findOwnedSkillRow(prisma, owner, { name });
     if (!row) return { error: `No skill named "${name}".` };
+    if (row.source !== "user" || row.organizationId)
+      return { error: "Builtin and plugin skills are read-only." };
     bound.push({ ...record, skillId: row.id });
   }
   return { operations: bound };
