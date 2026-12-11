@@ -2256,8 +2256,25 @@ describe("persistentComputerInstruction", () => {
       graphical: true,
     });
     expect(instruction).toContain("Use computer_observe and computer_act");
-    expect(instruction).toContain("Use open_path and launch_app");
+    expect(instruction).toContain("Use browser_navigate to open URLs.");
+    expect(instruction).toContain(
+      "Use open_path and launch_app to open graphical files and applications.",
+    );
+    expect(instruction).not.toContain("open graphical files, URLs");
     expect(instruction).toContain("Use the file tools and shell");
+  });
+
+  it("keeps open_path for URLs when the page browser is off", () => {
+    const instruction = persistentComputerInstruction({
+      heldForTakeover: false,
+      graphicalToolsAllowed: true,
+      graphical: true,
+      disabled: new Set(["browser_navigate"]),
+    });
+    expect(instruction).toContain(
+      "Use open_path and launch_app to open graphical files, URLs, and applications.",
+    );
+    expect(instruction).not.toContain("Use browser_navigate to open URLs");
   });
 
   it("does not prescribe a disabled shell or observe tool", () => {

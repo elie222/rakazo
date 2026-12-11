@@ -1433,8 +1433,9 @@ class AgentBrowserTest(unittest.TestCase):
 class FakeTabs:
     """Chromium's tab list over its DevTools HTTP endpoint: front tab first, closed and activated by id."""
 
-    def __init__(self, *ids):
+    def __init__(self, *ids, urls=None):
         self.ids = list(ids)
+        self.urls = urls or {}
         self.closed, self.activated = [], []
         # What happened, in order: agent-browser's session moved to a tab, or a tab closed.
         self.events = []
@@ -1448,7 +1449,8 @@ class FakeTabs:
         self.events.append(("select", tab))
 
     def list(self, _port=None):
-        return [{"type": "page", "id": tab, "title": f"Report {tab}", "url": f"https://portal.example.test/{tab}"}
+        return [{"type": "page", "id": tab, "title": f"Report {tab}",
+                 "url": self.urls.get(tab, f"https://portal.example.test/{tab}")}
                 for tab in self.ids]
 
     def urlopen(self, url, timeout=None):
@@ -1504,6 +1506,30 @@ class NewTabTest(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.home)), ["tabs-9222.json", "tabs-9223.json"])
         Path(self.home, "tabs-9222.json").write_text("not json")
         self.assertEqual(self.call(chromium, "d")[0], ["c", "a"])
+
+    def test_blank_tabs_and_exact_copies_are_closed_and_distinct_pages_stay(self):
+        chromium = FakeTabs(
+            "front", "copy", "blank", "ticket", "other",
+            urls={
+                "front": "https://app.example.test/webapp/",
+                "copy": "https://app.example.test/webapp",
+                "blank": "about:blank",
+                "ticket": "https://help.example.test/item?id=1",
+                "other": "https://help.example.test/item?id=2",
+            },
+        )
+        opened, note, _flooded = self.call(chromium, "front")
+        self.assertEqual(chromium.ids, ["front", "ticket", "other"])
+        self.assertEqual(sorted(chromium.closed), ["blank", "copy"])
+        self.assertIn("Closed 2 extra tabs that were blank or already open on the same page.", note)
+        # Different queries are different pages, so both stay and are named.
+        self.assertEqual(opened, ["ticket", "other"])
+
+    def test_a_browser_showing_only_blank_tabs_keeps_one(self):
+        chromium = FakeTabs("a", "b", urls={"a": "about:blank", "b": "chrome://newtab/"})
+        self.call(chromium, "a")
+        self.assertEqual(chromium.ids, ["a"])
+        self.assertEqual(chromium.closed, ["b"])
 
     def test_after_the_browser_starts_every_tab_but_the_call_s_own_is_new_and_none_is_closed(self):
         chromium = FakeTabs("a")
@@ -1856,6 +1882,106 @@ class RunTest(unittest.TestCase):
             helper.run(["rakazo-page-browser", "navigate", '{"url": "https://portal.example.test/"}'])
         use_tab.assert_called_once_with("site")
 
+    def test_navigating_to_an_open_page_focuses_that_tab(self):
+        listing = [
+            {"type": "page", "id": "docs", "url": "https://docs.example.test/"},
+            {"type": "page", "id": "app", "url": "https://app.example.test/webapp/#/home"},
+            {"type": "page", "id": "blank", "url": "about:blank"},
+        ]
+        browser = FakeAgentBrowser(requests=[])
+        browser.stuck = True
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        browser.home = home.name
+        calls = []
+
+        def urlopen(url, timeout=None):
+            calls.append(url)
+            tab = url.rsplit("/", 1)[1]
+            if "/json/close/" in url:
+                listing[:] = [page for page in listing if page["id"] != tab]
+            return Mock()
+
+        with patch.dict(os.environ, {"RAKAZO_CDP_PORT": "1"}), \
+                patch.object(helper, "wait_for_cdp", return_value={"webSocketDebuggerUrl": "ws://browser"}), \
+                patch.object(helper, "page_tabs", side_effect=lambda _port: list(listing)), \
+                patch.object(helper.urllib.request, "urlopen", urlopen), \
+                patch.object(helper, "AgentBrowser", return_value=browser), \
+                patch.object(browser, "use_tab", create=True) as use_tab, \
+                patch.object(helper.time, "sleep"), patch("builtins.print") as printed:
+            self.assertEqual(helper.run([
+                "rakazo-page-browser", "navigate",
+                '{"url": "https://app.example.test/webapp/#/home"}',
+            ]), 0)
+        self.assertEqual(json.loads(printed.call_args.args[0])["ok"], True)
+        self.assertFalse(any(command[:2] == ["tab", "new"] for command in browser.sent))
+        self.assertFalse(any("location.assign(" in " ".join(command) for command in browser.sent))
+        use_tab.assert_called_with("app")
+        self.assertTrue(any(url.endswith("/json/close/blank") for url in calls))
+        self.assertTrue(any(url.endswith("/json/activate/app") for url in calls))
+
+    def test_a_new_site_replaces_the_front_tab_instead_of_opening_another(self):
+        listing = [{"type": "page", "id": "docs", "url": "https://docs.example.test/guide"}]
+        browser = FakeAgentBrowser()
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        browser.home = home.name
+        with patch.dict(os.environ, {"RAKAZO_CDP_PORT": "1"}), \
+                patch.object(helper, "wait_for_cdp", return_value={"webSocketDebuggerUrl": "ws://browser"}), \
+                patch.object(helper, "page_tabs", return_value=listing), \
+                patch.object(helper, "AgentBrowser", return_value=browser), \
+                patch.object(browser, "use_tab", create=True), \
+                patch.object(helper.time, "sleep"), patch("builtins.print"):
+            helper.run(["rakazo-page-browser", "navigate", '{"url": "https://other.example.test/start"}'])
+        self.assertFalse(any(command[:2] == ["tab", "new"] for command in browser.sent))
+        self.assertTrue(any("location.assign(" in " ".join(command) for command in browser.sent))
+
+    def test_close_tab_refuses_the_last_tab_and_closes_another(self):
+        listing = [
+            {"type": "page", "id": "front", "url": "https://app.example.test/a"},
+            {"type": "page", "id": "back", "url": "https://app.example.test/b"},
+        ]
+        browser = FakeAgentBrowser()
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        browser.home = home.name
+        closed = []
+
+        def urlopen(url, timeout=None):
+            if "/json/close/" in url:
+                closed.append(url.rsplit("/", 1)[1])
+            return Mock()
+
+        def run(args):
+            with patch.dict(os.environ, {"RAKAZO_CDP_PORT": "1"}), \
+                    patch.object(helper, "wait_for_cdp", return_value={"webSocketDebuggerUrl": "ws://browser"}), \
+                    patch.object(helper, "page_tabs", side_effect=lambda _port: list(listing)), \
+                    patch.object(helper.urllib.request, "urlopen", urlopen), \
+                    patch.object(helper, "AgentBrowser", return_value=browser), \
+                    patch.object(browser, "use_tab", create=True) as use_tab, \
+                    patch.object(helper.PageBrowser, "snapshot", return_value={
+                        "url": "https://app.example.test/b", "title": "B", "tree": "", "elements": []}), \
+                    patch("builtins.print") as printed:
+                self.assertEqual(helper.run(["rakazo-page-browser", "act", args]), 0)
+            return json.loads(printed.call_args.args[0]), use_tab
+
+        alone = [listing[0]]
+        listing[:] = alone
+        result, _use_tab = run('{"actions": [{"kind": "close_tab"}]}')
+        self.assertEqual(result["error"], helper.LAST_TAB)
+        self.assertNotIn("fallback", result)
+        self.assertEqual(closed, [])
+
+        listing[:] = [
+            {"type": "page", "id": "front", "url": "https://app.example.test/a"},
+            {"type": "page", "id": "back", "url": "https://app.example.test/b"},
+        ]
+        result, use_tab = run('{"actions": [{"kind": "close_tab", "url": "https://app.example.test/b"}]}')
+        self.assertEqual(result["ok"], True)
+        self.assertTrue(result["note"].startswith("Closed that tab."))
+        self.assertEqual(closed, ["back"])
+        use_tab.assert_called_with("front")
+
     def test_a_navigation_that_never_reaches_a_new_page_is_left_to_the_desktop(self):
         browser = FakeAgentBrowser()
         browser.stuck = True
@@ -1863,6 +1989,54 @@ class RunTest(unittest.TestCase):
         with patch.object(helper.time, "sleep"), patch.object(helper.time, "monotonic", lambda: next(clock)):
             with self.assertRaisesRegex(RuntimeError, "Navigation did not settle"):
                 page(browser).navigate("https://next.example.test/")
+
+
+class TabReuseTest(unittest.TestCase):
+    """Which open tab a URL belongs to, shared by the page browser and the browser launcher."""
+
+    def pages(self):
+        return [
+            {"type": "page", "id": "docs", "url": "https://docs.example.test/guide"},
+            {"type": "page", "id": "app", "url": "https://app.example.test/webapp/#/home"},
+            {"type": "page", "id": "copy", "url": "https://app.example.test/webapp/"},
+            {"type": "page", "id": "ticket", "url": "https://help.example.test/item?id=2"},
+            {"type": "page", "id": "blank", "url": "about:blank"},
+            {"type": "browser", "id": "worker", "url": "https://app.example.test/webapp/"},
+        ]
+
+    def test_an_exact_address_is_preferred_and_the_same_path_is_the_fallback(self):
+        self.assertEqual(helper.focus_target(self.pages(), "https://app.example.test/webapp/#/home")["id"], "app")
+        self.assertEqual(helper.focus_target(self.pages(), "https://App.example.test:443/webapp/#/orders")["id"], "app")
+        self.assertEqual(helper.focus_target(self.pages(), "https://help.example.test/item?id=9")["id"], "ticket")
+        self.assertIsNone(helper.focus_target(self.pages(), "https://other.example.test/start"))
+
+    def test_only_an_exact_copy_or_a_blank_is_closed_and_the_last_tab_stays(self):
+        self.assertEqual(helper.leftover_ids(self.pages(), {"docs"}), ["blank"])
+        copies = [
+            {"type": "page", "id": "a", "url": "https://app.example.test/webapp"},
+            {"type": "page", "id": "b", "url": "https://app.example.test/webapp/"},
+        ]
+        self.assertEqual(helper.leftover_ids(copies, {"b"}), ["a"])
+        self.assertEqual(helper.leftover_ids([{"type": "page", "id": "only", "url": "about:blank"}], set()), [])
+        self.assertIsNone(helper.tab_to_close([{"type": "page", "id": "only", "url": "about:blank"}], "only", None))
+        self.assertEqual(helper.tab_to_close(self.pages(), "docs", None)["id"], "docs")
+        self.assertEqual(
+            helper.tab_to_close(self.pages(), "docs", "https://app.example.test/webapp/#/other")["id"], "copy")
+
+    def test_the_launcher_matches_the_same_tabs(self):
+        text = (HERE / "rakazo-browser").read_text()
+        body = text.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+        source = "import urllib.parse\n" + body[body.index("def page_parts"):body.index("def url_matches")]
+        opener = {}
+        exec(source, opener)  # noqa: S102 - the launcher's own functions, checked against the helper.
+        pages = self.pages()
+        for url in ("https://app.example.test/webapp/#/home", "https://app.example.test/webapp/#/orders",
+                    "https://other.example.test/start", "https://help.example.test/item?id=2"):
+            got, want = opener["focus_target"](pages, url), helper.focus_target(pages, url)
+            self.assertEqual(None if got is None else got["id"], None if want is None else want["id"], url)
+        self.assertEqual(opener["leftover_ids"](pages, {"docs"}), helper.leftover_ids(pages, {"docs"}))
+        self.assertEqual(opener["is_blank"]("chrome://newtab/"), True)
+        self.assertEqual(opener["is_blank"]("chrome://settings/"), False)
 
 
 class CardBrowser:
@@ -2710,6 +2884,8 @@ class DownloadTest(unittest.TestCase):
 
         with patch.object(helper, "wait_for_cdp"), \
                 patch.object(helper, "front_tab", return_value=("tab", "https://bank.example/")), \
+                patch.object(helper, "page_tabs", return_value=[
+                    {"type": "page", "id": "tab", "url": "https://bank.example/"}]), \
                 patch.object(helper, "discover_ws_url", return_value="ws://127.0.0.1:9222/x"), \
                 patch.object(helper, "CdpClient", return_value=self.client), \
                 patch.object(helper, "AgentBrowser"), \
