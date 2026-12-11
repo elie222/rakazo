@@ -83,7 +83,7 @@ export function BoardPage() {
   const error = loadFailed
     ? errorText(loadFailed)
     : liveUnavailable
-      ? t`Live board updates are unavailable.`
+      ? t`Live task updates are unavailable.`
       : "";
   const showEmpty = !error && ticketsQuery.isSuccess && tickets.length === 0;
   useEffect(
@@ -119,11 +119,11 @@ export function BoardPage() {
             </Link>
           </IconTooltip>
           <h1 className="font-medium">
-            <Trans>Board</Trans>
+            <Trans>Tasks</Trans>
           </h1>
         </div>
         <OptionSelect<TicketListScope>
-          aria-label={t`Filter tickets`}
+          aria-label={t`Filter tasks`}
           className="app-no-drag w-auto max-w-full"
           value={scope}
           onValueChange={(value) => {
@@ -134,15 +134,15 @@ export function BoardPage() {
             setParams(next, { replace: true });
           }}
           options={[
-            { value: "board", label: t`All tickets` },
-            { value: "open", label: t`Open tickets` },
+            { value: "board", label: t`All tasks` },
+            { value: "open", label: t`Open tasks` },
             { value: "archived", label: t`Archived` },
           ]}
         />
         {scope !== "archived" ? (
           <>
             <OptionSelect
-              aria-label={t`Board view`}
+              aria-label={t`Tasks view`}
               className="app-no-drag w-auto max-w-full"
               value={view}
               onValueChange={(value) => {
@@ -162,7 +162,7 @@ export function BoardPage() {
                 onClick={() => setSelectedId("new")}
                 disabled={bots.length === 0}
               >
-                <Trans>New ticket</Trans>
+                <Trans>New task</Trans>
               </Button>
             ) : null}
           </>
@@ -206,9 +206,9 @@ export function BoardPage() {
                 </EmptyMedia>
                 <EmptyTitle>
                   {scope === "board" ? (
-                    <Trans>No tickets yet</Trans>
+                    <Trans>No tasks yet</Trans>
                   ) : (
-                    <Trans>No matching tickets</Trans>
+                    <Trans>No matching tasks</Trans>
                   )}
                 </EmptyTitle>
               </EmptyHeader>
@@ -218,11 +218,11 @@ export function BoardPage() {
                     <>
                       <Button onClick={() => setSelectedId("new")}>
                         <Plus data-icon="inline-start" aria-hidden="true" />
-                        <Trans>New ticket</Trans>
+                        <Trans>New task</Trans>
                       </Button>
                       <AskBotButton
                         bots={bots.filter((bot) => bot.conversationMode !== "private")}
-                        prompt={t`Create a ticket on the board for `}
+                        prompt={t`Create a task for `}
                       />
                     </>
                   ) : botsQuery.isSuccess ? (
@@ -240,7 +240,7 @@ export function BoardPage() {
                       setParams(next, { replace: true });
                     }}
                   >
-                    <Trans>Show all tickets</Trans>
+                    <Trans>Show all tasks</Trans>
                   </Button>
                 )}
               </EmptyContent>
@@ -400,7 +400,7 @@ function TicketDialog({
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-[min(42rem,calc(100%_-_2rem))] sm:px-8">
         <DialogHeader>
-          <DialogTitle>{ticket?.title ?? t`New ticket`}</DialogTitle>
+          <DialogTitle>{ticket?.title ?? t`New task`}</DialogTitle>
         </DialogHeader>
         <form
           onSubmit={(event) => {

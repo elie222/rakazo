@@ -81,7 +81,7 @@ function TicketActions({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={() => onArchive(ticket.id, !ticket.archivedAt)}>
-          {ticket.archivedAt ? <Trans>Restore ticket</Trans> : <Trans>Archive ticket</Trans>}
+          {ticket.archivedAt ? <Trans>Restore task</Trans> : <Trans>Archive task</Trans>}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -181,7 +181,7 @@ export function TicketTable({ tickets, bots, onOpen, changing, onArchive }: Tick
         <TableHeader className="bg-muted/60">
           <TableRow className="hover:bg-transparent">
             <TableHead scope="col" className="px-4 text-label text-muted-foreground">
-              <Trans>Ticket</Trans>
+              <Trans>Task</Trans>
             </TableHead>
             <TableHead scope="col" className="px-4 text-label text-muted-foreground">
               <Trans>Status</Trans>
