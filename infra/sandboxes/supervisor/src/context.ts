@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,12 +71,38 @@ export function resolveDockerSocketPath(
   return platform === "win32" ? "//./pipe/docker_engine" : "/var/run/docker.sock";
 }
 
-export async function inspectSupervisorContainer() {
+export async function inspectSupervisorContainer(
+  readMountInfo = () => readFileSync("/proc/self/mountinfo", "utf8"),
+) {
   if (supervisorInfo || !process.env.HOSTNAME) return supervisorInfo;
+  const inspect = async (id: string) => {
+    try {
+      return await docker.getContainer(id).inspect();
+    } catch {
+      return undefined;
+    }
+  };
+  supervisorInfo = await inspect(process.env.HOSTNAME);
+  // A container recreated from a copied config keeps the old container's
+  // hostname, so HOSTNAME can name a container that no longer exists (#8565).
+  // The runtime bind-mounts /etc/hostname from the container's own directory.
+  const ownId = supervisorInfo ? undefined : ownContainerId(readMountInfo);
+  if (ownId) supervisorInfo = await inspect(ownId);
+  return supervisorInfo;
+}
+
+function ownContainerId(readMountInfo: () => string) {
+  let mountInfo: string;
   try {
-    supervisorInfo = await docker.getContainer(process.env.HOSTNAME).inspect();
-    return supervisorInfo;
+    mountInfo = readMountInfo();
   } catch {
     return undefined;
   }
+  for (const line of mountInfo.split("\n")) {
+    const [, , , root, mountPoint] = line.split(" ");
+    if (mountPoint !== "/etc/hostname") continue;
+    const id = root?.match(/\/([0-9a-f]{64})\/(?:userdata\/)?hostname$/)?.[1];
+    if (id) return id;
+  }
+  return undefined;
 }
