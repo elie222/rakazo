@@ -27,7 +27,7 @@ msgstr "（件名なし）"
 #. placeholder {0}: item.claims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0, plural, one {# claimed} other {# claimed}}"
-msgstr ""
+msgstr "{0, plural, other {#件受け取り済み}}"
 
 #. placeholder {0}: servers.length
 #: apps/web/src/pages/plugins/manage-view.tsx
@@ -37,7 +37,7 @@ msgstr "{0, plural, other {#個のコネクタ}}"
 #. placeholder {0}: wait.value
 #: packages/i18n/src/billing.ts
 msgid "{0, plural, one {# day} other {# days}}"
-msgstr ""
+msgstr "{0, plural, other {#日}}"
 
 #. placeholder {0}: skill.files.length
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -62,7 +62,7 @@ msgstr "{0, plural, other {#か月分の無料期間}}"
 #. placeholder {0}: wait.value
 #: packages/i18n/src/billing.ts
 msgid "{0, plural, one {# hour} other {# hours}}"
-msgstr ""
+msgstr "{0, plural, other {#時間}}"
 
 #. placeholder {0}: images.length
 #: apps/mobile/components/media/image-attachment-deck.tsx
@@ -77,7 +77,7 @@ msgstr "{0, plural, other {# 件のメモリ}}"
 #. placeholder {0}: wait.value
 #: packages/i18n/src/billing.ts
 msgid "{0, plural, one {# minute} other {# minutes}}"
-msgstr ""
+msgstr "{0, plural, other {#分}}"
 
 #. placeholder {0}: skills.length - shownSkills.length
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -141,7 +141,7 @@ msgstr "{0}（{1}を超えています）"
 #. placeholder {1}: item.maxClaims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0} / {1} claimed"
-msgstr ""
+msgstr "{0} / {1} 件受け取り済み"
 
 #. placeholder {0}: block.name
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -157,7 +157,7 @@ msgstr "{0}の下書き"
 #. placeholder {0}: usd(usage.extraUsd)
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{0} extra usage left"
-msgstr ""
+msgstr "追加使用量の残り: {0}"
 
 #. placeholder {0}: collection.fields.length
 #: apps/web/src/pages/space/Collections.tsx
@@ -283,7 +283,7 @@ msgstr "残り{0}%"
 #. placeholder {0}: Math.round(planUsage.usedPercent)
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{0}% used"
-msgstr ""
+msgstr "{0}% 使用済み"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -420,7 +420,7 @@ msgstr "{count, plural, other {#件を選択中}}"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "{count, plural, one {# skill} other {# skills}}"
-msgstr ""
+msgstr "{count, plural, other {#個のスキル}}"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "{count, plural, one {Switch # bot to the space default?} other {Switch # bots to the space default?}}"
@@ -590,7 +590,7 @@ msgstr "{moved, plural, other {#個のボットがスペースのデフォルト
 
 #: packages/i18n/src/billing.ts
 msgid "{multiple}× usage"
-msgstr ""
+msgstr "{multiple}倍の使用量"
 
 #: packages/i18n/src/cron.ts
 msgid "{n} {unit}"
@@ -705,7 +705,7 @@ msgstr "{name}のコンピューター"
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "{names} and {last}"
-msgstr ""
+msgstr "{names}と{last}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/model-disconnect.ts
@@ -732,11 +732,11 @@ msgstr "{owner}さんの{peer}があなたのボットへの接続を求めて�
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{percent}%"
-msgstr ""
+msgstr "{percent}%"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{percent}% used"
-msgstr ""
+msgstr "{percent}% 使用済み"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "{picked} of {total}"
@@ -753,7 +753,7 @@ msgstr "月額 {price} の支払いを開始"
 
 #: apps/mobile/app/paywall.tsx
 msgid "{price} / month, {usage}"
-msgstr ""
+msgstr "{price} / 月、{usage}"
 
 #: apps/mobile/app/paywall.tsx
 msgid "{price} / month. Cancel anytime."
@@ -774,7 +774,7 @@ msgstr "年額 {price}。いつでも解約できます。"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
-msgstr ""
+msgstr "{price}、{usage}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
@@ -980,7 +980,7 @@ msgstr "{toolCount, plural, one {#個のツール} other {#個のツール}}"
 
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{used}% of this month's usage used"
-msgstr ""
+msgstr "今月の使用量の{used}%を使用済み"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 msgid "{variable} is reserved. Choose another name."
@@ -1175,7 +1175,7 @@ msgstr "モデルが日常的な操作を承認し、それ以外はあなたに
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A product restock"
-msgstr ""
+msgstr "商品の再入荷"
 
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
@@ -1495,7 +1495,7 @@ msgstr "ドメインを追加"
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Add extra usage"
-msgstr ""
+msgstr "追加使用量を購入"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -1704,11 +1704,11 @@ msgstr "AIデータ共有"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "AI included"
-msgstr ""
+msgstr "AI込み"
 
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "AI included with Rakazo"
-msgstr ""
+msgstr "Rakazo付属のAI"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
@@ -1718,11 +1718,11 @@ msgstr "AIモデル"
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "AI usage"
-msgstr ""
+msgstr "AI使用量"
 
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "AI usage this month"
-msgstr ""
+msgstr "今月のAI使用量"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/vault.tsx
@@ -2364,12 +2364,12 @@ msgstr "添付ファイル"
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Attended by {names}"
-msgstr ""
+msgstr "参加者: {names}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Attended by {names} and possibly others"
-msgstr ""
+msgstr "参加者: {names} ほか"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -2770,7 +2770,7 @@ msgstr "独自のプロバイダーがないすべてのスペースのボット
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Bots that work in their own computer while you're away."
-msgstr ""
+msgstr "あなたが離れている間も、専用のコンピューターで働くボット。"
 
 #: apps/web/src/components/spaces/SharedSpaceRules.tsx
 msgid "Bots use the accounts of whoever messages them"
@@ -2799,7 +2799,7 @@ msgstr "蝶ネクタイ"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Box"
-msgstr ""
+msgstr "四角形"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Brain label"
@@ -2812,7 +2812,7 @@ msgstr "ブランチ"
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Browse"
-msgstr ""
+msgstr "探す"
 
 #: apps/web/src/pages/plugins/add-menu.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
@@ -4288,7 +4288,7 @@ msgstr "コマンドをコピー"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Copy credit link"
-msgstr ""
+msgstr "クレジットリンクをコピー"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Copy diagram source"
@@ -4347,7 +4347,7 @@ msgstr "行をコピー"
 
 #: apps/web/src/components/CopyButton.tsx
 msgid "Copy text"
-msgstr ""
+msgstr "テキストをコピー"
 
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
@@ -4394,7 +4394,7 @@ msgstr "プラグインを承認できませんでした"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Could not approve this bot"
-msgstr ""
+msgstr "このボットを承認できませんでした"
 
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -4478,7 +4478,7 @@ msgstr "管理者権限を確認できませんでした"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Could not check for updates"
-msgstr ""
+msgstr "アップデートを確認できませんでした"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
@@ -5107,7 +5107,7 @@ msgstr "このアーティファクトを読み込めませんでした。"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Could not load this bot"
-msgstr ""
+msgstr "このボットを読み込めませんでした"
 
 #: apps/mobile/app/peer-chat.tsx
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
@@ -5294,7 +5294,7 @@ msgstr "プラグインを却下できませんでした"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Could not reject this bot"
-msgstr ""
+msgstr "このボットを却下できませんでした"
 
 #: apps/mobile/app/(settings)/computers.tsx
 #: apps/mobile/lib/account/user-devices.ts
@@ -5591,7 +5591,7 @@ msgstr "skills.shを検索できませんでした。"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Could not send"
-msgstr ""
+msgstr "送信できませんでした"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/thread/ask-block.tsx
@@ -5638,7 +5638,7 @@ msgstr "このアーティファクトを共有できませんでした"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Could not share this bot"
-msgstr ""
+msgstr "このボットを共有できませんでした"
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -5716,7 +5716,7 @@ msgstr "通話を開始できませんでした"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Could not start the server update"
-msgstr ""
+msgstr "サーバーのアップデートを開始できませんでした"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 msgid "Could not stop"
@@ -5910,7 +5910,7 @@ msgstr "会話を読み込めませんでした"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Couldn't load credit links"
-msgstr ""
+msgstr "クレジットリンクを読み込めませんでした"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Couldn't load grants"
@@ -5936,7 +5936,7 @@ msgstr "ページを読み込めませんでした。"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Couldn't load shared bots"
-msgstr ""
+msgstr "共有ボットを読み込めませんでした"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
@@ -6091,7 +6091,7 @@ msgstr "グループを作成"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Create in chat"
-msgstr ""
+msgstr "チャットで作成"
 
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 msgid "Create key"
@@ -6167,7 +6167,7 @@ msgstr "認証情報: {names}"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Credit links"
-msgstr ""
+msgstr "クレジットリンク"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/billing.tsx
@@ -6966,7 +6966,7 @@ msgstr "画像をドラッグ＆ドロップまたは貼り付け"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Draw"
-msgstr ""
+msgstr "描画"
 
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
@@ -7161,7 +7161,7 @@ msgstr "終了日"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Ends {date}"
-msgstr ""
+msgstr "{date}に終了"
 
 #: packages/i18n/src/billing.ts
 msgid "Ends {day}"
@@ -7170,7 +7170,7 @@ msgstr "{day}に終了"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Ends in {reset}"
-msgstr ""
+msgstr "{reset}後に終了"
 
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
 msgid "Enjoying Rakazo?"
@@ -7493,7 +7493,7 @@ msgstr "特大（{rate}倍の時間を消費）"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Extra usage left"
-msgstr ""
+msgstr "追加使用量の残り"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/CloudAgentCard.tsx
@@ -7696,7 +7696,7 @@ msgstr "金曜日"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Friend, X, search…"
-msgstr ""
+msgstr "友人、X、検索…"
 
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
@@ -8294,7 +8294,7 @@ msgstr "レビュー中"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "In stock"
-msgstr ""
+msgstr "在庫あり"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -8735,12 +8735,12 @@ msgstr "前回の確認 {checkedAt}: {0}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: {stock}"
-msgstr ""
+msgstr "最終確認 {checkedAt}: {stock}"
 
 #. placeholder {0}: restock.price
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: {stock}, {0}"
-msgstr ""
+msgstr "最終確認 {checkedAt}: {stock}、{0}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: changed"
@@ -8877,7 +8877,7 @@ msgstr "リスト表示"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Listed in Bot templates."
-msgstr ""
+msgstr "ボットのテンプレートに掲載されています。"
 
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Listening"
@@ -9235,11 +9235,11 @@ msgstr "手動設定が必要"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Mark"
-msgstr ""
+msgstr "マーク"
 
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Mark a spot"
-msgstr ""
+msgstr "位置をマーク"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
@@ -9270,7 +9270,7 @@ msgstr "完了にする"
 #: apps/mobile/components/media/image-artifact-viewer.tsx
 #: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Mark up"
-msgstr ""
+msgstr "書き込む"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Markdown table"
@@ -9348,7 +9348,7 @@ msgstr "中"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Meet your AI team"
-msgstr ""
+msgstr "あなたのAIチームをご紹介"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Meeting"
@@ -9704,7 +9704,7 @@ msgstr "毎月1日"
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 msgid "Monthly plan"
-msgstr ""
+msgstr "月額プラン"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/artifact.tsx
@@ -9736,7 +9736,7 @@ msgstr "その他のアプリ"
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "More providers"
-msgstr ""
+msgstr "その他のプロバイダー"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -10175,7 +10175,7 @@ msgstr "応答なし"
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
-msgstr ""
+msgstr "APIキーは不要です。AI使用量が含まれています。"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -10404,7 +10404,7 @@ msgstr "セッションなし"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "No shared bots"
-msgstr ""
+msgstr "共有ボットはありません"
 
 #: apps/mobile/app/page-share.tsx
 msgid "No sign-in needed"
@@ -10485,11 +10485,11 @@ msgstr "追加されなかったもの: {list}"
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Not approved: {0}"
-msgstr ""
+msgstr "承認されませんでした: {0}"
 
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 msgid "Not approved: {reason}"
-msgstr ""
+msgstr "承認されませんでした: {reason}"
 
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
@@ -10605,7 +10605,7 @@ msgstr "動作していません"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Note {0}"
-msgstr ""
+msgstr "メモ {0}"
 
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
@@ -10660,15 +10660,15 @@ msgstr "通知をミュート中"
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Notify me"
-msgstr ""
+msgstr "通知を受け取る"
 
 #: packages/i18n/src/restock-notify.ts
 msgid "Notify me when \"{title}\" ({variant}) is back in stock: {url}"
-msgstr ""
+msgstr "「{title}」（{variant}）が再入荷したら通知してください: {url}"
 
 #: packages/i18n/src/restock-notify.ts
 msgid "Notify me when \"{title}\" is back in stock: {url}"
-msgstr ""
+msgstr "「{title}」が再入荷したら通知してください: {url}"
 
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 msgid "Number"
@@ -10761,7 +10761,7 @@ msgstr "1回限りの購入です。クレジットは失効しません。"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "One-time purchase. Used after your monthly usage and does not expire."
-msgstr ""
+msgstr "1回限りの購入です。月間の使用量を使い切った後に使われ、有効期限はありません。"
 
 #: apps/web/src/pages/routines/routine-editor/access-note.tsx
 msgid "Only {name} can change this routine."
@@ -11110,7 +11110,7 @@ msgstr "その他のモデル…"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
-msgstr ""
+msgstr "在庫切れ"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Output"
@@ -12627,7 +12627,7 @@ msgstr "{0}にリセット"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Resets {date}"
-msgstr ""
+msgstr "{date}にリセット"
 
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Resets {date}."
@@ -13224,7 +13224,7 @@ msgstr "スケジュール"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Schedule daily briefs, inbox triage, and recurring tasks."
-msgstr ""
+msgstr "毎日のブリーフ、受信トレイの整理、定期的なタスクをスケジュールできます。"
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/lib/routines/routine.ts
@@ -13505,7 +13505,7 @@ msgstr "削除コードを送信"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Send for review"
-msgstr ""
+msgstr "審査に送る"
 
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
@@ -13581,15 +13581,15 @@ msgstr "サーバー名"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Server update"
-msgstr ""
+msgstr "サーバーのアップデート"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Server update failed"
-msgstr ""
+msgstr "サーバーのアップデートに失敗しました"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Server updated. Reload to use the new version."
-msgstr ""
+msgstr "サーバーをアップデートしました。再読み込みすると新しいバージョンを使用できます。"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/voice.tsx
@@ -13632,7 +13632,7 @@ msgstr "対応するサーバーで設定します。"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Set routines, stay in flow"
-msgstr ""
+msgstr "ルーティンを設定して、作業に集中"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
@@ -13740,7 +13740,7 @@ msgstr "{name}を共有"
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Share as template"
-msgstr ""
+msgstr "テンプレートとして共有"
 
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share data with {name}?"
@@ -13787,7 +13787,7 @@ msgstr "共有"
 #: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/bot-templates/AdminBotTemplatesPage.tsx
 msgid "Shared bots"
-msgstr ""
+msgstr "共有ボット"
 
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
@@ -13802,7 +13802,7 @@ msgstr "共有メモリ"
 #: apps/mobile/app/(settings)/bot-templates.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 msgid "Shared on this server"
-msgstr ""
+msgstr "このサーバーで共有"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -13812,7 +13812,7 @@ msgstr "ゲストと共有中"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
-msgstr ""
+msgstr "名前、説明、指示、ルーティン、スキルを共有します。チャット、メモリ、ファイル、接続は非公開のままです。最初に管理者が審査します。"
 
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
@@ -14489,7 +14489,7 @@ msgstr "手順"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Stock unknown"
-msgstr ""
+msgstr "在庫不明"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/thread/special-message-card.tsx
@@ -14516,7 +14516,7 @@ msgstr "読み上げを停止"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Stop sharing"
-msgstr ""
+msgstr "共有を停止"
 
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Stop teaching"
@@ -14589,7 +14589,7 @@ msgstr "月額 {price} で登録"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
-msgstr ""
+msgstr "AI込みに申し込む"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -14619,7 +14619,7 @@ msgstr "要約と事実"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Summary"
-msgstr ""
+msgstr "概要"
 
 #: packages/i18n/src/cron.ts
 msgid "Sunday"
@@ -15969,7 +15969,7 @@ msgstr "更新"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Update available"
-msgstr ""
+msgstr "アップデートがあります"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
@@ -16004,7 +16004,7 @@ msgstr "アップデートが必要です"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Update server"
-msgstr ""
+msgstr "サーバーをアップデート"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/lib/api/api.ts
@@ -16040,7 +16040,7 @@ msgstr "{name}のコンピューターを更新中"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Updating server…"
-msgstr ""
+msgstr "サーバーをアップデート中…"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
@@ -16049,7 +16049,7 @@ msgstr "チームのコンピューターを更新中"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Updating…"
-msgstr ""
+msgstr "アップデート中…"
 
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -16214,12 +16214,12 @@ msgstr "スクリプトや他のエージェントからボットを使用"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
-msgstr ""
+msgstr "ChatGPTやClaudeのサブスクリプションを使うか、APIキーを追加するか、AIクレジットを購入できます。"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your own AI or ours"
-msgstr ""
+msgstr "自分のAIでも、私たちのAIでも"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Use your own key"
@@ -16237,7 +16237,7 @@ msgstr "{bot}が{when}に使用"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Used this month"
-msgstr ""
+msgstr "今月の使用量"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "user"
@@ -16313,11 +16313,11 @@ msgstr "変数"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Variant (optional)"
-msgstr ""
+msgstr "バリエーション（任意）"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Variant must be at most {RESTOCK_VARIANT_MAX} characters"
-msgstr ""
+msgstr "バリエーションは{RESTOCK_VARIANT_MAX}文字以内にしてください"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -16376,7 +16376,7 @@ msgstr "ページを表示"
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "View post"
-msgstr ""
+msgstr "投稿を表示"
 
 #: apps/mobile/components/thread/header/thread-header-right.tsx
 msgid "View profile"
@@ -16438,7 +16438,7 @@ msgstr "入室の許可を待っています"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Waiting for an admin to review it."
-msgstr ""
+msgstr "管理者の審査を待っています。"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Waiting for this bot’s response."
@@ -16554,7 +16554,7 @@ msgstr "まず何から取りかかりましょうか？"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "What it adds"
-msgstr ""
+msgstr "追加される内容"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "What it needs"
@@ -16571,7 +16571,7 @@ msgstr "どんな結果を実演しますか？"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "What should change?"
-msgstr ""
+msgstr "何を変更しますか？"
 
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 msgid "What should this routine do each time it runs?"
@@ -16580,7 +16580,7 @@ msgstr "このルーティンは実行のたびに何をしますか？"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "What this bot does"
-msgstr ""
+msgstr "このボットができること"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
@@ -16762,7 +16762,7 @@ msgstr "メッセージを書く"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Write manually"
-msgstr ""
+msgstr "手動で作成"
 
 #: apps/mobile/app/routine.tsx
 msgid "Write what this routine should do."

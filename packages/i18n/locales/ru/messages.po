@@ -27,7 +27,7 @@ msgstr "(Без темы)"
 #. placeholder {0}: item.claims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0, plural, one {# claimed} other {# claimed}}"
-msgstr ""
+msgstr "{0, plural, one {Использовано: #} few {Использовано: #} many {Использовано: #} other {Использовано: #}}"
 
 #. placeholder {0}: servers.length
 #: apps/web/src/pages/plugins/manage-view.tsx
@@ -37,7 +37,7 @@ msgstr "{0, plural, one {# коннектор} few {# коннектора} many
 #. placeholder {0}: wait.value
 #: packages/i18n/src/billing.ts
 msgid "{0, plural, one {# day} other {# days}}"
-msgstr ""
+msgstr "{0, plural, one {# день} few {# дня} many {# дней} other {# дня}}"
 
 #. placeholder {0}: skill.files.length
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -62,7 +62,7 @@ msgstr "{0, plural, one {# бесплатный месяц} few {# беспла�
 #. placeholder {0}: wait.value
 #: packages/i18n/src/billing.ts
 msgid "{0, plural, one {# hour} other {# hours}}"
-msgstr ""
+msgstr "{0, plural, one {# час} few {# часа} many {# часов} other {# часа}}"
 
 #. placeholder {0}: images.length
 #: apps/mobile/components/media/image-attachment-deck.tsx
@@ -77,7 +77,7 @@ msgstr "{0, plural, one {# документ памяти} few {# докумен�
 #. placeholder {0}: wait.value
 #: packages/i18n/src/billing.ts
 msgid "{0, plural, one {# minute} other {# minutes}}"
-msgstr ""
+msgstr "{0, plural, one {# минута} few {# минуты} many {# минут} other {# минуты}}"
 
 #. placeholder {0}: skills.length - shownSkills.length
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -141,7 +141,7 @@ msgstr "{0} (более {1})"
 #. placeholder {1}: item.maxClaims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0} / {1} claimed"
-msgstr ""
+msgstr "Использовано: {0} / {1}"
 
 #. placeholder {0}: block.name
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -157,7 +157,7 @@ msgstr "Черновик: {0}"
 #. placeholder {0}: usd(usage.extraUsd)
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{0} extra usage left"
-msgstr ""
+msgstr "Осталось дополнительного лимита: {0}"
 
 #. placeholder {0}: collection.fields.length
 #: apps/web/src/pages/space/Collections.tsx
@@ -283,7 +283,7 @@ msgstr "Осталось {0} %"
 #. placeholder {0}: Math.round(planUsage.usedPercent)
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{0}% used"
-msgstr ""
+msgstr "Использовано {0}%"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -420,7 +420,7 @@ msgstr "{count, plural, one {Выбрано: #} few {Выбрано: #} many {В
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "{count, plural, one {# skill} other {# skills}}"
-msgstr ""
+msgstr "{count, plural, one {# навык} few {# навыка} many {# навыков} other {# навыка}}"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "{count, plural, one {Switch # bot to the space default?} other {Switch # bots to the space default?}}"
@@ -590,7 +590,7 @@ msgstr "{moved, plural, one {# бот теперь использует моде
 
 #: packages/i18n/src/billing.ts
 msgid "{multiple}× usage"
-msgstr ""
+msgstr "Лимит ×{multiple}"
 
 #: packages/i18n/src/cron.ts
 msgid "{n} {unit}"
@@ -705,7 +705,7 @@ msgstr "Компьютер {name}"
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "{names} and {last}"
-msgstr ""
+msgstr "{names} и {last}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/model-disconnect.ts
@@ -732,11 +732,11 @@ msgstr "{peer} пользователя {owner} хочет подключить�
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{percent}%"
-msgstr ""
+msgstr "{percent}%"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{percent}% used"
-msgstr ""
+msgstr "Использовано {percent}%"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "{picked} of {total}"
@@ -753,7 +753,7 @@ msgstr "Далее {price} в месяц"
 
 #: apps/mobile/app/paywall.tsx
 msgid "{price} / month, {usage}"
-msgstr ""
+msgstr "{price} / месяц, {usage}"
 
 #: apps/mobile/app/paywall.tsx
 msgid "{price} / month. Cancel anytime."
@@ -774,7 +774,7 @@ msgstr "{price} в год. Отмена в любой момент."
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
-msgstr ""
+msgstr "{price}, {usage}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
@@ -980,7 +980,7 @@ msgstr "{toolCount, plural, one {# инструмент} few {# инструме
 
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{used}% of this month's usage used"
-msgstr ""
+msgstr "Использовано {used}% лимита этого месяца"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 msgid "{variable} is reserved. Choose another name."
@@ -1175,7 +1175,7 @@ msgstr "Модель одобряет обычные действия и спр�
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A product restock"
-msgstr ""
+msgstr "Поступление товара"
 
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
@@ -1495,7 +1495,7 @@ msgstr "Добавить домен"
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Add extra usage"
-msgstr ""
+msgstr "Добавить лимит"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -1704,11 +1704,11 @@ msgstr "Передача данных ИИ"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "AI included"
-msgstr ""
+msgstr "ИИ включён"
 
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "AI included with Rakazo"
-msgstr ""
+msgstr "ИИ включён в Rakazo"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
@@ -1718,11 +1718,11 @@ msgstr "Модели ИИ"
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "AI usage"
-msgstr ""
+msgstr "Использование ИИ"
 
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "AI usage this month"
-msgstr ""
+msgstr "Использование ИИ в этом месяце"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/vault.tsx
@@ -2364,12 +2364,12 @@ msgstr "вложения"
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Attended by {names}"
-msgstr ""
+msgstr "Участники: {names}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Attended by {names} and possibly others"
-msgstr ""
+msgstr "Участники: {names} и, возможно, другие"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -2770,7 +2770,7 @@ msgstr "Боты во всех пространствах без собстве�
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Bots that work in their own computer while you're away."
-msgstr ""
+msgstr "Боты, которые работают на своём компьютере, пока вас нет."
 
 #: apps/web/src/components/spaces/SharedSpaceRules.tsx
 msgid "Bots use the accounts of whoever messages them"
@@ -2799,7 +2799,7 @@ msgstr "Бабочка"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Box"
-msgstr ""
+msgstr "Рамка"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Brain label"
@@ -2812,7 +2812,7 @@ msgstr "ветка"
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Browse"
-msgstr ""
+msgstr "Обзор"
 
 #: apps/web/src/pages/plugins/add-menu.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
@@ -4288,7 +4288,7 @@ msgstr "Копировать команду"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Copy credit link"
-msgstr ""
+msgstr "Копировать ссылку на кредиты"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Copy diagram source"
@@ -4347,7 +4347,7 @@ msgstr "Копировать строки"
 
 #: apps/web/src/components/CopyButton.tsx
 msgid "Copy text"
-msgstr ""
+msgstr "Копировать текст"
 
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
@@ -4394,7 +4394,7 @@ msgstr "Не удалось одобрить плагин"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Could not approve this bot"
-msgstr ""
+msgstr "Не удалось утвердить этого бота"
 
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -4478,7 +4478,7 @@ msgstr "Не удалось проверить права администрат
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Could not check for updates"
-msgstr ""
+msgstr "Не удалось проверить обновления"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
@@ -5107,7 +5107,7 @@ msgstr "Не удалось загрузить этот артефакт."
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Could not load this bot"
-msgstr ""
+msgstr "Не удалось загрузить этого бота"
 
 #: apps/mobile/app/peer-chat.tsx
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
@@ -5294,7 +5294,7 @@ msgstr "Не удалось отклонить плагин"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Could not reject this bot"
-msgstr ""
+msgstr "Не удалось отклонить этого бота"
 
 #: apps/mobile/app/(settings)/computers.tsx
 #: apps/mobile/lib/account/user-devices.ts
@@ -5591,7 +5591,7 @@ msgstr "Не удалось выполнить поиск в skills.sh."
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Could not send"
-msgstr ""
+msgstr "Не удалось отправить"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/thread/ask-block.tsx
@@ -5638,7 +5638,7 @@ msgstr "Не удалось поделиться этим артефактом"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Could not share this bot"
-msgstr ""
+msgstr "Не удалось поделиться этим ботом"
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -5716,7 +5716,7 @@ msgstr "Не удалось начать звонок"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Could not start the server update"
-msgstr ""
+msgstr "Не удалось запустить обновление сервера"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 msgid "Could not stop"
@@ -5910,7 +5910,7 @@ msgstr "Не удалось загрузить переписку"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Couldn't load credit links"
-msgstr ""
+msgstr "Не удалось загрузить ссылки на кредиты"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Couldn't load grants"
@@ -5936,7 +5936,7 @@ msgstr "Не удалось загрузить страницы."
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Couldn't load shared bots"
-msgstr ""
+msgstr "Не удалось загрузить общие боты"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
@@ -6091,7 +6091,7 @@ msgstr "Создать группу"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Create in chat"
-msgstr ""
+msgstr "Создать в чате"
 
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 msgid "Create key"
@@ -6167,7 +6167,7 @@ msgstr "Учётные данные: {names}"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Credit links"
-msgstr ""
+msgstr "Ссылки на кредиты"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/billing.tsx
@@ -6966,7 +6966,7 @@ msgstr "Перетащите или вставьте изображение"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Draw"
-msgstr ""
+msgstr "Рисовать"
 
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
@@ -7161,7 +7161,7 @@ msgstr "Заканчивается"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Ends {date}"
-msgstr ""
+msgstr "Заканчивается {date}"
 
 #: packages/i18n/src/billing.ts
 msgid "Ends {day}"
@@ -7170,7 +7170,7 @@ msgstr "Закончится {day}"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Ends in {reset}"
-msgstr ""
+msgstr "Закончится через {reset}"
 
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
 msgid "Enjoying Rakazo?"
@@ -7493,7 +7493,7 @@ msgstr "Очень большой (расход часов ×{rate})"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Extra usage left"
-msgstr ""
+msgstr "Осталось дополнительного лимита"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/CloudAgentCard.tsx
@@ -7696,7 +7696,7 @@ msgstr "пятница"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Friend, X, search…"
-msgstr ""
+msgstr "Друг, X, поиск…"
 
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
@@ -8294,7 +8294,7 @@ msgstr "На проверке"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "In stock"
-msgstr ""
+msgstr "В наличии"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -8735,12 +8735,12 @@ msgstr "Последняя проверка {checkedAt}: {0}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: {stock}"
-msgstr ""
+msgstr "Последняя проверка {checkedAt}: {stock}"
 
 #. placeholder {0}: restock.price
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: {stock}, {0}"
-msgstr ""
+msgstr "Последняя проверка {checkedAt}: {stock}, {0}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: changed"
@@ -8877,7 +8877,7 @@ msgstr "Список"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Listed in Bot templates."
-msgstr ""
+msgstr "Опубликован в шаблонах ботов."
 
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Listening"
@@ -9235,11 +9235,11 @@ msgstr "Требуется ручная настройка"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Mark"
-msgstr ""
+msgstr "Пометка"
 
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Mark a spot"
-msgstr ""
+msgstr "Отметить место"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
@@ -9270,7 +9270,7 @@ msgstr "Отметить как выполненное"
 #: apps/mobile/components/media/image-artifact-viewer.tsx
 #: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Mark up"
-msgstr ""
+msgstr "Разметить"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Markdown table"
@@ -9348,7 +9348,7 @@ msgstr "Средний"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Meet your AI team"
-msgstr ""
+msgstr "Познакомьтесь со своей ИИ-командой"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Meeting"
@@ -9704,7 +9704,7 @@ msgstr "Ежемесячно 1-го числа"
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 msgid "Monthly plan"
-msgstr ""
+msgstr "Месячный тариф"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/artifact.tsx
@@ -9736,7 +9736,7 @@ msgstr "Другие приложения"
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "More providers"
-msgstr ""
+msgstr "Другие поставщики"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -10175,7 +10175,7 @@ msgstr "Нет ответа"
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
-msgstr ""
+msgstr "API-ключ не нужен. Использование ИИ включено."
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -10404,7 +10404,7 @@ msgstr "Нет сеанса"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "No shared bots"
-msgstr ""
+msgstr "Нет общих ботов"
 
 #: apps/mobile/app/page-share.tsx
 msgid "No sign-in needed"
@@ -10485,11 +10485,11 @@ msgstr "Не добавлено: {list}"
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Not approved: {0}"
-msgstr ""
+msgstr "Не утверждён: {0}"
 
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 msgid "Not approved: {reason}"
-msgstr ""
+msgstr "Не утверждён: {reason}"
 
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
@@ -10605,7 +10605,7 @@ msgstr "Не работает"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Note {0}"
-msgstr ""
+msgstr "Заметка {0}"
 
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
@@ -10660,15 +10660,15 @@ msgstr "Уведомления отключены"
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Notify me"
-msgstr ""
+msgstr "Уведомить меня"
 
 #: packages/i18n/src/restock-notify.ts
 msgid "Notify me when \"{title}\" ({variant}) is back in stock: {url}"
-msgstr ""
+msgstr "Сообщи мне, когда «{title}» ({variant}) снова появится в наличии: {url}"
 
 #: packages/i18n/src/restock-notify.ts
 msgid "Notify me when \"{title}\" is back in stock: {url}"
-msgstr ""
+msgstr "Сообщи мне, когда «{title}» снова появится в наличии: {url}"
 
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 msgid "Number"
@@ -10761,7 +10761,7 @@ msgstr "Разовая покупка. Кредиты не сгорают."
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "One-time purchase. Used after your monthly usage and does not expire."
-msgstr ""
+msgstr "Разовая покупка. Расходуется после месячного лимита и не сгорает."
 
 #: apps/web/src/pages/routines/routine-editor/access-note.tsx
 msgid "Only {name} can change this routine."
@@ -11110,7 +11110,7 @@ msgstr "Другая модель…"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
-msgstr ""
+msgstr "Нет в наличии"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Output"
@@ -12627,7 +12627,7 @@ msgstr "Сброс {0}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Resets {date}"
-msgstr ""
+msgstr "Обновится {date}"
 
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Resets {date}."
@@ -13224,7 +13224,7 @@ msgstr "Расписание"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Schedule daily briefs, inbox triage, and recurring tasks."
-msgstr ""
+msgstr "Планируйте ежедневные сводки, разбор входящих и повторяющиеся задачи."
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/lib/routines/routine.ts
@@ -13505,7 +13505,7 @@ msgstr "Отправить код удаления"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Send for review"
-msgstr ""
+msgstr "Отправить на проверку"
 
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
@@ -13581,15 +13581,15 @@ msgstr "Имя сервера"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Server update"
-msgstr ""
+msgstr "Обновление сервера"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Server update failed"
-msgstr ""
+msgstr "Не удалось обновить сервер"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Server updated. Reload to use the new version."
-msgstr ""
+msgstr "Сервер обновлён. Перезагрузите, чтобы использовать новую версию."
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/voice.tsx
@@ -13632,7 +13632,7 @@ msgstr "Задаётся на соответствующем сервере."
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Set routines, stay in flow"
-msgstr ""
+msgstr "Настройте задачи и не отвлекайтесь"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
@@ -13740,7 +13740,7 @@ msgstr "Поделиться {name}"
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Share as template"
-msgstr ""
+msgstr "Поделиться как шаблоном"
 
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share data with {name}?"
@@ -13787,7 +13787,7 @@ msgstr "Общий"
 #: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/bot-templates/AdminBotTemplatesPage.tsx
 msgid "Shared bots"
-msgstr ""
+msgstr "Общие боты"
 
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
@@ -13802,7 +13802,7 @@ msgstr "Общая память"
 #: apps/mobile/app/(settings)/bot-templates.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 msgid "Shared on this server"
-msgstr ""
+msgstr "Доступны на этом сервере"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -13812,7 +13812,7 @@ msgstr "Доступно гостям"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
-msgstr ""
+msgstr "Публикуются имя, описание, инструкции, задачи и навыки. Чаты, память, файлы и подключения остаются закрытыми. Сначала его проверит администратор."
 
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
@@ -14489,7 +14489,7 @@ msgstr "Шаги"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Stock unknown"
-msgstr ""
+msgstr "Наличие неизвестно"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/thread/special-message-card.tsx
@@ -14516,7 +14516,7 @@ msgstr "Остановить чтение вслух"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Stop sharing"
-msgstr ""
+msgstr "Закрыть доступ"
 
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Stop teaching"
@@ -14589,7 +14589,7 @@ msgstr "Подписаться за {price} / месяц"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
-msgstr ""
+msgstr "Подписаться на тариф с ИИ"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -14619,7 +14619,7 @@ msgstr "Сводки и факты"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Summary"
-msgstr ""
+msgstr "Краткое описание"
 
 #: packages/i18n/src/cron.ts
 msgid "Sunday"
@@ -15969,7 +15969,7 @@ msgstr "Обновить"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Update available"
-msgstr ""
+msgstr "Доступно обновление"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
@@ -16004,7 +16004,7 @@ msgstr "Требуется обновление"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Update server"
-msgstr ""
+msgstr "Обновить сервер"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/lib/api/api.ts
@@ -16040,7 +16040,7 @@ msgstr "Обновление компьютера {name}"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Updating server…"
-msgstr ""
+msgstr "Обновление сервера…"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
@@ -16049,7 +16049,7 @@ msgstr "Обновление компьютера команды"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Updating…"
-msgstr ""
+msgstr "Обновление…"
 
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -16214,12 +16214,12 @@ msgstr "Используйте своих ботов из скриптов и д
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
-msgstr ""
+msgstr "Используйте подписку ChatGPT или Claude, добавьте API-ключ или купите кредиты на ИИ."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your own AI or ours"
-msgstr ""
+msgstr "Свой ИИ или наш"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Use your own key"
@@ -16237,7 +16237,7 @@ msgstr "Использовал {bot}, {when}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Used this month"
-msgstr ""
+msgstr "Использовано в этом месяце"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "user"
@@ -16313,11 +16313,11 @@ msgstr "Переменные"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Variant (optional)"
-msgstr ""
+msgstr "Вариант (необязательно)"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Variant must be at most {RESTOCK_VARIANT_MAX} characters"
-msgstr ""
+msgstr "Вариант должен содержать не более {RESTOCK_VARIANT_MAX} символов"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -16376,7 +16376,7 @@ msgstr "Открыть страницу"
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "View post"
-msgstr ""
+msgstr "Открыть публикацию"
 
 #: apps/mobile/components/thread/header/thread-header-right.tsx
 msgid "View profile"
@@ -16438,7 +16438,7 @@ msgstr "Ожидание допуска"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Waiting for an admin to review it."
-msgstr ""
+msgstr "Ожидает проверки администратором."
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Waiting for this bot’s response."
@@ -16554,7 +16554,7 @@ msgstr "Чем мне заняться в первую очередь?"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "What it adds"
-msgstr ""
+msgstr "Что он добавляет"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "What it needs"
@@ -16571,7 +16571,7 @@ msgstr "Какой результат вы продемонстрируете?"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "What should change?"
-msgstr ""
+msgstr "Что нужно изменить?"
 
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 msgid "What should this routine do each time it runs?"
@@ -16580,7 +16580,7 @@ msgstr "Что должна делать эта задача при каждом
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "What this bot does"
-msgstr ""
+msgstr "Что делает этот бот"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
@@ -16762,7 +16762,7 @@ msgstr "Напишите сообщение"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Write manually"
-msgstr ""
+msgstr "Написать вручную"
 
 #: apps/mobile/app/routine.tsx
 msgid "Write what this routine should do."

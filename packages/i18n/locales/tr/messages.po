@@ -27,7 +27,7 @@ msgstr "(Konu yok)"
 #. placeholder {0}: item.claims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0, plural, one {# claimed} other {# claimed}}"
-msgstr ""
+msgstr "{0, plural, one {# kullanıldı} other {# kullanıldı}}"
 
 #. placeholder {0}: servers.length
 #: apps/web/src/pages/plugins/manage-view.tsx
@@ -37,7 +37,7 @@ msgstr "{0, plural, one {# bağlayıcı} other {# bağlayıcı}}"
 #. placeholder {0}: wait.value
 #: packages/i18n/src/billing.ts
 msgid "{0, plural, one {# day} other {# days}}"
-msgstr ""
+msgstr "{0, plural, one {# gün} other {# gün}}"
 
 #. placeholder {0}: skill.files.length
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -62,7 +62,7 @@ msgstr "{0, plural, one {# ücretsiz ay} other {# ücretsiz ay}}"
 #. placeholder {0}: wait.value
 #: packages/i18n/src/billing.ts
 msgid "{0, plural, one {# hour} other {# hours}}"
-msgstr ""
+msgstr "{0, plural, one {# saat} other {# saat}}"
 
 #. placeholder {0}: images.length
 #: apps/mobile/components/media/image-attachment-deck.tsx
@@ -77,7 +77,7 @@ msgstr "{0, plural, one {# anı} other {# anı}}"
 #. placeholder {0}: wait.value
 #: packages/i18n/src/billing.ts
 msgid "{0, plural, one {# minute} other {# minutes}}"
-msgstr ""
+msgstr "{0, plural, one {# dakika} other {# dakika}}"
 
 #. placeholder {0}: skills.length - shownSkills.length
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -141,7 +141,7 @@ msgstr "{0} ({1} üzeri)"
 #. placeholder {1}: item.maxClaims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0} / {1} claimed"
-msgstr ""
+msgstr "{0} / {1} kullanıldı"
 
 #. placeholder {0}: block.name
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -157,7 +157,7 @@ msgstr "{0} taslağı"
 #. placeholder {0}: usd(usage.extraUsd)
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{0} extra usage left"
-msgstr ""
+msgstr "{0} ek kullanım kaldı"
 
 #. placeholder {0}: collection.fields.length
 #: apps/web/src/pages/space/Collections.tsx
@@ -283,7 +283,7 @@ msgstr "%{0} kaldı"
 #. placeholder {0}: Math.round(planUsage.usedPercent)
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{0}% used"
-msgstr ""
+msgstr "%{0} kullanıldı"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -420,7 +420,7 @@ msgstr "{count, plural, one {# seçili} other {# seçili}}"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "{count, plural, one {# skill} other {# skills}}"
-msgstr ""
+msgstr "{count, plural, one {# beceri} other {# beceri}}"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "{count, plural, one {Switch # bot to the space default?} other {Switch # bots to the space default?}}"
@@ -590,7 +590,7 @@ msgstr "{moved, plural, one {# bot artık alan varsayılanını kullanıyor.} ot
 
 #: packages/i18n/src/billing.ts
 msgid "{multiple}× usage"
-msgstr ""
+msgstr "{multiple}× kullanım"
 
 #: packages/i18n/src/cron.ts
 msgid "{n} {unit}"
@@ -705,7 +705,7 @@ msgstr "{name} adlı kişinin bilgisayarı"
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "{names} and {last}"
-msgstr ""
+msgstr "{names} ve {last}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/model-disconnect.ts
@@ -732,11 +732,11 @@ msgstr "{owner} kişisinin {peer} botu, botunla bağlanmak istiyor"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{percent}%"
-msgstr ""
+msgstr "%{percent}"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{percent}% used"
-msgstr ""
+msgstr "%{percent} kullanıldı"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "{picked} of {total}"
@@ -753,7 +753,7 @@ msgstr "Ayda {price} başlar"
 
 #: apps/mobile/app/paywall.tsx
 msgid "{price} / month, {usage}"
-msgstr ""
+msgstr "{price} / ay, {usage}"
 
 #: apps/mobile/app/paywall.tsx
 msgid "{price} / month. Cancel anytime."
@@ -774,7 +774,7 @@ msgstr "Yılda {price}. İstediğin zaman iptal et."
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
-msgstr ""
+msgstr "{price}, {usage}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
@@ -980,7 +980,7 @@ msgstr "{toolCount, plural, one {# araç} other {# araç}}"
 
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{used}% of this month's usage used"
-msgstr ""
+msgstr "Bu ayki kullanımın %{used} kadarı kullanıldı"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 msgid "{variable} is reserved. Choose another name."
@@ -1175,7 +1175,7 @@ msgstr "Bir model rutin işlemleri onaylar, geri kalanını sana sorar."
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A product restock"
-msgstr ""
+msgstr "Bir ürünün yeniden stoğa girmesi"
 
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
@@ -1495,7 +1495,7 @@ msgstr "Alan adı ekle"
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Add extra usage"
-msgstr ""
+msgstr "Ek kullanım ekle"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -1704,11 +1704,11 @@ msgstr "Yapay zekâ veri paylaşımı"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "AI included"
-msgstr ""
+msgstr "Yapay zekâ dahil"
 
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "AI included with Rakazo"
-msgstr ""
+msgstr "Yapay zekâ Rakazo'ya dahil"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
@@ -1718,11 +1718,11 @@ msgstr "Yapay zekâ modelleri"
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "AI usage"
-msgstr ""
+msgstr "Yapay zekâ kullanımı"
 
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "AI usage this month"
-msgstr ""
+msgstr "Bu ayki yapay zekâ kullanımı"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/vault.tsx
@@ -2364,12 +2364,12 @@ msgstr "ekler"
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Attended by {names}"
-msgstr ""
+msgstr "Katılanlar: {names}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Attended by {names} and possibly others"
-msgstr ""
+msgstr "Katılanlar: {names} ve muhtemelen diğerleri"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -2770,7 +2770,7 @@ msgstr "Kendi sağlayıcısı olmayan tüm Alanlardaki botlar onu kullanmayı b�
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Bots that work in their own computer while you're away."
-msgstr ""
+msgstr "Sen yokken kendi bilgisayarlarında çalışan botlar."
 
 #: apps/web/src/components/spaces/SharedSpaceRules.tsx
 msgid "Bots use the accounts of whoever messages them"
@@ -2799,7 +2799,7 @@ msgstr "Papyon"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Box"
-msgstr ""
+msgstr "Kutu"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Brain label"
@@ -2812,7 +2812,7 @@ msgstr "dal"
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Browse"
-msgstr ""
+msgstr "Göz at"
 
 #: apps/web/src/pages/plugins/add-menu.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
@@ -4288,7 +4288,7 @@ msgstr "Komutu kopyala"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Copy credit link"
-msgstr ""
+msgstr "Kredi bağlantısını kopyala"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Copy diagram source"
@@ -4347,7 +4347,7 @@ msgstr "Satırları kopyala"
 
 #: apps/web/src/components/CopyButton.tsx
 msgid "Copy text"
-msgstr ""
+msgstr "Metni kopyala"
 
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
@@ -4394,7 +4394,7 @@ msgstr "Eklenti onaylanamadı"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Could not approve this bot"
-msgstr ""
+msgstr "Bu bot onaylanamadı"
 
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -4478,7 +4478,7 @@ msgstr "Yönetici erişimi kontrol edilemedi"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Could not check for updates"
-msgstr ""
+msgstr "Güncellemeler kontrol edilemedi"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
@@ -5107,7 +5107,7 @@ msgstr "Bu çıktı yüklenemedi."
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Could not load this bot"
-msgstr ""
+msgstr "Bu bot yüklenemedi"
 
 #: apps/mobile/app/peer-chat.tsx
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
@@ -5294,7 +5294,7 @@ msgstr "Eklenti reddedilemedi"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Could not reject this bot"
-msgstr ""
+msgstr "Bu bot reddedilemedi"
 
 #: apps/mobile/app/(settings)/computers.tsx
 #: apps/mobile/lib/account/user-devices.ts
@@ -5591,7 +5591,7 @@ msgstr "skills.sh üzerinde arama yapılamadı."
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Could not send"
-msgstr ""
+msgstr "Gönderilemedi"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/thread/ask-block.tsx
@@ -5638,7 +5638,7 @@ msgstr "Bu çıktı paylaşılamadı"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Could not share this bot"
-msgstr ""
+msgstr "Bu bot paylaşılamadı"
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -5716,7 +5716,7 @@ msgstr "Arama başlatılamadı"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Could not start the server update"
-msgstr ""
+msgstr "Sunucu güncellemesi başlatılamadı"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 msgid "Could not stop"
@@ -5910,7 +5910,7 @@ msgstr "Konuşma yüklenemedi"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Couldn't load credit links"
-msgstr ""
+msgstr "Kredi bağlantıları yüklenemedi"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Couldn't load grants"
@@ -5936,7 +5936,7 @@ msgstr "Sayfalar yüklenemedi."
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Couldn't load shared bots"
-msgstr ""
+msgstr "Paylaşılan botlar yüklenemedi"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
@@ -6091,7 +6091,7 @@ msgstr "Grup oluştur"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Create in chat"
-msgstr ""
+msgstr "Sohbette oluştur"
 
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 msgid "Create key"
@@ -6167,7 +6167,7 @@ msgstr "Kimlik bilgileri: {names}"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Credit links"
-msgstr ""
+msgstr "Kredi bağlantıları"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/billing.tsx
@@ -6966,7 +6966,7 @@ msgstr "Görüntüyü sürükleyip bırakın veya yapıştırın"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Draw"
-msgstr ""
+msgstr "Çiz"
 
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
@@ -7161,7 +7161,7 @@ msgstr "Bitiş"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Ends {date}"
-msgstr ""
+msgstr "{date} tarihinde sona erer"
 
 #: packages/i18n/src/billing.ts
 msgid "Ends {day}"
@@ -7170,7 +7170,7 @@ msgstr "{day} tarihinde sona eriyor"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Ends in {reset}"
-msgstr ""
+msgstr "{reset} sonra sona eriyor"
 
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
 msgid "Enjoying Rakazo?"
@@ -7493,7 +7493,7 @@ msgstr "Çok büyük ({rate}× saat kullanır)"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Extra usage left"
-msgstr ""
+msgstr "Kalan ek kullanım"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/CloudAgentCard.tsx
@@ -7696,7 +7696,7 @@ msgstr "Cuma"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Friend, X, search…"
-msgstr ""
+msgstr "Arkadaş, X, arama…"
 
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
@@ -8294,7 +8294,7 @@ msgstr "İncelemede"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "In stock"
-msgstr ""
+msgstr "Stokta"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -8735,12 +8735,12 @@ msgstr "Son kontrol {checkedAt}: {0}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: {stock}"
-msgstr ""
+msgstr "Son kontrol {checkedAt}: {stock}"
 
 #. placeholder {0}: restock.price
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: {stock}, {0}"
-msgstr ""
+msgstr "Son kontrol {checkedAt}: {stock}, {0}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: changed"
@@ -8877,7 +8877,7 @@ msgstr "Liste görünümü"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Listed in Bot templates."
-msgstr ""
+msgstr "Bot şablonlarında listeleniyor."
 
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Listening"
@@ -9235,11 +9235,11 @@ msgstr "Manuel kurulum gerekli"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Mark"
-msgstr ""
+msgstr "İşaretle"
 
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Mark a spot"
-msgstr ""
+msgstr "Bir nokta işaretle"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
@@ -9270,7 +9270,7 @@ msgstr "Tamamlandı olarak işaretle"
 #: apps/mobile/components/media/image-artifact-viewer.tsx
 #: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Mark up"
-msgstr ""
+msgstr "Üzerinde işaretle"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Markdown table"
@@ -9348,7 +9348,7 @@ msgstr "Orta"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Meet your AI team"
-msgstr ""
+msgstr "Yapay zekâ ekibinle tanış"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Meeting"
@@ -9704,7 +9704,7 @@ msgstr "Her ayın 1'inde"
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 msgid "Monthly plan"
-msgstr ""
+msgstr "Aylık plan"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/artifact.tsx
@@ -9736,7 +9736,7 @@ msgstr "Daha fazla uygulama"
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "More providers"
-msgstr ""
+msgstr "Daha fazla sağlayıcı"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -10175,7 +10175,7 @@ msgstr "Yanıt yok"
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
-msgstr ""
+msgstr "API anahtarı gerekmez. Yapay zekâ kullanımı dahil."
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -10404,7 +10404,7 @@ msgstr "Oturum yok"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "No shared bots"
-msgstr ""
+msgstr "Paylaşılan bot yok"
 
 #: apps/mobile/app/page-share.tsx
 msgid "No sign-in needed"
@@ -10485,11 +10485,11 @@ msgstr "Eklenmedi: {list}"
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Not approved: {0}"
-msgstr ""
+msgstr "Onaylanmadı: {0}"
 
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 msgid "Not approved: {reason}"
-msgstr ""
+msgstr "Onaylanmadı: {reason}"
 
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
@@ -10605,7 +10605,7 @@ msgstr "Çalışmıyor"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Note {0}"
-msgstr ""
+msgstr "Not {0}"
 
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
@@ -10660,15 +10660,15 @@ msgstr "Bildirimler sessizde"
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Notify me"
-msgstr ""
+msgstr "Bana haber ver"
 
 #: packages/i18n/src/restock-notify.ts
 msgid "Notify me when \"{title}\" ({variant}) is back in stock: {url}"
-msgstr ""
+msgstr "\"{title}\" ({variant}) yeniden stoğa girdiğinde bana haber ver: {url}"
 
 #: packages/i18n/src/restock-notify.ts
 msgid "Notify me when \"{title}\" is back in stock: {url}"
-msgstr ""
+msgstr "\"{title}\" yeniden stoğa girdiğinde bana haber ver: {url}"
 
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 msgid "Number"
@@ -10761,7 +10761,7 @@ msgstr "Tek seferlik satın alma. Krediler sona ermez."
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "One-time purchase. Used after your monthly usage and does not expire."
-msgstr ""
+msgstr "Tek seferlik satın alma. Aylık kullanımından sonra kullanılır ve süresi dolmaz."
 
 #: apps/web/src/pages/routines/routine-editor/access-note.tsx
 msgid "Only {name} can change this routine."
@@ -11110,7 +11110,7 @@ msgstr "Başka model…"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
-msgstr ""
+msgstr "Stokta yok"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Output"
@@ -12627,7 +12627,7 @@ msgstr "{0} tarihinde sıfırlanıyor"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Resets {date}"
-msgstr ""
+msgstr "{date} tarihinde sıfırlanır"
 
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Resets {date}."
@@ -13224,7 +13224,7 @@ msgstr "Zamanlama"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Schedule daily briefs, inbox triage, and recurring tasks."
-msgstr ""
+msgstr "Günlük özetleri, gelen kutusu düzenlemeyi ve yinelenen görevleri planla."
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/lib/routines/routine.ts
@@ -13505,7 +13505,7 @@ msgstr "Silme kodu gönder"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Send for review"
-msgstr ""
+msgstr "İncelemeye gönder"
 
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
@@ -13581,15 +13581,15 @@ msgstr "Sunucu adı"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Server update"
-msgstr ""
+msgstr "Sunucu güncellemesi"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Server update failed"
-msgstr ""
+msgstr "Sunucu güncellemesi başarısız oldu"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Server updated. Reload to use the new version."
-msgstr ""
+msgstr "Sunucu güncellendi. Yeni sürümü kullanmak için yeniden yükle."
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/voice.tsx
@@ -13632,7 +13632,7 @@ msgstr "Kendi sunucusunda ayarlanır."
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Set routines, stay in flow"
-msgstr ""
+msgstr "Rutinleri kur, akışta kal"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
@@ -13740,7 +13740,7 @@ msgstr "{name} paylaş"
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Share as template"
-msgstr ""
+msgstr "Şablon olarak paylaş"
 
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share data with {name}?"
@@ -13787,7 +13787,7 @@ msgstr "Ortak"
 #: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/bot-templates/AdminBotTemplatesPage.tsx
 msgid "Shared bots"
-msgstr ""
+msgstr "Paylaşılan botlar"
 
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
@@ -13802,7 +13802,7 @@ msgstr "Ortak hafıza"
 #: apps/mobile/app/(settings)/bot-templates.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 msgid "Shared on this server"
-msgstr ""
+msgstr "Bu sunucuda paylaşılanlar"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -13812,7 +13812,7 @@ msgstr "Misafirlerle paylaşıldı"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
-msgstr ""
+msgstr "Adını, açıklamasını, talimatlarını, rutinlerini ve becerilerini paylaşır. Sohbetler, bellek, dosyalar ve bağlantılar gizli kalır. Önce bir yönetici inceler."
 
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
@@ -14489,7 +14489,7 @@ msgstr "Adımlar"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Stock unknown"
-msgstr ""
+msgstr "Stok bilinmiyor"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/thread/special-message-card.tsx
@@ -14516,7 +14516,7 @@ msgstr "Sesli okumayı durdur"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Stop sharing"
-msgstr ""
+msgstr "Paylaşmayı durdur"
 
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Stop teaching"
@@ -14589,7 +14589,7 @@ msgstr "Aylık {price} ile abone ol"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
-msgstr ""
+msgstr "Yapay zekâ dahil planına abone ol"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -14619,7 +14619,7 @@ msgstr "Özetler ve bilgiler"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Summary"
-msgstr ""
+msgstr "Özet"
 
 #: packages/i18n/src/cron.ts
 msgid "Sunday"
@@ -15969,7 +15969,7 @@ msgstr "Güncelle"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Update available"
-msgstr ""
+msgstr "Güncelleme mevcut"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
@@ -16004,7 +16004,7 @@ msgstr "Güncelleme gerekli"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Update server"
-msgstr ""
+msgstr "Sunucuyu güncelle"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/lib/api/api.ts
@@ -16040,7 +16040,7 @@ msgstr "{name} adlı kişinin bilgisayarı güncelleniyor"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Updating server…"
-msgstr ""
+msgstr "Sunucu güncelleniyor…"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
@@ -16049,7 +16049,7 @@ msgstr "Takım Bilgisayarı güncelleniyor"
 
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Updating…"
-msgstr ""
+msgstr "Güncelleniyor…"
 
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -16214,12 +16214,12 @@ msgstr "Botlarını betiklerden ve diğer agent'lardan kullan"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
-msgstr ""
+msgstr "ChatGPT veya Claude aboneliğini kullan, bir API anahtarı ekle ya da yapay zekâ kredisi satın al."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your own AI or ours"
-msgstr ""
+msgstr "Kendi yapay zekânı ya da bizimkini kullan"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Use your own key"
@@ -16237,7 +16237,7 @@ msgstr "{when} {bot} tarafından kullanıldı"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Used this month"
-msgstr ""
+msgstr "Bu ay kullanılan"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "user"
@@ -16313,11 +16313,11 @@ msgstr "Değişkenler"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Variant (optional)"
-msgstr ""
+msgstr "Varyant (isteğe bağlı)"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Variant must be at most {RESTOCK_VARIANT_MAX} characters"
-msgstr ""
+msgstr "Varyant en fazla {RESTOCK_VARIANT_MAX} karakter olabilir"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -16376,7 +16376,7 @@ msgstr "Sayfayı görüntüle"
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "View post"
-msgstr ""
+msgstr "Gönderiyi görüntüle"
 
 #: apps/mobile/components/thread/header/thread-header-right.tsx
 msgid "View profile"
@@ -16438,7 +16438,7 @@ msgstr "Kabul bekleniyor"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Waiting for an admin to review it."
-msgstr ""
+msgstr "Bir yöneticinin incelemesi bekleniyor."
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Waiting for this bot’s response."
@@ -16554,7 +16554,7 @@ msgstr "İlk olarak neyle ilgilenmemi istiyorsun?"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "What it adds"
-msgstr ""
+msgstr "Ne ekliyor"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "What it needs"
@@ -16571,7 +16571,7 @@ msgstr "Hangi sonucu göstereceksin?"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "What should change?"
-msgstr ""
+msgstr "Ne değişmeli?"
 
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 msgid "What should this routine do each time it runs?"
@@ -16580,7 +16580,7 @@ msgstr "Bu rutin her çalıştığında ne yapmalı?"
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "What this bot does"
-msgstr ""
+msgstr "Bu bot ne yapar"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
@@ -16762,7 +16762,7 @@ msgstr "Bir mesaj yaz"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Write manually"
-msgstr ""
+msgstr "Elle yaz"
 
 #: apps/mobile/app/routine.tsx
 msgid "Write what this routine should do."
