@@ -64,7 +64,7 @@ describe("preload-chats", () => {
     expect(takeInflightThread(key)).toBeUndefined();
   });
 
-  it("preloads pinned chats first, skips active/snoozed/cached chats, and caps at PRELOADED_CHATS", async () => {
+  it("warms up to PRELOADED_CHATS uncached targets in sidebar order without counting cached ones", async () => {
     const fetched: Array<{ botId?: string; groupId?: string }> = [];
     const rpc = {
       threads: {
@@ -80,29 +80,27 @@ describe("preload-chats", () => {
       snap({ botId: "bot-cached" }),
     );
 
-    await preloadTopChats({
+    const completed = await preloadTopChats({
       queries,
       rpc,
-      bots: [
-        { id: "bot-active", pinned: true, snoozedUntil: null },
-        { id: "bot-snoozed", pinned: true, snoozedUntil: "2099-01-01T00:00:00.000Z" },
-        { id: "bot-cached", pinned: false, snoozedUntil: null },
-        { id: "bot-1", pinned: false, snoozedUntil: null },
-        { id: "bot-pinned", pinned: true, snoozedUntil: null },
-        { id: "bot-2", pinned: false, snoozedUntil: null },
-        { id: "bot-3", pinned: false, snoozedUntil: null },
-        { id: "bot-4", pinned: false, snoozedUntil: null },
+      targets: [
+        { botId: "bot-cached" },
+        { botId: "bot-pinned" },
+        { groupId: "group-pinned" },
+        { botId: "bot-1" },
+        { botId: "bot-2" },
+        { botId: "bot-3" },
       ],
-      groups: [{ id: "group-pinned", pinned: true, snoozedUntil: null }],
-      activeBotId: "bot-active",
       signal: new AbortController().signal,
     });
 
+    expect(completed).toBe(true);
     expect(fetched).toEqual([
       { botId: "bot-pinned" },
       { groupId: "group-pinned" },
       { botId: "bot-1" },
+      { botId: "bot-2" },
     ]);
-    expect(fetched.length).toBeLessThanOrEqual(PRELOADED_CHATS);
+    expect(fetched).toHaveLength(PRELOADED_CHATS);
   });
 });

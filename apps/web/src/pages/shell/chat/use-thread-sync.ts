@@ -211,23 +211,17 @@ export function useThreadSync({
     id: string,
     epoch: number,
     request: number,
-    { fresh, readScreen }: { fresh: boolean; readScreen: boolean },
+    { readScreen }: { readScreen: boolean },
   ) {
-    const routinesOptions = queries.routines.list.queryOptions({ input: { botId: id } });
-    const skillsOptions = queries.skills.list.queryOptions({ input: { botId: id } });
-    const canEnsure = !fresh && typeof queryClient.ensureQueryData === "function";
     void Promise.all([
+      // Runs after routine changes and revisits too, so an older read in flight is not reused.
       bestEffort(
         "load bot routines",
-        canEnsure
-          ? queryClient.ensureQueryData(routinesOptions)
-          : fetchFresh(queryClient, routinesOptions),
+        fetchFresh(queryClient, queries.routines.list.queryOptions({ input: { botId: id } })),
       ),
       bestEffort(
         "load bot skills",
-        canEnsure
-          ? queryClient.ensureQueryData(skillsOptions)
-          : fetchFresh(queryClient, skillsOptions),
+        fetchFresh(queryClient, queries.skills.list.queryOptions({ input: { botId: id } })),
       ),
       readScreen ? bestEffort("refresh computer screen", refreshComputerScreen(id)) : undefined,
     ]).then(([routines, skills]) => {
@@ -249,14 +243,18 @@ export function useThreadSync({
     });
   }
 
-  async function refreshGroupThread(id: string, signal?: AbortSignal) {
+  async function refreshGroupThread(
+    id: string,
+    signal?: AbortSignal,
+    { joinPrefetch = false }: { joinPrefetch?: boolean } = {},
+  ) {
     const readerEpoch = readerScrollEpoch.current;
     const preRequestElement = messageScroll.current;
     const stickToEnd = !preRequestElement || transcriptIsNearEnd(preRequestElement);
     markOnce("rk:renderer:thread-request-start");
     const request = ++groupRefreshEpoch.current;
     const threadKey = cachedThreadKey({ groupId: id });
-    const snap = await (takeInflightThread(threadKey) ??
+    const snap = await ((joinPrefetch ? takeInflightThread(threadKey, signal) : undefined) ??
       rpc.threads.get({ groupId: id }, signal ? { signal } : undefined));
     markOnce("rk:renderer:thread-response");
     if (activeGroupId.current !== id || request !== groupRefreshEpoch.current) return snap;
@@ -294,7 +292,10 @@ export function useThreadSync({
   async function refreshThread(
     id: string,
     signal?: AbortSignal,
-    { readScreen = true }: { readScreen?: boolean } = {},
+    {
+      readScreen = true,
+      joinPrefetch = false,
+    }: { readScreen?: boolean; joinPrefetch?: boolean } = {},
   ) {
     const readerEpoch = readerScrollEpoch.current;
     const preRequestElement = messageScroll.current;
@@ -305,7 +306,7 @@ export function useThreadSync({
     // Apply threads.get as soon as it returns so stop/takeover status is not held behind
     // routines/skills/screen fetches (progress can advance the cursor meanwhile).
     const threadKey = cachedThreadKey({ botId: id });
-    const snap = await (takeInflightThread(threadKey) ??
+    const snap = await ((joinPrefetch ? takeInflightThread(threadKey, signal) : undefined) ??
       rpc.threads.get({ botId: id }, signal ? { signal } : undefined));
     markOnce("rk:renderer:thread-response");
     if (
@@ -340,7 +341,7 @@ export function useThreadSync({
     ) {
       snapTranscriptToEndAfterFrame();
     }
-    loadBotSideData(id, epoch, request, { fresh: true, readScreen });
+    loadBotSideData(id, epoch, request, { readScreen });
     return snap;
   }
 
@@ -455,18 +456,19 @@ export function useThreadSync({
             head.cursor === paintedCached.cursor
           ) {
             webLogoAvatarActivity.reconcile(paintedCached);
-            if (paintedCached.computer) {
+            // Keep any fresher live/cached computer state (e.g. a dismissed disk warning that
+            // does not advance the thread cursor); only seed from the snapshot when absent.
+            if (paintedCached.computer && computerRef.current?.botId !== active.id) {
               commitComputer(paintedCached.computer);
               cacheComputerFor(active.id, { computer: paintedCached.computer });
             }
             loadBotSideData(active.id, historyEpoch.current, ++threadRefreshEpoch.current, {
-              fresh: false,
               readScreen: true,
             });
             return paintedCached;
           }
         }
-        return refreshThread(active.id, abort.signal);
+        return refreshThread(active.id, abort.signal, { joinPrefetch: true });
       },
       loadHead: () => rpc.threads.head({ botId: active.id }, { signal: abort.signal }),
       refresh: () => refreshThread(active.id, abort.signal),
@@ -596,7 +598,7 @@ export function useThreadSync({
             return paintedCached;
           }
         }
-        return refreshGroupThread(groupId, abort.signal);
+        return refreshGroupThread(groupId, abort.signal, { joinPrefetch: true });
       },
       loadHead: () => rpc.threads.head({ groupId }, { signal: abort.signal }),
       refresh: () => refreshGroupThread(groupId, abort.signal),

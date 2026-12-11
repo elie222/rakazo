@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web/componen
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { History } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { Notice } from "../../../components/Notice";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 
@@ -17,7 +18,7 @@ export function InstructionSettings({ bot }: { bot: ListedBot }) {
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const detailOptions = queries.bots.get.queryOptions({ input: { botId: bot.id } });
-  const { data: detail, refetch } = useQuery(detailOptions);
+  const { data: detail, error: detailError, refetch } = useQuery(detailOptions);
   const history = detail?.instructionHistory;
   const detailOwnsInstructions = bot.instructions.length === 0;
   const lastRosterKey = useRef(`${bot.updatedAt}\0${bot.instructions}`);
@@ -150,6 +151,15 @@ export function InstructionSettings({ bot }: { bot: ListedBot }) {
       />
       {change.error ? (
         <p className="text-body text-destructive">{errorText(change.error)}</p>
+      ) : detailOwnsInstructions && !detail && detailError ? (
+        <Notice tone="error">
+          <div className="flex items-center justify-between gap-2">
+            <span>{errorText(detailError)}</span>
+            <Button variant="outline" size="xs" onClick={() => void refetch()}>
+              <Trans>Retry</Trans>
+            </Button>
+          </div>
+        </Notice>
       ) : null}
       {conflict ? (
         <Button variant="outline" disabled={pending} onClick={() => change.run({ kind: "reload" })}>

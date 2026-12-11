@@ -36,6 +36,7 @@ import {
   rosterWorkStatusLabel,
 } from "../../../lib/chat/roster-status";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
+import type { ChatTarget } from "../../../lib/query/query";
 import { useQueryUserId, useSpaceQueries } from "../../../lib/query/query";
 import { useSpaceRpc } from "../../../lib/query/space-rpc";
 import type { ChatMenuState } from "../chat/chat-context-menu";
@@ -106,17 +107,25 @@ export function SidebarRoster({
   const queries = useSpaceQueries();
   const rpc = useSpaceRpc();
   const currentSpaceId = bootstrapMe?.spaceId ?? null;
-  const currentSpace = spaces.find((space) => space.id === currentSpaceId);
+  const preloadTargets = currentSpaceId
+    ? sidebarGroups.flatMap((group) =>
+        group.spaceId !== currentSpaceId
+          ? []
+          : group.bots.flatMap((item): ChatTarget[] => {
+              if (item.kind === "bot") {
+                return !inGroup && active?.id === item.chat.id ? [] : [{ botId: item.chat.id }];
+              }
+              return inGroup && activeGroup?.id === item.chat.id ? [] : [{ groupId: item.chat.id }];
+            }),
+      )
+    : [];
   const onPrefetchChat = useChatPreload({
     ready: Boolean(activeSnapshot),
     userId: userId ?? undefined,
     spaceId: currentSpaceId,
     queries,
     rpc,
-    bots: currentSpace?.bots ?? [],
-    groups: currentSpace?.groups ?? [],
-    activeBotId: inGroup ? undefined : active?.id,
-    activeGroupId: inGroup ? activeGroup?.id : undefined,
+    targets: preloadTargets,
   });
   return (
     <>
