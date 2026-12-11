@@ -17,6 +17,7 @@ import {
   sandboxNotFoundError,
   teamBrowserProfileName,
 } from "@rakazo/adapters";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
 import {
   asSystem,
@@ -448,23 +449,32 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     );
   });
 
-  it("finishes a retry when the provider reports the computers already gone", async () => {
-    sandbox.failDestroy.add(`sb-dedicated-${suffix}`);
+  it("keeps the computer when teardown is inconclusive and finishes after the provider confirms deletion", async () => {
+    const dedicatedRef = `sb-dedicated-${suffix}`;
+    const dedicated = { where: { id: `${dedicatedRef}-row` } };
+    sandbox.failDestroy.add(dedicatedRef);
     await expect(deleteAccount(ids.leaver)).rejects.toThrow("provider unavailable");
     // A computer the provider could not confirm gone keeps its handle (and a dedicated one its
     // bot), so the retry can destroy it.
-    expect(
-      await system.computer.findUnique({ where: { id: `sb-dedicated-${suffix}-row` } }),
-    ).toMatchObject({ providerRef: `sb-dedicated-${suffix}` });
+    expect(await system.computer.findUnique(dedicated)).toMatchObject({
+      providerRef: dedicatedRef,
+    });
     expect(await system.bot.findUnique({ where: { id: ids.dedicatedBot } })).not.toBeNull();
 
     sandbox.failDestroy.clear();
     sandbox.beforeDestroy = async (providerRef) => {
-      // The earlier request or provider cleanup could have removed these after it failed.
-      if (providerRef === `sb-dedicated-${suffix}` || providerRef === `sb-personal-${suffix}`) {
-        throw sandboxNotFoundError("sandbox no longer exists");
-      }
+      if (providerRef === dedicatedRef)
+        throw sandboxNotFoundError("The computer's provider connection is no longer configured");
     };
+    await expect(deleteAccount(ids.leaver)).rejects.toThrow("provider connection");
+    expect(await system.computer.findUnique(dedicated)).toMatchObject({
+      providerRef: dedicatedRef,
+    });
+    expect(await storedFiles(ids.dedicatedBot)).toContain("a");
+
+    sandbox.beforeDestroy = undefined;
+    // The provider treats its already deleted computers as successful deletes on retry.
+    sandbox.destroyed.push(dedicatedRef, `sb-personal-${suffix}`);
     await deleteAccount(ids.leaver);
     await deleteAccount(ids.leaver);
 
@@ -474,6 +484,27 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     expect(await storedFiles(legacyTeamHomeKey(ids.sharedSpace))).toContain(
       `bots/${ids.stayerBot}/work.txt`,
     );
+  });
+
+  it("keeps the account's Spaces open when its computer connection needs restoring", async () => {
+    const dedicatedRef = `sb-dedicated-${suffix}`;
+    sandbox.assertDestroyConnection = async ({ providerRef }) => {
+      if (providerRef === dedicatedRef)
+        throw new ClientError("CONFLICT", "Reconnect the original computer provider and try again");
+    };
+
+    await expect(deleteAccount(ids.leaver)).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(await system.space.findUnique({ where: { id: ids.personalSpace } })).toMatchObject({
+      deletingAt: null,
+      deletionClaimId: null,
+    });
+    expect(
+      await system.computer.findUnique({ where: { id: `${dedicatedRef}-row` } }),
+    ).toMatchObject({
+      providerRef: dedicatedRef,
+    });
+    expect(await storedFiles(ids.dedicatedBot)).toContain("a");
+    expect(sandbox.destroyed).toEqual([]);
   });
 
   it("does not let a running computer's later save bring the deleted bot's folder back", async () => {
@@ -638,10 +669,11 @@ function fakeSandbox(exportedPaths: string[] = []) {
     destroyed,
     failDestroy,
     beforeDestroy: undefined as ((providerRef: string) => Promise<void>) | undefined,
+    assertDestroyConnection: undefined as ((computer: ComputerRef) => Promise<void>) | undefined,
     async destroy(computer: ComputerRef) {
       await this.beforeDestroy?.(computer.providerRef);
       if (failDestroy.has(computer.providerRef)) throw new Error("provider unavailable");
-      destroyed.push(computer.providerRef);
+      if (!destroyed.includes(computer.providerRef)) destroyed.push(computer.providerRef);
     },
     async releaseScreen() {},
     async *execute() {

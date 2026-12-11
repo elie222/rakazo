@@ -380,14 +380,19 @@ it("asks the retained connection, not the selected provider, whether a computer 
   expect(await sandbox.keepsHome(computer)).toBe(false);
 });
 
-it("reports a computer no saved connection reaches as gone, so it can be reset", async () => {
+it("checks the original provider for deletion while allowing reset to replace a computer", async () => {
   const { sandbox, select } = setup({ provider: "desktop", settings });
   const computer = await sandbox.provision({ botId: "a", homePath: "/h" }, ctx);
   await select({ provider: "default", settings: null });
+  await expect(sandbox.assertDestroyConnection(computer)).rejects.toMatchObject({
+    kind: "CONFLICT",
+  });
   await expect(sandbox.prepare(computer, ctx)).rejects.toMatchObject({
     name: "SandboxNotFoundError",
     message: expect.stringContaining("no longer configured"),
   });
+  await select({ provider: "desktop", settings });
+  await expect(sandbox.assertDestroyConnection(computer)).resolves.toBeUndefined();
 });
 
 it("reads settings at most once per window, and again before calling a computer gone", async () => {

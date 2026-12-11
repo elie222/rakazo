@@ -301,6 +301,8 @@ export interface SandboxProvider {
     context: AdapterContext,
     options?: { discardUnsaved?: boolean },
   ): Promise<void>;
+  /** Checks that the original provider connection can be resolved without starting the computer. */
+  assertDestroyConnection?(computer: ComputerRef): Promise<void>;
   destroy(
     computer: ComputerRef,
     context: AdapterContext,

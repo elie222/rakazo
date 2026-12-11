@@ -15,6 +15,7 @@ import type {
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { credentialDigest } from "../../secrets/credential-digest.js";
@@ -344,7 +345,7 @@ export class ConfiguredSandbox implements SandboxProvider {
   }
   private async route(
     computer: Pick<ComputerRef, "kind" | "botId" | "providerRef">,
-    fresh = false,
+    { fresh = false, requireConnection = false } = {},
   ): Promise<SandboxProvider> {
     // Kinds Settings never selects (Docker, a local host computer) can only belong to the primary.
     const descriptor = computerProviderRegistry.find((entry) => entry.id === computer.kind);
@@ -386,9 +387,10 @@ export class ConfiguredSandbox implements SandboxProvider {
     if (computer.kind === primaryKind && (await deploymentOwns(this.primary))) return this.primary;
     if (unreadable) throw unreadable;
     // Another instance may have saved the connection since these settings were read.
-    if (!fresh) return this.route(computer, true);
-    // No connection reaches it any more, so it is gone: Reset and deletion can clear it and the
-    // next start provisions where Settings now says.
+    if (!fresh) return this.route(computer, { fresh: true, requireConnection });
+    if (requireConnection)
+      throw new ClientError("CONFLICT", "Reconnect the original computer provider and try again");
+    // Reset can fall back to a new computer when no saved connection reaches this one.
     throw sandboxNotFoundError("The computer's provider connection is no longer configured");
   }
   private async onOwnConnection(
@@ -652,6 +654,10 @@ export class ConfiguredSandbox implements SandboxProvider {
     return options
       ? provider.destroy(computer, context, options)
       : provider.destroy(computer, context);
+  }
+
+  async assertDestroyConnection(computer: ComputerRef) {
+    await this.route(computer, { requireConnection: true });
   }
 
   async deleteMachine(machine: UnreferencedMachine, signal: AbortSignal) {

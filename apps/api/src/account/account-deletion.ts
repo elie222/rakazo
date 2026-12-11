@@ -3,6 +3,7 @@ import {
   destroyBot,
   forgetPageShareSecrets,
   removeDeletedBotsFromLegacyTeamHome,
+  toComputerRef,
 } from "@rakazo/adapters";
 import { requestDeadline } from "@rakazo/core";
 import type { HeldLease, Prisma, ThreadEvents } from "@rakazo/db";
@@ -88,6 +89,28 @@ export async function deleteAccountContent(
     // refused by it, so nobody joins after this passes.
     await assertNoOwnedOrganizationWithMembers(deps.prisma, userId);
     const { claimId, spaceIds } = claim;
+    lease.signal.throwIfAborted();
+    // Leave settings accessible if a removed provider connection blocks teardown.
+    const checkConnection = deps.sandbox.assertDestroyConnection?.bind(deps.sandbox);
+    if (checkConnection) {
+      const computers = await deps.prisma.computer.findMany({
+        where: {
+          providerRef: { not: null },
+          OR: [
+            { spaceId: { in: spaceIds } },
+            { userId, scope: "member" },
+            {
+              userId,
+              space: { memberships: { none: { userId } } },
+              bots: { every: { userId } },
+              memberBotId: null,
+            },
+          ],
+        },
+        select: { homeKey: true, kind: true, providerRef: true },
+      });
+      await settleAll(computers.map((computer) => checkConnection(toComputerRef(computer))));
+    }
     lease.signal.throwIfAborted();
     await disconnectMeetingCalendarsForDeletion(deps, { userId });
     lease.signal.throwIfAborted();
