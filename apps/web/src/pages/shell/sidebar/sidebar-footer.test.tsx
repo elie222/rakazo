@@ -27,6 +27,7 @@ async function render(
   onIntegrations = vi.fn(),
   workspaceApps?: readonly WorkspaceAppDescriptor[],
   logos?: Array<{ name: string; logo?: string }>,
+  onRecents?: () => void,
 ) {
   const email = "account@rakazo.test";
   await act(async () =>
@@ -47,6 +48,7 @@ async function render(
           onOpenChange={() => {}}
           onIntegrations={onIntegrations}
           onSkills={vi.fn()}
+          onRecents={onRecents}
           workspaceApps={workspaceApps}
           onWorkspaceApp={workspaceApps ? vi.fn() : undefined}
           onArtifacts={() => {}}
@@ -122,6 +124,16 @@ it("shows the account image and falls back to the initial after a load error", a
   await act(async () => image.dispatchEvent(new Event("error")));
   expect(trigger.querySelector("img")).toBeNull();
   expect(trigger.textContent).toBe("AL");
+});
+
+it("opens Recents from the account menu", async () => {
+  const onRecents = vi.fn();
+  await render("Demo User", undefined, vi.fn(), undefined, undefined, onRecents);
+  const recents = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Recents",
+  )!;
+  await act(async () => recents.click());
+  expect(onRecents).toHaveBeenCalledOnce();
 });
 
 it("opens integrations and keeps the existing account actions and links", async () => {

@@ -728,9 +728,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         user={session.data?.user}
         navLinks={desktopBridge() ? [] : (bootstrapMe?.navLinks ?? [])}
         openSettings={openSettings}
-        openIntegrations={() => setOverlay({ kind: "integrations" })}
-        openSkills={() => setOverlay({ kind: "skills" })}
-        openAgentImport={() => setOverlay({ kind: "import" })}
+        openOverlay={setOverlay}
         openSpaceChat={openSpaceChat}
       />
 
@@ -920,6 +918,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           messagingEnabled={messagingSurfaceEnabled}
           onConnectedAppsChange={setFooterLogos}
           onOpenBot={openAndRefreshBot}
+          recents={{ bots, groups, spaces, openSpaceId: bootstrapMe?.spaceId, openSpaceChat }}
         />
       </Suspense>
 
