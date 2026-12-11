@@ -381,11 +381,12 @@ test "a bot's setting changed from its default is offered until it is put back" 
   expect tree has "bot-check-ins"
   expect tree missing "bot-read-aloud"
   expect tree missing "bot-cross-space"
-  expect tree missing "bot-fleet"
+  expect tree has "bot-fleet"
   answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
   answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "notifyOnFinish": true, "computerMode": "team", "autoSpeak": false, "voiceId": null, "dailyCheckIns": true, "fleetManagement": true}}
   tap "bot-check-ins"
   clock data
+  expect tree has "bot-fleet"
   // Put back to its default, the row stays so the change can be undone.
   expect tree has "bot-check-ins"
 

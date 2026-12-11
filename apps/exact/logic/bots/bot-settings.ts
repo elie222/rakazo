@@ -50,7 +50,7 @@ function offers(bot: Bot): string[] {
   if (bot.replyMode === "messages") shown.add("briefUpdates");
   if (bot.dailyCheckIns === false) shown.add("checkIns");
   if (bot.crossSpaceCommunication === false) shown.add("crossSpace");
-  if (bot.fleetManagement === false) shown.add("fleet");
+  shown.add("fleet");
   return [...shown];
 }
 
