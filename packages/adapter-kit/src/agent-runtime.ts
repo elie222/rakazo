@@ -315,14 +315,14 @@ export interface ToolSearchResult {
 
 /**
  * One thing find_tool found. `next` is the tool the model calls for it: use_tool runs it with
- * `id` as the name, connect_app shows the card that connects app `id`, and service_call runs
- * paid service `id`.
+ * `id` as the name, connect_app shows the card that connects app `id`, service_call runs paid
+ * service `id`, and add_mcp_server proposes adding a first-party remote MCP server at `id`.
  */
 export interface ToolSearchHit {
   id: string;
   name: string;
   description: string;
-  next: "use_tool" | "connect_app" | "service_call";
+  next: "use_tool" | "connect_app" | "service_call" | "add_mcp_server";
   /** The requested name, when a catalog resolved it to a different canonical ID. */
   matchedName?: string;
   /** Its arguments, for a hit use_tool runs. */

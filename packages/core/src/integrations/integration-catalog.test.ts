@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   addMenuPresets,
   browseMcpPresets,
+  catalogMcpServers,
+  isFirstPartyCatalogHost,
   mcpSourcePresetsFor,
   presetsOutsideCatalog,
   signInMcpServers,
@@ -139,5 +141,51 @@ describe("addMenuPresets", () => {
       { id: "executor", defaultUrl: "https://mcp.executor.sh/mcp" },
     ];
     expect(addMenuPresets(presets).map(({ id }) => id)).toEqual(["executor"]);
+  });
+});
+
+describe("isFirstPartyCatalogHost", () => {
+  it("accepts exact domain and subdomains over HTTPS and rejects lookalikes and third-party hosts", () => {
+    expect(isFirstPartyCatalogHost("https://linear.app/mcp", "linear.app")).toBe(true);
+    expect(isFirstPartyCatalogHost("https://mcp.linear.app/mcp", "linear.app")).toBe(true);
+    expect(
+      isFirstPartyCatalogHost("https://ai-inc.mailchimp.com/claude/mcp/v2", "mailchimp.com"),
+    ).toBe(true);
+    expect(isFirstPartyCatalogHost("https://evil-linear.app/mcp", "linear.app")).toBe(false);
+    expect(isFirstPartyCatalogHost("https://linear.app.evil.example/mcp", "linear.app")).toBe(
+      false,
+    );
+    expect(isFirstPartyCatalogHost("http://mcp.linear.app/mcp", "linear.app")).toBe(false);
+    expect(isFirstPartyCatalogHost("https://mcp.thirdparty.example/linear", "linear.app")).toBe(
+      false,
+    );
+  });
+
+  it("filters out third-party hosts when firstPartyOnly is set", () => {
+    const entries: IntegrationCatalogResult[] = [
+      {
+        domain: "linear.app",
+        name: "Linear",
+        description: "",
+        pageUrl: null,
+        surfaces: [
+          {
+            kind: "mcp",
+            slug: "linear-official",
+            source: "https://mcp.linear.app/mcp",
+            auth: oauth,
+          },
+          {
+            kind: "mcp",
+            slug: "linear-community",
+            source: "https://mcp.community.example/linear",
+            auth: oauth,
+          },
+        ],
+      },
+    ];
+    expect(catalogMcpServers(entries, { firstPartyOnly: true })).toEqual([
+      { name: "Linear", source: "https://mcp.linear.app/mcp", auth: oauth },
+    ]);
   });
 });

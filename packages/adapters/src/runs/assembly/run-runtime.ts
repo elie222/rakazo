@@ -17,7 +17,9 @@ import {
   availableChatApps,
   mcpSourcePresetsFor,
   messagingProviderName,
+  PUBLIC_INTEGRATION_CATALOG_URL,
   phoneCallSettings,
+  searchIntegrationCatalog,
   uploadSizeFromEnv,
 } from "@rakazo/core";
 import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
@@ -128,6 +130,8 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanE
   inboundEmailDomain: string | undefined;
   /** The web app's origin; an ask sent to a chat app links to the bot's chat there. */
   webOrigin: string;
+  /** Optional integrations.sh-compatible catalog base URL. */
+  integrationsCatalogUrl?: string;
 }
 
 /** The worker's reading of the run runtime settings, values and defaults as the worker has them. */
@@ -165,6 +169,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     workspaceSaveLimits: workspaceSaveLimits(source),
     inboundEmailDomain: source.INBOUND_EMAIL_DOMAIN?.trim().toLowerCase() || undefined,
     webOrigin: webOriginFromEnv(source),
+    integrationsCatalogUrl: source.INTEGRATIONS_CATALOG_URL?.trim() || undefined,
   };
 }
 
@@ -270,6 +275,7 @@ export function createConnectorRuntime(
     integrationSettings,
     stack,
     userCloudAgents,
+    networkFetch: network?.fetch,
   };
 }
 
@@ -373,6 +379,15 @@ export function createRunRuntime(
     connectors: connectors.stack.connector,
     mcpSourcePresets: async () =>
       mcpSourcePresetsFor(env.webOrigin, await connectors.integrationSettings.configuredIds()),
+    searchPublicMcpCatalog:
+      executorDeps.searchPublicMcpCatalog ??
+      ((query, signal) =>
+        searchIntegrationCatalog({
+          baseUrl: env.integrationsCatalogUrl ?? PUBLIC_INTEGRATION_CATALOG_URL,
+          query,
+          signal,
+          fetch: connectors.networkFetch,
+        })),
     mcpEvents: connectors.mcpEvents,
     userCloudAgents: connectors.userCloudAgents,
     listConnectedPlugins: (userId) => connectors.integrationSettings.listConnectedPlugins(userId),
