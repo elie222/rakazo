@@ -296,7 +296,7 @@ export const memoryTools: ToolHandlers = {
       // Without this, a model reads the unchanged add as a new copy and deletes the original.
       const result = {
         ok: true,
-        ...(path !== requested && { path }),
+        ...(owner.scope === "user" && path !== requested && { path }),
         ...(alreadySaved && {
           alreadySaved,
           note: ALREADY_SAVED_NOTE,
