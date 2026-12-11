@@ -37,6 +37,7 @@ import {
   dockerComputerToolInstruction,
   persistentComputerInstruction,
   RAKAZO_PLATFORM_INSTRUCTION,
+  REPLY_STYLE_INSTRUCTION,
   threadContextForRun,
   userTurnInstructions,
   VOICE_CALL_INSTRUCTION,
@@ -1694,6 +1695,30 @@ describe("userTurnInstructions", () => {
     replyGuidance,
   };
 
+  it("gives every run the default reply style before the bot's own instructions", () => {
+    const instructions = userTurnInstructions({
+      ...base,
+      botInstructions: "Always answer in long formal letters.",
+      groupContext: undefined,
+      messagingContext: undefined,
+      redactedMemoryContext: undefined,
+      redactedScratchpadContext: undefined,
+      hasHistoricalContext: false,
+      agentEnvironmentInstruction: undefined,
+      botDirectory: undefined,
+      pluginLine: undefined,
+      agentSkillsLine: undefined,
+      taughtSkillsLine: undefined,
+    }).filter(Boolean);
+
+    expect(REPLY_STYLE_INSTRUCTION).toEqual(expect.stringContaining("answer or result first"));
+    expect(instructions.slice(0, 3)).toEqual([
+      RAKAZO_PLATFORM_INSTRUCTION,
+      REPLY_STYLE_INSTRUCTION,
+      "Always answer in long formal letters.",
+    ]);
+  });
+
   it("places stable guidance before volatile context when every optional context is present", () => {
     const instructions = userTurnInstructions({
       backgroundHelpersAllowed: true,
@@ -1712,6 +1737,7 @@ describe("userTurnInstructions", () => {
 
     expect(instructions).toEqual([
       RAKAZO_PLATFORM_INSTRUCTION,
+      REPLY_STYLE_INSTRUCTION,
       "Bot instructions",
       computerLine,
       memoryLine,
@@ -1751,6 +1777,7 @@ describe("userTurnInstructions", () => {
 
     expect(instructions).toEqual([
       RAKAZO_PLATFORM_INSTRUCTION,
+      REPLY_STYLE_INSTRUCTION,
       "Bot instructions",
       computerLine,
       memoryLine,
@@ -1802,6 +1829,7 @@ describe("userTurnInstructions", () => {
 
     expect(instructions).toEqual([
       RAKAZO_PLATFORM_INSTRUCTION,
+      REPLY_STYLE_INSTRUCTION,
       "Bot instructions",
       computerLine,
       memoryLine,
@@ -1850,7 +1878,7 @@ describe("userTurnInstructions", () => {
         agentSkillsLine: undefined,
         taughtSkillsLine: undefined,
         followUpsOffered,
-      }).filter(Boolean)[2];
+      }).filter(Boolean)[3];
     const offered = toolLine(true);
     expect(offered).toContain(
       "(not reminders — those are schedule_*). Do not wait to be asked about open loops.",
