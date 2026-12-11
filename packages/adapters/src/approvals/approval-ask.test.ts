@@ -165,6 +165,44 @@ describe("buildApprovalAskBlock", () => {
     expect(second).toContain("APAC");
   });
 
+  it("spells out a shortened file path", () => {
+    const path = (part: string) => `references/${part}/${"deep/".repeat(8)}rates.md`;
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "remove_file", name: "Pricing", file_path: path("current") },
+          { action: "remove_file", name: "Pricing", file_path: path("archive") },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).toContain(path("current"));
+    expect(detail).toContain(path("archive"));
+  });
+
+  it("hides a secret written the way JSON escapes it", () => {
+    const secret = 'sk-test/quote"inside';
+    const escaped = JSON.stringify(secret).slice(1, -1);
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "patch", name: "Pricing", old_string: "a", new_string: `{"key":"${escaped}"}` },
+        ],
+      },
+      [secret],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).not.toContain(escaped);
+    expect(detail).toContain("[redacted]");
+  });
+
   it("keeps a stored name on one action line", () => {
     const block = buildApprovalAskBlock(
       "effect",

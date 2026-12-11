@@ -1036,7 +1036,12 @@ describe("skill tools", () => {
           userId: owner.userId,
           name,
           description: "listed",
-          content: buildSkillMd({ name, description: "listed", body: "x" }),
+          content: buildSkillMd({
+            name,
+            description: "listed",
+            body: "x",
+            frontmatter: { category: "Ops" },
+          }),
           source: "user",
         };
       }),
@@ -1045,6 +1050,10 @@ describe("skill tools", () => {
     const listed = await skillsListFromTool(prisma as never, owner);
     expect(listed.skills).toHaveLength(50);
     expect(listed.hint).toContain("offset 50");
+    expect(listed.hint).not.toContain("category");
+    expect((await skillsListFromTool(prisma as never, owner, " Ops ")).hint).toContain(
+      'offset 50 and category "Ops"',
+    );
 
     const rest = await skillsListFromTool(prisma as never, owner, undefined, 50);
     expect(rest.skills.length).toBeGreaterThan(0);

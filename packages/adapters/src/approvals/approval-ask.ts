@@ -398,10 +398,13 @@ function formatApprovalDetail(
         redactSecrets(typeof op.name === "string" ? op.name : "unnamed skill", secrets),
         SKILL_NAME_REF_LIMIT,
       );
-      const filePath = typeof op.file_path === "string" ? op.file_path.trim() : "";
-      const file = filePath
-        ? ` ${shortRef(redactSecrets(filePath, secrets), SKILL_FILE_REF_LIMIT)}`
-        : "";
+      const filePath =
+        typeof op.file_path === "string" ? redactSecrets(op.file_path.trim(), secrets) : "";
+      const file = filePath ? ` ${shortRef(filePath, SKILL_FILE_REF_LIMIT)}` : "";
+      // Two long paths can share both ends, so a shortened one is spelled out below.
+      if (filePath.length > SKILL_FILE_REF_LIMIT) {
+        later.push(`Full path for ${file.trim()}:\n${filePath}`);
+      }
       // Redacted before it is shortened: a secret cut below its own length would not match.
       const category =
         typeof op.category === "string"
@@ -416,18 +419,18 @@ function formatApprovalDetail(
       // A break in a stored name would read as another action line, so the line stays one line.
       lines.push(`${readableToolName(action)} ${name}${file}${scope}`.replace(/[\r\n]+/g, " "));
       if (typeof op.content === "string" && op.content.trim()) {
-        later.push(`Content for ${name}:\n${redactSecrets(op.content, secrets)}`);
+        later.push(`Content for ${name}:\n${redactWritten(op.content, secrets)}`);
       }
       if (typeof op.file_content === "string" && op.file_content.trim()) {
         later.push(
-          `Content for ${file.trim() || name}:\n${redactSecrets(op.file_content, secrets)}`,
+          `Content for ${file.trim() || name}:\n${redactWritten(op.file_content, secrets)}`,
         );
       }
       if (typeof op.old_string === "string") {
-        later.push(`Old text for ${name}:\n${redactSecrets(op.old_string, secrets)}`);
+        later.push(`Old text for ${name}:\n${redactWritten(op.old_string, secrets)}`);
       }
       if (typeof op.new_string === "string") {
-        later.push(`New text for ${name}:\n${redactSecrets(op.new_string, secrets)}`);
+        later.push(`New text for ${name}:\n${redactWritten(op.new_string, secrets)}`);
       }
     }
     lines.push(...later);
