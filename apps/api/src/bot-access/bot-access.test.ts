@@ -19,6 +19,55 @@ const BOTS: Record<string, Bot[]> = {
 };
 const MEMBER_OF = ["space-mine", "space-team"];
 
+const CHAT_MESSAGES = [
+  {
+    id: "m1",
+    threadId: "thread-1",
+    seq: 1,
+    role: "user",
+    blocks: [{ kind: "text", text: "Where is my order?" }],
+    author: { id: "user-1", name: "Me" },
+    createdAt: "2026-12-11T09:30:00.000Z",
+  },
+  {
+    id: "m2",
+    threadId: "thread-1",
+    seq: 2,
+    role: "bot",
+    botId: "bot-c",
+    blocks: [
+      { kind: "text", text: "It shipped yesterday." },
+      {
+        kind: "file",
+        artifactId: "att-1",
+        mimeType: "application/pdf",
+        name: "tracking.pdf",
+        size: 18240,
+      },
+    ],
+    runId: "run-chat",
+    createdAt: "2026-12-11T09:30:04.000Z",
+  },
+  {
+    id: "m3",
+    threadId: "thread-1",
+    seq: 3,
+    role: "system",
+    blocks: [{ kind: "text", text: "hidden" }],
+    createdAt: "2026-12-11T09:30:05.000Z",
+  },
+  {
+    id: "m4",
+    threadId: "thread-1",
+    seq: 4,
+    role: "bot",
+    botId: "bot-c",
+    blocks: [{ kind: "ask", text: "Anything else?" }],
+    runId: "run-chat",
+    createdAt: "2026-12-11T09:30:06.000Z",
+  },
+];
+
 function setup(
   verified: VerifiedApiKey = { ok: true, userId: "user-1", keyId: "key-1" },
   // The task the send names: in a shared Space, another member's run can hold the chat.
@@ -28,17 +77,48 @@ function setup(
 ) {
   const listedFor: string[] = [];
   const sentAs: Array<{ actor: Actor; botId: string }> = [];
+  const chatInputs: unknown[] = [];
   const router = os.$context<{ actor: Actor }>().router({
     bots: {
       list: os.$context<{ actor: Actor }>().handler(({ context }) => {
         listedFor.push(context.actor.spaceId);
         return BOTS[context.actor.spaceId] ?? [];
       }),
+      get: os.handler(({ input }) => {
+        if (
+          !input ||
+          typeof input !== "object" ||
+          !("botId" in input) ||
+          typeof input.botId !== "string"
+        )
+          throw new Error("No bot id");
+        const bot = Object.values(BOTS)
+          .flat()
+          .find((row) => row.id === input.botId);
+        if (!bot) throw new Error("No bot");
+        return { id: bot.id, name: bot.name, spaceId: "space-team" };
+      }),
     },
     threads: {
       head: os.handler(() => ({ threadId: "thread-1", cursor: 7 })),
+      messages: os.handler(({ input }) => {
+        chatInputs.push(input);
+        return {
+          threadId: "thread-1",
+          messages: CHAT_MESSAGES,
+          olderCursor: 1,
+          newerCursor: 3,
+        };
+      }),
       send: os.$context<{ actor: Actor }>().handler(({ context, input }) => {
-        sentAs.push({ actor: context.actor, botId: (input as { botId: string }).botId });
+        if (
+          !input ||
+          typeof input !== "object" ||
+          !("botId" in input) ||
+          typeof input.botId !== "string"
+        )
+          throw new Error("No bot id");
+        sentAs.push({ actor: context.actor, botId: input.botId });
         return { taskId: sentTaskId, runId: "run-1", seq: 8 };
       }),
     },
@@ -127,6 +207,7 @@ function setup(
           ? { taskId: messageRun.taskId }
           : null,
       ),
+      findMany: vi.fn(async () => [{ id: "run-chat", taskId: "task-chat" }]),
     },
   } as unknown as PrismaClient;
   const access = createBotAccess({
@@ -137,7 +218,7 @@ function setup(
     taskCallbackRootKey: "root",
   });
   const caller = { userId: "user-1", email: "user@rakazo.test", keyId: "key-1" };
-  return { access, caller, listedFor, sentAs, prisma, callbacks, enqueueIn };
+  return { access, caller, listedFor, sentAs, chatInputs, prisma, callbacks, enqueueIn };
 }
 
 const withKey = (value = "rkz_key") => new Headers({ authorization: `Bearer ${value}` });
@@ -288,5 +369,73 @@ describe("bot access", () => {
     await expect(access.getTask(caller, "task-theirs")).rejects.toMatchObject({
       kind: "NOT_FOUND",
     });
+  });
+});
+
+describe("chat history", () => {
+  it("pages the conversation with one bot", async () => {
+    const { access, caller, chatInputs } = setup();
+    const page = await access.listBotMessages(caller, "space-team", "bot-c", { limit: 2 });
+
+    expect(page.data).toHaveLength(3);
+    expect(page.data[0]).toMatchObject({
+      id: "m1",
+      role: "user",
+      text: "Where is my order?",
+      task_id: null,
+      sender: { type: "person", id: "user-1", name: "Me", self: true },
+    });
+    expect(page.data[1]).toMatchObject({
+      id: "m2",
+      role: "assistant",
+      text: "It shipped yesterday.",
+      task_id: "task-chat",
+      sender: { type: "bot", id: "bot-c", name: "Twin" },
+      attachments: [
+        { id: "att-1", name: "tracking.pdf", content_type: "application/pdf", size: 18240 },
+      ],
+    });
+    expect(page.data[2]).toMatchObject({
+      id: "m4",
+      role: "assistant",
+      text: "Anything else?",
+      task_id: "task-chat",
+    });
+    expect(page.has_more).toBe(true);
+    expect(page.next_cursor).not.toBeNull();
+    expect(chatInputs[0]).toMatchObject({ botId: "bot-c", limit: 2 });
+
+    await access.listBotMessages(caller, "space-team", "bot-c", {
+      limit: 2,
+      before: page.next_cursor!,
+    });
+    expect(chatInputs[1]).toMatchObject({ botId: "bot-c", before: 1, limit: 2 });
+
+    const newerCursor = Buffer.from(
+      JSON.stringify({ v: 1, threadId: "thread-1", seq: 3 }),
+    ).toString("base64url");
+    const newer = await access.listBotMessages(caller, "space-team", "bot-c", {
+      limit: 2,
+      after: newerCursor,
+    });
+    expect(chatInputs[2]).toMatchObject({ botId: "bot-c", after: 3, limit: 2 });
+    expect(newer.has_more).toBe(true);
+  });
+
+  it("rejects a cursor from another conversation", async () => {
+    const { access, caller } = setup();
+    const foreign = Buffer.from(JSON.stringify({ v: 1, threadId: "other", seq: 1 })).toString(
+      "base64url",
+    );
+    await expect(
+      access.listBotMessages(caller, "space-team", "bot-c", { limit: 2, before: foreign }),
+    ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
+  });
+
+  it("refuses a Space the caller is not in", async () => {
+    const { access, caller } = setup();
+    await expect(
+      access.listBotMessages(caller, "space-other", "bot-x", { limit: 2 }),
+    ).rejects.toMatchObject({ kind: "NOT_FOUND" });
   });
 });

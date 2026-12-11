@@ -118,6 +118,30 @@ export async function loadMessagePage(
   }
 }
 
+export async function loadNewerMessagePage(
+  prisma: MessageDb,
+  threadId: string,
+  after: number,
+  pageSize: number,
+  includePeerRuns = false,
+): Promise<ThreadMessagePage> {
+  const rows = await prisma.message.findMany({
+    where: { threadId, seq: { gt: after } },
+    orderBy: { seq: "asc" },
+    take: pageSize + 1,
+  });
+  const hasNewer = rows.length > pageSize;
+  const pageRows = rows.slice(0, pageSize);
+  const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
+  const lastSeq = pageRows.at(-1)?.seq;
+  return {
+    threadId,
+    messages: await toThreadMessages(prisma, visibleRows),
+    olderCursor: null,
+    newerCursor: hasNewer && lastSeq !== undefined ? lastSeq : null,
+  };
+}
+
 /** The thread's messages with a card a waiting run still needs answered, oldest first. */
 export async function loadWaitingAskMessages(
   prisma: PrismaClient,

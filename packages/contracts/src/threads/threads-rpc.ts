@@ -77,17 +77,29 @@ export const threadsRpc = {
     get: oc.input(threadTarget).output(ThreadSnapshotSchema),
     messages: oc
       .input(
-        threadTarget.safeExtend({
-          before: z.number().int().nonnegative().optional(),
-          includePeerRuns: z.boolean().optional(),
-          includePeerReceipts: z.boolean().optional(),
-          around: z
-            .object({
-              messageId: Id.optional(),
-              seq: z.number().int().nonnegative().optional(),
-            })
-            .optional(),
-        }),
+        threadTarget
+          .safeExtend({
+            before: z.number().int().nonnegative().optional(),
+            after: z.number().int().nonnegative().optional(),
+            limit: z.number().int().min(1).max(100).optional(),
+            includePeerRuns: z.boolean().optional(),
+            includePeerReceipts: z.boolean().optional(),
+            around: z
+              .object({
+                messageId: Id.optional(),
+                seq: z.number().int().nonnegative().optional(),
+              })
+              .optional(),
+          })
+          .refine(
+            (value) =>
+              [
+                value.before !== undefined,
+                value.after !== undefined,
+                value.around !== undefined,
+              ].filter(Boolean).length <= 1,
+            { message: "Use one of before, after or around" },
+          ),
       )
       .output(ThreadMessagePageSchema),
     /** The whole chat as a Markdown file, for anyone who can read it. */

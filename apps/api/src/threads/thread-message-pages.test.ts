@@ -4,6 +4,7 @@ import {
   createThreadRunClassifier,
   loadAllMessages,
   loadMessagePage,
+  loadNewerMessagePage,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
 } from "./thread-message-pages.js";
@@ -51,6 +52,35 @@ describe("thread message pages", () => {
     expect(byId.get("reply")?.author).toEqual({ id: "user-b", name: "Bea" });
     expect(byId.get("reply")?.replyPreview?.author).toEqual({ id: "user-a", name: "Ana" });
     expect(byId.get("gone")).not.toHaveProperty("author");
+  });
+
+  it("loads a page newer than a cursor, oldest first", async () => {
+    const row = (id: string, seq: number) => ({
+      id,
+      threadId: "thread-1",
+      seq,
+      role: "bot",
+      blocks: [{ kind: "text", text: id }],
+      botId: "bot-1",
+      authorUserId: null,
+      replyToMessageId: null,
+      replyQuote: null,
+      replyTo: null,
+      runId: null,
+      createdAt: new Date("2026-10-22T00:00:00.000Z"),
+    });
+    const prisma = {
+      message: {
+        findMany: vi.fn(async () => [row("m3", 3), row("m4", 4), row("m5", 5)]),
+      },
+      user: { findMany: vi.fn(async () => []) },
+    } as unknown as PrismaClient;
+
+    const page = await loadNewerMessagePage(prisma, "thread-1", 2, 2);
+
+    expect(page.messages.map((message) => message.id)).toEqual(["m3", "m4"]);
+    expect(page.olderCursor).toBeNull();
+    expect(page.newerCursor).toBe(4);
   });
 
   it("loads a page whose row holds no block list as a message without blocks", async () => {

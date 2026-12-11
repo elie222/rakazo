@@ -10,7 +10,15 @@ import {
 } from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
 import type { McpOAuthGrant } from "@rakazo/auth/mcp-oauth";
-import type { Actor, PublicBot, PublicTask } from "@rakazo/contracts";
+import type {
+  Actor,
+  ChatHistoryQuery,
+  PublicBot,
+  PublicChatMessage,
+  PublicChatMessageList,
+  PublicTask,
+  ThreadMessage,
+} from "@rakazo/contracts";
 import { taskSettled } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -48,6 +56,88 @@ export class ApiKeyRefusal extends ClientError {
 export function presentedApiKey(headers: Headers): string | null {
   const bearer = /^Bearer\s+(\S+)\s*$/i.exec(headers.get("authorization") ?? "")?.[1];
   return bearer ?? headers.get("x-api-key")?.trim() ?? null;
+}
+
+type HistoryCursor = { v: 1; threadId: string; seq: number };
+
+function encodeHistoryCursor(threadId: string, seq: number): string {
+  return Buffer.from(JSON.stringify({ v: 1, threadId, seq } satisfies HistoryCursor)).toString(
+    "base64url",
+  );
+}
+
+function decodeHistoryCursor(raw: string): HistoryCursor {
+  let value: unknown;
+  try {
+    value = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+  } catch {
+    throw new ClientError("BAD_REQUEST", "Invalid cursor");
+  }
+  const cursor = value as Partial<Record<keyof HistoryCursor, unknown>> | null;
+  if (
+    !cursor ||
+    cursor.v !== 1 ||
+    typeof cursor.threadId !== "string" ||
+    typeof cursor.seq !== "number" ||
+    !Number.isSafeInteger(cursor.seq) ||
+    cursor.seq < 0
+  )
+    throw new ClientError("BAD_REQUEST", "Invalid cursor");
+  return { v: 1, threadId: cursor.threadId, seq: cursor.seq };
+}
+
+/** The public message projection: text and attachments, without system or tool-internal blocks. */
+function publicChatMessage(
+  message: ThreadMessage,
+  bot: { id: string; name: string },
+  caller: BotCaller,
+  taskIds: Map<string, string>,
+): PublicChatMessage | null {
+  if (message.role === "system") return null;
+  const text = message.blocks
+    .flatMap((block) => {
+      if (block.kind === "text" || block.kind === "ask") return [block.text];
+      if (block.kind === "channel_message" && message.role === "user") return [block.text];
+      return [];
+    })
+    .join("\n\n");
+  const attachments = message.blocks.flatMap((block) => {
+    if (block.kind === "file")
+      return [
+        {
+          id: block.artifactId,
+          name: block.name,
+          content_type: block.mimeType,
+          size: block.size,
+        },
+      ];
+    if (block.kind === "image")
+      return [{ id: block.artifactId, name: block.name, content_type: block.mimeType }];
+    return [];
+  });
+  if (!text && attachments.length === 0) return null;
+  return {
+    id: message.id,
+    object: "message",
+    role: message.role === "bot" ? "assistant" : "user",
+    text,
+    created_at: message.createdAt,
+    task_id: message.runId ? (taskIds.get(message.runId) ?? null) : null,
+    sender:
+      message.role === "bot"
+        ? { type: "bot", id: bot.id, name: bot.name }
+        : {
+            type: "person",
+            ...(message.author
+              ? {
+                  id: message.author.id,
+                  name: message.author.name,
+                  self: message.author.id === caller.userId,
+                }
+              : {}),
+          },
+    attachments,
+  };
 }
 
 /**
@@ -134,6 +224,12 @@ export function createBotAccess(deps: BotAccessDeps) {
       : null;
   }
 
+  async function memberActorOrThrow(caller: BotCaller, spaceId: string): Promise<Actor> {
+    const actor = await memberActor(caller, spaceId);
+    if (!actor) throw new ClientError("NOT_FOUND", "No Space with that id");
+    return actor;
+  }
+
   async function stillGrants(caller: BotCaller, spaceId: string) {
     if ("keyId" in caller) {
       return apiKeyStillGrants(prisma, {
@@ -215,6 +311,62 @@ export function createBotAccess(deps: BotAccessDeps) {
     )
       throw new SpacePausedError();
     throw new ClientError("NOT_FOUND", "No bot with that id or name");
+  }
+
+  /**
+   * One page of the caller's conversation with a bot. The app's message page decides which
+   * conversation (shared or private) the person sees; this only projects it for the public API.
+   */
+  async function listBotMessages(
+    caller: BotCaller,
+    spaceId: string,
+    botId: string,
+    query: ChatHistoryQuery,
+  ): Promise<PublicChatMessageList> {
+    if (query.before && query.after)
+      throw new ClientError("BAD_REQUEST", "Use before or after, not both");
+    const actor = await memberActorOrThrow(caller, spaceId);
+    const rpc = client(caller, actor);
+    const bot = await rpc.bots.get({ botId });
+    const cursor = query.before
+      ? decodeHistoryCursor(query.before)
+      : query.after
+        ? decodeHistoryCursor(query.after)
+        : undefined;
+    const page = await rpc.threads.messages({
+      botId,
+      limit: query.limit,
+      ...(cursor && query.before
+        ? { before: cursor.seq }
+        : cursor && query.after
+          ? { after: cursor.seq }
+          : {}),
+    });
+    if (cursor && cursor.threadId !== page.threadId)
+      throw new ClientError("BAD_REQUEST", "Cursor does not belong to this conversation");
+    const runIds = [
+      ...new Set(page.messages.flatMap((message) => (message.runId ? [message.runId] : []))),
+    ];
+    const runs = runIds.length
+      ? await runAsTenant(actor, () =>
+          prisma.run.findMany({
+            where: { id: { in: runIds }, spaceId: actor.spaceId },
+            select: { id: true, taskId: true },
+          }),
+        )
+      : [];
+    const taskIds = new Map(runs.map((run) => [run.id, run.taskId]));
+    const data = page.messages.flatMap((message) => {
+      const projected = publicChatMessage(message, bot, caller, taskIds);
+      return projected ? [projected] : [];
+    });
+    const nextSeq = query.after ? page.newerCursor : page.olderCursor;
+    return {
+      object: "list",
+      data,
+      has_more: nextSeq != null,
+      next_cursor: nextSeq != null ? encodeHistoryCursor(page.threadId, nextSeq) : null,
+    };
   }
 
   /** The task's Space as its owner's member, found by a narrow lookup that spans Spaces. */
@@ -421,6 +573,7 @@ export function createBotAccess(deps: BotAccessDeps) {
     authenticate,
     listBots,
     resolveBot,
+    listBotMessages,
     createTask,
     sendToTask,
     getTask,

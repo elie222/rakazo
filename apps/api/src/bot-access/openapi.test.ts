@@ -7,7 +7,12 @@ import { mountBotAccess, mountPublicApiRoutes } from "./public-api-routes.js";
 describe("publicApiOpenApi", () => {
   it("describes the task API with JSON Schema bodies", () => {
     expect(Object.keys(document.paths)).toEqual(
-      expect.arrayContaining(["/tasks", "/tasks/{id}", "/tasks/{id}/messages"]),
+      expect.arrayContaining([
+        "/tasks",
+        "/tasks/{id}",
+        "/tasks/{id}/messages",
+        "/spaces/{id}/bots/{botId}/messages",
+      ]),
     );
     expect(document.components.schemas.CreateTaskInput).toMatchObject({
       type: "object",
@@ -16,6 +21,14 @@ describe("publicApiOpenApi", () => {
     expect(document.components.schemas.Task).toMatchObject({
       properties: { status: { enum: expect.arrayContaining(["needs_input"]) } },
     });
+    expect(document.components.schemas.ChatMessageList).toMatchObject({
+      type: "object",
+      required: expect.arrayContaining(["object", "data", "has_more", "next_cursor"]),
+      properties: expect.objectContaining({ data: expect.objectContaining({ type: "array" }) }),
+    });
+    expect(
+      document.paths["/spaces/{id}/bots/{botId}/messages"].get.responses["404"].description,
+    ).toContain("conversation");
     expect(JSON.stringify(document)).not.toContain('"$schema"');
     expect(document.info.description).toContain("Each key may make 60 requests a minute.");
   });

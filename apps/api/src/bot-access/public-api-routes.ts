@@ -2,7 +2,11 @@ import { taskCallbackRootKey } from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
 import { mcpOAuthConfig } from "@rakazo/auth/mcp-oauth-config";
 import type { PublicTask } from "@rakazo/contracts";
-import { CreateTaskInputSchema, TaskMessageInputSchema } from "@rakazo/contracts";
+import {
+  ChatHistoryQuerySchema,
+  CreateTaskInputSchema,
+  TaskMessageInputSchema,
+} from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -133,9 +137,23 @@ function eventStream(
   return new Response(body, { headers: { ...SSE_HEADERS, ...extraHeaders } });
 }
 
-const taskIdParam = (c: Context) => c.req.param("id") ?? "";
+const pathParam = (c: Context, name: string) => c.req.param(name) ?? "";
+
+const taskIdParam = (c: Context) => pathParam(c, "id");
 
 const taskError = (status: number, message: string) => ({ error: { message, status } });
+
+function readQuery<T>(c: Context, schema: z.ZodType<T>): T {
+  const parsed = schema.safeParse(Object.fromEntries(new URL(c.req.url).searchParams));
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new ClientError(
+      "BAD_REQUEST",
+      issue ? `${issue.path.join(".") || "query"}: ${issue.message}` : "Invalid query",
+    );
+  }
+  return parsed.data;
+}
 
 /**
  * `/api/v1`: the OpenAI-compatible chat endpoint and the task API, for scripts and other agents
@@ -162,6 +180,18 @@ export function mountPublicApiRoutes(
     withCaller(access, openAiError, async (c, caller) =>
       c.json(modelList(await access.listBots(caller))),
     ),
+  );
+
+  app.get(
+    "/api/v1/spaces/:id/bots/:botId/messages",
+    withCaller(access, taskError, async (c, caller) => {
+      const query = readQuery(c, ChatHistoryQuerySchema);
+      return c.json(
+        await access.listBotMessages(caller, pathParam(c, "id"), pathParam(c, "botId"), query),
+        200,
+        { "cache-control": "private, no-store" },
+      );
+    }),
   );
 
   app.post(
