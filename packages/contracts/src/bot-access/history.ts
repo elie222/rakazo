@@ -2,25 +2,23 @@ import * as z from "zod";
 import { Id } from "../ids.js";
 
 /** The person or bot that wrote one message in a bot's chat. */
-export const PublicChatMessageSenderSchema = z.object({
+const PublicChatMessageSenderSchema = z.object({
   type: z.enum(["person", "bot"]),
   id: Id.optional(),
   name: z.string().optional(),
   /** True when a person message was written by the key's person. */
   self: z.boolean().optional(),
 });
-export type PublicChatMessageSender = z.infer<typeof PublicChatMessageSenderSchema>;
 
 /** A file or image in a message; bytes are downloaded separately with the same key. */
-export const PublicChatAttachmentSchema = z.object({
+const PublicChatAttachmentSchema = z.object({
   id: Id,
   name: z.string(),
   content_type: z.string(),
   size: z.number().int().nonnegative().optional(),
 });
-export type PublicChatAttachment = z.infer<typeof PublicChatAttachmentSchema>;
 
-export const PublicChatMessageSchema = z.object({
+const PublicChatMessageSchema = z.object({
   id: Id,
   object: z.literal("message"),
   role: z.enum(["user", "assistant"]),
