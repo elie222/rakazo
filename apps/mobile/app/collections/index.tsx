@@ -112,8 +112,8 @@ export default function CollectionsScreen() {
   const focused = useIsFocused();
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
-  const activeCollectionIdRef = useRef(activeCollection?.id ?? null);
-  activeCollectionIdRef.current = activeCollection?.id ?? null;
+  const selectedCollectionIdRef = useRef(selectedCollectionId);
+  selectedCollectionIdRef.current = selectedCollectionId;
   const canDeleteCollection =
     activeCollection !== null && activeCollection.kind !== CALENDAR_COLLECTION_KIND;
   useSpaceChanges(
@@ -143,7 +143,7 @@ export default function CollectionsScreen() {
     },
     stale: [listRead.queryKey, rpcQuery("pins/list", {}).queryKey.slice(0, -1)],
     onSaved: (_saved, deletedId) => {
-      if (!focusedRef.current || activeCollectionIdRef.current !== deletedId) return;
+      if (!focusedRef.current || selectedCollectionIdRef.current !== deletedId) return;
       setSelectedCollectionId(null);
     },
     onFailed: (cause) => Alert.alert(t`Could not delete list`, errorText(cause, t`Try again.`)),

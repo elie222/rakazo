@@ -50,7 +50,7 @@ import { CollectionListView } from "../../components/views/list-view";
 import { CollectionTableView } from "../../components/views/table-view";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
 import { useAppRail } from "../shell/app-rail";
@@ -62,17 +62,21 @@ import {
 
 const LAST_COLLECTION_STORAGE_PREFIX = "rakazo:collections:last:";
 
-function readLastCollectionId(spaceId: string): string | null {
+function lastCollectionStorageKey(userId: string | null, spaceId: string): string {
+  return `${LAST_COLLECTION_STORAGE_PREFIX}${userId ?? ""}:${spaceId}`;
+}
+
+function readLastCollectionId(userId: string | null, spaceId: string): string | null {
   try {
-    return window.localStorage.getItem(`${LAST_COLLECTION_STORAGE_PREFIX}${spaceId}`);
+    return window.localStorage.getItem(lastCollectionStorageKey(userId, spaceId));
   } catch {
     return null;
   }
 }
 
-function writeLastCollectionId(spaceId: string, collectionId: string) {
+function writeLastCollectionId(userId: string | null, spaceId: string, collectionId: string) {
   try {
-    window.localStorage.setItem(`${LAST_COLLECTION_STORAGE_PREFIX}${spaceId}`, collectionId);
+    window.localStorage.setItem(lastCollectionStorageKey(userId, spaceId), collectionId);
   } catch {
     // Ignore storage errors in restricted environments.
   }
@@ -85,6 +89,7 @@ export function CollectionsPage() {
   const { collectionId } = useParams<{ collectionId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const recordParam = searchParams.get("record");
+  const userId = useQueryUserId();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const [creatingCollection, setCreatingCollection] = useState(false);
@@ -104,7 +109,9 @@ export function CollectionsPage() {
   const bots = botsQuery.data ?? [];
   const collections = listQuery.data ?? [];
   const firstCollection = collections[0] ?? null;
-  const lastCollectionId = firstCollection ? readLastCollectionId(firstCollection.spaceId) : null;
+  const lastCollectionId = firstCollection
+    ? readLastCollectionId(userId, firstCollection.spaceId)
+    : null;
   const defaultCollection =
     (lastCollectionId ? collections.find((c) => c.id === lastCollectionId) : null) ??
     firstCollection;
@@ -119,8 +126,8 @@ export function CollectionsPage() {
   useEffect(() => {
     if (!activeCollection) return;
     if (collectionId && activeCollection.id !== collectionId) return;
-    writeLastCollectionId(activeCollection.spaceId, activeCollection.id);
-  }, [activeCollection, collectionId]);
+    writeLastCollectionId(userId, activeCollection.spaceId, activeCollection.id);
+  }, [activeCollection, collectionId, userId]);
 
   const recordsQueryOptions = queries.collections.records.list.queryOptions({
     input: activeCollection
@@ -273,7 +280,7 @@ export function CollectionsPage() {
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
       <header className="app-drag flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:gap-3 sm:px-4">
         {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
-        <div className="flex min-w-0 flex-1 items-center gap-1">
+        <div className="flex min-w-36 max-w-full flex-1 items-center gap-1">
           <IconTooltip label={t`Back`}>
             <Link
               to="/app"
