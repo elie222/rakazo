@@ -74,6 +74,7 @@ vi.mock("react-native", async () => {
       );
     };
   return {
+    ActivityIndicator: () => createElement("span", { role: "progressbar" }),
     Alert: { alert: vi.fn() },
     I18nManager: { isRTL: false },
     Image: ({ source, onError }: { source: { uri: string }; onError?: () => void }) =>
