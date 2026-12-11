@@ -23,7 +23,7 @@ export function ConnectionOwnerPicker({
         <OptionSelect
           id={id}
           aria-labelledby={`${id}-label`}
-          className="w-56"
+          className="w-56 max-w-full"
           value={value}
           onValueChange={(owner) => onChange(owner === "organization" ? "organization" : "me")}
           options={[
