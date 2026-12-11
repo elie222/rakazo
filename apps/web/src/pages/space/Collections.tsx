@@ -105,19 +105,55 @@ export function CollectionsPage() {
   const canDeleteCollection =
     activeCollection !== null && activeCollection.kind !== CALENDAR_COLLECTION_KIND;
 
+  const recordsQueryOptions = queries.collections.records.list.queryOptions({
+    input: activeCollection
+      ? { collectionId: activeCollection.id, query: search.trim() || undefined }
+      : skipToken,
+  });
   const recordsQuery = useQuery({
-    ...queries.collections.records.list.queryOptions({
-      input: activeCollection
-        ? { collectionId: activeCollection.id, query: search.trim() || undefined }
-        : skipToken,
-    }),
+    ...recordsQueryOptions,
     refetchOnWindowFocus: "always",
   });
 
+  const moveRecord = useSave({
+    save: async (
+      input: { collectionId: string; recordId: string; fieldId: string; value: string | null },
+      client,
+    ) => {
+      const queryKey = recordsQueryOptions.queryKey;
+      const before = queryClient
+        .getQueryData(queryKey)
+        ?.find((record) => record.id === input.recordId);
+      const saved = await client.collections.records.save({
+        collectionId: input.collectionId,
+        recordId: input.recordId,
+        values: { [input.fieldId]: input.value },
+      });
+      if (!before) return;
+      queryClient.setQueryData(queryKey, (current) => {
+        if (!current?.includes(before)) return undefined;
+        return current.map((record) => (record === before ? saved : record));
+      });
+    },
+    stale: [queries.collections.records.list.key()],
+    onFailed: (error) => toast.error(errorText(error)),
+  });
+
   const records = recordsQuery.data ?? [];
+  const pendingMove =
+    moveRecord.pending && moveRecord.input?.collectionId === activeCollection?.id
+      ? moveRecord.input
+      : undefined;
+  const shownRecords = pendingMove
+    ? records.map((record) =>
+        record.id === pendingMove.recordId
+          ? { ...record, values: { ...record.values, [pendingMove.fieldId]: pendingMove.value } }
+          : record,
+      )
+    : records;
   const selectedRecord = useMemo(
-    () => records.find((r) => r.id === selectedRecordId) ?? null,
-    [records, selectedRecordId],
+    () => shownRecords.find((r) => r.id === selectedRecordId) ?? null,
+    [shownRecords, selectedRecordId],
   );
 
   useEffect(() => {
@@ -403,11 +439,20 @@ export function CollectionsPage() {
             ) : viewType === "board" ? (
               <CollectionBoardView
                 fields={activeCollection.fields}
-                records={records}
+                records={shownRecords}
                 groupByFieldId={
                   activeCollection.views.find((v) => v.type === "board")?.groupByFieldId
                 }
+                changing={moveRecord.pending}
                 onSelectRecord={(record) => setSelectedRecordId(record.id)}
+                onMoveRecord={(recordId, fieldId, value) =>
+                  moveRecord.run({
+                    collectionId: activeCollection.id,
+                    recordId,
+                    fieldId,
+                    value,
+                  })
+                }
               />
             ) : viewType === "calendar" ? (
               <CollectionCalendarView
