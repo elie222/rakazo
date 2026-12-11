@@ -915,6 +915,7 @@ it.each([false, true])(
       const links = [
         "Integrations",
         "Skills",
+        "Bot templates",
         "Artifacts",
         "Pages shared with you",
         "General",
