@@ -230,6 +230,7 @@ it("omits Delete list from the menu for the system Calendar collection", async (
   api.collections.list.mockResolvedValue([calendarCollection]);
   const view = mount("/app/collections/col-cal");
   await act(flush);
+  await act(flush);
 
   openListMenu(view.container);
   const menuItems = Array.from(document.body.querySelectorAll('[role="menuitem"]')).map(
