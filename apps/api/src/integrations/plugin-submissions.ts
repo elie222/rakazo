@@ -48,7 +48,7 @@ import {
 import { ClientError, deadlineSignal, pluginCategory } from "@rakazo/core";
 import type { PluginSubmission as PluginSubmissionRow, Prisma, PrismaClient } from "@rakazo/db";
 import { readJsonColumn } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { readBoundedBody } from "../http/http-body.js";
@@ -674,6 +674,7 @@ export async function reviewPluginSubmission(
     const details = await readRemoteMcpDetails(row.endpoint, {
       signal,
       resolveHostname: deps.remoteConnectors?.resolveHostname,
+      includeTools: true,
     }).catch((error) => {
       if (signal?.aborted) throw error;
       throw new ClientError("BAD_REQUEST", "This URL did not answer as an MCP server");
@@ -840,6 +841,10 @@ export async function approvedPluginEntries(
 const ApprovedPluginActionsSchema = ApprovedPluginActionSchema.array();
 const MAX_STORED_ACTIONS = 100;
 
+function cleanActionText(value: string, maxCodePoints: number): string {
+  return [...value.replaceAll("\0", "").trim()].slice(0, maxCodePoints).join("");
+}
+
 async function collectPluginActions(
   skills: ReadonlyArray<{ name: string; description?: string }>,
   endpoints: readonly string[],
@@ -849,12 +854,12 @@ async function collectPluginActions(
   const seen = new Set<string>();
   const actions: ApprovedPluginAction[] = [];
   const add = (action: ApprovedPluginAction) => {
-    const name = action.name.trim();
+    const name = cleanActionText(action.name, 120);
     if (!name || seen.has(name) || actions.length >= MAX_STORED_ACTIONS) return;
     seen.add(name);
     actions.push({
       name,
-      description: action.description.trim().slice(0, 300),
+      description: cleanActionText(action.description, 300),
       readOnly: action.readOnly,
     });
   };
@@ -862,11 +867,13 @@ async function collectPluginActions(
     add({ name: skill.name, description: skill.description ?? "", readOnly: false });
   }
   for (const endpoint of endpoints) {
+    if (actions.length >= MAX_STORED_ACTIONS) break;
     const details = await bestEffort(
       "read public MCP tools for plugin listing",
       readRemoteMcpDetails(endpoint, {
         signal,
         resolveHostname: deps.remoteConnectors?.resolveHostname,
+        includeTools: true,
       }),
     );
     for (const tool of details?.tools ?? []) add(tool);
@@ -897,6 +904,7 @@ export async function refreshApprovedPluginActions(
           readRemoteMcpDetails(row.endpoint, {
             signal,
             resolveHostname: deps.remoteConnectors?.resolveHostname,
+            includeTools: true,
           }),
         );
         actions = details?.tools ?? [];
@@ -918,7 +926,11 @@ export async function refreshApprovedPluginActions(
         data: { actions },
       });
       updated += 1;
-    } catch {
+    } catch (error) {
+      getLogger().warn("failed to backfill plugin actions", {
+        "plugin.submission_id": row.id,
+        "error.message": error instanceof Error ? error.message : String(error),
+      });
       failed += 1;
     }
   }
@@ -933,8 +945,12 @@ async function approvedPublicPluginListings(
     where: { status: "approved", pinnedSource: { not: null } },
     orderBy: { reviewedAt: "desc" },
   });
+  const listedSources = new Set<string>();
   const slugs = new Set<string>();
   return rows.flatMap((row) => {
+    const installedSource = sourceString(parsePluginSource(row.pinnedSource!), undefined);
+    if (listedSources.has(installedSource)) return [];
+    listedSources.add(installedSource);
     const slug = pluginSlug(row.name);
     if (!slug || slugs.has(slug)) return [];
     slugs.add(slug);

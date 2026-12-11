@@ -22,6 +22,8 @@ type Options = {
   signal?: AbortSignal;
   fetch?: typeof globalThis.fetch;
   resolveHostname?: ResolveHostname;
+  /** Also read public tools via `tools/list` or `/.well-known/mcp/server-card.json`. */
+  includeTools?: boolean;
 };
 
 const PAGE_MAX_BYTES = 256 * 1024;
@@ -55,7 +57,7 @@ export async function readRemoteMcpDetails(
     timeoutMs: TIMEOUT_MS,
   };
   const [server, site] = await Promise.all([
-    readServer(endpoint, fetchOptions),
+    readServer(endpoint, fetchOptions, options.includeTools ?? false),
     bestEffort("read MCP server's homepage", readSite(endpoint, fetchOptions)),
   ]);
   const name = server.title ?? server.name ?? site?.name ?? null;
@@ -80,6 +82,7 @@ type ServerDetails = {
 async function readServer(
   endpoint: string,
   options: Parameters<typeof fetchSafeHttpRequest>[2],
+  includeTools: boolean,
 ): Promise<ServerDetails> {
   const response = await fetchSafeHttpRequest(
     endpoint,
@@ -105,23 +108,30 @@ async function readServer(
   if (response.status === 401) {
     const [metadata, cardTools] = await Promise.all([
       readResourceMetadata(endpoint, response.headers.get("www-authenticate"), options),
-      bestEffort("read MCP server card", readServerCardTools(endpoint, options)),
+      includeTools
+        ? bestEffort("read MCP server card", readServerCardTools(endpoint, options))
+        : undefined,
     ]);
     return { ...metadata, ...(cardTools?.length ? { tools: cardTools } : {}) };
   }
-  const info = response.status === 200 ? initializeServerInfo(response) : undefined;
+  const initResult = response.status === 200 ? initializeResult(response) : undefined;
+  const info = initResult && isRecord(initResult.serverInfo) ? initResult.serverInfo : undefined;
   if (!info) throw new NotRemoteMcpServerError();
   const icon = Array.isArray(info.icons)
     ? info.icons.find((icon) => isRecord(icon) && httpsUrl(icon.src))
     : undefined;
-  const sessionId = response.headers.get("mcp-session-id");
-  const listedTools = await bestEffort(
-    "list public MCP tools",
-    readPublicTools(endpoint, sessionId, options),
-  );
-  const tools = listedTools?.length
-    ? listedTools
-    : await bestEffort("read MCP server card", readServerCardTools(endpoint, options));
+  let tools: RemoteMcpTool[] | undefined;
+  if (includeTools) {
+    const sessionId = response.headers.get("mcp-session-id");
+    const protocolVersion = text(initResult?.protocolVersion);
+    const listedTools = await bestEffort(
+      "list public MCP tools",
+      readPublicTools(endpoint, sessionId, protocolVersion, options),
+    );
+    tools = listedTools?.length
+      ? listedTools
+      : await bestEffort("read MCP server card", readServerCardTools(endpoint, options));
+  }
   return {
     title: text(info.title),
     name: text(info.name),
@@ -147,11 +157,15 @@ function parseJsonRpcResponse(response: { headers: Headers; body: Uint8Array }):
   }
 }
 
-function initializeServerInfo(response: { headers: Headers; body: Uint8Array }) {
+function initializeResult(response: { headers: Headers; body: Uint8Array }) {
   const message = parseJsonRpcResponse(response);
-  if (isRecord(message) && isRecord(message.result) && isRecord(message.result.serverInfo)) {
-    return message.result.serverInfo;
+  if (isRecord(message) && isRecord(message.result)) {
+    return message.result;
   }
+}
+
+function sanitizeJsonText(value: string, maxCodePoints: number): string {
+  return [...value.replaceAll("\0", "").trim()].slice(0, maxCodePoints).join("");
 }
 
 function parsePublicTools(raw: unknown): RemoteMcpTool[] {
@@ -161,10 +175,11 @@ function parsePublicTools(raw: unknown): RemoteMcpTool[] {
   for (const item of raw) {
     if (tools.length >= MAX_PUBLIC_TOOLS) break;
     if (!isRecord(item)) continue;
-    const name = text(item.name);
+    const rawName = text(item.name);
+    const name = rawName ? sanitizeJsonText(rawName, 120) : "";
     if (!name || seen.has(name)) continue;
     seen.add(name);
-    const description = (text(item.description) ?? "").slice(0, MAX_TOOL_DESCRIPTION_CHARS);
+    const description = sanitizeJsonText(text(item.description) ?? "", MAX_TOOL_DESCRIPTION_CHARS);
     const readOnly = isRecord(item.annotations) && item.annotations.readOnlyHint === true;
     tools.push({ name, description, readOnly });
   }
@@ -174,17 +189,33 @@ function parsePublicTools(raw: unknown): RemoteMcpTool[] {
 async function readPublicTools(
   endpoint: string,
   sessionId: string | null,
+  protocolVersion: string | undefined,
   options: Parameters<typeof fetchSafeHttpRequest>[2],
 ): Promise<RemoteMcpTool[]> {
+  const headers: Record<string, string> = {
+    accept: "application/json, text/event-stream",
+    "content-type": "application/json",
+    ...(sessionId ? { "mcp-session-id": sessionId } : {}),
+    ...(protocolVersion ? { "mcp-protocol-version": protocolVersion } : {}),
+  };
+  // Stateful MCP servers require `notifications/initialized` before answering `tools/list`.
+  await bestEffort(
+    "send MCP initialized notification",
+    fetchSafeHttpRequest(
+      endpoint,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+      },
+      { ...options, maxBytes: JSON_MAX_BYTES },
+    ),
+  );
   const response = await fetchSafeHttpRequest(
     endpoint,
     {
       method: "POST",
-      headers: {
-        accept: "application/json, text/event-stream",
-        "content-type": "application/json",
-        ...(sessionId ? { "mcp-session-id": sessionId } : {}),
-      },
+      headers,
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
     },
     { ...options, maxBytes: PAGE_MAX_BYTES },
