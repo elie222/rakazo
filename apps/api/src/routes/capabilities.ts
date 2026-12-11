@@ -5,6 +5,7 @@ import {
   createPluginMarketplace,
   installsInPart,
   isTransientFetchError,
+  paidServicesProviderId,
   pluginPreviewDto,
   prepareApiInstall,
   prepareGraphqlInstall,
@@ -108,11 +109,14 @@ export function capabilitiesRoutes(ctx: RouterContext) {
     if (organizationId) await onOrganizationChange(organizationId);
     for (const event of notify) await deps.events.notify(event.threadId, event.seq);
   };
-  const availableSourcePresets = async () =>
-    mcpSourcePresetsFor(
+  const availableSourcePresets = async () => {
+    const configured = (await deps.integrationSettings?.configuredIds()) ?? [];
+    const paidProvider = paidServicesProviderId();
+    return mcpSourcePresetsFor(
       deps.env.webOrigin,
-      (await deps.integrationSettings?.configuredIds()) ?? [],
+      paidProvider ? [...configured, paidProvider] : configured,
     );
+  };
 
   const persistCapabilityInstall = async (
     actor: Actor,

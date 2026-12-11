@@ -447,6 +447,15 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     replacedBy: "composio",
   },
   {
+    id: "treg",
+    name: "Treg",
+    description: "Search and call paid data APIs through one connection",
+    site: "https://treg.to",
+    url: "https://treg.to/mcp/",
+    signIn: true,
+    replacedBy: "treg",
+  },
+  {
     id: "postiz",
     name: "Postiz",
     description: "Schedule and publish social media posts",
