@@ -171,7 +171,7 @@ export async function waitForScreenPage(
   } = {},
 ): Promise<"ready" | "refused" | "timeout" | "cancelled"> {
   const { signal } = options;
-  const wait = (ms: number) => {
+  const sleep = (ms: number) => {
     if (signal?.aborted) return Promise.resolve();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let onAbort: () => void = () => {};
@@ -222,7 +222,7 @@ export async function waitForScreenPage(
     if (status !== null && status >= 200 && status < 300) return "ready";
     if (!SCREEN_NOT_YET.has(status)) return "refused";
     if (deadline - now() <= SCREEN_RECONNECT_PROBE_MS) return "timeout";
-    await wait(SCREEN_RECONNECT_PROBE_MS);
+    await sleep(SCREEN_RECONNECT_PROBE_MS);
   }
 }
 

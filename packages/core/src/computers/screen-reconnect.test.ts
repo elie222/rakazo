@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { deferred } from "../primitives/async.test-support.js";
 import {
   createScreenReconnect,
   createScreenReconnects,
@@ -276,24 +277,18 @@ describe("waiting for a dropped screen's page", () => {
   });
 
   it("cancels immediately when aborted during the sleep between probes", async () => {
-    vi.useFakeTimers();
-    try {
-      const closed = new AbortController();
-      let settled = false;
-      const outcome = waitForScreenPage(async () => 502, { signal: closed.signal }).then(
-        (result) => {
-          settled = true;
-          return result;
-        },
-      );
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(settled).toBe(false);
-      closed.abort();
-      expect(await outcome).toBe("cancelled");
-    } finally {
-      vi.useRealTimers();
-    }
+    const closed = new AbortController();
+    const entered = deferred<void>();
+    const outcome = waitForScreenPage(async () => 502, {
+      signal: closed.signal,
+      sleep: () => {
+        entered.resolve();
+        return new Promise<void>(() => undefined);
+      },
+    });
+    await entered.promise;
+    closed.abort();
+    expect(await outcome).toBe("cancelled");
   });
 });
 

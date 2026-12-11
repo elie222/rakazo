@@ -345,7 +345,7 @@ function ownedReplay(purchase: Purchase, context: AdapterContext) {
 
 /** Monotonic provider-observed status transitions; prevents stale reads from regressing a purchase. */
 const ALLOWED_PRIOR_PURCHASE_STATUSES: Readonly<Record<string, readonly string[]>> = {
-  needs_action: ["pending_approval"],
+  needs_action: ["pending_approval", "approved"],
   approved: ["pending_approval", "needs_action"],
   completed: ["pending_approval", "needs_action", "approved"],
   denied: ["pending_approval", "needs_action"],

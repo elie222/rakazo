@@ -149,11 +149,16 @@ export class RawExecChannel {
   /** Ends the exec with `code` after writing `message` to stderr. */
   stop(code: number, message: string): void {
     if (this.state !== "open") return;
+    // Transition before dropQueue() so a synchronous onPressure(false) callback cannot
+    // re-enter finish()/fail() and emit a duplicate exit event.
+    this.state = "ended";
+    this.disarm();
     this.suppressStdout = true;
     this.dropQueue();
     this.queue.push({ type: "stderr", data: Buffer.from(message) });
     this.queue.push({ type: "exit", code });
-    this.end();
+    this.settle();
+    this.notify();
     this.onStop();
   }
 
