@@ -95,6 +95,7 @@ function mapBot(
   bot: {
     id: string;
     spaceId: string;
+    userId?: string;
     name: string;
     description: string;
     instructions: string;
@@ -139,6 +140,7 @@ function mapBot(
   return {
     id: bot.id,
     spaceId: bot.spaceId,
+    ownerId: bot.userId,
     name: bot.name,
     title: "",
     description: bot.description,
@@ -424,7 +426,9 @@ export function createRepos(
 
   return {
     async listBotSections(actor: Actor): Promise<BotSection[]> {
-      return listBotSectionsForSpaces([actor.spaceId]);
+      return (await listBotSectionsForSpaces([actor.spaceId])).map(
+        ({ spaceId: _spaceId, ...section }) => section,
+      );
     },
 
     listBotSectionsForSpaces,

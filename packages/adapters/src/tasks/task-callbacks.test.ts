@@ -45,14 +45,16 @@ function setup(
         botId: "bot-1",
         createdAt: now,
         updatedAt: now,
-        runs: [{ id: "run-1", status: runStatus, updatedAt: now }],
+        runs: [{ id: "run-1", status: runStatus, createdAt: now, updatedAt: now }],
       })),
     },
     run: { findFirst: vi.fn(async () => ({ id: "run-1", createdAt: now })) },
     apiKey: { findFirst: vi.fn(async () => (keyActive ? { id: "key-1" } : null)) },
     spaceMember: { findFirst: vi.fn(async () => (member ? { userId: "user-1" } : null)) },
     message: {
-      findMany: vi.fn(async () => [{ id: "m1", blocks: [{ kind: "text", text: "Done" }] }]),
+      findMany: vi.fn(async () => [
+        { id: "m1", runId: "run-1", blocks: [{ kind: "text", text: "Done" }] },
+      ]),
     },
   } as unknown as PrismaClient;
   const enqueue = vi.fn(async () => undefined);

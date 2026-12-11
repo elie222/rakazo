@@ -99,4 +99,30 @@ describe("publicTaskView", () => {
       "The bot could not finish this task",
     );
   });
+
+  it("ignores an open tool question left by an earlier run once a newer run is working", () => {
+    const view = publicTaskView(
+      task,
+      [
+        { id: "run-1", status: "completed", updatedAt: at },
+        { id: "run-2", status: "running", updatedAt: later },
+      ],
+      [
+        {
+          id: "m1",
+          runId: "run-1",
+          blocks: [
+            {
+              kind: "tool_question",
+              status: "pending",
+              expiresAt: "2099-01-01T00:00:00.000Z",
+              question: { source: "Calendar", message: "Which calendar?", fields: [] },
+            },
+          ],
+        },
+      ],
+    );
+    expect(view.status).toBe("working");
+    expect(view.question).toBeNull();
+  });
 });

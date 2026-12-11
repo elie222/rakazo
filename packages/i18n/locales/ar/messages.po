@@ -24,10 +24,20 @@ msgstr " (غير مقروءة)"
 msgid "(No subject)"
 msgstr "(بلا موضوع)"
 
+#. placeholder {0}: item.claims
+#: apps/web/src/pages/auth/AdminAccessPage.tsx
+msgid "{0, plural, one {# claimed} other {# claimed}}"
+msgstr "{0, plural, one {استخدام واحد} two {استخدامان} few {# استخدامات} many {# استخدامًا} other {# استخدام}}"
+
 #. placeholder {0}: servers.length
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "{0, plural, one {# connector} other {# connectors}}"
 msgstr "{0, plural, one {موصل واحد} two {موصلان} few {# موصلات} many {# موصلًا} other {# موصل}}"
+
+#. placeholder {0}: wait.value
+#: packages/i18n/src/billing.ts
+msgid "{0, plural, one {# day} other {# days}}"
+msgstr "{0, plural, one {يوم واحد} two {يومان} few {# أيام} many {# يومًا} other {# يوم}}"
 
 #. placeholder {0}: skill.files.length
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -49,6 +59,11 @@ msgstr "{0, plural, one {ربحت شهرًا مجانيًا واحدًا} two {�
 msgid "{0, plural, one {# free month} other {# free months}}"
 msgstr "{0, plural, one {شهر مجاني واحد} two {شهران مجانيان} few {# أشهر مجانية} many {# شهرًا مجانيًا} other {# شهر مجاني}}"
 
+#. placeholder {0}: wait.value
+#: packages/i18n/src/billing.ts
+msgid "{0, plural, one {# hour} other {# hours}}"
+msgstr "{0, plural, one {ساعة واحدة} two {ساعتان} few {# ساعات} many {# ساعة} other {# ساعة}}"
+
 #. placeholder {0}: images.length
 #: apps/mobile/components/media/image-attachment-deck.tsx
 msgid "{0, plural, one {# image} other {# images}}"
@@ -59,6 +74,11 @@ msgstr "{0, plural, one {صورة واحدة} two {صورتان} few {# صور} 
 msgid "{0, plural, one {# memory} other {# memories}}"
 msgstr "{0, plural, one {ذاكرة واحدة} two {ذاكرتان} few {# ذاكرات} many {# ذاكرة} other {# ذاكرة}}"
 
+#. placeholder {0}: wait.value
+#: packages/i18n/src/billing.ts
+msgid "{0, plural, one {# minute} other {# minutes}}"
+msgstr "{0, plural, one {دقيقة واحدة} two {دقيقتان} few {# دقائق} many {# دقيقة} other {# دقيقة}}"
+
 #. placeholder {0}: skills.length - shownSkills.length
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "{0, plural, one {# more} other {# more}}"
@@ -66,7 +86,6 @@ msgstr "{0, plural, one {وواحد آخر} two {واثنان آخران} few {�
 
 #. placeholder {0}: count ?? 0
 #: apps/mobile/app/(settings)/skills.tsx
-#: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "{0, plural, one {# skill} other {# skills}}"
 msgstr "{0, plural, one {مهارة واحدة} two {مهارتان} few {# مهارات} many {# مهارة} other {# مهارة}}"
 
@@ -118,6 +137,12 @@ msgstr "{0} (الحد الأقصى {ATTACHMENT_MAX_COUNT} مرفقات)"
 msgid "{0} (over {1})"
 msgstr "{0} (يتجاوز {1})"
 
+#. placeholder {0}: item.claims
+#. placeholder {1}: item.maxClaims
+#: apps/web/src/pages/auth/AdminAccessPage.tsx
+msgid "{0} / {1} claimed"
+msgstr "{0} / {1} استخدام"
+
 #. placeholder {0}: block.name
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "{0} connection"
@@ -128,6 +153,11 @@ msgstr "اتصال {0}"
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "{0} draft"
 msgstr "مسودة {0}"
+
+#. placeholder {0}: usd(usage.extraUsd)
+#: apps/web/src/components/billing/PlanUsage.tsx
+msgid "{0} extra usage left"
+msgstr "متبقٍ {0} من الاستخدام الإضافي"
 
 #. placeholder {0}: collection.fields.length
 #: apps/web/src/pages/space/Collections.tsx
@@ -249,6 +279,11 @@ msgstr "{0}: {1} رمز مميز، {2}"
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{0}% left"
 msgstr "متبقٍّ {0}%"
+
+#. placeholder {0}: Math.round(planUsage.usedPercent)
+#: apps/web/src/components/billing/PlanUsage.tsx
+msgid "{0}% used"
+msgstr "تم استخدام {0}%"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -382,6 +417,10 @@ msgstr "{count, plural, one {صف واحد} two {صفان} few {# صفوف} many
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {عنصر واحد محدد} two {عنصران محددان} few {# عناصر محددة} many {# عنصرًا محددًا} other {# عنصر محدد}}"
+
+#: apps/web/src/components/integrations/skills-dialog.tsx
+msgid "{count, plural, one {# skill} other {# skills}}"
+msgstr "{count, plural, one {مهارة واحدة} two {مهارتان} few {# مهارات} many {# مهارة} other {# مهارة}}"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "{count, plural, one {Switch # bot to the space default?} other {Switch # bots to the space default?}}"
@@ -549,6 +588,10 @@ msgstr "{moreSteps, plural, one {وخطوة أخرى} two {وخطوتان أخر
 msgid "{moved, plural, one {# bot now uses the space default.} other {# bots now use the space default.}}"
 msgstr "{moved, plural, one {أصبح بوت واحد يستخدم الإعداد الافتراضي للمساحة.} two {أصبح بوتان يستخدمان الإعداد الافتراضي للمساحة.} few {أصبحت # بوتات تستخدم الإعداد الافتراضي للمساحة.} many {أصبح # بوتًا يستخدم الإعداد الافتراضي للمساحة.} other {أصبح # بوت يستخدم الإعداد الافتراضي للمساحة.}}"
 
+#: packages/i18n/src/billing.ts
+msgid "{multiple}× usage"
+msgstr "{multiple}× من الاستخدام"
+
 #: packages/i18n/src/cron.ts
 msgid "{n} {unit}"
 msgstr "{n} {unit}"
@@ -651,10 +694,6 @@ msgstr "{name}، متوقف"
 msgid "{name}, On"
 msgstr "{name}، مُفعّل"
 
-#: apps/mobile/components/inbox/organization-menu.tsx
-msgid "{name}, unread chats in another organization"
-msgstr "{name}، محادثات غير مقروءة في مؤسسة أخرى"
-
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{name}: account settings, switch or add accounts"
 msgstr "{name}: إعدادات الحساب، تبديل الحسابات أو إضافتها"
@@ -662,6 +701,11 @@ msgstr "{name}: إعدادات الحساب، تبديل الحسابات أو �
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
 msgstr "حاسوب {name}"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "{names} and {last}"
+msgstr "{names} و{last}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/model-disconnect.ts
@@ -686,6 +730,14 @@ msgstr "يريد {peer} التابع لـ {owner} الاتصال بـ {named}"
 msgid "{owner}'s {peer} wants to connect to your bot"
 msgstr "يريد {peer} التابع لـ {owner} الاتصال ببوتك"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "{percent}%"
+msgstr "{percent}%"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "{percent}% used"
+msgstr "تم استخدام {percent}%"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "{picked} of {total}"
 msgstr "{picked} من {total}"
@@ -698,6 +750,10 @@ msgstr "{price} / شهر"
 #: apps/mobile/app/paywall.tsx
 msgid "{price} / month begins"
 msgstr "يبدأ {price} / شهر"
+
+#: apps/mobile/app/paywall.tsx
+msgid "{price} / month, {usage}"
+msgstr "{price} / شهر، {usage}"
 
 #: apps/mobile/app/paywall.tsx
 msgid "{price} / month. Cancel anytime."
@@ -715,6 +771,10 @@ msgstr "يبدأ {price} / سنة"
 #: apps/mobile/app/paywall.tsx
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / سنة. يمكنك الإلغاء في أي وقت."
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "{price}, {usage}"
+msgstr "{price}، {usage}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
@@ -829,7 +889,7 @@ msgstr "{reviews, plural, one {مراجعة واحدة} two {مراجعتان} f
 msgid "{runs} runs, {tokens} tokens"
 msgstr "{runs} تشغيل، {tokens} رمز مميز"
 
-#: apps/mobile/app/(settings)/bot-template.tsx
+#: apps/mobile/components/bots/bot-template-adds.tsx
 msgid "{schedule}, paused until you turn it on"
 msgstr "{schedule}، متوقف حتى تشغّله"
 
@@ -917,6 +977,10 @@ msgstr "{title}، محفوظ باسم {savedAs}"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "{toolCount, plural, one {# tool} other {# tools}}"
 msgstr "{toolCount, plural, one {أداة واحدة} two {أداتان} few {# أدوات} many {# أداة} other {# أداة}}"
+
+#: apps/web/src/components/billing/PlanUsage.tsx
+msgid "{used}% of this month's usage used"
+msgstr "تم استخدام {used}% من استخدام هذا الشهر"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 msgid "{variable} is reserved. Choose another name."
@@ -1109,6 +1173,10 @@ msgstr "لوحة كانبان بتذاكر يمكن لبوتاتك العمل ع
 msgid "A model approves routine actions and asks you about the rest."
 msgstr "يوافق نموذج على الإجراءات الروتينية ويسألك عن الباقي."
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "A product restock"
+msgstr "عودة منتج إلى المخزون"
+
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
@@ -1208,14 +1276,6 @@ msgstr "اسم الحساب"
 msgid "Account settings"
 msgstr "إعدادات الحساب"
 
-#: apps/mobile/components/inbox/server-menu.tsx
-msgid "Account: {title}"
-msgstr "الحساب: {title}"
-
-#: apps/mobile/components/inbox/server-menu.tsx
-msgid "Account: {title}, unread chats in another organization"
-msgstr "الحساب: {title}، محادثات غير مقروءة في مؤسسة أخرى"
-
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
 msgid "Accounts"
@@ -1279,6 +1339,7 @@ msgstr "سجل النشاط"
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
+#: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -1379,7 +1440,6 @@ msgid "Add account"
 msgstr "إضافة حساب"
 
 #: apps/mobile/app/(settings)/account.tsx
-#: apps/mobile/components/inbox/server-menu.tsx
 msgid "Add account…"
 msgstr "إضافة حساب…"
 
@@ -1431,6 +1491,11 @@ msgstr "إضافة مخصص"
 #: apps/mobile/app/(settings)/organization/members.tsx
 msgid "Add domain"
 msgstr "إضافة نطاق"
+
+#: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/components/billing/ModelCredits.tsx
+msgid "Add extra usage"
+msgstr "إضافة استخدام إضافي"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -1582,7 +1647,7 @@ msgstr "العنوان"
 msgid "Address line 2"
 msgstr "سطر العنوان 2"
 
-#: apps/mobile/app/(settings)/bot-template.tsx
+#: apps/mobile/components/bots/bot-template-adds.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 msgid "Adds"
 msgstr "يضيف"
@@ -1634,9 +1699,30 @@ msgstr "رسائل الوكيل"
 msgid "AI data sharing"
 msgstr "مشاركة البيانات مع الذكاء الاصطناعي"
 
+#: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/app/paywall.tsx
+#: apps/web/src/components/billing/CreditChoice.tsx
+#: apps/web/src/components/billing/ModelCredits.tsx
+msgid "AI included"
+msgstr "الذكاء الاصطناعي مشمول"
+
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
+msgid "AI included with Rakazo"
+msgstr "الذكاء الاصطناعي مشمول مع Rakazo"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
 msgstr "نماذج الذكاء الاصطناعي"
+
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/components/billing/ModelCredits.tsx
+msgid "AI usage"
+msgstr "استخدام الذكاء الاصطناعي"
+
+#: apps/web/src/components/billing/PlanUsage.tsx
+msgid "AI usage this month"
+msgstr "استخدام الذكاء الاصطناعي هذا الشهر"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/vault.tsx
@@ -1644,14 +1730,6 @@ msgstr "نماذج الذكاء الاصطناعي"
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "All"
 msgstr "الكل"
-
-#: apps/web/src/components/billing/CreditChoice.tsx
-msgid "All {credit} goes to model usage."
-msgstr "يذهب {credit} كاملًا إلى استخدام النماذج."
-
-#: apps/mobile/app/paywall.tsx
-msgid "All {price} goes to model usage."
-msgstr "يذهب {price} كاملًا إلى استخدام النماذج."
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/artifacts.tsx
@@ -1876,6 +1954,7 @@ msgid "Always open {site}"
 msgstr "فتح {site} دائمًا"
 
 #: apps/mobile/app/(settings)/spending-limit.tsx
+#: apps/web/src/components/billing/PlanControls.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 msgid "Amount"
 msgstr "المبلغ"
@@ -1947,10 +2026,6 @@ msgstr "تمت الإجابة"
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Answered: {answer}"
 msgstr "تمت الإجابة: {answer}"
-
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "Anthropic API"
-msgstr "Anthropic API"
 
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -2083,6 +2158,7 @@ msgstr "الموافقات"
 
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/mobile/components/cards/McpApprovalCard.tsx
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -2108,11 +2184,15 @@ msgid "Approve this server to let your agent use its tools."
 msgstr "وافق على هذا الخادم ليتمكن وكيلك من استخدام أدواته."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
+#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Approved"
 msgstr "تمت الموافقة"
 
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Approving…"
 msgstr "جارٍ الموافقة…"
@@ -2281,6 +2361,16 @@ msgstr "مرفق"
 msgid "attachments"
 msgstr "المرفقات"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Attended by {names}"
+msgstr "حضره {names}"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Attended by {names} and possibly others"
+msgstr "حضره {names} وربما آخرون"
+
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Authentication"
@@ -2363,6 +2453,7 @@ msgid "Away from home"
 msgstr "خارج المنزل"
 
 #: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -2472,6 +2563,7 @@ msgid "Bearer"
 msgstr "Bearer"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -2479,6 +2571,7 @@ msgstr "Bearer"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Bearer token"
 msgstr "رمز Bearer"
 
@@ -2625,7 +2718,9 @@ msgid "Bot style"
 msgstr "أسلوب البوت"
 
 #: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
+#: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Bot templates"
 msgstr "قوالب البوتات"
@@ -2672,6 +2767,11 @@ msgstr "يمكن للبوتات استخدام كل بيانات تسجيل دخ
 msgid "Bots in every Space without their own provider stop using it."
 msgstr "تتوقف البوتات في كل مساحة ليس لها مزوّد خاص عن استخدامه."
 
+#: apps/mobile/app/(settings)/signup-survey.tsx
+#: apps/web/src/components/account/SignupSurvey.tsx
+msgid "Bots that work in their own computer while you're away."
+msgstr "بوتات تعمل على حاسوبها الخاص أثناء غيابك."
+
 #: apps/web/src/components/spaces/SharedSpaceRules.tsx
 msgid "Bots use the accounts of whoever messages them"
 msgstr "تستخدم البوتات حسابات من يراسلها"
@@ -2696,6 +2796,11 @@ msgstr "مرتبط بالبوتات"
 msgid "Bow tie"
 msgstr "ربطة عنق فراشية"
 
+#: apps/mobile/components/media/image-markup.tsx
+#: apps/web/src/pages/shell/chat/image-markup.tsx
+msgid "Box"
+msgstr "مربع"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Brain label"
 msgstr "تسمية الدماغ"
@@ -2703,6 +2808,11 @@ msgstr "تسمية الدماغ"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "branch"
 msgstr "فرع"
+
+#: apps/mobile/app/(settings)/skills.tsx
+#: apps/web/src/components/integrations/skills-dialog.tsx
+msgid "Browse"
+msgstr "تصفّح"
 
 #: apps/web/src/pages/plugins/add-menu.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
@@ -2882,6 +2992,7 @@ msgstr "لا يمكن قراءة الصور"
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/app/new-space.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/pages.tsx
@@ -2900,6 +3011,7 @@ msgstr "لا يمكن قراءة الصور"
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/components/messages/message-action-menu.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/native/form-modal-sheet.tsx
@@ -2907,7 +3019,6 @@ msgstr "لا يمكن قراءة الصور"
 #: apps/mobile/components/settings/space-bots-model.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/thread/message-row.tsx
-#: apps/mobile/components/thread/quote-sheet.tsx
 #: apps/mobile/components/thread/selection-bar.tsx
 #: apps/mobile/components/thread/thread-pins.ts
 #: apps/mobile/components/ui/name-dialog-compose.tsx
@@ -2915,7 +3026,6 @@ msgstr "لا يمكن قراءة الصور"
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
-#: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/mobile/lib/cards/ask-action-label.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
@@ -2927,8 +3037,8 @@ msgstr "لا يمكن قراءة الصور"
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/PasskeySettings.tsx
-#: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -2943,6 +3053,7 @@ msgstr "لا يمكن قراءة الصور"
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
@@ -2950,12 +3061,11 @@ msgstr "لا يمكن قراءة الصور"
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
+#: apps/web/src/pages/shell/chat/image-markup.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
-#: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
-#: apps/web/src/pages/space/Mail.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cancel"
 msgstr "إلغاء"
@@ -3187,6 +3297,7 @@ msgid "Check failed: {0}"
 msgstr "فشل التحقق: {0}"
 
 #: apps/web/src/components/DesktopUpdates.tsx
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Check for updates"
 msgstr "التحقق من وجود تحديثات"
 
@@ -3237,6 +3348,7 @@ msgstr "جارٍ التحقق من سطر الأوامر المحلي…"
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 #: apps/web/src/components/DesktopUpdates.tsx
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Checking…"
@@ -3462,6 +3574,7 @@ msgstr "سر العميل (اختياري)"
 #: apps/mobile/components/native/sheet-close-button.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
+#: apps/web/src/components/OverlayDialog.tsx
 #: apps/web/src/components/WindowChrome.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
@@ -3767,6 +3880,7 @@ msgid "Confirm password"
 msgstr "تأكيد كلمة المرور"
 
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm removal"
 msgstr "تأكيد الإزالة"
 
@@ -3776,6 +3890,7 @@ msgstr "تأكيد الإزالة"
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/pair.tsx
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -3826,6 +3941,7 @@ msgstr "ربط {selectedProviderName}"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/app/chat-model.tsx
+#: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/shell/chat/chat-model-picker.tsx
@@ -3914,9 +4030,9 @@ msgstr "اربط مفتاح API الخاص بك من النماذج أو اخت�
 msgid "Connected"
 msgstr "متصل"
 
-#: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/mobile/app/(settings)/computers.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
+#: apps/mobile/components/bots/bot-template-adds.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
@@ -3959,6 +4075,7 @@ msgstr "جارٍ الاتصال بالشاشة…"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/pair.tsx
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4097,6 +4214,7 @@ msgstr "تُرسَل المحادثات والأسماء والذكريات وع
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
+#: apps/web/src/components/CopyButton.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
@@ -4125,6 +4243,7 @@ msgstr "تم النسخ، افتح مرة أخرى"
 #: apps/mobile/components/thread/selection-bar.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/CopyButton.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
@@ -4166,6 +4285,10 @@ msgstr "نسخ الرمز والفتح"
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Copy command"
 msgstr "نسخ الأمر"
+
+#: apps/web/src/pages/auth/AdminAccessPage.tsx
+msgid "Copy credit link"
+msgstr "نسخ رابط الرصيد"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Copy diagram source"
@@ -4222,6 +4345,10 @@ msgstr "نسخ رابط المراجعة"
 msgid "Copy rows"
 msgstr "نسخ الصفوف"
 
+#: apps/web/src/components/CopyButton.tsx
+msgid "Copy text"
+msgstr "نسخ النص"
+
 #: apps/mobile/components/thread/routine-event-row.tsx
 msgid "Copy URL"
 msgstr "نسخ عنوان URL"
@@ -4264,6 +4391,10 @@ msgstr "تعذّرت إضافة المصدر"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Could not approve plugin"
 msgstr "تعذّرت الموافقة على الإضافة"
+
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
+msgid "Could not approve this bot"
+msgstr "تعذّرت الموافقة على هذا البوت"
 
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -4344,6 +4475,10 @@ msgstr "تعذّر تغيير من يمكنه عرض هذه الصفحة. حاو
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Could not check admin access"
 msgstr "تعذّر التحقق من صلاحية المسؤول"
+
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
+msgid "Could not check for updates"
+msgstr "تعذّر التحقق من وجود تحديثات"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
@@ -4500,6 +4635,8 @@ msgstr "تعذّر إنشاء رابط الدعوة"
 msgid "Could not create list"
 msgstr "تعذّر إنشاء القائمة"
 
+#: apps/mobile/app/new-section.tsx
+#: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Could not create section"
 msgstr "تعذّر إنشاء القسم"
@@ -4967,6 +5104,11 @@ msgstr "تعذّر تحميل السجل."
 msgid "Could not load this artifact."
 msgstr "تعذّر تحميل هذا المُخرَج."
 
+#: apps/mobile/app/(settings)/bot-templates/share.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
+msgid "Could not load this bot"
+msgstr "تعذّر تحميل هذا البوت"
+
 #: apps/mobile/app/peer-chat.tsx
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
 msgid "Could not load this chat."
@@ -5149,6 +5291,10 @@ msgstr "تعذّر تحديث اللوحة. {detail}"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Could not reject plugin"
 msgstr "تعذّر رفض الإضافة"
+
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
+msgid "Could not reject this bot"
+msgstr "تعذّر رفض هذا البوت"
 
 #: apps/mobile/app/(settings)/computers.tsx
 #: apps/mobile/lib/account/user-devices.ts
@@ -5442,6 +5588,11 @@ msgstr "تعذّر البحث في الكتالوج"
 msgid "Could not search skills.sh."
 msgstr "تعذّر البحث في skills.sh."
 
+#: apps/mobile/components/media/image-markup.tsx
+#: apps/web/src/pages/shell/chat/image-markup.tsx
+msgid "Could not send"
+msgstr "تعذّر الإرسال"
+
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
@@ -5483,6 +5634,11 @@ msgstr "تعذّرت مشاركة رابط الدعوة"
 #: apps/mobile/app/artifact.tsx
 msgid "Could not share this artifact"
 msgstr "تعذّرت مشاركة هذا المُخرَج"
+
+#: apps/mobile/app/(settings)/bot-templates/share.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
+msgid "Could not share this bot"
+msgstr "تعذّرت مشاركة هذا البوت"
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -5557,6 +5713,10 @@ msgstr "تعذّر بدء التعليم"
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Could not start the call"
 msgstr "تعذّر بدء المكالمة"
+
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
+msgid "Could not start the server update"
+msgstr "تعذّر بدء تحديث الخادم"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 msgid "Could not stop"
@@ -5749,6 +5909,10 @@ msgid "Couldn't load conversation"
 msgstr "تعذّر تحميل المحادثة"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
+msgid "Couldn't load credit links"
+msgstr "تعذّر تحميل روابط الرصيد"
+
+#: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Couldn't load grants"
 msgstr "تعذّر تحميل الأذونات الممنوحة"
 
@@ -5769,6 +5933,10 @@ msgstr "تعذّر تحميل إعدادات المراسلة"
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "تعذّر تحميل الصفحات."
+
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
+msgid "Couldn't load shared bots"
+msgstr "تعذّر تحميل البوتات المشتركة"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
@@ -5888,8 +6056,10 @@ msgstr "أنشئ بوتًا أولًا لتعيين التذاكر."
 msgid "Create a list for contacts, deals, projects, or anything your bots track."
 msgstr "أنشئ قائمة لجهات الاتصال أو الصفقات أو المشاريع أو أي شيء تتابعه بوتاتك."
 
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Create a personal access token"
 msgstr "إنشاء رمز وصول شخصي"
 
@@ -5919,6 +6089,10 @@ msgstr "إنشاء بوت"
 msgid "Create group"
 msgstr "إنشاء مجموعة"
 
+#: apps/web/src/components/integrations/skills-dialog.tsx
+msgid "Create in chat"
+msgstr "إنشاء في المحادثة"
+
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 msgid "Create key"
 msgstr "إنشاء مفتاح"
@@ -5933,6 +6107,7 @@ msgstr "إنشاء مؤسسة"
 msgid "Create routine"
 msgstr "إنشاء روتين"
 
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 msgid "Create section"
 msgstr "إنشاء قسم"
@@ -5963,6 +6138,7 @@ msgstr "تم إنشاء الروتين \"{name}\""
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/new-organization.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/app/new-space.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
@@ -5989,14 +6165,12 @@ msgstr "بيانات الاعتماد مشفّرة ولا تُرسل إلى ال
 msgid "Credentials: {names}"
 msgstr "بيانات الاعتماد: {names}"
 
-#: apps/web/src/components/billing/PlanControls.tsx
-msgid "Credit amount"
-msgstr "مبلغ الرصيد"
+#: apps/web/src/pages/auth/AdminAccessPage.tsx
+msgid "Credit links"
+msgstr "روابط الرصيد"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/billing.tsx
-#: apps/mobile/app/paywall.tsx
-#: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Credits"
 msgstr "الرصيد"
@@ -6789,6 +6963,11 @@ msgstr "مراجعة المسودة"
 msgid "Drag, drop, or paste an image"
 msgstr "اسحب صورة وأفلتها أو الصقها"
 
+#: apps/mobile/components/media/image-markup.tsx
+#: apps/web/src/pages/shell/chat/image-markup.tsx
+msgid "Draw"
+msgstr "رسم"
+
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Duplicate"
@@ -6980,9 +7159,18 @@ msgstr "معرّف المستخدم النهائي"
 msgid "Ends"
 msgstr "ينتهي"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Ends {date}"
+msgstr "ينتهي في {date}"
+
 #: packages/i18n/src/billing.ts
 msgid "Ends {day}"
 msgstr "ينتهي في {day}"
+
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/web/src/components/billing/PlanUsage.tsx
+msgid "Ends in {reset}"
+msgstr "ينتهي خلال {reset}"
 
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
 msgid "Enjoying Rakazo?"
@@ -7303,6 +7491,10 @@ msgstr "كبير جدًا"
 msgid "Extra large (uses {rate}× hours)"
 msgstr "كبير جدًا (يستهلك {rate}× من الساعات)"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Extra usage left"
+msgstr "الاستخدام الإضافي المتبقي"
+
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/CloudAgentCard.tsx
 msgid "failed"
@@ -7501,6 +7693,11 @@ msgstr "مجاني حتى {date}"
 msgid "Friday"
 msgstr "الجمعة"
 
+#: apps/mobile/app/(settings)/signup-survey.tsx
+#: apps/web/src/components/account/SignupSurvey.tsx
+msgid "Friend, X, search…"
+msgstr "صديق، X، بحث…"
+
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "From"
@@ -7590,7 +7787,9 @@ msgstr "احصل على إشعار عندما ينتهي هذا البوت أو 
 msgid "Get permission to record and share the transcript with this Space."
 msgstr "احصل على إذن لتسجيل النص المكتوب ومشاركته مع هذه المساحة."
 
+#: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
+#: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Get started"
 msgstr "ابدأ"
 
@@ -8093,6 +8292,10 @@ msgstr "قيد التنفيذ"
 msgid "In review"
 msgstr "قيد المراجعة"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "In stock"
+msgstr "متوفر"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
 msgid "In the meeting"
@@ -8202,8 +8405,8 @@ msgid "Instruction history"
 msgstr "سجل التعليمات"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-template-adds.tsx
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -8531,6 +8734,15 @@ msgid "Last check {checkedAt}: {0}"
 msgstr "آخر فحص {checkedAt}: {0}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Last check {checkedAt}: {stock}"
+msgstr "آخر فحص {checkedAt}: {stock}"
+
+#. placeholder {0}: restock.price
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Last check {checkedAt}: {stock}, {0}"
+msgstr "آخر فحص {checkedAt}: {stock}، {0}"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: changed"
 msgstr "آخر فحص {checkedAt}: تغيّر"
 
@@ -8662,6 +8874,11 @@ msgstr "قائمة"
 msgid "List view"
 msgstr "عرض القائمة"
 
+#: apps/mobile/app/(settings)/bot-templates/share.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
+msgid "Listed in Bot templates."
+msgstr "مُدرج في قوالب البوتات."
+
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Listening"
 msgstr "يستمع"
@@ -8702,6 +8919,7 @@ msgstr "تحميل عمليات التشغيل الأقدم"
 msgid "Load web images automatically"
 msgstr "تحميل صور الويب تلقائيًا"
 
+#: apps/mobile/components/ui/loading-indicator.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
 msgid "Loading"
 msgstr "جارٍ التحميل"
@@ -8786,6 +9004,7 @@ msgstr "جارٍ تحميل مزوّدي الصوت…"
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/mobile/app/(settings)/bot-templates.tsx
+#: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/mobile/app/(settings)/computers.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/memory-note.tsx
@@ -8799,6 +9018,7 @@ msgstr "جارٍ تحميل مزوّدي الصوت…"
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
@@ -8808,6 +9028,7 @@ msgstr "جارٍ تحميل مزوّدي الصوت…"
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/integrations/IntegrationSetup.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/routines/RoutineRunHistory.tsx
@@ -9011,6 +9232,15 @@ msgstr "يدوي"
 msgid "Manual setup required"
 msgstr "يلزم إعداد يدوي"
 
+#: apps/mobile/components/media/image-markup.tsx
+#: apps/web/src/pages/shell/chat/image-markup.tsx
+msgid "Mark"
+msgstr "أداة التحديد"
+
+#: apps/web/src/pages/shell/chat/image-markup.tsx
+msgid "Mark a spot"
+msgstr "حدّد موضعًا"
+
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Mark as read"
@@ -9036,6 +9266,11 @@ msgstr "تعليم كغير مقروءة"
 #: apps/mobile/app/calendar/index.tsx
 msgid "Mark done"
 msgstr "وضع علامة كمكتمل"
+
+#: apps/mobile/components/media/image-artifact-viewer.tsx
+#: apps/web/src/pages/shell/chat/image-gallery.tsx
+msgid "Mark up"
+msgstr "إضافة علامات"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Markdown table"
@@ -9109,6 +9344,11 @@ msgstr "خوادم MCP التي تستخدمه"
 #: packages/i18n/src/thinking-level.ts
 msgid "Medium"
 msgstr "متوسط"
+
+#: apps/mobile/app/(settings)/signup-survey.tsx
+#: apps/web/src/components/account/SignupSurvey.tsx
+msgid "Meet your AI team"
+msgstr "تعرّف على فريقك من الذكاء الاصطناعي"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Meeting"
@@ -9423,10 +9663,6 @@ msgstr "النموذج: {model}، {detail}"
 msgid "Models"
 msgstr "النماذج"
 
-#: apps/web/src/components/billing/CreditChoice.tsx
-msgid "Models at provider cost"
-msgstr "النماذج بتكلفة المزوّد"
-
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 msgid "Models from server"
@@ -9457,12 +9693,6 @@ msgstr "شهريًا"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
-#: apps/web/src/components/billing/PlanControls.tsx
-msgid "Monthly credits"
-msgstr "الرصيد الشهري"
-
-#: apps/mobile/app/(settings)/billing.tsx
-#: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Monthly credits expire at renewal. Top-ups do not expire."
 msgstr "ينتهي الرصيد الشهري عند التجديد. لا تنتهي صلاحية الرصيد المشحون."
 
@@ -9470,6 +9700,11 @@ msgstr "ينتهي الرصيد الشهري عند التجديد. لا تنت�
 #: apps/web/src/lib/routines/cron.ts
 msgid "Monthly on the 1st"
 msgstr "شهريًا في اليوم الأول"
+
+#: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/components/billing/PlanControls.tsx
+msgid "Monthly plan"
+msgstr "الخطة الشهرية"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/artifact.tsx
@@ -9497,6 +9732,11 @@ msgstr "مزيد من خيارات الموافقة"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "More apps"
 msgstr "مزيد من التطبيقات"
+
+#: apps/mobile/app/(settings)/models.tsx
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "More providers"
+msgstr "مزوّدون آخرون"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -9555,6 +9795,7 @@ msgstr "مكتوم"
 #: apps/mobile/app/group-settings.tsx
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-organization.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/app/new-space.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -9828,16 +10069,21 @@ msgstr "سجل جديد"
 msgid "New routine"
 msgstr "روتين جديد"
 
+#: apps/mobile/app/_layout.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
+#: apps/mobile/lib/inbox/create-chooser.ts
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
+#: apps/web/src/pages/shell/bots/bot-picker.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
+#: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "New section"
 msgstr "قسم جديد"
 
 #: apps/mobile/app/(settings)/skill.tsx
 #: apps/mobile/app/(settings)/skills.tsx
+#: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "New skill"
 msgstr "مهارة جديدة"
@@ -9860,7 +10106,9 @@ msgstr "متغير جديد"
 msgid "Newest comments"
 msgstr "أحدث التعليقات"
 
+#: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/new-group.tsx
+#: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Next"
 msgstr "التالي"
@@ -9923,6 +10171,11 @@ msgstr "لم يتم إعداد أي خدمات ذكاء اصطناعي."
 #: packages/i18n/src/phone-call.ts
 msgid "No answer"
 msgstr "لا إجابة"
+
+#: apps/mobile/app/paywall.tsx
+#: apps/web/src/components/billing/CreditChoice.tsx
+msgid "No API key needed. AI usage included."
+msgstr "لا حاجة إلى مفتاح API. استخدام الذكاء الاصطناعي مشمول."
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -10149,6 +10402,10 @@ msgstr "لا يوجد حقل اختيار لعرض اللوحة"
 msgid "No session"
 msgstr "لا توجد جلسة"
 
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
+msgid "No shared bots"
+msgstr "لا توجد بوتات مشتركة"
+
 #: apps/mobile/app/page-share.tsx
 msgid "No sign-in needed"
 msgstr "لا يلزم تسجيل الدخول"
@@ -10222,6 +10479,17 @@ msgstr "لم تتم إضافة: {0}"
 #: apps/mobile/app/(settings)/plugin.tsx
 msgid "Not added: {list}"
 msgstr "لم تتم إضافة: {list}"
+
+#. placeholder {0}: latest.reason
+#. placeholder {0}: share.reason
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
+msgid "Not approved: {0}"
+msgstr "لم تتم الموافقة: {0}"
+
+#: apps/mobile/app/(settings)/bot-templates/share.tsx
+msgid "Not approved: {reason}"
+msgstr "لم تتم الموافقة: {reason}"
 
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
@@ -10333,6 +10601,12 @@ msgstr "لا يعمل"
 msgid "Not working"
 msgstr "لا يعمل"
 
+#. placeholder {0}: index + 1
+#: apps/mobile/components/media/image-markup.tsx
+#: apps/web/src/pages/shell/chat/image-markup.tsx
+msgid "Note {0}"
+msgstr "ملاحظة {0}"
+
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -10382,6 +10656,19 @@ msgstr "الإشعارات مكتومة"
 #: apps/mobile/components/bots/bot-avatar.tsx
 msgid "Notifications silenced"
 msgstr "الإشعارات مكتومة"
+
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Notify me"
+msgstr "أعلمني"
+
+#: packages/i18n/src/restock-notify.ts
+msgid "Notify me when \"{title}\" ({variant}) is back in stock: {url}"
+msgstr "أعلمني عندما يعود \"{title}\" ({variant}) إلى المخزون: {url}"
+
+#: packages/i18n/src/restock-notify.ts
+msgid "Notify me when \"{title}\" is back in stock: {url}"
+msgstr "أعلمني عندما يعود \"{title}\" إلى المخزون: {url}"
 
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 msgid "Number"
@@ -10471,6 +10758,10 @@ msgstr "لمرة واحدة"
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "One-time purchase. Credits do not expire."
 msgstr "شراء لمرة واحدة. لا تنتهي صلاحية الرصيد."
+
+#: apps/web/src/components/billing/ModelCredits.tsx
+msgid "One-time purchase. Used after your monthly usage and does not expire."
+msgstr "شراء لمرة واحدة. يُستخدم بعد نفاد استخدامك الشهري ولا تنتهي صلاحيته."
 
 #: apps/web/src/pages/routines/routine-editor/access-note.tsx
 msgid "Only {name} can change this routine."
@@ -10684,10 +10975,6 @@ msgstr "فتح إعدادات Voice"
 msgid "Open work"
 msgstr "العمل المفتوح"
 
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "OpenAI API"
-msgstr "OpenAI API"
-
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -10818,6 +11105,12 @@ msgstr "حواسيب أخرى"
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 msgid "Other model…"
 msgstr "نموذج آخر…"
+
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Out of stock"
+msgstr "نفد من المخزون"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Output"
@@ -11103,6 +11396,7 @@ msgstr "فشل الدفع"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Pending"
@@ -11122,8 +11416,10 @@ msgstr "الشخصية"
 msgid "Personal"
 msgstr "شخصي"
 
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Personal access token"
 msgstr "رمز وصول شخصي"
 
@@ -11205,9 +11501,11 @@ msgstr "اختر خادم MCP"
 #: apps/mobile/app/collections/index.tsx
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
+#: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
 #: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
+#: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Pin"
 msgstr "تثبيت"
 
@@ -11290,11 +11588,6 @@ msgstr "رابط GitHub للإضافة"
 #: apps/web/src/pages/plugins/AdminPluginsPage.tsx
 msgid "Plugin submissions"
 msgstr "الإضافات المقدَّمة"
-
-#: apps/mobile/app/(settings)/skills.tsx
-#: apps/web/src/components/integrations/skills-dialog.tsx
-msgid "Plugins"
-msgstr "الإضافات"
 
 #: packages/i18n/src/import-need.ts
 msgid "Point its source at the new webhook"
@@ -11585,9 +11878,6 @@ msgid "Rakazo"
 msgstr "Rakazo"
 
 #: apps/mobile/app/(settings)/billing.tsx
-#: apps/mobile/components/models/model-role-settings.tsx
-#: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
 msgstr "رصيد Rakazo"
 
@@ -11658,6 +11948,7 @@ msgstr "القراءة"
 msgid "Ready"
 msgstr "جاهز"
 
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Reason"
 msgstr "السبب"
@@ -11873,11 +12164,14 @@ msgstr "المنطقة"
 msgid "Registration is closed"
 msgstr "التسجيل مغلق"
 
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Reject"
 msgstr "رفض"
 
 #. placeholder {0}: rejecting?.name
+#. placeholder {0}: rejecting?.template.name
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Reject {0}"
 msgstr "رفض {0}"
@@ -11886,15 +12180,18 @@ msgstr "رفض {0}"
 msgid "Reject claim"
 msgstr "رفض المطالبة"
 
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Rejected"
 msgstr "مرفوض"
 
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Rejecting…"
 msgstr "جارٍ الرفض…"
 
 #: apps/web/src/lib/platform/client-update.ts
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
 msgid "Reload"
 msgstr "إعادة التحميل"
@@ -11914,6 +12211,7 @@ msgstr "خادم MCP بعيد"
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/profile.tsx
+#: apps/mobile/app/(settings)/skill.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/(settings)/vault.tsx
@@ -11938,6 +12236,7 @@ msgstr "خادم MCP بعيد"
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Remove"
 msgstr "إزالة"
@@ -11996,6 +12295,7 @@ msgstr "إزالة {name}"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
+#: apps/mobile/app/(settings)/skill.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/routine.tsx
@@ -12325,6 +12625,10 @@ msgstr "يُعاد التعيين"
 msgid "Resets {0}"
 msgstr "يُعاد التعيين {0}"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Resets {date}"
+msgstr "يُعاد التعيين في {date}"
+
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Resets {date}."
 msgstr "يُعاد التعيين في {date}."
@@ -12439,23 +12743,10 @@ msgid "Resume notifications"
 msgstr "استئناف الإشعارات"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
-#: apps/mobile/app/(settings)/bot-template.tsx
-#: apps/mobile/app/(settings)/bot-templates.tsx
-#: apps/mobile/app/(settings)/computers.tsx
 #: apps/mobile/app/(settings)/general.tsx
-#: apps/mobile/app/(settings)/integrations.tsx
-#: apps/mobile/app/(settings)/mcp-server.tsx
-#: apps/mobile/app/(settings)/memory-note.tsx
-#: apps/mobile/app/(settings)/memory.tsx
-#: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/profile.tsx
-#: apps/mobile/app/(settings)/skill.tsx
-#: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/app/sign-in.tsx
-#: apps/mobile/components/integrations/connected-apps.tsx
-#: apps/mobile/components/integrations/integration-plugins.tsx
-#: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/mobile/components/ui/load-failure.tsx
@@ -12463,6 +12754,7 @@ msgstr "استئناف الإشعارات"
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
@@ -12475,6 +12767,7 @@ msgstr "استئناف الإشعارات"
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
 #: apps/web/src/pages/plugins/plugin-browse.tsx
@@ -12928,6 +13221,11 @@ msgstr "وشاح"
 msgid "Schedule"
 msgstr "الجدول"
 
+#: apps/mobile/app/(settings)/signup-survey.tsx
+#: apps/web/src/components/account/SignupSurvey.tsx
+msgid "Schedule daily briefs, inbox triage, and recurring tasks."
+msgstr "جدولة الملخصات اليومية وفرز البريد الوارد والمهام المتكررة."
+
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/RoutineEditor.tsx
@@ -13120,11 +13418,6 @@ msgstr "الأمان والعمليات"
 msgid "Security code"
 msgstr "رمز الأمان"
 
-#: apps/mobile/components/cards/OutgoingDraftCard.tsx
-#: apps/web/src/components/messages/OutgoingDraftCard.tsx
-msgid "See original post"
-msgstr "عرض المنشور الأصلي"
-
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Select"
@@ -13161,9 +13454,11 @@ msgstr "دليل الاستضافة الذاتية"
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+#: apps/web/src/pages/shell/chat/image-markup.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send"
@@ -13207,6 +13502,11 @@ msgstr "إرسال البيانات إلى {name}؟"
 msgid "Send deletion code"
 msgstr "إرسال رمز الحذف"
 
+#: apps/mobile/app/(settings)/bot-templates/share.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
+msgid "Send for review"
+msgstr "إرسال للمراجعة"
+
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Send recording"
 msgstr "إرسال التسجيل"
@@ -13238,6 +13538,7 @@ msgid "sender"
 msgstr "المرسل"
 
 #: apps/mobile/components/thread/failed-send-bubble.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -13259,6 +13560,7 @@ msgid "Separately from this chat"
 msgstr "بشكل منفصل عن هذه المحادثة"
 
 #: apps/mobile/app/_layout.tsx
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/server.tsx
 msgid "Server"
@@ -13277,6 +13579,18 @@ msgstr "تكاملات الخادم"
 msgid "Server name"
 msgstr "اسم الخادم"
 
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
+msgid "Server update"
+msgstr "تحديث الخادم"
+
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
+msgid "Server update failed"
+msgstr "فشل تحديث الخادم"
+
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
+msgid "Server updated. Reload to use the new version."
+msgstr "تم تحديث الخادم. أعد التحميل لاستخدام الإصدار الجديد."
+
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
@@ -13287,14 +13601,6 @@ msgstr "اسم الخادم"
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Server URL"
 msgstr "عنوان URL للخادم"
-
-#: apps/mobile/components/inbox/server-menu.tsx
-msgid "Server: {title}"
-msgstr "الخادم: {title}"
-
-#: apps/mobile/components/inbox/server-menu.tsx
-msgid "Server: {title}, unread chats in another organization"
-msgstr "الخادم: {title}، محادثات غير مقروءة في مؤسسة أخرى"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -13322,6 +13628,11 @@ msgstr "يُضبط في {accountOfName}."
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Set on its server."
 msgstr "يُضبط في خادمه."
+
+#: apps/mobile/app/(settings)/signup-survey.tsx
+#: apps/web/src/components/account/SignupSurvey.tsx
+msgid "Set routines, stay in flow"
+msgstr "اضبط الروتينات وحافظ على تركيزك"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
@@ -13424,6 +13735,13 @@ msgstr "مشاركة «{title}»"
 msgid "Share {name}"
 msgstr "مشاركة {name}"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/components/bots/bot-profile-menu.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Share as template"
+msgstr "مشاركة كقالب"
+
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share data with {name}?"
 msgstr "مشاركة البيانات مع {name}؟"
@@ -13466,6 +13784,11 @@ msgstr "مشاركة، يمكن لأي شخص لديه الرابط العرض"
 msgid "Shared"
 msgstr "تمت المشاركة"
 
+#: apps/web/src/pages/auth/AdminPage.tsx
+#: apps/web/src/pages/bot-templates/AdminBotTemplatesPage.tsx
+msgid "Shared bots"
+msgstr "البوتات المشتركة"
+
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Shared logins"
@@ -13475,10 +13798,21 @@ msgstr "بيانات تسجيل الدخول المشتركة"
 msgid "Shared memory"
 msgstr "الذاكرة المشتركة"
 
+#: apps/mobile/app/(settings)/bot-template.tsx
+#: apps/mobile/app/(settings)/bot-templates.tsx
+#: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
+msgid "Shared on this server"
+msgstr "مُشارَكة على هذا الخادم"
+
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Shared with guests"
 msgstr "مشترك مع الضيوف"
+
+#: apps/mobile/app/(settings)/bot-templates/share.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
+msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
+msgstr "يشارك اسمه ووصفه وتعليماته وروتيناته ومهاراته. تبقى المحادثات والذاكرة والملفات والاتصالات خاصة. يراجعه مسؤول أولًا."
 
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
@@ -13771,7 +14105,7 @@ msgstr "الحجم"
 msgid "sk-…"
 msgstr "sk-…"
 
-#: apps/mobile/app/(settings)/bot-template.tsx
+#: apps/mobile/components/bots/bot-template-adds.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 msgid "Skill"
 msgstr "المهارة"
@@ -13801,9 +14135,11 @@ msgstr "المهارة {position}"
 msgid "Skills"
 msgstr "المهارات"
 
+#: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
+#: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Skip"
@@ -13957,9 +14293,11 @@ msgstr "المصدر"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
+#: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Space"
 msgstr "المساحة"
@@ -14149,6 +14487,10 @@ msgstr "الحالة"
 msgid "Steps"
 msgstr "الخطوات"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Stock unknown"
+msgstr "المخزون غير معروف"
+
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
@@ -14170,6 +14512,11 @@ msgstr "التوقف عن الانضمام إلى هذه السلسلة"
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Stop reading aloud"
 msgstr "إيقاف القراءة بصوت عالٍ"
+
+#: apps/mobile/app/(settings)/bot-templates/share.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
+msgid "Stop sharing"
+msgstr "إيقاف المشاركة"
 
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Stop teaching"
@@ -14241,8 +14588,8 @@ msgid "Subscribe for {price} / month"
 msgstr "اشترك مقابل {price} / شهر"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
-msgid "Subscribe to credits"
-msgstr "الاشتراك في الرصيد"
+msgid "Subscribe to AI included"
+msgstr "الاشتراك مع تضمين الذكاء الاصطناعي"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -14268,6 +14615,11 @@ msgstr "الملخصات"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Summaries and facts"
 msgstr "الملخصات والحقائق"
+
+#: apps/mobile/app/(settings)/bot-templates/share.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
+msgid "Summary"
+msgstr "الملخص"
 
 #: packages/i18n/src/cron.ts
 msgid "Sunday"
@@ -14299,10 +14651,6 @@ msgstr "يدعم الصور"
 #: apps/web/src/pages/shell/timezone-prompt.tsx
 msgid "Switch"
 msgstr "تبديل"
-
-#: apps/mobile/components/inbox/server-menu.tsx
-msgid "Switch accounts or servers"
-msgstr "تبديل الحسابات أو الخوادم"
 
 #. placeholder {0}: email ?? name
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
@@ -14427,8 +14775,6 @@ msgid "Template"
 msgstr "قالب"
 
 #: apps/mobile/app/(settings)/integrations.tsx
-#: apps/mobile/app/(settings)/skills.tsx
-#: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "Templates"
 msgstr "القوالب"
@@ -15043,8 +15389,10 @@ msgstr "لم يعد هذا الروتين موجودًا"
 msgid "This server cannot be assigned without a bot."
 msgstr "لا يمكن تعيين هذا الخادم دون بوت."
 
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "This server did not request browser authorization."
 msgstr "لم يطلب هذا الخادم تفويضًا عبر المتصفح."
 
@@ -15180,7 +15528,6 @@ msgstr "لإيقاف هذا، استخدم «سحب جميع الأذونات» 
 
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
-#: apps/web/src/pages/shell/bots/bot-picker.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "To:"
 msgstr "إلى:"
@@ -15411,6 +15758,7 @@ msgstr "حاول مرة أخرى"
 #: apps/mobile/components/media/attachment-file.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
+#: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/components/media/video-attachment.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-header.tsx
@@ -15486,7 +15834,9 @@ msgid "Unavailable organization model"
 msgstr "نموذج المؤسسة غير متاح"
 
 #: apps/mobile/components/cards/change-undo.tsx
+#: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/components/messages/AskCard.tsx
+#: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Undo"
 msgstr "تراجع"
 
@@ -15598,6 +15948,7 @@ msgid "Up to {vcpus} vCPU and {memoryGb} GB, {hours} Standard computer hours a m
 msgstr "حتى {vcpus} vCPU و{memoryGb} غيغابايت، و{hours} ساعة حاسوب قياسية شهريًا"
 
 #: apps/web/src/components/DesktopUpdates.tsx
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Up to date"
 msgstr "محدَّث"
 
@@ -15615,6 +15966,10 @@ msgstr "الاجتماعات القادمة"
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Update"
 msgstr "تحديث"
+
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
+msgid "Update available"
+msgstr "يتوفر تحديث"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
@@ -15646,6 +16001,10 @@ msgstr "حدّث Rakazo لربط تقويمك من تطبيق سطح المكت�
 #: apps/web/src/lib/platform/client-update.ts
 msgid "Update required"
 msgstr "يلزم التحديث"
+
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
+msgid "Update server"
+msgstr "تحديث الخادم"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/lib/api/api.ts
@@ -15679,10 +16038,18 @@ msgstr "جارٍ تحديث حاسوب {0}"
 msgid "Updating {name}’s Computer"
 msgstr "جارٍ تحديث حاسوب {name}"
 
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
+msgid "Updating server…"
+msgstr "جارٍ تحديث الخادم…"
+
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Updating Team Computer"
 msgstr "جارٍ تحديث حاسوب الفريق"
+
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
+msgid "Updating…"
+msgstr "جارٍ التحديث…"
 
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -15844,6 +16211,16 @@ msgstr "استخدم حتى 512 حرفًا أو رقمًا أو _ أو -."
 msgid "Use your bots from scripts and other agents"
 msgstr "استخدم بوتاتك من النصوص البرمجية والوكلاء الآخرين"
 
+#: apps/mobile/app/(settings)/signup-survey.tsx
+#: apps/web/src/components/account/SignupSurvey.tsx
+msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
+msgstr "استخدم اشتراك ChatGPT أو Claude، أو أضف مفتاح API، أو اشترِ رصيدًا للذكاء الاصطناعي."
+
+#: apps/mobile/app/(settings)/signup-survey.tsx
+#: apps/web/src/components/account/SignupSurvey.tsx
+msgid "Use your own AI or ours"
+msgstr "استخدم ذكاءك الاصطناعي أو ذكاءنا"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Use your own key"
 msgstr "استخدام مفتاحك الخاص"
@@ -15857,6 +16234,10 @@ msgstr "تم استخدام {0}"
 #: apps/web/src/components/vault/VaultItemActivity.tsx
 msgid "Used {when} by {bot}"
 msgstr "استخدمه {bot} {when}"
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Used this month"
+msgstr "المستخدم هذا الشهر"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "user"
@@ -15930,6 +16311,14 @@ msgstr "اسم المتغير"
 msgid "Variables"
 msgstr "المتغيرات"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Variant (optional)"
+msgstr "الخيار (اختياري)"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Variant must be at most {RESTOCK_VARIANT_MAX} characters"
+msgstr "يجب ألا يتجاوز الخيار {RESTOCK_VARIANT_MAX} حرفًا"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/space.tsx
@@ -15983,6 +16372,11 @@ msgstr "عرض الكل"
 #: apps/mobile/app/page-review.tsx
 msgid "View page"
 msgstr "عرض الصفحة"
+
+#: apps/mobile/components/cards/OutgoingDraftCard.tsx
+#: apps/web/src/components/messages/OutgoingDraftCard.tsx
+msgid "View post"
+msgstr "عرض المنشور"
 
 #: apps/mobile/components/thread/header/thread-header-right.tsx
 msgid "View profile"
@@ -16040,6 +16434,11 @@ msgstr "انتهت مهلة الطلب الصوتي."
 #: packages/i18n/src/meeting-status.ts
 msgid "Waiting for admission"
 msgstr "في انتظار السماح بالدخول"
+
+#: apps/mobile/app/(settings)/bot-templates/share.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
+msgid "Waiting for an admin to review it."
+msgstr "في انتظار مراجعة المسؤول."
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Waiting for this bot’s response."
@@ -16130,7 +16529,7 @@ msgstr "أسبوعيًا"
 msgid "Welcome back"
 msgstr "مرحبًا بعودتك"
 
-#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Welcome to Rakazo"
@@ -16153,6 +16552,10 @@ msgstr "ما أكثر ما تريد أن يساعدك فيه Rakazo؟"
 msgid "What do you want me on first?"
 msgstr "بماذا تريدني أن أبدأ؟"
 
+#: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
+msgid "What it adds"
+msgstr "ما يضيفه"
+
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "What it needs"
 msgstr "ما يحتاج إليه"
@@ -16165,9 +16568,19 @@ msgstr "ما يتذكره"
 msgid "What result will you demonstrate?"
 msgstr "ما النتيجة التي ستعرضها؟"
 
+#: apps/mobile/components/media/image-markup.tsx
+#: apps/web/src/pages/shell/chat/image-markup.tsx
+msgid "What should change?"
+msgstr "ما الذي يجب تغييره؟"
+
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 msgid "What should this routine do each time it runs?"
 msgstr "ماذا يجب أن يفعل هذا الروتين في كل مرة يعمل فيها؟"
+
+#: apps/mobile/app/(settings)/bot-templates/share.tsx
+#: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
+msgid "What this bot does"
+msgstr "ما يفعله هذا البوت"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
@@ -16319,7 +16732,7 @@ msgstr "جارٍ العمل…"
 msgid "Works while this phone is on the same Wi-Fi network as your computer."
 msgstr "يعمل ما دام هذا الهاتف متصلًا بشبكة Wi-Fi نفسها التي يتصل بها حاسوبك."
 
-#: apps/mobile/app/(settings)/bot-template.tsx
+#: apps/mobile/components/bots/bot-template-adds.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 msgid "Works with"
 msgstr "يعمل مع"
@@ -16346,6 +16759,10 @@ msgstr "اكتب تعليقًا"
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 msgid "Write a message"
 msgstr "كتابة رسالة"
+
+#: apps/web/src/components/integrations/skills-dialog.tsx
+msgid "Write manually"
+msgstr "الكتابة يدويًا"
 
 #: apps/mobile/app/routine.tsx
 msgid "Write what this routine should do."

@@ -275,6 +275,37 @@ describe("Recall leave refusals", () => {
   });
 
   it.each([
+    ["media_expired", "ended"],
+    ["analysis_done", "ended"],
+    ["recording_done", "processing"],
+  ] as const)(
+    "treats Recall terminal status %s as %s instead of throwing on leave refusal",
+    async (recallCode, expectedStatus) => {
+      const provider = new RecallMeetingProvider({
+        origin: "https://us-west-2.recall.ai",
+        apiKey: "fake-api-key",
+        verification: { secret: "whsec_fake", prefix: "webhook" },
+        fetch: async (_url, init) => {
+          if (init?.method === "POST") {
+            return Response.json(
+              { code: "cannot_command_unstarted_bot", detail: "fake-provider-detail" },
+              { status: 400 },
+            );
+          }
+          return Response.json({
+            id: BOT_ID,
+            status_changes: [{ code: recallCode, created_at: "2026-11-19T19:30:00.000Z" }],
+          });
+        },
+      });
+      await expect(provider.leave(BOT_ID, signal)).resolves.toMatchObject({
+        externalId: BOT_ID,
+        status: expectedStatus,
+      });
+    },
+  );
+
+  it.each([
     ["cannot_command_unstarted_bot", "unstarted_bot"],
     ["fake-provider-code", "other_code"],
     [undefined, "unreadable_invalid_or_missing"],

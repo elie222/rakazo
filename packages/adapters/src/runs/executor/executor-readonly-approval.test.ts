@@ -1,9 +1,11 @@
 import type {
   AgentRunRequest,
+  AgentToolCompletion,
   ArtifactStore,
   AutoReviewProvider,
   BrowserProvider,
   ConnectorCall,
+  ConnectorEvent,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
@@ -23,6 +25,7 @@ import { inboundRoutineBlock } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
+import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   boundDirectApprovalRequest,
@@ -142,7 +145,13 @@ function fixture({
   inbox = false,
   textBeforeCalls,
   replyMode = "chat",
+  reportCompletions = false,
 }: {
+  /**
+   * The runtime reports each finished call, as Pi does. "after_all" emits each call's tool event
+   * first and reports every completion once all calls ran.
+   */
+  reportCompletions?: boolean | "after_all";
   /** The bot has an email address on this server. */
   inbox?: boolean;
   /** Text the model writes before its tool calls. */
@@ -648,7 +657,7 @@ function fixture({
     return { continuationRunId: null as string | null };
   });
   const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
-  const execute = vi.fn(async function* (call: ConnectorCall) {
+  const execute = vi.fn(async function* (call: ConnectorCall): AsyncGenerator<ConnectorEvent> {
     yield { type: "result" as const, data: { item: call.args.id } };
   });
   let calls: { name?: string; args: Record<string, unknown>; executionId: string }[] = [
@@ -679,6 +688,7 @@ function fixture({
         pending.executionId,
       );
     }
+    const pendingCompletions: AgentToolCompletion[] = [];
     const executeCall = async (call: (typeof calls)[number]) => {
       const result = call.name
         ? await request.executeTool!(call.name, call.args, call.executionId)
@@ -688,6 +698,17 @@ function fixture({
             call.executionId,
           );
       results.push(result);
+      const completion = {
+        name: call.name ?? name,
+        executionId: call.executionId,
+        durationMs: 1,
+        result: {
+          content: [{ type: "text" as const, text: JSON.stringify(result) }],
+          details: result,
+        },
+      };
+      if (reportCompletions === "after_all") pendingCompletions.push(completion);
+      else if (reportCompletions) await request.onToolCompleted?.(completion);
       return result;
     };
     if (textBeforeCalls) yield { type: "text" as const, text: textBeforeCalls };
@@ -696,8 +717,16 @@ function fixture({
       if (completed.some(isApprovalPausedResult)) return;
     } else {
       for (const call of calls) {
+        if (reportCompletions === "after_all")
+          yield {
+            type: "tool" as const,
+            name: call.name ?? name,
+            args: call.args,
+            executionId: call.executionId,
+          };
         if (isApprovalPausedResult(await executeCall(call))) return;
       }
+      for (const completion of pendingCompletions) await request.onToolCompleted?.(completion);
     }
     yield { type: "done" as const, text: "Done" };
   });
@@ -2786,6 +2815,88 @@ describe("own settings through update_bot", () => {
     ]);
     expect(f.prisma.bot.update).not.toHaveBeenCalled();
     expect(f.effects).toEqual([]);
+  });
+  describe("refusal log", () => {
+    let sink: ReturnType<typeof createTestSink>;
+    beforeEach(() => {
+      sink = createTestSink();
+      installLogger(createLogger({ service: "test", sinks: [sink] }));
+    });
+    afterEach(() => {
+      installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
+    });
+
+    it("logs a refused call by its code, without the sentence the model reads", async () => {
+      const f = fixture({ name: "update_bot", builtin: true, reportCompletions: true });
+      f.setCalls([{ args: { fleetManagement: true }, executionId: "call-1" }]);
+      await f.run();
+      expect(f.results).toEqual([
+        { error: "Only the owner can change fleetManagement, in Settings." },
+      ]);
+      expect(sink.events.filter((event) => event.message.startsWith("agent.tool."))).toEqual([
+        expect.objectContaining({
+          message: "agent.tool.refused",
+          "tool.refusal": "owner_only_settings",
+        }),
+        expect.objectContaining({ message: "agent.tool.completed", "tool.outcome": "error" }),
+      ]);
+      expect(JSON.stringify(sink.events)).not.toContain("Only the owner");
+    });
+
+    it("keeps a refusal out of the log when a later call is handled before its completion", async () => {
+      const f = fixture({ name: "update_bot", builtin: true, reportCompletions: "after_all" });
+      f.setCalls([
+        { args: { fleetManagement: true }, executionId: "call-1" },
+        { args: { memoryScope: "shared" }, executionId: "call-2" },
+      ]);
+      await f.run();
+      const completions = sink.events.filter((event) => event.message === "agent.tool.completed");
+      expect(completions).toEqual([
+        expect.objectContaining({ "tool.outcome": "error" }),
+        expect.objectContaining({ "tool.outcome": "error" }),
+      ]);
+      expect(JSON.stringify(sink.events)).not.toContain("Only the owner");
+    });
+
+    it("keeps a combined update_bot refusal out of the log when instructions were also passed", async () => {
+      const f = fixture({ name: "update_bot", builtin: true, reportCompletions: true });
+      f.setCalls([
+        {
+          args: { fleetManagement: true, instructions: "New private rules." },
+          executionId: "call-1",
+        },
+      ]);
+      await f.run();
+      const completions = sink.events.filter((event) => event.message === "agent.tool.completed");
+      expect(completions).toEqual([
+        expect.objectContaining({ tool: "update_bot", "tool.outcome": "error" }),
+      ]);
+      expect(completions[0]).not.toHaveProperty("tool.error");
+      expect(JSON.stringify(sink.events)).not.toContain("Only the owner");
+    });
+
+    it("still logs a later call's error when a provider reuses the same executionId", async () => {
+      const f = fixture({ reportCompletions: true, skipApprovals: true });
+      f.execute.mockImplementationOnce(async function* () {
+        yield { type: "error" as const, message: "Synthetic connector offline" };
+      });
+      f.setCalls([
+        { name: "update_bot", args: { fleetManagement: true }, executionId: "call_0" },
+        { name: "demo_get_item", args: { id: "item-1" }, executionId: "call_0" },
+      ]);
+      await f.run();
+      const completions = sink.events.filter((event) => event.message === "agent.tool.completed");
+      expect(completions).toEqual([
+        expect.objectContaining({ tool: "update_bot", "tool.outcome": "error" }),
+        expect.objectContaining({
+          tool: "demo_get_item",
+          "tool.outcome": "error",
+          "tool.error": "Synthetic connector offline",
+        }),
+      ]);
+      expect(completions[0]).not.toHaveProperty("tool.error");
+      expect(JSON.stringify(sink.events)).not.toContain("Only the owner");
+    });
   });
   it("keeps memory scope in Settings, since shared memory widens what it reads", async () => {
     const f = fixture({ name: "update_bot", builtin: true });

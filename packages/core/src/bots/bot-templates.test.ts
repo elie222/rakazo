@@ -20,7 +20,7 @@ describe("bot templates", () => {
   it("carry nothing shaped like a credential", () => {
     for (const template of BOT_TEMPLATES) {
       const texts = [
-        template.sample,
+        template.sample ?? "",
         template.instructions,
         ...template.skills.flatMap((skill) => [skill.description, skill.body]),
         ...template.routines.map((routine) => routine.prompt),

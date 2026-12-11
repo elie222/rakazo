@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import type { PluginRepoFetcher } from "@rakazo/adapters";
 import {
+  assertNoMcpEndpointCredential,
   fetchAnonymousGitHubRepo,
   NotRemoteMcpServerError,
   parsePluginSource,
@@ -18,6 +19,7 @@ import {
   pluginSubmissionReviewedEmail,
 } from "@rakazo/auth";
 import type {
+  ApprovedPluginListing,
   IntegrationClaim,
   PluginMarketplaceEntry,
   PluginSubmission,
@@ -26,6 +28,7 @@ import type {
   PluginSubmissionStatus,
 } from "@rakazo/contracts";
 import {
+  APPROVED_PLUGINS_PATH,
   INTEGRATION_CLAIM_CONFIRM_PATH,
   INTEGRATION_CLAIMS_PATH,
   INTEGRATIONS_DIRECTORY_URL,
@@ -110,6 +113,8 @@ function parseSubmissionEndpoint(source: string): string {
   if (!endpoint.success || !endpoint.data.startsWith("https://")) {
     throw new ClientError("BAD_REQUEST", "Use a GitHub repository or an https MCP server URL");
   }
+  // A submission is stored and mailed to admins, so a key in the URL must never reach either.
+  assertNoMcpEndpointCredential(endpoint.data);
   return endpoint.data;
 }
 
@@ -605,9 +610,15 @@ export function pluginSubmissionRoutes(
     );
   });
 
-  // The marketing site reads this when it builds; a few minutes of staleness is fine.
+  // The marketing site reads these when it builds; a few minutes of staleness is fine.
   app.get(INTEGRATION_CLAIMS_PATH, async (c) =>
     c.json({ claims: await approvedIntegrationClaims(deps.prisma) }, 200, {
+      "cache-control": "public, max-age=300",
+    }),
+  );
+
+  app.get(APPROVED_PLUGINS_PATH, async (c) =>
+    c.json({ plugins: await approvedPublicPluginListings(deps.prisma) }, 200, {
       "cache-control": "public, max-age=300",
     }),
   );
@@ -810,6 +821,30 @@ export async function approvedPluginEntries(
         installedSource,
         hasConnector: row.hasConnector,
         skillCount: row.skillCount,
+      },
+    ];
+  });
+}
+
+/** The newest approved plugin per public URL slug, for the marketing site's directory. */
+async function approvedPublicPluginListings(
+  prisma: PrismaClient,
+): Promise<ApprovedPluginListing[]> {
+  const entries = await approvedPluginEntries(prisma);
+  const slugs = new Set<string>();
+  return entries.flatMap((entry) => {
+    if (!entry.name || slugs.has(entry.name)) return [];
+    slugs.add(entry.name);
+    return [
+      {
+        slug: entry.name,
+        name: entry.displayName,
+        description: entry.description,
+        logo: entry.logo,
+        website: entry.homepage,
+        category: entry.category,
+        hasConnector: entry.hasConnector,
+        skillCount: entry.skillCount,
       },
     ];
   });
