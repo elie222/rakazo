@@ -92,6 +92,7 @@ type ListedCredential = Pick<
   | "id"
   | "provider"
   | "authKind"
+  | "canRefreshModels"
   | "modelId"
   | "enabledModelIds"
   | "modelSettings"
@@ -134,12 +135,16 @@ export function connectionServesModel(
  * own limits or the connection-wide ones saved before models had their own.
  */
 export function modelSettingsEditable(
-  credential: Pick<ModelCredential, "provider" | "modelSettings" | "maxTokens" | "contextWindow">,
+  credential: Pick<
+    ModelCredential,
+    "provider" | "modelSettings" | "maxTokens" | "contextWindow" | "canRefreshModels"
+  >,
   entry: Pick<ModelCatalogEntry, "live"> | undefined,
   modelId: string,
 ): boolean {
   return (
     credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID ||
+    credential.canRefreshModels === true ||
     entry?.live === true ||
     modelHasOwnSettings(credential, modelId) ||
     credential.maxTokens !== undefined ||

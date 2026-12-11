@@ -89,6 +89,7 @@ import {
   saveConnectionModelSettings,
   throwIfAborted,
 } from "../models/model-credentials.js";
+import { refreshCliModels } from "../models/refresh-cli-models.js";
 import type { RouterContext } from "./context.js";
 import { organizationModelConnectionRoutes } from "./organization-model-connections.js";
 
@@ -431,6 +432,9 @@ export function modelsRoutes(ctx: RouterContext) {
           throw probeRefusal(error, input);
         }
       }),
+      refreshCliModels: authed.models.refreshCliModels.handler(({ context, input }) =>
+        refreshCliModels(deps, codexCatalog, context.actor, input, context.signal),
+      ),
       probeCli: authed.models.probeCli.handler(async ({ context, input }) => {
         try {
           return await probePersonalCliModels(

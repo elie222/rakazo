@@ -131,6 +131,7 @@ export const ModelApiProtocolSchema = z.enum(MODEL_API_PROTOCOLS.map(({ key }) =
 export type ModelApiProtocol = z.infer<typeof ModelApiProtocolSchema>;
 
 export const ModelCredentialSchema = z.object({
+  canRefreshModels: z.boolean().optional(),
   preserveModelOrder: z.boolean().optional(),
   /** Computed space preference order; credentials themselves remain newest first. */
   preferenceRank: z.number().int().nonnegative().optional(),

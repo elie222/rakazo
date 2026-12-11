@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AgentRunRequest, AgentRuntime } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -11,10 +14,12 @@ import {
 } from "../models/model-secret.js";
 import { validateModelAuthAvailability } from "../models/model-selection.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
+import { ownerCliHome } from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, PERSONAL_CLI_SHARED_REFUSAL } from "./personal-access.js";
 import {
   connectablePersonalCli,
   personalCliCatalogEntries,
+  probeOwnerCliModels,
   probePersonalCliModels,
 } from "./personal-cli-connections.js";
 import { cliModelRuntime } from "./runtime.js";
@@ -297,3 +302,28 @@ describe("cliModelRuntime", () => {
     ).toBe("Choose a model offered by this local CLI connection.");
   });
 });
+
+it.skipIf(process.platform !== "linux")(
+  "refreshes only an existing owner's profile without starting another login",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "rakazo-profile-refresh-"));
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+    const provider = ANTIGRAVITY_CLI_PROVIDER_ID;
+    const models = { models: [{ id: "new-choice", label: "New choice" }] };
+    const probe = vi.fn(async () => models);
+    const deps = { prisma: fakePrisma(2), probe };
+    try {
+      await ownerCliHome(root, provider, "member", "profile");
+      await expect(probeOwnerCliModels(provider, "member", "profile", deps)).resolves.toEqual(
+        models,
+      );
+      await expect(
+        probeOwnerCliModels(provider, "other-member", "profile", deps),
+      ).rejects.toThrow();
+      await expect(probeOwnerCliModels(provider, "member", "retired", deps)).rejects.toThrow();
+      expect(probe).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

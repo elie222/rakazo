@@ -75,6 +75,29 @@ export async function finishOwnerCliCleanup(
   await jobs.cancel(job.replaceKey);
 }
 
+export async function probeOwnerCliModels(
+  provider: string,
+  ownerId: string,
+  profileId: string,
+  deps: { prisma: PrismaClient; billingEnabled?: boolean; probe?: PersonalCliProber },
+  signal?: AbortSignal,
+) {
+  const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
+  assertModelProviderAllowed(provider);
+  const descriptor = connectablePersonalCli(provider)?.descriptor;
+  if (
+    !root ||
+    !hasOwnerCliProfiles(provider) ||
+    !descriptor?.forOwnerHome ||
+    (await modelCreditBillingEnabled(deps))
+  ) {
+    throw new ConnectionSetupError("Personal CLI refresh is unavailable.");
+  }
+  // Only reopen the profile bound to this connection. A retired profile stays retired.
+  const home = await ownerCliHome(root, provider, ownerId, profileId, false);
+  return (deps.probe ?? probeAcpAgent)(descriptor.forOwnerHome(home), { signal });
+}
+
 export async function signInOwnerCli(
   provider: string,
   ownerId: string,
