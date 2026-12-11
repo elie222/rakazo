@@ -7,7 +7,11 @@ import type { PrismaClient } from "@rakazo/db";
 import { recordSecurityEvent, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
-import { answerCodeOffer, dropHeldCodes } from "../texted-codes/texted-code-delivery.js";
+import {
+  answerCodeOffer,
+  dropHeldCodes,
+  dropLoginRecords,
+} from "../texted-codes/texted-code-delivery.js";
 import { textedCodesOn } from "../texted-codes/texted-code-gates.js";
 import { newRelayKeys, TEXTED_CODE_RELAY_KEY_KIND } from "../texted-codes/texted-code-http.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
@@ -142,8 +146,6 @@ export function textedCodeRoutes(ctx: RouterContext) {
             data: { revokedAt: new Date() },
           });
           await tx.textedCodeSender.deleteMany({ where: { userId: actor.userId } });
-          await tx.runLoginFill.deleteMany({ where: { userId: actor.userId } });
-          await tx.runBrowserAct.deleteMany({ where: { userId: actor.userId } });
           await tx.secret.deleteMany({
             where: {
               id: relay.keySecretId,
@@ -156,6 +158,7 @@ export function textedCodeRoutes(ctx: RouterContext) {
         if (revoked) {
           await relayChanged(actor, revoked);
           await dropHeldCodes(deps, actor.userId);
+          await dropLoginRecords(deps, actor.userId);
           await recordSecurityEvent({
             type: "texted_code.relay.disconnected",
             userId: actor.userId,

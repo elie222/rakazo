@@ -467,9 +467,18 @@ export async function switchOffTextedCodes(deps: TextedCodeDeps, actor: Pick<Act
   if (!(await deps.prisma.textedCodeRelay.count({ where: { userId: actor.userId } }))) return;
   await deps.events.notifyCodeCard?.(actor.userId);
   await dropHeldCodes(deps, actor.userId);
-  // Nothing recorded for codes to follow stays once they are off.
-  await deps.prisma.runLoginFill.deleteMany({ where: { userId: actor.userId } });
-  await deps.prisma.runBrowserAct.deleteMany({ where: { userId: actor.userId } });
+  await dropLoginRecords(deps, actor.userId);
+}
+
+/**
+ * Nothing recorded for codes to follow stays once they are off or the relay is gone. The records
+ * belong to the Space each run is in, so they are dropped as the system, from any Space.
+ */
+export async function dropLoginRecords(deps: TextedCodeDeps, userId: string): Promise<void> {
+  await runAsSystem("drop a person's texted-code login records", async () => {
+    await deps.prisma.runLoginFill.deleteMany({ where: { userId } });
+    await deps.prisma.runBrowserAct.deleteMany({ where: { userId } });
+  });
 }
 
 /**

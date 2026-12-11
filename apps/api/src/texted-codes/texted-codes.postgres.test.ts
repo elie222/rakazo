@@ -2138,6 +2138,42 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     expect(await offerSecret(bea, revoked)).toBeNull();
   });
 
+  it("drops the person's login records in every Space, from whichever Space they are in", async () => {
+    const ada = await person("ada");
+    const home = await system.space.findUniqueOrThrow({ where: { id: ada.spaceId } });
+    const other = await system.space.create({
+      data: { id: randomUUID(), organizationId: home.organizationId, name: "Side" },
+    });
+    await system.spaceMember.create({
+      data: {
+        id: randomUUID(),
+        spaceId: other.id,
+        organizationId: home.organizationId,
+        userId: ada.userId,
+        role: "owner",
+        createdAt: new Date(),
+      },
+    });
+    const elsewhere = { ...ada.actor, spaceId: other.id };
+    const records = async () =>
+      (await system.runLoginFill.count({ where: { userId: ada.userId } })) +
+      (await system.runBrowserAct.count({ where: { userId: ada.userId } }));
+
+    await pair(ada);
+    await codeCard(ada);
+    expect(await records()).toBeGreaterThan(0);
+    await rpc(elsewhere, "textedCodes/disconnect");
+    expect(await records()).toBe(0);
+
+    await pair(ada);
+    await codeCard(ada);
+    expect(await records()).toBeGreaterThan(0);
+    await rpc(elsewhere, "preferences/update", {
+      labToggle: { feature: "texted_codes", enabled: false },
+    });
+    expect(await records()).toBe(0);
+  });
+
   it("starts over after a disconnect: no remembered senders, nothing in Settings", async () => {
     const ada = await person("ada");
     const relay = await pair(ada);
