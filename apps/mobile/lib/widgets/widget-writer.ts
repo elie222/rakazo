@@ -46,11 +46,9 @@ export function chosenWidgetBots(seen: Record<string, number>, now: number): Set
  * leaves the content the app wrote out of date, so after one the same content is written again.
  * Photos are sent once while the saved snapshot names them; the store deletes the rest.
  */
-export function createWidgetWriter(
-  store: WidgetStore,
-  session: WidgetSession,
-  now: () => number = Date.now,
-) {
+export function createWidgetWriter(store: WidgetStore, session: WidgetSession) {
+  // `at` is when the written read started, the time native checks against pushes, so a write
+  // native dropped for a push it found first is never taken for one it kept.
   let written: { content: string; at: number } | null = null;
   let held = new Set<string>();
   let seenPatchedAt = 0;
@@ -75,7 +73,7 @@ export function createWidgetWriter(
     for (const [file, dataUrl] of images) if (!held.has(file)) fresh[file] = dataUrl;
     store.write(JSON.stringify(snapshot), fresh, read.startedAt);
     held = new Set(images.keys());
-    written = { content, at: now() };
+    written = { content, at: read.startedAt };
   }
 
   function wipe(blockCurrentGeneration: boolean) {

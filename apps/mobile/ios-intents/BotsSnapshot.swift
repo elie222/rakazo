@@ -71,8 +71,9 @@ enum AppGroup {
 
 extension BotsSnapshot {
   private static let key = "rakazo.widget_snapshot"
-  /// Read by the app (lib/widgets/widget-sync.ts), which keeps these bots in the snapshot.
-  private static let choicesKey = "rakazo.widget_choices"
+  /// Read by the app (lib/widgets/widget-sync.ts), which keeps these bots in the snapshot. One key
+  /// per bot, so widgets renewing their marks at once never write over each other.
+  private static let choicePrefix = "rakazo.widget_choice."
 
   static var defaults: UserDefaults? { AppGroup.defaults }
 
@@ -120,10 +121,8 @@ extension BotsSnapshot {
     guard let chosen, !chosen.isEmpty, let defaults, let snapshot = load() else { return }
     let matching = chosen.filter { $0.apiBase == snapshot.apiBase && $0.userId == snapshot.userId }
     guard !matching.isEmpty else { return }
-    var seen = defaults.dictionary(forKey: choicesKey) as? [String: Double] ?? [:]
     let now = Date().timeIntervalSince1970 * 1000
-    for entity in matching { seen[entity.botId] = now }
-    defaults.set(seen, forKey: choicesKey)
+    for entity in matching { defaults.set(now, forKey: choicePrefix + entity.botId) }
   }
 
   /// The chosen bots that still exist for this account and server, in the order chosen; with none

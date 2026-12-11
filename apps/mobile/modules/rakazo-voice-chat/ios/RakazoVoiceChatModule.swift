@@ -27,6 +27,8 @@ public class RakazoVoiceChatModule: Module {
 
   private var observing = false
   private var heartbeat: DispatchSourceTimer?
+  /// When the call now on began, as the app reported it; nil with no call on.
+  private var callStartedAt: TimeInterval?
 
   public func definition() -> ModuleDefinition {
     Name("RakazoVoiceChat")
@@ -93,10 +95,13 @@ public class RakazoVoiceChatModule: Module {
     guard let defaults = Self.shared, let at = defaults.object(forKey: Self.hangUpKey) as? Double
     else { return }
     defaults.removeObject(forKey: Self.hangUpKey)
+    // A hang-up asked for before this call began was for an earlier one, and never ends this one.
+    if let startedAt = callStartedAt, at < startedAt { return }
     if Date().timeIntervalSince1970 - at <= Self.maxAge { sendEvent("onEndVoiceChat", [:]) }
   }
 
   private func setActive(_ active: Bool) {
+    callStartedAt = active ? callStartedAt ?? Date().timeIntervalSince1970 : nil
     heartbeat?.cancel()
     heartbeat = nil
     guard let defaults = Self.shared else { return }

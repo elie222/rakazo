@@ -73,7 +73,7 @@ function setup() {
       for (const listener of listeners) listener();
     },
   };
-  const writer = createWidgetWriter(store, session, () => ++clock);
+  const writer = createWidgetWriter(store, session);
   const read = () => ({ generation: session.current, startedAt: ++clock });
   return { store, files, session, writer, read };
 }
@@ -103,6 +103,19 @@ describe("widget writer", () => {
     writer.write(build([bot("a"), bot("b")]).snapshot, new Map(), before);
     expect(store.json).toBe("patched");
     // A read after the push replaces it, even with the same bots as before.
+    writer.write(snapshot, images, read());
+    expect(store.json).toBe(JSON.stringify(snapshot));
+  });
+
+  it("writes the same bots again when native kept a push that landed as it wrote", () => {
+    const { store, writer, read } = setup();
+    const { snapshot, images } = build([bot("a")]);
+    const write = store.write;
+    // The push lands after the writer checked, so native keeps its mark and drops the write.
+    store.write = () => store.push();
+    writer.write(snapshot, images, read());
+    store.write = write;
+    expect(store.json).toBe("patched");
     writer.write(snapshot, images, read());
     expect(store.json).toBe(JSON.stringify(snapshot));
   });

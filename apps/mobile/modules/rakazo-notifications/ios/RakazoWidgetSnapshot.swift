@@ -11,8 +11,9 @@ enum WidgetSnapshotStore {
   private static let key = "rakazo.widget_snapshot"
   /// When a push last marked a bot, so an inbox read from before it never undoes the mark.
   private static let patchedAtKey = "rakazo.widget_snapshot_patched_at"
-  /// When each widget or the Talk to Bot control last drew the bot it was set to (BotsSnapshot.swift).
-  private static let choicesKey = "rakazo.widget_choices"
+  /// When each widget or the Talk to Bot control last drew the bot it was set to, one key per bot
+  /// (BotsSnapshot.swift).
+  private static let choicePrefix = "rakazo.widget_choice."
   /// The widgets draw a photo at most 72 points across, at most 120 pixels here.
   private static let maxImagePixels = 120
   private static let queue = DispatchQueue(label: "com.rakazo.widget-snapshot")
@@ -47,7 +48,7 @@ enum WidgetSnapshotStore {
         if let directory = imagesDirectory { try? FileManager.default.removeItem(at: directory) }
         defaults?.removeObject(forKey: key)
         defaults?.removeObject(forKey: patchedAtKey)
-        defaults?.removeObject(forKey: choicesKey)
+        for botId in choiceMarks().keys { defaults?.removeObject(forKey: choicePrefix + botId) }
       }
       WidgetCenter.shared.reloadAllTimelines()
     }
@@ -102,20 +103,35 @@ enum WidgetSnapshotStore {
     return CGImageDestinationFinalize(destination) ? output as Data : nil
   }
 
-  /// In milliseconds since 1970, as the app's clock reads; 0 when no push has marked a bot.
+  /// In milliseconds since 1970, as the app's clock reads; 0 when no push has marked a bot. Read
+  /// off `queue`, which a write's photos can hold up: the write checks again on it.
   static func patchedAt() -> Double {
-    queue.sync { defaults?.double(forKey: patchedAtKey) ?? 0 }
+    defaults?.double(forKey: patchedAtKey) ?? 0
   }
 
-  /// The bots widgets were set to show, by when each last drew it; older marks are dropped.
+  /// The bots widgets were set to show, by when each last drew it; older marks are dropped. Read
+  /// off `queue`, which a write's photos can hold up.
   static func choices(maxAge: Double) -> [String: Double] {
-    queue.sync {
-      let now = Date().timeIntervalSince1970 * 1000
-      let seen = (defaults?.dictionary(forKey: choicesKey) as? [String: Double] ?? [:])
-        .filter { now - $0.value < maxAge }
-      defaults?.set(seen, forKey: choicesKey)
-      return seen
+    let now = Date().timeIntervalSince1970 * 1000
+    var seen: [String: Double] = [:]
+    for (botId, at) in choiceMarks() {
+      if now - at < maxAge {
+        seen[botId] = at
+      } else {
+        defaults?.removeObject(forKey: choicePrefix + botId)
+      }
     }
+    return seen
+  }
+
+  /// The marks in the App Group's own settings, by bot.
+  private static func choiceMarks() -> [String: Double] {
+    var marks: [String: Double] = [:]
+    let stored = group.flatMap { defaults?.persistentDomain(forName: $0) } ?? [:]
+    for (name, value) in stored where name.hasPrefix(choicePrefix) {
+      if let at = value as? Double { marks[String(name.dropFirst(choicePrefix.count))] = at }
+    }
+    return marks
   }
 
   /// A bot's push while the app is in the background (WidgetSnapshotPatch.swift).
