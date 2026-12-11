@@ -28,21 +28,22 @@ interface NoticeOutcome {
  * Marks the notices of an answered approval card as answered too, in the chats of the bots that
  * asked for the work, so their buttons close whichever chat the person answered in.
  */
-export async function settleAnsweredApprovalNotices(
+export async function settleApprovalNotices(
   prisma: PrismaClient,
   realtime: RealtimeFanout | undefined,
   appendEvent: typeof appendEventInTransaction,
-  input: {
-    spaceId: string;
-    runId: string;
-    cardMessageId: string;
-    answer?: string;
-    expired: boolean;
-  },
+  input: { spaceId: string; runId: string; messageId: string; expired?: boolean },
+  answer: string,
 ): Promise<void> {
   await bestEffort(
     "settle peer approval notices",
-    settlePeerApprovalNotices(prisma, realtime, appendEvent, input),
+    settlePeerApprovalNotices(prisma, realtime, appendEvent, {
+      spaceId: input.spaceId,
+      runId: input.runId,
+      cardMessageId: input.messageId,
+      answer,
+      expired: Boolean(input.expired),
+    }),
   );
 }
 

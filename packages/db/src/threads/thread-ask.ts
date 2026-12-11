@@ -59,7 +59,7 @@ import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
 import { changeMessageBlocks, readMessageBlocks } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
-import { closeStaleNotices, settleAnsweredApprovalNotices } from "./peer-approval-notices.js";
+import { closeStaleNotices, settleApprovalNotices } from "./peer-approval-notices.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
 
 export const STRATEGIC_INITIATIVE_NONCE_PREFIX = "strategic-initiative";
@@ -664,14 +664,10 @@ export async function answerRunInput(
   }
   await notifyRealtime(realtime, committed.threadId, committed.seq);
   await publishSpaceChange(realtime, input.spaceId, "runs");
-  if (committed.approval)
-    await settleAnsweredApprovalNotices(prisma, realtime, appendEventInTransaction, {
-      spaceId: input.spaceId,
-      runId: input.runId,
-      cardMessageId: input.messageId,
-      answer: committed.approval.decision,
-      expired: Boolean(input.expired),
-    });
+  if (committed.approval) {
+    const { decision } = committed.approval;
+    await settleApprovalNotices(prisma, realtime, appendEventInTransaction, input, decision);
+  }
   return true;
 }
 
