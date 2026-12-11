@@ -49,6 +49,13 @@ The **+** in **Integrations** adds tools that aren't in the catalog:
 - **OpenAPI** and **GraphQL**: point at an API's description and the bot can call it.
 - **Executor**: a tool gateway you sign in to with your Executor account. For a self-hosted
   Executor, change the URL to its own `/mcp` address.
+- **T3 Code**: connect your own T3 Code environment so bots can hand off coding tasks on your
+  machine. Copy the `/mcp` address from **Use T3 Code in another app (MCP)** in T3 Code, paste it
+  when connecting (from chat or the **+** menu), and set the access level to **Auto** on T3 Code's
+  approval page (it defaults to **Read only**, which does not allow bots to start coding tasks).
+  T3 Code approvals last 30 days and need **Reconnect OAuth** once expired. See
+  [Tools and integrations](./self-host-integrations.md#connect-t3-code) for details and private
+  network setup.
 - **From GitHub**: install a plugin from its repository. See [Build a plugin](./build-a-plugin.md).
 
 Choose an authentication method (**No auth**, **Bearer token** or **API key header**) and then

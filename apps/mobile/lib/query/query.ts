@@ -1,11 +1,22 @@
 import { t } from "@lingui/core/macro";
 import type { RpcInput, RpcOutput, RpcPath } from "@rakazo/contracts";
-import { refreshQueriesAfterInFlight, refreshQueriesAfterSignal } from "@rakazo/core";
-import type { DataTag, QueryFilters, QueryFunction, QueryKey } from "@tanstack/react-query";
+import {
+  isServerUnreachable,
+  refreshQueriesAfterInFlight,
+  refreshQueriesAfterSignal,
+} from "@rakazo/core";
+import type { DataTag, Query, QueryFilters, QueryFunction, QueryKey } from "@tanstack/react-query";
 import { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiRequestContext, RpcArgs } from "../api/api";
-import { captureApiRequestContext, currentApiBase, rpc, selectedSpaceId } from "../api/api";
+import {
+  captureApiRequestContext,
+  currentApiBase,
+  isServerReachable,
+  rpc,
+  selectedSpaceId,
+  subscribeServerReachable,
+} from "../api/api";
 import { currentSessionGeneration } from "../api/session";
 import type { RpcReadMeta } from "./saved-reads";
 import type { SettingsTarget } from "./settings-target";
@@ -314,4 +325,53 @@ export function refreshRpcQueriesAfterInFlight(proc: RpcPath): Promise<void> {
 export function removeSpaceQueries(spaceIds: readonly string[]): void {
   const scopes = new Set(spaceIds.map((id) => `space:${id}`));
   queryClient.removeQueries({ predicate: (query) => scopes.has(String(query.queryKey[2])) });
+}
+
+/**
+ * Retries active reads that failed while the server could not be reached once the server answers
+ * again, so open screens recover without the user leaving and reopening them.
+ */
+export function retryUnreachableQueries(): () => void {
+  // Active reads already in flight when the server answers again can still settle with an
+  // unreachable error from before recovery; give each such attempt one retry.
+  const retryOnSettle = new WeakSet<Query>();
+  const stopWatchingCache = queryClient.getQueryCache().subscribe((event) => {
+    if (event.type === "removed") {
+      retryOnSettle.delete(event.query);
+      return;
+    }
+    if (event.type !== "updated" || !retryOnSettle.has(event.query)) return;
+    if (event.action.type === "success") {
+      retryOnSettle.delete(event.query);
+      return;
+    }
+    if (event.action.type !== "error") return;
+    retryOnSettle.delete(event.query);
+    if (
+      isServerReachable() &&
+      event.query.isActive() &&
+      isServerUnreachable(event.query.state.error)
+    ) {
+      void queryClient.refetchQueries({
+        queryKey: event.query.queryKey,
+        exact: true,
+        type: "active",
+      });
+    }
+  });
+  const stopWatchingReachable = subscribeServerReachable(() => {
+    if (!isServerReachable()) return;
+    for (const query of queryClient.getQueryCache().findAll({ type: "active" })) {
+      if (query.state.fetchStatus === "fetching") retryOnSettle.add(query);
+    }
+    void queryClient.refetchQueries({
+      type: "active",
+      predicate: (query) =>
+        query.state.status === "error" && isServerUnreachable(query.state.error),
+    });
+  });
+  return () => {
+    stopWatchingReachable();
+    stopWatchingCache();
+  };
 }

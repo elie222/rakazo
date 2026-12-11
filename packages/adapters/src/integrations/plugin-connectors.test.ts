@@ -996,6 +996,7 @@ describe("GitHub acquisition", () => {
     );
     expect(isTransientFetchError(new Error("Plugin directory has too many files"))).toBe(false);
     expect(isTransientFetchError(new Error("Request failed: HTTP 404"))).toBe(false);
+    expect(isTransientFetchError(new Error("Request failed: HTTP 403"))).toBe(true);
   });
   it("tells a fault in the loader from a source that could not be reached or read", () => {
     expect(isPluginLoadFault(new TypeError("Cannot read properties of undefined"))).toBe(true);
@@ -1021,6 +1022,12 @@ describe("GitHub acquisition", () => {
     );
     expect(pluginSourceErrorMessage(new Error("Request failed: HTTP 429"), fallback)).toContain(
       "rate-limited",
+    );
+    expect(pluginSourceErrorMessage(new SyntaxError("Unexpected token"), fallback)).toContain(
+      "valid JSON",
+    );
+    expect(pluginSourceErrorMessage(new Error("Response is too large"), fallback)).toContain(
+      "smaller repository",
     );
     expect(
       pluginSourceErrorMessage(

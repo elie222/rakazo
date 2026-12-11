@@ -38,13 +38,14 @@ export function GithubImport({
           </FieldLabel>
           <Input
             id="plugin-git-url"
+            aria-describedby="plugin-git-url-description"
             value={value}
             onChange={(event) => onChange(event.target.value)}
             placeholder="https://github.com/owner/plugin"
             maxLength={2048}
             autoFocus
           />
-          <FieldDescription>
+          <FieldDescription id="plugin-git-url-description">
             <Trans>
               Public GitHub repository or subfolder with a plugin.json (Agent Plugins, Claude, or
               Cursor) or SKILL.md files.{" "}

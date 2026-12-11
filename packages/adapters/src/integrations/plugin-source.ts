@@ -91,7 +91,7 @@ const PLUGIN_SOURCE_ERROR_MESSAGES: Record<string, string> = {
   "Plugin directory has too many files":
     "This repository has too many files. Link directly to a plugin or skill subfolder (e.g. /tree/main/my-plugin).",
   "Plugin repository tree is incomplete":
-    "This repository has too many files. Link directly to a plugin or skill subfolder (e.g. /tree/main/my-plugin).",
+    "This repository is too large to read from GitHub. Host the plugin in a smaller repository.",
   "Skill catalog has too many skills":
     "This repository has too many skills. Link directly to a smaller subfolder.",
   "Plugin file is too large":
@@ -99,7 +99,7 @@ const PLUGIN_SOURCE_ERROR_MESSAGES: Record<string, string> = {
   "Plugin content is too large":
     "This plugin exceeds the size limit. Link to a smaller plugin or skill subfolder.",
   "Response is too large":
-    "This repository is too large to read. Link directly to a plugin or skill subfolder.",
+    "This repository is too large to read from GitHub. Host the plugin in a smaller repository.",
   "No plugin manifest or Agent Skills files found":
     "No plugin.json or SKILL.md found in this repository. Point to a folder that contains one.",
   "No plugin manifest found":
@@ -124,6 +124,7 @@ const PLUGIN_SOURCE_ERROR_MESSAGES: Record<string, string> = {
 export function pluginSourceErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof Error)) return fallback;
   if (isTimeoutError(error)) return "Timed out while reading from GitHub. Try again.";
+  if (error instanceof SyntaxError) return "A JSON file in this plugin is not valid JSON.";
   const mapped = PLUGIN_SOURCE_ERROR_MESSAGES[error.message];
   if (mapped) return mapped;
   if (/^Plugin subdirectory ".+" not found$/.test(error.message)) {

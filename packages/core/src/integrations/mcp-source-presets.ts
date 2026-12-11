@@ -464,4 +464,14 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     defaultUrl: "https://mcp.executor.sh/mcp",
     signIn: true,
   },
+  // Each user's T3 Code environment has its own /mcp URL (via T3 Connect or a private host).
+  {
+    id: "t3code",
+    name: "T3 Code",
+    description: "Run coding tasks in your T3 Code environment",
+    urlPlaceholder: "https://…/mcp",
+    connectHint:
+      "Copy the /mcp URL from T3 Code (Use T3 Code in another app) and choose Auto access when approving.",
+    signIn: true,
+  },
 ];

@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ConversationMode } from "@rakazo/contracts";
 import { isEmptyBotMemory } from "@rakazo/contracts";
-import { shownOpenWork } from "@rakazo/core";
+import { isServerUnreachable, shownOpenWork } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
@@ -13,6 +13,10 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 import { useTextEditDialog } from "./profile-edit-dialog";
+
+function reportableReadError(error: Error | null, hasVisibleItems: boolean): Error | null {
+  return !hasVisibleItems && error && !isServerUnreachable(error) ? error : null;
+}
 
 /** A bot's open work, or its memory notes; each shows only once it has something. */
 export function BotContextCards({
@@ -90,8 +94,13 @@ export function BotContextCards({
   const { reset } = change;
   useFocusEffect(useCallback(() => reset(), [reset]));
   const busy = change.pending;
+  // Passive reads stay quiet while offline or when cached items are already on screen; they
+  // recover once the server answers again. Explicit adds, completes, and reopens still report.
   const readError =
-    section === "work" ? workQuery.error : (memberDocsQuery.error ?? docsQuery.error);
+    section === "work"
+      ? reportableReadError(workQuery.error, work.length > 0)
+      : ((isPrivate ? reportableReadError(memberDocsQuery.error, memberDocs.length > 0) : null) ??
+        reportableReadError(docsQuery.error, docs.length > 0));
   const failure = change.error ?? readError;
   const error = failure ? errorText(failure) : null;
   const addWork = useTextEditDialog(t`Add open work`, 200);

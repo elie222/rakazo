@@ -150,13 +150,14 @@ export function SkillsDialog({
               </FieldLabel>
               <Input
                 id="skills-git-url"
+                aria-describedby="skills-git-url-description"
                 value={gitSource}
                 onChange={(event) => setGitSource(event.target.value)}
                 placeholder="https://github.com/owner/plugin"
                 maxLength={2048}
                 autoFocus
               />
-              <FieldDescription>
+              <FieldDescription id="skills-git-url-description">
                 <Trans>
                   Public GitHub repository or subfolder with a plugin.json (Agent Plugins, Claude,
                   or Cursor) or SKILL.md files.{" "}
