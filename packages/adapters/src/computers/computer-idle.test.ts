@@ -87,8 +87,7 @@ describe("sandbox idle", () => {
 
   it("defaults to ten minutes when SANDBOX_IDLE_MS is unset", () => {
     expect(computerIdleSleepEnabled()).toBe(true);
-    expect(sandboxIdleMs()).toBe(DEFAULT_SANDBOX_IDLE_MS);
-    expect(DEFAULT_SANDBOX_IDLE_MS).toBe(10 * 60 * 1000);
+    expect(sandboxIdleMs()).toBe(10 * 60 * 1000);
   });
 
   it.each(["0", " \t0\n"])("disables idle sleep for %j", async (value) => {
@@ -1584,7 +1583,7 @@ describe("maximum active lifetime", () => {
       vi.stubEnv("COMPUTER_MAX_ACTIVE_UNBILLED_MS", "60000");
       const harness = idleHarness({
         billsWhileRunning: true,
-        runningSince: new Date(now - DEFAULT_COMPUTER_MAX_ACTIVE_MS + 60_000),
+        runningSince: new Date(now - 10 * 60_000),
         backgroundWorkProbeCode: 0,
       });
 
@@ -1597,6 +1596,36 @@ describe("maximum active lifetime", () => {
       vi.stubEnv("COMPUTER_MAX_ACTIVE_MS", "0");
       harness.computer.runningSince = longAgo;
       await sleepComputerIfIdle(harness.deps, harness.computer.id);
+      expect(harness.sandbox.stop).not.toHaveBeenCalled();
+    });
+
+    it("caps background-work-only holds on a billing provider at 30 minutes", async () => {
+      const harness = idleHarness({
+        billsWhileRunning: true,
+        runningSince: new Date(now - 31 * 60_000),
+        backgroundWorkProbeCode: 0,
+      });
+
+      await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+      expect(harness.sandbox.stop).toHaveBeenCalledOnce();
+      expect(backgroundProbes(harness)).toHaveLength(0);
+    });
+
+    it("keeps active user control past the 30-minute background-work cap", async () => {
+      const harness = idleHarness({
+        billsWhileRunning: true,
+        runningSince: new Date(now - 31 * 60_000),
+        backgroundWorkProbeCode: 0,
+      });
+      Object.assign(harness.computer, {
+        controlHolder: "user",
+        controlLeaseId: "lease-1",
+        controlLeaseExpiresAt: new Date(now + 10 * 60_000),
+      });
+
+      await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
       expect(harness.sandbox.stop).not.toHaveBeenCalled();
     });
 
@@ -2083,13 +2112,18 @@ describe("background work launch and probe", () => {
       `os.${failure.operation} = fail`,
       "exec(sys.stdin.read())",
     ].join("\n");
-    const setup = `python3() { command python3 -c '${script}' "$@"; }`;
+    const setup = `python3() { [ "\${1:-}" = "-I" ] && shift; command python3 -I -c '${script}' "$@"; }`;
     expect(await probeBackgroundWork(computerId, setup)).toBe(failure.status);
     expect(existsSync(marker)).toBe(failure.status === 2);
   });
 });
 
 describe("CANCEL_PRIMARY_BROWSER_WORK", () => {
+  it("runs the background holder probe with python3 isolated mode (-I)", () => {
+    expect(BACKGROUND_WORK_PROBE).toContain('python3 -I - "$prefix" "$@"');
+    expect(CANCEL_COMPUTER_RUN_WORK).toContain('python3 -I - "$prefix" "$@"');
+  });
+
   it("targets the primary profile and matches browser argv0 only", () => {
     expect(CANCEL_PRIMARY_BROWSER_WORK).toContain(".browser-profiles/chromium");
     expect(CANCEL_PRIMARY_BROWSER_WORK).toContain("chromium-screen-");

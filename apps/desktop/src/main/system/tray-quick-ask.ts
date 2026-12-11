@@ -289,12 +289,13 @@ function parseRecentBots(value: unknown): DesktopRecentBot[] | undefined {
 }
 
 const PNG_PREFIX = "data:image/png;base64,";
+const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
 function validMenuPng(icon: unknown): string | undefined {
   if (typeof icon !== "string" || icon.length > 6500 || !icon.startsWith(PNG_PREFIX)) return;
   const header = Buffer.from(icon.slice(PNG_PREFIX.length, PNG_PREFIX.length + 32), "base64");
   if (
     header.length === 24 &&
-    header.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")) &&
+    header.subarray(0, 8).equals(PNG_SIGNATURE) &&
     header.toString("ascii", 12, 16) === "IHDR" &&
     header.readUInt32BE(16) === 32 &&
     header.readUInt32BE(20) === 32
@@ -302,9 +303,14 @@ function validMenuPng(icon: unknown): string | undefined {
     return icon;
 }
 
+const avatarImageCache = new Map<string, Electron.NativeImage | undefined>();
 function menuAvatar(dataURL: string | undefined) {
   if (!dataURL) return;
+  if (avatarImageCache.has(dataURL)) return avatarImageCache.get(dataURL);
   const image = nativeImage.createEmpty();
   image.addRepresentation({ scaleFactor: 2, dataURL });
-  return image.isEmpty() ? undefined : image;
+  const resolved = image.isEmpty() ? undefined : image;
+  if (avatarImageCache.size >= 64) avatarImageCache.clear();
+  avatarImageCache.set(dataURL, resolved);
+  return resolved;
 }

@@ -8,10 +8,12 @@ import {
   approvedModelCreditCatalogEntry,
   approvedModelCreditSeesImages,
   assertModelProviderAllowed,
+  assertPersonalCliAvailable,
   availableModelCreditOfferings,
   CHATGPT_OAUTH_PROVIDER,
   CodexCatalogCache,
   codexLiveCatalogsForSpace,
+  connectablePersonalCli,
   connectedModelSeesImages,
   connectionServesModel,
   createFaviconResolver,
@@ -27,12 +29,14 @@ import {
   listAvailablePiCatalog,
   McpOAuthBroker,
   McpOAuthDefaultClientSettings,
+  mainProviderReviewModel,
   memberHoldsUnspentCreditGrant,
   modelCredentialAuthKindsForSpace,
   modelCreditOfferings,
   modelProviderAllowed,
   modelProviderAllowlist,
   offeredCatalog,
+  personalCliCatalogEntries,
   providerCatalogCache,
   providerLiveCatalogsForSpace,
   runsOnHostedCredits,
@@ -49,6 +53,7 @@ import type {
   ModelRole,
   ModelRoleChoice,
   ModelRoleView,
+  SettingsScope,
 } from "@rakazo/contracts";
 import {
   appContract,
@@ -57,12 +62,14 @@ import {
   modelSupportsRole,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import {
   assertSpaceNotPaused,
   createGroupRepos,
   createRepos,
   recordSecurityEvent,
   runAsTenant,
+  SpacePausedError,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { procedureSecurityEvent } from "../auth/security-audit.js";
@@ -111,6 +118,10 @@ export async function asTenant<T extends { output: unknown }>(
 export function createRouterContext(deps: RouterDeps) {
   const os = implement(appContract).$context<{
     actor: Actor | null;
+    /** Whether the actor's space was paused when membership was resolved, avoiding a second read. */
+    spacePaused?: boolean;
+    /** The signed-in user's labs flags from session auth, avoiding a second user read. */
+    userLabs?: string[];
     /** The signed-in session, so a push token ends with the session that registered it. */
     sessionId?: string;
     browserSessionCookie?: string;
@@ -160,13 +171,19 @@ export function createRouterContext(deps: RouterDeps) {
     hostedProvider: deps.billing?.modelCreditsEnabled ? deps.env.defaultProvider : undefined,
     defaultModel: async () => {
       const me = await meDto(deps, actor);
-      return { provider: me.defaultProvider, model: me.defaultModel };
+      return {
+        provider: me.defaultProvider,
+        model: me.defaultModel,
+        credentialId: me.defaultCredentialId,
+      };
     },
   });
+  const groupRepos = createGroupRepos(deps.prisma);
   const removeBot = createBotRemoval(deps, repos);
   const agentImportServices = createAgentImportServices({
     deps,
     repos,
+    groupRepos,
     codexCatalog,
     verifyModelConnection,
     botModelValidation,
@@ -233,11 +250,20 @@ export function createRouterContext(deps: RouterDeps) {
     let selected = providerLive.size
       ? await savedCatalogSelections(deps.prisma, actor.userId)
       : undefined;
+    const personalCliEntries =
+      role === "main"
+        ? await personalCliCatalogEntries({
+            prisma: deps.prisma,
+            billingEnabled: deps.billing?.modelCreditsEnabled === true,
+            hostEligible: deps.personalCli?.hostEligible,
+          })
+        : [];
     const merged: ModelCatalogEntry[] = [
       ...withLiveModelSettings(
         auth,
         applyProviderLiveCatalog(codexMerged, auth, providerLive, selected),
       ),
+      ...personalCliEntries,
       ...(role === "approval"
         ? decisionModelCatalog().filter((entry) =>
             modelProviderAllowed(modelProviderAllowlist(), entry.provider),
@@ -302,7 +328,13 @@ export function createRouterContext(deps: RouterDeps) {
             offering.modelId === entry.id &&
             fundedProviders.has(entry.provider),
         );
-        return offering ? { ...entry, creditOfferingId: offering.id } : entry;
+        return offering
+          ? {
+              ...entry,
+              creditOfferingId: offering.id,
+              ...(offering.label ? { offeringLabel: offering.label } : {}),
+            }
+          : entry;
       })
       .map((entry) =>
         (
@@ -325,6 +357,7 @@ export function createRouterContext(deps: RouterDeps) {
   const deploymentDefault = async (
     actor: Actor,
     role: ModelRole,
+    scope?: SettingsScope,
   ): Promise<Pick<ModelRoleView, "deploymentPrimary" | "deploymentIncluded">> => {
     if (role === "main") {
       const settings = await deps.prisma.deploymentSettings.findUnique({
@@ -354,21 +387,29 @@ export function createRouterContext(deps: RouterDeps) {
     }).primary;
     if (
       role === "approval" &&
-      deploymentPrimary &&
-      !isAutoReviewCheckerConfigured({
-        checker: { provider: deploymentPrimary.provider, model: deploymentPrimary.modelId },
-      })
+      (!deploymentPrimary ||
+        !isAutoReviewCheckerConfigured({
+          checker: { provider: deploymentPrimary.provider, model: deploymentPrimary.modelId },
+        }))
     ) {
       try {
-        const ready = await hasReadyModelCredential(
-          deps.prisma,
-          deps.secrets,
-          actor,
-          deploymentPrimary.provider,
-          deploymentPrimary.modelId,
-          { codexCatalog, allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint },
-        );
-        if (!ready) deploymentPrimary = null;
+        const ready =
+          deploymentPrimary !== null &&
+          (await hasReadyModelCredential(
+            deps.prisma,
+            deps.secrets,
+            actor,
+            deploymentPrimary.provider,
+            deploymentPrimary.modelId,
+            { codexCatalog, allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint },
+          ));
+        // Runs then check with the main provider's small model (effectiveApprovalModel).
+        if (!ready)
+          deploymentPrimary = await mainProviderReviewModel(
+            { prisma: deps.prisma, secretStore: deps.secrets },
+            actor,
+            scope,
+          );
       } catch (error) {
         if (!(error instanceof SecretStoreUnavailableError)) throw error;
         await bestEffort("read approval model default", Promise.reject(error));
@@ -497,18 +538,18 @@ export function createRouterContext(deps: RouterDeps) {
           (entry.managed && !entry.creditOfferingId)
         )
           return entry;
-        const serving: string[] = [];
-        for (const owner of owners)
-          if (
-            await connectionServesModel(
+        const flags = await Promise.all(
+          owners.map((owner) =>
+            connectionServesModel(
               requestServingDeps,
               actor.userId,
               owner,
               entry.provider,
               entry.id,
-            )
-          )
-            serving.push(owner.id);
+            ),
+          ),
+        );
+        const serving = owners.filter((_, index) => flags[index]).map((owner) => owner.id);
         return serving.length === owners.length ? entry : { ...entry, credentialIds: serving };
       }),
     );
@@ -520,11 +561,28 @@ export function createRouterContext(deps: RouterDeps) {
     role: ModelRole,
     choices: ModelRoleChoice[],
     reads: CatalogReads = new Map(),
+    options: { allowCli?: boolean } = {},
   ): Promise<void> => {
     if (choices.length === 0) return;
     const catalog = await modelRoleCatalog(actor, role, reads);
     for (const choice of choices) {
       assertModelProviderAllowed(choice.provider);
+      const isPersonalCli = connectablePersonalCli(choice.provider) !== undefined;
+      if (isPersonalCli && (role !== "main" || options.allowCli === false)) {
+        throw new ORPCError("BAD_REQUEST", {
+          message:
+            role === "main"
+              ? "Local CLI connections can only be used as the main model, not as a backup model."
+              : "Local CLI connections can only be used as the main model.",
+        });
+      }
+      if (isPersonalCli) {
+        await assertPersonalCliAvailable(choice.provider, {
+          prisma: deps.prisma,
+          billingEnabled: deps.billing?.modelCreditsEnabled,
+          ...deps.personalCli,
+        });
+      }
       const entry = catalog.find(
         (entry) =>
           entry.provider === canonicalPiProviderId(choice.provider) && entry.id === choice.modelId,
@@ -618,13 +676,12 @@ export function createRouterContext(deps: RouterDeps) {
         choice.modelId,
         resolution,
       );
-      if (error || choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID)
+      if (error || (choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID && !isPersonalCli))
         throw new ORPCError("BAD_REQUEST", {
           message: error ?? "That model is not available for this connection",
         });
     }
   };
-  const groupRepos = createGroupRepos(deps.prisma);
   const taughtSkills = createTaughtSkillsService({
     prisma: deps.prisma,
     events: deps.events,
@@ -639,7 +696,10 @@ export function createRouterContext(deps: RouterDeps) {
     const actor = context.actor;
     if (!actor) throw new ORPCError("UNAUTHORIZED");
     // Listing their Spaces stays open, so a member can switch out of a paused one.
-    if (path.join(".") !== "spaces.list") await assertSpaceNotPaused(deps.prisma, actor.spaceId);
+    if (path.join(".") !== "spaces.list") {
+      if (context.spacePaused === true) throw new SpacePausedError();
+      if (context.spacePaused === undefined) await assertSpaceNotPaused(deps.prisma, actor.spaceId);
+    }
     return asTenant(actor, () => next({ context: { ...context, actor } }));
   });
 
@@ -659,13 +719,43 @@ export function createRouterContext(deps: RouterDeps) {
     return next();
   });
 
-  const boardEnabled = authed.use(async ({ context, next }) => {
-    if (deps.env?.deploymentLabs?.includes("board")) return next();
+  const readUserLabs = async (actor: Actor, userLabs: string[] | undefined) => {
+    if (userLabs !== undefined) return userLabs;
     const user = await deps.prisma.user.findUnique({
-      where: { id: context.actor.userId },
+      where: { id: actor.userId },
       select: { labs: true },
     });
-    if (!hasLab(user?.labs, "board")) throw new ORPCError("NOT_FOUND");
+    return user?.labs;
+  };
+
+  const boardEnabled = authed.use(async ({ context, next }) => {
+    if (deps.env?.deploymentLabs?.includes("board")) return next();
+    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "board"))
+      throw new ORPCError("NOT_FOUND");
+    return next();
+  });
+
+  const calendarEnabled = authed.use(async ({ context, next }) => {
+    if (deps.env?.deploymentLabs?.includes("calendar")) return next();
+    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "calendar")) {
+      throw new ClientError("FORBIDDEN", "Calendar is not enabled for this account");
+    }
+    return next();
+  });
+
+  const collectionsEnabled = authed.use(async ({ context, next }) => {
+    if (deps.env?.deploymentLabs?.includes("collections")) return next();
+    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "collections")) {
+      throw new ClientError("FORBIDDEN", "Collections is not enabled for this account");
+    }
+    return next();
+  });
+
+  const mailEnabled = authed.use(async ({ context, next }) => {
+    if (deps.env?.deploymentLabs?.includes("mail")) return next();
+    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "mail")) {
+      throw new ClientError("FORBIDDEN", "Mail is not enabled for this account");
+    }
     return next();
   });
   const ticketDeps = {
@@ -707,6 +797,9 @@ export function createRouterContext(deps: RouterDeps) {
     authed,
     callsEnabled,
     boardEnabled,
+    calendarEnabled,
+    collectionsEnabled,
+    mailEnabled,
     ticketDeps,
   };
 }

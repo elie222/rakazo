@@ -5,6 +5,14 @@
 在自己掌控的机器上运行 API、后台任务、网页应用、数据库和机器人计算机。
 Rakazo 需要持续运行的后端服务，不是静态网站；`apps/www` 中的官网可以单独托管。
 
+## 托管平台
+
+选择一种一键部署方式。
+
+- [部署到 DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy)（推荐链接），创建预装 Rakazo 的 Droplet。
+- [部署到 Railway](https://railway.com/new/template/rakazo-template)（[设置指南（英文）](../../infra/railway/README.md)）
+- [部署到 Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)（[设置指南（英文）](../../infra/render/README.md)）
+
 ## 准备条件
 
 - 一台 2 vCPU、4 GB 内存的服务器。Rakazo 本身约占 1 GB；每台运行中的机器人计算机最多可用 2 GB（`RAKAZO_COMPUTER_MEMORY`），因此有多个繁忙机器人时请增加内存，或使用远程计算机提供商。
@@ -96,10 +104,6 @@ https://raw.githubusercontent.com/elie222/rakazo/main/infra/compose/docker-compo
 安装脚本、Compose 文件或镜像无法下载时，见[受限网络与镜像下载](./self-host-restricted-network.md)。
 下载镜像设置不会自动解决模型和远程计算机提供商的网络访问问题。
 
-## 托管平台
-
-如果不想自己管理服务器，可以[部署到 Railway](https://railway.com/new/template/rakazo-template)（[设置指南（英文）](../../infra/railway/README.md)）或[部署到 Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)（[设置指南（英文）](../../infra/render/README.md)）。
-
 ## 任意 VPS：粘贴 user data
 
 DigitalOcean、Vultr、Akamai（Linode）、Hetzner 和 Hostinger 等主机商在创建服务器时可以接收 cloud-init “user data” 脚本。创建一台 Ubuntu 22.04 或更新版本、[满足上述配置](#准备条件)的服务器，把 [`infra/cloud-init/user-data.yaml`](../../infra/cloud-init/user-data.yaml) 粘贴到该字段中，Rakazo 会在首次启动时自行安装到 `/opt/rakazo`，无需 SSH。`/var/log/cloud-init-output.log` 显示进度。
@@ -122,7 +126,7 @@ sudo bash /opt/rakazo/setup-server.sh --close-signup
 
 ## 从源码运行
 
-需要 Node.js 24.x（至少 24.15.0）或 26 及以上版本、pnpm 12 和 Docker；不支持 Node.js 25.x。
+需要 Node.js 24.x（至少 24.24.0）或 26.15.0 及以上版本、pnpm 12 和 Docker；不支持 Node.js 25.x。
 从仓库根目录开始：
 
 ```bash

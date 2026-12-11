@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
-vi.mock("../../api/session", () => ({ currentSessionGeneration: () => 0 }));
+vi.mock("../../api/session", () => ({
+  currentSessionGeneration: () => 0,
+  currentSessionAccountGeneration: () => 0,
+}));
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -143,8 +146,18 @@ vi.mock("../../../components/thread/header/thread-header-right", () => ({
 vi.mock("../../../components/bots/bot-member-picker", () => ({ BotMemberPicker: () => null }));
 vi.mock("../../../components/native/glass-title", () => ({ glassHeaderOptions: () => ({}) }));
 vi.mock("../../../components/native/native-action-button", () => ({
-  NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
-    <button type="button" onClick={onPress}>
+  NativeActionButton: ({
+    label,
+    onPress,
+    fill,
+    style,
+  }: {
+    label: string;
+    onPress: () => void;
+    fill?: boolean;
+    style?: CSSProperties;
+  }) => (
+    <button type="button" onClick={onPress} data-fill={fill ? "true" : "false"} style={style}>
       {label}
     </button>
   ),
@@ -252,6 +265,19 @@ describe("archived chats row", () => {
     expect(onNewBot).toHaveBeenCalledOnce();
     act(() => archived!.click());
     expect(mocks.router.push).toHaveBeenCalledWith("/archived-bots");
+  });
+
+  it("stretches New bot to a minimum height instead of leaving it to its content", () => {
+    act(() => root.render(<InboxListFooter onNewBot={vi.fn()} archivedCount={0} />));
+    const button = container.querySelector("button")!;
+    // A row of the native list measures its content through the row: a button left to its own
+    // size collapses to a tall, icon-only pill on iOS.
+    // It spans the row and keeps a minimum height, rather than being measured through the row.
+    // A minimum, not a fixed height, so a large Dynamic Type label can still grow.
+    expect(button.dataset.fill).toBe("true");
+    expect(button.style.minHeight).toBe("48px");
+    expect(button.style.height).toBe("");
+    expect(button.textContent).toBe("New bot");
   });
 
   it("offers no New bot once a Space has a chat", () => {
@@ -445,7 +471,7 @@ describe("bot profile menu actions", () => {
             finish = () => (fails ? reject(new Error("offline")) : resolve([]));
           }),
       );
-      action("Delete…").onPress();
+      action("Delete").onPress();
       await act(async () => root.render(null));
       finish();
       await flush();
@@ -460,17 +486,17 @@ describe("bot profile menu actions", () => {
       finish = deferred<unknown[]>();
       return finish.promise;
     });
-    action("Delete…").onPress();
-    action("Delete…").onPress();
+    action("Delete").onPress();
+    action("Delete").onPress();
     await flush();
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
     finish.resolve([]);
     await flush();
-    action("Delete…").onPress();
+    action("Delete").onPress();
     expect(mocks.alert).toHaveBeenCalledTimes(1);
     alertButton(0, "Cancel").onPress!();
     mocks.rpc.mockResolvedValueOnce([]);
-    action("Delete…").onPress();
+    action("Delete").onPress();
     await flush();
     expect(mocks.alert).toHaveBeenCalledTimes(2);
   });
@@ -497,7 +523,7 @@ describe("bot profile menu actions", () => {
               finish = () => resolve({ ok: true, removedGroupIds: ["removed-group"] });
             }),
         );
-      action("Delete…").onPress();
+      action("Delete").onPress();
       await flush();
       alertButton(0, "Keep memories").onPress!();
       expect(mocks.rpc).toHaveBeenLastCalledWith(
@@ -525,7 +551,7 @@ describe("bot profile menu actions", () => {
     const { listener, stop } = listenForArchiveChanges();
     const action = renderActions();
     mocks.rpc.mockResolvedValueOnce([]).mockResolvedValueOnce({});
-    action("Delete…").onPress();
+    action("Delete").onPress();
     await flush();
     expect(listener).not.toHaveBeenCalled();
     alertButton(0, "Keep memories").onPress!();

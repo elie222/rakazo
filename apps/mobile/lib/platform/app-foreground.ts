@@ -12,7 +12,7 @@ export function subscribeAppState(listener: (state: AppStateStatus) => void) {
   return () => subscription.remove();
 }
 
-const currentForeground = () => isForegroundState(AppState.currentState);
+export const currentForeground = () => isForegroundState(AppState.currentState);
 
 /** Whether the app is on screen, for live work that should stop while it is backgrounded. */
 export function useAppForeground(): boolean {

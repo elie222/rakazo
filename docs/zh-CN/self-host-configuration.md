@@ -116,7 +116,7 @@ Rakazo 使用两个 Postgres 登录：
 
 ## 数据库连接
 
-API 维护 4 个 Postgres 连接，worker 维护 8 个。`DB_POOL_MAX` 会同时设置两者，因此应按 worker 的需求计算：Graphile Worker 至少需要 6 个连接，worker 还会持有 3 个监听连接和 1 个领导选举连接。
+API 和 worker 默认各维护 8 个 Postgres 连接。`DB_POOL_MAX` 会同时设置两者，因此应按 worker 的需求计算：Graphile Worker 至少需要 6 个连接，worker 还会持有 3 个监听连接和 1 个领导选举连接。
 
 `REALTIME_DATABASE_URL` 可以让承载实时更新的长连接 `LISTEN` 使用与 `DATABASE_URL` 不同的地址，例如 `DATABASE_URL` 经过事务池时使用直连。默认等于 `DATABASE_URL`。
 

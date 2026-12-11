@@ -56,6 +56,7 @@ describe("activateUiLocale", () => {
       es: async () => ({ messages: { Settings: "Configuración" } }),
       ru: async () => ({ messages: { Settings: "Настройки" } }),
       fr: async () => ({ messages: { Settings: "Paramètres" } }),
+      ar: async () => ({ messages: { Settings: "الإعدادات" } }),
       he: async () => ({ messages: { Settings: "הגדרות" } }),
       id: async () => ({ messages: { Settings: "Pengaturan" } }),
       it: async () => ({ messages: { Settings: "Impostazioni" } }),
@@ -109,6 +110,9 @@ describe("activateUiLocale", () => {
       fr: async () => {
         throw new Error("fr missing");
       },
+      ar: async () => {
+        throw new Error("ar missing");
+      },
       he: async () => {
         throw new Error("he missing");
       },
@@ -156,6 +160,7 @@ describe("activateUiLocale", () => {
       es: async () => ({ messages: { Settings: "Configuración" } }),
       ru: async () => ({ messages: { Settings: "Настройки" } }),
       fr: async () => ({ messages: { Settings: "Paramètres" } }),
+      ar: async () => ({ messages: { Settings: "الإعدادات" } }),
       he: async () => ({ messages: { Settings: "הגדרות" } }),
       id: async () => ({ messages: { Settings: "Pengaturan" } }),
       it: async () => ({ messages: { Settings: "Impostazioni" } }),
@@ -192,6 +197,7 @@ describe("activateUiLocale", () => {
       es: async () => ({ messages: { Settings: "Configuración" } }),
       ru: async () => ({ messages: { Settings: "Настройки" } }),
       fr: async () => ({ messages: { Settings: "Paramètres" } }),
+      ar: async () => ({ messages: { Settings: "الإعدادات" } }),
       he: async () => ({ messages: { Settings: "הגדרות" } }),
       id: async () => ({ messages: { Settings: "Pengaturan" } }),
       it: async () => ({ messages: { Settings: "Impostazioni" } }),
@@ -233,6 +239,7 @@ describe("activateUiLocale", () => {
       es: async () => ({ messages: { Settings: "Configuración" } }),
       ru: async () => ({ messages: { Settings: "Настройки" } }),
       fr: async () => ({ messages: { Settings: "Paramètres" } }),
+      ar: async () => ({ messages: { Settings: "الإعدادات" } }),
       he: async () => ({ messages: { Settings: "הגדרות" } }),
       id: async () => ({ messages: { Settings: "Pengaturan" } }),
       it: async () => ({ messages: { Settings: "Impostazioni" } }),

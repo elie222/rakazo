@@ -58,6 +58,7 @@ vi.mock("react-native", () => {
   const flatten = (style: unknown): CSSProperties =>
     Object.assign({}, ...[style].flat(Number.POSITIVE_INFINITY).filter(Boolean));
   return {
+    I18nManager: { isRTL: false },
     Alert: { alert: ui.alert },
     AppState: {
       addEventListener: (_event: string, listener: (state: string) => void) => {

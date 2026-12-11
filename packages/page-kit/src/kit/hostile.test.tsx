@@ -66,7 +66,9 @@ const SHAPED: { [K in PageKitComponentName]?: { [P in keyof Props<K>]?: readonly
   CalendarHeatmap: { days: ["date", "value"] },
   Venn: { sets: ["label", "count", "items"] },
   Matrix2x2: { axes: ["x", "y"], quadrants: [], points: ["label", "x", "y"] },
-  SourceStamp: { source: ["value", "asOf", "fresh", "updating", "error"] },
+  SourceStamp: {
+    source: ["value", "asOf", "fresh", "updating", "error", "status", "refresh"],
+  },
   Select: { options: ["value", "label"] },
   Gallery: { photos: ["src", "alt"] },
   PhotoStrip: { items: ["image", "alt", "title", "href", "price", "note"] },

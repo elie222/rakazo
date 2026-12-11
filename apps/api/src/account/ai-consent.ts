@@ -5,6 +5,7 @@ import {
   cloudAgentsEnabled,
   cloudAgentsForActor,
   findEffectiveMemoryProvider,
+  imageConnectionProvider,
   modelAiRecipient,
   resolveMemberMainModel,
   selectConfiguredModel,
@@ -30,6 +31,7 @@ import {
 import { includedVoice, voiceCredentialServer } from "../calls/voice.js";
 import { getPageRevisionRecipient } from "../content/page-revisions.js";
 import type { RouterDeps } from "../router.js";
+import { deploymentModelAccess } from "../routes/shared.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import { deploymentVoiceRecipients } from "../voice/deployment-consent.js";
 
@@ -165,9 +167,13 @@ export async function aiConsentStatus(
     });
   };
   if (modelsEnabled) {
-    const deployment = deps.env.deploymentModelConfigured
-      ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
-      : null;
+    // Only consider the deployment's default model when this account can actually run on it;
+    // a BYOK user with no model connected must not be asked to consent to an unavailable default.
+    const deploymentAccess = await deploymentModelAccess(deps, actor, settings);
+    const deployment =
+      deploymentAccess.hasDeployment && deps.env.deploymentModelConfigured
+        ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
+        : null;
     const selected: Array<SelectedModel & { optional?: boolean }> = await Promise.all(
       (target ? [...bots, ...routines] : [null, ...bots, ...routines]).map(async (override) => {
         const pinnedId =
@@ -195,8 +201,13 @@ export async function aiConsentStatus(
           override,
           overrideCredential,
           main,
-          hostedProvider: deps.billing?.modelCreditsEnabled ? deps.env.defaultProvider : undefined,
-          defaults: { settings, deployment },
+          hostedProvider:
+            deploymentAccess.creditsAvailable && deps.billing?.modelCreditsEnabled
+              ? deps.env.defaultProvider
+              : undefined,
+          defaults: deploymentAccess.hasDeployment
+            ? { settings, deployment }
+            : { settings: null, deployment: null, env: {} },
         });
       }),
     );
@@ -231,6 +242,9 @@ export async function aiConsentStatus(
       }),
     );
     selected.push(...roleModels.filter((model) => model !== null));
+    // Pictures a bot edits go to the image connection's service, which no chat purpose names.
+    const imageProvider = await imageConnectionProvider(deps.prisma, actor);
+    if (imageProvider) add(aiRecipient({ provider: imageProvider, use: "model" }), true);
     if (deps.env.teamChatJudgeProvider && deps.env.teamChatJudgeModel) {
       selected.push({
         provider: deps.env.teamChatJudgeProvider,

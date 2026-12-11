@@ -2,6 +2,7 @@ import { MAX_VOICE_AUDIO_BYTES, VOICE_RESPONSE_TIMEOUT_MS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { speechRate } from "./speech-rate-preference.js";
 import { Speaker } from "./tts.js";
 import { invalidateVoiceConsent } from "./voice-consent.js";
 
@@ -167,6 +168,33 @@ describe("Speaker", () => {
     void speaker.queue("Booked.", { botId: "bot-1", messageId: "progress:run-2" });
     await vi.waitFor(() => expect(speaker.state.caption).toBe("Booked."));
     expect(speaker.isSpeaking("progress:run-2")).toBe(true);
+  });
+
+  it("plays speech at the chosen speed, and a new speed reaches the clip already playing", async () => {
+    let finish: () => void = () => undefined;
+    const elements = stubAudio((audio) => {
+      finish = () => audio.onended?.();
+      return Promise.resolve();
+    }) as unknown as Array<{ playbackRate?: number; defaultPlaybackRate?: number }>;
+    const speaker = new Speaker();
+    vi.spyOn(
+      speaker as unknown as { prepare: (text: string) => Promise<string[]> },
+      "prepare",
+    ).mockImplementation(async (text) => [text]);
+    speechRate.set(1.5);
+    try {
+      const said = speaker.speak("Booked.");
+      await vi.waitFor(() => expect(speaker.state.caption).toBe("Booked."));
+      expect(elements[0]).toMatchObject({ playbackRate: 1.5, defaultPlaybackRate: 1.5 });
+
+      speechRate.set(2);
+      expect(elements[0]).toMatchObject({ playbackRate: 2, defaultPlaybackRate: 2 });
+      expect(elements).toHaveLength(1);
+      finish();
+      await said;
+    } finally {
+      speechRate.set(1);
+    }
   });
 
   it("forgets cached disclosure when the server requires current consent", async () => {

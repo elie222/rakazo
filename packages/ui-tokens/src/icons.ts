@@ -81,5 +81,3 @@ export const iconRoles = {
   vault: { lucide: "key-round", sf: "key" },
   variable: { lucide: "square-terminal", sf: "terminal" },
 } as const satisfies Record<string, { lucide: string; sf?: string; exact?: string }>;
-
-export type IconRole = keyof typeof iconRoles;

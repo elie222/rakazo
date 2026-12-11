@@ -536,11 +536,19 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
                   key={item.name}
                   actions={[
                     ...(readable
-                      ? [{ id: "edit", title: t`Edit`, attributes: { disabled: pending } }]
+                      ? [
+                          {
+                            id: "edit",
+                            title: t`Edit`,
+                            image: "pencil" as const,
+                            attributes: { disabled: pending },
+                          },
+                        ]
                       : []),
                     {
                       id: "remove",
                       title: t`Remove`,
+                      image: "trash",
                       attributes: { destructive: true, disabled: pending },
                     },
                   ]}

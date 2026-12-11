@@ -186,6 +186,43 @@ export function buildModelConnectPlaintext(
     };
     return serializeModelSecret(secret);
   }
+  if (input.cli === true) {
+    if (input.apiKey?.trim()) {
+      throw new Error("CLI connections use the CLI's own sign-in, not an API key.");
+    }
+    const cliPrevious = previous?.kind === "cli" ? previous : undefined;
+    const maxTokens = connectMaxTokens(input.maxTokens, cliPrevious?.maxTokens);
+    const cliContextWindow =
+      input.contextWindow !== undefined ? input.contextWindow : cliPrevious?.contextWindow;
+    if (!modelOutputLeavesInputRoom(maxTokens, cliContextWindow)) {
+      throw new Error("Maximum output tokens must leave room for input");
+    }
+    const rawEnabled = input.enabledModelIds ?? cliPrevious?.enabledModelIds;
+    const enabledModelIds = rawEnabled
+      ? [
+          ...new Set(
+            [input.modelId, ...rawEnabled]
+              .map((id) => id?.trim())
+              .filter((id): id is string => Boolean(id)),
+          ),
+        ].slice(0, MAX_ENABLED_MODEL_IDS)
+      : input.modelId?.trim()
+        ? [input.modelId.trim()]
+        : undefined;
+    const cliLimits = {
+      ...(input.cacheCapabilities !== undefined || cliPrevious?.cacheCapabilities !== undefined
+        ? { cacheCapabilities: input.cacheCapabilities ?? cliPrevious?.cacheCapabilities }
+        : {}),
+      ...(cliContextWindow !== undefined ? { contextWindow: cliContextWindow } : {}),
+    };
+    return serializeModelSecret({
+      kind: "cli",
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(enabledModelIds !== undefined ? { enabledModelIds } : {}),
+      ...cliLimits,
+      ...(cliPrevious?.models ? { models: cliPrevious.models } : {}),
+    });
+  }
   const apiKey = input.apiKey?.trim();
   // The Codex transport authenticates with the OAuth JWT from ChatGPT sign-in,
   // which carries the chatgpt account id it requires. A plain API key can never
@@ -227,6 +264,17 @@ export function buildModelConnectPlaintext(
       ...zdr,
       ...models,
     });
+  }
+  if (previous?.kind === "cli") {
+    const limit = {
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(previous.enabledModelIds !== undefined
+        ? { enabledModelIds: previous.enabledModelIds }
+        : {}),
+      ...limits,
+      ...models,
+    };
+    return serializeModelSecret({ kind: "cli", ...limit });
   }
   if (previous?.kind === "oauth") {
     const limit = { ...(maxTokens !== undefined ? { maxTokens } : {}), ...models };
@@ -405,6 +453,17 @@ export function modelCredentialDto(
       ...(parsed.kind === "api_key" && parsed.projectId ? { projectId: parsed.projectId } : {}),
       ...(parsed.kind === "api_key" && parsed.region ? { region: parsed.region } : {}),
       ...(parsed.kind === "api_key" && parsed.zeroDataRetention ? { zeroDataRetention: true } : {}),
+      ...(parsed.kind === "cli" && parsed.enabledModelIds !== undefined
+        ? {
+            enabledModelIds: [
+              ...new Set(
+                [row.defaultModel, ...parsed.enabledModelIds].filter((id): id is string =>
+                  Boolean(id?.trim()),
+                ),
+              ),
+            ],
+          }
+        : {}),
       ...(parsed.models ? { modelSettings: parsed.models } : {}),
     };
   }

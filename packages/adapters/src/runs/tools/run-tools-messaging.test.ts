@@ -47,6 +47,8 @@ vi.mock("../../bots/group-post.js", () => ({
   postToGroup: mocks.postToGroup,
 }));
 vi.mock("./run-tools-files.js", () => ({
+  FILE_NOT_READABLE: "file not found or unreadable",
+  FILE_TOO_LARGE: "file is too large to attach",
   readWorkspaceFile: mocks.readWorkspaceFile,
   saveWorkspaceFile: mocks.saveWorkspaceFile,
 }));
@@ -134,6 +136,7 @@ describe("sending files to another bot", () => {
       expect.objectContaining({
         message: "deploy this\n\nFiles on our shared computer:\n- bots/bot-coder/site",
         files: [],
+        hasSharedFiles: true,
       }),
     );
   });
@@ -442,5 +445,21 @@ describe("posting into a group from outside it", () => {
     ).resolves.toEqual({ error: "you are not a member of that group. Nothing was posted." });
     expect(mocks.readWorkspaceFile).not.toHaveBeenCalled();
     expect(mocks.postToGroup).not.toHaveBeenCalled();
+  });
+});
+
+describe("a member's private chat", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("sends nothing to a group, a group's bot or a connected agent", async () => {
+    const { ctx } = context("computer-team");
+    const privateCtx = { ...ctx, privateMemberUserId: "user-1" } as RunContext;
+    for (const name of ["post_to_group", "handoff_to_bot", "message_agent"] as const) {
+      const result = await messagingTools[name]!(privateCtx, callWith(name, { group_id: "g" }));
+      expect(result).toEqual({ error: expect.stringContaining("Nothing was sent.") });
+    }
+    expect(mocks.postToGroup).not.toHaveBeenCalled();
+    expect(mocks.handoffToGroupBot).not.toHaveBeenCalled();
+    expect(mocks.findPostableGroup).not.toHaveBeenCalled();
   });
 });

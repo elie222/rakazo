@@ -4,17 +4,18 @@ import type { SavedServer } from "./saved-servers";
 import {
   ACCOUNT_ACTION_PREFIX,
   accountFromAction,
+  accountSwitchActions,
   accountToDropForNew,
   otherAccounts,
   serverMenuActions,
   serverMenuEntries,
   serverMenuTarget,
-  showsServerTitle,
+  showsServerRow,
 } from "./server-menu";
 import type { ParkedAccount } from "./server-sessions";
 
 describe("server menu", () => {
-  const titles = { addServer: "Add server…", addAccount: "Add account…" };
+  const titles = { addServer: "Add server…" };
   const saved: SavedServer[] = [
     { apiBase: "https://rakazo.example.com", headers: {} },
     { apiBase: "https://other.example.net", headers: { "x-a": "1" } },
@@ -34,26 +35,22 @@ describe("server menu", () => {
     expect(entries).toHaveLength(4);
   });
 
-  it("keeps the organization title for someone on the default server alone", () => {
+  it("hides the server row on the default server when no other server is saved", () => {
     const current = defaultApiBase();
-    expect(showsServerTitle(current, serverMenuEntries(current, []))).toBe(false);
-    expect(showsServerTitle(current, serverMenuEntries(current, saved))).toBe(true);
+    expect(showsServerRow(current, serverMenuEntries(current, []))).toBe(false);
+    expect(showsServerRow(current, serverMenuEntries(current, saved))).toBe(true);
+    expect(showsServerRow("https://rakazo.example.com", [])).toBe(true);
   });
 
-  it("checks the current server, keeps organizations, and ends with Add server", () => {
+  it("checks the current server and ends with Add server", () => {
     const entries = serverMenuEntries("https://rakazo.example.com", saved);
-    const organizations = [{ id: "organization:o1", title: "Team", state: "on" as const }];
-    const actions = serverMenuActions("https://rakazo.example.com", entries, organizations, titles);
+    const actions = serverMenuActions("https://rakazo.example.com", entries, titles);
     expect(actions[0]?.subactions?.map((a) => [a.title, a.state])).toEqual([
       ["rakazo.example.com", "on"],
       ["other.example.net", "off"],
       [displaySavedServer(defaultApiBase()), "off"],
     ]);
-    expect(actions[1]?.subactions).toEqual(organizations);
-    expect(actions.slice(2)).toMatchObject([
-      { id: "add-account", title: "Add account…" },
-      { id: "add-server", title: "Add server…" },
-    ]);
+    expect(actions.slice(1)).toMatchObject([{ id: "add-server", title: "Add server…" }]);
   });
 
   const me = { userId: "u1", email: "me@example.com" };
@@ -68,31 +65,14 @@ describe("server menu", () => {
     },
   ];
 
-  it("keeps a server row for a session kept per server beside an account parked there", () => {
-    const current = defaultApiBase();
-    const actions = serverMenuActions(current, serverMenuEntries(current, saved), [], titles, {
-      current: me,
-      others: otherAccounts(current, me, parked),
-      hasPerServerSession: (apiBase) => apiBase === "https://rakazo.example.com",
-    });
-    expect(actions[0]?.subactions?.map((a) => a.title)).toContain("rakazo.example.com");
-  });
-
-  it("lists signed-in accounts in place of their servers, with the server when not the default", () => {
-    const current = defaultApiBase();
-    const others = otherAccounts(current, me, parked);
-    expect(showsServerTitle(current, serverMenuEntries(current, []), others)).toBe(true);
-    const actions = serverMenuActions(current, serverMenuEntries(current, saved), [], titles, {
-      current: me,
-      others,
-    });
-    expect(actions[0]?.subactions?.map((a) => [a.title, a.state])).toEqual([
-      ["me@example.com", "on"],
+  it("lists parked accounts with their server when not the default", () => {
+    const others = otherAccounts(defaultApiBase(), me, parked);
+    const actions = accountSwitchActions(others);
+    expect(actions.map((a) => [a.title, a.state])).toEqual([
       ["work@example.com", "off"],
       ["home@example.com on rakazo.example.com", "off"],
-      ["other.example.net", "off"],
     ]);
-    const id = actions[0]?.subactions?.[2]?.id ?? "";
+    const id = actions[1]?.id ?? "";
     expect(id.startsWith(ACCOUNT_ACTION_PREFIX)).toBe(true);
     expect(accountFromAction(id, parked)).toBe(parked[1]);
   });

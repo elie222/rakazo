@@ -11,10 +11,6 @@ import { usePasskeysVersion } from "../../lib/auth/passkeys";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { PasskeySettings } from "./PasskeySettings";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => {
   const Plain = ({ children }: { children?: ReactNode }) => <>{children}</>;
   return {
@@ -23,6 +19,7 @@ vi.mock("@rakazo/ui-web", () => {
       size: _size,
       ...props
     }: ComponentProps<"button"> & { variant?: string; size?: string }) => <button {...props} />,
+    FormActions: Plain,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     toast: { error: vi.fn() },
     AlertDialog: Plain,

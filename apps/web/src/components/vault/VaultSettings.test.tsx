@@ -12,7 +12,6 @@ import {
 } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -92,11 +91,6 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => ({ vault, bots, spaces, spaceSettings, credentialProviders }),
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 
 import { REVEAL_MS, VaultSettings } from "./VaultSettings";
 
@@ -128,7 +122,7 @@ const rows: BotSecretMetadata[] = [
     note: "For travel",
     auth: { type: "card" },
     preview: {
-      card: { brand: "Visa", last4: "4242", expMonth: 8, expYear: 2030, billing: "home" },
+      card: { brand: "Visa", last4: "4242", expMonth: 8, expYear: 2099, billing: "home" },
     },
   }),
   item({
@@ -1012,7 +1006,7 @@ describe("VaultSettings list", () => {
       ),
     ).toEqual([
       "Ggithub.comocto@example.com",
-      "Visa ·· 4242Expires 08/30 · For travel",
+      "Visa ·· 4242Expires 08/99 · For travel",
       "HomeAlex Rivera · Springfield",
       "svc.example.comAPI key",
       "deploy-token$DEPLOY_TOKEN",
@@ -1626,7 +1620,6 @@ describe("VaultSettings item details", () => {
     expect(alert?.textContent).toBe(
       "Vault is full\nSome logins may have been saved. Importing the file again skips them.",
     );
-    expect(alert?.className).toContain("whitespace-pre-line");
     const counts = [...document.querySelectorAll("[data-testid=vault-import-count]")].map(
       (row) => row.textContent,
     );

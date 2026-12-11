@@ -90,16 +90,6 @@ export function refreshOrganizationReads(): Promise<void> {
   });
 }
 
-/** Another organization has an unread chat. */
-export function otherOrganizationHasUnread(list: OrganizationList | undefined): boolean {
-  const active = activeOrganization(list);
-  return (
-    list?.organizations.some(
-      (organization) => organization.id !== active?.id && organization.hasUnread === true,
-    ) ?? false
-  );
-}
-
 /** On a roster signal, someone in several organizations re-reads which ones have unread chats. */
 export function refreshOrganizationUnread(): Promise<void> {
   return queryClient.invalidateQueries({

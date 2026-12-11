@@ -18,12 +18,6 @@ vi.mock("expo-notifications", () => ({
 }));
 vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
 vi.mock("../i18n/i18n", () => ({ getActiveUiLocale: () => "de" }));
-const store = vi.hoisted(() => new Map<string, string>());
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: async (key: string) => store.get(key) ?? null,
-  setItemAsync: async (key: string, value: string) => void store.set(key, value),
-  deleteItemAsync: async (key: string) => void store.delete(key),
-}));
 
 import * as Notifications from "expo-notifications";
 import { saveServerHeaders } from "../api/server-headers";

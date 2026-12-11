@@ -271,10 +271,13 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     ).toBeVisible();
     await page.getByRole("button", { name: "Use a found model" }).click();
     const discoveredModels = page.getByRole("combobox", { name: "Models from server" });
-    await expect(discoveredModels).toHaveText(LOCAL_MODEL_ID);
+    // Nothing is chosen for the user.
+    await expect(discoveredModels).toContainText("Choose a model");
     await chooseOption(discoveredModels, "Other model…");
     await expect(page.getByLabel("Model id")).toBeVisible();
     await page.getByRole("button", { name: "Use a found model" }).click();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await chooseOption(discoveredModels, LOCAL_MODEL_ID);
     await expect(discoveredModels).toHaveText(LOCAL_MODEL_ID);
     await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
     await captureScreenshot(page, testInfo, "openai-compatible-model-discovery");
@@ -376,10 +379,7 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     const fallback = main.getByTestId("model-role-row-2");
     await expect(fallback).toContainText(SECOND_MODEL_ID);
     await expect(fallback.getByText("Thinking: High", { exact: true })).toBeVisible();
-    await fallback.getByRole("button", { name: / options$/ }).click();
-    await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("menuitem", { name: "Thinking", exact: true })).toBeFocused();
-    await page.keyboard.press("ArrowRight");
+    await fallback.getByRole("button", { name: /^Thinking: High \(/ }).click();
     const high = page.getByRole("menuitemradio", { name: "High", exact: true });
     await expect(high).toBeVisible();
     await expect(high).toBeChecked();
@@ -598,14 +598,14 @@ test("model funding connections", async ({ page }, testInfo) => {
   await openUserSettings(page, "models");
   const main = page.getByTestId("model-role-main");
   await main.getByRole("button", { name: "Change Reasoning model", exact: true }).click();
-  await expect(page.locator("[cmdk-group]").filter({ hasText: "Rakazo credits" })).toBeVisible();
+  await expect(page.locator("[cmdk-group]").filter({ hasText: "Included" })).toBeVisible();
   await captureScreenshot(page, testInfo, "model-funding-connections-picker");
   await page
     .locator("[cmdk-group]")
-    .filter({ hasText: "Rakazo credits" })
-    .getByRole("option", { name: "Reasoning model", exact: true })
+    .filter({ hasText: "Included" })
+    .getByRole("option", { name: /^Reasoning model/ })
     .click();
-  await expect(main.getByTestId("model-role-row-1")).toContainText("Rakazo credits");
+  await expect(main.getByTestId("model-role-row-1")).toContainText("Included");
   expect(settings.primary).toEqual({
     provider: model.provider,
     modelId: model.id,

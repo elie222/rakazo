@@ -22,12 +22,15 @@ const fake = vi.hoisted(() => ({
   call: null as unknown,
   autoLanguage: false,
   transcribe: true,
+  voiceReady: true,
+  deviceVoice: false,
   preferenceError: false,
 }));
 vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => fake.native }));
 vi.mock("expo-secure-store", () => ({
-  getItemAsync: async () => {
+  getItemAsync: async (key: string) => {
     if (fake.preferenceError) throw new Error("Settings unavailable");
+    if (key.includes("device-voice")) return fake.deviceVoice ? "1" : null;
     return fake.autoLanguage ? "1" : null;
   },
 }));
@@ -117,6 +120,8 @@ beforeEach(() => {
   fake.call = null;
   fake.autoLanguage = false;
   fake.transcribe = true;
+  fake.voiceReady = true;
+  fake.deviceVoice = false;
   fake.preferenceError = false;
   vi.clearAllMocks();
   fake.native.incomingState.mockResolvedValue({ token: "", actions: [] });
@@ -124,7 +129,7 @@ beforeEach(() => {
     if (path === "spaces/list") return { current: { bots: [bot] }, spaces: [] };
     if (path === "threads/get") return { cursor: 1, messages: [] };
     if (path === "threads/answerCall") return { opening: "Hello" };
-    if (path === "voice/status") return { transcribe: fake.transcribe };
+    if (path === "voice/status") return { ready: fake.voiceReady, transcribe: fake.transcribe };
     return { ok: true };
   });
 });
@@ -203,7 +208,7 @@ describe("mobile incoming calls", () => {
   it("does not claim an automatic call that ends during the transcription check", async () => {
     fake.autoLanguage = true;
     const call = await ring();
-    const status = deferred<{ transcribe: boolean }>();
+    const status = deferred<{ ready: boolean; transcribe: boolean }>();
     fake.rpc.mockReturnValueOnce(status.promise);
     const answer = respondToMobileCall(call, "answer");
     await tick();
@@ -215,7 +220,7 @@ describe("mobile incoming calls", () => {
     fake.onAppState?.("active");
     await tick();
     const result = expect(answer).rejects.toThrow("This call is no longer ringing.");
-    status.resolve({ transcribe: true });
+    status.resolve({ ready: true, transcribe: true });
     await result;
     expect(fake.rpc.mock.calls.some(([path]) => path === "threads/answerCall")).toBe(false);
   });
@@ -662,9 +667,23 @@ describe("mobile incoming calls", () => {
     );
     expect(fake.startCall).not.toHaveBeenCalled();
   });
+  it("refuses to answer when neither a voice provider nor on-device voice is enabled", async () => {
+    fake.voiceReady = false;
+    const call = await ring();
+    await expect(respondToMobileCall(call, "answer")).rejects.toThrow(
+      "Add a voice provider in Voice settings.",
+    );
+    expect(fake.rpc).not.toHaveBeenCalledWith(
+      "threads/answerCall",
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(fake.startCall).not.toHaveBeenCalled();
+  });
   it("hangs up instead of starting audio when the session changes while answering", async () => {
     const call = await ring();
     fake.rpc.mockImplementation(async (path: string) => {
+      if (path === "voice/status") return { ready: true, transcribe: true };
       if (path === "threads/answerCall") {
         fake.generation++;
         return { opening: "Hello" };

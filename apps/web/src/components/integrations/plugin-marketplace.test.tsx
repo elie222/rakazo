@@ -39,6 +39,7 @@ vi.mock("../../lib/query/rpc", () => {
       servers: { update: api.updateServer },
     },
     agentSkills: { list: api.skills, get: api.skill },
+    me: vi.fn(),
   };
   return {
     rpc,
@@ -60,13 +61,6 @@ vi.mock("@rakazo/chat-ui/web", () => ({
     return { icon: null, unusable: () => undefined };
   },
 }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw({ raw: parts }, ...values),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-  Plural: ({ value, other }: { value: number; other: string }) => other.replace("#", `${value}`),
-}));
 vi.mock("@rakazo/ui-web", () => {
   const Container = ({ children, summary }: { children?: ReactNode; summary?: ReactNode }) => (
     <div>
@@ -77,12 +71,18 @@ vi.mock("@rakazo/ui-web", () => {
   return {
     Disclosure: Container,
     Field: Container,
+    FormActions: Container,
     FieldLabel: ({ htmlFor, children, ...props }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor} {...props}>
         {children}
       </label>
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    SectionHeading: ({
+      as: Tag = "h3",
+      variant: _variant,
+      ...props
+    }: ComponentProps<"h3"> & { as?: "h2" | "h3" | "h4"; variant?: string }) => <Tag {...props} />,
     Spinner: () => <span role="status" />,
     Button: ({
       variant: _variant,
@@ -252,7 +252,7 @@ describe("plugin detail", () => {
     expect(api.preview).not.toHaveBeenCalled();
     expect(container.textContent).toContain("notes-mcp");
     await click("Sign in");
-    expect(api.connect).toHaveBeenCalledWith(server.id);
+    expect(api.connect).toHaveBeenCalledWith(server.id, undefined);
     expect(container.querySelector("[role=alert]")?.textContent).toContain("Sign-in cancelled");
     await click("Use in this bot");
     expect(api.approve).toHaveBeenCalledWith({ botId: "bot-1", serverId: server.id });
@@ -298,7 +298,7 @@ describe("plugin detail", () => {
     });
     await render();
     expect(() => button("Add skills")).toThrow();
-    expect(container.textContent).toContain("Not added: hooks/");
+    expect(container.textContent).toContain("Not added: hooks/ (Runs only inside an editor)");
     await click("Add");
     expect(api.install).toHaveBeenCalledWith(expect.objectContaining({ pluginParts: ["skills"] }));
   });
@@ -311,30 +311,33 @@ describe("plugin detail", () => {
     });
     await render();
     expect(container.textContent).toContain(
-      "Not added: hooks/, interrogate (same name as a built-in skill)",
+      "Not added: hooks/ (Runs only inside an editor), interrogate (same name as a built-in skill)",
     );
   });
 
   it("connects the managed app of the same brand instead of the plugin's connector", async () => {
     const onConnect = vi.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     await act(async () =>
       root.render(
-        <PluginDetail
-          selection={{ source, installedSource: source, name: "Notes" }}
-          installs={[]}
-          servers={[]}
-          assigned={new Set()}
-          managed={{
-            name: "Notes",
-            logo: null,
-            connected: false,
-            connecting: false,
-            onConnect,
-            onManage: vi.fn(),
-          }}
-          onBack={onBack}
-          onChanged={onChanged}
-        />,
+        <QueryClientProvider client={queryClient}>
+          <PluginDetail
+            selection={{ source, installedSource: source, name: "Notes" }}
+            installs={[]}
+            servers={[]}
+            assigned={new Set()}
+            managed={{
+              name: "Notes",
+              logo: null,
+              connected: false,
+              connecting: false,
+              onConnect,
+              onManage: vi.fn(),
+            }}
+            onBack={onBack}
+            onChanged={onChanged}
+          />
+        </QueryClientProvider>,
       ),
     );
     await click("Connect");

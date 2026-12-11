@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import { RemoteImagesContext } from "@rakazo/chat-ui/web";
 import type { ProductItem } from "@rakazo/contracts";
 import { act } from "react";
@@ -6,13 +7,6 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProductsBlockView } from "./products-block";
-
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    i18n: { locale: "en" },
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 
 const photo = (name: string) => `https://images.example.test/${name}.png`;
 const tumbler: ProductItem = {
@@ -29,6 +23,7 @@ const PHOTO_WIDTH = 224;
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "ResizeObserver",
@@ -67,11 +62,15 @@ afterEach(() => {
 });
 
 // Most cases read as someone who turned on loading web images.
-const render = (items: ProductItem[], loadRemote = true) =>
+const render = (
+  items: ProductItem[],
+  loadRemote = true,
+  onNotifyRestock?: (item: ProductItem) => void,
+) =>
   act(() =>
     root.render(
       <RemoteImagesContext.Provider value={loadRemote}>
-        <ProductsBlockView items={items} />
+        <ProductsBlockView items={items} onNotifyRestock={onNotifyRestock} />
       </RemoteImagesContext.Provider>,
     ),
   );
@@ -177,6 +176,39 @@ it("shows a badge only on its own card", () => {
   const [badged, plain] = container.querySelectorAll("li");
   expect(badged?.textContent).toContain("Most reviewed");
   expect(plain?.textContent).not.toContain("Most reviewed");
+});
+
+it("marks a sold-out card and offers to watch it without opening its link", () => {
+  const notify = vi.fn();
+  const soldOut = { ...tumbler, badge: undefined, inStock: false, variant: "Sage, 20 oz" };
+  render([soldOut], true, notify);
+  const card = container.querySelector("li")!;
+  expect(card.textContent).toContain("Out of stock");
+  expect(card.textContent).toContain("Sage, 20 oz");
+  const watch = [...card.querySelectorAll("button")].find((b) => b.textContent === "Notify me");
+  expect(watch?.closest("a")).toBeNull();
+  act(() => watch!.click());
+  expect(notify).toHaveBeenCalledExactlyOnceWith(soldOut);
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+});
+
+it("keeps the bot's own badge on a sold-out card", () => {
+  render([{ ...tumbler, inStock: false }], true, vi.fn());
+  expect(container.textContent).toContain("Most reviewed");
+  expect(container.textContent).not.toContain("Out of stock");
+});
+
+it.each([
+  ["in stock", { ...tumbler, inStock: true }, vi.fn()],
+  [
+    "with no address a watch can check",
+    { ...tumbler, inStock: false, href: "http://shop.example.test/a" },
+    vi.fn(),
+  ],
+  ["where the reader cannot write", { ...tumbler, inStock: false }, undefined],
+])("offers no watch for an item %s", (_case, item, notify) => {
+  render([item], true, notify);
+  expect(container.textContent).not.toContain("Notify me");
 });
 
 it("names a card's link once, not again for each photo", () => {

@@ -271,7 +271,7 @@ export async function signOut(options: { allAccounts?: boolean } = {}) {
     (entry) => entry.apiBase === apiBase && entry.userId === account?.userId,
   );
   const generation = currentSessionGeneration();
-  const tokenSnapshot = await snapshotSessionToken();
+  const tokenSnapshot = await snapshotSessionToken({ fresh: true });
   if (!tokenSnapshot.ok) throw new Error(t`Could not clear the local session`);
   // A failed save or wipe can leave a token stored that reads as no session; the clear deletes it
   // too. An unreadable store only skips that record: signing out still clears this device.
