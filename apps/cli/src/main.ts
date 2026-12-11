@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import type { PublicTask } from "@rakazo/contracts";
 import { ApiError, createClient } from "./client.js";
 import { loadConfig, saveConfig } from "./config.js";
+import { printChat, terminalText } from "./output.js";
 import { waitFor } from "./wait.js";
 
 const USAGE = `Usage: rakazo <command>
@@ -24,9 +25,9 @@ function printTask(task: PublicTask & { callback_secret?: string }, json: boolea
     stdout.write(`${JSON.stringify(task, null, 2)}\n`);
     return;
   }
-  stdout.write(`${task.id}  ${task.status}\n`);
-  if (task.output) stdout.write(`\n${task.output}\n`);
-  if (task.question) stdout.write(`\n${task.question}\n`);
+  stdout.write(`${terminalText(task.id)}  ${terminalText(task.status)}\n`);
+  if (task.output) stdout.write(`\n${terminalText(task.output)}\n`);
+  if (task.question) stdout.write(`\n${terminalText(task.question)}\n`);
 }
 
 /** A task that stopped without finishing, which a script should see as a failure. */
@@ -76,7 +77,7 @@ export async function main(argv: string[]): Promise<number> {
     const bots = await createClient(config).bots();
     const file = await saveConfig(config);
     stdout.write(
-      `Saved to ${file}. ${bots.length} bot${bots.length === 1 ? "" : "s"} available.\n`,
+      `Saved to ${terminalText(file)}. ${bots.length} bot${bots.length === 1 ? "" : "s"} available.\n`,
     );
     return 0;
   }
@@ -89,19 +90,17 @@ export async function main(argv: string[]): Promise<number> {
   if (command === "bots") {
     const bots = await client.bots();
     if (values.json) stdout.write(`${JSON.stringify(bots, null, 2)}\n`);
-    else for (const bot of bots) stdout.write(`${bot.name}  (${bot.owned_by})  ${bot.id}\n`);
+    else
+      for (const bot of bots)
+        stdout.write(
+          `${terminalText(bot.name)}  (${terminalText(bot.owned_by)})  ${terminalText(bot.id)}\n`,
+        );
     return 0;
   }
   if (command === "chat") {
     const [bot, ...message] = rest;
     if (!bot || message.length === 0) throw new Error("Usage: rakazo chat <bot> <message>");
-    let reply = "";
-    for await (const text of client.chat(bot, message.join(" "))) {
-      // JSON output waits for the whole reply, so a script reads one object.
-      if (values.json) reply += text;
-      else stdout.write(text);
-    }
-    stdout.write(values.json ? `${JSON.stringify({ reply })}\n` : "\n");
+    await printChat(client.chat(bot, message.join(" ")), values.json, (text) => stdout.write(text));
     return 0;
   }
   if (command === "task") {
@@ -113,7 +112,7 @@ export async function main(argv: string[]): Promise<number> {
       });
       const { callback_secret: secret } = created;
       // The secret is only ever sent now, so it is printed whatever else is asked for.
-      if (secret && !values.json) stdout.write(`Callback secret: ${secret}\n`);
+      if (secret && !values.json) stdout.write(`Callback secret: ${terminalText(secret)}\n`);
       const task = values.wait ? await waitFor(client, created) : created;
       printTask(secret ? { ...task, callback_secret: secret } : task, values.json);
       return ended(task) ? 1 : 0;
@@ -150,7 +149,7 @@ main(process.argv.slice(2)).then(
         : error instanceof Error
           ? error.message
           : String(error);
-    process.stderr.write(`rakazo: ${message}\n`);
+    process.stderr.write(`rakazo: ${terminalText(message)}\n`);
     process.exitCode = 1;
   },
 );

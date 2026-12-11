@@ -2,6 +2,7 @@ import type { PublicTask } from "@rakazo/contracts";
 import { abortableDelay } from "@rakazo/core";
 import type { Client } from "./client.js";
 import { ApiError } from "./client.js";
+import { terminalText } from "./output.js";
 
 // Waits between quick drops, long enough in all to outlast a server restart.
 const RECONNECT_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
@@ -26,7 +27,7 @@ export async function waitFor(
     } catch (error) {
       if (error instanceof ApiError && !isRetryableApiError(error)) throw error;
       process.stderr.write(
-        `Reconnecting: ${error instanceof Error ? error.message : String(error)}\n`,
+        `Reconnecting: ${terminalText(error instanceof Error ? error.message : String(error))}\n`,
       );
     }
     const quick = Date.now() - openedAt < 30_000 && last.updated_at === before;
