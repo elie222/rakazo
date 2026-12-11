@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { deferred } from "@rakazo/core/test-async";
+import { toast } from "@rakazo/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -176,6 +178,38 @@ it("offers a held texted code to the person, who uses it or turns it down", asyn
   expect(onCodeOffer).toHaveBeenCalledWith(false);
   await act(async () => button("Use")!.click());
   expect(onCodeOffer).toHaveBeenLastCalledWith(true);
+});
+
+it("says why a Use tap failed after the offer has left the card", async () => {
+  const error = vi.spyOn(toast, "error");
+  const refused = deferred();
+  const offered = {
+    sender: "FinchBank",
+    site: "example.test",
+    receivedAt: "2026-12-01T10:00:00.000Z",
+  };
+  const show = (codeOffer?: typeof offered) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <SecretAskCard
+            block={{ ...codeCard, ...(codeOffer ? { codeOffer } : {}) }}
+            canAnswer
+            canDismiss
+            onAnswer={async () => undefined}
+            onDismiss={async () => undefined}
+            onCodeOffer={() => refused.promise}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+  await show(offered);
+  await act(async () => button("Use")!.click());
+  // The server drops the offer, and the card's update arrives before the refusal.
+  await show();
+  expect(container.textContent).not.toContain("Use texts from");
+  await act(async () => refused.reject(new Error("This code was not for this card")));
+  expect(error).toHaveBeenCalledTimes(1);
 });
 
 it("says where an answered code came from", async () => {

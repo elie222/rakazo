@@ -225,7 +225,7 @@ export function SecretAskCard({
       {codeInput && block.detail ? (
         <div className="mt-2 break-words text-body-sm text-muted-foreground">{block.detail}</div>
       ) : null}
-      {!answered && canAnswer && !ownerOnly && block.codeOffer && onCodeOffer ? (
+      {!answered && canAnswer && !ownerOnly && codeInput && onCodeOffer ? (
         <TextedCodeOffer offer={block.codeOffer} onAnswer={onCodeOffer} />
       ) : null}
       {!answered && !canAnswer ? (

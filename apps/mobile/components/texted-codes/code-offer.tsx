@@ -9,8 +9,11 @@ import { useSave } from "../../lib/query/query";
 import { NativeActionButton } from "../native/native-action-button";
 import { CodeOfferTargetContext } from "./code-offer-target";
 
-/** On a pending code card: a texted code the relay found and holds for the person to use. */
-export function CodeOffer({ offer }: { offer: AskCodeOffer }) {
+/**
+ * On a pending code card: a texted code the relay found and holds for the person to use. Mounted
+ * for as long as the card can take one, so a refused tap still says why after the offer is gone.
+ */
+export function CodeOffer({ offer }: { offer: AskCodeOffer | undefined }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const card = useContext(CodeOfferTargetContext);
@@ -24,6 +27,12 @@ export function CodeOffer({ offer }: { offer: AskCodeOffer }) {
       }),
   });
   if (!card) return null;
+  const failed = answer.error ? (
+    <Text style={{ color: tokens.destructive, ...typeScale.caption }}>
+      {errorText(answer.error)}
+    </Text>
+  ) : null;
+  if (!offer) return failed;
   const { sender, site } = offer;
   return (
     <View testID="texted-code-offer" style={[styles.box, { backgroundColor: tokens.muted }]}>
@@ -45,11 +54,7 @@ export function CodeOffer({ offer }: { offer: AskCodeOffer }) {
           onPress={() => answer.run(true)}
         />
       </View>
-      {answer.error ? (
-        <Text style={{ color: tokens.destructive, ...typeScale.caption }}>
-          {errorText(answer.error)}
-        </Text>
-      ) : null}
+      {failed}
     </View>
   );
 }

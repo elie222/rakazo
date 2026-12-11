@@ -12,9 +12,10 @@ import type { MobileMessage } from "../api/mobile-types";
 import { messageRowLayout } from "../messages/message-row-layout";
 import { answerThreadMessage } from "../thread/thread-answer";
 
-// The texted-code offer saves through the query layer, which this card's tests don't need.
+// The texted-code offer saves through the query layer; a test sets how its last save ended.
+const offerSave = vi.hoisted(() => ({ error: null as Error | null }));
 vi.mock("../query/query", () => ({
-  useSave: () => ({ run: vi.fn(), pending: false, error: null }),
+  useSave: () => ({ run: vi.fn(), pending: false, error: offerSave.error }),
 }));
 vi.mock("../native/haptics", () => ({
   hapticImpact: vi.fn(),
@@ -178,7 +179,10 @@ vi.mock("../../components/cards/secret-ask-sheet", async () => {
   };
 });
 
+import { CodeOfferTargetContext } from "../../components/texted-codes/code-offer-target";
 import { AskBlock } from "../../components/thread/ask-block";
+import { errorText } from "../api/user-error";
+import type { MobileArtifactTarget } from "../artifacts/artifact-open";
 
 type AskBlockProps = Parameters<typeof AskBlock>[0];
 type Ask = AskBlockProps["ask"];
@@ -783,4 +787,35 @@ it("says where an answered code came from", async () => {
   };
   await render({ ...code, status: "answered", filledFrom: { source: "text" } });
   expect(container.textContent).toContain("Filled from a text");
+});
+
+it("still says why a Use tap failed once the offer has left the card", async () => {
+  const code = {
+    input: "secret",
+    purpose: "otp",
+    oneTimeCode: { origin: "https://login.finch.example.test" },
+  };
+  offerSave.error = new Error("This code was not for this card");
+  try {
+    await act(async () =>
+      root.render(
+        <CodeOfferTargetContext.Provider
+          value={{ target: {} as MobileArtifactTarget, messageId: "card-1", runId: "run-1" }}
+        >
+          <AskBlock
+            ask={{ kind: "ask", text: longTitle, status: "pending", ...code } as Ask}
+            canAnswer
+            canDismiss
+            onAnswer={async () => undefined}
+            onDismiss={async () => undefined}
+            actionProps={{}}
+          />
+        </CodeOfferTargetContext.Provider>,
+      ),
+    );
+    expect(container.textContent).not.toContain("Use texts from");
+    expect(container.textContent).toContain(errorText(offerSave.error));
+  } finally {
+    offerSave.error = null;
+  }
 });

@@ -270,7 +270,7 @@ export function AskBlock({
       {ask.detail && (!secretInput || ask.oneTimeCode) ? (
         <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }}>{ask.detail}</Text>
       ) : null}
-      {secretInput && !answered && canAnswer && !ownerOnly && ask.codeOffer ? (
+      {secretInput && !answered && canAnswer && !ownerOnly && ask.oneTimeCode ? (
         <CodeOffer offer={ask.codeOffer} />
       ) : null}
       {answerIsSeparate ? null : answered ? (
