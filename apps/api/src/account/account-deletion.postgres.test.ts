@@ -474,9 +474,20 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
 
     sandbox.beforeDestroy = undefined;
     // The provider treats its already deleted computers as successful deletes on retry.
-    sandbox.destroyed.push(dedicatedRef, `sb-personal-${suffix}`);
+    const personalRef = `sb-personal-${suffix}`;
+    sandbox.absent.add(dedicatedRef);
+    sandbox.absent.add(personalRef);
+    const previousAttempts = sandbox.destroyAttempts.length;
     await deleteAccount(ids.leaver);
+    expect(sandbox.destroyAttempts.slice(previousAttempts)).toEqual(
+      expect.arrayContaining([dedicatedRef, personalRef]),
+    );
+    expect(sandbox.destroyed).not.toContain(dedicatedRef);
+    expect(sandbox.destroyed).not.toContain(personalRef);
+
+    const completedAttempts = [...sandbox.destroyAttempts];
     await deleteAccount(ids.leaver);
+    expect(sandbox.destroyAttempts).toEqual(completedAttempts);
 
     expect(await system.computer.findMany({ where: { userId: ids.leaver } })).toEqual([]);
     expect(await system.bot.findMany({ where: { userId: ids.leaver } })).toEqual([]);
@@ -504,7 +515,7 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
       providerRef: dedicatedRef,
     });
     expect(await storedFiles(ids.dedicatedBot)).toContain("a");
-    expect(sandbox.destroyed).toEqual([]);
+    expect(sandbox.destroyAttempts).toEqual([]);
   });
 
   it("does not let a running computer's later save bring the deleted bot's folder back", async () => {
@@ -668,12 +679,17 @@ function fakeSandbox(exportedPaths: string[] = []) {
   return {
     destroyed,
     failDestroy,
+    absent: new Set<string>(),
+    destroyAttempts: [] as string[],
     beforeDestroy: undefined as ((providerRef: string) => Promise<void>) | undefined,
     assertDestroyConnection: undefined as ((computer: ComputerRef) => Promise<void>) | undefined,
     async destroy(computer: ComputerRef) {
+      this.destroyAttempts.push(computer.providerRef);
       await this.beforeDestroy?.(computer.providerRef);
       if (failDestroy.has(computer.providerRef)) throw new Error("provider unavailable");
-      if (!destroyed.includes(computer.providerRef)) destroyed.push(computer.providerRef);
+      if (this.absent.has(computer.providerRef)) return;
+      this.absent.add(computer.providerRef);
+      destroyed.push(computer.providerRef);
     },
     async releaseScreen() {},
     async *execute() {

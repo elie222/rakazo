@@ -28,7 +28,10 @@ import {
 } from "@rakazo/adapter-kit";
 import { abortableDelay, isRetryableError, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
-import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import {
+  isSandboxNotFoundError,
+  sandboxNotFoundError,
+} from "../../../computers/sandbox/sandbox-errors.js";
 import {
   boundedComputerActions,
   computerObservation,
@@ -1041,7 +1044,12 @@ export class WuyingSandboxProvider implements SandboxProvider {
   /** The desktop belongs to the account, so only this computer's home folder is removed. */
   async destroy(computer: ComputerRef, context: AdapterContext) {
     if (computer.providerRef !== this.options.desktopId || !HOME_KEY.test(computer.botId)) return;
-    const status = await this.control.desktopStatus(this.options.desktopId, context.signal);
+    const status = await this.control
+      .desktopStatus(this.options.desktopId, context.signal)
+      .catch((error: unknown) => {
+        if (isSandboxNotFoundError(error)) return null;
+        throw error;
+      });
     if (status !== "Running") return;
     const home = await this.home(computer.botId, context.signal);
     if (await this.exists(home, context.signal)) {

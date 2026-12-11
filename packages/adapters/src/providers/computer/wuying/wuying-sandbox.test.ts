@@ -2,7 +2,10 @@ import type * as TimersPromises from "node:timers/promises";
 import type { ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
-import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
+import {
+  isSandboxGoneError,
+  sandboxNotFoundError,
+} from "../../../computers/sandbox/sandbox-errors.js";
 import {
   assertSandboxReadLimit,
   assertSandboxWorkspaceContract,
@@ -346,6 +349,22 @@ describe("WuyingSandboxProvider", () => {
     expect(desktop.has(`${FAKE_PROFILE}\\rakazo\\a`)).toBe(false);
     expect(desktop.has(`${FAKE_PROFILE}\\rakazo\\b`)).toBe(true);
     expect(desktop.control).not.toContain("stop");
+  });
+
+  it("finishes destruction when Wuying confirms the desktop is missing", async () => {
+    const desktop = new FakeWuyingDesktop();
+    const provider = desktop.provider();
+    const computer = await provisionPrepared(provider, { botId: "bot", homePath: "/h" }, ctx);
+    const refused = new Error("Access denied");
+    const status = vi
+      .spyOn(desktop, "desktopStatus")
+      .mockRejectedValueOnce(sandboxNotFoundError("Wuying desktop not found"))
+      .mockRejectedValueOnce(refused);
+
+    await expect(provider.destroy(computer, ctx)).resolves.toBeUndefined();
+    await expect(provider.destroy(computer, ctx)).rejects.toBe(refused);
+    expect(status).toHaveBeenCalledTimes(2);
+    expect(desktop.calls.some(({ tool }) => tool === "fs_delete")).toBe(false);
   });
 
   it("removes only well-formed workspace children", async () => {

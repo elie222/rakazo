@@ -395,6 +395,43 @@ it("checks the original provider for deletion while allowing reset to replace a 
   await expect(sandbox.assertDestroyConnection(computer)).resolves.toBeUndefined();
 });
 
+it.each(["deployment", "account"] as const)(
+  "reads the current %s connection before allowing deletion",
+  async (owner) => {
+    let connected = true;
+    let readError: Error | undefined;
+    const readSettings = () => {
+      if (readError) throw readError;
+      return connected ? settings : null;
+    };
+    const desktop = new TestDesktop();
+    const sandbox = new ConfiguredSandbox(
+      new FakeSandboxProvider(),
+      async () => {
+        const saved = owner === "deployment" ? readSettings() : null;
+        return { provider: saved?.provider ?? "default", settings: saved };
+      },
+      {
+        loadOwn: async () => (owner === "account" ? readSettings() : null),
+        createProvider: async () => desktop.provider(),
+      },
+    );
+    const computer = await sandbox.provision({ botId: "a", homePath: "/h" }, ctx);
+    await expect(sandbox.assertDestroyConnection(computer)).resolves.toBeUndefined();
+
+    // A different process removed the connection without refreshing this instance.
+    connected = false;
+    await expect(sandbox.assertDestroyConnection(computer)).rejects.toMatchObject({
+      kind: "CONFLICT",
+    });
+
+    connected = true;
+    await expect(sandbox.assertDestroyConnection(computer)).resolves.toBeUndefined();
+    readError = new Error("settings unavailable");
+    await expect(sandbox.assertDestroyConnection(computer)).rejects.toBe(readError);
+  },
+);
+
 it("reads settings at most once per window, and again before calling a computer gone", async () => {
   let selection: ComputerProviderSelection = { provider: "default", settings: null };
   const load = vi.fn(async () => selection);

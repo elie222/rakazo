@@ -292,9 +292,11 @@ export class ConfiguredSandbox implements SandboxProvider {
     if (!selection.settings) this.forgetOwner("deployment");
     this.selection = selection;
     this.selectionLoadedAt = Date.now();
+    return selection;
   }
   private async current() {
-    if (Date.now() - this.selectionLoadedAt >= SETTINGS_TTL_MS) await this.reload();
+    if (Date.now() - this.selectionLoadedAt >= SETTINGS_TTL_MS) return this.reload();
+    return this.selection;
   }
   private forgetOwner(owner: string) {
     for (const { id } of computerProviderRegistry) this.providers.delete(`${owner}:${id}`);
@@ -357,6 +359,7 @@ export class ConfiguredSandbox implements SandboxProvider {
     let unreadable: unknown;
     const own = perAccount
       ? await this.ownSettings(computer.botId, fresh).catch((error: unknown) => {
+          if (requireConnection) throw error;
           unreadable = error;
           return null;
         })
@@ -374,10 +377,12 @@ export class ConfiguredSandbox implements SandboxProvider {
       provider.ownsReference
         ? provider.ownsReference(computer)
         : !(perAccount && (await this.onOwnConnection(computer)));
-    await (fresh ? this.reload() : this.current()).catch((error: unknown) => {
+    const selection = await (fresh ? this.reload() : this.current()).catch((error: unknown) => {
+      if (requireConnection) throw error;
       unreadable = error;
+      return this.selection;
     });
-    const saved = computerSettingsForProvider(this.selection.settings, computer.kind);
+    const saved = computerSettingsForProvider(selection.settings, computer.kind);
     if (saved) {
       const provider = await this.providerFor(saved, "deployment");
       if (await deploymentOwns(provider)) return provider;
@@ -657,7 +662,7 @@ export class ConfiguredSandbox implements SandboxProvider {
   }
 
   async assertDestroyConnection(computer: ComputerRef) {
-    await this.route(computer, { requireConnection: true });
+    await this.route(computer, { fresh: true, requireConnection: true });
   }
 
   async deleteMachine(machine: UnreferencedMachine, signal: AbortSignal) {
