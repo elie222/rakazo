@@ -67,10 +67,12 @@ export function approvedAccounts(
     string,
     { id: string; label: string; connectionId: string; organizationId?: string }
   >();
+  const slug = app.toLowerCase();
   for (const connection of context.connectedConnections ?? []) {
-    if (connection.connectorId !== connectorId || connection.externalId !== app) continue;
+    if (connection.connectorId !== connectorId || connection.externalId.toLowerCase() !== slug)
+      continue;
     const ref = connection.providerRef?.trim();
-    if (ref && ref !== app && !approved.has(ref)) {
+    if (ref && ref.toLowerCase() !== slug && !approved.has(ref)) {
       approved.set(ref, {
         id: ref,
         label: connection.displayName,

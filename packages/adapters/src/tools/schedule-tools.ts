@@ -1455,6 +1455,11 @@ export async function updateScheduleFromTool(
       ...(edit.eventChanged ? { watchState: Prisma.DbNull } : {}),
       ...(eventsChanged ? events : {}),
       ...(endChanged ? { endsAt } : {}),
+      ...((prompt !== undefined && prompt !== existing.prompt) ||
+      watchChanged ||
+      (active && !existing.active)
+        ? { reconnectApp: Prisma.DbNull }
+        : {}),
     },
   });
   if (count === 0) {

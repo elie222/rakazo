@@ -75,6 +75,38 @@ type ReplyRows = { parts: OutboundRow[]; files: OutboundRow[] };
 
 /** The outbound queue, plus turning what a run said into replies where its turn came from. */
 export class MessagingDelivery extends MessagingOutboundQueue {
+  /** A note from a bot to its owner's linked chat, outside any run; `text` gets the bot's app link. */
+  async notifyOwner(note: {
+    botId: string;
+    userId: string;
+    idempotencyKey: string;
+    text: (appUrl: string | undefined) => string;
+  }): Promise<void> {
+    await runAsSystem("tell a bot's owner in their chat app", async () => {
+      const identity = await this.deps.prisma.messagingIdentity.findUnique({
+        where: { botId_userId: { botId: note.botId, userId: note.userId } },
+      });
+      if (!identity || identity.userId !== note.userId) return;
+      const platform = await this.resolvePlatform(identity.provider);
+      const body = note.text(this.botAppUrl(note.botId));
+      const parts = splitOutboundBody(platform?.outbound, body);
+      await this.record(
+        { identityId: identity.id },
+        parts.map((part, index) => ({
+          idempotencyKey: index === 0 ? note.idempotencyKey : `${note.idempotencyKey}:${index + 1}`,
+          kind: "dm",
+          identityId: identity.id,
+          body: part,
+        })),
+      );
+    });
+  }
+
+  private botAppUrl(botId: string): string | undefined {
+    return (
+      this.deps.webOrigin && new URL(`/app/${encodeURIComponent(botId)}`, this.deps.webOrigin).href
+    );
+  }
   /**
    * Records and sends what a run said where its turn came from: a 1:1 chat or group, the
    * team-chat thread that started it, or the thread a delegation chain started in. `progress`
@@ -279,9 +311,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         asks,
         appCards: true,
         pageLink: this.pageLink(run.spaceId, platform),
-        appUrl:
-          this.deps.webOrigin &&
-          new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href,
+        appUrl: this.botAppUrl(run.botId),
       });
       const parts = body ? splitOutboundBody(platform?.outbound, body) : [];
       return {

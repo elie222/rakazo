@@ -881,6 +881,33 @@ const backupJob = (t: Setup, outboundId: string) =>
 const sendJobs = (t: Setup) =>
   [...t.jobs.scheduled.values()].filter((job) => job.name === "messaging.send");
 
+describe("a note to a bot's owner", () => {
+  it("goes to the owner's linked chat with the bot's app link, and to no one else", async () => {
+    const t = setup({ webOrigin: "https://app.test" });
+    const note = { botId: "bot-1", idempotencyKey: "note-1", text: (url?: string) => `See ${url}` };
+
+    await t.delivery.notifyOwner({ ...note, userId: "user-2" });
+    expect(t.world.outbound).toEqual([]);
+
+    await t.delivery.notifyOwner({ ...note, userId: "user-1" });
+    expect(requests(t)).toEqual([
+      {
+        threadId: "sendblue:dm-1",
+        body: "See https://app.test/app/bot-1",
+        idempotencyKey: "note-1",
+      },
+    ]);
+  });
+
+  it("splits a note longer than the chat app allows into keyed parts", async () => {
+    const t = setup();
+    linkProvider(t.world, TELEGRAM);
+    const text = () => "word ".repeat(2_000).trim();
+    await t.delivery.notifyOwner({ botId: "bot-1", userId: "user-1", idempotencyKey: "k", text });
+    expect(inSendOrder(t).map((row) => row.idempotencyKey)).toEqual(["k", "k:2", "k:3"]);
+  });
+});
+
 describe("deliverRun to a 1:1 chat", () => {
   it("sends products as a plain list with prices and links", async () => {
     const t = setup();

@@ -111,6 +111,19 @@ describe("notifyRun chat alerts", () => {
     expect(send).toHaveBeenCalledOnce();
   });
 
+  it("lets the routine's own setting decide a notice that asks for it", async () => {
+    const routineRun = { ...run, trigger: "routine", routineId: "routine-1" };
+    const help = { ...message, kind: "help" as const };
+    const followed = deps({ notifyOnFinish: false });
+    Object.assign(followed.value.prisma.routine, { findUnique: async () => ({ notify: true }) });
+    await notifyRun(followed.value, routineRun, help, { routineSetting: true });
+    expect(followed.send).toHaveBeenCalledOnce();
+    const muted = deps({ notifyOnFinish: true });
+    Object.assign(muted.value.prisma.routine, { findUnique: async () => ({ notify: false }) });
+    await notifyRun(muted.value, routineRun, help, { routineSetting: true });
+    expect(muted.send).not.toHaveBeenCalled();
+  });
+
   it("publishes even where phones have no push provider", async () => {
     const { value, publish } = deps();
     delete (value as { notifications?: unknown }).notifications;

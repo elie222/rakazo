@@ -46,7 +46,7 @@ describe("shared account tools", () => {
       )
       [Symbol.asyncIterator]()
       .next();
-    expect(result.value).toMatchObject({ type: "error" });
+    expect(result.value).toMatchObject({ type: "error", reconnect: "example" });
     expect(sessionFor).not.toHaveBeenCalled();
   });
 });
@@ -85,4 +85,42 @@ it("executes a scoped Drive route using the selected personal account", async ()
     userId,
     config: { connectedAccounts: { GOOGLEDRIVE: [selected] } },
   });
+});
+
+it("asks to reconnect a scoped route whose account expired after discovery", async () => {
+  const client = new FakeComposioClient();
+  const selected = client.connect("user", "googledrive");
+  const sibling = client.connect("user", "googledrive");
+  const connector = new ComposioConnector({ client });
+  const context: AdapterContext = {
+    operationId: "expired-drive",
+    traceId: "expired-drive",
+    userId: "user",
+    spaceId: "space",
+    signal: new AbortController().signal,
+    connectedConnections: [selected, sibling].map((ref) => ({
+      id: `connection-${ref}`,
+      connectorId: "composio",
+      externalId: "googledrive",
+      providerRef: ref,
+      displayName: "Drive",
+    })),
+  };
+  const tool = (await connector.discoverTools(context)).find(
+    ({ route }) => route?.connectionId === `connection-${selected}`,
+  );
+  client.setStatus(selected, "EXPIRED");
+  const events = [];
+  for await (const event of connector.execute(
+    { tool: tool!.name, route: tool!.route, args: {}, executionId: "expired-drive" },
+    context,
+  ))
+    events.push(event);
+  expect(events).toEqual([
+    {
+      type: "error",
+      message: "The selected account needs to be reconnected.",
+      reconnect: "googledrive",
+    },
+  ]);
 });

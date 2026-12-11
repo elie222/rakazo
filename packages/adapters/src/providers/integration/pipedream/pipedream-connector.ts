@@ -8,7 +8,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { readResponseWithin } from "@rakazo/core";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { catalogToolPrefix } from "../../../approvals/approval-effect.js";
 import { accountIdentityFromResponse } from "../../../integrations/account-identity.js";
 import {
@@ -162,8 +162,35 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     );
   }
 
+  /**
+   * True when no approved account for the app is still live, each checked in its own scope. A
+   * scope whose list cannot be read makes the answer unknown unless another scope has one.
+   */
   async needsReconnect(context: AdapterContext, externalId: string): Promise<boolean> {
-    return approvedAccounts(context, "pipedream", externalId).length === 0;
+    const scopes = new Map<string | undefined, Set<string>>();
+    for (const account of approvedAccounts(context, "pipedream", externalId)) {
+      const refs = scopes.get(account.organizationId) ?? new Set<string>();
+      scopes.set(account.organizationId, refs.add(account.id));
+    }
+    let failure: unknown;
+    const live = await Promise.any(
+      [...scopes].map(async ([organizationId, refs]) => {
+        const listed = await this.accounts({ ...context, organizationId }, externalId).catch(
+          (error: unknown) => {
+            failure ??= error;
+            throw error;
+          },
+        );
+        if (!listed.some((account) => refs.has(account.id) && isLiveAccount(account)))
+          throw new Error("No live approved account.");
+      }),
+    ).then(
+      () => true,
+      () => false,
+    );
+    if (live) return false;
+    if (failure) throw failure;
+    return true;
   }
 
   async warmDirectory(): Promise<void> {
@@ -310,10 +337,21 @@ export class PipedreamConnector implements ManagedConnectorProvider {
       return;
     }
     let token: string | undefined;
+    type ApprovedAccount = ReturnType<typeof approvedAccounts>[number];
+    let account: ApprovedAccount | undefined;
+    // Only on a failed call: a selected account the provider no longer lists as live needs a sign-in.
+    const reconnect = async (selected: ApprovedAccount) => {
+      const listed = await bestEffort(
+        "check pipedream account",
+        this.accounts({ ...context, organizationId: selected.organizationId }, app),
+      );
+      const live = listed?.some((item) => item.id === selected.id && isLiveAccount(item));
+      return listed && !live ? { reconnect: app } : {};
+    };
     try {
       const accounts = approvedAccounts(context, "pipedream", app);
       const selected = call.route?.connectionId ?? call.connectionId;
-      const account = selected
+      account = selected
         ? accounts.find(({ connectionId }) => connectionId === selected)
         : accounts.length === 1
           ? accounts[0]
@@ -328,6 +366,7 @@ export class PipedreamConnector implements ManagedConnectorProvider {
             accounts.length === 0
               ? `No connected ${app} account can be identified. Reconnect ${app}.`
               : "The selected connected account is unavailable. Reload the account's tools.",
+          ...(accounts.length === 0 ? { reconnect: app } : {}),
         };
         return;
       }
@@ -348,9 +387,11 @@ export class PipedreamConnector implements ManagedConnectorProvider {
         call.route?.toolName ?? call.tool,
         call.args,
       );
+      const failed = (result as { isError?: unknown } | null)?.isError === true;
       yield {
         type: "result",
         data: redactConnectorPayload(result, [token, this.config.clientSecret]),
+        ...(failed ? await reconnect(account) : {}),
       };
     } catch (error) {
       yield {
@@ -359,6 +400,7 @@ export class PipedreamConnector implements ManagedConnectorProvider {
           error,
           [token, this.config.clientSecret].filter((value): value is string => Boolean(value)),
         ),
+        ...(account ? await reconnect(account) : {}),
       };
     }
   }
@@ -672,6 +714,9 @@ export class PipedreamConnector implements ManagedConnectorProvider {
   }
 }
 
+function isLiveAccount(account: PipedreamAccount): boolean {
+  return account.healthy !== false && account.dead !== true;
+}
 async function readPipedreamBody(response: Response, signal: AbortSignal): Promise<string> {
   const bytes = await readResponseWithin(response, {
     maxBytes: MAX_PIPEDREAM_RESPONSE_BYTES,

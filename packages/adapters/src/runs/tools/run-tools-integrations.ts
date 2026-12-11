@@ -1,7 +1,7 @@
 import type { ConnectorApp } from "@rakazo/adapter-kit";
 import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
 import { normalizedHttpUrl } from "@rakazo/core/egress";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
 import { connectApp } from "../../integrations/connect-app.js";
 import { withAllowedConnections } from "../../integrations/connection-context.js";
@@ -13,6 +13,7 @@ import { mcpAppViewArguments, mcpAppViewResult } from "../../mcp/mcp-app.js";
 import { addMcpServerFromTool, removeMcpServerFromTool } from "../../mcp/mcp-server-tool.js";
 import { serviceCallFromTool } from "../../payments/paid-service-tools.js";
 import { collectLogIds } from "../../providers/integration/composio/composio-connector.js";
+import { holdRoutineForApp } from "../../routines/routine-reconnect.js";
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
 import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -78,6 +79,8 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
           });
         }
       }
+      if ((event.type === "result" || event.type === "error") && event.reconnect)
+        await showReconnectCard(ctx, call, event.reconnect);
       if (event.type === "error") {
         result = { error: event.message };
         // Without this a broken integration goes unnoticed: the model sees the error and may work
@@ -103,6 +106,48 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
     return call.finish(result);
   }
   return call.finish({ error: `unknown tool ${name}` });
+}
+
+async function showReconnectCard(ctx: RunContext, call: ToolCall, app: string) {
+  const { deps, run, context } = ctx;
+  if (isBackgroundRunTrigger(run.trigger)) return;
+  const providers = deps.connectors?.managedProviders?.() ?? [];
+  const selected = call.connectorCall.route?.connectionId ?? call.connectorCall.connectionId;
+  const shared = context.connectedConnections?.find(
+    (row) => row.id === selected && row.organizationId,
+  );
+  const effectId = `${call.effectKey}:reconnect`;
+  // The refusal is checked in the provider that made it, so another provider's working sign-in
+  // for the same app cannot hide the expired one.
+  const connectorId = shared?.connectorId ?? call.connectorCall.route?.connectorId;
+  const refusing = providers.filter((provider) => provider.describe().id === connectorId);
+  // A refused shared account is rechecked in its own organization too, and its card, when one
+  // is needed, never holds a routine: only the organization's admins can reconnect it.
+  const card = shared
+    ? connectApp(
+        deps,
+        refusing,
+        { ...context, organizationId: shared.organizationId, connectedConnections: [shared] },
+        run,
+        app,
+        effectId,
+        [],
+        { acrossRuns: true },
+      )
+    : connectApp(deps, refusing.length ? refusing : providers, context, run, app, effectId, [], {
+        onCard: holdRoutineOnCard(ctx),
+        acrossRuns: true,
+      });
+  await bestEffort("reconnect card", card);
+}
+
+/** An app's card in the owner's run of a routine holds the routine's schedule for that app. */
+function holdRoutineOnCard(ctx: RunContext) {
+  const { deps, run } = ctx;
+  const { routineId } = run;
+  if (!routineId) return undefined;
+  return (app: Parameters<typeof holdRoutineForApp>[2]) =>
+    holdRoutineForApp(deps, { ...run, routineId }, app);
 }
 
 /**
@@ -220,6 +265,7 @@ export const integrationTools: ToolHandlers = {
         args.app,
         applied?.effect.id ?? runScopedToolExecutionId(runId, executionId),
         presets,
+        { onCard: holdRoutineOnCard(ctx) },
       ),
     );
   },

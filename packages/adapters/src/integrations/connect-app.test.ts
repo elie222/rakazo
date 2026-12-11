@@ -25,12 +25,19 @@ const entry: ConnectionCatalogItem = {
   noAuth: false,
 };
 function fixture(items = [entry]) {
+  const runOwners: Record<string, string> = { run: "user", "member-run": "member" };
   const tx = {
     spacePolicy: { findUnique: async () => null },
     $executeRaw: vi.fn(),
+    run: {
+      count: vi.fn(
+        async ({ where }: { where: { id: { in: string[] }; userId: string } }) =>
+          where.id.in.filter((id) => runOwners[id] === where.userId).length,
+      ),
+    },
     message: {
-      findMany: vi.fn(async ({ where }: { where: { runId: string } }) =>
-        stored.filter((message) => message.runId === where.runId),
+      findMany: vi.fn(async ({ where }: { where: { runId?: string } }) =>
+        stored.filter((message) => !where.runId || message.runId === where.runId),
       ),
       findFirst: vi.fn(
         async ({ where }: { where: { clientNonce: string } }) =>
@@ -181,6 +188,14 @@ describe("connected apps that need reconnecting", () => {
       reconnect ? [[expect.objectContaining({ connectorId: "fake", status: "pending" })]] : [],
     );
   });
+  it("answers connected when the sign-in check fails", async () => {
+    const f = fixture([{ ...entry, connected: true }]);
+    f.providers[0]!.needsReconnect = async () => {
+      throw new Error("provider down");
+    };
+    expect(await f.call()).toMatchObject({ status: "connected" });
+    expect(stored).toEqual([]);
+  });
   it("tells the bot to reconnect and reuses the pending card on replay", async () => {
     const f = fixture([{ ...entry, connected: true }]);
     f.providers[0]!.needsReconnect = async () => true;
@@ -196,6 +211,85 @@ describe("connected apps that need reconnecting", () => {
     });
     expect(stored).toHaveLength(1);
     expect(stored[0]?.blocks[0]).toMatchObject({ status: "pending" });
+  });
+});
+
+describe("a card for an app whose sign-in expired", () => {
+  it("hands the shown card's app on, as it does when the card was already shown", async () => {
+    const f = fixture([{ ...entry, connected: true }]);
+    f.providers[0]!.needsReconnect = async () => true;
+    const onCard = vi.fn(async () => undefined);
+    await connectApp(f.deps, f.providers, f.context, f.target, "Gmail", "effect", [], { onCard });
+    await connectApp(f.deps, f.providers, f.context, f.target, "Gmail", "other", [], { onCard });
+    expect(onCard.mock.calls).toEqual([
+      [expect.objectContaining({ connectorId: "fake", slug: "gmail", name: "Gmail" })],
+      [expect.objectContaining({ connectorId: "fake", slug: "gmail", name: "Gmail" })],
+    ]);
+  });
+
+  it("hands a saved card's app on when announcing it to open chats fails", async () => {
+    const f = fixture([{ ...entry, connected: true }]);
+    f.providers[0]!.needsReconnect = async () => true;
+    vi.mocked(f.deps.events.notify).mockRejectedValueOnce(new Error("stream down"));
+    const onCard = vi.fn(async () => undefined);
+    const result = await connectApp(
+      f.deps,
+      f.providers,
+      f.context,
+      f.target,
+      "Gmail",
+      "effect",
+      [],
+      { onCard },
+    );
+    expect(result).toMatchObject({ status: "pending" });
+    expect(stored).toHaveLength(1);
+    expect(onCard).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ slug: "gmail" }));
+  });
+
+  it("says when the card is for an organization's shared sign-in", async () => {
+    const f = fixture([{ ...entry, connected: true }]);
+    f.providers[0]!.listConnectedRefs = async () => [];
+    const shared = {
+      id: "shared-1",
+      connectorId: "fake",
+      externalId: "gmail",
+      displayName: "Gmail",
+      providerRef: "account-1",
+      organizationId: "org",
+    };
+    const context = { ...f.context, connectedConnections: [shared] };
+    const onCard = vi.fn(async () => undefined);
+    await connectApp(f.deps, f.providers, context, f.target, "Gmail", "effect", [], { onCard });
+    expect(onCard).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ slug: "gmail", organizationConnectionId: "shared-1" }),
+    );
+  });
+
+  it("shows one card across runs when asked to", async () => {
+    const f = fixture();
+    await f.call();
+    const later = { ...f.target, id: "later-run" };
+    await connectApp(f.deps, f.providers, f.context, later, "Gmail", "later", [], {
+      acrossRuns: true,
+    });
+    expect(stored.map((message) => message.runId)).toEqual(["run"]);
+  });
+
+  it("shows its own card across runs when the pending one is another member's", async () => {
+    const f = fixture();
+    await connectApp(
+      f.deps,
+      f.providers,
+      f.context,
+      { ...f.target, id: "member-run" },
+      "Gmail",
+      "m",
+    );
+    await connectApp(f.deps, f.providers, f.context, f.target, "Gmail", "own", [], {
+      acrossRuns: true,
+    });
+    expect(stored.map((message) => message.runId)).toEqual(["member-run", "run"]);
   });
 });
 

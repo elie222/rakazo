@@ -2044,6 +2044,9 @@ model Routine {
   failurePausedAt DateTime?
   /// Off because failing runs paused it. A database trigger clears it when the routine is turned on.
   failurePaused  Boolean   @default(false)
+  /// The app whose expired sign-in holds its scheduled runs, and since when. Cleared in app code
+  /// when the prompt, watch or owner changes, or the routine is switched back on.
+  reconnectApp   Json?
   resumeOnRestore Boolean  @default(false)
   /// Set on routines made in a member's private chat: they run there and only that member sees them.
   memberUserId   String?

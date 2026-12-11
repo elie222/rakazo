@@ -81,6 +81,17 @@ export function personalComposioConnections(context: AdapterContext) {
   );
 }
 
+/** Concrete pinned Composio account refs the viewer has for one personal app. */
+export function pinnedPersonalComposioRefs(context: AdapterContext, externalId: string): string[] {
+  const key = composioSlugKey(externalId);
+  return personalComposioConnections(context).flatMap((connection) => {
+    const ref = connection.providerRef?.trim();
+    return composioSlugKey(connection.externalId) === key && ref && composioSlugKey(ref) !== key
+      ? [ref]
+      : [];
+  });
+}
+
 export function personalSessionConnections(context: AdapterContext, call?: ConnectorCall) {
   const personal = personalComposioConnections(context);
   const scoped = scopedAccounts(context).filter(({ organizationId }) => !organizationId);
@@ -170,7 +181,11 @@ export function composioAccountTools(
       }
       const ref = accountRef(account);
       if (!ref && !(await isNoAuth(account.externalId))) {
-        yield { type: "error", message: "The selected account needs to be reconnected." };
+        yield {
+          type: "error",
+          message: "The selected account needs to be reconnected.",
+          reconnect: account.externalId.toLowerCase(),
+        };
         return;
       }
       const { session, connectedAccounts } = await sessionFor(
@@ -178,7 +193,11 @@ export function composioAccountTools(
         account,
       );
       if (!session || (ref && !Object.values(connectedAccounts).some((ids) => ids.includes(ref)))) {
-        yield { type: "error", message: "The selected account needs to be reconnected." };
+        yield {
+          type: "error",
+          message: "The selected account needs to be reconnected.",
+          reconnect: account.externalId.toLowerCase(),
+        };
         return;
       }
       const result = await session.execute(

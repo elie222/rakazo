@@ -24,6 +24,7 @@ import {
   composioAccountTools,
   composioOwner,
   personalSessionConnections,
+  pinnedPersonalComposioRefs,
 } from "./composio-account-tools.js";
 import { resolveComposioAppAction } from "./composio-app-action.js";
 import { COMPOSIO_MULTI_EXECUTE_TOOL } from "./composio-batch.js";
@@ -568,6 +569,18 @@ export class ComposioConnector implements ComposioProvider {
     return this.accountIds(composioOwner(context), [], ["ACTIVE"], { signal: context.signal });
   }
 
+  /** As a run's session decides: a personal app whose every concrete pinned account is inactive. */
+  async needsReconnect(context: AdapterContext, externalId: string): Promise<boolean> {
+    const pinned = pinnedPersonalComposioRefs(context, externalId);
+    if (pinned.length === 0) return false;
+    const active = new Set(
+      await this.accountIds(composioOwner(context), [externalId], ["ACTIVE"], {
+        signal: context.signal,
+      }),
+    );
+    return !pinned.some((ref) => active.has(ref));
+  }
+
   async listReconnectRefs(context: AdapterContext): Promise<string[]> {
     return this.accountIds(composioOwner(context), [], RECONNECT_STATUSES, {
       signal: context.signal,
@@ -674,6 +687,7 @@ export class ComposioConnector implements ComposioProvider {
         yield {
           type: "error",
           message: `The ${stale} connection is no longer active. Ask the user to reconnect ${stale}.`,
+          reconnect: stale.toLowerCase(),
         };
         return;
       }

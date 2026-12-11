@@ -615,6 +615,7 @@ async function departSpace(
               nextRunAt: null,
               watchState: Prisma.DbNull,
               accountFailures: 0,
+              reconnectApp: Prisma.DbNull,
               resumeOnRestore: false,
             },
           });

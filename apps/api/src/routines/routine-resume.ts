@@ -6,6 +6,7 @@ import { isOneShotRoutineCrons, nextCronDateAcross } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeLockedBot,
+  Prisma,
   restoreBotUnderComputerQuota,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -86,7 +87,7 @@ export async function resumeRoutinesAfterRestore(
           : nextCronDateAcross(routine.crons, new Date(), routine.timezone);
       await tx.routine.update({
         where: { id },
-        data: { active: true, nextRunAt, resumeOnRestore: false },
+        data: { active: true, nextRunAt, resumeOnRestore: false, reconnectApp: Prisma.DbNull },
       });
       if (nextRunAt) await deps.jobs.enqueueIn(tx, routineWakeupJob(id, nextRunAt));
     });

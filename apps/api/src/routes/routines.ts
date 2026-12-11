@@ -586,6 +586,12 @@ export function routinesRoutes(ctx: RouterContext) {
                 : {}),
               ...(writesSchedule ? { nextRunAt } : {}),
               ...(endChanged ? { endsAt } : {}),
+              // Changing the prompt or watch, or switching the routine back on, ends any app sign-in hold.
+              ...((input.prompt !== undefined && input.prompt !== existing.prompt) ||
+              watchChanged ||
+              (input.active === true && !existing.active)
+                ? { reconnectApp: Prisma.DbNull }
+                : {}),
             },
           });
         const write =

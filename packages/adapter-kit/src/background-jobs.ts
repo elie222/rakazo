@@ -11,6 +11,13 @@ export interface BackgroundJobPayloads {
   "routine.wakeup": { routineId: string; scheduledFor: string };
   /** Run a failed routine run once more; the payload names the failed run. */
   "routine.retry": { runId: string };
+  /** Tell a routine's owner that an expired app sign-in holds it; retried until delivered. */
+  "routine.hold-alert": {
+    routineId: string;
+    appName: string;
+    threadId: string;
+    since: string;
+  };
   "computer.sleep": { computerId: string };
   /** Tell an API caller's callback address that its task settled; rechecks until it does. */
   "task.callback": { taskId: string };
@@ -269,6 +276,12 @@ const payloadSchemas = {
     scheduledFor: z.string().datetime({ offset: true }),
   }),
   "routine.retry": z.object({ runId: z.string().min(1) }),
+  "routine.hold-alert": z.object({
+    routineId: z.string().min(1),
+    appName: z.string().min(1),
+    threadId: z.string().min(1),
+    since: z.string().min(1),
+  }),
   "computer.update": z.object({ updateId: z.string().min(1) }),
   "computer.sleep": z.object({ computerId: z.string().min(1) }),
   "task.callback": z.object({ taskId: z.string().min(1) }),
@@ -544,6 +557,23 @@ export function routineRetryJob(runId: string, availableAt: Date): BackgroundJob
     payload: { runId },
     availableAt,
     replaceKey: `routine.retry:${runId}`,
+  };
+}
+
+export function routineHoldAlertJobKey(hold: { routineId: string; since: string }): string {
+  return `routine.hold-alert:${hold.routineId}:${hold.since}`;
+}
+
+/** Keyed to its hold, so settling one hold's alert never cancels a newer hold's. */
+export function routineHoldAlertJob(
+  alert: { routineId: string; appName: string; threadId: string; since: string },
+  availableAt: Date,
+): BackgroundJob {
+  return {
+    name: "routine.hold-alert",
+    payload: alert,
+    availableAt,
+    replaceKey: routineHoldAlertJobKey(alert),
   };
 }
 

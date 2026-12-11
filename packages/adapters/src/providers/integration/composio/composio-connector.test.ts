@@ -1045,6 +1045,41 @@ describe("composio tool mapping", () => {
   });
 
   it.each([
+    { refs: ["ca_old"], active: ["ca_other"], organizationId: undefined, needs: true },
+    {
+      refs: ["ca_old", "ca_current"],
+      active: ["ca_current"],
+      organizationId: undefined,
+      needs: false,
+    },
+    { refs: ["github"], active: [], organizationId: undefined, needs: false },
+    { refs: ["ca_old"], active: [], organizationId: "team", needs: false },
+  ])("needs a reconnect only when no pinned personal account is active: %o", async (row) => {
+    composioToolkitDirectory.invalidate();
+    const restore = stubActiveAccounts(row.active);
+    try {
+      const context: AdapterContext = {
+        operationId: "composio-needs-reconnect",
+        traceId: "composio-needs-reconnect",
+        spaceId: "workspace",
+        userId: "user-1",
+        signal: new AbortController().signal,
+        connectedConnections: row.refs.map((providerRef) => ({
+          id: providerRef,
+          connectorId: "composio",
+          externalId: "github",
+          displayName: "GitHub",
+          providerRef,
+          ...(row.organizationId ? { organizationId: row.organizationId } : {}),
+        })),
+      };
+      expect(await new ComposioConnector().needsReconnect(context, "GitHub")).toBe(row.needs);
+    } finally {
+      restore();
+    }
+  });
+
+  it.each([
     { tool: "GITHUB_MCP_LIST_REPOS", batch: false, stale: "github", blocked: false },
     { tool: "github_mcp_list_repos", batch: true, stale: "github", blocked: false },
     { tool: "GITHUB_GET_REPOS", batch: false, stale: "github", blocked: true },

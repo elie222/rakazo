@@ -20,6 +20,7 @@ import {
   messagingSendJob,
   parseBackgroundJob,
   RetryJobLaterError,
+  routineHoldAlertJob,
   routineRetryJob,
   teamChatAmbientJob,
   teamChatEngageJob,
@@ -30,6 +31,7 @@ function handlers(): BackgroundJobHandlers {
     "run.continue": vi.fn(async () => undefined),
     "routine.wakeup": vi.fn(async () => undefined),
     "routine.retry": vi.fn(async () => undefined),
+    "routine.hold-alert": vi.fn(async () => undefined),
     "computer.update": vi.fn(async () => undefined),
     "computer.sleep": vi.fn(async () => undefined),
     "task.callback": vi.fn(async () => undefined),
@@ -288,6 +290,25 @@ describe("background job contracts", () => {
       payload: { runId: "run-1" },
       availableAt,
       replaceKey: "routine.retry:run-1",
+    });
+  });
+
+  it("validates and dispatches one routine hold alert, keyed to its hold", async () => {
+    const target = handlers();
+    const alert = {
+      routineId: "routine-1",
+      appName: "Gmail",
+      threadId: "thread-1",
+      since: "2026-08-15T12:00:00.000Z",
+    };
+    await dispatchBackgroundJob(target, "routine.hold-alert", alert);
+    expect(target["routine.hold-alert"]).toHaveBeenCalledWith(alert);
+    const availableAt = new Date("2026-08-15T12:01:00.000Z");
+    expect(routineHoldAlertJob(alert, availableAt)).toEqual({
+      name: "routine.hold-alert",
+      payload: alert,
+      availableAt,
+      replaceKey: "routine.hold-alert:routine-1:2026-08-15T12:00:00.000Z",
     });
   });
 
