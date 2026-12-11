@@ -24,9 +24,7 @@ it.each([
   ["opencode-go", "jev-1.14", 0.042, "https://opencode.ai/docs/console/go/"],
   ["opencode-go", "gemini-decision-1", 0.1, "https://opencode.ai/docs/console/go/"],
   ["opencode-go", "gpt-6-luna-decision", 0.1, "https://opencode.ai/docs/console/go/"],
-  ["opencode-go", "gpt-6-luna-decisions", 0.1, "https://opencode.ai/docs/console/go/"],
   ["opencode", "jev-1.14", 0.042, "https://opencode.ai/docs/console/models/"],
-  ["opencode", "jev-1.13", 0.042, "https://opencode.ai/docs/console/models/"],
   ["opencode", "gemini-decision-1", 0.1, "https://opencode.ai/docs/console/models/"],
   ["opencode", "gpt-6-luna-decision", 0.1, "https://opencode.ai/docs/console/models/"],
 ])(

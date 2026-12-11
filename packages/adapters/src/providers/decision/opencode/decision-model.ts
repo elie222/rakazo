@@ -21,7 +21,6 @@ const OPENCODE_MODELS = [
   {
     id: "jev-1.14",
     label: "Jev 1.14",
-    aliases: ["jev-1.13"] as const,
     inputUsdPerMillion: 0.042,
   },
   {
@@ -32,7 +31,6 @@ const OPENCODE_MODELS = [
   {
     id: "gpt-6-luna-decision",
     label: "GPT-6 Luna Decision",
-    aliases: ["gpt-6-luna-decisions"] as const,
     inputUsdPerMillion: 0.1,
   },
 ] as const;
@@ -43,7 +41,6 @@ export const openCodeDecisionModels: readonly DecisionModelSpec[] = OPENCODE_HOS
       deploymentApiKey: noDeploymentKey,
       provider: host.provider,
       id: model.id,
-      ...("aliases" in model ? { aliases: model.aliases } : {}),
       inputUsdPerMillion: model.inputUsdPerMillion,
       pricingVersion: PRICING_VERSION,
       pricingUrl: host.pricingUrl,
