@@ -78,6 +78,14 @@ describe("live catalog merge and execution", () => {
     expect(liveCatalogEntry("openai-codex", "gpt-future-chat")?.recommended).toBe(false);
   });
 
+  it.each(["opencode-go", "opencode"])(
+    "keeps %s decision IDs out of the live chat catalog",
+    (provider) => {
+      expect(liveCatalogEntry(provider, "jev-1.14")).toBeUndefined();
+      expect(liveCatalogEntry(provider, "gpt-future-chat")).toMatchObject({ provider, live: true });
+    },
+  );
+
   it("defaults probing on and honors the deployment off switch", () => {
     expect(liveModelCatalogEnabled({})).toBe(true);
     expect(liveModelCatalogEnabled({ RAKAZO_LIVE_MODEL_CATALOG: " off " })).toBe(false);

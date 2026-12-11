@@ -1,4 +1,5 @@
 import type { ModelCatalogEntry } from "@rakazo/contracts";
+import { openCodeDecisionModels } from "../providers/decision/opencode/decision-model.js";
 import {
   openRouterDecisionModel,
   openRouterMicrosoftDecisionModel,
@@ -10,6 +11,7 @@ const models: readonly DecisionModelDescriptor[] = [
   openRouterDecisionModel,
   openRouterMicrosoftDecisionModel,
   typesafeDecisionModel,
+  ...openCodeDecisionModels,
 ];
 
 export function decisionModel(provider: string, id: string) {
