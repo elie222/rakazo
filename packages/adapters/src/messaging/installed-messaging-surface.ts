@@ -182,6 +182,34 @@ export class InstalledMessagingSurface implements MessagingSurface {
     );
   }
 
+  async getMessageLink(threadId: string, handle: string, context: AdapterContext) {
+    const scoped = await this.resolve(threadId, context);
+    if (!scoped) return (await this.fallback?.getMessageLink?.(threadId, handle, context)) ?? null;
+    return this.withSurface(
+      scoped.installation,
+      async (surface) =>
+        (await surface.getMessageLink?.(
+          scoped.threadId,
+          resolveInstallationHandle(scoped.installation, handle),
+          context,
+        )) ?? null,
+    );
+  }
+
+  async deleteMessage(threadId: string, handle: string, context: AdapterContext) {
+    const scoped = await this.resolve(threadId, context);
+    if (!scoped) return (await this.fallback?.deleteMessage?.(threadId, handle, context)) ?? false;
+    return this.withSurface(
+      scoped.installation,
+      async (surface) =>
+        (await surface.deleteMessage?.(
+          scoped.threadId,
+          resolveInstallationHandle(scoped.installation, handle),
+          context,
+        )) ?? false,
+    );
+  }
+
   private async resolve(threadId: string, context: AdapterContext) {
     const prefix = `${this.provider.provider}~`;
     if (!threadId.startsWith(prefix)) {
@@ -284,6 +312,13 @@ function unScopeHandle(installation: MessagingInstallation, handle: string): str
   const prefix = `${installation.workspaceId}:`;
   if (!handle.startsWith(prefix)) throw new Error("Messaging handle belongs to another workspace");
   return handle.slice(prefix.length);
+}
+/**
+ * A handle the caller stored: an inbound one carries its workspace, while a send returns the
+ * provider's own handle, which never holds a colon.
+ */
+function resolveInstallationHandle(installation: MessagingInstallation, handle: string): string {
+  return handle.includes(":") ? unScopeHandle(installation, handle) : handle;
 }
 /** A workspace user's address as inbound messages from that workspace carry it. */
 export function installationSenderAddress(workspaceId: string, userId: string): string {

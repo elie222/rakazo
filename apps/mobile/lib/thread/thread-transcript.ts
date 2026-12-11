@@ -6,12 +6,55 @@ import {
   projectMessageReactions,
   shouldShowBotSenderName,
 } from "@rakazo/core";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { MobileMessage } from "../api/mobile-types";
 import {
   applyLocalChoiceDismissals,
   hasVisibleMessagePresentation,
 } from "../messages/message-presentation";
+
+function equalValues(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (a instanceof Map || b instanceof Map) {
+    if (!(a instanceof Map) || !(b instanceof Map) || a.size !== b.size) return false;
+    for (const [key, value] of a) {
+      if (!b.has(key) || !equalValues(value, b.get(key))) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, index) => equalValues(item, b[index]))
+    );
+  }
+  const aObj = a as Record<string, unknown>;
+  const bObj = b as Record<string, unknown>;
+  const keys = Object.keys(aObj);
+  return (
+    keys.length === Object.keys(bObj).length &&
+    keys.every((key) => Object.hasOwn(bObj, key) && equalValues(aObj[key], bObj[key]))
+  );
+}
+
+function retainMap<K, V>(previous: Map<K, V>, next: Map<K, V>): Map<K, V> {
+  if (previous === next) return previous;
+  let same = previous.size === next.size;
+  const merged = new Map<K, V>();
+  for (const [key, value] of next) {
+    const prev = previous.get(key);
+    if (prev !== undefined && equalValues(prev, value)) {
+      merged.set(key, prev);
+    } else {
+      same = false;
+      merged.set(key, value);
+    }
+  }
+  return same ? previous : merged;
+}
 
 /**
  * What the chat draws from its messages: peer replies folded under their marker until expanded,
@@ -39,6 +82,10 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
     () => foldPeerReplies(messages ?? [], { includePeerReceipts: true }),
     [messages],
   );
+  const prevReactionsRef = useRef<ReturnType<typeof projectMessageReactions>["reactions"]>(
+    new Map(),
+  );
+  const prevMentionsRef = useRef<ReturnType<typeof projectBotMentions>["mentions"]>(new Map());
   const reactionView = useMemo(() => {
     const mentionView = projectBotMentions(
       expandPeerReplies(peerTranscript, expandedPeerMarkers)
@@ -54,9 +101,15 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
             hasVisibleMessagePresentation(message.blocks) || Boolean(message.replyQuotes?.length),
         ),
     );
+    const projected = projectMessageReactions(mentionView.visibleMessages);
+    const reactions = retainMap(prevReactionsRef.current, projected.reactions);
+    prevReactionsRef.current = reactions;
+    const mentions = retainMap(prevMentionsRef.current, mentionView.mentions);
+    prevMentionsRef.current = mentions;
     return {
-      ...projectMessageReactions(mentionView.visibleMessages),
-      mentions: mentionView.mentions,
+      ...projected,
+      reactions,
+      mentions,
       foldedInto: mentionView.foldedInto,
     };
   }, [dismissedChoiceQuestions, expandedPeerMarkers, peerTranscript]);
@@ -73,14 +126,16 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
     });
   }
 
-  const exchanges = useMemo(
-    () =>
-      peerExchangeLines({
-        ...peerTranscript,
-        messages: reactionView.visibleMessages,
-      }),
-    [peerTranscript, reactionView],
-  );
+  const prevExchangeLinesRef = useRef<ReturnType<typeof peerExchangeLines>["lines"]>(new Map());
+  const exchanges = useMemo(() => {
+    const next = peerExchangeLines({
+      ...peerTranscript,
+      messages: reactionView.visibleMessages,
+    });
+    const lines = retainMap(prevExchangeLinesRef.current, next.lines);
+    prevExchangeLinesRef.current = lines;
+    return lines === next.lines ? next : { ...next, lines };
+  }, [peerTranscript, reactionView]);
   const visibleMessages = useMemo(
     () =>
       reactionView.visibleMessages.filter(

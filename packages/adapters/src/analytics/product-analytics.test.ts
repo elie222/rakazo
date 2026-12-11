@@ -102,19 +102,32 @@ describe("content-free product analytics", () => {
     analytics.capture("internal-user-id", { name: "signed_in" });
     analytics.setPersonProperties("internal-user-id", { billingCustomerId: "cus_fixture" });
     analytics.setPersonProperties("internal-user-id", {
+      signupSurveyReason: "Automate inbox",
+      signupSurveySource: "YouTube",
+    });
+    analytics.setPersonProperties("internal-user-id", {});
+    analytics.setPersonProperties("internal-user-id", {
       billingCustomerId: "cus_fixture",
       email: "person@example.test",
     } as never);
     analytics.setPersonProperties("internal-user-id", { billingCustomerId: "person@example.test" });
     await analytics.flush();
-    const [event, set, ...rest] = JSON.parse(fetch.mock.calls[0]![1].body).batch;
+    const [event, setBilling, setSurvey, ...rest] = JSON.parse(fetch.mock.calls[0]![1].body).batch;
     expect(rest).toEqual([]);
-    expect(set).toMatchObject({
+    expect(setBilling).toMatchObject({
       event: "$set",
       distinct_id: event.distinct_id,
       properties: { $set: { billingCustomerId: "cus_fixture" }, $geoip_disable: true },
     });
-    expect(set.properties).not.toHaveProperty("$process_person_profile");
+    expect(setBilling.properties).not.toHaveProperty("$process_person_profile");
+    expect(setSurvey).toMatchObject({
+      event: "$set",
+      distinct_id: event.distinct_id,
+      properties: {
+        $set: { signupSurveyReason: "Automate inbox", signupSurveySource: "YouTube" },
+        $geoip_disable: true,
+      },
+    });
   });
 
   it("links a validated anonymous visitor id to the same pseudonymous person", async () => {

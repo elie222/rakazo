@@ -4,6 +4,7 @@ import {
   GraphileJobPublisher,
   machineCleanupRecords,
   PostgresRealtimeFanout,
+  RemoteDiskAgentHomeStore,
   RunJobPublisher,
   RunStarter,
   sandboxKindCapabilities,
@@ -76,6 +77,7 @@ async function deleteComputer(
   const jobs = new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), starter);
   useJobs?.(jobs);
   try {
+    const home = createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits);
     const sandbox = await createRunSandbox(env.sandboxProvider, {
       ...env.sandboxOptions,
       supervisorUrl: env.sandboxSupervisorUrl,
@@ -84,12 +86,13 @@ async function deleteComputer(
       prisma,
       secrets,
       unreferencedMachines: machineCleanupRecords(jobs),
+      remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
     });
     return await deleteUnusedComputer(
       {
         prisma,
         sandbox,
-        home: createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits),
+        home,
         dataDir: env.dataDir,
       },
       computer,

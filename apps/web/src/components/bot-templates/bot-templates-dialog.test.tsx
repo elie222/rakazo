@@ -19,9 +19,14 @@ vi.mock("../../lib/query/rpc", () => {
   const rpc = { bots, connections: { catalog: vi.fn(async () => []) } };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
 });
-vi.mock("@rakazo/chat-ui/web", () => ({
-  ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-}));
+vi.mock("@rakazo/chat-ui/web", async () => {
+  const { createContext } = await import("react");
+  return {
+    LinkFaviconsContext: createContext<unknown>(null),
+    RemoteImagesContext: createContext(false),
+    ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  };
+});
 vi.mock("@rakazo/ui-web", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -174,4 +179,18 @@ it("does not open a bot that arrives after the templates were closed", async () 
   expect(onOpenBot).not.toHaveBeenCalled();
   // The roster still on screen lists the new bot.
   await vi.waitFor(() => expect(bots.list).toHaveBeenCalledTimes(2));
+});
+
+it("shows the bot's description and each skill's description among what a template adds", async () => {
+  await render({
+    ...template,
+    description: "Sends the digest.",
+    skills: [{ name: "Digest", description: "Writes the digest.", body: "Skill steps." }],
+  });
+  const rows = [...container.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")];
+  await act(async () => rows[0]!.click());
+  expect(container.textContent).toContain("Sends the digest.");
+  await act(async () => rows[1]!.click());
+  expect(container.textContent).toContain("Writes the digest.");
+  expect(container.textContent).toContain("Skill steps.");
 });

@@ -30,6 +30,7 @@ import { BotAvatar } from "../bots/bot-avatar";
 import { GroupAvatar } from "../bots/group-avatar";
 import { NativeSymbol } from "../native/native-symbol";
 import { DragSafePressable } from "../ui/drag-safe-pressable";
+import { Chevron } from "../ui/row-accessories";
 import type { BotOrganizationUpdate } from "./bot-organize-modal";
 import { ChatTileMenu } from "./chat-tile-menu";
 import { createInboxStyles, INBOX_ROW } from "./inbox-styles";
@@ -207,12 +208,7 @@ export function SectionChevron({ collapsed }: { collapsed: boolean }) {
   const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
   return (
     <Animated.View style={style}>
-      <NativeSymbol
-        ios="chevron.right"
-        android="chevron-forward"
-        size={12}
-        color={native.tertiaryLabel}
-      />
+      <Chevron size={12} />
     </Animated.View>
   );
 }

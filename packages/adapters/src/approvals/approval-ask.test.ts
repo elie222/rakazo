@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { composioOutgoingDraft } from "../providers/integration/composio/composio-batch.js";
 import {
   approvalActionName,
   approvalDetailLength,
@@ -156,6 +157,38 @@ describe("buildApprovalAskBlock", () => {
         options,
       ),
     ).not.toHaveProperty("outgoingDraft");
+  });
+
+  it("drafts a public post or reply with no recipient and keeps other post options on the full card", () => {
+    const options = {
+      outgoingDraft: composioOutgoingDraft("TWITTER_CREATION_OF_A_POST"),
+      allowOutgoingDraft: true,
+    };
+    const post = (args: Record<string, unknown>) =>
+      buildApprovalAskBlock("effect", "TWITTER_CREATION_OF_A_POST", args, [], options);
+    expect(post({ text: "Launch day" })).toMatchObject({
+      outgoingDraft: { keys: { body: "text" }, values: { kind: "post", body: "Launch day" } },
+      actions: [
+        { id: "allow", label: "Post" },
+        { id: "deny", label: "Discard" },
+      ],
+    });
+    expect(post({ text: "Launch day" })).not.toHaveProperty("outgoingDraft.keys.replyTo");
+    expect(post({ text: "Launch day" })).not.toHaveProperty("outgoingDraft.replyLink");
+    expect(post({ text: "Thanks", reply_in_reply_to_tweet_id: "190" })).toMatchObject({
+      outgoingDraft: {
+        values: { kind: "post", replyTo: "190", body: "Thanks" },
+        replyLink: "https://x.com/i/web/status/190",
+      },
+    });
+    expect(post({ text: "Thanks", reply_in_reply_to_tweet_id: "1?x=/../" })).toHaveProperty(
+      "outgoingDraft.replyLink",
+      "https://x.com/i/web/status/1%3Fx%3D%2F..%2F",
+    );
+    expect(post({ text: "Look", quote_tweet_id: "190" })).not.toHaveProperty("outgoingDraft");
+    expect(post({ text: "Look", reply_in_reply_to_tweet_id: null })).not.toHaveProperty(
+      "outgoingDraft",
+    );
   });
 
   it("offers no Always allow on an approval that asks every time", () => {

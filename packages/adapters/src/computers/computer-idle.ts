@@ -29,6 +29,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { HomeSaveConflictError } from "../storage/home-object-store.js";
+import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
 import { EXECUTION_LEASE_MS, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
 import { postComputerNote, reportStuckComputer } from "./computer-notes.js";
@@ -46,12 +47,22 @@ import { BrowserStillRunningError } from "./screens/computer-screens.js";
 
 export const DEFAULT_SANDBOX_IDLE_MS = 10 * 60 * 1000;
 /**
+ * Routine-triggered wakes have no human in chat about to send a follow-up, so suspend them
+ * shortly after the routine finishes instead of waiting the full interactive idle timeout.
+ */
+const DEFAULT_ROUTINE_SANDBOX_IDLE_MS = 60 * 1000;
+/**
  * Default uptime cap for providers that bill while running. Background work and viewers
  * do not extend it; executing runs, active user control leases, and a working coding agent
  * defer suspension.
  * COMPUTER_MAX_ACTIVE_MS configures the limit; 0 disables it.
  */
 export const DEFAULT_COMPUTER_MAX_ACTIVE_MS = 2 * 60 * 60 * 1000;
+/**
+ * Background shell commands hold a billed computer awake without an active run or user viewer
+ * for at most this long. COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS configures it; 0 disables it.
+ */
+const DEFAULT_BACKGROUND_WORK_MAX_ACTIVE_MS = 30 * 60 * 1000;
 /**
  * How long a run waiting for takeover keeps a computer that does not bill while running awake
  * after asking, so the user can answer the push and finish a login, Duo, or CAPTCHA step on the
@@ -90,7 +101,7 @@ export const BACKGROUND_WORK_LAUNCH = [
 // --sweep removes only unheld markers after a successful scan, before returning holders.
 const LINUX_BACKGROUND_HOLDERS = [
   "linux_background_holders() {",
-  '  python3 - "$prefix" "$@" <<\'PY\'',
+  '  python3 -I - "$prefix" "$@" <<\'PY\'',
   "import errno",
   "import os",
   "import sys",
@@ -350,11 +361,34 @@ export function sandboxIdleMs(): number {
   return Number.isFinite(raw) && raw >= 30_000 ? raw : DEFAULT_SANDBOX_IDLE_MS;
 }
 
+function routineSandboxIdleMs(): number {
+  const idle = sandboxIdleMs();
+  const raw = Number(process.env.ROUTINE_SANDBOX_IDLE_MS ?? DEFAULT_ROUTINE_SANDBOX_IDLE_MS);
+  const routine = Number.isFinite(raw) && raw >= 30_000 ? raw : DEFAULT_ROUTINE_SANDBOX_IDLE_MS;
+  return Math.min(routine, idle);
+}
+
+export function routineSleepNotAfter(now = Date.now()): Date {
+  return new Date(now + routineSandboxIdleMs());
+}
+
 export function computerMaxActiveMs(): number {
   const raw = Number(process.env.COMPUTER_MAX_ACTIVE_MS?.trim() || DEFAULT_COMPUTER_MAX_ACTIVE_MS);
   return Number.isFinite(raw) && (raw === 0 || raw >= 60_000)
     ? raw
     : DEFAULT_COMPUTER_MAX_ACTIVE_MS;
+}
+
+function backgroundWorkMaxActiveMs(): number {
+  const maxActive = computerMaxActiveMs();
+  const configured = process.env.COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS?.trim();
+  if (maxActive === 0 && !configured) return 0;
+  const raw = Number(configured || DEFAULT_BACKGROUND_WORK_MAX_ACTIVE_MS);
+  const limit =
+    Number.isFinite(raw) && (raw === 0 || raw >= 60_000)
+      ? raw
+      : DEFAULT_BACKGROUND_WORK_MAX_ACTIVE_MS;
+  return limit > 0 && maxActive > 0 ? Math.min(limit, maxActive) : limit;
 }
 
 /**
@@ -408,6 +442,18 @@ function activeLimitReached(
       ? computerMaxActiveMs()
       : unbilledComputerMaxActiveMs();
   return limit > 0 && runningSince != null && Date.now() - runningSince.getTime() >= limit;
+}
+
+function backgroundWorkCapEndsAt(
+  sandbox: SandboxProvider,
+  ref: ComputerRef,
+  runningSince: Date | null | undefined,
+): Date | undefined {
+  if (sandboxKindCapabilities(ref.kind).runsOnUserMachine) return undefined;
+  if (sandbox.billsWhileRunning?.(ref) !== true) return undefined;
+  const limit = backgroundWorkMaxActiveMs();
+  if (limit <= 0 || runningSince == null) return undefined;
+  return new Date(runningSince.getTime() + limit);
 }
 
 export async function touchRunningComputer(
@@ -491,9 +537,14 @@ export async function sleepComputerIfIdle(
     const run = await findComputerHoldingRun(deps.prisma, holder, activeControl && !limitReached);
     if (run) return run.status === "waiting_takeover" ? "takeover" : "computer_run";
   };
+  const backgroundWorkCap = activeControl
+    ? undefined
+    : backgroundWorkCapEndsAt(deps.sandbox, ref, computer.runningSince);
+  const backgroundWorkLimited =
+    limitReached || (backgroundWorkCap != null && Date.now() >= backgroundWorkCap.getTime());
   const backgroundHold = async (): Promise<SleepHold | undefined> => {
     if (allowanceUsed) return;
-    if (!limitReached) {
+    if (!backgroundWorkLimited) {
       const work = await inspectBackgroundWork(deps.sandbox, ref, ctx, computerId);
       if (work !== "idle") return work === "active" ? "background_work" : "background_work_unknown";
     }
@@ -523,8 +574,13 @@ export async function sleepComputerIfIdle(
   const hold = holdingRun ?? (takeoverHeldUntil ? "takeover" : await backgroundHold());
   if (hold) {
     logHold(hold, "before_checkpoint");
-    // Recheck when the takeover grace ends so the computer sleeps on time.
-    scheduleComputerSleep(deps.jobs, computerId, takeoverHeldUntil ?? undefined);
+    // Recheck when the takeover grace or background-work cap ends so the computer sleeps on time.
+    const nextCheckBefore =
+      takeoverHeldUntil ??
+      (hold === "background_work" || hold === "background_work_unknown"
+        ? backgroundWorkCap
+        : undefined);
+    scheduleComputerSleep(deps.jobs, computerId, nextCheckBefore);
     await sendHeldHeartbeat(deps.sandbox, ref);
     return;
   }
@@ -769,6 +825,7 @@ async function suspendStoppedComputer(
   deps: {
     prisma: PrismaClient;
     sandbox: SandboxProvider;
+    home: AgentHomeStore;
     events: ThreadEvents;
     jobs: JobPublisher;
   },
@@ -780,6 +837,13 @@ async function suspendStoppedComputer(
   if (!deps.sandbox.isStopped || !savedAt) return false;
   if (!(await deps.sandbox.isStopped(ref, ctx).catch(() => false))) return false;
   if (await changedSinceSave(deps.prisma, computer, savedAt)) return false;
+  const remoteDiskHome = deps.home instanceof RemoteDiskAgentHomeStore ? deps.home : undefined;
+  // A provider-stopped VM that still holds an active remote-disk mount token never ran
+  // `archil unmount`; skip the fast path so idle stop wakes it, flushes buffered writes,
+  // unmounts cleanly, and revokes the token.
+  if (remoteDiskHome && (await remoteDiskHome.loadDisk(computer.homeKey))?.mountTokenId) {
+    return false;
+  }
   const suspended = await deps.prisma.computer.updateMany({
     where: {
       id: computer.id,

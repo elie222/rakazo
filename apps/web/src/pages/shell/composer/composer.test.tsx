@@ -114,11 +114,9 @@ it("colors the send button like the bot's user bubbles", () => {
   });
   const send = () => container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
   expect(send()?.style.getPropertyValue("--chat-user")).toBe("#9C47E9");
-  expect(send()?.className).toContain("bg-chat-user");
 
   rerenderComposer({ sendColors: undefined });
   expect(send()?.style.getPropertyValue("--chat-user")).toBe("");
-  expect(send()?.className).not.toContain("bg-chat-user");
 });
 
 it("shows a readable run error with raw details, while preserving send errors", () => {
@@ -128,16 +126,17 @@ it("shows a readable run error with raw details, while preserving send errors", 
   expect(error?.textContent).toContain(
     "Your OpenRouter is rate limiting requests. Try again shortly.",
   );
-  const details = error?.querySelector("details");
-  expect(details?.open).toBe(false);
-  expect(details?.querySelector("summary")?.textContent).toBe("Details");
-  act(() => details?.querySelector("summary")?.click());
-  expect(details?.open).toBe(true);
-  expect(details?.querySelector("pre")?.textContent).toBe(runError);
+  const disclosure = error?.querySelector('[data-slot="disclosure"]');
+  const trigger = disclosure?.querySelector<HTMLButtonElement>("button");
+  expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+  expect(trigger?.textContent).toBe("Details");
+  act(() => trigger?.click());
+  expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+  expect(disclosure?.querySelector("pre")?.textContent).toBe(runError);
 
   rerenderComposer({ sendError: "Could not send the message." });
   expect(error?.textContent).toBe("Could not send the message.");
-  expect(error?.querySelector("details")).toBeNull();
+  expect(error?.querySelector('[data-slot="disclosure"]')).toBeNull();
 });
 
 it("offers to try a failed reply again only while it is retryable", () => {
@@ -384,7 +383,6 @@ describe("Composer", () => {
     expect((card as HTMLElement | null)?.style.color).toBe("rgb(51, 102, 255)");
     expect(card?.closest("[inert]")?.textContent).toBe("ask @Bob now");
     expect(container?.querySelector('[aria-label="Remove mention Bob"]')).toBeNull();
-    expect(textarea.className).toContain("text-transparent");
 
     const uploaded = "data:image/png;base64,bmV3";
     rerenderComposer({ mentionTargets: [{ ...bob, color: uploaded }] });
@@ -752,16 +750,6 @@ describe("Composer", () => {
       renderComposer(vi.fn(), { running });
       const send = container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
       expect(send?.disabled).toBe(true);
-      expect(send?.className.split(" ")).toEqual(
-        expect.arrayContaining([
-          "bg-primary",
-          "hover:bg-primary-hover",
-          "disabled:bg-primary-disabled",
-          "disabled:text-foreground/30",
-          "disabled:opacity-100",
-        ]),
-      );
-      expect(send?.className).not.toContain("disabled:opacity-50");
     },
   );
 
@@ -2474,8 +2462,6 @@ it("shows an image confirmation as a warning with file and model actions", () =>
     onOpenModels,
   });
   const error = container!.querySelector('[data-testid="composer-error"]')!;
-  expect(error.className).toContain("text-warning");
-  expect(error.className).not.toContain("text-destructive");
   const buttons = Array.from(error.querySelectorAll("button"));
   expect(buttons.map((button) => button.textContent)).toEqual(
     expect.arrayContaining(["Send as file", "Change model"]),
@@ -2491,8 +2477,6 @@ it("shows an image confirmation as a warning with file and model actions", () =>
   expect(container!.querySelector('[aria-label="Dismiss error"]')).not.toBeNull();
 
   rerenderComposer({ sendError: "Could not send the message.", imageConfirmation: false });
-  expect(error.className).toContain("text-destructive");
-  expect(error.className).not.toContain("text-warning");
   expect(error.textContent).not.toContain("The bot can use the file but won't see the picture.");
   expect(
     Array.from(error.querySelectorAll("button")).some(

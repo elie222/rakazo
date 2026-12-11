@@ -448,7 +448,7 @@ describe("bot profile menu actions", () => {
             finish = () => (fails ? reject(new Error("offline")) : resolve([]));
           }),
       );
-      action("Delete…").onPress();
+      action("Delete").onPress();
       await act(async () => root.render(null));
       finish();
       await flush();
@@ -463,17 +463,17 @@ describe("bot profile menu actions", () => {
       finish = deferred<unknown[]>();
       return finish.promise;
     });
-    action("Delete…").onPress();
-    action("Delete…").onPress();
+    action("Delete").onPress();
+    action("Delete").onPress();
     await flush();
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
     finish.resolve([]);
     await flush();
-    action("Delete…").onPress();
+    action("Delete").onPress();
     expect(mocks.alert).toHaveBeenCalledTimes(1);
     alertButton(0, "Cancel").onPress!();
     mocks.rpc.mockResolvedValueOnce([]);
-    action("Delete…").onPress();
+    action("Delete").onPress();
     await flush();
     expect(mocks.alert).toHaveBeenCalledTimes(2);
   });
@@ -500,7 +500,7 @@ describe("bot profile menu actions", () => {
               finish = () => resolve({ ok: true, removedGroupIds: ["removed-group"] });
             }),
         );
-      action("Delete…").onPress();
+      action("Delete").onPress();
       await flush();
       alertButton(0, "Keep memories").onPress!();
       expect(mocks.rpc).toHaveBeenLastCalledWith(
@@ -528,7 +528,7 @@ describe("bot profile menu actions", () => {
     const { listener, stop } = listenForArchiveChanges();
     const action = renderActions();
     mocks.rpc.mockResolvedValueOnce([]).mockResolvedValueOnce({});
-    action("Delete…").onPress();
+    action("Delete").onPress();
     await flush();
     expect(listener).not.toHaveBeenCalled();
     alertButton(0, "Keep memories").onPress!();
