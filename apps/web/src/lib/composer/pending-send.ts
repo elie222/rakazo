@@ -23,7 +23,8 @@ export function isPendingSendMessage(message: Pick<ThreadMessage, "id">) {
   return message.id.startsWith(PENDING_ID_PREFIX);
 }
 
-function messageText(message: ThreadMessage) {
+/** The text a message shows, without its other blocks. */
+export function messageText(message: Pick<ThreadMessage, "blocks">) {
   return message.blocks
     .map((block) => (block.kind === "text" ? block.text : ""))
     .join("")
