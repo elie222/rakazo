@@ -49,7 +49,7 @@ import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "./context.js";
 
 async function reconcileConnections(
-  { prisma, analytics }: Pick<RouterDeps, "prisma" | "analytics">,
+  { prisma, analytics, events }: Pick<RouterDeps, "prisma" | "analytics" | "events">,
   owner: Pick<Actor, "spaceId" | "userId">,
   connectorId: string,
   connectedProviders: string[],
@@ -154,6 +154,12 @@ async function reconcileConnections(
     await recordSecurityEvent(connectionCreatedEvent("connections.catalog", id, owner));
     const row = rows.find((candidate) => candidate.id === id);
     if (row) recordToolConnected(analytics, owner.userId, row);
+  }
+  if (connectedIds.length > 0 && events?.publishSpaceChange) {
+    void bestEffort(
+      "publish reconciled connection change",
+      events.publishSpaceChange(owner.spaceId, "integrations"),
+    );
   }
 }
 

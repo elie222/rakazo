@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
 import { useState } from "react";
 import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
+import { isOnboardingChecklistIncomplete } from "../../lib/query/space-changes";
 
 const DISMISSED_PREFIX = "rakazo:onboarding-checklist-dismissed:";
 const COLLAPSED_PREFIX = "rakazo:onboarding-checklist-collapsed:";
@@ -56,8 +57,10 @@ export function OnboardingChecklist({
     ...queries.onboarding.checklist.queryOptions(),
     enabled: !dismissed,
     staleTime: 30_000,
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
+    refetchOnWindowFocus: (query) =>
+      isOnboardingChecklistIncomplete(query.state.data) ? "always" : false,
+    refetchOnReconnect: (query) =>
+      isOnboardingChecklistIncomplete(query.state.data) ? "always" : false,
   });
 
   const data = checklist.data;

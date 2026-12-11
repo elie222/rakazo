@@ -5,9 +5,11 @@ import {
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  connectionIn,
   grantOnboardingReward,
   isOnboardingRewardBillingEligible,
   onboardingRewardSource,
+  personalOrOrganizationItemIn,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
@@ -58,13 +60,45 @@ export async function getOnboardingChecklist(
     };
   }
 
-  const [firstMessage, connectedApp, routine, botCount] = await Promise.all([
+  const [
+    firstMessage,
+    connectedConnection,
+    connectedCapability,
+    connectedMcpServer,
+    connectedMessagingIdentity,
+    connectedMessagingInstallation,
+    routine,
+    botCount,
+  ] = await Promise.all([
     deps.prisma.message.findFirst({
       where: { role: "user", authorUserId: actor.userId, thread: { spaceId: actor.spaceId } },
       select: { id: true },
     }),
     deps.prisma.connection.findFirst({
-      where: { spaceId: actor.spaceId, userId: actor.userId, status: "connected" },
+      where: { ...connectionIn(actor), status: "connected" },
+      select: { id: true },
+    }),
+    deps.prisma.capabilityInstall.findFirst({
+      where: {
+        ...personalOrOrganizationItemIn(actor),
+        kind: { in: ["mcp", "api", "graphql", "connection"] },
+      },
+      select: { id: true },
+    }),
+    deps.prisma.mcpServer.findFirst({
+      where: {
+        ...personalOrOrganizationItemIn(actor),
+        enabled: true,
+        OR: [{ secretId: { not: null } }, { oauthSessions: { none: {} } }],
+      },
+      select: { id: true },
+    }),
+    deps.prisma.messagingIdentity.findFirst({
+      where: { spaceId: actor.spaceId, userId: actor.userId },
+      select: { id: true },
+    }),
+    deps.prisma.messagingInstallation.findFirst({
+      where: { spaceId: actor.spaceId },
       select: { id: true },
     }),
     deps.prisma.routine.findFirst({
@@ -75,6 +109,13 @@ export async function getOnboardingChecklist(
       where: { spaceId: actor.spaceId, userId: actor.userId },
     }),
   ]);
+  const connectedApp = Boolean(
+    connectedConnection ||
+      connectedCapability ||
+      connectedMcpServer ||
+      connectedMessagingIdentity ||
+      connectedMessagingInstallation,
+  );
 
   const organizationId = space?.organizationId ?? null;
   const creditsEnabled = Boolean(

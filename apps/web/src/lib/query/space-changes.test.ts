@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 
 vi.mock("./query", () => ({ queryClient: new QueryClient() }));
 
-import { isReadChangeKind, spaceChanged } from "./space-changes";
+import { isReadChangeKind, refreshOnboardingChecklist, spaceChanged } from "./space-changes";
 
 const key = (...procedure: string[]) => [
   ["user:user-1", "space:space-1", ...procedure],
@@ -173,4 +173,36 @@ it("does not cancel an unobserved routine read owned by chat synchronization", a
   first.resolve(["updated routine"]);
   expect(await result).toEqual({ data: ["updated routine"] });
   client.clear();
+});
+
+it("invalidates an incomplete onboarding checklist on app, capability, and roster changes only", async () => {
+  const client = new QueryClient();
+  const incomplete = key("onboarding", "checklist");
+  client.setQueryData(incomplete, {
+    eligible: true,
+    creditsEnabled: false,
+    totalRewardCents: 0,
+    earnedRewardCents: 0,
+    steps: [
+      { id: "first_message", completed: true, rewardCents: 0 },
+      { id: "connect_app", completed: false, rewardCents: 0 },
+    ],
+  });
+
+  await spaceChanged("capabilities", client);
+  expect(client.getQueryState(incomplete)?.isInvalidated).toBe(true);
+
+  client.setQueryData(incomplete, {
+    eligible: true,
+    creditsEnabled: false,
+    totalRewardCents: 0,
+    earnedRewardCents: 0,
+    steps: [
+      { id: "first_message", completed: true, rewardCents: 0 },
+      { id: "connect_app", completed: true, rewardCents: 0 },
+    ],
+  });
+  await spaceChanged("integrations", client);
+  await refreshOnboardingChecklist(client);
+  expect(client.getQueryState(incomplete)?.isInvalidated).toBe(false);
 });
