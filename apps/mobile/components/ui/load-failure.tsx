@@ -1,17 +1,40 @@
 import { useLingui } from "@lingui/react/macro";
+import type { StyleProp, ViewStyle } from "react-native";
 import { Text, View } from "react-native";
-import { mobileTokens } from "../../lib/appearance/appearance";
+import { useMobileTokens } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 
-/** A failed first load of a settings screen, with the way to try it again. */
-export function LoadFailure({ message, onRetry }: { message: string; onRetry: () => void }) {
+/** A failed load with the way to try it again. */
+export function LoadFailure({
+  message,
+  onRetry,
+  actionLabel,
+  centered = false,
+  style,
+}: {
+  message: string;
+  onRetry: () => void;
+  actionLabel?: string;
+  centered?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
   const { t } = useLingui();
+  const tokens = useMobileTokens();
   return (
-    <View style={{ gap: 8 }}>
-      <Text accessibilityRole="alert" style={{ color: mobileTokens().destructive, fontSize: 14 }}>
+    <View style={[{ gap: 8 }, centered && { alignItems: "center" }, style]}>
+      <Text
+        accessibilityRole="alert"
+        style={[{ color: tokens.destructive, fontSize: 14 }, centered && { textAlign: "center" }]}
+      >
         {message}
       </Text>
-      <NativeActionButton label={t`Retry`} fill={false} prominence="secondary" onPress={onRetry} />
+      <NativeActionButton
+        label={actionLabel ?? t`Retry`}
+        fill={false}
+        prominence="secondary"
+        style={centered ? { alignSelf: "center" } : undefined}
+        onPress={onRetry}
+      />
     </View>
   );
 }

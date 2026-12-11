@@ -15,6 +15,7 @@ import type { LabFeature } from "@rakazo/contracts";
 import {
   attachmentCountFromEnv,
   availableChatApps,
+  mcpSourcePresetsFor,
   messagingProviderName,
   phoneCallSettings,
   uploadSizeFromEnv,
@@ -26,10 +27,12 @@ import {
   createChatHistoryPruner,
   createRetentionPruner,
   createSecurityEventPruner,
+  pruneRoutineItems,
   securityEventRetentionDays,
 } from "@rakazo/db";
 import { cliModelRuntime } from "../../cli-models/runtime.js";
 import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js";
+import { browserEgressRouteIssuer } from "../../computers/browser-egress-run.js";
 import { createIdleComputerSweeper } from "../../computers/computer-idle.js";
 import { reconcileComputerUpdates } from "../../computers/computer-update.js";
 import { createConnectorStack } from "../../integrations/connector-registry.js";
@@ -39,6 +42,11 @@ import { IntegrationProviderSettings } from "../../integrations/integration-prov
 import { McpEventClient } from "../../mcp/events/event-client.js";
 import { McpConnector, mcpStdioOptionsFromEnv } from "../../mcp/mcp-connector.js";
 import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
+import type { McpOAuthDefaultClients } from "../../mcp/mcp-oauth-default-clients.js";
+import {
+  McpOAuthDefaultClientSettings,
+  parseMcpOAuthDefaultClients,
+} from "../../mcp/mcp-oauth-default-clients.js";
 import { reconcileMediaVideos } from "../../media/media-video-poll.js";
 import { createMessagingContextLoader } from "../../messaging/messaging-context.js";
 import { MessagingDelivery } from "../../messaging/messaging-delivery.js";
@@ -106,6 +114,8 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanE
   mcpStdioAllowedCommands: string[];
   mcpStdio: ReturnType<typeof mcpStdioOptionsFromEnv>;
   mcpAllowPrivateEndpoint: boolean;
+  /** Clients registered for every user, keyed by authorization server (MCP_OAUTH_DEFAULT_CLIENTS). */
+  mcpOAuthDefaultClients: McpOAuthDefaultClients;
   deploymentLabs: LabFeature[];
   phoneCallsEnabled: boolean;
   phoneCallRingSeconds: number;
@@ -142,6 +152,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
       .filter(Boolean),
     mcpStdio: mcpStdioOptionsFromEnv(source),
     mcpAllowPrivateEndpoint: source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
+    mcpOAuthDefaultClients: parseMcpOAuthDefaultClients(source.MCP_OAUTH_DEFAULT_CLIENTS),
     pipedreamClientId: source.PIPEDREAM_CLIENT_ID,
     pipedreamClientSecret: source.PIPEDREAM_CLIENT_SECRET,
     pipedreamProjectId: source.PIPEDREAM_PROJECT_ID,
@@ -179,12 +190,18 @@ export function createConnectorRuntime(
 ) {
   const { prisma, secrets } = deps;
   const { network, composio } = overrides;
+  const mcpOAuthDefaults = new McpOAuthDefaultClientSettings(
+    prisma,
+    secrets,
+    env.mcpOAuthDefaultClients,
+  );
   const mcpOAuth = new McpOAuthBroker(
     prisma,
     secrets,
     network,
     env.mcpAllowPrivateEndpoint,
     deps.jobs,
+    mcpOAuthDefaults,
   );
   const mcp = new McpConnector(
     prisma,
@@ -244,6 +261,7 @@ export function createConnectorRuntime(
   });
   return {
     mcpOAuth,
+    mcpOAuthDefaults,
     mcp,
     mcpEvents,
     pipedream,
@@ -258,6 +276,7 @@ export function createConnectorRuntime(
 export type ConnectorRuntime = ReturnType<typeof createConnectorRuntime>;
 
 type SetByRunRuntime =
+  | "browserEgress"
   | "connector"
   | "connectors"
   | "mcpEvents"
@@ -342,10 +361,18 @@ export function createRunRuntime(
   const executor = createRunExecutor({
     ...executorDeps,
     runtime,
+    browserEgress: browserEgressRouteIssuer(
+      deps.prisma,
+      deps.userDevices,
+      env.webOrigin,
+      env.encryptionKey,
+    ),
     maxUploadSizeBytes: env.maxUploadSizeBytes,
     maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
     connector: connectors.stack.connector,
     connectors: connectors.stack.connector,
+    mcpSourcePresets: async () =>
+      mcpSourcePresetsFor(env.webOrigin, await connectors.integrationSettings.configuredIds()),
     mcpEvents: connectors.mcpEvents,
     userCloudAgents: connectors.userCloudAgents,
     listConnectedPlugins: (userId) => connectors.integrationSettings.listConnectedPlugins(userId),
@@ -368,6 +395,7 @@ export function createRunRuntime(
     messaging: messaging
       ? {
           ...createMessagingContextLoader(deps.prisma),
+          surface: messaging,
           chatApps: () =>
             availableChatApps(
               messaging.platforms().map((platform) => platform.provider),
@@ -391,6 +419,7 @@ export function createRunRuntime(
     prisma: deps.prisma,
     sandbox: deps.sandbox,
     home: deps.home,
+    dataDir: env.dataDir,
     artifacts: deps.artifacts,
     jobs: deps.jobs,
     events: deps.events,
@@ -409,6 +438,7 @@ export function createRunRuntime(
     userCloudAgents: connectors.userCloudAgents,
     paymentWallet: deps.paymentWallet,
     mediaGeneration: deps.mediaGeneration,
+    phoneCalls: deps.phoneCalls,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
     lifecycleEmail,
     meetingWork,
@@ -479,10 +509,19 @@ export function createRunReconciler(
     ),
     reconcileAuditLog: createAuditLogReconciler(prisma, auditLogConfig()),
     reconcileChatHistoryRetention:
-      chatHistoryDays === null ? undefined : createChatHistoryPruner(prisma, chatHistoryDays),
+      chatHistoryDays === null
+        ? undefined
+        : createChatHistoryPruner(prisma, chatHistoryDays, {
+            onPinsRemoved: (spaceId) => deps.events.publishSpaceChange?.(spaceId, "messagePins"),
+          }),
     reconcileNativeCalendarRetention: createRetentionPruner(
       "native_calendar_requests",
       (now) => pruneExpiredNativeCalendarRequests(prisma, now),
+      { intervalMs: 60_000 },
+    ),
+    reconcileRoutineItemRetention: createRetentionPruner(
+      "routine_items",
+      (now) => pruneRoutineItems(prisma, now),
       { intervalMs: 60_000 },
     ),
     reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),

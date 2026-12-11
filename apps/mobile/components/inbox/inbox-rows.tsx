@@ -30,6 +30,7 @@ import { BotAvatar } from "../bots/bot-avatar";
 import { GroupAvatar } from "../bots/group-avatar";
 import { NativeSymbol } from "../native/native-symbol";
 import { DragSafePressable } from "../ui/drag-safe-pressable";
+import { Chevron } from "../ui/row-accessories";
 import type { BotOrganizationUpdate } from "./bot-organize-modal";
 import { ChatTileMenu, PinnedTileLayout } from "./chat-tile-menu";
 import { createInboxStyles, INBOX_ROW } from "./inbox-styles";
@@ -207,12 +208,7 @@ export function SectionChevron({ collapsed }: { collapsed: boolean }) {
   const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
   return (
     <Animated.View style={style}>
-      <NativeSymbol
-        ios="chevron.right"
-        android="chevron-forward"
-        size={12}
-        color={native.tertiaryLabel}
-      />
+      <Chevron size={12} />
     </Animated.View>
   );
 }
@@ -245,7 +241,7 @@ export const PinnedTiles = memo(function PinnedTiles({
   /** The sections of the chat's space, which its menu can move it between. */
   sectionsOf: (spaceId: string | undefined) => readonly MobileBotSection[];
 } & Omit<RowMenuProps, "sections">) {
-  const { i18n } = useLingui();
+  const { i18n, t } = useLingui();
   const styles = useThemedStyles(createInboxStyles);
   const selectedId = useContext(SelectedChatContext);
   return (
@@ -259,7 +255,7 @@ export const PinnedTiles = memo(function PinnedTiles({
             chat.kind === "bot"
               ? { kind: chat.kind, chat: chat.bot }
               : { kind: chat.kind, chat: chat.group };
-          const { id, name } = target.chat;
+          const { id, name, unread } = target.chat;
           const actions = inboxRowActionList(target.chat);
           const runAction = (action: InboxRowAction) =>
             chat.kind === "bot" ? onBotAction(action, chat.bot) : onGroupAction(action, chat.group);
@@ -271,7 +267,7 @@ export const PinnedTiles = memo(function PinnedTiles({
           return (
             <ChatTileMenu
               key={`${chat.kind}-${id}`}
-              unread={target.chat.unread}
+              unread={unread}
               pinned
               notifyOnFinish={chat.kind === "bot" ? chat.bot.notifyOnFinish : undefined}
               sectionId={target.chat.sectionId}
@@ -298,7 +294,7 @@ export const PinnedTiles = memo(function PinnedTiles({
             >
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={name}
+                accessibilityLabel={unread ? [name, t`unread`].join(", ") : name}
                 accessibilityState={{ selected: selectedId === id }}
                 accessibilityActions={actions.map((action) => ({
                   name: action,
@@ -332,7 +328,12 @@ export const PinnedTiles = memo(function PinnedTiles({
                 ) : (
                   <GroupAvatar members={chat.group.members} size={avatarSize} />
                 )}
-                <PinnedName chat={chat} name={name} />
+                <View style={styles.pinnedNameRow}>
+                  {unread ? <View accessibilityElementsHidden style={styles.unreadDot} /> : null}
+                  <Text style={[styles.pinnedName, unread && styles.pinnedUnread]} numberOfLines={1}>
+                    {name}
+                  </Text>
+                </View>
               </Pressable>
             </ChatTileMenu>
           );
@@ -341,15 +342,6 @@ export const PinnedTiles = memo(function PinnedTiles({
     />
   );
 });
-function PinnedName({ chat, name }: { chat: PinnedChat; name: string }) {
-  const styles = useThemedStyles(createInboxStyles);
-  const marked = chat.kind === "bot" ? chat.bot.unread : chat.group.unread;
-  return (
-    <Text style={[styles.pinnedName, marked && styles.pinnedUnread]} numberOfLines={1}>
-      {name}
-    </Text>
-  );
-}
 
 const PINNED_AVATAR_MAX = 120;
 

@@ -1,11 +1,15 @@
 import type { Messages } from "@lingui/core";
 import { i18n } from "@lingui/core";
+import { compileMessage } from "@lingui/message-utils/compileMessage";
+import { messages as ar } from "@rakazo/i18n/locales/ar/messages.po";
 import { messages as de } from "@rakazo/i18n/locales/de/messages.po";
 import { messages as en } from "@rakazo/i18n/locales/en/messages.po";
 import { messages as es } from "@rakazo/i18n/locales/es/messages.po";
 import { messages as fr } from "@rakazo/i18n/locales/fr/messages.po";
 import { messages as he } from "@rakazo/i18n/locales/he/messages.po";
 import { messages as hi } from "@rakazo/i18n/locales/hi/messages.po";
+import { messages as id } from "@rakazo/i18n/locales/id/messages.po";
+import { messages as it } from "@rakazo/i18n/locales/it/messages.po";
 import { messages as ja } from "@rakazo/i18n/locales/ja/messages.po";
 import { messages as ko } from "@rakazo/i18n/locales/ko/messages.po";
 import { messages as nl } from "@rakazo/i18n/locales/nl/messages.po";
@@ -14,6 +18,7 @@ import { messages as ptBR } from "@rakazo/i18n/locales/pt-BR/messages.po";
 import { messages as ru } from "@rakazo/i18n/locales/ru/messages.po";
 import { messages as th } from "@rakazo/i18n/locales/th/messages.po";
 import { messages as tr } from "@rakazo/i18n/locales/tr/messages.po";
+import { messages as uk } from "@rakazo/i18n/locales/uk/messages.po";
 import { messages as vi } from "@rakazo/i18n/locales/vi/messages.po";
 import { messages as zhCN } from "@rakazo/i18n/locales/zh-CN/messages.po";
 import { messages as zhTW } from "@rakazo/i18n/locales/zh-TW/messages.po";
@@ -23,28 +28,71 @@ import { installPluralRules } from "./plural-rules";
 import type { UiLocale } from "./ui-locale";
 import { htmlLangForLocale, resolveUiLocale, UI_LOCALE_STORAGE_KEY } from "./ui-locale";
 
-const catalogs: Record<UiLocale, Messages> = {
-  en,
-  "zh-CN": zhCN,
-  "zh-TW": zhTW,
-  ru,
-  de,
-  nl,
-  ja,
-  es,
-  pl,
-  fr,
-  he,
-  hi,
-  ko,
-  "pt-BR": ptBR,
-  tr,
-  th,
-  vi,
-};
+const loadedCatalogs = new Set<UiLocale>(["en"]);
+
+/**
+ * Resolve each non-English catalog inside a branch so Metro's inlineRequires defers evaluating
+ * unused locale modules and Lingui only loads the active language on cold start.
+ */
+function catalogFor(locale: UiLocale): Messages {
+  switch (locale) {
+    case "ar":
+      return ar;
+    case "de":
+      return de;
+    case "es":
+      return es;
+    case "fr":
+      return fr;
+    case "he":
+      return he;
+    case "hi":
+      return hi;
+    case "id":
+      return id;
+    case "it":
+      return it;
+    case "ja":
+      return ja;
+    case "ko":
+      return ko;
+    case "nl":
+      return nl;
+    case "pl":
+      return pl;
+    case "pt-BR":
+      return ptBR;
+    case "ru":
+      return ru;
+    case "th":
+      return th;
+    case "tr":
+      return tr;
+    case "uk":
+      return uk;
+    case "vi":
+      return vi;
+    case "zh-CN":
+      return zhCN;
+    case "zh-TW":
+      return zhTW;
+    case "en":
+      return en;
+  }
+}
+
+function ensureCatalogLoaded(locale: UiLocale): void {
+  if (loadedCatalogs.has(locale)) return;
+  i18n.load(locale, catalogFor(locale));
+  loadedCatalogs.add(locale);
+}
 
 installPluralRules();
-i18n.load(catalogs);
+// Lingui compiles messages at runtime only outside production. Release builds need it too: a
+// string the catalogs do not list yet falls back to its English source, which would otherwise show
+// its placeholders ("{used} of {limit} used") instead of the values.
+i18n.setMessagesCompiler(compileMessage);
+i18n.load("en", en);
 i18n.activate("en");
 
 let activeLocale: UiLocale = "en";
@@ -123,6 +171,7 @@ export function useUiLocale(): UiLocale {
 }
 
 export function activateUiLocale(locale: UiLocale): UiLocale {
+  ensureCatalogLoaded(locale);
   activeLocale = locale;
   i18n.activate(locale);
   emit();
@@ -206,6 +255,7 @@ export async function setUiLocale(locale: UiLocale): Promise<UiLocale> {
 
 /** Test-only: set the in-memory locale without I/O. */
 export function resetI18nForTests(locale: UiLocale = "en"): void {
+  ensureCatalogLoaded(locale);
   activeLocale = locale;
   deviceDateFormat = NO_DEVICE_DATE_FORMAT;
   i18n.activate(locale);

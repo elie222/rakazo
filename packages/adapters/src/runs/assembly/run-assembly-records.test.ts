@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { connectRun } from "./run-assembly-records.js";
+import { connectRun, tracksRoutineItemsIn } from "./run-assembly-records.js";
 
 type ConnectRunInput = Parameters<typeof connectRun>;
 
@@ -42,5 +42,25 @@ describe("connecting a run", () => {
     } finally {
       process.off("unhandledRejection", unhandled);
     }
+  });
+});
+
+describe("where a routine tracks items", () => {
+  const chat = { botId: null, memberBotId: null, groupId: null, externalConversationId: null };
+
+  it("tracks in the bot's shared chat and in a member's private chat with it", () => {
+    expect(tracksRoutineItemsIn({ ...chat, botId: "bot-1" }, "bot-1")).toBe(true);
+    expect(tracksRoutineItemsIn({ ...chat, memberBotId: "bot-1" }, "bot-1")).toBe(true);
+  });
+
+  it("does not track in another bot's chat, a group or an outside conversation", () => {
+    expect(tracksRoutineItemsIn({ ...chat, memberBotId: "bot-2" }, "bot-1")).toBe(false);
+    expect(tracksRoutineItemsIn({ ...chat, groupId: "group-1" }, "bot-1")).toBe(false);
+    expect(
+      tracksRoutineItemsIn(
+        { ...chat, botId: "bot-1", externalConversationId: "team-chat" },
+        "bot-1",
+      ),
+    ).toBe(false);
   });
 });

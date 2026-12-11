@@ -28,6 +28,8 @@ const MAX_GRANTS = 50;
 const MAX_REVIEWER_COMMENTS_PER_HOUR = 30;
 
 type Db = Prisma.TransactionClient;
+/** Who reads a page: access depends on the account and Space alone. */
+type Viewer = Pick<Actor, "userId" | "spaceId">;
 type Dependencies = { prisma: PrismaClient; events: ThreadEvents };
 
 const grantWhere = (userId: string): Prisma.PageGrantWhereInput => ({
@@ -40,7 +42,7 @@ const reviewWhere = (userId: string): Prisma.PageWhereInput => ({
   grants: { some: grantWhere(userId) },
 });
 
-async function reviewAccess(db: Db, actor: Actor, pageId: string, ownerOnly = false) {
+async function reviewAccess(db: Db, actor: Viewer, pageId: string, ownerOnly = false) {
   const { userId, spaceId } = actor;
   const owner = pageOwnerWhere(actor);
   const page = await db.page.findFirst({
@@ -71,7 +73,7 @@ type Access = Awaited<ReturnType<typeof reviewAccess>>;
 
 export function readPageReview<T>(
   prisma: PrismaClient,
-  actor: Actor,
+  actor: Viewer,
   pageId: string,
   work: (tx: Db, access: Access) => Promise<T>,
   ownerOnly = false,

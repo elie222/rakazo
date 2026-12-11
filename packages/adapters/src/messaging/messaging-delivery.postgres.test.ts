@@ -16,12 +16,9 @@ import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
 import { MessagingSendError } from "./chat-sdk-surface.js";
-import type { OutboundLane } from "./messaging-delivery.js";
-import {
-  MESSAGING_SEND_BACKUP_MS,
-  MESSAGING_SEND_STALE_MS,
-  MessagingDelivery,
-} from "./messaging-delivery.js";
+import { MessagingDelivery } from "./messaging-delivery.js";
+import type { OutboundLane } from "./messaging-outbound-queue.js";
+import { MESSAGING_SEND_BACKUP_MS, MESSAGING_SEND_STALE_MS } from "./messaging-outbound-queue.js";
 
 // Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner, as
 // `pnpm test:integration` provides; Graphile's schema is installed by the migration.
@@ -55,7 +52,7 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       threadId: provisioned.threadId,
     };
     identityId = (await system.messagingIdentity.findUniqueOrThrow({
-      where: { botId: identity.botId },
+      where: { botId_userId: { botId: identity.botId, userId: identity.userId } },
     }))!.id;
     await system.messagingIdentity.update({
       where: { id: identityId },

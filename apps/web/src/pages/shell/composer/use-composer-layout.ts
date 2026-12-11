@@ -8,6 +8,15 @@ const COMPOSER_ONE_LINE_GAP_PX = 14;
 /** Narrower than the expand check so a draft at the edge cannot flip. */
 const COMPOSER_COLLAPSE_SLACK_PX = 16;
 
+/** The bar's corner radius: a full end cap on one line, tighter once the text wraps. */
+const radius = (expanded: boolean) => (expanded ? "18px" : "26px");
+
+/** The same decelerating curve and length the space switch uses to bring in its new view. */
+export const COMPOSER_GROW_TIMING = {
+  duration: 220,
+  easing: "cubic-bezier(0.22, 0.61, 0.36, 1)",
+} as const;
+
 type ComposerLayout = { barHeight: number; fieldX: number; fieldY: number };
 
 /** Screen coordinates; the bar grows upward from its bottom edge. */
@@ -93,13 +102,16 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
       const besideControls =
         spaceBetween(attach.getBoundingClientRect(), actions.getBoundingClientRect()) -
         2 * COMPOSER_ONE_LINE_GAP_PX;
-      const heightBeside = measureTextareaHeight(
-        textarea,
-        besideControls - COMPOSER_COLLAPSE_SLACK_PX,
-      );
-      textarea.style.height = `${contentHeight}px`;
-      syncMirror(textarea, mirrorRef.current);
-      if (heightBeside <= COMPOSER_SINGLE_LINE_MAX_PX) setComposerExpanded(false);
+      // A long model label can leave no room beside the controls. A negative
+      // width is ignored, so the textarea keeps its full expanded width and
+      // looks like one line; collapsing then wraps it again and the bar flips.
+      const collapseWidth = besideControls - COMPOSER_COLLAPSE_SLACK_PX;
+      if (collapseWidth > 0) {
+        const heightBeside = measureTextareaHeight(textarea, collapseWidth);
+        textarea.style.height = `${contentHeight}px`;
+        syncMirror(textarea, mirrorRef.current);
+        if (heightBeside <= COMPOSER_SINGLE_LINE_MAX_PX) setComposerExpanded(false);
+      }
     }
 
     syncHeight();
@@ -139,12 +151,12 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
     if (!resting) return;
     composerLayoutRef.current = resting;
     // Grow from the fixed bottom edge so the controls stay put.
-    const timing = { duration: 120, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+    const timing = COMPOSER_GROW_TIMING;
     composerAnimationsRef.current = [
       bar.animate(
         [
-          { height: `${start.barHeight}px`, overflow: "hidden" },
-          { height: `${resting.barHeight}px`, overflow: "hidden" },
+          { height: `${start.barHeight}px`, overflow: "hidden", borderRadius: radius(!expanded) },
+          { height: `${resting.barHeight}px`, overflow: "hidden", borderRadius: radius(expanded) },
         ],
         timing,
       ),

@@ -647,6 +647,17 @@ describe("graphical computer spec", () => {
     expect(isRegistryQualifiedImage("computer:local")).toBe(false);
   });
 
+  it("drops root privileges before the desktop reads user files", () => {
+    const start = readFileSync(
+      path.resolve(import.meta.dirname, "../../computer/start.sh"),
+      "utf8",
+    );
+    const beforeUserEnvironment = start.split("source /usr/local/lib/rakazo-user-env.sh")[0];
+    expect(beforeUserEnvironment).toMatch(
+      /if \(\( EUID == 0 \)\); then\n {2}exec \/usr\/bin\/setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs/,
+    );
+  });
+
   it("ships a browser desktop, not a fullscreen terminal", () => {
     const root = path.resolve(import.meta.dirname, "../../computer");
     const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
@@ -699,6 +710,22 @@ describe("graphical computer spec", () => {
       "/etc/opt/chrome/policies/managed",
     ]);
     for (const target of targets) expect(created).toContain(target);
+  });
+
+  it("turns off browser sign-in only in Chromium's policy directory", () => {
+    const root = path.resolve(import.meta.dirname, "../../computer");
+    const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
+    // Google Chrome reads /etc/opt/chrome and keeps browser sign-in and sync.
+    const targets = [...dockerfile.matchAll(/COPY --chmod=644 chromium-policy\.json (\S+)/g)].map(
+      (match) => match[1],
+    );
+    expect(targets).toEqual(["/etc/chromium/policies/managed/rakazo-chromium.json"]);
+    expect(JSON.parse(readFileSync(path.join(root, "chromium-policy.json"), "utf8"))).toEqual({
+      BrowserSignin: 0,
+    });
+    expect(
+      JSON.parse(readFileSync(path.join(root, "browser-policy.json"), "utf8")),
+    ).not.toHaveProperty("BrowserSignin");
   });
 
   it.skipIf(process.platform === "win32")(
@@ -769,16 +796,18 @@ describe("graphical computer spec", () => {
         const arm = build("chrome", "arm64");
         expect(arm).toMatchObject({ status: 1, calls: [] });
         expect(arm.stderr).toMatch(/amd64 only/);
-        expect(build("chrome", "amd64")).toMatchObject({
-          status: 7,
-          calls: [
-            "apt-security",
-            "apt-get update",
-            "apt-get upgrade -y --no-install-recommends",
-            "apt-get install -y --no-install-recommends ca-certificates curl gnupg",
-            "curl",
-          ],
-        });
+        const chromeCalls = [
+          "apt-security",
+          "apt-get update",
+          "apt-get upgrade -y --no-install-recommends",
+          "apt-get install -y --no-install-recommends ca-certificates curl gnupg",
+          "curl",
+        ];
+        expect(build("chrome", "amd64")).toMatchObject({ status: 7, calls: chromeCalls });
+        // The default picks Chrome on amd64 and falls back to Chromium where Google has no Chrome.
+        expect(build("auto", "amd64")).toMatchObject({ status: 7, calls: chromeCalls });
+        expect(build("auto", "arm64")).toMatchObject({ status: 0, calls: [] });
+        expect(readFileSync(keyring, "utf8")).toBe("");
       } finally {
         rmSync(temp, { recursive: true, force: true });
       }
@@ -1242,18 +1271,27 @@ describe("graphical computer spec", () => {
         expect(result.status, result.error?.message ?? result.stderr).toBe(0);
         return readFileSync(capture, "utf8").trim().split(/\r?\n/);
       };
-      const software = ["--disable-gpu", "--enable-unsafe-swiftshader"];
+      // Software WebGL on Mesa; SwiftShader only as its fallback.
+      const software = [
+        "--use-gl=angle",
+        "--use-angle=gl",
+        "--ignore-gpu-blocklist",
+        "--enable-unsafe-swiftshader",
+      ];
+      const legacy = ["--disable-gpu", "--enable-unsafe-swiftshader"];
       const vulkan = [
         "--use-angle=vulkan",
         "--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan",
       ];
       // The per-screen launcher's flags, then a URL with a space.
-      const launcher = ["--test-type", ...software, "--no-first-run", "https://example.test/a b"];
+      // The flags an older per-screen launcher still passes, then a URL with a space.
+      const launcher = [...legacy, "--no-first-run", "https://example.test/a b"];
       try {
         const plain = run();
         expect(plain).toEqual(expect.arrayContaining(software));
-        for (const flag of [...vulkan, "--disable-software-rasterizer"])
-          expect(plain).not.toContain(flag);
+        // Sites read --test-type and a SwiftShader WebGL renderer as an automated browser.
+        const dropped = ["--disable-software-rasterizer", "--disable-gpu", "--test-type"];
+        for (const flag of [...vulkan, ...dropped]) expect(plain).not.toContain(flag);
 
         const card = path.join(dri, "card0");
         writeFileSync(card, "");
@@ -1265,17 +1303,16 @@ describe("graphical computer spec", () => {
         expect(gpu).toEqual(expect.arrayContaining([...vulkan, "--enable-unsafe-swiftshader"]));
         expect(gpu).not.toContain("--disable-gpu");
         expect(gpu.filter((flag) => flag === "--enable-unsafe-swiftshader")).toHaveLength(1);
-        expect(gpu.slice(-3)).toEqual([
-          "--test-type",
-          "--no-first-run",
-          "https://example.test/a b",
-        ]);
+        expect(gpu.slice(-2)).toEqual(["--no-first-run", "https://example.test/a b"]);
 
         // Without the render node setting (GPUs only for programs), the browser stays in software.
         for (const intent of ["", "0"]) {
           const compute = run(launcher, integrated, intent);
           expect(compute).toEqual(expect.arrayContaining(software));
           expect(compute).not.toContain(vulkan[0]);
+          // A caller's --disable-gpu would put WebGL back on SwiftShader.
+          expect(compute).not.toContain("--disable-gpu");
+          expect(compute.filter((flag) => flag === "--enable-unsafe-swiftshader")).toHaveLength(1);
         }
 
         // A GPU the image's Mesa cannot drive, or only a software Vulkan device, stays in software.
@@ -1299,13 +1336,23 @@ describe("graphical computer spec", () => {
   );
 
   it.skipIf(process.platform === "win32")(
-    "passes the operator's PAC URL to the browser as one flag, and nothing when unset",
+    "passes the PAC URL as one flag and uses the assigned launcher for links",
     () => {
       const root = path.resolve(import.meta.dirname, "../../computer");
       const temp = mkdtempSync(path.join(tmpdir(), "rakazo-browser-proxy-pac-"));
       const bin = path.join(temp, "bin");
       const capture = path.join(temp, "args");
+      const runtime = path.join(temp, "runtime");
+      const wrapper = path.join(temp, "rakazo-browser");
       mkdirSync(bin);
+      mkdirSync(runtime);
+      writeFileSync(
+        wrapper,
+        readFileSync(path.join(root, "rakazo-browser"), "utf8").replaceAll(
+          "/tmp/rakazo/",
+          `${runtime}/`,
+        ),
+      );
       // A path the unquoted flag list would glob a data: URL's * into.
       mkdirSync(path.join(temp, "data:text"));
       writeFileSync(path.join(temp, "data:text", "plain"), "");
@@ -1313,8 +1360,12 @@ describe("graphical computer spec", () => {
       writeFileSync(chromium, '#!/bin/sh\nprintf "%s\\n" "$@" > "$RAKAZO_TEST_ARGS"\n');
       chmodSync(chromium, 0o755);
       const run = (pac: string | undefined, args: string[] = []) => {
-        const { RAKAZO_BROWSER_PROXY_PAC_URL: _host, ...env } = process.env;
-        const result = spawnSync("sh", [path.join(root, "rakazo-browser"), ...args], {
+        const {
+          RAKAZO_BROWSER_PROXY_PAC_URL: _host,
+          RAKAZO_BROWSER_PROFILE: _profile,
+          ...env
+        } = process.env;
+        const result = spawnSync("sh", [wrapper, ...args], {
           cwd: temp,
           env: {
             ...env,
@@ -1323,6 +1374,8 @@ describe("graphical computer spec", () => {
             HOME: path.join(temp, "home"),
             PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
             RAKAZO_TEST_ARGS: capture,
+            RAKAZO_TEST_WRAPPER: wrapper,
+            RAKAZO_TEST_PROFILE: path.join(temp, "assigned-profile"),
           },
           encoding: "utf8",
         });
@@ -1343,6 +1396,18 @@ describe("graphical computer spec", () => {
         expect(run("data:text/*")).toEqual(["--proxy-pac-url=data:text/*"]);
         for (const value of [`${url} --no-sandbox`, `${url}\tx`, `${url}\nx`])
           expect(run(value)).toEqual([]);
+
+        const launcher = path.join(runtime, "browser-launch-1");
+        writeFileSync(path.join(runtime, "browser-profile-1"), path.join(temp, "assigned-profile"));
+        writeFileSync(
+          launcher,
+          '#!/bin/sh\nexport RAKAZO_BROWSER_PROXY_PAC_URL=https://proxy.example.com/assigned.pac\nexec sh "$RAKAZO_TEST_WRAPPER" --user-data-dir="$RAKAZO_TEST_PROFILE" "$@"\n',
+          { mode: 0o755 },
+        );
+        expect(run(undefined, ["https://example.test/"])).toEqual([
+          "--proxy-pac-url=https://proxy.example.com/assigned.pac",
+        ]);
+        expect(run(undefined, [`--user-data-dir=${path.join(temp, "custom")}`])).toEqual([]);
       } finally {
         rmSync(temp, { recursive: true, force: true });
       }
@@ -2511,6 +2576,7 @@ describe("computer resource limits", () => {
     "RAKAZO_COMPUTER_MEMORY",
     "RAKAZO_COMPUTER_CPUS",
     "RAKAZO_COMPUTER_PIDS_LIMIT",
+    "RAKAZO_COMPUTER_SWAP",
   ] as const;
   const saved = new Map<string, string | undefined>();
 
@@ -2560,6 +2626,38 @@ describe("computer resource limits", () => {
     const { HostConfig } = containerCreateOptions(createInput);
     expect(HostConfig.Memory).toBe(1536 * 1024 ** 2);
     expect(HostConfig.MemorySwap).toBe(1536 * 1024 ** 2);
+  });
+
+  it("adds RAKAZO_COMPUTER_SWAP on top of memory", () => {
+    process.env.RAKAZO_COMPUTER_MEMORY = "4g";
+    process.env.RAKAZO_COMPUTER_SWAP = "4g";
+    const { HostConfig } = containerCreateOptions(createInput);
+    expect(HostConfig.Memory).toBe(4 * 1024 ** 3);
+    expect(HostConfig.MemorySwap).toBe(8 * 1024 ** 3);
+  });
+
+  it("reads a blank, 0 or none swap as no swap", () => {
+    for (const value of ["", "0", "none"]) {
+      process.env.RAKAZO_COMPUTER_SWAP = value;
+      const { HostConfig } = containerCreateOptions(createInput);
+      expect(HostConfig.MemorySwap).toBe(HostConfig.Memory);
+    }
+  });
+
+  it("lets swap go uncapped", () => {
+    process.env.RAKAZO_COMPUTER_SWAP = "unlimited";
+    expect(containerCreateOptions(createInput).HostConfig.MemorySwap).toBe(-1);
+  });
+
+  it("leaves swap alone when memory is unlimited", () => {
+    process.env.RAKAZO_COMPUTER_MEMORY = "unlimited";
+    process.env.RAKAZO_COMPUTER_SWAP = "4g";
+    expect(containerCreateOptions(createInput).HostConfig.MemorySwap).toBe(0);
+  });
+
+  it("rejects a malformed swap size", () => {
+    process.env.RAKAZO_COMPUTER_SWAP = "lots";
+    expect(() => containerCreateOptions(createInput)).toThrow(/RAKAZO_COMPUTER_SWAP/);
   });
 
   it("accepts fractional CPUs", () => {

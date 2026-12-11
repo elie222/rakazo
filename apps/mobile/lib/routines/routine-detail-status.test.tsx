@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import RoutineDetail from "../../app/routine";
+import { WebhookKeyForbiddenError } from "./routine-draft";
 
 const state = vi.hoisted(() => ({
   useBotRoutines: vi.fn(),
@@ -38,15 +39,20 @@ vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
 vi.mock("./cron", () => ({ cronLabels: () => ({}) }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
-vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
+vi.mock("../api/user-error", () => ({
+  errorText: (cause: unknown, fallback: string) =>
+    cause instanceof Error && cause.message ? cause.message : fallback,
+}));
 vi.mock("./routine", () => ({
   deviceTimeZone: () => "UTC",
   routineTriggerRows: (routine: { webhookEnabled?: boolean }) => [
     "Every day at 9:00 AM",
     ...(routine.webhookEnabled ? ["Webhook"] : []),
   ],
-  routineWebTriggers: (routine: { webhookEnabled?: boolean }) =>
-    routine.webhookEnabled ? [{ key: "webhookEnabled", label: "Webhook" }] : [],
+  routineWebTriggers: (routine: { webhookEnabled?: boolean; messageProvider?: string | null }) => [
+    ...(routine.webhookEnabled ? [{ key: "webhookEnabled", label: "Webhook" }] : []),
+    ...(routine.messageProvider ? [{ key: "messageProvider", label: "Chat" }] : []),
+  ],
 }));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children, footer }: { children?: ReactNode; footer?: string }) =>
@@ -123,16 +129,19 @@ vi.mock("expo-router", () => ({
       options?.headerRight?.() ?? null,
   },
   useLocalSearchParams: () => state.params,
-  useFocusEffect: (effect: () => () => void) =>
+  // Screen reads refetch on focus too; only the effect that cleans up on blur is kept.
+  useFocusEffect: (effect: () => (() => void) | undefined) =>
     useEffect(() => {
-      state.blur = effect();
-      return state.blur;
+      const blur = effect();
+      if (blur) state.blur = blur;
+      return blur;
     }, [effect]),
   useRouter: () => ({ push: vi.fn(), back: state.back }),
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
   Alert: { alert: state.alert },
+  AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
   BackHandler: {
     addEventListener: (_: string, handler: () => boolean) => {
       state.hardwareBack = handler;
@@ -154,6 +163,7 @@ const routine = {
   active: true,
   nextRunAt: "2026-11-05T09:00:00.000Z",
   scheduleDelayed: true,
+  eventFilters: {},
 };
 
 beforeEach(async () => {
@@ -232,6 +242,33 @@ it("adds a webhook, makes the bot's key on save, then saves the trigger", async 
   );
 });
 
+it("confirms before removing a chat app whose message filter would go with it", async () => {
+  const chatted = {
+    ...routine,
+    messageProvider: "slack",
+    eventFilters: { chat: { contains: ["invoice"] } },
+  };
+  state.useBotRoutines.mockReturnValue({ routines: [chatted] });
+  state.saveBotRoutine.mockImplementation(async () => chatted);
+  await press("Edit routine");
+  await press("Remove Chat");
+  expect(container.textContent).toContain("Remove Chat");
+  const [title, , buttons] = state.alert.mock.calls.at(-1) as [
+    string,
+    string,
+    Array<{ text: string; onPress?: () => void }>,
+  ];
+  expect(title).toBe("Remove Chat?");
+  await act(async () => buttons.find((button) => button.text === "Remove")?.onPress?.());
+  expect(container.textContent).not.toContain("Remove Chat");
+  await press("Save");
+  expect(state.saveBotRoutine).toHaveBeenCalledWith(
+    "bot-1",
+    { update: { routineId: "routine-1", messageProvider: null } },
+    { addsWebhook: false },
+  );
+});
+
 it("turns Use my computer off when a webhook is added, revoking its approval", async () => {
   const approved = { ...routine, useComputer: true };
   state.useBotRoutines.mockReturnValue({ routines: [approved] });
@@ -246,14 +283,25 @@ it("turns Use my computer off when a webhook is added, revoking its approval", a
   );
 });
 
-it("says only the bot's creator can make its key when the save is refused", async () => {
-  state.saveBotRoutine.mockRejectedValue(
-    Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }),
-  );
+it("says only the bot's creator can make its key when key provisioning is refused", async () => {
+  state.saveBotRoutine.mockRejectedValue(new WebhookKeyForbiddenError());
   await press("Edit routine");
   await press("Webhook");
   await press("Save");
   expect(container.textContent).toContain("Only the bot's creator can set its webhook key.");
+});
+
+it("shows the routine error instead of the webhook key message when routine save is refused", async () => {
+  state.saveBotRoutine.mockRejectedValue(
+    Object.assign(new Error("Only the bot creator can enable webhook triggers."), {
+      code: "FORBIDDEN",
+    }),
+  );
+  await press("Edit routine");
+  await press("Webhook");
+  await press("Save");
+  expect(container.textContent).toContain("Only the bot creator can enable webhook triggers.");
+  expect(container.textContent).not.toContain("Only the bot's creator can set its webhook key.");
 });
 
 it("offers the webhook key on another member's routine, for the bot's creator", async () => {

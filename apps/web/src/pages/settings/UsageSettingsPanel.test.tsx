@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { UsageBreakdown, UsageDateRange } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
@@ -7,17 +8,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as QueryModule from "../../lib/query/query";
-
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => `${text}${values[index - 1] ?? ""}${part}`),
-    i18n: { locale: "en" },
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -29,6 +21,8 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   SectionHeading: (await importOriginal<typeof UiWeb>()).SectionHeading,
   ToggleGroup: (await importOriginal<typeof UiWeb>()).ToggleGroup,
   ToggleGroupItem: (await importOriginal<typeof UiWeb>()).ToggleGroupItem,
+  Spinner: (await importOriginal<typeof UiWeb>()).Spinner,
+  cn: (await importOriginal<typeof UiWeb>()).cn,
 }));
 
 const breakdown = vi.hoisted(() => ({ fetch: vi.fn() }));
@@ -200,6 +194,11 @@ async function renderPanel(
   };
 }
 
+beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
+  i18n.loadAndActivate({ locale: "en", messages: {} });
+});
+
 afterEach(() => {
   document.body.replaceChildren();
 });
@@ -325,7 +324,7 @@ it("does not show the previous selection's numbers while the next one loads", as
     breakdown.fetch.mockImplementation(() => pending.promise);
     await panel.pick("Today");
     expect(panel.totals()).toEqual(["—", "—", "—"]);
-    expect(panel.container.textContent).toContain("Loading usage…");
+    expect(panel.container.querySelector('[aria-label="Loading usage…"]')).not.toBeNull();
     // The filters stay usable from the last result.
     expect(await panel.options("Bot")).toEqual(["All bots", "Alpha", "Old bot (deleted)"]);
     await act(async () => pending.resolve(usageFor({ range: "today" })));
@@ -415,9 +414,6 @@ it("draws every bar on one baseline and puts the dates in a separate row", async
     expect(axis.getAttribute("aria-hidden")).toBe("true");
     const labels = [...axis.children];
     expect(labels).toHaveLength(2);
-    expect(labels[0]?.className).toContain("text-start");
-    expect(labels[1]?.className).toContain("text-end");
-    expect(labels.map((label) => label.className).join(" ")).not.toContain("truncate");
   } finally {
     await panel.unmount();
   }

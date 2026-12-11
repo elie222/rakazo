@@ -44,6 +44,9 @@ test("a bot joins a meeting and saves its transcript as an artifact", async ({
   await expect(transcript.getByText(launchDecision, { exact: true })).toBeVisible();
   await expect(transcript.getByText("Sam Chen", { exact: true })).toBeVisible();
   await expect(transcript.getByText("I will check the final copy.", { exact: true })).toBeVisible();
+  await expect(
+    transcript.getByText("Attended by Alex Rivera, Sam Chen, and Jordan Lee", { exact: true }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "meeting-transcript");
 
   await page.keyboard.press("Escape");

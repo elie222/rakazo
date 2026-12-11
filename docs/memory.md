@@ -11,8 +11,11 @@ indexed in a file called `MEMORY.md`.
 You can also just tell it: "remember that invoices go to the finance folder".
 
 A bot keeps its notes short, one fact per line. When something changes, it rewrites the old note
-instead of adding a second one, and it deletes notes that no longer hold. It keeps at most 4 KB of
-notes in `MEMORY.md`, merging or removing notes to make room. You can still add more by hand.
+instead of adding a second one, and it deletes notes that no longer hold. Ended notes stay in a
+memory archive outside everyday memory, which the bot can look up when you ask about past
+arrangements. It keeps at most 4 KB of
+notes in `MEMORY.md` (a self-hosted server can raise this with `RAKAZO_BOT_MEMORY_MAX_KB`), merging
+or removing notes to make room. You can still add more by hand.
 
 To see what a bot remembers, click its name at the top of the chat and open **Memory**. Each note can
 be edited, downloaded or deleted. In the mobile app, the notes are in the bot's chat settings, where
@@ -57,11 +60,13 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   single memory here. Deleting a bot with its memories removes that bot's retained conversation
   sessions, including groups it left. Other bots' independently learned copies remain.
   To let bots read memories another app keeps in the same Hindsight, list its banks
-  under **Recall from banks**; bots read those banks only through explicit recall, never automatic context, and never write to them. Names beginning with
-  `rakazo-` are reserved for Space isolation and cannot be imported. Bots can also ask
-  their own bot memory to answer a question by combining what it knows; reflection does not query
-  the Space's shared bank. Shared facts remain available through recall. Summaries of long chats stay in
-  Rakazo: Hindsight learns from the conversation itself, not from summaries of it.
+  under **Recall from banks**. Bots read those banks only through explicit recall and never write
+  to them. Names beginning with `rakazo-` are reserved for Space isolation and cannot be imported.
+  With **Isolated** scope, Hindsight reflection answers questions using only the bot's bank. With
+  **Shared** scope, bots can also recall facts from the Space bank. Reflection queries both banks
+  in parallel and combines the available answers, so it can make two synthesis requests.
+  Summaries of long chats stay in Rakazo: Hindsight learns from the conversation itself, not from
+  summaries of it.
 - **Mnemoverse**: its cloud service only; enter an API key. Rakazo saves explicit facts in a
   domain per bot. With the Shared scope a fact is saved to one domain for the Space instead, which
   bots recall together with their own; Isolated bots never see it. Bots can forget a memory by id,

@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   BotSecretAuth,
+  cardExpired,
   cardExpiry,
   cardSummary,
   cardTitle,
@@ -18,6 +19,7 @@ import { mapConcurrent } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { providerLoginListing } from "../../credential-providers/external-login-value.js";
 import {
   botSecretToolView,
   canonicalSecretValue,
@@ -101,21 +103,32 @@ export async function listBotSecrets(
     rows,
     VAULT_UNLOCK_CONCURRENCY,
     async ({ id, userId, spaceId, ciphertext, title, note, alsoOn, ...row }) => {
-      const preview = await itemPreview(prisma, secretStore, {
-        id,
-        userId,
-        spaceId,
-        ciphertext,
-        auth: row.auth,
-      });
+      // Opened once for the preview and the provider listing.
+      let opened: Promise<string> | undefined;
+      const read = () =>
+        (opened ??= openVaultValue(prisma, secretStore, { id, userId, spaceId, ciphertext }));
+      const preview = await itemPreview(
+        prisma,
+        secretStore,
+        { id, userId, spaceId, ciphertext, auth: row.auth },
+        read,
+      );
       const view = botSecretToolView({ name: row.name, origin: row.origin, auth: row.auth });
       return {
         ...view,
         ...loginHints(alsoOn, preview),
+        ...(await providerLoginListing(row.auth, read)),
         ...(title ? { title } : {}),
         ...(note ? { note } : {}),
         ...(preview?.card
-          ? { card: { ...preview.card, expiry: cardExpiry(preview.card) } }
+          ? {
+              card: {
+                ...preview.card,
+                expiry: cardExpiry(preview.card),
+                // The bot picks another card, or asks, before a checkout declines this one.
+                ...(cardExpired(preview.card, new Date()) ? { expired: true } : {}),
+              },
+            }
           : preview?.contact
             ? { contact: preview.contact }
             : {}),
@@ -162,11 +175,12 @@ async function itemPreview(
   prisma: PrismaClient,
   secretStore: Pick<SecretStore, "load">,
   row: Parameters<typeof openVaultValue>[2] & { auth: unknown },
+  read = () => openVaultValue(prisma, secretStore, row),
 ): Promise<VaultPreview | undefined> {
   const type = BotSecretAuth.safeParse(row.auth).data?.type;
   if (type !== "login" && type !== "card" && type !== "contact") return undefined;
   try {
-    const plaintext = await openVaultValue(prisma, secretStore, row);
+    const plaintext = await read();
     if (type === "card") return { card: cardSummary(decodeCardSecret(plaintext)) };
     if (type === "contact") return { contact: decodeContactSecret(plaintext) };
     const { fields, otp } = decodeLoginSecret(plaintext);

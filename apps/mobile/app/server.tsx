@@ -3,7 +3,7 @@ import type { ModelHeaderRow } from "@rakazo/contracts";
 import { serverHeadersFromRows } from "@rakazo/contracts";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { HeaderRowsEditor } from "../components/integrations/header-rows-editor";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -11,7 +11,7 @@ import { cancelHeaderOptions, trailingHeaderOptions } from "../components/native
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
 import { LongPressMenu } from "../components/ui/long-press-menu";
 import { currentApiBase } from "../lib/api/api";
-import { resetApiBase, saveApiBase } from "../lib/api/api-server";
+import { forgetSavedServer, resetApiBase, saveApiBase } from "../lib/api/api-server";
 import {
   apiBaseWarning,
   defaultApiBase,
@@ -21,7 +21,7 @@ import {
   usesCustomApiBase,
 } from "../lib/api/endpoint";
 import type { SavedServer } from "../lib/api/saved-servers";
-import { removeSavedServer, savedServers } from "../lib/api/saved-servers";
+import { savedServers } from "../lib/api/saved-servers";
 import { serverHeaders } from "../lib/api/server-headers";
 import { errorText } from "../lib/api/user-error";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
@@ -117,7 +117,7 @@ export default function ServerScreen() {
     if (removing.current.has(apiBase)) return;
     removing.current.add(apiBase);
     try {
-      if (!(await removeSavedServer(apiBase))) {
+      if (!(await forgetSavedServer(apiBase))) {
         if (active.current) fail(t`Could not remove the server`);
         return;
       }
@@ -215,30 +215,49 @@ export default function ServerScreen() {
               {error}
             </Text>
           ) : null}
-          <SettingsGroup label={t`Recent servers`}>
-            {saved
-              .filter((entry) => entry.apiBase !== current)
-              .map((entry) => (
-                <LongPressMenu
-                  key={entry.apiBase}
-                  colorScheme={colorScheme}
-                  title={displaySavedServer(entry.apiBase)}
-                  actions={[{ id: "remove", title: t`Remove`, attributes: { destructive: true } }]}
-                  onPressAction={() => void forget(entry.apiBase)}
-                >
-                  {(onLongPress) => (
-                    <SettingsRow
-                      accessibilityRole="button"
-                      title={displaySavedServer(entry.apiBase)}
-                      disabled={pending}
-                      dimmed={pending}
-                      onPress={() => void save(entry)}
-                      onLongPress={onLongPress}
-                    />
-                  )}
-                </LongPressMenu>
-              ))}
-          </SettingsGroup>
+          <View style={{ marginTop: 28, gap: 28 }}>
+            <SettingsGroup>
+              <SettingsRow
+                accessibilityRole="button"
+                title={t`Pair with computer`}
+                disabled={pending}
+                dimmed={pending}
+                chevron="right"
+                onPress={() => router.push("/pair")}
+              />
+            </SettingsGroup>
+            <SettingsGroup label={t`Recent servers`}>
+              {saved
+                .filter((entry) => entry.apiBase !== current)
+                .map((entry) => (
+                  <LongPressMenu
+                    key={entry.apiBase}
+                    colorScheme={colorScheme}
+                    title={displaySavedServer(entry.apiBase)}
+                    actions={[
+                      {
+                        id: "remove",
+                        title: t`Remove`,
+                        image: "trash",
+                        attributes: { destructive: true },
+                      },
+                    ]}
+                    onPressAction={() => void forget(entry.apiBase)}
+                  >
+                    {(onLongPress) => (
+                      <SettingsRow
+                        accessibilityRole="button"
+                        title={displaySavedServer(entry.apiBase)}
+                        disabled={pending}
+                        dimmed={pending}
+                        onPress={() => void save(entry)}
+                        onLongPress={onLongPress}
+                      />
+                    )}
+                  </LongPressMenu>
+                ))}
+            </SettingsGroup>
+          </View>
           {usesCustomApiBase(current) || draft.trim() !== current ? (
             <NativeActionButton
               disabled={pending}

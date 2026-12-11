@@ -23,6 +23,7 @@ type CatalogModel = Pick<
   ModelCatalogEntry,
   | "provider"
   | "id"
+  | "auth"
   | "recommended"
   | "thinkingLevels"
   | "routingFields"
@@ -45,6 +46,17 @@ export type ConnectionFormFields = {
   zeroDataRetention?: boolean;
 };
 
+/** Model to keep selected after a personal CLI probe returns the models it offers. */
+export function pickCliModelId(
+  models: readonly string[],
+  current: string,
+  defaultModelId?: string,
+): string {
+  const trimmed = current.trim();
+  if (trimmed && models.includes(trimmed)) return trimmed;
+  return defaultModelId && models.includes(defaultModelId) ? defaultModelId : (models[0] ?? "");
+}
+
 /**
  * The model a connection form opens on. An OpenAI-compatible connection keeps its own model, so
  * a new one starts empty rather than borrowing another server's. A catalog provider keeps the
@@ -58,7 +70,12 @@ export function connectionFormModelId(input: {
   current?: string;
 }): string {
   const { catalog, provider, credential, defaults, current } = input;
-  if (provider === OPENAI_COMPATIBLE_PROVIDER_ID) return credential?.modelId ?? "";
+  if (
+    provider === OPENAI_COMPATIBLE_PROVIDER_ID ||
+    catalog.some((entry) => entry.provider === provider && entry.auth === "cli")
+  ) {
+    return credential?.modelId ?? "";
+  }
   return (
     catalog.find((entry) => entry.provider === provider && entry.id === current)?.id ??
     pickCatalogModelId(
@@ -190,7 +207,13 @@ export function modelConnectRequest(input: {
   form: ConnectionFormDraft;
   selected: Pick<
     ModelCatalogEntry,
-    "provider" | "providerName" | "id" | "thinkingLevels" | "routingFields" | "dataRetentionControl"
+    | "provider"
+    | "providerName"
+    | "id"
+    | "auth"
+    | "thinkingLevels"
+    | "routingFields"
+    | "dataRetentionControl"
   >;
   credential?: Pick<ModelCredential, "modelId" | "thinkingLevel" | "projectId" | "region">;
   credentialId: string | null;
@@ -201,6 +224,24 @@ export function modelConnectRequest(input: {
   const compatible = selected.provider === OPENAI_COMPATIBLE_PROVIDER_ID;
   const baseUrl = form.baseUrl.trim();
   const modelId = form.modelId.trim();
+  const label = selected.providerName ?? selected.provider;
+  if (selected.auth === "cli") {
+    if (!modelId) return { status: "incomplete" };
+    return {
+      status: "ready",
+      savingWithoutKey: Boolean(credential),
+      activeModelId: modelId,
+      input: {
+        provider: selected.provider,
+        cli: true,
+        modelId,
+        enabledModelIds: form.enabledModelIds.length ? [...form.enabledModelIds] : [modelId],
+        ...makeDefault,
+        label,
+        credentialId,
+      },
+    };
+  }
   const newKey = settingsOnly ? "" : form.apiKey.trim();
   const savingWithoutKey = !compatible && !newKey;
   const activeModelId = compatible ? modelId : selected.id;
@@ -217,7 +258,6 @@ export function modelConnectRequest(input: {
     form.thinkingLevel,
     selected.thinkingLevels,
   ) as ThinkingLevel | null;
-  const label = selected.providerName ?? selected.provider;
   if (compatible) {
     return {
       status: "ready",

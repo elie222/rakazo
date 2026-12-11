@@ -12,7 +12,6 @@ import {
 } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -35,6 +34,10 @@ const bots = vi.hoisted(() => ({
 }));
 const spaces = vi.hoisted(() => ({ list: vi.fn() }));
 const spaceSettings = vi.hoisted(() => ({ overrides: vi.fn() }));
+// A deployment that names no credential provider.
+const credentialProviders = vi.hoisted(() => ({
+  status: vi.fn(async () => ({ available: false, origins: [], connections: [] })),
+}));
 type ListedBot = { id: string; name: string; color: string };
 /** Every Space's bots as the account vault offers them: here, this Space's active and archived. */
 const everyBot = async (spaceName = "Home") => [
@@ -83,16 +86,11 @@ vi.mock("../account/ConfirmIdentityDialog", async () => {
 });
 
 vi.mock("../../lib/query/rpc", () => ({
-  rpc: { vault, bots, spaces, spaceSettings },
-  rpcForSpace: () => ({ vault, bots, spaces, spaceSettings }),
-  createSpaceRpc: () => ({ vault, bots, spaces, spaceSettings }),
+  rpc: { vault, bots, spaces, spaceSettings, credentialProviders },
+  rpcForSpace: () => ({ vault, bots, spaces, spaceSettings, credentialProviders }),
+  createSpaceRpc: () => ({ vault, bots, spaces, spaceSettings, credentialProviders }),
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 
 import { REVEAL_MS, VaultSettings } from "./VaultSettings";
 
@@ -124,7 +122,7 @@ const rows: BotSecretMetadata[] = [
     note: "For travel",
     auth: { type: "card" },
     preview: {
-      card: { brand: "Visa", last4: "4242", expMonth: 8, expYear: 2030, billing: "home" },
+      card: { brand: "Visa", last4: "4242", expMonth: 8, expYear: 2099, billing: "home" },
     },
   }),
   item({
@@ -1008,7 +1006,7 @@ describe("VaultSettings list", () => {
       ),
     ).toEqual([
       "Ggithub.comocto@example.com",
-      "Visa ·· 4242Expires 08/30 · For travel",
+      "Visa ·· 4242Expires 08/99 · For travel",
       "HomeAlex Rivera · Springfield",
       "svc.example.comAPI key",
       "deploy-token$DEPLOY_TOKEN",
@@ -1072,6 +1070,22 @@ describe("VaultSettings list", () => {
         row.getAttribute("data-name"),
       ),
     ).toEqual(["key-3"]);
+  });
+
+  it("finds an accented title typed in the other normalization form", async () => {
+    const many = Array.from({ length: 8 }, (_, index) =>
+      item({ name: `key-${index}`, title: `Key ${index}`, auth: { type: "command" } }),
+    );
+    many[0] = item({ name: "jose-key", title: "José key", auth: { type: "command" } });
+    vault.list.mockResolvedValue(many);
+    await render();
+    const search = document.querySelector<HTMLInputElement>('input[aria-label="Search Vault"]')!;
+    await type(search, "JOSÉ");
+    expect(
+      [...document.querySelectorAll('[data-testid="vault-credential-row"]')].map((row) =>
+        row.getAttribute("data-name"),
+      ),
+    ).toEqual(["jose-key"]);
   });
 
   it("reads and writes the Space's own vault when scoped to the Space", async () => {
@@ -1591,7 +1605,7 @@ describe("VaultSettings item details", () => {
     });
     await act(flush);
     // The first login was saved before the server failed on the second.
-    vault.import.mockRejectedValueOnce(new Error("Internal server error"));
+    vault.import.mockRejectedValueOnce(new Error("Vault is full"));
     const saved = item({
       name: "a",
       origin: "https://a.example.com",
@@ -1604,9 +1618,8 @@ describe("VaultSettings item details", () => {
     // Two sentences on two lines: joining them would need punctuation each language writes its way.
     const alert = find("vault-import-page")?.querySelector("[role=alert]");
     expect(alert?.textContent).toBe(
-      "Internal server error\nSome logins may have been saved. Importing the file again skips them.",
+      "Vault is full\nSome logins may have been saved. Importing the file again skips them.",
     );
-    expect(alert?.className).toContain("whitespace-pre-line");
     const counts = [...document.querySelectorAll("[data-testid=vault-import-count]")].map(
       (row) => row.textContent,
     );

@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -8,20 +7,20 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import PageAppPage from "./PageAppPage";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-}));
 vi.mock("../lib/pages/pages", () => ({
   askPageBot: async () => null,
   pageAskChat: () => null,
   useReviewedPageContent: () => undefined,
+  usePageSourceReader: () => undefined,
   usePageDocument: () => ({ document: "<p>page</p>", failed: false, retry: () => undefined }),
 }));
 vi.mock("../lib/pages/page-state", () => ({
   usePageStateSaver: () => ({ save: () => undefined, failed: false }),
 }));
-vi.mock("../lib/query/follow-stream", () => ({ followStream: () => () => undefined }));
+vi.mock("@rakazo/core", async (original) => ({
+  ...(await original<typeof import("@rakazo/core")>()),
+  followStream: () => () => undefined,
+}));
 const read = vi.hoisted(() => ({ fails: false }));
 vi.mock("../lib/query/query", () => ({
   useSpaceQueries: () => ({

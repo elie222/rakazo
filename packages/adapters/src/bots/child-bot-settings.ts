@@ -1,3 +1,4 @@
+import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { VoiceInfo } from "@rakazo/contracts";
 import { ComputerModeSchema } from "@rakazo/contracts";
 import { ClientError, redactSecrets } from "@rakazo/core";
@@ -7,6 +8,7 @@ import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
 import type { BotComputerSwitchDeps } from "../computers/bot-computer-switch.js";
 import { switchBotComputer } from "../computers/bot-computer-switch.js";
+import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import type { FleetDeps, FleetPrepareDeps, FleetRun } from "../tools/fleet-tools.js";
 import {
   actorOf,
@@ -15,6 +17,8 @@ import {
   invisibleField,
   NOT_FOUND,
   resolveBot,
+  spaceImageLoader,
+  unmanagedBotRefusal,
 } from "../tools/fleet-tools.js";
 import { resolveUpdateBotAvatar } from "./bot-avatar.js";
 import { prepareOwnBotSettings } from "./own-bot-settings.js";
@@ -39,8 +43,8 @@ const onOff = (value: boolean) => (value ? "on" : "off");
 
 /** Fields `update_bot` takes only for the calling bot itself. */
 function ownOnlyFieldRefusal(args: Record<string, unknown>): { error: string } | undefined {
-  if (argumentGiven(args.artifact_id) || args.use_attached_image === true)
-    return { error: "artifact_id and use_attached_image work only on yourself." };
+  if (args.use_attached_image === true)
+    return { error: "use_attached_image works only on yourself. Pass artifact_id instead." };
   if (argumentGiven(args.instructions))
     return { error: "Change another bot's instructions with set_child_instructions." };
   if (argumentGiven(args.model) || argumentGiven(args.thinkingLevel))
@@ -63,6 +67,8 @@ export async function prepareChildBotUpdate(
 > {
   const ownOnly = ownOnlyFieldRefusal(args);
   if (ownOnly) return ownOnly;
+  if (argumentGiven(args.artifact_id))
+    return { error: "Set another bot's picture in its own update_bot call, without settings." };
   const computer = argumentGiven(args.computer)
     ? ComputerModeSchema.safeParse(args.computer)
     : undefined;
@@ -93,6 +99,8 @@ export async function prepareChildBotUpdate(
   if ("error" in child) return child;
   if (!child.thread) return { error: NOT_FOUND };
   if (child.id === run.botId) return { error: "Change your own settings without bot_id." };
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
   let color: string | undefined;
   if (argumentGiven(args.color)) {
     const avatar = await resolveUpdateBotAvatar({
@@ -163,9 +171,7 @@ export async function prepareChildBotUpdate(
     lines.push(`Voice: ${chosen?.label ?? "Default"}`);
   }
   if (settings.replyMode)
-    lines.push(
-      settings.replyMode === "messages" ? "Replies: only messages it sends" : "Replies: in chat",
-    );
+    lines.push(settings.replyMode === "messages" ? "Replies: short texts" : "Replies: in chat");
   if (settings.teamChatAmbientEnabled !== undefined)
     lines.push(
       settings.teamChatAmbientEnabled
@@ -209,12 +215,14 @@ export async function prepareChildBotUpdate(
  */
 export async function updateChildBot(
   deps: Pick<FleetDeps, "prisma"> &
+    Pick<ExecutorDeps, "artifacts"> &
     Pick<BotComputerSwitchDeps, "home" | "sandbox"> & {
       events: Pick<ThreadEvents, "append" | "notify" | "draftRecordingsOfLease">;
       runSecrets: readonly string[];
     },
   run: FleetRun,
   args: Record<string, unknown>,
+  context: AdapterContext,
 ): Promise<{ ok: true } | { error: string }> {
   const ownOnly = ownOnlyFieldRefusal(args);
   if (ownOnly) return ownOnly;
@@ -239,6 +247,8 @@ export async function updateChildBot(
     return { error: child.error };
   }
   if (!child.thread) return { error: NOT_FOUND };
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
 
   let patch: UpdateBotPatch = {};
   if (Object.values(profile).some((value) => value !== undefined)) {
@@ -246,11 +256,12 @@ export async function updateChildBot(
     if ("error" in parsed) return parsed;
     patch = parsed.patch;
   }
-  if (argumentGiven(args.color)) {
+  if (argumentGiven(args.color) || argumentGiven(args.artifact_id)) {
     const avatar = await resolveUpdateBotAvatar({
       color: args.color,
+      artifactId: args.artifact_id,
       sourceImageArtifactIds: [],
-      loadArtifact: async () => null,
+      loadArtifact: spaceImageLoader(deps, run.spaceId, context),
     });
     if ("error" in avatar) return avatar;
     patch.color = avatar.color;
@@ -260,7 +271,8 @@ export async function updateChildBot(
   const { computerMode, ...settings } = approved.data;
   if (Object.keys(patch).length === 0 && args.settings === undefined) {
     return {
-      error: "Provide at least one of name, description, notify_on_finish, or color.",
+      error:
+        "Provide at least one of name, description, notify_on_finish, color, or artifact_id. To read its settings, call list_fleet with its bot_id.",
     };
   }
   if (computerMode) {
@@ -277,15 +289,22 @@ export async function updateChildBot(
     }
   }
   const data = { ...patch, ...botSettingsData(settings) };
-  if (Object.keys(data).length)
-    await commitBotUpdate({
-      prisma: deps.prisma,
-      notify: (threadId, seq) => deps.events.notify(threadId, seq),
-      spaceId: run.spaceId,
-      threadId: child.thread.id,
-      botId: child.id,
-      emitBotUpdated: true,
-      data,
-    });
+  if (Object.keys(data).length) {
+    try {
+      await commitBotUpdate({
+        prisma: deps.prisma,
+        notify: (threadId, seq) => deps.events.notify(threadId, seq),
+        actor: actorOf(run),
+        spaceId: run.spaceId,
+        threadId: child.thread.id,
+        botId: child.id,
+        emitBotUpdated: true,
+        data,
+      });
+    } catch (error) {
+      if (error instanceof ClientError) return { error: error.message };
+      throw error;
+    }
+  }
   return { ok: true };
 }

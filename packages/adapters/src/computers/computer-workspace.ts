@@ -1,4 +1,5 @@
 import { constants } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { mkdir, open, rm, statfs } from "node:fs/promises";
 import path from "node:path";
 import type {
@@ -16,8 +17,11 @@ import type { ComputerMode } from "@rakazo/contracts";
 import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
+import { assertLeaseHeld, LeaseHeldError, withLease } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
+import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
+import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
@@ -123,7 +127,7 @@ const FREE_DISK_CHECK_BYTES = 256 * 1024 * 1024;
 /** Disk a file costs beyond its contents, so many small files still trigger the check. */
 const FILE_DISK_OVERHEAD_BYTES = 4096;
 
-/** The computer already reads and writes the server's home directory, so there is nothing to copy. */
+/** The computer already reads and writes the stored home directly, so there is nothing to copy. */
 async function homeIsMounted(
   home: AgentHomeStore,
   sandbox: SandboxProvider,
@@ -131,7 +135,13 @@ async function homeIsMounted(
   context: AdapterContext,
 ) {
   if (!(home instanceof LocalAgentHomeStore)) return false;
-  const { serverHomeMount } = sandboxKindCapabilities(computer.kind);
+  const { serverHomeMount, remoteDiskMount } = sandboxKindCapabilities(computer.kind);
+  // A remote POSIX disk mounted inside the sandbox holds the live home directly.
+  if (home instanceof RemoteDiskAgentHomeStore) {
+    return (
+      remoteDiskMount === "in-guest" && (await sandbox.hasMountedHome?.(computer, context)) === true
+    );
+  }
   // An "always" computer mounts the server's home directory whichever store keeps it.
   if (serverHomeMount === "always") return true;
   // Object-backed homes must hydrate and export even when a claim was configured.
@@ -148,6 +158,14 @@ export async function restoreComputerWorkspace(
   computer: ComputerRef,
   context: AdapterContext,
 ): Promise<void> {
+  // Server-mounted homes (Docker) backed by a remote disk were already hydrated atomically into
+  // DATA_DIR/homes/<homeKey> before provision; importing again would not remove stale files.
+  if (
+    home instanceof RemoteDiskAgentHomeStore &&
+    sandboxKindCapabilities(computer.kind).serverHomeMount === "always"
+  ) {
+    return;
+  }
   if (await homeIsMounted(home, sandbox, computer, context)) return;
   await sandbox.importWorkspace(computer, home.exportHome(homeKey, context), context);
 }
@@ -468,7 +486,14 @@ export async function checkpointComputerWorkspace(
     for (const folder of excluded ?? []) {
       await rm(path.join(staging.path, folder), { recursive: true, force: true });
     }
-    return await home.commit(homeKey, staging.path, context);
+    const revision = await home.commit(homeKey, staging.path, context);
+    if (
+      home instanceof RemoteDiskAgentHomeStore &&
+      sandboxKindCapabilities(computer.kind).serverHomeMount === "always"
+    ) {
+      await home.markHostCacheRevision(homeKey, revision);
+    }
+    return revision;
   } finally {
     await staging.remove();
   }
@@ -490,19 +515,72 @@ async function freeDisk(directory: string) {
   return Number(disk.bavail) * Number(disk.bsize) - SAVE_DISK_RESERVE_BYTES;
 }
 
+const TEAM_HOME_SAVE_INTERVAL_MS = 30 * 60_000;
+
 /** Remote exports quiesce browsers, so a run must not checkpoint while peers are driving them. */
 export async function checkpointRunComputerWorkspace(
   deps: { home: AgentHomeStore; sandbox: SandboxProvider; prisma: PrismaClient },
   computerRecord: { id: string; homeKey: string; scope: string; spaceId: string },
   computer: ComputerRef,
   context: AdapterContext,
+  /** Saves only while no person has the screen, and lets nobody take it until the save ends. */
+  options: { requireNoUserControl?: boolean } = {},
 ): Promise<string | undefined> {
-  if (
-    computerRecord.scope !== "team" ||
-    sandboxKindCapabilities(computer.kind).serverHomeMount === "always" ||
-    (await homeIsMounted(deps.home, deps.sandbox, computer, context))
-  ) {
+  const shared = computerRecord.scope === "team";
+  if (!shared && !options.requireNoUserControl)
     return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
+  const { home, prisma } = deps;
+  const { id, homeKey } = computerRecord;
+  if (
+    shared &&
+    home instanceof LocalAgentHomeStore &&
+    (await homeIsMounted(home, deps.sandbox, computer, context))
+  ) {
+    // Mounted homes already contain the live files. Rate-limit backups from runs, including
+    // runs finishing together. The idle stop still saves before stopping the computer.
+    return withLease(
+      prisma,
+      `team-home-checkpoint:${id}`,
+      { ttlMs: 60_000, signal: context.signal },
+      async (lease) => {
+        const saved = await prisma.computer.findUnique({
+          where: { id },
+          select: {
+            homeRevisionAt: true,
+            state: true,
+            restorePending: true,
+            screenGeneration: true,
+          },
+        });
+        if (saved?.state !== "running" || saved.restorePending) return undefined;
+        const at = new Date();
+        if (
+          saved.homeRevisionAt &&
+          at.getTime() - saved.homeRevisionAt.getTime() < TEAM_HOME_SAVE_INTERVAL_MS
+        )
+          return undefined;
+        const { screenGeneration } = saved;
+        if (home instanceof ObjectAgentHomeStore)
+          return home.revise(homeKey, { lease, at, screenGeneration });
+        // Acquire the local write slot before opening the fenced transaction.
+        return home.withRevisionWrite(homeKey, (revision, writeMarker) => {
+          lease.signal.throwIfAborted();
+          return prisma.$transaction(async (tx) => {
+            await assertLeaseHeld(tx, lease);
+            const updated = await tx.computer.updateMany({
+              where: { id, state: "running", screenGeneration },
+              data: { homeRevision: revision, homeRevisionAt: at },
+            });
+            if (updated.count !== 1) return undefined;
+            lease.signal.throwIfAborted();
+            return writeMarker();
+          });
+        });
+      },
+    ).catch((error: unknown) => {
+      if (error instanceof LeaseHeldError) return undefined;
+      throw error;
+    });
   }
   const now = new Date();
   const ownLease = context.screenLeaseId ? parseScreenLeaseId(context.screenLeaseId) : undefined;
@@ -511,23 +589,26 @@ export async function checkpointRunComputerWorkspace(
       id: computerRecord.id,
       state: "running",
       providerRef: computer.providerRef,
-      executionLeases: {
-        none: {
-          expiresAt: { gt: now },
-          ...(ownLease ? { NOT: { runId: ownLease.ownerId, fence: ownLease.fence } } : {}),
-        },
-      },
+      ...(shared
+        ? {
+            executionLeases: {
+              none: {
+                expiresAt: { gt: now },
+                ...(ownLease ? { NOT: { runId: ownLease.ownerId, fence: ownLease.fence } } : {}),
+              },
+            },
+          }
+        : {}),
       OR: [
         { controlHolder: { not: "user" } },
         { controlLeaseId: null },
         { controlLeaseExpiresAt: null },
         { controlLeaseExpiresAt: { lte: now } },
-        ...(context.botId ? [{ controlBotId: context.botId }] : []),
       ],
     },
     data: { state: "suspending", updatedAt: now },
   });
-  // The last finishing run or the already scheduled idle job will checkpoint the shared home.
+  // The last finishing run or the already scheduled idle job will checkpoint the home.
   if (claimed.count !== 1) return undefined;
   try {
     return await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
@@ -600,11 +681,19 @@ async function writePortableFile(
     throw new Error("Workspace snapshot path escapes its staging directory");
   }
   await mkdir(path.dirname(target), { recursive: true });
-  const handle = await open(
-    target,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0),
-    file.executable ? 0o700 : 0o600,
-  );
+  let handle: FileHandle;
+  try {
+    handle = await open(
+      target,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0),
+      file.executable ? 0o700 : 0o600,
+    );
+  } catch (error) {
+    // A Unix workspace can yield a path whose normalized form collides with a directory already
+    // staged for sibling files (e.g. a trailing backslash); keep the directory and skip the entry.
+    if ((error as NodeJS.ErrnoException).code === "EISDIR") return;
+    throw error;
+  }
   try {
     for await (const chunk of "body" in file ? file.body : [file.content]) {
       await count(chunk.byteLength);

@@ -19,10 +19,6 @@ vi.mock("../../lib/query/rpc", () => {
     selectedSpaceId: () => null,
   };
 });
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray) => parts.join("");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
@@ -42,6 +38,11 @@ vi.mock("@rakazo/ui-web", async () => {
 vi.mock("../shell/chat/message-cards", () => ({
   ArtifactImage: () => null,
   ChartBlockView: ({ name }: { name: string }) => <div data-testid="peer-chart">{name}</div>,
+}));
+vi.mock("../shell/chat/products-block", () => ({
+  ProductsBlockView: ({ items }: { items: { title: string }[] }) => (
+    <div data-testid="peer-products">{items[0]?.title}</div>
+  ),
 }));
 vi.mock("../../components/pages/PageBlockCard", () => ({
   PageBlockCard: ({
@@ -191,7 +192,7 @@ it("follows a refresh only while the reader is at the latest message", async () 
   expect(scrolledUp.transcript.scrollTop).toBe(1_000);
 });
 
-it("shows chart-only and page-only replies and marks older page cards", async () => {
+it("shows chart-only, products-only and page-only replies and marks older page cards", async () => {
   api.messages.mockResolvedValue({
     messages: [
       {
@@ -214,6 +215,18 @@ it("shows chart-only and page-only replies and marks older page cards", async ()
         runId: "run",
         createdAt: "2",
         blocks: [{ kind: "chart", name: "Daily chart", spec: {}, data: [] }],
+      },
+      {
+        id: "products",
+        role: "bot",
+        runId: "run",
+        createdAt: "2",
+        blocks: [
+          {
+            kind: "products",
+            items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+          },
+        ],
       },
       {
         id: "page1",
@@ -240,6 +253,7 @@ it("shows chart-only and page-only replies and marks older page cards", async ()
   act(() => transcript.querySelector<HTMLButtonElement>('[data-testid="peer-page"]')?.click());
   expect(close).toHaveBeenCalledOnce();
   expect(transcript.querySelector('[data-testid="peer-chart"]')?.textContent).toBe("Daily chart");
+  expect(transcript.querySelector('[data-testid="peer-products"]')?.textContent).toBe("Kettle");
   expect(
     [...transcript.querySelectorAll('[data-testid="peer-page"]')].map((node) => [
       node.textContent,

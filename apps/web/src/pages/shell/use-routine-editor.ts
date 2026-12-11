@@ -10,7 +10,10 @@ import {
   routineCopy,
   routineDraftEndsAt,
   routineEndUpdate,
+  routineItemTrackingUpdate,
 } from "@rakazo/core";
+import type { BotChatConnection } from "@rakazo/core/messaging-providers";
+import { botChatApps } from "@rakazo/core/messaging-providers";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { REVEAL_MS } from "../../components/vault/VaultItemDetail";
@@ -23,6 +26,7 @@ import type { RoutineDraftState } from "../../lib/routines/routine-draft";
 import {
   draftStateFromRoutine,
   emptyRoutineDraftState,
+  eventFiltersFromDraft,
   routineDefaults,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
@@ -41,7 +45,8 @@ export function useRoutineEditor({
   refreshThread,
   openGroup,
   setPanel,
-  messageProviders,
+  chatConnections,
+  messagingProviders,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   active: Bot | undefined;
@@ -49,7 +54,10 @@ export function useRoutineEditor({
   timezone: string | null | undefined;
   /** The deployment's published inbound origin; unset means the app's own. */
   inboundOrigin?: string;
-  messageProviders: string[];
+  /** The person's chat apps and the bots each reaches. */
+  chatConnections: BotChatConnection[];
+  /** The chat apps this server receives now. */
+  messagingProviders: string[];
   setBots: Dispatch<SetStateAction<Bot[]>>;
   refreshThread: (botId: string) => Promise<ThreadSnapshot>;
   openGroup: (groupId: string) => void;
@@ -187,7 +195,7 @@ export function useRoutineEditor({
           configured: active.webhookConfigured || Boolean(routineWebhookSecret),
         },
         githubPath: appBotInboundUrl(inboundOrigin, active.id, "github"),
-        messageProviders,
+        messageProviders: botChatApps(active.id, chatConnections, messagingProviders),
         saving: savingRoutine,
         running: runningRoutine,
         error: routineError,
@@ -245,6 +253,11 @@ export function useRoutineEditor({
             return;
           }
           const watch = watchResult?.watch ?? null;
+          const conditions = eventFiltersFromDraft(routineDraft);
+          if ("error" in conditions) {
+            setRoutineError(conditions.error);
+            return;
+          }
           const saveRequest = ++routineSaveRequest.current;
           routineSavePending.current = true;
           setSavingRoutine(true);
@@ -305,7 +318,10 @@ export function useRoutineEditor({
                 githubEnabled: routineDraft.githubEnabled,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
+                // Sent only when edited: the server drops a removed trigger's condition itself.
+                ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
                 watch,
+                ...routineItemTrackingUpdate(routineDraft, targetRoutine),
                 ...(routineDraft.inChat !== targetRoutine.inChat
                   ? { inChat: routineDraft.inChat }
                   : {}),
@@ -338,8 +354,10 @@ export function useRoutineEditor({
                 githubEnabled: routineDraft.githubEnabled,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
+                eventFilters: conditions.filters,
                 watch,
                 inChat: routineDraft.inChat,
+                rememberItems: routineDraft.rememberItems,
                 endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),
                 ...routineModel,
               });

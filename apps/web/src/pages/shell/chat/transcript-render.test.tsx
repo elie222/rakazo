@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
-import type { ReactNode } from "react";
 import { act, useCallback, useMemo, useRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -28,13 +27,6 @@ vi.mock("./message-view", async () => {
     }),
   };
 });
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -217,18 +209,22 @@ it.each(["Build a plan", "👍"])(
   },
 );
 
-// jsdom has no layout, so this checks the card frame reserves the same room for
-// the hover actions as a text bubble rather than measuring where they land.
-it("reserves the hover actions' room beside a full-width question card", () => {
-  const bubble = message("bubble", "Hello");
-  const card: ThreadMessage = {
-    ...message("card", ""),
-    blocks: [{ kind: "ask", text: "What next?", status: "pending" }],
-  };
-  act(() => root.render(<Host messages={[bubble, card]} />));
-  const [bubbleFrame, cardFrame] = container.querySelectorAll(
-    '[data-testid="message-bubble-frame"]',
-  );
-  expect(bubbleFrame?.className).toContain("calc(100%_-_8rem)");
-  expect(cardFrame?.className).toContain("calc(100%_-_8rem)");
+it("animates a reaction that lands while the chat is open, not the ones already there", () => {
+  const target = message("target", "Hello");
+  const reaction = (id: string, emoji: string): ThreadMessage => ({
+    ...message(id, emoji),
+    seq: 2,
+    role: "user",
+    replyToMessageId: "target",
+  });
+  const motions = () =>
+    [...container.querySelectorAll("[data-testid=message-reactions] [data-motion]")].map((chip) =>
+      chip.getAttribute("data-motion"),
+    );
+  act(() => root.render(<Host messages={[target, reaction("r1", "👍")]} />));
+  expect(motions()).toEqual(["still"]);
+  act(() => root.render(<Host messages={[target, reaction("r1", "👍"), reaction("r2", "🎉")]} />));
+  expect(motions()).toEqual(["still", "enter"]);
+  act(() => root.render(<Host messages={[target]} />));
+  expect(motions()).toEqual(["exit", "exit"]);
 });

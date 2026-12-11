@@ -17,10 +17,13 @@ import { createRoot } from "react-dom/client";
 import { Alert, Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FailedSendBubble } from "../../../components/thread/failed-send-bubble";
-import type { rpc } from "../../api/api";
+import { isServerReachable, noteServerReachable, rpc } from "../../api/api";
+import { jsonResponse } from "../../api/api-test-helpers";
 import type { MobileSnapshot } from "../../api/mobile-types";
 import { filterPickedAttachments } from "../../composer/pick-attachments-filter";
 import { showIOSActionSheet } from "../../native/ios-action-sheet";
+import type { ThreadJumpAnchor } from "../thread-jump";
+import { useThreadLiveSubscription } from "../thread-live";
 import type { ComposerSnapshot, SendAttempt, SendPayload } from "./thread-feedback";
 import {
   clearFailedSends,
@@ -69,9 +72,14 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   Alert: { alert: vi.fn() },
 }));
+vi.mock("../../native/haptics", () => ({ getHapticsEnabled: () => true, hapticSuccess: vi.fn() }));
+vi.mock("../../api/api-live", () => ({
+  subscribeThread: async () => {
+    throw Object.assign(new Error("Subscription closed"), { status: 404 });
+  },
+}));
+vi.mock("../../platform/store-review", () => ({ noteRunCompleted: vi.fn() }));
 vi.mock("../../native/ios-action-sheet", () => ({ showIOSActionSheet: vi.fn() }));
-vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
-vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../notifications/live-notifications", () => ({ resumeLiveNotifications: vi.fn() }));
 vi.mock("../../api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
 vi.mock("../../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
@@ -107,7 +115,7 @@ function payload(text = "Hello"): SendPayload {
       { id: "attachment-1", name: "photo.png", mimeType: "image/png", contentBase64: "fake" },
     ],
     replyTargetId: "reply-1",
-    replyQuote: "Quoted message",
+    replyQuotes: [{ messageId: "reply-1", text: "Quoted message" }],
   };
 }
 
@@ -117,7 +125,7 @@ describe("composer settlement", () => {
     mentions: [{ kind: "bot", id: "bot-1", name: "Bot" }],
     skill: null,
     replyTargetId: "reply-1",
-    replyQuote: "Quoted message",
+    replyQuotes: [{ messageId: "reply-1", text: "Quoted message" }],
     attachmentIds: ["attachment-1"],
   };
   it("clears an unchanged composition", () => {
@@ -129,7 +137,7 @@ describe("composer settlement", () => {
     { mentions: [{ kind: "bot", id: "bot-2", name: "Bot" }] },
     { skill: { id: "skill-1", name: "Skill", description: "", source: "user", readOnly: false } },
     { replyTargetId: "reply-2" },
-    { replyQuote: "Edited quote" },
+    { replyQuotes: [{ messageId: "reply-1", text: "Edited quote" }] },
     { attachmentIds: ["attachment-1", "attachment-2"] },
     { attachmentIds: [] },
   ])("keeps an edited composition: %j", (edit) => {
@@ -188,6 +196,87 @@ describe("scoped mobile outbox", () => {
     clearFailedSends();
     vi.unstubAllGlobals();
   });
+  it("sends immediately after the haptics baseline exceeds its deadline", async () => {
+    vi.useFakeTimers();
+    noteServerReachable(true);
+    configureUnsentSends({
+      request: request.mockImplementation(rpc),
+      scope: () => scope,
+      serverReachable: isServerReachable,
+      passwordChanging: () => false,
+      disk,
+      errorText: String,
+      notDelivered,
+    });
+    const sent = vi.fn();
+    const headCanceled = vi.fn();
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/threads/head")) {
+        return new Promise<Response>((resolve, reject) => {
+          const timer = setTimeout(() => resolve(jsonResponse({ json: { cursor: 10 } })), 500);
+          init.signal?.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(timer);
+              headCanceled();
+              reject(init.signal?.reason);
+            },
+            { once: true },
+          );
+        });
+      }
+      if (url.endsWith("/aiConsent/status")) {
+        return jsonResponse({ json: { scope: "account-space", version: "test", recipients: [] } });
+      }
+      if (url.endsWith("/threads/send")) {
+        sent(JSON.parse(String(init.body)).json);
+        return jsonResponse({ json: { seq: 42, runId: "run-1", taskId: "task-1" } });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    function Chat() {
+      useThreadLiveSubscription({
+        botId: "bot-1",
+        foreground: true,
+        focused: true,
+        readOnly: false,
+        sessionEpoch: 1,
+        userId: "user-a",
+        historyEpoch: { current: 0 },
+        expandedHistoryThread: { current: null },
+        pinnedAroundRef: { current: null },
+        jumpScrollTarget: { current: null },
+        jumpAnchor: { current: { release: vi.fn() } as unknown as ThreadJumpAnchor },
+        snapRef: { current: null },
+        terminalRunIds: { current: new Set() },
+        readVisibleTarget: { current: null },
+        showSavedThread: vi.fn(),
+        refresh: async () => undefined,
+        commitSnap: vi.fn(),
+        setError: vi.fn(),
+        refreshMentionBots: async () => {},
+        markReadIfVisible: vi.fn(),
+      });
+      return <Probe threadKey="bot-1" />;
+    }
+    try {
+      await act(async () => root.render(<Chat />));
+      await act(async () => vi.advanceTimersByTimeAsync(250));
+      expect(headCanceled).toHaveBeenCalledOnce();
+
+      const attempt = feedback.sendAttempt({ ...payload(), attachments: [] });
+      await act(async () => {
+        await feedback.send(attempt);
+      });
+      expect(sent).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ clientNonce: attempt.clientNonce, text: "Hello" }),
+      );
+    } finally {
+      noteServerReachable(true);
+      vi.useRealTimers();
+    }
+  });
+
   it("shows the optimistic payload before confirmation, then replaces it with the echo", async () => {
     let reply: Deferred<{ seq: number }> | undefined;
     request.mockImplementation(async (proc) => {

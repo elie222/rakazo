@@ -6,8 +6,10 @@ import type {
   OneTimeCodeTarget,
 } from "@rakazo/contracts";
 import {
+  ALLOW_ANY_SITE_ANSWER,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_SECRET_VALUE_MAX_LENGTH,
+  connectionToolRuleValue,
   encodeLoginSecret,
   loginAnswerValue,
   MessageBlock as MessageBlockSchema,
@@ -15,7 +17,9 @@ import {
 } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
+  approvalEffectStatusSources,
   BACKGROUND_HELPER_TRIGGER,
+  ClientError,
   callIdFromClientNonce,
   instructionUpdateDiff,
   isApprovalAskBlock,
@@ -23,16 +27,24 @@ import {
   isSecretAskBlock,
   messageReaction,
   resolveAskChoice,
-  SITE_SENDING_TOOLS,
+  standingApprovalSite,
   toolAllowsStandingApproval,
 } from "@rakazo/core";
-import { urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { recordSecurityEvent } from "../account/security-events.js";
-import { saveApprovalRule, storedBatchActions } from "../bots/approval-settings.js";
+import {
+  currentBatchStandingApproval,
+  saveStandingApproval,
+  storedBatchActions,
+} from "../bots/approval-settings.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
-import { JsonObject, readJsonColumn } from "../database/json-column.js";
+import {
+  JsonColumnMismatchError,
+  JsonObject,
+  readJsonColumn,
+  reportJsonColumnOnce,
+} from "../database/json-column.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
@@ -330,10 +342,14 @@ async function commitAnswerRunInput(
       return null;
     }
   }
-  let standingApproval: { site: string | undefined; tools: string[] } | undefined;
+  let standingApproval:
+    | { site: string | undefined; tools: NonNullable<ReturnType<typeof storedBatchActions>> }
+    | undefined;
 
   if (approvalAsk) {
     if (pendingAsk.outgoingDraft && input.answer !== "deny") approvalAnswer = "allow";
+    // Every site is an Always allow whose site rule covers them all.
+    if (approvalAnswer === ALLOW_ANY_SITE_ANSWER && pendingAsk.anySite) approvalAnswer = "always";
     if (!pendingAsk.actions?.some((action) => action.id === approvalAnswer)) return null;
     approvalEffect = await tx.externalEffect.findFirst({
       where: {
@@ -357,16 +373,25 @@ async function commitAnswerRunInput(
       )
         return null;
     }
-    if (input.answer === "always") {
+    if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER) {
       if (run.userId !== input.answeredByUserId) return null;
       // A request to a site allows only that site. A batch allows its individual actions.
-      const site = alwaysAllowedSite(approvalEffect);
-      const tools =
-        site || approvalEffect.kind === "web_fetch"
-          ? []
-          : (storedBatchActions(approvalEffect.batchActions) ?? [approvalEffect.kind]).filter(
-              toolAllowsStandingApproval,
-            );
+      const site = standingApprovalSite(approvalEffect, input.answer);
+      let tools: NonNullable<ReturnType<typeof storedBatchActions>> = [];
+      if (!site && approvalEffect.kind !== "web_fetch") {
+        try {
+          const actions = storedBatchActions(approvalEffect.batchActions, approvalEffect.id) ?? [
+            approvalEffect.kind,
+          ];
+          tools = await currentBatchStandingApproval(
+            tx,
+            actions.filter((tool) => typeof tool !== "string" || toolAllowsStandingApproval(tool)),
+          );
+        } catch (error) {
+          if (!(error instanceof JsonColumnMismatchError)) throw error;
+          reportJsonColumnOnce("Skipping standing approval for invalid batch actions", error.row);
+        }
+      }
       standingApproval = { site, tools };
       // A legacy card can still acknowledge one call. Show what was actually approved.
       if (!site && tools.length === 0) approvalAnswer = "allow";
@@ -464,24 +489,35 @@ async function commitAnswerRunInput(
         });
       }
     }
-    const allowed = approvalAnswer === "allow" || approvalAnswer === "always";
-    await tx.externalEffect.update({
-      where: { id: approvalEffect!.id },
+    const decided =
+      approvalAnswer === "allow" || approvalAnswer === "always" ? "approved" : "denied";
+    const answered = await tx.externalEffect.updateMany({
+      where: { id: approvalEffect!.id, status: approvalEffectStatusSources(decided) },
       // An expired card carries a result, so a later call may ask again: nobody denied it.
       data: {
-        status: allowed ? "approved" : "denied",
+        status: decided,
         ...(editedDraft ? { request: editedDraft.request as Prisma.InputJsonValue } : {}),
         ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
       },
     });
+    // The run's waiting_input -> queued claim above already serializes answers to this card.
+    if (answered.count !== 1)
+      throw new ClientError("CONFLICT", "This request was already answered.");
     if (standingApproval) {
       const { site, tools } = standingApproval;
       // Saved where the member's confirmations apply in this Space: the account or its override.
       for (const tool of site ? [site] : tools) {
-        await saveApprovalRule(
+        const target =
+          typeof tool === "string"
+            ? { matchKind: site ? "site" : "tool", matchValue: tool }
+            : {
+                matchKind: "connection_tool",
+                matchValue: connectionToolRuleValue(tool),
+              };
+        await saveStandingApproval(
           tx,
           { userId: input.answeredByUserId, spaceId: input.spaceId },
-          { effect: "always_allow", matchKind: site ? "site" : "tool", matchValue: tool },
+          target,
         );
       }
     }
@@ -514,7 +550,7 @@ async function commitAnswerRunInput(
         runId: input.runId,
         spaceId: input.spaceId,
         kind: "request_secret",
-        status: "intended",
+        status: approvalEffectStatusSources("approved"),
       },
       data: {
         status: "approved",
@@ -583,7 +619,8 @@ async function commitAnswerRunInput(
     ...(approvalEffect
       ? {
           approval: {
-            decision: approvalAnswer,
+            // The audit tells an every-site grant from one site's.
+            decision: approvalAnswer === "always" ? input.answer : approvalAnswer,
             effectKind: approvalEffect.kind,
             effectId: approvalEffect.id,
           },
@@ -876,6 +913,7 @@ export async function pauseRunForInput(
         status: "waiting_input",
         leaseOwner: null,
         leaseExpiresAt: null,
+        wakeAt: null,
         ...(input.offeredActions?.length
           ? { checkpoint: choiceAskCheckpoint(input.offeredActions) }
           : {}),
@@ -951,13 +989,4 @@ export async function pauseRunForInput(
   );
   await publishSpaceChange(realtime, input.spaceId, "runs");
   return { continuationRunId: committed.continuationRunId };
-}
-
-function alwaysAllowedSite(effect: {
-  kind: string;
-  request: Prisma.JsonValue;
-}): string | undefined {
-  if (!SITE_SENDING_TOOLS.has(effect.kind)) return undefined;
-  const request = effect.request as { url?: unknown } | null;
-  return typeof request?.url === "string" ? urlSite(request.url) : undefined;
 }

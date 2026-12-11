@@ -4,6 +4,7 @@ import { Id } from "../ids.js";
 import { settingsScopeInput } from "../settings-scope.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
 import { BotAvatarSetSchema } from "./bot-avatar.js";
+import { isExternalLoginValue } from "./external-credentials.js";
 import { isIdentifierLabel } from "./login-identifier-label.js";
 
 export { isIdentifierLabel };
@@ -396,6 +397,7 @@ export function encodeLoginSecret(value: z.input<typeof LoginSecretValue>): stri
 
 export function decodeLoginSecret(plaintext: string): LoginSecretValue {
   const parsed: unknown = JSON.parse(plaintext);
+  if (isExternalLoginValue(parsed)) return { fields: [] };
   const legacy = LegacyLoginSecretValue.safeParse(parsed);
   if (!legacy.success) return LoginSecretValue.parse(parsed);
   const [username, password] = DEFAULT_LOGIN_FIELD_LABELS;
@@ -657,6 +659,12 @@ export function cardSummary(card: CardSecretValue): CardSummary {
   };
 }
 
+/** Whether a card is past its expiry: it is good through the last day of its month (UTC). */
+export function cardExpired(card: Pick<CardSummary, "expMonth" | "expYear">, now: Date): boolean {
+  const year = now.getUTCFullYear();
+  return card.expYear < year || (card.expYear === year && card.expMonth < now.getUTCMonth() + 1);
+}
+
 /** MM/YY, as checkouts and card faces show an expiry. */
 export function cardExpiry(card: Pick<CardSummary, "expMonth" | "expYear">): string {
   return `${String(card.expMonth).padStart(2, "0")}/${String(card.expYear % 100).padStart(2, "0")}`;
@@ -753,7 +761,6 @@ export const VaultBotSchema = z.object({
   spaceName: z.string(),
   archived: z.boolean(),
 });
-export type VaultBot = z.infer<typeof VaultBotSchema>;
 
 /**
  * A saved value shown to its owner after they confirm it's them: a login's fields, a card, or the
