@@ -487,7 +487,7 @@ describe("reviewing submissions", () => {
       source: { gitUrl: "https://github.com/acme/plugins", subdir: "tickets" },
       resolvedSha: SHA,
       mcpServers: [],
-      skills: [{ name: "a" }],
+      skills: [{ name: "a", description: "Search tickets" }],
       skipped: [],
     });
     await reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" });
@@ -517,6 +517,7 @@ describe("reviewing submissions", () => {
         category: null,
         hasConnector: false,
         skillCount: 1,
+        actions: [{ name: "a", description: "Search tickets", readOnly: false }],
       },
     ]);
     expect(JSON.stringify(body)).not.toContain(valid.email);
