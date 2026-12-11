@@ -562,13 +562,14 @@ export function mergeThreadSnapshot<S extends LiveThreadSnapshot>(
   prev: S | null,
   next: S,
   preserveLoadedHistory = false,
+  windowCursor: number | null = null,
 ): S {
   // A threads.get started before SSE caught up must not wipe newer live state
   // (e.g. ask cards applied after send's post-refresh request was already in flight).
   if (prev && prev.threadId === next.threadId && (prev.cursor ?? -1) > (next.cursor ?? -1)) {
     return prev;
   }
-  return mergeThreadHistory(prev, next, preserveLoadedHistory);
+  return mergeThreadHistory(prev, next, preserveLoadedHistory, windowCursor);
 }
 
 /**
@@ -589,6 +590,7 @@ export function reconcileRefreshedThread<
   snap: S,
   prevComputer: C | null,
   preserveLoadedHistory = false,
+  windowCursor: number | null = null,
 ): { snapshot: S; computer: C | null } {
   const sameThread = Boolean(prev && prev.threadId === snap.threadId);
 
@@ -628,7 +630,7 @@ export function reconcileRefreshedThread<
     };
   }
 
-  let snapshot = mergeThreadSnapshot(prev, snap, preserveLoadedHistory);
+  let snapshot = mergeThreadSnapshot(prev, snap, preserveLoadedHistory, windowCursor);
   let computer = snap.computer ?? null;
 
   const localWaiting =

@@ -63,6 +63,7 @@ import {
   toolCompletionAuditPayload,
   toolCompletionFromResult,
 } from "../turn/tool-completion-audit.js";
+import { refusal } from "../turn/tool-refusal.js";
 import { createRunExecutor as createExecutor } from "./executor.js";
 import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
@@ -341,6 +342,48 @@ describe("tool completion audit", () => {
     expect(JSON.stringify(sink.events)).not.toMatch(
       /private|secret-value|secret tool error detail|call-1|call-2|call-3|call-4/,
     );
+    installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
+  });
+
+  it("keeps a refusal's sentence out of the log and a secret tool's error out of the history", async () => {
+    const append = vi.fn().mockResolvedValue(undefined);
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    const target = { spaceId: "space-1", threadId: "thread-1", botId: "bot-1", runId: "run-1" };
+
+    await appendToolCompletionAudit(
+      { events: { append } },
+      target,
+      { name: "update_bot", executionId: "call-1", durationMs: 1, error: 'No bot named "Chief".' },
+      [],
+      { refused: true },
+    );
+    await appendToolCompletionAudit({ events: { append } }, target, {
+      name: "update_bot",
+      executionId: "call-2",
+      durationMs: 1,
+      result: {
+        content: [{ type: "text", text: 'No bot named "Scout".' }],
+        details: refusal("unknown_bot", 'No bot named "Scout".'),
+      },
+    });
+    await appendToolCompletionAudit({ events: { append } }, target, {
+      name: "request_secret",
+      executionId: "call-3",
+      durationMs: 1,
+      error: new Error("secret tool error detail"),
+    });
+
+    expect(sink.events).toEqual([
+      expect.objectContaining({ tool: "update_bot", "tool.outcome": "error" }),
+      expect.objectContaining({ tool: "update_bot", "tool.outcome": "error" }),
+      expect.objectContaining({ tool: "request_secret", "tool.outcome": "error" }),
+    ]);
+    expect(JSON.stringify(sink.events)).not.toMatch(/Chief|Scout|secret tool error detail/);
+    expect(append.mock.calls[0]![0].payload).toMatchObject({ error: 'No bot named "Chief".' });
+    expect(append.mock.calls[1]![0].payload).toMatchObject({ error: 'No bot named "Scout".' });
+    expect(append.mock.calls[2]![0].payload).toMatchObject({ outcome: "error" });
+    expect(append.mock.calls[2]![0].payload).not.toHaveProperty("error");
     installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
   });
 
