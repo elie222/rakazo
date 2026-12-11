@@ -139,19 +139,19 @@ export function FailedSendBubble({
               {payload.displayText}
             </Text>
           ) : null}
-          {payload.attachments.map((attachment) => (
-            <View key={attachment.id} style={{ gap: 4 }}>
-              {attachment.previewUri ? (
-                <Image
-                  source={{ uri: attachment.previewUri }}
-                  style={{ width: 180, height: 120, borderRadius: 12 }}
-                />
-              ) : null}
-              <Text style={{ color: tokens.chatUserForeground, fontSize: 13 }}>
+          {payload.attachments.map((attachment) =>
+            attachment.previewUri ? (
+              <Image
+                key={attachment.id}
+                source={{ uri: attachment.previewUri }}
+                style={{ width: 180, height: 120, borderRadius: 12 }}
+              />
+            ) : (
+              <Text key={attachment.id} style={{ color: tokens.chatUserForeground, fontSize: 13 }}>
                 {attachment.name}
               </Text>
-            </View>
-          ))}
+            ),
+          )}
         </View>
         <View
           style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4 }}

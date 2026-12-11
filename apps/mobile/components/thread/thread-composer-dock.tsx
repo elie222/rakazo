@@ -196,54 +196,90 @@ export function ThreadComposerDock({
                 style={{
                   flexDirection: "row",
                   flexWrap: "wrap",
+                  alignItems: "center",
                   gap: 8,
                   marginTop: 12,
                 }}
               >
-                {attachments.map((attachment) => (
-                  <View
-                    key={attachment.id}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 8,
-                      borderRadius: 999,
-                      borderWidth: 1,
-                      borderColor: tokens.border,
-                      backgroundColor: tokens.card,
-                      paddingHorizontal: 12,
-                      paddingVertical: 8,
-                    }}
-                  >
-                    {attachment.previewUri ? (
+                {attachments.map((attachment) =>
+                  attachment.previewUri ? (
+                    <View key={attachment.id} style={{ paddingTop: 6, paddingEnd: 6 }}>
                       <Image
                         source={{ uri: attachment.previewUri }}
-                        style={{ width: 28, height: 28, borderRadius: 6 }}
+                        style={{
+                          width: 56,
+                          height: 56,
+                          borderRadius: 12,
+                          borderWidth: 1,
+                          borderColor: tokens.border,
+                        }}
                       />
-                    ) : (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t`Remove ${ph({ name: attachment.name })}`}
+                        hitSlop={8}
+                        onPress={() => onRemoveAttachment(attachment.id)}
+                        style={{
+                          position: "absolute",
+                          top: 0,
+                          end: 0,
+                          width: 22,
+                          height: 22,
+                          borderRadius: 11,
+                          borderWidth: 1,
+                          borderColor: tokens.border,
+                          backgroundColor: tokens.card,
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <NativeSymbol
+                          ios="xmark"
+                          android="close"
+                          size={11}
+                          color={tokens.mutedForeground}
+                        />
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <View
+                      key={attachment.id}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 8,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        borderColor: tokens.border,
+                        backgroundColor: tokens.card,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                      }}
+                    >
                       <NativeSymbol
                         ios="paperclip"
                         android="attach"
                         size={16}
                         color={tokens.mutedForeground}
                       />
-                    )}
-                    <Text style={{ color: tokens.foreground, maxWidth: 140 }} numberOfLines={1}>
-                      {attachment.name}
-                    </Text>
-                    <Pressable
-                      accessibilityLabel={t`Remove ${ph({ name: attachment.name })}`}
-                      onPress={() => onRemoveAttachment(attachment.id)}
-                    >
-                      <NativeSymbol
-                        ios="xmark"
-                        android="close"
-                        size={14}
-                        color={tokens.mutedForeground}
-                      />
-                    </Pressable>
-                  </View>
-                ))}
+                      <Text style={{ color: tokens.foreground, maxWidth: 140 }} numberOfLines={1}>
+                        {attachment.name}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t`Remove ${ph({ name: attachment.name })}`}
+                        onPress={() => onRemoveAttachment(attachment.id)}
+                      >
+                        <NativeSymbol
+                          ios="xmark"
+                          android="close"
+                          size={14}
+                          color={tokens.mutedForeground}
+                        />
+                      </Pressable>
+                    </View>
+                  ),
+                )}
               </View>
             ) : null}
             {children}
