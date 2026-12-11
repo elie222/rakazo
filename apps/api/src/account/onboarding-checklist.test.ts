@@ -196,8 +196,8 @@ describe("getOnboardingChecklist", () => {
   });
 
   it("counts MCP preset installs, MCP servers, and messaging links as a connected app", async () => {
-    const now = new Date("2026-12-09T12:00:00Z");
-    const createdAt = new Date("2026-12-08T00:00:00Z");
+    const now = new Date("2026-12-11T12:00:00Z");
+    const createdAt = new Date("2026-12-10T00:00:00Z");
     for (const flag of [
       { connectedCapability: true },
       { connectedMcpServer: true },

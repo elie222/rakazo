@@ -92,7 +92,7 @@ export async function getOnboardingChecklist(
       where: {
         ...personalOrOrganizationItemIn(actor),
         enabled: true,
-        OR: [{ secretId: { not: null } }, { oauthSessions: { none: {} } }],
+        healthStatus: "ok",
       },
       select: { id: true },
     }),
@@ -101,7 +101,7 @@ export async function getOnboardingChecklist(
       select: { id: true },
     }),
     deps.prisma.messagingInstallation.findFirst({
-      where: { spaceId: actor.spaceId },
+      where: { spaceId: actor.spaceId, bot: { archivedAt: null } },
       select: { id: true },
     }),
     deps.prisma.routine.findFirst({
