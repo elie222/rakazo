@@ -169,7 +169,7 @@ export function RecordSheet({
     onFailed: (cause) => Alert.alert(t`Could not save record`, errorText(cause, t`Try again.`)),
   });
 
-  const archive = useSave({
+  const remove = useSave({
     save: async (recordId: string, send) => {
       await send("collections/records/archive", {
         collectionId: collection.id,
@@ -182,10 +182,10 @@ export function RecordSheet({
       onChanged();
       onClose();
     },
-    onFailed: (cause) => Alert.alert(t`Could not archive record`, errorText(cause, t`Try again.`)),
+    onFailed: (cause) => Alert.alert(t`Could not delete record`, errorText(cause, t`Try again.`)),
   });
 
-  const busy = save.pending || archive.pending;
+  const busy = save.pending || remove.pending;
   const valid = isRecordDraftValid(collection.fields, draft);
 
   function setFieldValue(fieldId: string, value: unknown) {
@@ -202,11 +202,11 @@ export function RecordSheet({
     save.run(payload);
   }
 
-  function confirmArchive() {
+  function confirmDelete() {
     if (!record || busy) return;
-    Alert.alert(t`Archive record?`, t`Archived records are hidden from this list.`, [
+    Alert.alert(t`Delete record?`, t`This removes the record from this list.`, [
       { text: t`Cancel`, style: "cancel" },
-      { text: t`Archive`, style: "destructive", onPress: () => archive.run(record.id) },
+      { text: t`Delete`, style: "destructive", onPress: () => remove.run(record.id) },
     ]);
   }
 
@@ -347,10 +347,10 @@ export function RecordSheet({
         <SettingsGroup>
           <SettingsRow
             accessibilityRole="button"
-            title={t`Archive record`}
+            title={t`Delete record`}
             destructive
             disabled={busy}
-            onPress={confirmArchive}
+            onPress={confirmDelete}
           />
         </SettingsGroup>
       ) : null}

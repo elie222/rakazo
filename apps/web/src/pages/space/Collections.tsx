@@ -1,64 +1,48 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type {
-  Collection,
-  CollectionField,
-  CollectionRecord,
-  CollectionViewType,
-} from "@rakazo/contracts";
-import { defaultCollectionFields } from "@rakazo/contracts";
+import type { Collection, CollectionViewType } from "@rakazo/contracts";
+import { CALENDAR_COLLECTION_KIND } from "@rakazo/contracts";
 import { followStream } from "@rakazo/core";
 import {
-  Badge,
   Button,
   buttonVariants,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  Field,
-  FieldGroup,
-  FieldLabel,
-  Input,
   ListSearchInput,
-  OptionSelect,
   SectionHeading,
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
   Spinner,
-  Switch,
   ToggleGroup,
   ToggleGroupItem,
   toast,
 } from "@rakazo/ui-web";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Archive,
   Calendar as CalendarIcon,
   ChevronLeft,
   List,
-  Pencil,
+  MoreHorizontal,
   Pin,
   PinOff,
   Plus,
   SquareKanban,
   Table2,
+  Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
 import { CollectionBoardView } from "../../components/views/board-view";
 import { CollectionCalendarView } from "../../components/views/calendar-view";
 import { CollectionListView } from "../../components/views/list-view";
-import { collectionRecordTitle, formatFieldValue } from "../../components/views/record-format";
 import { CollectionTableView } from "../../components/views/table-view";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -66,6 +50,11 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
 import { useAppRail } from "../shell/app-rail";
+import {
+  CreateCollectionDialog,
+  CreateRecordDialog,
+  RecordDetailSheet,
+} from "./collection-dialogs";
 
 export function CollectionsPage() {
   const { t } = useLingui();
@@ -78,9 +67,12 @@ export function CollectionsPage() {
   const queryClient = useQueryClient();
   const [creatingCollection, setCreatingCollection] = useState(false);
   const [creatingRecord, setCreatingRecord] = useState(false);
+  const [confirmDeleteCollection, setConfirmDeleteCollection] = useState(false);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(recordParam);
   const [viewType, setViewType] = useState<CollectionViewType>("table");
   const [search, setSearch] = useState("");
+  const currentCollectionIdRef = useRef(collectionId);
+  currentCollectionIdRef.current = collectionId;
 
   const listQuery = useQuery({
     ...queries.collections.list.queryOptions({ input: {} }),
@@ -91,6 +83,8 @@ export function CollectionsPage() {
     () => collections.find((c) => c.id === collectionId) ?? null,
     [collections, collectionId],
   );
+  const canDeleteCollection =
+    activeCollection !== null && activeCollection.kind !== CALENDAR_COLLECTION_KIND;
 
   const recordsQueryOptions = queries.collections.records.list.queryOptions({
     input: activeCollection
@@ -148,6 +142,7 @@ export function CollectionsPage() {
       setViewType(activeCollection.views[0].type);
     }
     setSelectedRecordId(recordParam);
+    setConfirmDeleteCollection(false);
     setSearch("");
   }, [activeCollection?.id]);
 
@@ -189,6 +184,23 @@ export function CollectionsPage() {
     onSaved: () => {
       void spaceChanged("pins", queryClient);
       void listQuery.refetch();
+    },
+  });
+
+  const deleteCollection = useSave({
+    save: async (id: string, client) => {
+      await client.collections.archive({ collectionId: id, archived: true });
+    },
+    failed: t`Could not delete list`,
+    onSaved: (_saved, deletedId) => {
+      setConfirmDeleteCollection(false);
+      toast.success(t`Deleted`);
+      void spaceChanged("collections", queryClient);
+      void spaceChanged("pins", queryClient);
+      void listQuery.refetch();
+      if (currentCollectionIdRef.current === deletedId) {
+        navigate("/app/collections", { replace: true });
+      }
     },
   });
 
@@ -265,23 +277,51 @@ export function CollectionsPage() {
                 </ToggleGroupItem>
               </ToggleGroup>
 
-              <IconTooltip
-                label={activeCollection.pinned ? t`Unpin from sidebar` : t`Pin to sidebar`}
-              >
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={activeCollection.pinned ? t`Unpin from sidebar` : t`Pin to sidebar`}
-                  disabled={togglePin.pending}
-                  onClick={() => togglePin.run(activeCollection)}
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t`List options`}
+                      disabled={togglePin.pending || deleteCollection.pending}
+                    />
+                  }
                 >
-                  {activeCollection.pinned ? (
-                    <PinOff aria-hidden="true" />
-                  ) : (
-                    <Pin aria-hidden="true" />
-                  )}
-                </Button>
-              </IconTooltip>
+                  <MoreHorizontal aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    disabled={togglePin.pending}
+                    onClick={() => togglePin.run(activeCollection)}
+                  >
+                    {activeCollection.pinned ? (
+                      <>
+                        <PinOff aria-hidden="true" />
+                        <Trans>Unpin from sidebar</Trans>
+                      </>
+                    ) : (
+                      <>
+                        <Pin aria-hidden="true" />
+                        <Trans>Pin to sidebar</Trans>
+                      </>
+                    )}
+                  </DropdownMenuItem>
+                  {canDeleteCollection ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        disabled={deleteCollection.pending}
+                        onClick={() => setConfirmDeleteCollection(true)}
+                      >
+                        <Trash2 aria-hidden="true" />
+                        <Trans>Delete list</Trans>
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
 
               <Button size="sm" onClick={() => setCreatingRecord(true)}>
                 <Plus data-icon="inline-start" aria-hidden="true" />
@@ -426,7 +466,22 @@ export function CollectionsPage() {
           collection={activeCollection}
           open={creatingRecord}
           onOpenChange={setCreatingRecord}
-          onSaved={() => void recordsQuery.refetch()}
+          onSaved={() => {
+            void recordsQuery.refetch();
+            void listQuery.refetch();
+          }}
+        />
+      ) : null}
+
+      {activeCollection && canDeleteCollection ? (
+        <ConfirmDialog
+          open={confirmDeleteCollection}
+          onCancel={() => setConfirmDeleteCollection(false)}
+          title={<Trans>Delete list?</Trans>}
+          description={<Trans>This removes the list and its records from CRM.</Trans>}
+          confirmLabel={<Trans>Delete</Trans>}
+          busy={deleteCollection.pending}
+          onConfirm={() => deleteCollection.run(activeCollection.id)}
         />
       ) : null}
 
@@ -435,7 +490,10 @@ export function CollectionsPage() {
           collection={activeCollection}
           record={selectedRecord}
           onClose={clearSelectedRecord}
-          onChanged={() => void recordsQuery.refetch()}
+          onChanged={() => {
+            void recordsQuery.refetch();
+            void listQuery.refetch();
+          }}
           onNavigateRecord={(targetCollectionId, targetRecordId) => {
             navigate(
               `/app/collections/${encodeURIComponent(targetCollectionId)}?record=${encodeURIComponent(targetRecordId)}`,
@@ -447,476 +505,5 @@ export function CollectionsPage() {
         />
       ) : null}
     </div>
-  );
-}
-
-function CreateCollectionDialog({
-  open,
-  onOpenChange,
-  onCreated,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onCreated: (collection: Collection) => void;
-}) {
-  const { t } = useLingui();
-  const [name, setName] = useState("");
-  const [withStatus, setWithStatus] = useState(true);
-
-  const create = useSave({
-    save: async (_: undefined, client) => {
-      const fields = defaultCollectionFields(
-        {
-          title: t`Title`,
-          status: t`Status`,
-          open: t`Open`,
-          inProgress: t`In progress`,
-          done: t`Done`,
-          notes: t`Notes`,
-        },
-        withStatus,
-      );
-      return client.collections.create({ name: name.trim(), fields });
-    },
-    failed: t`Could not create list`,
-    onSaved: (created) => {
-      toast.success(t`Saved`);
-      setName("");
-      onOpenChange(false);
-      onCreated(created);
-    },
-  });
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            <Trans>New list</Trans>
-          </DialogTitle>
-        </DialogHeader>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!name.trim()) return;
-            create.run(undefined);
-          }}
-        >
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="col-new-name">
-                <Trans>Name</Trans>
-              </FieldLabel>
-              <Input
-                id="col-new-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={t`Contacts, Deals, Projects`}
-                required
-              />
-            </Field>
-            <Field orientation="horizontal">
-              <FieldLabel htmlFor="col-new-status">
-                <Trans>Include status field</Trans>
-              </FieldLabel>
-              <Switch id="col-new-status" checked={withStatus} onCheckedChange={setWithStatus} />
-            </Field>
-            <DialogFooter>
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-                <Trans>Cancel</Trans>
-              </Button>
-              <Button type="submit" disabled={create.pending || !name.trim()}>
-                <Trans>Create</Trans>
-              </Button>
-            </DialogFooter>
-          </FieldGroup>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function CreateRecordDialog({
-  collection,
-  open,
-  onOpenChange,
-  onSaved,
-}: {
-  collection: Collection;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
-}) {
-  const { t } = useLingui();
-  const [values, setValues] = useState<Record<string, unknown>>({});
-
-  const save = useSave({
-    save: async (_: undefined, client) => {
-      await client.collections.records.save({
-        collectionId: collection.id,
-        values,
-      });
-    },
-    failed: t`Could not save record`,
-    onSaved: () => {
-      toast.success(t`Saved`);
-      setValues({});
-      onOpenChange(false);
-      onSaved();
-    },
-  });
-
-  const editableFields = collection.fields.filter((f) => f.type !== "relation");
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            <Trans>New record</Trans>
-          </DialogTitle>
-        </DialogHeader>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            save.run(undefined);
-          }}
-        >
-          <FieldGroup>
-            {editableFields.map((field) => (
-              <RecordFieldEditor
-                key={field.id}
-                field={field}
-                value={values[field.id]}
-                onChange={(val) => setValues((prev) => ({ ...prev, [field.id]: val }))}
-              />
-            ))}
-            <DialogFooter>
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-                <Trans>Cancel</Trans>
-              </Button>
-              <Button type="submit" disabled={save.pending}>
-                <Trans>Save</Trans>
-              </Button>
-            </DialogFooter>
-          </FieldGroup>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function RecordFieldEditor({
-  field,
-  value,
-  onChange,
-}: {
-  field: CollectionField;
-  value: unknown;
-  onChange: (value: unknown) => void;
-}) {
-  const { t } = useLingui();
-  const id = `rec-field-${field.id}`;
-  if (field.type === "boolean") {
-    return (
-      <Field orientation="horizontal">
-        <FieldLabel htmlFor={id}>{field.name}</FieldLabel>
-        <Switch id={id} checked={Boolean(value)} onCheckedChange={(checked) => onChange(checked)} />
-      </Field>
-    );
-  }
-  if (field.type === "select" && field.options && field.options.length > 0) {
-    return (
-      <Field>
-        <FieldLabel htmlFor={id}>{field.name}</FieldLabel>
-        <OptionSelect
-          id={id}
-          value={typeof value === "string" ? value : ""}
-          onValueChange={(next) => onChange(next ?? "")}
-          placeholder={t`Select`}
-          options={field.options.map((opt) => ({ value: opt.id, label: opt.label }))}
-        />
-      </Field>
-    );
-  }
-  if (field.type === "multi_select" && field.options && field.options.length > 0) {
-    const selected = Array.isArray(value) ? value.map(String) : [];
-    const selectedSet = new Set(selected);
-    return (
-      <Field>
-        <FieldLabel>{field.name}</FieldLabel>
-        <fieldset className="flex flex-wrap gap-1.5 border-0 p-0" aria-label={field.name}>
-          {field.options.map((opt) => {
-            const active = selectedSet.has(opt.id);
-            return (
-              <Button
-                key={opt.id}
-                type="button"
-                size="sm"
-                variant={active ? "default" : "secondary"}
-                aria-pressed={active}
-                onClick={() => {
-                  const next = active
-                    ? selected.filter((item) => item !== opt.id)
-                    : [...selected, opt.id];
-                  onChange(next);
-                }}
-              >
-                {opt.label}
-              </Button>
-            );
-          })}
-        </fieldset>
-      </Field>
-    );
-  }
-  if (field.type === "multi_select") {
-    const selected = Array.isArray(value) ? value.map(String) : [];
-    return (
-      <Field>
-        <FieldLabel htmlFor={id}>{field.name}</FieldLabel>
-        <Input
-          id={id}
-          type="text"
-          value={selected.join(", ")}
-          onChange={(e) =>
-            onChange(
-              e.target.value
-                .split(",")
-                .map((item) => item.trim())
-                .filter(Boolean),
-            )
-          }
-          required={field.required}
-        />
-      </Field>
-    );
-  }
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{field.name}</FieldLabel>
-      <Input
-        id={id}
-        type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
-        value={value === undefined || value === null ? "" : String(value)}
-        onChange={(e) =>
-          onChange(
-            field.type === "number"
-              ? e.target.value
-                ? Number(e.target.value)
-                : null
-              : e.target.value,
-          )
-        }
-        required={field.required}
-      />
-    </Field>
-  );
-}
-
-function RecordDetailSheet({
-  collection,
-  record,
-  onClose,
-  onChanged,
-  onNavigateRecord,
-}: {
-  collection: Collection;
-  record: CollectionRecord;
-  onClose: () => void;
-  onChanged: () => void;
-  onNavigateRecord: (collectionId: string, recordId: string) => void;
-}) {
-  const { t } = useLingui();
-  const queries = useSpaceQueries();
-  const [editing, setEditing] = useState(false);
-  const [dirtyValues, setDirtyValues] = useState<Record<string, unknown>>({});
-
-  useEffect(() => {
-    setDirtyValues({});
-    setEditing(false);
-  }, [record.id]);
-
-  const relationsQuery = useQuery(
-    queries.collections.records.relations.queryOptions({
-      input: { collectionId: collection.id, recordId: record.id },
-    }),
-  );
-  const activitiesQuery = useQuery(
-    queries.collections.records.activities.queryOptions({
-      input: { collectionId: collection.id, recordId: record.id },
-    }),
-  );
-
-  const save = useSave({
-    save: async (_: undefined, client) => {
-      await client.collections.records.save({
-        collectionId: collection.id,
-        recordId: record.id,
-        values: dirtyValues,
-      });
-    },
-    failed: t`Could not save record`,
-    onSaved: () => {
-      toast.success(t`Saved`);
-      setDirtyValues({});
-      setEditing(false);
-      onChanged();
-    },
-  });
-
-  const archive = useSave({
-    save: async (_: undefined, client) => {
-      await client.collections.records.archive({
-        collectionId: collection.id,
-        recordId: record.id,
-        archived: true,
-      });
-    },
-    failed: t`Could not archive record`,
-    onSaved: () => {
-      toast.success(t`Archived`);
-      onClose();
-      onChanged();
-    },
-  });
-
-  const title = collectionRecordTitle(collection.fields, record);
-  const displayFields = collection.fields.filter((f) => f.type !== "relation");
-  const relations = relationsQuery.data ?? [];
-  const activities = activitiesQuery.data ?? [];
-
-  return (
-    <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="flex flex-col gap-5 overflow-y-auto p-6">
-        <SheetHeader className="flex flex-row items-center justify-between gap-2 p-0">
-          <SheetTitle className="truncate">{title}</SheetTitle>
-          {!editing ? (
-            <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
-              <Pencil data-icon="inline-start" aria-hidden="true" />
-              <Trans>Edit</Trans>
-            </Button>
-          ) : null}
-        </SheetHeader>
-
-        {!editing ? (
-          <div className="flex flex-col gap-5">
-            <dl className="divide-y divide-border rounded-xl border border-border bg-card">
-              {displayFields.map((field) => {
-                const formatted = formatFieldValue(field, record.values[field.id]);
-                return (
-                  <div
-                    key={field.id}
-                    className="flex items-baseline justify-between gap-4 px-4 py-3"
-                  >
-                    <dt className="text-label text-muted-foreground">{field.name}</dt>
-                    <dd className="min-w-0 truncate text-end text-body text-foreground">
-                      {formatted || <span className="text-muted-foreground">-</span>}
-                    </dd>
-                  </div>
-                );
-              })}
-              {record.startsAt ? (
-                <div className="flex items-baseline justify-between gap-4 px-4 py-3">
-                  <dt className="text-label text-muted-foreground">
-                    <Trans>Date</Trans>
-                  </dt>
-                  <dd className="text-body tabular-nums text-foreground">
-                    {new Date(record.startsAt).toLocaleString()}
-                  </dd>
-                </div>
-              ) : null}
-            </dl>
-
-            {relations.length > 0 ? (
-              <div className="flex flex-col gap-2">
-                <div className="text-label font-medium text-muted-foreground">
-                  <Trans>Linked records</Trans>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {relations.map((link) => (
-                    <button
-                      key={`${link.direction}:${link.fieldId}:${link.recordId}`}
-                      type="button"
-                      onClick={() => onNavigateRecord(link.collectionId, link.recordId)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-body-sm text-foreground transition-colors hover:bg-accent"
-                    >
-                      <span className="truncate">{link.title}</span>
-                      <Badge variant="secondary">{link.collectionName}</Badge>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {activities.length > 0 ? (
-              <div className="flex flex-col gap-2">
-                <div className="text-label font-medium text-muted-foreground">
-                  <Trans>Activity</Trans>
-                </div>
-                <div className="divide-y divide-border rounded-xl border border-border bg-card">
-                  {activities.slice(0, 10).map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-3 px-4 py-2.5 text-body-sm"
-                    >
-                      <span className="truncate text-foreground">{item.kind}</span>
-                      <span className="shrink-0 tabular-nums text-muted-foreground">
-                        {new Date(item.occurredAt).toLocaleDateString()}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              save.run(undefined);
-            }}
-          >
-            <FieldGroup>
-              {displayFields.map((field) => (
-                <RecordFieldEditor
-                  key={field.id}
-                  field={field}
-                  value={field.id in dirtyValues ? dirtyValues[field.id] : record.values[field.id]}
-                  onChange={(val) => setDirtyValues((prev) => ({ ...prev, [field.id]: val }))}
-                />
-              ))}
-              <div className="flex items-center justify-between pt-2">
-                <Button
-                  type="button"
-                  variant="destructive-secondary"
-                  size="sm"
-                  disabled={archive.pending}
-                  onClick={() => archive.run(undefined)}
-                >
-                  <Archive data-icon="inline-start" aria-hidden="true" />
-                  <Trans>Archive</Trans>
-                </Button>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      setDirtyValues({});
-                      setEditing(false);
-                    }}
-                  >
-                    <Trans>Cancel</Trans>
-                  </Button>
-                  <Button type="submit" disabled={save.pending}>
-                    <Trans>Save</Trans>
-                  </Button>
-                </div>
-              </div>
-            </FieldGroup>
-          </form>
-        )}
-      </SheetContent>
-    </Sheet>
   );
 }
