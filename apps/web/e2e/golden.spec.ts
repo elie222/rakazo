@@ -285,7 +285,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
     "MCP server",
     "OpenAPI",
     "GraphQL",
-    // The managed catalog already offers the featured apps, so only the editable-URL preset stays.
+    // Only editable-URL presets appear in the Add menu; fixed-URL apps live in the main list.
     "Executor",
     "Browse MCP servers",
     "Search by domain",
