@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { isModelRequiredSendError } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
+import { useState } from "react";
 import { Alert, Image, Platform, Pressable, Text, View } from "react-native";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { withUserBubble } from "../../lib/messages/user-bubble";
@@ -139,19 +140,13 @@ export function FailedSendBubble({
               {payload.displayText}
             </Text>
           ) : null}
-          {payload.attachments.map((attachment) =>
-            attachment.previewUri ? (
-              <Image
-                key={attachment.id}
-                source={{ uri: attachment.previewUri }}
-                style={{ width: 180, height: 120, borderRadius: 12 }}
-              />
-            ) : (
-              <Text key={attachment.id} style={{ color: tokens.chatUserForeground, fontSize: 13 }}>
-                {attachment.name}
-              </Text>
-            ),
-          )}
+          {payload.attachments.map((attachment) => (
+            <FailedAttachmentPreview
+              key={attachment.id}
+              attachment={attachment}
+              textColor={tokens.chatUserForeground}
+            />
+          ))}
         </View>
         <View
           style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4 }}
@@ -189,4 +184,24 @@ export function FailedSendBubble({
       ) : null}
     </View>
   );
+}
+
+function FailedAttachmentPreview({
+  attachment,
+  textColor,
+}: {
+  attachment: SendAttempt["payload"]["attachments"][number];
+  textColor: string;
+}) {
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  if (attachment.previewUri && failedUri !== attachment.previewUri) {
+    return (
+      <Image
+        source={{ uri: attachment.previewUri }}
+        onError={() => setFailedUri(attachment.previewUri ?? null)}
+        style={{ width: 180, height: 120, borderRadius: 12 }}
+      />
+    );
+  }
+  return <Text style={{ color: textColor, fontSize: 13 }}>{attachment.name}</Text>;
 }
