@@ -8,6 +8,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Empty,
@@ -25,6 +27,7 @@ import {
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Calendar as CalendarIcon,
+  ChevronDown,
   ChevronLeft,
   List,
   MoreHorizontal,
@@ -57,6 +60,24 @@ import {
   RecordDetailSheet,
 } from "./collection-dialogs";
 
+const LAST_COLLECTION_STORAGE_PREFIX = "rakazo:collections:last:";
+
+function readLastCollectionId(spaceId: string): string | null {
+  try {
+    return window.localStorage.getItem(`${LAST_COLLECTION_STORAGE_PREFIX}${spaceId}`);
+  } catch {
+    return null;
+  }
+}
+
+function writeLastCollectionId(spaceId: string, collectionId: string) {
+  try {
+    window.localStorage.setItem(`${LAST_COLLECTION_STORAGE_PREFIX}${spaceId}`, collectionId);
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
 export function CollectionsPage() {
   const { t } = useLingui();
   const rail = useAppRail();
@@ -82,12 +103,25 @@ export function CollectionsPage() {
   const botsQuery = useQuery(queries.bots.list.queryOptions());
   const bots = botsQuery.data ?? [];
   const collections = listQuery.data ?? [];
+  const defaultCollection = useMemo(() => {
+    const first = collections[0];
+    if (!first) return null;
+    const lastId = readLastCollectionId(first.spaceId);
+    return (lastId ? collections.find((c) => c.id === lastId) : undefined) ?? first;
+  }, [collections]);
   const activeCollection = useMemo(
-    () => collections.find((c) => c.id === collectionId) ?? null,
-    [collections, collectionId],
+    () =>
+      (collectionId ? collections.find((c) => c.id === collectionId) : null) ?? defaultCollection,
+    [collections, collectionId, defaultCollection],
   );
   const canDeleteCollection =
     activeCollection !== null && activeCollection.kind !== CALENDAR_COLLECTION_KIND;
+
+  useEffect(() => {
+    if (!activeCollection) return;
+    if (collectionId && activeCollection.id !== collectionId) return;
+    writeLastCollectionId(activeCollection.spaceId, activeCollection.id);
+  }, [activeCollection, collectionId]);
 
   const recordsQueryOptions = queries.collections.records.list.queryOptions({
     input: activeCollection
@@ -125,8 +159,6 @@ export function CollectionsPage() {
 
   const records = recordsQuery.data ?? [];
   const hasSearch = Boolean(search.trim());
-  const showingEmptyLists =
-    !listQuery.error && !listQuery.isPending && !activeCollection && collections.length === 0;
   const showingEmptyRecords =
     Boolean(activeCollection) &&
     !recordsQuery.error &&
@@ -242,38 +274,64 @@ export function CollectionsPage() {
       <header className="app-drag flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:gap-3 sm:px-4">
         {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
         <div className="flex min-w-fit flex-1 items-center gap-1">
+          <IconTooltip label={t`Back`}>
+            <Link
+              to="/app"
+              aria-label={t`Back`}
+              className={buttonVariants({
+                variant: "ghost",
+                size: "icon",
+                className: `app-no-drag text-muted-foreground ${rail ? "md:hidden" : ""}`,
+              })}
+            >
+              <ChevronLeft />
+            </Link>
+          </IconTooltip>
           {activeCollection ? (
-            <IconTooltip label={t`Back to CRM`}>
-              <Link
-                to="/app/collections"
-                aria-label={t`Back to CRM`}
-                className={buttonVariants({
-                  variant: "ghost",
-                  size: "icon",
-                  className: "app-no-drag text-muted-foreground",
-                })}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="app-no-drag -ms-2 max-w-full gap-1 px-2 text-body-lg font-medium text-foreground"
+                    aria-label={t`Switch CRM list`}
+                  />
+                }
               >
-                <ChevronLeft />
-              </Link>
-            </IconTooltip>
+                <span className="truncate">{activeCollection.name}</span>
+                <ChevronDown
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-auto min-w-48">
+                <DropdownMenuRadioGroup
+                  value={activeCollection.id}
+                  onValueChange={(nextId) => {
+                    if (nextId && nextId !== activeCollection.id) {
+                      navigate(`/app/collections/${encodeURIComponent(nextId)}`);
+                    }
+                  }}
+                >
+                  {collections.map((collection) => (
+                    <DropdownMenuRadioItem key={collection.id} value={collection.id}>
+                      <span className="truncate">{collection.name}</span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setCreatingCollection(true)}>
+                  <Plus aria-hidden="true" />
+                  <Trans>New list</Trans>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : (
-            <IconTooltip label={t`Back`}>
-              <Link
-                to="/app"
-                aria-label={t`Back`}
-                className={buttonVariants({
-                  variant: "ghost",
-                  size: "icon",
-                  className: `app-no-drag text-muted-foreground ${rail ? "md:hidden" : ""}`,
-                })}
-              >
-                <ChevronLeft />
-              </Link>
-            </IconTooltip>
+            <SectionHeading as="h2" variant="title" className="truncate">
+              <Trans>CRM</Trans>
+            </SectionHeading>
           )}
-          <SectionHeading as="h2" variant="title" className="truncate">
-            {activeCollection ? activeCollection.name : <Trans>CRM</Trans>}
-          </SectionHeading>
         </div>
 
         <div className="app-no-drag flex items-center gap-2">
@@ -363,11 +421,6 @@ export function CollectionsPage() {
                 </Button>
               ) : null}
             </>
-          ) : !showingEmptyLists ? (
-            <Button size="sm" onClick={() => setCreatingCollection(true)}>
-              <Plus data-icon="inline-start" aria-hidden="true" />
-              <Trans>New list</Trans>
-            </Button>
           ) : null}
         </div>
       </header>
@@ -380,57 +433,23 @@ export function CollectionsPage() {
             <Spinner />
           </div>
         ) : !activeCollection ? (
-          collections.length === 0 ? (
-            <Empty className="py-16">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Table2 aria-hidden="true" />
-                </EmptyMedia>
-                <EmptyTitle>
-                  <Trans>No CRM lists yet</Trans>
-                </EmptyTitle>
-              </EmptyHeader>
-              <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-                <Button onClick={() => setCreatingCollection(true)}>
-                  <Plus data-icon="inline-start" aria-hidden="true" />
-                  <Trans>New list</Trans>
-                </Button>
-                <AskBotButton bots={bots} prompt={t`Create a CRM list for `} />
-              </EmptyContent>
-            </Empty>
-          ) : (
-            <div className="mx-auto grid max-w-4xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {collections.map((collection) => (
-                <Link
-                  key={collection.id}
-                  to={`/app/collections/${encodeURIComponent(collection.id)}`}
-                  className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent/50"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="truncate text-body font-medium text-foreground">
-                      {collection.name}
-                    </span>
-                    {collection.pinned ? (
-                      <Pin
-                        size={14}
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                        className="shrink-0 text-muted-foreground"
-                      />
-                    ) : null}
-                  </div>
-                  <div className="flex items-center justify-between text-body-sm text-muted-foreground">
-                    <span>
-                      <Trans>{collection.recordCount ?? 0} records</Trans>
-                    </span>
-                    <span>
-                      <Trans>{collection.fields.length} fields</Trans>
-                    </span>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )
+          <Empty className="py-16">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Table2 aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>
+                <Trans>No CRM lists yet</Trans>
+              </EmptyTitle>
+            </EmptyHeader>
+            <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+              <Button onClick={() => setCreatingCollection(true)}>
+                <Plus data-icon="inline-start" aria-hidden="true" />
+                <Trans>New list</Trans>
+              </Button>
+              <AskBotButton bots={bots} prompt={t`Create a CRM list for `} />
+            </EmptyContent>
+          </Empty>
         ) : (
           <div className="flex flex-col gap-4">
             <div className="max-w-xs">
