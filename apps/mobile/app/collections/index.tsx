@@ -1,7 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
+import { CALENDAR_COLLECTION_KIND } from "@rakazo/contracts";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import {
   HeaderAddButtonFallback,
@@ -76,6 +77,12 @@ export default function CollectionsScreen() {
   const recordsQuery = useScreenQuery(recordsRead, { enabled: Boolean(activeCollection) });
 
   const focused = useIsFocused();
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
+  const currentCollectionIdRef = useRef(collectionId);
+  currentCollectionIdRef.current = collectionId;
+  const canDeleteCollection =
+    activeCollection !== null && activeCollection.kind !== CALENDAR_COLLECTION_KIND;
   useSpaceChanges(
     "collections",
     () => {
@@ -102,7 +109,12 @@ export default function CollectionsScreen() {
       await send("collections/archive", { collectionId: id, archived: true });
     },
     stale: [listRead.queryKey, rpcQuery("pins/list", {}).queryKey.slice(0, -1)],
-    onSaved: () => router.back(),
+    closesScreen: true,
+    onSaved: (_saved, deletedId) => {
+      if (!focusedRef.current || currentCollectionIdRef.current !== deletedId) return;
+      if (router.canGoBack()) router.back();
+      else router.replace("/collections");
+    },
     onFailed: (cause) => Alert.alert(t`Could not delete list`, errorText(cause, t`Try again.`)),
   });
 
@@ -133,15 +145,21 @@ export default function CollectionsScreen() {
                   id: "pin",
                   label: activeCollection.pinned ? t`Unpin from sidebar` : t`Pin to sidebar`,
                 },
-                {
-                  id: "delete",
-                  label: t`Delete list`,
-                  destructive: true,
-                },
+                ...(canDeleteCollection
+                  ? [
+                      {
+                        id: "delete",
+                        label: t`Delete list`,
+                        destructive: true,
+                      },
+                    ]
+                  : []),
               ],
               onSelect: (id) => {
                 if (id === "pin" && !togglePin.pending) togglePin.run(activeCollection);
-                if (id === "delete") confirmDeleteCollection(activeCollection);
+                if (id === "delete" && canDeleteCollection) {
+                  confirmDeleteCollection(activeCollection);
+                }
               },
               Fallback: HeaderMoreMenuFallback,
             },

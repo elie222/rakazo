@@ -13,6 +13,7 @@ import type {
   UpdateCollectionInput,
 } from "@rakazo/contracts";
 import {
+  CALENDAR_COLLECTION_KIND,
   CollectionFieldSchema,
   CollectionRecordKeyKindSchema,
   CollectionRecordValuesSchema,
@@ -38,7 +39,7 @@ export interface CollectionActor {
   privateWritesOnly?: boolean;
 }
 
-export const CALENDAR_COLLECTION_KIND = "calendar";
+export { CALENDAR_COLLECTION_KIND };
 
 export const DEFAULT_CALENDAR_FIELDS: CollectionField[] = [
   { id: "title", name: "Title", type: "text", primary: true, required: true },

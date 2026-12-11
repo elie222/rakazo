@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 
-import { flush } from "@rakazo/core/test-async";
-import type * as UiWeb from "@rakazo/ui-web";
+import type { Collection } from "@rakazo/contracts";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -33,55 +32,12 @@ vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
 }));
 vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
-vi.mock("../../components/IconTooltip", () => ({
-  IconTooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
-}));
-vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const actual = await importOriginal<typeof UiWeb>();
-  const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
-  return {
-    ...actual,
-    AlertDialog: ({ open, children }: { open?: boolean; children?: ReactNode }) =>
-      open ? <div role="alertdialog">{children}</div> : null,
-    AlertDialogContent: Container,
-    AlertDialogHeader: Container,
-    AlertDialogTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
-    AlertDialogDescription: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
-    AlertDialogFooter: Container,
-    AlertDialogCancel: (props: ComponentProps<"button">) => <button type="button" {...props} />,
-    AlertDialogAction: (props: ComponentProps<"button">) => <button type="button" {...props} />,
-    Button: (props: ComponentProps<"button">) => <button {...props} />,
-    DropdownMenu: Container,
-    DropdownMenuTrigger: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-    DropdownMenuContent: Container,
-    DropdownMenuItem: ({
-      children,
-      onClick,
-      disabled,
-    }: {
-      children?: ReactNode;
-      onClick?: () => void;
-      disabled?: boolean;
-    }) => (
-      <button type="button" role="menuitem" disabled={disabled} onClick={onClick}>
-        {children}
-      </button>
-    ),
-    DropdownMenuSeparator: () => <hr />,
-    Sheet: ({ open, children }: { open?: boolean; children?: ReactNode }) =>
-      open ? <div role="dialog">{children}</div> : null,
-    SheetContent: Container,
-    SheetHeader: Container,
-    SheetTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
-    toast: { success: vi.fn(), error: vi.fn() },
-  };
-});
 
 import { CollectionsPage } from "./Collections";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const collection = {
+const collection: Collection = {
   id: "col-1",
   spaceId: "space-1",
   name: "Deals",
@@ -108,6 +64,19 @@ const collection = {
   pinned: false,
 };
 
+const secondCollection = {
+  ...collection,
+  id: "col-2",
+  name: "Contacts",
+};
+
+const calendarCollection = {
+  ...collection,
+  id: "col-cal",
+  name: "Calendar",
+  kind: "calendar",
+};
+
 const record = {
   id: "rec-1",
   collectionId: "col-1",
@@ -130,11 +99,21 @@ function mount(initialEntry = "/app/collections/col-1") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  let currentPath = initialEntry;
+  let goTo: (to: string) => void = () => {};
+  function RouterProbe() {
+    const location = useLocation();
+    const navigate = useNavigate();
+    currentPath = location.pathname;
+    goTo = (to) => navigate(to);
+    return null;
+  }
   const root = createRoot(container);
   act(() => {
     root.render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={[initialEntry]}>
+          <RouterProbe />
           <Routes>
             <Route path="/app/collections" element={<CollectionsPage />} />
             <Route path="/app/collections/:collectionId" element={<CollectionsPage />} />
@@ -145,11 +124,21 @@ function mount(initialEntry = "/app/collections/col-1") {
   });
   return {
     container,
+    pathname: () => currentPath,
+    navigate: (to: string) => act(() => goTo(to)),
     unmount: () => {
       act(() => root.unmount());
       container.remove();
     },
   };
+}
+
+function openListMenu(container: HTMLElement) {
+  const trigger = container.querySelector(
+    'button[aria-label="List options"]',
+  ) as HTMLButtonElement | null;
+  expect(trigger).toBeTruthy();
+  act(() => trigger!.click());
 }
 
 beforeEach(() => {
@@ -173,18 +162,19 @@ beforeEach(() => {
   });
 });
 
-it("deletes a CRM list after confirmation and returns to the CRM index", async () => {
+it("deletes a CRM list after confirmation and redirects to the CRM index", async () => {
   const view = mount();
   await act(flush);
 
-  const deleteItem = Array.from(view.container.querySelectorAll('[role="menuitem"]')).find((el) =>
+  openListMenu(view.container);
+  const deleteItem = Array.from(document.body.querySelectorAll('[role="menuitem"]')).find((el) =>
     el.textContent?.includes("Delete list"),
-  ) as HTMLButtonElement | undefined;
+  ) as HTMLElement | undefined;
   expect(deleteItem).toBeTruthy();
 
   act(() => deleteItem!.click());
 
-  const dialog = view.container.querySelector('[role="alertdialog"]');
+  const dialog = document.body.querySelector('[role="alertdialog"]');
   expect(dialog?.textContent).toContain("Delete list?");
 
   api.collections.list.mockResolvedValue([]);
@@ -200,7 +190,53 @@ it("deletes a CRM list after confirmation and returns to the CRM index", async (
     collectionId: "col-1",
     archived: true,
   });
+  expect(view.pathname()).toBe("/app/collections");
   expect(view.container.textContent).toContain("No CRM lists yet");
+  view.unmount();
+});
+
+it("does not redirect away when the user switches lists while a delete is in flight", async () => {
+  api.collections.list.mockResolvedValue([collection, secondCollection]);
+  const pendingArchive = deferred<typeof collection>();
+  api.collections.archive.mockReturnValue(pendingArchive.promise);
+
+  const view = mount("/app/collections/col-1");
+  await act(flush);
+
+  openListMenu(view.container);
+  const deleteItem = Array.from(document.body.querySelectorAll('[role="menuitem"]')).find((el) =>
+    el.textContent?.includes("Delete list"),
+  ) as HTMLElement | undefined;
+  act(() => deleteItem!.click());
+
+  const dialog = document.body.querySelector('[role="alertdialog"]');
+  const confirm = Array.from(dialog!.querySelectorAll("button")).find(
+    (el) => el.textContent?.trim() === "Delete",
+  );
+  act(() => confirm!.click());
+
+  view.navigate("/app/collections/col-2");
+  api.collections.list.mockResolvedValue([secondCollection]);
+  await act(async () => {
+    pendingArchive.resolve({ ...collection, archivedAt: "2026-01-02T00:00:00.000Z" });
+    await flush();
+  });
+
+  expect(view.pathname()).toBe("/app/collections/col-2");
+  view.unmount();
+});
+
+it("omits Delete list from the menu for the system Calendar collection", async () => {
+  api.collections.list.mockResolvedValue([calendarCollection]);
+  const view = mount("/app/collections/col-cal");
+  await act(flush);
+
+  openListMenu(view.container);
+  const menuItems = Array.from(document.body.querySelectorAll('[role="menuitem"]')).map(
+    (el) => el.textContent?.trim() ?? "",
+  );
+  expect(menuItems).toContain("Pin to sidebar");
+  expect(menuItems.some((label) => label.includes("Delete list"))).toBe(false);
   view.unmount();
 });
 
@@ -219,14 +255,14 @@ it("deletes a CRM record from the record detail sheet after confirmation", async
     await flush();
   });
 
-  const deleteButton = view.container.querySelector(
+  const deleteButton = document.body.querySelector(
     'button[aria-label="Delete record"]',
   ) as HTMLButtonElement | null;
   expect(deleteButton).toBeTruthy();
 
   act(() => deleteButton!.click());
 
-  const dialog = view.container.querySelector('[role="alertdialog"]');
+  const dialog = document.body.querySelector('[role="alertdialog"]');
   expect(dialog?.textContent).toContain("Delete record?");
 
   api.collections.records.list.mockResolvedValue([]);
@@ -243,6 +279,6 @@ it("deletes a CRM record from the record detail sheet after confirmation", async
     recordId: "rec-1",
     archived: true,
   });
-  expect(view.container.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.body.querySelector('[data-slot="sheet-content"]')).toBeNull();
   view.unmount();
 });

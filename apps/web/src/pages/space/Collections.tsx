@@ -5,7 +5,7 @@ import type {
   CollectionRecord,
   CollectionViewType,
 } from "@rakazo/contracts";
-import { defaultCollectionFields } from "@rakazo/contracts";
+import { CALENDAR_COLLECTION_KIND, defaultCollectionFields } from "@rakazo/contracts";
 import { followStream } from "@rakazo/core";
 import {
   Badge,
@@ -58,7 +58,7 @@ import {
   Table2,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
@@ -90,6 +90,8 @@ export function CollectionsPage() {
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(recordParam);
   const [viewType, setViewType] = useState<CollectionViewType>("table");
   const [search, setSearch] = useState("");
+  const currentCollectionIdRef = useRef(collectionId);
+  currentCollectionIdRef.current = collectionId;
 
   const listQuery = useQuery({
     ...queries.collections.list.queryOptions({ input: {} }),
@@ -100,6 +102,8 @@ export function CollectionsPage() {
     () => collections.find((c) => c.id === collectionId) ?? null,
     [collections, collectionId],
   );
+  const canDeleteCollection =
+    activeCollection !== null && activeCollection.kind !== CALENDAR_COLLECTION_KIND;
 
   const recordsQuery = useQuery({
     ...queries.collections.records.list.queryOptions({
@@ -171,13 +175,15 @@ export function CollectionsPage() {
       await client.collections.archive({ collectionId: id, archived: true });
     },
     failed: t`Could not delete list`,
-    onSaved: () => {
+    onSaved: (_saved, deletedId) => {
       setConfirmDeleteCollection(false);
       toast.success(t`Deleted`);
       void spaceChanged("collections", queryClient);
       void spaceChanged("pins", queryClient);
       void listQuery.refetch();
-      navigate("/app/collections", { replace: true });
+      if (currentCollectionIdRef.current === deletedId) {
+        navigate("/app/collections", { replace: true });
+      }
     },
   });
 
@@ -284,15 +290,19 @@ export function CollectionsPage() {
                       </>
                     )}
                   </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    variant="destructive"
-                    disabled={deleteCollection.pending}
-                    onClick={() => setConfirmDeleteCollection(true)}
-                  >
-                    <Trash2 aria-hidden="true" />
-                    <Trans>Delete list</Trans>
-                  </DropdownMenuItem>
+                  {canDeleteCollection ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        disabled={deleteCollection.pending}
+                        onClick={() => setConfirmDeleteCollection(true)}
+                      >
+                        <Trash2 aria-hidden="true" />
+                        <Trans>Delete list</Trans>
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>
 
@@ -437,7 +447,7 @@ export function CollectionsPage() {
         />
       ) : null}
 
-      {activeCollection ? (
+      {activeCollection && canDeleteCollection ? (
         <ConfirmDialog
           open={confirmDeleteCollection}
           onCancel={() => setConfirmDeleteCollection(false)}
