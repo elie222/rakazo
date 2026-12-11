@@ -42,6 +42,7 @@ import {
 import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeBot,
+  assertCanChangeBotInTransaction,
   changeMessageBlocks,
   clearEndedRunState,
   ensureMemberThread,
@@ -53,8 +54,12 @@ import {
   taughtSkillChatId,
   taughtSkillVisibleWhere,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import { getComputerBot, takeComputerControl } from "../computers/computer-control.js";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import {
+  getComputerBot,
+  releaseComputerControl,
+  takeComputerControl,
+} from "../computers/computer-control.js";
 
 export interface TaughtSkillsDeps {
   prisma: PrismaClient;
@@ -397,6 +402,9 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       let row: TaughtSkillRow;
       try {
         row = await deps.prisma.$transaction(async (tx) => {
+          // Asked again under the Space policy's lock, so the lesson starts wholly before an
+          // owner's save or is refused after it.
+          if (!memberUserId) await assertCanChangeBotInTransaction(tx, actor, bot);
           await tx.$executeRaw`SELECT id FROM bots WHERE id = ${botId} FOR UPDATE`;
           // The recording ends with its control, so it starts only while that control holds; the
           // lock keeps a release from ending it in between.
@@ -427,6 +435,15 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
           });
         });
       } catch (error) {
+        // No lesson started, so the screen it took goes back.
+        await bestEffort(
+          "hand back the screen of a lesson that did not start",
+          getComputerBot(deps, actor, botId).then(
+            (current) =>
+              current.computer &&
+              releaseComputerControl(deps, actor, current.computer, botId, "released", leaseId),
+          ),
+        );
         if (isUniqueViolation(error)) {
           throw new ClientError("CONFLICT", "A teaching session is already active");
         }
