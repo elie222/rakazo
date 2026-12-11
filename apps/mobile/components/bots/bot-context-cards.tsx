@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ConversationMode } from "@rakazo/contracts";
 import { isEmptyBotMemory } from "@rakazo/contracts";
-import { shownOpenWork } from "@rakazo/core";
+import { isServerUnreachable, shownOpenWork } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
@@ -90,9 +90,16 @@ export function BotContextCards({
   const { reset } = change;
   useFocusEffect(useCallback(() => reset(), [reset]));
   const busy = change.pending;
+  // Passive reads stay quiet while offline or when cached items are already on screen; they
+  // recover once the server answers again. Explicit adds, completes, and reopens still report.
   const readError =
-    section === "work" ? workQuery.error : (memberDocsQuery.error ?? docsQuery.error);
-  const failure = change.error ?? readError;
+    section === "work"
+      ? workQuery.data
+        ? null
+        : workQuery.error
+      : ((isPrivate && !memberDocsQuery.data ? memberDocsQuery.error : null) ??
+        (docsQuery.data ? null : docsQuery.error));
+  const failure = change.error ?? (readError && !isServerUnreachable(readError) ? readError : null);
   const error = failure ? errorText(failure) : null;
   const addWork = useTextEditDialog(t`Add open work`, 200);
   function createWork(title: string) {

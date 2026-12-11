@@ -14,6 +14,7 @@ import {
   botModelKey,
   botModelState,
   DEFAULT_BOT_AVATAR_COLOR,
+  isServerUnreachable,
   MODEL_SEARCH_THRESHOLD,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
@@ -117,7 +118,7 @@ function BotSettings() {
   const modelMetaReady = Boolean(meQuery.data && catalogQuery.data && credentialsQuery.data);
   const modelMetaFailure = meQuery.error ?? catalogQuery.error ?? credentialsQuery.error;
   const modelMetaError =
-    modelMetaFailure && !modelMetaReady
+    modelMetaFailure && !modelMetaReady && !isServerUnreachable(modelMetaFailure)
       ? errorText(modelMetaFailure, t`Could not load model settings`)
       : null;
   const [error, setError] = useState<string | null>(null);

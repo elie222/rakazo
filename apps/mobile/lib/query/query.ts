@@ -1,11 +1,22 @@
 import { t } from "@lingui/core/macro";
 import type { RpcInput, RpcOutput, RpcPath } from "@rakazo/contracts";
-import { refreshQueriesAfterInFlight, refreshQueriesAfterSignal } from "@rakazo/core";
+import {
+  isServerUnreachable,
+  refreshQueriesAfterInFlight,
+  refreshQueriesAfterSignal,
+} from "@rakazo/core";
 import type { DataTag, QueryFilters, QueryFunction, QueryKey } from "@tanstack/react-query";
 import { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiRequestContext, RpcArgs } from "../api/api";
-import { captureApiRequestContext, currentApiBase, rpc, selectedSpaceId } from "../api/api";
+import {
+  captureApiRequestContext,
+  currentApiBase,
+  isServerReachable,
+  rpc,
+  selectedSpaceId,
+  subscribeServerReachable,
+} from "../api/api";
 import { currentSessionGeneration } from "../api/session";
 import type { RpcReadMeta } from "./saved-reads";
 import type { SettingsTarget } from "./settings-target";
@@ -314,4 +325,19 @@ export function refreshRpcQueriesAfterInFlight(proc: RpcPath): Promise<void> {
 export function removeSpaceQueries(spaceIds: readonly string[]): void {
   const scopes = new Set(spaceIds.map((id) => `space:${id}`));
   queryClient.removeQueries({ predicate: (query) => scopes.has(String(query.queryKey[2])) });
+}
+
+/**
+ * Retries active reads that failed while the server could not be reached once the server answers
+ * again, so open screens recover without the user leaving and reopening them.
+ */
+export function retryUnreachableQueries(): () => void {
+  return subscribeServerReachable(() => {
+    if (!isServerReachable()) return;
+    void queryClient.refetchQueries({
+      type: "active",
+      predicate: (query) =>
+        query.state.status === "error" && isServerUnreachable(query.state.error),
+    });
+  });
 }

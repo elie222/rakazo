@@ -1,3 +1,4 @@
+import { isServerUnreachable } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import { queryClient, rpcQuery, useSave } from "../query/query";
 import { useScreenQuery } from "../query/screen-query";
@@ -25,10 +26,12 @@ export function useMemorySuggestions(botId: string) {
         });
     },
   });
+  const readError =
+    !query.data && query.error && !isServerUnreachable(query.error) ? query.error : null;
   return {
     canReview: query.data?.canReview ?? false,
     suggestions: query.data?.suggestions ?? [],
-    failure: review.error ?? (query.data ? null : query.error),
+    failure: review.error ?? readError,
     pending: review.pending,
     review: (input: Review) => {
       if (!review.pending) review.run(input);
