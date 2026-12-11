@@ -1,5 +1,5 @@
 import type { AdapterContext, AgentHomeStore, SandboxProvider } from "@rakazo/adapter-kit";
-import { removeAgentHome, toComputerRef } from "@rakazo/adapters";
+import { isSandboxGoneError, removeAgentHome, toComputerRef } from "@rakazo/adapters";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, recordComputerRunEnd } from "@rakazo/db";
 
@@ -34,8 +34,13 @@ export async function deleteUnusedComputer(
   lease?: Pick<HeldLease, "key" | "fence">,
 ): Promise<boolean> {
   if (computer.bots.length || computer.memberBotId) return false;
-  if (computer.providerRef)
-    await deps.sandbox.destroy(toComputerRef(computer), context, { discardUnsaved: true });
+  if (computer.providerRef) {
+    await deps.sandbox
+      .destroy(toComputerRef(computer), context, { discardUnsaved: true })
+      .catch((error: unknown) => {
+        if (!isSandboxGoneError(error)) throw error;
+      });
+  }
   // An interrupted stop can leave a run open on a computer that no longer has a sandbox.
   await recordComputerRunEnd(deps.prisma, computer, "deleted");
   await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);

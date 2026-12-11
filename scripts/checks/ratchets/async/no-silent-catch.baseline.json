@@ -164,7 +164,7 @@
   "infra/sandboxes/supervisor/src/supervisor-logic.ts": 2,
   "infra/updater/src/index.ts": 2,
   "packages/adapters/src/approvals/http-decisions.ts": 1,
-  "packages/adapters/src/bots/child-bots.ts": 3,
+  "packages/adapters/src/bots/child-bots.ts": 2,
   "packages/adapters/src/browser/browser-tools.ts": 1,
   "packages/adapters/src/calls/call-request.ts": 3,
   "packages/adapters/src/cloud-agents/cloud-agent-service.ts": 1,

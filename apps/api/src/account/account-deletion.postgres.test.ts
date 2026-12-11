@@ -14,6 +14,7 @@ import {
   checkpointAndRecordComputerWorkspace,
   ObjectAgentHomeStore,
   PrismaAgentHomeRecords,
+  sandboxNotFoundError,
   teamBrowserProfileName,
 } from "@rakazo/adapters";
 import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
@@ -447,7 +448,7 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     );
   });
 
-  it("finishes on a retry after a provider fails, and a third run changes nothing", async () => {
+  it("finishes a retry when the provider reports the computers already gone", async () => {
     sandbox.failDestroy.add(`sb-dedicated-${suffix}`);
     await expect(deleteAccount(ids.leaver)).rejects.toThrow("provider unavailable");
     // A computer the provider could not confirm gone keeps its handle (and a dedicated one its
@@ -458,6 +459,12 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     expect(await system.bot.findUnique({ where: { id: ids.dedicatedBot } })).not.toBeNull();
 
     sandbox.failDestroy.clear();
+    sandbox.beforeDestroy = async (providerRef) => {
+      // The earlier request or provider cleanup could have removed these after it failed.
+      if (providerRef === `sb-dedicated-${suffix}` || providerRef === `sb-personal-${suffix}`) {
+        throw sandboxNotFoundError("sandbox no longer exists");
+      }
+    };
     await deleteAccount(ids.leaver);
     await deleteAccount(ids.leaver);
 
