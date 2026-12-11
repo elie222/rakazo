@@ -58,15 +58,21 @@ export type CatalogMcpServer = {
   auth: IntegrationCatalogSurface["auth"];
 };
 
+function stripTrailingDots(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 46) end--;
+  return end === value.length ? value : value.slice(0, end);
+}
+
 /** True when `source` is hosted on `domain` or one of its subdomains, so the app author controls it. */
 export function isFirstPartyCatalogHost(source: string, domain: string): boolean {
-  const normalizedDomain = domain.trim().toLowerCase().replace(/\.+$/, "");
+  const normalizedDomain = stripTrailingDots(domain.trim().toLowerCase());
   if (!normalizedDomain.includes(".")) return false;
   let hostname: string;
   try {
     const url = new URL(source);
     if (url.protocol !== "https:") return false;
-    hostname = url.hostname.toLowerCase().replace(/\.+$/, "");
+    hostname = stripTrailingDots(url.hostname.toLowerCase());
   } catch {
     return false;
   }
