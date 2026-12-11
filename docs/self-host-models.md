@@ -383,6 +383,19 @@ screenshot computer tools stay available. Existing connections default to disabl
 managed endpoints, the deployment-wide fallback remains
 `RAKAZO_OPENAI_COMPATIBLE_VISION_MODELS=gpt4o-vision,llava`.
 
+### Example: OpenLLM
+
+If your deployment permits public endpoints, you can connect OpenLLM without a provider preset:
+
+1. In **Settings → Models**, choose **OpenAI-compatible**.
+2. Set the base URL to `https://www.openllm.sh/v1` and enter an OpenLLM API key with inference access.
+3. Select an alias that your account serves, such as `plus`, then select that connection for your bot.
+
+An alias can route to connected subscriptions, API-key providers, or local models. Subscription and
+local model routes require an online device that can serve them. If you configure backups for an
+alias, OpenLLM handles eligible failures in the order you set. You can change that order without
+changing the bot's model. Enable **Supports images** only if the models in the route accept images.
+
 ## Limiting model providers
 
 Set `RAKAZO_MODEL_PROVIDER_ALLOWLIST=provider1,provider2` in the deployment environment for both
