@@ -24,6 +24,7 @@ import {
   composioAccountTools,
   composioOwner,
   personalSessionConnections,
+  scopedAccountCallError,
 } from "./composio-account-tools.js";
 import { resolveComposioAppAction } from "./composio-app-action.js";
 import { COMPOSIO_MULTI_EXECUTE_TOOL } from "./composio-batch.js";
@@ -660,7 +661,12 @@ export class ComposioConnector implements ComposioProvider {
     }
     const executed = [];
     try {
-      const connections = personalSessionConnections(context, call);
+      const scopedError = scopedAccountCallError(call, context);
+      if (scopedError) {
+        yield { type: "error", message: scopedError };
+        return;
+      }
+      const connections = personalSessionConnections(context);
       const { session, reconnect, connectedAccounts } = await this.sessionForExecute(
         context.userId,
         connections,

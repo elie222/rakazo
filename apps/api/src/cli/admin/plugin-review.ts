@@ -4,6 +4,7 @@ import type { PluginSubmissionReview } from "@rakazo/contracts";
 import { PluginSubmissionReviewSchema } from "@rakazo/contracts";
 import { configuredEmailProvider } from "../../email/email.js";
 import {
+  refreshApprovedPluginActions,
   resendPluginApprovalEmail,
   reviewPluginSubmission,
   withListedServers,
@@ -72,6 +73,29 @@ export const pluginResendApprovalCommand: AdminCommand = {
           );
           await email?.drain?.();
           return { text: `${id}: sent`, json: { id, sent: true } };
+        }
+      : null,
+};
+
+/** Backfills stored skills and public MCP tools for approved plugins missing them. */
+export const pluginRefreshActionsCommand: AdminCommand = {
+  path: ["plugin", "refresh-actions"],
+  usage: "",
+  flags: [],
+  parse: (args) =>
+    args.length === 0
+      ? async (context) => {
+          const result = await refreshApprovedPluginActions(
+            {
+              prisma: context.prisma,
+              pluginRepoFetcher: withListedServers(context.prisma, fetchGitHubRepo),
+            },
+            context.signal,
+          );
+          return {
+            text: `checked=${result.checked} updated=${result.updated} failed=${result.failed}`,
+            json: result,
+          };
         }
       : null,
 };

@@ -956,6 +956,56 @@ function askDetail(f: ReturnType<typeof fixture>): string {
   return calls[0]?.[0].blocks[0]?.detail ?? "";
 }
 
+it("offers and runs a direct installed tool named like a built-in under its prefix", async () => {
+  const route = { connectorId: "installed", resourceId: "resource-1", toolName: "read_email" };
+  const f = fixture({ name: "read_email", route });
+  const prefixed = "installed__resource-1__read_email";
+  f.setCalls([{ name: prefixed, args: { id: "mail-1" }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.offeredTools()).toContain(prefixed);
+  expect(f.execute).toHaveBeenCalledWith(
+    expect.objectContaining({ route, args: { id: "mail-1" } }),
+    expect.anything(),
+  );
+});
+
+it("keys standing approvals and replay for a colliding installed tool under its prefixed name", async () => {
+  const route = { connectorId: "installed", resourceId: "resource-1", toolName: "read_email" };
+  const prefixed = "installed__resource-1__read_email";
+  const f = fixture({
+    name: "read_email",
+    route,
+    readOnly: false,
+    rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "read_email" }],
+  });
+  f.setCalls([{ name: prefixed, args: { id: "mail-1" }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+  expect(f.execute).not.toHaveBeenCalled();
+  expect(f.effects[0]?.kind).toBe(prefixed);
+
+  f.effects[0]!.status = "approved";
+  await f.run();
+  expect(f.execute).toHaveBeenCalledWith(
+    expect.objectContaining({ route, args: { id: "mail-1" } }),
+    expect.anything(),
+  );
+
+  const allowed = fixture({
+    name: "read_email",
+    route,
+    readOnly: false,
+    rules: [{ effect: "always_allow", matchKind: "tool", matchValue: prefixed }],
+  });
+  allowed.setCalls([{ name: prefixed, args: { id: "mail-2" }, executionId: "call-2" }]);
+  await allowed.run();
+  expect(allowed.pauseRunForInput).not.toHaveBeenCalled();
+  expect(allowed.execute).toHaveBeenCalledWith(
+    expect.objectContaining({ route, args: { id: "mail-2" } }),
+    expect.anything(),
+  );
+});
+
 it("enqueues pending work when an approval pauses its current run", async () => {
   const f = fixture({ name: "shell", trigger: "webhook" });
   f.pauseRunForInput.mockResolvedValueOnce({ continuationRunId: "pending-run" });

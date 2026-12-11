@@ -1055,12 +1055,12 @@ it("shows the Board shortcut only to accounts that turned it on in Labs", async 
   account.me = { ...account.me, labs: [] };
   const off = await renderAccount();
   expect(titles(off)).toContain("Labs");
-  expect(titles(off)).not.toContain("Board");
+  expect(titles(off)).not.toContain("Tasks");
   act(() => root?.unmount());
 
   account.me = { ...account.me, labs: ["mail", "calendar", "board", "collections"] };
   const on = titles(await renderAccount());
-  expect(on).toEqual(expect.arrayContaining(["Mail", "Calendar", "Board", "CRM"]));
+  expect(on).toEqual(expect.arrayContaining(["Mail", "Calendar", "Tasks", "CRM"]));
   expect(on).not.toContain("mail");
   expect(on).not.toContain("calendar");
   expect(on).not.toContain("collections");
@@ -1073,7 +1073,7 @@ it.each([{ available: [] }, { available: ["future_lab"] }])(
     const view = await renderAccount();
     const titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
     expect(titles).not.toContain("Labs");
-    expect(titles).toContain("Board");
+    expect(titles).toContain("Tasks");
   },
 );
 
@@ -1083,14 +1083,14 @@ it("shows known Labs switches when the server advertises a newer feature", async
   const labels = Array.from(view.screen.querySelectorAll('[role="switch"]'), (control) =>
     control.getAttribute("aria-label"),
   );
-  expect(labels).toEqual(["Board"]);
+  expect(labels).toEqual(["Tasks"]);
 });
 
 it("holds a Labs switch while it saves, then reads the account again", async () => {
   account.me = { ...account.me, labs: [] };
   const view = await renderAccount(Labs);
   const board = () =>
-    view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Board"]')!;
+    view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Tasks"]')!;
   expect(board().getAttribute("aria-checked")).toBe("false");
 
   const { saving, reads } = holdPreferenceSave();
@@ -1115,7 +1115,7 @@ it("turns a Labs switch back and releases it when the save fails", async () => {
   account.me = { ...account.me, labs: ["board"] };
   const view = await renderAccount(Labs);
   const board = () =>
-    view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Board"]')!;
+    view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Tasks"]')!;
   const { saving } = holdPreferenceSave();
   await act(async () => board().click());
   expect(rpc).toHaveBeenLastCalledWith(

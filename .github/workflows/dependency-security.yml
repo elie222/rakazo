@@ -37,6 +37,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
+          check-latest: true
       # pnpm reads its own multi-document lockfile. No dependency installation or lifecycle
       # scripts are needed. Include build/release dependencies as well as production ones.
       - name: Audit workspace dependencies
@@ -61,6 +62,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
+          check-latest: true
       - name: Audit the browser image's npm lockfile
         working-directory: infra/sandboxes/protected-browser
         run: npm audit --audit-level high

@@ -140,6 +140,7 @@ export function ConfirmIdentityDialog({
                             errorCallbackURL: callbackURL(window.location.href),
                           }),
                         [window.location.href],
+                        { appSession: true },
                       );
                       if (result.error)
                         throw new Error(authErrorText(result.error, t`Could not continue`));

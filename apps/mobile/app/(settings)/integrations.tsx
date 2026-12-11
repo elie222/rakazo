@@ -206,9 +206,7 @@ export default function Integrations() {
     pending: sourcePending,
     formProps,
   } = useCustomSourceForm({
-    sourcePresets: presetsOutsideCatalog(sourcePresets, catalog).filter(
-      ({ url }) => !url || !addedEndpoints.has(url),
-    ),
+    sourcePresets: presetsOutsideCatalog(sourcePresets, catalog),
     stale,
     authorizeMcp,
     setOauthServerId,

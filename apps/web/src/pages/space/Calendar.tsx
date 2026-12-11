@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
   Empty,
-  EmptyDescription,
+  EmptyContent,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -43,6 +43,7 @@ import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
+import { AskBotButton } from "../../components/spaces/AskBotButton";
 import {
   addDaysLocal,
   entryDayKeys,
@@ -151,6 +152,8 @@ export function CalendarPage() {
     }),
     refetchOnWindowFocus: "always",
   });
+  const botsQuery = useQuery(queries.bots.list.queryOptions());
+  const bots = botsQuery.data ?? [];
 
   useEffect(
     () =>
@@ -266,10 +269,17 @@ export function CalendarPage() {
             </ToggleGroupItem>
           </ToggleGroup>
 
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus data-icon="inline-start" aria-hidden="true" />
-            <Trans>New</Trans>
-          </Button>
+          {!(
+            mode === "agenda" &&
+            !rangeQuery.error &&
+            !rangeQuery.isPending &&
+            entries.length === 0
+          ) ? (
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <Plus data-icon="inline-start" aria-hidden="true" />
+              <Trans>New</Trans>
+            </Button>
+          ) : null}
         </div>
       </header>
 
@@ -350,12 +360,14 @@ export function CalendarPage() {
               <EmptyTitle>
                 <Trans>Nothing scheduled</Trans>
               </EmptyTitle>
-              <EmptyDescription>
-                <Trans>
-                  Entries, daily routines, and meetings for these two weeks appear here.
-                </Trans>
-              </EmptyDescription>
             </EmptyHeader>
+            <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+              <Button onClick={() => setCreating(true)}>
+                <Plus data-icon="inline-start" aria-hidden="true" />
+                <Trans>New event</Trans>
+              </Button>
+              <AskBotButton bots={bots} prompt={t`Schedule an event on my calendar for `} />
+            </EmptyContent>
           </Empty>
         ) : (
           <div className="mx-auto flex max-w-2xl flex-col gap-6">
