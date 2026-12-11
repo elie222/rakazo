@@ -281,13 +281,13 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   await page.getByRole("button", { name: "Add custom", exact: true }).click();
   const addItems = page.getByRole("menuitem");
   await expect(addItems).toHaveText([
-    "From GitHub",
     "MCP server",
     "OpenAPI",
     "GraphQL",
     // Only editable-URL presets appear in the Add menu; fixed-URL apps live in the main list.
     "Executor",
     "T3 Code",
+    "From GitHub",
     "Browse MCP servers",
     "Search by domain",
     "Manage MCP servers",
