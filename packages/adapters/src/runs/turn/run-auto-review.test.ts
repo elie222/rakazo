@@ -276,6 +276,18 @@ it("retains direct self-hosted checker usage in the customer usage view", async 
 });
 
 it.each([
+  [
+    "opencode-go",
+    "jev-1.14",
+    "https://opencode.ai/inference/go/systemone/v1/systemone",
+    "personal",
+  ],
+  [
+    "opencode",
+    "gemini-decision-1",
+    "https://opencode.ai/inference/systemone/v1/systemone",
+    "personal",
+  ],
   ["typesafe", "jev-1.14", "https://api.typesafe.ai/v1/systemone", "personal"],
   ["typesafe", "jev-1.14", "https://api.typesafe.ai/v1/systemone", "included"],
   ["typesafe", "jev-latest", "https://api.typesafe.ai/v1/systemone", "personal"],
@@ -299,7 +311,7 @@ it.each([
             id,
             {
               type: "choice",
-              choice: "ask",
+              choice: "pass",
               confidence: 1,
             },
           ]),
@@ -334,7 +346,7 @@ it.each([
       { memberChecker: personal, registerSecrets },
       { provider: providerId, model },
     );
-    await checker.review(
+    const result = await checker.review(
       {
         toolName: "fixture_action",
         connectorKind: "fixture",
@@ -351,6 +363,7 @@ it.each([
         signal: new AbortController().signal,
       },
     );
+    expect(result).toMatchObject({ decision: "pass", model: `${providerId}/${model}` });
     if (!personal)
       expect(registerSecrets).toHaveBeenCalledWith([`fake-${providerId}-operator-key`]);
     expect(createUsage).toHaveBeenCalledWith(
@@ -367,6 +380,7 @@ it.each([
         }),
       }),
     );
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1].body))).toMatchObject({ model });
   },
 );
 

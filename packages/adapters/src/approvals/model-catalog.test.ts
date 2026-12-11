@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { decisionModel, decisionModelCatalog } from "./decision-models.js";
+import { isDecisionHost } from "./http-decisions.js";
 
 it.each([
   ["openrouter", "typesafe/jev-1.14", "https://openrouter.ai/typesafe/jev-1.14"],
@@ -16,7 +17,7 @@ it.each([
 it("keeps protocol IDs provider-scoped and publishes only declared catalog entries", () => {
   expect(decisionModel("openrouter", "jev-latest")).toBeUndefined();
   expect(decisionModel("unknown", "jev-latest")).toBeUndefined();
-  expect(decisionModelCatalog()).toEqual([
+  expect(decisionModelCatalog().filter((entry) => entry.provider === "openrouter")).toEqual([
     expect.objectContaining({
       provider: "openrouter",
       id: "typesafe/jev-1.14",
@@ -32,3 +33,20 @@ it("keeps protocol IDs provider-scoped and publishes only declared catalog entri
     }),
   ]);
 });
+
+it.each(["opencode-go", "opencode"])(
+  "registers the %s System One models for approvals",
+  (provider) => {
+    expect(isDecisionHost(provider)).toBe(true);
+    const entries = decisionModelCatalog().filter((entry) => entry.provider === provider);
+    expect(entries.map(({ id, protocol }) => [id, protocol])).toEqual([
+      ["jev-1.14", "decisions"],
+      ["gemini-decision-1", "decisions"],
+      ["gpt-6-luna-decision", "decisions"],
+    ]);
+    for (const entry of entries) {
+      expect(decisionModel(provider, entry.id)?.id).toBe(entry.id);
+    }
+    expect(decisionModel(provider, "claude-haiku-5-5")).toBeUndefined();
+  },
+);
