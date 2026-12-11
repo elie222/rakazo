@@ -62,9 +62,10 @@ export function useWidgetSnapshot(
       void bestEffort("refresh notification previews", refreshNotificationPreviews());
     }
   }, [supported, foreground]);
-  // A widget set to a bot while the app was away is known when it next comes forward.
+  // Read on every foreground change: coming forward finds a widget set to a bot while the app was
+  // away, and leaving keeps every chosen bot in the snapshot written then.
   const chosen = useMemo(
-    () => (supported && foreground ? widgetChoices() : new Set<string>()),
+    () => (supported ? widgetChoices() : new Set<string>()),
     [supported, foreground],
   );
   const workingLabel = t`Working…`;

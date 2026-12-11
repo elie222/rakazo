@@ -1,10 +1,4 @@
-import {
-  chatSnoozed,
-  isRunWorking,
-  plainTextFromMarkdown,
-  sanitizeUtf16ForJson,
-  truncatePlainText,
-} from "@rakazo/core";
+import { chatSnoozed, isRunWorking, sanitizeUtf16ForJson, truncatePlainText } from "@rakazo/core";
 import type { WidgetAvatar } from "./widget-avatar";
 import { widgetAvatar } from "./widget-avatar";
 
@@ -107,10 +101,13 @@ function widgetText(text: string, max: number): string {
   return line.length > max ? `${truncatePlainText(line, max - 1).trimEnd()}…` : line;
 }
 
-/** The bot's latest message when it wrote it, as one short plain line; never the user's text. */
+/**
+ * The bot's latest message when it wrote it, as one short line; never the user's text. The server
+ * already made it plain text, so a second pass would strip markup the message showed literally.
+ */
 function widgetPreview(bot: Pick<SnapshotBot, "preview" | "previewFromBot">) {
   if (!bot.previewFromBot || !bot.preview) return undefined;
-  return widgetText(plainTextFromMarkdown(bot.preview), MAX_PREVIEW_LENGTH) || undefined;
+  return widgetText(bot.preview, MAX_PREVIEW_LENGTH) || undefined;
 }
 
 /**

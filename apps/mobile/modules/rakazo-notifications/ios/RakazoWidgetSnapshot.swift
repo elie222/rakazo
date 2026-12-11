@@ -29,9 +29,11 @@ enum WidgetSnapshotStore {
 
   /// Saves the snapshot, or clears it and every photo on sign-out. `images` holds the photos
   /// the app has not handed over since it started, by file name, as data URLs; a photo no bot
-  /// names any more is deleted.
+  /// names any more is deleted. A clear is done before the call returns: the app clears on an
+  /// account switch before saving the new session, so a quit right after never keeps the last
+  /// account's bots.
   static func write(_ json: String?, images: [String: String], startedAt: Double = 0) {
-    queue.async {
+    let work: () -> Void = {
       if let json {
         // Re-check freshness on the queue so a push that landed after JS checked never gets overwritten.
         if startedAt > 0, let patchedAt = defaults?.double(forKey: patchedAtKey),
@@ -49,6 +51,7 @@ enum WidgetSnapshotStore {
       }
       WidgetCenter.shared.reloadAllTimelines()
     }
+    if json == nil { queue.sync(execute: work) } else { queue.async(execute: work) }
   }
 
   private static func fileNames(in json: String) -> Set<String> {
@@ -122,8 +125,9 @@ enum WidgetSnapshotStore {
       guard let json = defaults?.string(forKey: key),
         let patched = WidgetSnapshotPatch.apply(push: data, to: json)
       else { return false }
-      defaults?.set(patched, forKey: key)
       defaults?.set(Date().timeIntervalSince1970 * 1000, forKey: patchedAtKey)
+      guard patched != json else { return false }
+      defaults?.set(patched, forKey: key)
       WidgetCenter.shared.reloadAllTimelines()
       return true
     }

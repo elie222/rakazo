@@ -4,10 +4,11 @@ import Foundation
 /// from the snapshot (`rules` in lib/widgets/widget-snapshot.ts), so the order and the states a
 /// push sets have one definition, the app's.
 enum WidgetSnapshotPatch {
-  /// The patched snapshot, or nil when the push changes nothing the widgets draw. A push may
-  /// change a bot's state and unread mark, never its message or the time it was written: the
-  /// push's words may be someone else's, so the preview waits for the app. Only a push for the
-  /// snapshot's account marks it, so one sent before an account switch never does.
+  /// The patched snapshot, `json` itself when the push's bot is already marked as it would be, or
+  /// nil when the push is not for a bot the snapshot draws. A push may change a bot's state and
+  /// unread mark, never its message or the time it was written: the push's words may be someone
+  /// else's, so the preview waits for the app. Only a push for the snapshot's account marks it, so
+  /// one sent before an account switch never does.
   static func apply(push data: [AnyHashable: Any], to json: String) -> String? {
     guard data["groupId"] == nil, let kind = data["kind"] as? String,
       let botId = data["botId"] as? String, let userId = data["userId"] as? String,
@@ -33,7 +34,8 @@ enum WidgetSnapshotPatch {
     if state == "waiting", bot["canWait"] as? Bool == false {
       state = was
     }
-    if state == was && bot["unread"] as? Bool == true { return nil }
+    // Still a push after any inbox read already running, which must not clear this mark.
+    if state == was && bot["unread"] as? Bool == true { return json }
     bot["unread"] = true
     if let state, state != was {
       bot["state"] = state

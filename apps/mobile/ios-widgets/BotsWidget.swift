@@ -207,10 +207,12 @@ private struct NoBots: View {
 
 extension BotsSnapshot.Bot {
   /// The bubble's words: the latest message on alternate entries, else what the bot is doing.
-  /// `isMessage` marks the message, which a locked phone hides; what the bot is doing stays shown.
-  func bubble(showsMessage: Bool, previews: BotsSnapshot.Previews) -> (text: String, isMessage: Bool)? {
+  /// A locked phone (`redacted`) shows what the bot is doing first; `isMessage` marks the text it hides.
+  func bubble(
+    showsMessage: Bool, previews: BotsSnapshot.Previews, redacted: RedactionReasons = []
+  ) -> (text: String, isMessage: Bool)? {
     let message = previews == .never ? nil : preview
-    if showsMessage, let message { return (message, true) }
+    if showsMessage, !redacted.contains(.privacy), let message { return (message, true) }
     if let activity { return (activity, false) }
     if let message { return (message, true) }
     return nil
@@ -311,7 +313,9 @@ struct BotsSummaryView: View {
           VStack(spacing: 4) {
             ZStack(alignment: .top) {
               RingedAvatar(bot: bot, paths: snapshot.paths ?? [:], size: 72).padding(.top, 26)
-              if let bubble = bot.bubble(showsMessage: entry.showsMessage, previews: snapshot.allowed) {
+              if let bubble = bot.bubble(
+                showsMessage: entry.showsMessage, previews: snapshot.allowed, redacted: redactions)
+              {
                 Bubble(text: bubble.text, isMessage: bubble.isMessage, lines: 2)
               }
             }
@@ -387,7 +391,7 @@ struct BotView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .offset(y: 36)
       VStack(spacing: 2) {
-        if let bubble = bot.bubble(showsMessage: true, previews: snapshot.allowed) {
+        if let bubble = bot.bubble(showsMessage: true, previews: snapshot.allowed, redacted: redactions) {
           Bubble(text: bubble.text, isMessage: bubble.isMessage, lines: 4)
         }
         // When the app last saved, so an old message reads as old.
@@ -416,7 +420,7 @@ struct BotView: View {
         Text(bot.name).font(.headline).lineLimit(1).widgetAccentable()
       }
       // The Lock Screen never animates: it shows the message, or what the bot is doing.
-      if let bubble = bot.bubble(showsMessage: true, previews: snapshot.allowed) {
+      if let bubble = bot.bubble(showsMessage: true, previews: snapshot.allowed, redacted: redactions) {
         Text(bubble.text).font(.caption).lineLimit(2).privacySensitive(bubble.isMessage)
       }
     }

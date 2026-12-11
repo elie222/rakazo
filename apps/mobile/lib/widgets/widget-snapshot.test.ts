@@ -107,11 +107,11 @@ describe("widget snapshot", () => {
     });
   });
 
-  it("previews the bot's own latest message as one short plain line", () => {
-    const long = `**Booked** the [train](https://example.test)\n\nfor ${"later ".repeat(60)}`;
+  it("previews the bot's own latest message, plain text from the server, as one short line", () => {
+    const long = `Wrap it in <div> and **bold**\n\nfor ${"later ".repeat(60)}`;
     const [entry] = snapshotOf([bot("a", { preview: long, previewFromBot: true })]).bots;
-    expect(entry?.preview).toMatch(/^Booked the train for later later/);
-    expect(entry?.preview).not.toMatch(/[*[\]\n]/);
+    expect(entry?.preview).toMatch(/^Wrap it in <div> and \*\*bold\*\* for later later/);
+    expect(entry?.preview).not.toMatch(/\n/);
     expect(entry?.preview?.length).toBeLessThanOrEqual(MAX_PREVIEW_LENGTH);
     expect(entry?.preview?.endsWith("…")).toBe(true);
   });
