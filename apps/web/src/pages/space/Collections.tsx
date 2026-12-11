@@ -11,7 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Empty,
-  EmptyDescription,
+  EmptyContent,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -40,6 +40,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
+import { AskBotButton } from "../../components/spaces/AskBotButton";
 import { CollectionBoardView } from "../../components/views/board-view";
 import { CollectionCalendarView } from "../../components/views/calendar-view";
 import { CollectionListView } from "../../components/views/list-view";
@@ -78,6 +79,8 @@ export function CollectionsPage() {
     ...queries.collections.list.queryOptions({ input: {} }),
     refetchOnWindowFocus: "always",
   });
+  const botsQuery = useQuery(queries.bots.list.queryOptions());
+  const bots = botsQuery.data ?? [];
   const collections = listQuery.data ?? [];
   const activeCollection = useMemo(
     () => collections.find((c) => c.id === collectionId) ?? null,
@@ -121,6 +124,36 @@ export function CollectionsPage() {
   });
 
   const records = recordsQuery.data ?? [];
+  const hasSearch = Boolean(search.trim());
+  const showingEmptyLists =
+    !listQuery.error && !listQuery.isPending && !activeCollection && collections.length === 0;
+  const showingEmptyRecords =
+    Boolean(activeCollection) &&
+    !recordsQuery.error &&
+    !recordsQuery.isPending &&
+    records.length === 0 &&
+    !hasSearch &&
+    (viewType === "table" || viewType === "list");
+  const emptyRecordAction = hasSearch ? (
+    <Button variant="secondary" onClick={() => setSearch("")}>
+      <Trans>Clear search</Trans>
+    </Button>
+  ) : activeCollection ? (
+    <>
+      <Button onClick={() => setCreatingRecord(true)}>
+        <Plus data-icon="inline-start" aria-hidden="true" />
+        <Trans>New record</Trans>
+      </Button>
+      <AskBotButton
+        bots={bots.filter((bot) =>
+          activeCollection.memberUserId
+            ? bot.conversationMode === "private"
+            : bot.conversationMode !== "private",
+        )}
+        prompt={t`Add records to the "${activeCollection.name}" CRM list: `}
+      />
+    </>
+  ) : null;
   const pendingMove =
     moveRecord.pending && moveRecord.input?.collectionId === activeCollection?.id
       ? moveRecord.input
@@ -323,17 +356,19 @@ export function CollectionsPage() {
                 </DropdownMenuContent>
               </DropdownMenu>
 
-              <Button size="sm" onClick={() => setCreatingRecord(true)}>
-                <Plus data-icon="inline-start" aria-hidden="true" />
-                <Trans>New record</Trans>
-              </Button>
+              {!showingEmptyRecords ? (
+                <Button size="sm" onClick={() => setCreatingRecord(true)}>
+                  <Plus data-icon="inline-start" aria-hidden="true" />
+                  <Trans>New record</Trans>
+                </Button>
+              ) : null}
             </>
-          ) : (
+          ) : !showingEmptyLists ? (
             <Button size="sm" onClick={() => setCreatingCollection(true)}>
               <Plus data-icon="inline-start" aria-hidden="true" />
               <Trans>New list</Trans>
             </Button>
-          )}
+          ) : null}
         </div>
       </header>
 
@@ -354,12 +389,14 @@ export function CollectionsPage() {
                 <EmptyTitle>
                   <Trans>No CRM lists yet</Trans>
                 </EmptyTitle>
-                <EmptyDescription>
-                  <Trans>
-                    Create a list for contacts, deals, projects, or anything your bots track.
-                  </Trans>
-                </EmptyDescription>
               </EmptyHeader>
+              <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+                <Button onClick={() => setCreatingCollection(true)}>
+                  <Plus data-icon="inline-start" aria-hidden="true" />
+                  <Trans>New list</Trans>
+                </Button>
+                <AskBotButton bots={bots} prompt={t`Create a CRM list for `} />
+              </EmptyContent>
             </Empty>
           ) : (
             <div className="mx-auto grid max-w-4xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -416,6 +453,8 @@ export function CollectionsPage() {
                 fields={activeCollection.fields}
                 records={records}
                 onSelectRecord={(record) => setSelectedRecordId(record.id)}
+                filtered={hasSearch}
+                emptyAction={emptyRecordAction}
               />
             ) : viewType === "board" ? (
               <CollectionBoardView
@@ -446,6 +485,8 @@ export function CollectionsPage() {
                 fields={activeCollection.fields}
                 records={records}
                 onSelectRecord={(record) => setSelectedRecordId(record.id)}
+                filtered={hasSearch}
+                emptyAction={emptyRecordAction}
               />
             )}
           </div>

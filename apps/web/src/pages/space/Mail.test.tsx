@@ -7,10 +7,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   notifications: { subscribe: vi.fn() },
+  bots: {
+    list: vi.fn(),
+    emailAddress: vi.fn(),
+    emailAddresses: vi.fn(),
+    claimEmailAddress: vi.fn(),
+  },
   mail: {
     mailboxes: vi.fn(),
     threads: vi.fn(),
@@ -107,6 +114,10 @@ beforeEach(() => {
   api.notifications.subscribe.mockReset().mockResolvedValue({
     [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => {}) }),
   });
+  api.bots.list.mockReset().mockResolvedValue([]);
+  api.bots.emailAddress.mockReset().mockResolvedValue(null);
+  api.bots.emailAddresses.mockReset().mockResolvedValue(null);
+  api.bots.claimEmailAddress.mockReset().mockResolvedValue({ address: "helper@bots.test" });
   api.mail.mailboxes.mockReset().mockResolvedValue([
     {
       id: "mailbox-1",
@@ -132,18 +143,20 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function renderMail() {
+async function renderMail(waitForThreads = true) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   await act(async () =>
     root.render(
-      <QueryClientProvider client={client}>
-        <MailPage />
-      </QueryClientProvider>,
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <MailPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
     ),
   );
-  await onScreen(() => container.querySelector("li"));
+  if (waitForThreads) await onScreen(() => container.querySelector("li"));
 }
 
 /** Waits inside `act` until something is on screen. */
@@ -333,4 +346,27 @@ it("stays on a conversation when e is pressed while its archive is still saving"
 
   expect(api.mail.setThreadState).toHaveBeenCalledTimes(1);
   expect(container.querySelector('button[aria-label="Back"]')).not.toBeNull();
+});
+
+it("offers an inline email claim CTA when no bot mailboxes exist", async () => {
+  api.mail.mailboxes.mockResolvedValue([]);
+  api.bots.list.mockResolvedValue([{ id: "bot-1", name: "Helper", archivedAt: null }]);
+  api.bots.emailAddresses.mockResolvedValue({ domain: "bots.test", addresses: [] });
+
+  await renderMail(false);
+  const findCta = () =>
+    Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Give a bot an email address",
+    ) ?? null;
+  await onScreen(findCta);
+  await click(findCta);
+
+  const findClaim = () =>
+    Array.from(document.body.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Claim",
+    ) ?? null;
+  await onScreen(findClaim);
+  await click(findClaim);
+
+  expect(api.bots.claimEmailAddress).toHaveBeenCalledWith({ botId: "bot-1", name: "helper" });
 });
