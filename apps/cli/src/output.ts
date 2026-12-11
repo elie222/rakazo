@@ -38,9 +38,17 @@ function terminalFilter() {
         state = "text";
       } else if (state === "csi") {
         if (code >= 0x40 && code <= 0x7e) state = "text";
+        else if (code < 0x20 || code >= 0x7f) {
+          state = "text";
+          if (char === "\t" || char === "\n" || code > 0x9f) output += char;
+        }
       } else if (state === "escape" || state === "intermediate") {
         if (code >= 0x20 && code <= 0x2f) state = "intermediate";
         else if (code >= 0x30 && code <= 0x7e) state = "text";
+        else {
+          state = "text";
+          if (char === "\t" || char === "\n" || code > 0x9f) output += char;
+        }
       } else if (char === "\t" || char === "\n" || (code >= 0x20 && (code < 0x7f || code > 0x9f))) {
         output += char;
       }

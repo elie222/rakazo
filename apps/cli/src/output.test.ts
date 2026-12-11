@@ -26,3 +26,14 @@ it.each([false, true])("prints a split chat reply with json=%s", async (json) =>
   if (json) expect(writes).toEqual([`${JSON.stringify({ reply: chunks.join("") })}\n`]);
   else expect(writes.join("")).toBe("Hello\tworld\n\n");
 });
+
+it("recovers printable non-ASCII text after incomplete escape sequences", async () => {
+  expect(terminalText("\x1bשלום\x1b[31مرحبا")).toBe("שלוםمرحبا");
+  async function* reply() {
+    yield "hi \x1b";
+    yield "שלום";
+  }
+  const writes: string[] = [];
+  await printChat(reply(), false, (text) => writes.push(text));
+  expect(writes.join("")).toBe("hi שלום\n");
+});

@@ -145,11 +145,9 @@ main(process.argv.slice(2)).then(
   (error: unknown) => {
     const message =
       error instanceof ApiError
-        ? `${error.message} (${error.status})`
-        : error instanceof Error
-          ? error.message
-          : String(error);
-    process.stderr.write(`rakazo: ${terminalText(message)}\n`);
+        ? `${terminalText(error.message)} (${terminalText(String(error.status))})`
+        : terminalText(error instanceof Error ? error.message : String(error));
+    process.stderr.write(`rakazo: ${message}\n`);
     process.exitCode = 1;
   },
 );
