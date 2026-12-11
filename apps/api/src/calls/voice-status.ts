@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 import { voiceCatalogEntry as catalogEntry } from "@rakazo/adapters";
 import type { Actor, SettingsScope, VoiceStatus } from "@rakazo/contracts";
-import { findDefaultVoiceCredential, voicePreferenceTarget } from "@rakazo/db";
+import {
+  findDefaultVoiceCredential,
+  remainingSpeechAllowance,
+  voicePreferenceTarget,
+} from "@rakazo/db";
 import type { VoiceDeps } from "./voice.js";
-import { includedVoice } from "./voice.js";
 
 function preferenceKey(actor: Actor, scope: SettingsScope | undefined, connection: unknown) {
   return createHash("sha256")
@@ -60,5 +63,29 @@ export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?
       : {}),
     ready: status.ready && included.synthesize,
     transcribe: status.transcribe && included.transcribe,
+  };
+}
+
+/** A configured service is available while the organization's plan has speech allowance left. */
+export async function includedVoice(
+  deps: VoiceDeps,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  scope?: SettingsScope,
+) {
+  const deployment = deps.env?.deploymentVoice;
+  if (!deployment) return undefined;
+  const target = await voicePreferenceTarget(deps.prisma, actor, scope);
+  if (target.scope !== "account") return undefined;
+  const remaining = await remainingSpeechAllowance(deps.prisma, actor.spaceId);
+  const affords = (micros: number) => remaining === null || remaining >= BigInt(micros);
+  return {
+    deployment,
+    conversation: Boolean(
+      deployment.pricing.conversation && affords(deployment.pricing.conversation.maxRequestMicros),
+    ),
+    synthesize: affords(deployment.pricing.synthesize.maxRequestMicros),
+    transcribe:
+      Boolean(catalogEntry(deployment.provider)?.transcribe) &&
+      affords(deployment.pricing.transcribe.maxRequestMicros),
   };
 }

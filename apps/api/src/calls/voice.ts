@@ -36,7 +36,6 @@ import {
   lockSpaceSettings,
   newestVoiceCredentialOrder,
   Prisma,
-  remainingSpeechAllowance,
   runAsSystemInTransaction,
   runAsTenant,
   saveVoicePreference,
@@ -62,6 +61,7 @@ import { voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
+import { includedVoice } from "./voice-status.js";
 
 export interface VoiceDeps {
   prisma: PrismaClient;
@@ -234,31 +234,7 @@ export function speechModelValue(speechModel: string): string | null {
   return trimmed;
 }
 
-/** A configured service is available while the organization's plan has speech allowance left. */
-export async function includedVoice(
-  deps: VoiceDeps,
-  actor: Pick<Actor, "userId" | "spaceId">,
-  scope?: SettingsScope,
-) {
-  const deployment = deps.env?.deploymentVoice;
-  if (!deployment) return undefined;
-  const target = await voicePreferenceTarget(deps.prisma, actor, scope);
-  if (target.scope !== "account") return undefined;
-  const remaining = await remainingSpeechAllowance(deps.prisma, actor.spaceId);
-  const affords = (micros: number) => remaining === null || remaining >= BigInt(micros);
-  return {
-    deployment,
-    conversation: Boolean(
-      deployment.pricing.conversation && affords(deployment.pricing.conversation.maxRequestMicros),
-    ),
-    synthesize: affords(deployment.pricing.synthesize.maxRequestMicros),
-    transcribe:
-      Boolean(catalogEntry(deployment.provider)?.transcribe) &&
-      affords(deployment.pricing.transcribe.maxRequestMicros),
-  };
-}
-
-export { effectiveVoiceStatus, toVoiceStatus } from "./voice-status.js";
+export { effectiveVoiceStatus, includedVoice, toVoiceStatus } from "./voice-status.js";
 
 export async function loadDefaultVoiceCredential(
   deps: VoiceDeps,
