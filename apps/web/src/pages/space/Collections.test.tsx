@@ -173,10 +173,11 @@ beforeEach(() => {
 it("opens the first CRM list directly on /app/collections and switches via the header menu", async () => {
   api.collections.list.mockResolvedValue([collection, secondCollection]);
   const view = mount("/app/collections");
-  await act(flush);
-  await act(flush);
-
-  expect(view.container.textContent).toContain("Follow up with Acme");
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(view.container.textContent).toContain("Follow up with Acme");
+    });
+  });
 
   const switcher = view.container.querySelector(
     'h2 button[aria-label="CRM list: Deals"]',
@@ -199,22 +200,25 @@ it("opens the first CRM list directly on /app/collections and switches via the h
 
   // Navigating back to /app/collections with the same cached list keeps the newly selected list.
   view.navigate("/app/collections");
-  await act(flush);
-
-  const afterBackSwitcher = view.container.querySelector(
-    'h2 button[aria-label="CRM list: Contacts"]',
-  ) as HTMLButtonElement | null;
-  expect(afterBackSwitcher?.textContent).toContain("Contacts");
+  await act(async () => {
+    await vi.waitFor(() => {
+      const afterBackSwitcher = view.container.querySelector(
+        'h2 button[aria-label="CRM list: Contacts"]',
+      );
+      expect(afterBackSwitcher?.textContent).toContain("Contacts");
+    });
+  });
   view.unmount();
 
   const revisited = mount("/app/collections");
-  await act(flush);
-  await act(flush);
-
-  const revisitedSwitcher = revisited.container.querySelector(
-    'h2 button[aria-label="CRM list: Contacts"]',
-  ) as HTMLButtonElement | null;
-  expect(revisitedSwitcher?.textContent).toContain("Contacts");
+  await act(async () => {
+    await vi.waitFor(() => {
+      const revisitedSwitcher = revisited.container.querySelector(
+        'h2 button[aria-label="CRM list: Contacts"]',
+      );
+      expect(revisitedSwitcher?.textContent).toContain("Contacts");
+    });
+  });
   revisited.unmount();
 });
 
