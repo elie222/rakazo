@@ -66,7 +66,7 @@ export async function consumeRunEvents(
   let lastThinkingAt = 0;
   const syncThinkingRedactor = () => {
     if (ctx.secrets.length === thinkingSecretsCount) return;
-    pendingThinking += thinkingRedactor.finish();
+    pendingThinking = redactSecrets(pendingThinking + thinkingRedactor.finish(), ctx.secrets);
     thinkingSecretsCount = ctx.secrets.length;
     thinkingRedactor = createStreamingRedactor(ctx.secrets);
   };
