@@ -5,6 +5,8 @@ import { helperCardState } from "@rakazo/core";
 import { Badge, Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from "@rakazo/ui-web";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
+import { useTaskThreads } from "../../pages/shell/chat/tasks/task-model";
+import { TaskThreadRow } from "../../pages/shell/chat/tasks/task-rows";
 import { BuiCard } from "../ai/primitives";
 
 type SubagentBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
@@ -30,6 +32,8 @@ export function SubagentCard({
   const [stopping, setStopping] = useState(false);
   const running = block.status === "running";
   const { stopped, failed, body } = helperCardState(block);
+  // In the chat the helper is a one-line task thread that opens in the side panel.
+  if (useTaskThreads()) return <TaskThreadRow block={block} />;
   return (
     <BuiCard
       data-testid="subagent-card"

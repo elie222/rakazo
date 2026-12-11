@@ -361,6 +361,14 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     status: z.enum(["running", "completed", "failed"]),
     progress: z.string().optional(),
     result: z.string().optional(),
+    /** The background helper's own run; links its questions and active replies by exact id. */
+    runId: Id.optional(),
+    /** The user message whose turn started the helper; anchors clustering and Show in chat. */
+    requestMessageId: Id.optional(),
+    /** When the helper settled, since its card message is updated in place. */
+    completedAt: z.string().optional(),
+    /** The deliverables message the helper posted on completion. */
+    filesMessageId: Id.optional(),
   }),
   z.object({
     kind: z.literal("child_bot"),

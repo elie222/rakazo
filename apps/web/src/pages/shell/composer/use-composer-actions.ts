@@ -47,8 +47,8 @@ import {
   withoutDeliveredSends,
   withPendingSends,
 } from "../../../lib/composer/pending-send";
-import { canPrepareImage, prepareImage } from "../../../lib/composer/prepare-image";
-import { uploadArtifactFile } from "../../../lib/pages/artifact-open";
+import { canPrepareImage } from "../../../lib/composer/prepare-image";
+import { uploadAttachment } from "../../../lib/composer/upload-attachment";
 import type { PageSession } from "../../../lib/pages/pages";
 import { requestBrowserNotificationPermission } from "../../../lib/platform/browser-notifications";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
@@ -634,26 +634,17 @@ export function useComposerActions({
             artifactIds.push(existing);
             continue;
           }
-          const mimeType = inferAttachmentMimeType(pending.file.name, pending.file.type);
-          if (!mimeType) {
-            throw new Error(t`Unsupported file type: ${pending.file.name}`);
-          }
-          const file = await prepareImage(pending.file);
           // Stable per pending attachment, so a retry under a new send nonce
           // (an edited draft) gets back the artifact this upload already made.
           // Scoped to the target: a retry rerouted to a group uploads afresh
           // rather than replaying another chat's artifact.
           const uploadNonce = `attachment:${groupTarget ?? botTarget}:${pending.id}`;
-          const artifact = await uploadArtifactFile(
+          const artifact = await uploadAttachment(
             groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
-            file,
-            {
-              name: pending.file.name,
-              mimeType,
-              clientNonce: uploadNonce,
-              ...(groupTarget || !expectedThreadId ? {} : { expectedThreadId }),
-            },
+            pending.file,
+            uploadNonce,
             spaceId,
+            groupTarget ? undefined : expectedThreadId,
           );
           uploaded.set(pending.file, artifact.id);
           artifactIds.push(artifact.id);

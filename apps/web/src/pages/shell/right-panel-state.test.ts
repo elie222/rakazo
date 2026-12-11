@@ -64,6 +64,7 @@ describe("right panel preferences", () => {
     expect(key).toBe("rakazo:right-panel-state:user-a:space-a:bot:bot-a");
     writeRightPanelState(key, "settings");
     writeRightPanelState(key, "create-group");
+    writeRightPanelState(key, "tasks");
     expect(readRightPanelState(key)).toEqual({ panel: "settings" });
   });
 

@@ -60,9 +60,13 @@ const threadSendFields = threadTarget.safeExtend({
   nativeCalendarDeviceKey: NativeCalendarDeviceKey.optional(),
   /** Sent from the open page: a reply to its card that quotes nothing. */
   fromPage: z.literal(true).optional(),
+  /** Sent from a helper's task thread: reaches only that helper or its bot, never other work. */
+  taskReply: z.literal(true).optional(),
   clientNonce: z.string().min(1).max(200).optional(),
   /** The chat the client shows; the send is refused when the bot's chat for this person moved. */
   expectedThreadId: Id.optional(),
+  /** The account the client composed under; refused if the session switched before send. */
+  expectedUserId: Id.optional(),
 });
 
 /** A send carries something: its own words, an attachment, or a quote it picked. */
@@ -82,11 +86,21 @@ export const threadSendInput = threadSendFields.superRefine((input, ctx) => {
       path: ["text"],
     });
   }
-  if (input.replyQuotes && (input.replyToMessageId || input.replyQuote || input.fromPage)) {
+  if (
+    input.replyQuotes &&
+    (input.replyToMessageId || input.replyQuote || input.fromPage || input.taskReply)
+  ) {
     ctx.addIssue({
       code: "custom",
       message: "replyQuotes replaces replyToMessageId and replyQuote",
       path: ["replyQuotes"],
+    });
+  }
+  if (input.taskReply && !input.replyToMessageId) {
+    ctx.addIssue({
+      code: "custom",
+      message: "taskReply requires replyToMessageId",
+      path: ["replyToMessageId"],
     });
   }
   // Comments are saved ahead of the text, so together they keep to the message limit.

@@ -1679,6 +1679,18 @@ describe("independent subagent delivery", () => {
     },
   );
 
+  it("blocks external delivery when the helper run itself consumed an in-app task reply", async () => {
+    const t = delegated();
+    t.world.events.push({
+      id: "helper-in-app-claim",
+      runId: "parent",
+      type: "run.steering.claimed",
+      payload: { externalSafe: false },
+    });
+    await t.delivery.deliverRun("run-1");
+    expect(t.sendToThread).not.toHaveBeenCalled();
+  });
+
   it("does not guess a destination when delegation provenance is missing", async () => {
     const t = delegated();
     Object.assign(t.prisma.run, { findFirst: vi.fn(async () => null) });

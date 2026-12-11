@@ -516,6 +516,7 @@ export async function assertRunCanWriteHistory(
 ): Promise<
   | {
       status: string;
+      trigger: string;
       startedAt: Date | null;
       firstResponseAt: Date | null;
       userId: string;
@@ -530,6 +531,7 @@ export async function assertRunCanWriteHistory(
     where: { id: runId },
     select: {
       status: true,
+      trigger: true,
       startedAt: true,
       firstResponseAt: true,
       userId: true,

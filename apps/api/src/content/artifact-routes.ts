@@ -5,12 +5,11 @@ import {
   attachmentSizeLabel,
   hasNoNulByte,
 } from "@rakazo/contracts";
-import { AttachmentValidationError, ClientError } from "@rakazo/core";
+import { AttachmentValidationError, ClientError, clientErrorStatus } from "@rakazo/core";
 import { createGroupRepos, createRepos, IsolationError, runAsTenant } from "@rakazo/db";
 import { getLogger, warnExpectedFailure } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
 import type { isTrustedOrigin } from "../auth/trusted-origins.js";
-import { clientErrorStatus } from "../client-error-status.js";
 import { cancelBody } from "../http/http-body.js";
 import { crossSiteCookieGet, crossSiteCookieRequest } from "../http/rpc-route.js";
 import type { RouterDeps } from "../router.js";
@@ -97,6 +96,9 @@ export function mountArtifactHttpRoutes(
       const mimeType = c.req.query("mimeType")?.trim() ?? "";
       const clientNonce = c.req.query("clientNonce") || undefined;
       const expectedThreadId = c.req.query("expectedThreadId") || undefined;
+      const expectedUserId = c.req.query("expectedUserId") || undefined;
+      if (expectedUserId && expectedUserId !== actor.userId)
+        throw new ClientError("FORBIDDEN", "You're signed in to a different account now.");
       // A non-simple content type also keeps a cross-site form post from uploading.
       if (
         request.headers.get("content-type") !== "application/octet-stream" ||

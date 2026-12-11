@@ -100,9 +100,12 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         const origin = await loadRunOrigin(this.deps.prisma, run);
         // Consumed steering rows may already be deleted after the reply. Older claim events
         // carry no privacy provenance, so a result influenced by them stays in the app.
+        // Include steering claimed by the helper itself so an in-app task reply never leaks back
+        // to an external linked chat through the helper's result.
+        const steeringRunIds = run.delegatedFromRunId ? [run.id, run.delegatedFromRunId] : [run.id];
         const steering = origin
           ? await this.deps.prisma.event.findMany({
-              where: { runId: run.id, type: "run.steering.claimed" },
+              where: { runId: { in: steeringRunIds }, type: "run.steering.claimed" },
               select: { id: true, payload: true },
             })
           : [];

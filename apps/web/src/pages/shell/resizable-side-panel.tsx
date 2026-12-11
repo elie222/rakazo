@@ -100,7 +100,7 @@ export function ResizableSidePanel({
     event.preventDefault();
     onEscape();
   });
-  const covering = open && overlay && chatWidth - panelWidth < MAX_VISIBLE_CHAT_WIDTH;
+  const covering = open && (belowMd || overlay) && chatWidth - panelWidth < MAX_VISIBLE_CHAT_WIDTH;
   useEffect(() => {
     if (!covering) return;
     const focused = document.activeElement;

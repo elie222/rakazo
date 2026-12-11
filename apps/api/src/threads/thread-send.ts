@@ -22,6 +22,7 @@ export type UserSendInput = Parameters<typeof sendThreadMessage>[3] & {
   groupId?: string;
   nativeCalendarDeviceKey?: string;
   expectedThreadId?: string;
+  expectedUserId?: string;
 };
 
 /**
@@ -35,6 +36,9 @@ export async function sendAsUser(
   startRoutines?: Parameters<typeof sendThreadMessage>[5],
   nativeSessionId?: string,
 ) {
+  if (input.expectedUserId && input.expectedUserId !== actor.userId) {
+    throw new ClientError("FORBIDDEN", "You're signed in to a different account now.");
+  }
   const setup = await modelSetup(deps, actor);
   const target = await resolveThreadTarget(deps.prisma, actor, input);
   assertShownThread(target, input.expectedThreadId);
@@ -44,7 +48,9 @@ export async function sendAsUser(
   const noModel =
     setup.needsModel &&
     !(await botsRunOwnModels(deps, actor, sendTargetBotIds(target, input, replied)));
-  if (noModel && !isStopMessage(input)) {
+  // Active helpers with an explicit pinned model can take a task reply even without a chat model;
+  // sendThreadMessage checks noModel once it knows whether an active pinned helper took the reply.
+  if (noModel && !isStopMessage(input) && !input.taskReply) {
     throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
   }
   if (target.kind === "bot") {

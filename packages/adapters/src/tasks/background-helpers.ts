@@ -7,6 +7,8 @@ import {
   isApprovalAskBlock,
   isConversationalRun,
   STOPPED_HELPER_RESULT,
+  TASK_REPLY_STEERING_ORIGIN,
+  taskReplySourceMessageId,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -14,6 +16,7 @@ import {
   assertRunCanWriteHistory,
   changeMessageBlocks,
   createThreadMessageInTransaction,
+  discardAnsweredSteering,
   loadRunSourceAttachmentMessages,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -141,6 +144,7 @@ export async function startBackgroundHelper(
     name: input.name,
     task: input.task,
     status: "running",
+    ...(run.sourceMessageId ? { requestMessageId: run.sourceMessageId } : {}),
   };
   const committed = await deps.prisma.$transaction(async (tx) => {
     // Every start goes through this chat, so its lock makes the replay check and the cap exact
@@ -171,13 +175,6 @@ export async function startBackgroundHelper(
       blocks: [card],
       botId: bot.id,
       markUnread: false,
-    });
-    const event = await appendEventInTransaction(tx, {
-      spaceId: run.spaceId,
-      threadId: thread.id,
-      botId: bot.id,
-      type: "thread.message.created",
-      payload: { messageId: message.id, role: "bot", blocks: [card] },
     });
     // The helper's own thread: no chat list shows it, nothing sent to the bot waits behind the
     // helper, and it goes when the bot is deleted. A helper started from a private chat keeps that
@@ -216,6 +213,16 @@ export async function startBackgroundHelper(
         ...(modelProvider && modelId ? { modelProvider, modelId, modelPinned: true } : {}),
       },
       select: { id: true },
+    });
+    // Record the helper's run id on its card so questions and active task replies match by exact id.
+    const shown: HelperBlock = { ...card, runId: helperRun.id };
+    await tx.message.update({ where: { id: message.id }, data: { blocks: [shown] } });
+    const event = await appendEventInTransaction(tx, {
+      spaceId: run.spaceId,
+      threadId: thread.id,
+      botId: bot.id,
+      type: "thread.message.created",
+      payload: { messageId: message.id, role: "bot", blocks: [shown] },
     });
     // The originating user's files remain available even when the parent never booted
     // its computer. Keep the input on the helper's own history for restart and approval resume.
@@ -272,6 +279,7 @@ export async function returnHelperOutcome(
     spaceId: string;
     botId: string;
     userId: string;
+    threadId?: string;
     sourceMessageId?: string | null;
   },
   outcome: { status: "completed" | "failed" | "stopped"; text: string },
@@ -284,7 +292,7 @@ export async function returnHelperOutcome(
       })
     : null;
   const committed = await deps.prisma.$transaction(async (tx) => {
-    // Same lock order as clearing chat (and the cloud-agent wake): thread first.
+    // Same lock order as clearing chat and task replies: parent thread first, then helper thread.
     if (source) await tx.$queryRaw`SELECT id FROM threads WHERE id = ${source.threadId} FOR UPDATE`;
     const claimed = await tx.run.updateMany({
       where: {
@@ -296,6 +304,12 @@ export async function returnHelperOutcome(
       data: { botOutcomeReturnedAt: new Date() },
     });
     if (claimed.count !== 1 || !source || !run.sourceMessageId) return null;
+    const helperThreadId =
+      run.threadId ??
+      (await tx.run.findUnique?.({ where: { id: run.id }, select: { threadId: true } }))?.threadId;
+    if (helperThreadId && helperThreadId !== source.threadId) {
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${helperThreadId} FOR UPDATE`;
+    }
     const card = await tx.message.findFirst({
       where: { id: run.sourceMessageId, threadId: source.threadId },
       select: {
@@ -316,6 +330,49 @@ export async function returnHelperOutcome(
         },
       },
     });
+    // Collect any unconsumed or unanswered task replies queued inside the helper's own thread.
+    // Completed helpers answered everything they claimed; failed or expired helpers forward every
+    // reply not already answered by a saved helper reply; stopped helpers clear their queue.
+    type PendingHelperReply = {
+      id: string;
+      userId: string;
+      modelProvider: string | null;
+      modelId: string | null;
+      thinkingLevel: string | null;
+      message: { clientNonce: string | null };
+    };
+    let forwardReplies: PendingHelperReply[] = [];
+    if (helperThreadId && tx.steeringMessage) {
+      if (outcome.status === "stopped") {
+        await tx.steeringMessage.deleteMany({
+          where: { message: { threadId: helperThreadId } },
+        });
+      } else {
+        if (outcome.status === "failed") {
+          await discardAnsweredSteering(tx, { threadId: helperThreadId, runId: run.id });
+        }
+        forwardReplies = await tx.steeringMessage.findMany({
+          where: {
+            message: { threadId: helperThreadId },
+            ...(outcome.status === "completed" ? { claimedAt: null } : {}),
+          },
+          select: {
+            id: true,
+            userId: true,
+            modelProvider: true,
+            modelId: true,
+            thinkingLevel: true,
+            message: { select: { clientNonce: true } },
+          },
+          orderBy: [{ message: { seq: "asc" } }, { id: "asc" }],
+        });
+        if (forwardReplies.length > 0) {
+          await tx.steeringMessage.deleteMany({
+            where: { id: { in: forwardReplies.map((row) => row.id) } },
+          });
+        }
+      }
+    }
     const blocks = card ? storedMessageBlocks(card) : [];
     const helper = blocks.find((block): block is HelperBlock => block.kind === "subagent");
     // The chat was cleared since: nothing is left to settle or answer.
@@ -351,28 +408,33 @@ export async function returnHelperOutcome(
       outcome.status === "stopped"
         ? STOPPED_HELPER_RESULT
         : helperResultText(outcome.text.trim() || "done.", undefined, RESULT_LIMIT);
-    const settled: HelperBlock = {
-      ...helper,
-      status: outcome.status === "completed" ? "completed" : "failed",
-      progress: undefined,
-      result,
+    const completedAt = new Date().toISOString();
+    const settle = async (filesMessageId?: string) => {
+      const settled: HelperBlock = {
+        ...helper,
+        status: outcome.status === "completed" ? "completed" : "failed",
+        progress: undefined,
+        result,
+        completedAt,
+        ...(filesMessageId ? { filesMessageId } : {}),
+      };
+      const next = changeMessageBlocks(card, (block) => (block === helper ? settled : block));
+      if (!next) return null;
+      await tx.message.update({ where: { id: card.id }, data: { blocks: next.stored } });
+      const event = await appendEventInTransaction(tx, {
+        spaceId: run.spaceId,
+        threadId: card.threadId,
+        botId: run.botId,
+        type: "thread.message.updated",
+        payload: { messageId: card.id, role: "bot", blocks: next.blocks },
+      });
+      return { threadId: card.threadId, eventSeq: event.seq };
     };
-    const next = changeMessageBlocks(card, (block) => (block === helper ? settled : block));
-    if (!next) return null;
-    const nextBlocks = next.blocks;
-    await tx.message.update({ where: { id: card.id }, data: { blocks: next.stored } });
-    const event = await appendEventInTransaction(tx, {
-      spaceId: run.spaceId,
-      threadId: card.threadId,
-      botId: run.botId,
-      type: "thread.message.updated",
-      payload: { messageId: card.id, role: "bot", blocks: nextBlocks },
-    });
     if (
       outcome.status === "stopped" ||
       (card.thread?.group && (card.thread.group.archivedAt || !card.thread.group.members.length))
     )
-      return { threadId: card.threadId, eventSeq: event.seq };
+      return settle();
     // Like the cloud-agent wake: only for a person still in the space and a bot still active
     // there. In a shared space that bot may be another member's; the turn runs as this person.
     const [member, bot] = await Promise.all([
@@ -385,7 +447,7 @@ export async function returnHelperOutcome(
         select: { id: true },
       }),
     ]);
-    if (!member || !bot) return { threadId: card.threadId, eventSeq: event.seq };
+    if (!member || !bot) return settle();
     const task = await tx.task.create({
       data: {
         spaceId: run.spaceId,
@@ -410,6 +472,59 @@ export async function returnHelperOutcome(
       },
       select: { id: true },
     });
+    // Forward unconsumed/unanswered task replies to the parent chat as detached task-reply
+    // steering (never attached to the helper-result wake, so external linked chats never receive
+    // private replies and the continuation scheduler runs them in their own task bucket right after).
+    if (forwardReplies.length > 0 && tx.steeringMessage) {
+      const sourceIds = [
+        ...new Set(
+          forwardReplies
+            .map((row) => taskReplySourceMessageId(row.message.clientNonce))
+            .filter((id): id is string => id !== null),
+        ),
+      ];
+      if (sourceIds.length > 0) {
+        const existing = new Set(
+          (
+            await tx.message.findMany({
+              where: { id: { in: sourceIds }, threadId: card.threadId },
+              select: { id: true },
+            })
+          ).map((message) => message.id),
+        );
+        const rows = forwardReplies
+          .map((row) => ({
+            messageId: taskReplySourceMessageId(row.message.clientNonce),
+            userId: row.userId,
+            modelProvider: row.modelProvider,
+            modelId: row.modelId,
+            thinkingLevel: row.thinkingLevel,
+          }))
+          .filter(
+            (row): row is typeof row & { messageId: string } =>
+              row.messageId !== null && existing.has(row.messageId),
+          );
+        if (rows.length > 0) {
+          await tx.steeringMessage.createMany({
+            data: rows.map((row) => ({
+              messageId: row.messageId,
+              botId: run.botId,
+              userId: row.userId,
+              runId: null,
+              originTrigger: TASK_REPLY_STEERING_ORIGIN,
+              ...(row.modelProvider && row.modelId
+                ? {
+                    modelProvider: row.modelProvider,
+                    modelId: row.modelId,
+                    thinkingLevel: row.thinkingLevel,
+                  }
+                : {}),
+            })),
+            skipDuplicates: true,
+          });
+        }
+      }
+    }
     // Only the helper's own thread: whatever it already posted to this chat (an ask) is there.
     const replies = await tx.message.findMany({
       where: { runId: run.id, role: "bot", threadId: { not: card.threadId } },
@@ -425,7 +540,7 @@ export async function returnHelperOutcome(
       },
       replies.flatMap((reply) => storedMessageBlocks(reply)),
     );
-    let eventSeq = event.seq;
+    let outputMessageId: string | undefined;
     if (attachments.length) {
       const attached = await createThreadMessageInTransaction(tx, {
         threadId: card.threadId,
@@ -434,22 +549,24 @@ export async function returnHelperOutcome(
         runId: wake.id,
         blocks: attachments,
       });
-      eventSeq = (
-        await appendEventInTransaction(tx, {
-          spaceId: run.spaceId,
-          threadId: card.threadId,
-          botId: run.botId,
-          runId: wake.id,
-          type: "thread.message.created",
-          payload: { messageId: attached.id, role: "bot", blocks: attachments },
-        })
-      ).seq;
+      await appendEventInTransaction(tx, {
+        spaceId: run.spaceId,
+        threadId: card.threadId,
+        botId: run.botId,
+        runId: wake.id,
+        type: "thread.message.created",
+        payload: { messageId: attached.id, role: "bot", blocks: attachments },
+      });
+      outputMessageId = attached.id;
     }
-    return { threadId: card.threadId, eventSeq, wakeRunId: wake.id };
+    const settled = await settle(outputMessageId);
+    return settled ? { ...settled, wakeRunId: wake.id } : null;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!committed) return;
   await deps.events.notify(committed.threadId, committed.eventSeq);
-  if (committed.wakeRunId && deps.jobs) await wakeRun(deps.jobs, committed.wakeRunId);
+  if ("wakeRunId" in committed && committed.wakeRunId && deps.jobs) {
+    await wakeRun(deps.jobs, committed.wakeRunId);
+  }
 }
 
 type ShownBlock = Extract<

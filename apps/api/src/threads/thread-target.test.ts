@@ -5200,6 +5200,13 @@ describe("sendTargetBotIds", () => {
     expect(sendTargetBotIds(group, { text: "blue" }, "bot-b")).toEqual(["bot-b"]);
   });
 
+  it("keeps a task reply on its card's bot alone, ignoring mentions in the text", () => {
+    expect(
+      sendTargetBotIds(group, { text: "@Alpha please check", taskReply: true }, "bot-b"),
+    ).toEqual(["bot-b"]);
+    expect(sendTargetBotIds(group, { text: "@Alpha", taskReply: true })).toEqual([]);
+  });
+
   it("lets a mention beat the reply target, and ignores a bot outside the group", () => {
     expect(sendTargetBotIds(group, { text: "@Alpha and you?" }, "bot-b")).toEqual(["bot-a"]);
     expect(sendTargetBotIds(group, { text: "blue" }, "bot-outside")).toEqual(["bot-a", "bot-b"]);

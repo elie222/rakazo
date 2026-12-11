@@ -9,6 +9,7 @@ import {
   resolveAskChoice,
   SITE_SENDING_TOOLS,
   siteAlwaysAllowed,
+  TASK_REPLY_STEERING_ORIGIN,
 } from "@rakazo/core";
 import { sitesInText, urlSite } from "@rakazo/core/egress";
 import {
@@ -353,7 +354,12 @@ export function createRunTrustLoaders(
           runId,
           claimedAt: { not: null },
           OR: [
-            { originTrigger: { not: null } },
+            {
+              AND: [
+                { originTrigger: { not: null } },
+                { originTrigger: { not: TASK_REPLY_STEERING_ORIGIN } },
+              ],
+            },
             { message: { blocks: { array_contains: [{ kind: "channel_message" }] } } },
           ],
         },

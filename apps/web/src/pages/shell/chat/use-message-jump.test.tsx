@@ -92,7 +92,18 @@ function Harness({
     queries,
     thread,
     commitComputer: () => undefined,
-    transcript,
+    view: {
+      transcript,
+      tasks: {
+        context: {
+          open: () => undefined,
+          selectedId: null,
+          resolved: new Set(),
+          tasks: new Map(),
+          layout: { hidden: new Set(), lead: new Map(), clusters: new Map() },
+        },
+      },
+    },
     active: inGroup ? undefined : ({ id } as Bot),
     inGroup,
     groupId: inGroup ? id : undefined,
@@ -257,4 +268,87 @@ it.each([
   });
 
   expect(locations.at(-1)).toBe("/app/artifacts?view=grid");
+});
+
+it("opens the hidden task instead of scheduling a scroll when jumping to a hidden helper card", async () => {
+  const open = vi.fn();
+  let jumpFn!: (replyId: string) => void;
+  let lastScrollRequest: unknown = null;
+
+  function HiddenJumpHarness() {
+    const [searchParams, setSearchParams] = useSearchParams();
+    const activeBotId = useRef<string | undefined>("bot-a");
+    const activeGroupId = useRef<string | undefined>(undefined);
+    const thread = {
+      snapshot: null,
+      commitSnapshot: () => undefined,
+      routines: [],
+      setRoutines: () => undefined,
+      routinesBotId: null,
+      setRoutinesBotId: () => undefined,
+      expandedHistoryThread: useRef<string | null>(null),
+      historyEpoch: useRef(0),
+      messageScroll: useRef<HTMLDivElement>(null),
+      pinnedAroundRef: useRef(null),
+    } as unknown as ThreadState;
+    const { scrollRequest, jumpToReplyMessage } = useMessageJump({
+      rpc: {} as never,
+      queries: {} as never,
+      thread,
+      commitComputer: () => undefined,
+      view: {
+        transcript: foldPeerReplies([]),
+        tasks: {
+          context: {
+            open,
+            selectedId: null,
+            resolved: new Set(),
+            tasks: new Map([
+              [
+                "agent-hidden",
+                {
+                  agentId: "agent-hidden",
+                  messageId: "msg-hidden-card",
+                  cardMessageIds: ["msg-hidden-card"],
+                } as never,
+              ],
+            ]),
+            layout: {
+              hidden: new Set(["msg-hidden-card"]),
+              lead: new Map(),
+              clusters: new Map(),
+            },
+          },
+        },
+      },
+      active: { id: "bot-a" } as Bot,
+      inGroup: false,
+      groupId: undefined,
+      activeBotId,
+      activeGroupId,
+      searchParams,
+      setSearchParams,
+      setPanel: () => undefined,
+      setPanelState: () => undefined,
+      editRoutine: () => undefined,
+      resetRoutineTarget: () => undefined,
+    });
+    jumpFn = jumpToReplyMessage;
+    lastScrollRequest = scrollRequest;
+    return null;
+  }
+
+  const container = document.createElement("div");
+  root = createRoot(container);
+  act(() =>
+    root?.render(
+      <MemoryRouter initialEntries={["/app/bot/bot-a"]} useTransitions={false}>
+        <HiddenJumpHarness />
+      </MemoryRouter>,
+    ),
+  );
+
+  act(() => jumpFn("msg-hidden-card"));
+  expect(open).toHaveBeenCalledWith("agent-hidden");
+  expect(lastScrollRequest).toBeNull();
 });

@@ -878,7 +878,7 @@ async function finalizeRunOnce(
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     const itemScope = routineItems ? await lockRoutineItemScope(tx, input.runId) : undefined;
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
-    let writableRun: { startedAt: Date | null; userId: string } | undefined;
+    let writableRun: { trigger: string; startedAt: Date | null; userId: string } | undefined;
     try {
       writableRun = await assertRunCanWriteHistory(tx, input.runId);
     } catch (error) {
@@ -940,8 +940,11 @@ async function finalizeRunOnce(
     });
     if (task.count !== 1) throw new Error("Run task was not available to finalize");
 
+    const isHelper = writableRun?.trigger === BACKGROUND_HELPER_TRIGGER;
     const retryable =
-      input.outcome === "failed" && (await settleFailedRunSteering(tx, input, writableRun?.userId));
+      input.outcome === "failed" &&
+      !isHelper &&
+      (await settleFailedRunSteering(tx, input, writableRun?.userId));
     let firstResponse = false;
     // Clients get the blocks without the kept calls, in the message and in its event alike.
     const { blocks: replyBlocks, toolHistory: steps } = splitToolHistory(
@@ -1004,7 +1007,7 @@ async function finalizeRunOnce(
         where: { runId: input.runId },
         data: { runId: null },
       });
-    } else {
+    } else if (!isHelper) {
       await releaseUnreadHandovers(tx, input.runId);
     }
     const continuationRunId = await createPendingSteeringRun(tx, input);

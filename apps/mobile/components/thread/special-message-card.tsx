@@ -1,7 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, useNativeLinkConfirm } from "@rakazo/chat-ui/native";
 import type { MessageBlock } from "@rakazo/contracts";
-import { cloudAgentHttpsUrl, helperCardState, displayName as safeDisplayName } from "@rakazo/core";
+import {
+  cloudAgentHttpsUrl,
+  helperCardState,
+  displayName as safeDisplayName,
+  taskThreadState,
+} from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
@@ -90,8 +95,11 @@ function HelperMessageCard({
     closesScreen: true,
     onFailed: (error) => Alert.alert(t`Could not stop`, errorText(error)),
   });
-  const running = special.status === "running";
-  const { stopped, failed, body } = helperCardState(special);
+  const state = taskThreadState(special);
+  const running = state === "working";
+  const stopped = state === "stopped";
+  const failed = state === "failed";
+  const { body } = helperCardState(special);
   return (
     <Pressable
       {...actionProps}

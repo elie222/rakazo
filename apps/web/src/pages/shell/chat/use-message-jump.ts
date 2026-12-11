@@ -8,6 +8,8 @@ import type { SpaceQueries } from "../../../lib/query/query";
 import { queryClient } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { Panel } from "../right-panel-state";
+import type { TaskThreadsValue } from "./tasks/task-model";
+import { hiddenTaskFor } from "./tasks/task-model";
 import type { ThreadState } from "./use-thread-state";
 
 type JumpTarget = { botId?: string; groupId?: string; messageId: string };
@@ -21,7 +23,7 @@ export function useMessageJump({
   queries,
   thread,
   commitComputer,
-  transcript,
+  view,
   active,
   inGroup,
   groupId,
@@ -38,7 +40,10 @@ export function useMessageJump({
   queries: SpaceQueries;
   thread: ThreadState;
   commitComputer: (next: ComputerStatus | null) => void;
-  transcript: ReturnType<typeof foldPeerReplies>;
+  view: {
+    transcript: ReturnType<typeof foldPeerReplies>;
+    tasks: { context: TaskThreadsValue };
+  };
   active: Bot | undefined;
   inGroup: boolean;
   groupId: string | undefined;
@@ -207,10 +212,26 @@ export function useMessageJump({
     }
   }, [active?.id, groupId, inGroup, routines, routinesBotId, searchParams, setSearchParams]);
 
+  const { transcript } = view;
+  const tasks = view.tasks.context;
   const transcriptRef = useRef(transcript);
+  const tasksRef = useRef(tasks);
   useLayoutEffect(() => {
     transcriptRef.current = transcript;
-  }, [transcript]);
+    tasksRef.current = tasks;
+  }, [transcript, tasks]);
+  const openHiddenTask = useCallback((messageId: string) => {
+    const task = hiddenTaskFor(tasksRef.current, messageId);
+    if (task) tasksRef.current.open(task.agentId);
+    return Boolean(task);
+  }, []);
+  // A search or permalink jump that loaded the chat around a hidden card opens its task instead.
+  const hiddenRequest = scrollRequest && hiddenTaskFor(tasks, scrollRequest.messageId);
+  useEffect(() => {
+    if (scrollRequest && hiddenRequest && openHiddenTask(scrollRequest.messageId)) {
+      setScrollRequest(null);
+    }
+  }, [scrollRequest, hiddenRequest, openHiddenTask]);
 
   useLayoutEffect(() => {
     const pin = pinnedAroundRef.current;
@@ -235,6 +256,11 @@ export function useMessageJump({
   jumpToMessageRef.current = jumpToMessage;
   const jumpToReplyMessage = useCallback((replyId: string) => {
     const messageId = jumpTargetId(transcriptRef.current, replyId);
+    if (openHiddenTask(messageId)) {
+      // Cancel any older around-fetch so it cannot overwrite the open chat.
+      jumpGeneration.current += 1;
+      return;
+    }
     const inTranscript =
       transcriptRef.current.markerOf.has(messageId) ||
       document.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
@@ -253,5 +279,9 @@ export function useMessageJump({
     if (botId) void jumpToMessageRef.current({ botId, messageId }).catch(() => undefined);
   }, []);
 
-  return { scrollRequest, clearScrollRequest, jumpToReplyMessage };
+  return {
+    scrollRequest: hiddenRequest ? null : scrollRequest,
+    clearScrollRequest,
+    jumpToReplyMessage,
+  };
 }
