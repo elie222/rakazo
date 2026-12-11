@@ -343,9 +343,21 @@ function ownedReplay(purchase: Purchase, context: AdapterContext) {
   return purchase;
 }
 
+/** Monotonic provider-observed status transitions; prevents stale reads from regressing a purchase. */
+const ALLOWED_PRIOR_PURCHASE_STATUSES: Readonly<Record<string, readonly string[]>> = {
+  needs_action: ["pending_approval"],
+  approved: ["pending_approval", "needs_action"],
+  completed: ["pending_approval", "needs_action", "approved"],
+  denied: ["pending_approval", "needs_action"],
+  expired: ["pending_approval", "needs_action", "approved"],
+  canceled: ["pending_approval", "needs_action", "approved"],
+  failed: ["pending_approval", "needs_action", "approved"],
+};
+
 /**
  * Save a status the bot just saw. It already knows it, so the poller does not wake it for
- * the same status. The updatedAt fence leaves a concurrent poll's newer write in place.
+ * the same status. Transitions are fenced by the allowed prior statuses rather than `updatedAt`,
+ * so harmless background `nextPollAt` heartbeats cannot cause a status advance to be dropped.
  */
 export async function recordSeenStatus(
   deps: PurchaseDeps,
@@ -353,6 +365,8 @@ export async function recordSeenStatus(
   snapshot: PurchaseSnapshot,
 ) {
   if (snapshot.status === purchase.status) return purchase;
+  const allowedPrior = ALLOWED_PRIOR_PURCHASE_STATUSES[snapshot.status];
+  if (!allowedPrior) return purchase;
   const pending = PENDING_PURCHASE_STATUSES.has(snapshot.status);
   const data = {
     status: snapshot.status,
@@ -361,11 +375,14 @@ export async function recordSeenStatus(
     nextPollAt: pending ? (purchase.nextPollAt ?? new Date()) : null,
   };
   const saved = await deps.prisma.purchase.updateMany({
-    where: { id: purchase.id, updatedAt: purchase.updatedAt },
+    where: { id: purchase.id, status: { in: [...allowedPrior] } },
     data,
   });
-  if (saved.count) await releaseUnpaidPurchase(deps.prisma, purchase.operationKey, snapshot.status);
-  if (saved.count && data.nextPollAt) await enqueuePurchasePoll(deps, purchase.id, data.nextPollAt);
+  if (!saved.count) {
+    return (await deps.prisma.purchase.findUnique({ where: { id: purchase.id } })) ?? purchase;
+  }
+  await releaseUnpaidPurchase(deps.prisma, purchase.operationKey, snapshot.status);
+  if (data.nextPollAt) await enqueuePurchasePoll(deps, purchase.id, data.nextPollAt);
   return { ...purchase, ...data };
 }
 

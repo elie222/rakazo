@@ -274,6 +274,27 @@ describe("waiting for a dropped screen's page", () => {
       vi.useRealTimers();
     }
   });
+
+  it("cancels immediately when aborted during the sleep between probes", async () => {
+    vi.useFakeTimers();
+    try {
+      const closed = new AbortController();
+      let settled = false;
+      const outcome = waitForScreenPage(async () => 502, { signal: closed.signal }).then(
+        (result) => {
+          settled = true;
+          return result;
+        },
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      closed.abort();
+      expect(await outcome).toBe("cancelled");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("the screen's status-only probe", () => {
