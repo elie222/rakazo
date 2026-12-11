@@ -127,7 +127,7 @@ export const ModelCreditAmountSchema = z.union(
  * What checkout and plan changes accept: the offered amounts, plus $30 that apps released before
  * it was retired still offer and preselect.
  */
-// compat-shim(after v0.24.0): drop 3000 once those apps are no longer supported.
+// compat-shim(after v0.25.0): drop 3000 once those apps are no longer supported.
 export const ModelCreditRequestAmountSchema = z.union(
   [...MODEL_CREDIT_AMOUNTS, 3000].map((amount) => z.literal(amount)),
 );
