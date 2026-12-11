@@ -1,4 +1,5 @@
 import type { AdapterContext, ConnectorEvent } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import {
   DigitalOceanConnector,
@@ -334,5 +335,51 @@ describe("DigitalOceanConnector", () => {
     await expect(connector.revoke("linear", context)).rejects.toMatchObject({
       remoteRevokePreDelete: true,
     });
+  });
+
+  it("isolates caller abort signals during shared endpoint lookup", async () => {
+    const { gateway, connector } = setup();
+    const connected = await connect(gateway, connector, "linear");
+    const [tool] = await connector.discoverTools(connected);
+    const call = {
+      executionId: "execution-1",
+      tool: tool?.name ?? "",
+      args: {},
+      route: tool?.route,
+    };
+
+    const lookupStarted = deferred<void>();
+    const releaseLookup = deferred<void>();
+    const baseFetch = gateway.fetch.getMockImplementation()!;
+    gateway.fetch.mockImplementation(async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(request.url);
+      if (request.method === "GET" && url.pathname === "/v2/action-gateway/endpoints") {
+        lookupStarted.resolve();
+        await releaseLookup.promise;
+        expect(init?.signal?.aborted).toBe(false);
+      }
+      return baseFetch(input, init);
+    });
+
+    const firstAbort = new AbortController();
+    const secondAbort = new AbortController();
+    const first = collect(connector.execute(call, { ...connected, signal: firstAbort.signal }));
+    await lookupStarted.promise;
+
+    const second = collect(
+      connector.execute(
+        { ...call, executionId: "execution-2" },
+        { ...connected, signal: secondAbort.signal },
+      ),
+    );
+
+    firstAbort.abort();
+    const firstEvents = await first;
+    expect(firstEvents).toEqual([{ type: "error", message: expect.any(String) }]);
+
+    releaseLookup.resolve();
+    const secondEvents = await second;
+    expect(secondEvents).toEqual([{ type: "result", data: { ok: true } }]);
   });
 });
