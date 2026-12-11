@@ -126,7 +126,9 @@ export function useThreadSync({
       show(known);
       return Promise.resolve();
     }
-    return savedChatsScope().then((scope) => {
+    // bestEffort logs a scope/keychain failure and resolves undefined, so it never rejects the
+    // await in the live subscription; the cursor then falls back to -1.
+    return bestEffort("load saved thread scope", savedChatsScope()).then((scope) => {
       if (!signal.aborted && scope) show(scope);
     });
   }
