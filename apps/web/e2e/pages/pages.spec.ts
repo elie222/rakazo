@@ -1534,7 +1534,7 @@ test("specific people review a version and lose access when removed", async ({
     const consent = reviewer.getByRole("alertdialog", { name: "Share data with OpenAI?" });
     await expect(consent).toBeVisible();
     await expect(
-      consent.getByText("The page and selected comment are sent to draft a revision."),
+      consent.getByText("The page and the comments you ask about are sent to draft a revision."),
     ).toBeVisible();
     await captureScreenshot(reviewer, testInfo, "page-review-ai-consent");
     await consent.getByRole("button", { name: "Cancel" }).click();
