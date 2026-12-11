@@ -87,12 +87,27 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
     await close?.();
   });
 
+  const savePeerUpdate = () =>
+    createThreadMessage(system, {
+      threadId,
+      role: "user",
+      blocks: [
+        {
+          kind: "bot_message_received",
+          fromBotId: "bot-peer",
+          fromBotName: "Reviewer",
+          text: "I filed the review.",
+        },
+      ],
+    });
+
   /** A typed message whose reply failed. */
   const failedReply = async ({
     trigger = "user",
     retryable = true,
     hasSource = true,
     hasFollowUp = false,
+    hasSavedPeerUpdate = false,
   } = {}) => {
     const message = await createThreadMessage(system, {
       threadId,
@@ -127,6 +142,7 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
         blocks: [{ kind: "text", text: "Only the urgent tickets." }],
       });
     }
+    if (hasSavedPeerUpdate) await savePeerUpdate();
     const attempt = await system.attempt.create({
       data: { runId: run.id, fence: 1, status: "running" },
     });
@@ -172,6 +188,20 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
       json: { run: { id: run.id, retryable: true } },
     });
   });
+
+  it.each(["before", "after"])(
+    "keeps a reply retryable when a peer update is saved %s failure",
+    async (timing) => {
+      const { run } = await failedReply({ hasSavedPeerUpdate: timing === "before" });
+      if (timing === "after") await savePeerUpdate();
+
+      const response = await call("get", { botId });
+      expect(await response.json()).toMatchObject({
+        json: { run: { id: run.id, retryable: true } },
+      });
+      expect((await retry(run.id)).status).toBe(200);
+    },
+  );
 
   it("drops retry eligibility when someone sends a newer group message", async () => {
     const groupId = await useGroupThread();

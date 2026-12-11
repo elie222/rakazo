@@ -10,6 +10,7 @@ import type { UserDeviceGateway } from "./user-device-protocol.js";
 
 const token = "cd".repeat(32);
 const grantedAt = new Date("2026-11-01T00:00:00Z");
+const settingsTouchedAt = new Date("2026-12-01T00:00:00Z");
 
 async function collect<T>(values: AsyncIterable<T>) {
   const out: T[] = [];
@@ -21,6 +22,7 @@ describe("this computer's screen on the desktop app's own server", () => {
   let root: string;
   let server: Awaited<ReturnType<typeof startHostComputerServer>>;
   let computerHost: string | null;
+  let hostEnabledAt: Date | null;
   const screen: HostScreen = {
     observe: vi.fn(async (_scope, app) => ({ app, tree: "[1] button Save" })),
     act: vi.fn(async () => ({ completed: 1 })),
@@ -28,7 +30,11 @@ describe("this computer's screen on the desktop app's own server", () => {
   };
   const prisma = {
     deploymentSettings: {
-      findUnique: async () => ({ computerHost, updatedAt: grantedAt }),
+      findUnique: async () => ({
+        computerHost,
+        computerHostEnabledAt: hostEnabledAt,
+        updatedAt: settingsTouchedAt,
+      }),
     },
   } as unknown as PrismaClient;
 
@@ -37,6 +43,7 @@ describe("this computer's screen on the desktop app's own server", () => {
     server = await startHostComputerServer({ root, token, hostname: "127.0.0.1", screen });
     server.setEnabled(true);
     computerHost = "this-mac";
+    hostEnabledAt = grantedAt;
   });
   afterEach(async () => {
     await server.close();
@@ -152,18 +159,22 @@ describe("this computer's screen on the desktop app's own server", () => {
   });
 
   it("prefers a paired computer and leaves its requests to it", async () => {
-    const paired: UserDeviceGateway = {
+    const olderThanHost = new Date("2026-10-01T00:00:00Z");
+    const newerThanHost = new Date("2026-12-15T00:00:00Z");
+    const paired = (since: Date | null): UserDeviceGateway => ({
       list: async () => [],
       connected: async () => ({ deviceId: "laptop", name: "Laptop", platform: "darwin" }),
-      pairedSince: async () => grantedAt,
+      pairedSince: async () => since,
       request: vi.fn(async function* () {
         yield "from laptop";
       }) as UserDeviceGateway["request"],
-    };
-    expect((await gateway(paired).connected("user"))?.deviceId).toBe("laptop");
+    });
+    const older = gateway(paired(olderThanHost));
+    expect(await older.pairedSince("user")).toEqual(olderThanHost);
+    expect((await older.connected("user"))?.deviceId).toBe("laptop");
     expect(
       await collect(
-        gateway(paired).request(
+        older.request(
           "user",
           { method: "screenObserve", botId: "bot", app: "Notes" },
           AbortSignal.timeout(5_000),
@@ -171,6 +182,14 @@ describe("this computer's screen on the desktop app's own server", () => {
         ),
       ),
     ).toEqual(["from laptop"]);
+    // A paired computer's own time wins whether it is older or newer than this host's epoch.
+    expect(await gateway(paired(newerThanHost)).pairedSince("user")).toEqual(newerThanHost);
+    expect(await gateway(paired(null)).pairedSince("user")).toEqual(grantedAt);
+  });
+
+  it("counts from the last settings write when access is on with no turn-on time", async () => {
+    hostEnabledAt = null;
+    expect(await gateway().pairedSince("user")).toEqual(settingsTouchedAt);
   });
 
   it("changes nothing off the desktop app's own server", () => {

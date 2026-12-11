@@ -1,3 +1,50 @@
+export type CloudAgentStatus = "running" | "finished" | "failed" | "cancelled" | "expired";
+
+export interface CloudAgentCapabilities {
+  launch: boolean;
+  reply: boolean;
+  cancel: boolean;
+  /** True when the adapter never leaves the process (tests / Playwright). */
+  offline?: boolean;
+}
+
+export type CloudAgentImage = { data: string; mimeType: string } | { url: string };
+
+export interface CloudAgentLaunchRequest {
+  /** Repeated launches with this key must resolve to the same remote agent. */
+  idempotencyKey: string;
+  prompt: string;
+  repository?: string;
+  images?: CloudAgentImage[];
+  openPr?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface CloudAgentHandle {
+  id: string;
+  url: string;
+  title: string;
+  status: CloudAgentStatus;
+  /** Latest remote run id when the vendor exposes one (needed for cancel). */
+  latestRunId?: string;
+}
+
+export interface CloudAgentSnapshot {
+  id: string;
+  url: string;
+  title: string;
+  status: CloudAgentStatus;
+  branch?: string;
+  prUrl?: string;
+  latestRunId?: string;
+}
+
+export interface CloudAgentReplyRequest {
+  prompt: string;
+  images?: CloudAgentImage[];
+  signal?: AbortSignal;
+}
+
 /**
  * A provider definitively refused a request. `not_found` means the agent or run no
  * longer exists; `expired` means the agent can no longer accept runs.

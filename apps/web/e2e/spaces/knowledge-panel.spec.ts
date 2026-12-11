@@ -60,7 +60,8 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   await openUserSettings(page, "memory");
   await expect(page.getByLabel("Close memory settings")).toBeVisible();
   const spaceDocs = page.getByTestId("space-memory-documents");
-  const memoryRow = spaceDocs.getByRole("button", { name: /MEMORY\.md/ });
+  await spaceDocs.getByRole("button", { name: /Memory/ }).click();
+  const memoryRow = spaceDocs.getByRole("button", { name: /Main memory/ });
   await expect(memoryRow).toBeVisible();
   await memoryRow.click();
   const docEditor = spaceDocs.locator("textarea");
@@ -82,13 +83,13 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   await spaceDocs.getByRole("button", { name: "Save", exact: true }).click();
   try {
     await expect(docEditor).toBeDisabled();
-    await expect(memoryRow).toBeDisabled();
-    await expect(spaceDocs.getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
+    await expect(spaceDocs.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+    await expect(spaceDocs.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   } finally {
     releaseSave();
   }
 
-  await memoryRow.click();
+  await expect(docEditor).toBeEnabled();
   await expect(docEditor).toHaveValue(new RegExp(marker));
   await captureScreenshot(page, testInfo, "84-space-memory-saved");
   const sharedDocuments = await rpc<MemoryDocument[]>(page, "memory/list", { scope: "user" });
@@ -112,12 +113,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   );
   await captureScreenshot(page, testInfo, "84-space-memory-conflict");
   const downloadPromise = page.waitForEvent("download");
-  // Document order is not fixed, so download from the MEMORY.md row itself.
-  await spaceDocs
-    .locator("div.border-b")
-    .filter({ has: page.getByRole("button", { name: "MEMORY.md", exact: true }) })
-    .getByRole("button", { name: "Download", exact: true })
-    .click();
+  await spaceDocs.getByRole("button", { name: "Download", exact: true }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe("MEMORY.md");
   const exported = await readFile((await download.path())!, "utf8");
@@ -132,22 +128,24 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   );
   await expect(conflictNotice).toBeVisible();
   await expect(spaceDocs.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
-  await spaceDocs.getByRole("button", { name: "Cancel", exact: true }).click();
+  await spaceDocs.getByRole("button", { name: "Back", exact: true }).click();
   await expect(conflictNotice).toHaveCount(0);
   await memoryRow.click();
   await expect(docEditor).toHaveValue(latestMarker);
 
   // Any shared document but MEMORY.md can be deleted after a confirmation.
-  // MEMORY.md editor is open again after the reopen above; do not toggle it closed.
   await expect(spaceDocs.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
-  await spaceDocs.getByRole("button", { name: "Cancel", exact: true }).click();
-  const retiredRow = spaceDocs.getByRole("button", { name: new RegExp(retiredPath) });
+  await spaceDocs.getByRole("button", { name: "Back", exact: true }).click();
+  const retiredRow = spaceDocs.getByRole("button", { name: /Archive/ });
   await retiredRow.click();
   await expect(spaceDocs.getByRole("button", { name: "Delete", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "85-space-memory-delete");
   await spaceDocs.getByRole("button", { name: "Delete", exact: true }).click();
   await captureScreenshot(page, testInfo, "85-space-memory-confirm-delete");
   await spaceDocs.getByRole("button", { name: "Confirm delete", exact: true }).click();
+  await expect(spaceDocs.getByRole("button", { name: "Confirm delete", exact: true })).toHaveCount(
+    0,
+  );
   await expect(retiredRow).toHaveCount(0);
   expect(
     (await rpc<MemoryDocument[]>(page, "memory/list", { scope: "user" })).map((doc) => doc.path),
@@ -167,7 +165,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   const settings = page.getByTestId("bot-settings");
   await expect(settings.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
   const botMemory = settings.getByTestId("bot-knowledge-memory");
-  const botMemoryRow = botMemory.getByRole("button", { name: /MEMORY\.md/ });
+  const botMemoryRow = botMemory.getByRole("button", { name: /Main memory/ });
   await expect(botMemoryRow).toBeVisible();
   await botMemoryRow.click();
   const botDocEditor = botMemory.locator("textarea");
@@ -202,10 +200,11 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
     skillsDialog.getByRole("button", { name: "Close skills", exact: true }).click();
   await openSkills();
   const knowledge = skillsDialog.getByTestId("your-skills");
-  const builtinSkill = knowledge.getByRole("button", { name: /Interrogate/ });
+  const builtinSkill = knowledge.getByRole("button", { name: /Grill Me/ });
   await expect(builtinSkill).toBeVisible();
   await expect(builtinSkill.getByText("Built-in", { exact: true })).toBeVisible();
-  await knowledge.getByRole("button", { name: "New skill", exact: true }).click();
+  await skillsDialog.getByTestId("skills-add-menu").click();
+  await page.getByRole("menuitem", { name: /^(Write manually|New skill)$/ }).click();
   const editor = knowledge.locator("textarea");
   await editor.fill(
     [

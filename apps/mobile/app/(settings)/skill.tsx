@@ -4,21 +4,14 @@ import { canShareWithOrganization } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Alert, Platform, StyleSheet, Text, TextInput } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
@@ -46,7 +39,6 @@ function SkillEditor({ id }: { id?: string }) {
   const [forOrganization, setForOrganization] = useState(false);
 
   const router = useRouter();
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
   const skillRead = formRead(rpcQuery("agentSkills/get", { skillId: id ?? "" }));
@@ -93,19 +85,27 @@ function SkillEditor({ id }: { id?: string }) {
   const readOnly = Boolean(skill?.readOnly);
   const canSave = !unloaded && Boolean(draft.trim()) && draft !== (skill?.content ?? "");
 
+  const canDelete = Boolean(skill && (!readOnly || skill.source === "builtin"));
+
   function confirmDelete() {
     if (!skill) return;
-    Alert.alert(t`Delete ${ph({ name: skill.name })}?`, undefined, [
-      { text: t`Cancel`, style: "cancel" },
-      {
-        text: t`Delete`,
-        style: "destructive",
-        onPress: () => {
-          save.reset();
-          remove.run(skill.id);
+    Alert.alert(
+      skill.source === "builtin"
+        ? t`Remove ${ph({ name: skill.name })}?`
+        : t`Delete ${ph({ name: skill.name })}?`,
+      undefined,
+      [
+        { text: t`Cancel`, style: "cancel" },
+        {
+          text: skill.source === "builtin" ? t`Remove` : t`Delete`,
+          style: "destructive",
+          onPress: () => {
+            save.reset();
+            remove.run(skill.id);
+          },
         },
-      },
-    ]);
+      ],
+    );
   }
 
   useScreenHeader({
@@ -124,70 +124,56 @@ function SkillEditor({ id }: { id?: string }) {
   });
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
-        style={sideInsets}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-      >
-        {!id && (canShare || forOrganization) ? (
-          <SettingsGroup>
-            <SettingsSwitch
-              label={t`Share with organization`}
-              value={forOrganization}
-              onChange={setForOrganization}
-              disabled={busy}
-            />
-          </SettingsGroup>
-        ) : null}
-        {skill?.organization ? <Text>{t`Organization`}</Text> : null}
-        {loading ? (
-          <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-        ) : unloaded ? null : (
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            accessibilityLabel="SKILL.md"
-            editable={!readOnly && !busy}
-            multiline
-            autoCapitalize="none"
-            autoCorrect={false}
-            spellCheck={false}
-            textAlignVertical="top"
-            style={styles.editor}
-          />
-        )}
-        {error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        ) : null}
-        {unloaded && !loading ? (
-          <NativeActionButton
-            fill={false}
-            label={t`Retry`}
-            onPress={() => void skillQuery.refetch()}
-            prominence="secondary"
-          />
-        ) : null}
-        {skill && !readOnly ? (
-          <NativeActionButton
+    <SettingsScreen contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {!id && (canShare || forOrganization) ? (
+        <SettingsGroup>
+          <SettingsSwitch
+            label={t`Share with organization`}
+            value={forOrganization}
+            onChange={setForOrganization}
             disabled={busy}
-            fill={false}
-            label={t`Delete`}
-            onPress={confirmDelete}
-            prominence="destructive"
           />
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
+        </SettingsGroup>
+      ) : null}
+      {skill?.organization ? <Text>{t`Organization`}</Text> : null}
+      {loading ? (
+        <LoadingIndicator accessibilityLabel={t`Loading…`} />
+      ) : unloaded ? null : (
+        <TextInput
+          value={draft}
+          onChangeText={setDraft}
+          accessibilityLabel="SKILL.md"
+          editable={!readOnly && !busy}
+          multiline
+          autoCapitalize="none"
+          autoCorrect={false}
+          spellCheck={false}
+          textAlignVertical="top"
+          style={styles.editor}
+        />
+      )}
+      {unloaded && !loading && error ? (
+        <LoadFailure message={error} onRetry={() => void skillQuery.refetch()} />
+      ) : error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+      {canDelete ? (
+        <NativeActionButton
+          disabled={busy}
+          fill={false}
+          label={skill?.source === "builtin" ? t`Remove` : t`Delete`}
+          onPress={confirmDelete}
+          prominence="destructive"
+        />
+      ) : null}
+    </SettingsScreen>
   );
 }
 
 function createStyles() {
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.page },
     content: { padding: 16, gap: 14 },
     editor: {
       minHeight: 320,

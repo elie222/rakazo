@@ -43,17 +43,22 @@ export const EMAIL_COPY_KEYS = {
     placement: [],
     promptIntro: [],
     prompt: ["plugin_name", "rakazo_integration_url"],
+    share: ["x", "linkedin"],
+    sharePost: ["plugin_name"],
+    badge: [],
   },
 } as const satisfies Record<string, Record<string, readonly string[]>>;
 
 /** The app languages emails are written in; email.tsx has a catalog for each one but English. */
 export const EMAIL_LOCALES = [
   "en",
+  "ar",
   "de",
   "es",
   "fr",
   "he",
   "hi",
+  "id",
   "it",
   "ja",
   "ko",

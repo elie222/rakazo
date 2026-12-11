@@ -31,9 +31,6 @@ const mocks = vi.hoisted(() => ({
   actions: new Map<string, () => void>(),
 }));
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (text: TemplateStringsArray) => text[0] }),
-}));
 vi.mock("@rakazo/contracts", () => ({ canLeaveMeeting: () => false }));
 vi.mock("@rakazo/core", () => ({ showCalendarStatusRetry: () => mocks.calendarRetry }));
 vi.mock("@rakazo/i18n/meeting", () => ({
@@ -53,6 +50,10 @@ vi.mock("react-native", () => {
       <div role="progressbar" aria-label={accessibilityLabel} />
     ),
     ScrollView: View,
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
     StyleSheet: { create: (styles: unknown) => styles },
     Text: ({
       children,
@@ -99,6 +100,7 @@ vi.mock("../i18n/i18n", () => ({ useDateLocale: () => "en-US" }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: <T,>(factory: () => T) => factory(),
 }));
 vi.mock("../navigation/screen-header", () => ({ useScreenHeader: () => undefined }));

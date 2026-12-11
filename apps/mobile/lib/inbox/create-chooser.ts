@@ -3,7 +3,7 @@ import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { materialIcons } from "../appearance/material-icons";
 
-export type CreateAction = "bot" | "group" | "space";
+export type CreateAction = "bot" | "group" | "section" | "space";
 
 export const createMenuItems = [
   {
@@ -13,6 +13,12 @@ export const createMenuItems = [
     materialIcon: "person_add",
   },
   { id: "group", label: msg`New group chat`, sfSymbol: "person.2", materialIcon: "group" },
+  {
+    id: "section",
+    label: msg`New section`,
+    sfSymbol: "folder.badge.plus",
+    materialIcon: "create_new_folder",
+  },
   {
     id: "space",
     label: msg`New private space`,

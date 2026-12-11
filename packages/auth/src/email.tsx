@@ -18,11 +18,13 @@ import {
   Text,
   toPlainText,
 } from "react-email";
+import { AR_MESSAGES } from "./locales/ar.js";
 import { DE_MESSAGES } from "./locales/de.js";
 import { ES_MESSAGES } from "./locales/es.js";
 import { FR_MESSAGES } from "./locales/fr.js";
 import { HE_MESSAGES } from "./locales/he.js";
 import { HI_MESSAGES } from "./locales/hi.js";
+import { ID_MESSAGES } from "./locales/id.js";
 import { IT_MESSAGES } from "./locales/it.js";
 import { JA_MESSAGES } from "./locales/ja.js";
 import { KO_MESSAGES } from "./locales/ko.js";
@@ -37,11 +39,13 @@ import { ZH_TW_MESSAGES } from "./locales/zh-TW.js";
 
 /** Email copy by app language, keyed by the English text. Any other language reads English. */
 export const CATALOGS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  ar: AR_MESSAGES,
   de: DE_MESSAGES,
   es: ES_MESSAGES,
   fr: FR_MESSAGES,
   he: HE_MESSAGES,
   hi: HI_MESSAGES,
+  id: ID_MESSAGES,
   it: IT_MESSAGES,
   ja: JA_MESSAGES,
   ko: KO_MESSAGES,

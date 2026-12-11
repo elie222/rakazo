@@ -1,12 +1,18 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpServer, PluginPart } from "@rakazo/contracts";
-import { mcpServerConnection, mcpServerNeedsSignIn, PluginPreviewSchema } from "@rakazo/contracts";
+import {
+  MCP_OAUTH_CLIENT_REQUIRED,
+  mcpServerConnection,
+  mcpServerNeedsSignIn,
+  PluginPreviewSchema,
+} from "@rakazo/contracts";
 import {
   canShareWithOrganization,
   catalogItemKey,
   connectCatalogItem,
   connectionSharingOrganization,
+  errorCode,
   installedPluginParts,
   isCatalogItemConnected,
   pluginInstallIsReadOnly,
@@ -22,17 +28,9 @@ import {
   useRouter,
 } from "expo-router";
 import { useCallback, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { McpOAuthClientSetup } from "../../components/integrations/mcp-oauth-client-setup";
 import { PluginIcon } from "../../components/integrations/plugin-icon";
 import { SkillSymbol } from "../../components/integrations/skill-symbol";
 import { NativeActionButton } from "../../components/native/native-action-button";
@@ -43,6 +41,8 @@ import {
   SpaceAvailabilityPicker,
   useOwnSpaces,
 } from "../../components/settings/space-availability";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -85,6 +85,7 @@ function PluginScreen() {
   );
   const [allSkills, setAllSkills] = useState(false);
   const [noAuth, setNoAuth] = useState(new Set<string>());
+  const [editingOAuthId, setEditingOAuthId] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -237,8 +238,16 @@ function PluginScreen() {
     run(
       server.id,
       async (send) => {
-        if ((await signInToMcpServer(send, server.id)) === "authorization_not_requested")
-          setNoAuth((current) => new Set([...current, server.id]));
+        try {
+          if ((await signInToMcpServer(send, server.id)) === "authorization_not_requested")
+            setNoAuth((current) => new Set([...current, server.id]));
+        } catch (err) {
+          if (errorCode(err) === MCP_OAUTH_CLIENT_REQUIRED && server.manageable !== false) {
+            setEditingOAuthId(server.id);
+            return;
+          }
+          throw err;
+        }
       },
       t`Could not sign in`,
     );
@@ -386,27 +395,22 @@ function PluginScreen() {
           />
         ) : null}
 
-        {error ? (
+        {error && !installed && !preview && !previewLoading && loaded ? (
+          <LoadFailure
+            message={error}
+            // Back to the spinner while it reads again.
+            onRetry={() => {
+              if (change.error) change.reset();
+              void queryClient.resetQueries({ queryKey: previewRead.queryKey });
+            }}
+          />
+        ) : error ? (
           <View style={styles.errorRow}>
             <Text style={styles.error}>{error}</Text>
-            {!installed && !preview && !previewLoading && loaded ? (
-              <NativeActionButton
-                fill={false}
-                label={t`Retry`}
-                // Back to the spinner while it reads again.
-                onPress={() => {
-                  if (change.error) change.reset();
-                  void queryClient.resetQueries({ queryKey: previewRead.queryKey });
-                }}
-                prominence="secondary"
-              />
-            ) : null}
           </View>
         ) : null}
 
-        {!loaded || previewLoading ? (
-          <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-        ) : null}
+        {!loaded || previewLoading ? <LoadingIndicator accessibilityLabel={t`Loading…`} /> : null}
 
         {!skillsOnly && (managed || connectorCount) ? (
           <View style={styles.section}>
@@ -428,57 +432,87 @@ function PluginScreen() {
                   {managedConnected ? <ConnectedMark label={t`Connected`} /> : null}
                 </View>
               ) : servers.length ? (
-                servers.map((server, index) => (
-                  <View
-                    key={server.id}
-                    accessibilityLabel={server.name}
-                    style={[styles.item, index > 0 && styles.divider]}
-                  >
-                    <View style={styles.itemRow}>
-                      <ConnectorSymbol />
-                      <View style={styles.grow}>
-                        <Text numberOfLines={1} style={styles.title}>
-                          {server.name.startsWith(prefix)
-                            ? server.name.slice(prefix.length)
-                            : server.name}
-                        </Text>
-                        <Text numberOfLines={1} style={styles.secondary}>
-                          {server.endpoint}
-                        </Text>
+                servers.map((server, index) => {
+                  const state = mcpServerConnection(server);
+                  const manageable = server.manageable !== false;
+                  const needsClient = state === "needs_client";
+                  const showSetup = manageable && (needsClient || editingOAuthId === server.id);
+                  const authorizationServer =
+                    server.oauthAuthorizationServer ??
+                    detail?.mcpServers.find((entry) => entry.endpoint === server.endpoint)
+                      ?.oauthAuthorizationServer ??
+                    null;
+                  return (
+                    <View
+                      key={server.id}
+                      accessibilityLabel={server.name}
+                      style={[styles.item, index > 0 && styles.divider]}
+                    >
+                      <View style={styles.itemRow}>
+                        <ConnectorSymbol />
+                        <View style={styles.grow}>
+                          <Text numberOfLines={1} style={styles.title}>
+                            {server.name.startsWith(prefix)
+                              ? server.name.slice(prefix.length)
+                              : server.name}
+                          </Text>
+                          <Text numberOfLines={1} style={styles.secondary}>
+                            {server.endpoint}
+                          </Text>
+                        </View>
+                        {state === "connected" ? <ConnectedMark label={t`Connected`} /> : null}
                       </View>
-                      {mcpServerConnection(server) === "connected" ? (
-                        <ConnectedMark label={t`Connected`} />
-                      ) : null}
-                    </View>
-                    <View style={styles.itemActions}>
-                      {server.manageable === false ||
-                      !mcpServerNeedsSignIn(server) ||
-                      noAuth.has(server.id) ? null : (
-                        <NativeActionButton
-                          busy={pending === server.id}
-                          disabled={busy}
-                          fill={false}
-                          label={server.oauthStatus === "reconnect" ? t`Reconnect` : t`Sign in`}
-                          onPress={() => void signIn(server)}
-                          prominence="secondary"
+                      <View style={styles.itemActions}>
+                        {!manageable ||
+                        needsClient ||
+                        !mcpServerNeedsSignIn(server) ||
+                        noAuth.has(server.id) ? null : (
+                          <>
+                            <NativeActionButton
+                              busy={pending === server.id}
+                              disabled={busy}
+                              fill={false}
+                              label={server.oauthStatus === "reconnect" ? t`Reconnect` : t`Sign in`}
+                              onPress={() => void signIn(server)}
+                              prominence="secondary"
+                            />
+                            {server.oauthClientId && !showSetup ? (
+                              <NativeActionButton
+                                disabled={busy}
+                                fill={false}
+                                label={t`Edit OAuth client`}
+                                onPress={() => setEditingOAuthId(server.id)}
+                                prominence="secondary"
+                              />
+                            ) : null}
+                          </>
+                        )}
+                        {botId && !server.organization ? (
+                          assigned.has(server.id) ? (
+                            <Text style={styles.secondary}>{t`In this bot`}</Text>
+                          ) : (
+                            <NativeActionButton
+                              disabled={busy}
+                              fill={false}
+                              label={t`Use in this bot`}
+                              onPress={() => void enable(server)}
+                              prominence="secondary"
+                            />
+                          )
+                        ) : null}
+                      </View>
+                      {showSetup ? (
+                        <McpOAuthClientSetup
+                          server={server}
+                          authorizationServer={authorizationServer}
+                          stale={reads}
+                          onDone={() => setEditingOAuthId(null)}
+                          onCancel={needsClient ? undefined : () => setEditingOAuthId(null)}
                         />
-                      )}
-                      {botId && !server.organization ? (
-                        assigned.has(server.id) ? (
-                          <Text style={styles.secondary}>{t`In this bot`}</Text>
-                        ) : (
-                          <NativeActionButton
-                            disabled={busy}
-                            fill={false}
-                            label={t`Use in this bot`}
-                            onPress={() => void enable(server)}
-                            prominence="secondary"
-                          />
-                        )
                       ) : null}
                     </View>
-                  </View>
-                ))
+                  );
+                })
               ) : (
                 detail?.mcpServers.map((server, index) => (
                   <View

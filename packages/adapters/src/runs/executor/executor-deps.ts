@@ -6,10 +6,12 @@ import type {
   AutoReviewProvider,
   BrowserProvider,
   ConnectorProvider,
+  CredentialProxyProvider,
   JobPublisher,
   ManagedConnectorProvider,
   MediaGenerationProvider,
   MemoryStore,
+  MessagingSurface,
   NotificationProvider,
   PaidServiceProvider,
   PaymentWalletProvider,
@@ -20,12 +22,13 @@ import type {
   TransactionalEmailProvider,
   WebProvider,
 } from "@rakazo/adapter-kit";
-import type { LabFeature } from "@rakazo/contracts";
+import type { LabFeature, McpSourcePreset } from "@rakazo/contracts";
 import type { PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
 import type {
   CloudAgentConnection,
   UserCloudAgents,
 } from "../../cloud-agents/cloud-agent-factory.js";
+import type { BrowserEgressRouteIssuer } from "../../computers/browser-egress-run.js";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
 import type { McpEventClient } from "../../mcp/events/event-client.js";
 import type { RemoteTransportDependencies } from "../../mcp/remote-mcp.js";
@@ -58,6 +61,8 @@ export interface ExecutorDeps {
     managed(id: string): ManagedConnectorProvider | undefined;
     managedProviders?(): ManagedConnectorProvider[];
   };
+  /** Built-in MCP presets this deployment can connect, offered alongside managed app catalogs. */
+  mcpSourcePresets?: () => Promise<McpSourcePreset[]>;
   secrets: string[];
   secretStore: SecretStore;
   billingEnabled?: boolean;
@@ -84,9 +89,18 @@ export interface ExecutorDeps {
   phoneCallRingSeconds?: number;
   /** Messaging surface; absent means zero identity queries and no chat prompts. */
   messaging?: {
-    hasIdentity(botId: string): Promise<boolean>;
+    /**
+     * Whether this chat reaches a chat app: a member's private chat their own link, a shared
+     * chat its owner's.
+     */
+    hasIdentity(
+      bot: { id: string; userId: string; conversationMode: string },
+      privateMemberUserId: string | null,
+    ): Promise<boolean>;
     /** Names of the chat apps people can connect on this deployment. */
     chatApps?(): string[];
+    /** The chat apps themselves, for the tools that act in a team chat conversation. */
+    surface?: MessagingSurface;
   };
   /** Sends what runs say to the chat apps their turns came from; absent without one. */
   messagingDelivery?: MessagingDelivery;
@@ -97,6 +111,7 @@ export interface ExecutorDeps {
   web?: WebProvider;
   mediaGeneration?: MediaGenerationProvider;
   paidServices?: PaidServiceProvider;
+  credentialProxy?: CredentialProxyProvider;
   /** Page browser (DOM refs) on the bot computer. Defaults to the sandbox live browser when supported. */
   browser?: BrowserProvider;
   secretHttp?: RemoteTransportDependencies;
@@ -117,6 +132,7 @@ export interface ExecutorDeps {
   codexCatalog?: CodexLiveCatalog;
   /** The run starter's connected desktop; absent never offers user_computer_shell. */
   userDevices?: UserDeviceGateway;
+  browserEgress?: BrowserEgressRouteIssuer;
   /** Aborts when this process's runs must stop: each hands itself back to start elsewhere. */
   shutdownSignal?: AbortSignal;
   /**

@@ -71,12 +71,15 @@ export const UK_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Не вдалося зв'язатися із сервером оновлень.",
   "Allow local computer access?": "Дозволити доступ до локального комп'ютера?",
   "Allow bots to use this computer?": "Дозволити ботам використовувати цей комп'ютер?",
+  "Let a bot browse through this computer?":
+    "Дозволити боту переглядати вебсайти через цей комп’ютер?",
+  "Approved sites": "Дозволені сайти",
   Cancel: "Скасувати",
   Allow: "Дозволити",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Боти на {host} можуть виконувати команди, читати й змінювати файли та запускати програми з правами вашого облікового запису. Доступ можна відкликати в налаштуваннях.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Боти на цьому локальному сервері можуть виконувати команди, читати й змінювати файли та запускати програми з правами вашого облікового запису. Доступ можна відкликати в меню застосунку.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Боти на цьому локальному сервері можуть виконувати команди, читати й змінювати файли та запускати програми з правами вашого облікового запису. Вимкнути це можна в налаштуваннях.",
   "Local computer access requires an app-managed local instance.":
     "Доступ до локального комп'ютера потребує локального сервера, яким керує застосунок.",
   "Local server is unavailable": "Локальний сервер недоступний",

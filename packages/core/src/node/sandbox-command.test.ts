@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  BoundedCommandOutput,
   boundedSandboxCommandTimeoutMs,
+  COMMAND_OUTPUT_OMITTED,
   DEFAULT_SANDBOX_COMMAND_TIMEOUT_MS,
   MAX_SANDBOX_COMMAND_TIMEOUT_MS,
   sandboxCommandTimeoutExceedsMax,
@@ -51,5 +53,13 @@ describe("sandbox command timeout", () => {
     expect(boundedSandboxCommandTimeoutMs(undefined, Number.POSITIVE_INFINITY)).toBe(
       DEFAULT_SANDBOX_COMMAND_TIMEOUT_MS,
     );
+  });
+});
+
+describe("BoundedCommandOutput", () => {
+  it("does not split a surrogate pair at either cut", () => {
+    const output = new BoundedCommandOutput(4);
+    output.append(`abc😀${"x".repeat(20)}😀def`);
+    expect(output.text()).toBe(`abc${COMMAND_OUTPUT_OMITTED}def`);
   });
 });

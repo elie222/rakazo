@@ -13,12 +13,14 @@ import { consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
+  composerDraftKey,
   isPeerReceiptBlocks,
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
+import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
@@ -48,6 +50,7 @@ import {
   shouldRenderToolCard,
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
+import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
@@ -101,6 +104,7 @@ export const MessageView = memo(function MessageView({
   onReleaseComputer,
   onOpenImportSetup,
   onOpenAgentImport,
+  onOpenApprovalSettings,
   rpc,
   showToolActivity,
   onReply,
@@ -158,6 +162,7 @@ export const MessageView = memo(function MessageView({
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
   /** Opens the agent import, for the option a first bot's opening question offers. */
   onOpenAgentImport?: () => void;
+  onOpenApprovalSettings?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
   showToolActivity: boolean;
   onReply: (message: ThreadMessage) => void;
@@ -542,7 +547,17 @@ export const MessageView = memo(function MessageView({
               />
             );
           }
-          if (block.kind === "products") return <ProductsBlockView key={i} items={block.items} />;
+          if (block.kind === "products")
+            return (
+              <ProductsBlockView
+                key={i}
+                items={block.items}
+                onNotifyRestock={(item) => {
+                  const text = restockNotifyText(item);
+                  if (text) offerComposerText(composerDraftKey(artifactTarget), text);
+                }}
+              />
+            );
           if (block.kind === "chart") {
             return (
               <div key={i} className="flex justify-start">
@@ -624,7 +639,10 @@ export const MessageView = memo(function MessageView({
             const pictures: GalleryImage[] = run.map((next) => ({
               artifactId: next.artifactId,
               name: next.name,
+              mimeType: next.mimeType,
               target: artifactTarget,
+              threadId: message.threadId,
+              messageId: message.id,
             }));
             return (
               <div
@@ -639,6 +657,8 @@ export const MessageView = memo(function MessageView({
                     target={artifactTarget}
                     artifactId={block.artifactId}
                     name={block.name}
+                    threadId={message.threadId}
+                    messageId={message.id}
                   />
                 ) : (
                   <MessageImageRow images={pictures} />
@@ -758,6 +778,7 @@ export const MessageView = memo(function MessageView({
                     onDismiss={() => onAnswer(message, "", undefined, true)}
                     rpc={rpc}
                     onOpenAgentImport={onOpenAgentImport}
+                    onOpenApprovalSettings={onOpenApprovalSettings}
                   />
                 )}
                 {i === hoverAnchorIndex ? hoverActions : null}

@@ -153,6 +153,8 @@ export const threadsRpc = {
           text: z.string().min(1),
           /** Carries the call id, so a turn taken mid-run stays in the call's card. */
           clientNonce: z.string().min(1).max(200).optional(),
+          /** The chat the call is in; refused when the bot's chat for this person moved. */
+          expectedThreadId: Id.optional(),
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
@@ -216,7 +218,11 @@ export const threadsRpc = {
     answer: oc
       .input(
         threadTarget
-          .safeExtend(answerFields)
+          .safeExtend({
+            ...answerFields,
+            /** The chat a call is in; refused when the bot's chat for this person moved. */
+            expectedThreadId: Id.optional(),
+          })
           .refine(savesLogin, SAVES_LOGIN)
           .refine(answersOrDismisses, ANSWERS_OR_DISMISSES),
       )
@@ -236,7 +242,13 @@ export const threadsRpc = {
       .output(z.object({ ok: z.literal(true) })),
     /** `unreadAfterSeq`: the seq read up to before this call, null when nothing was unread. */
     markRead: oc
-      .input(threadTarget)
+      .input(
+        threadTarget.safeExtend({
+          // Highest sequence the client has actually rendered. Caps the advance so a cached
+          // transcript cannot acknowledge unseen messages (rakazo#8449); omitted reads to latest.
+          displayedSeq: z.number().int().nonnegative().optional(),
+        }),
+      )
       .output(z.object({ ok: z.literal(true), unreadAfterSeq: z.number().int().nullable() })),
     /** With `messageId`, the chat reads as unread from that message: the next open puts New above it. */
     markUnread: oc
@@ -349,6 +361,10 @@ export const threadsRpc = {
     updatePolicy: oc
       .input(UpdateExternalConversationPolicyInput)
       .output(ExternalConversationPolicySchema),
+    /** The bots this conversation can answer as; empty when it cannot change bot. */
+    botChoices: oc
+      .input(externalConversationTarget)
+      .output(z.array(z.object({ id: Id, name: z.string() }))),
     /** What the conversation's runs wait on its linking member for; only that member may read it. */
     asks: oc.input(externalConversationTarget).output(ExternalConversationAsksSchema),
     answer: oc

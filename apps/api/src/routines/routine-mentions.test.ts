@@ -1,6 +1,7 @@
 import { RPCHandler } from "@orpc/server/fetch";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { routineActorVisibleWhere } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -91,7 +92,11 @@ describe("routine mention batch endpoint", () => {
       select: { id: true, userId: true },
     });
     expect(h.findRoutines).toHaveBeenCalledExactlyOnceWith({
-      where: { botId: { in: ids }, spaceId: actor.spaceId },
+      where: {
+        botId: { in: ids },
+        spaceId: actor.spaceId,
+        AND: [routineActorVisibleWhere(actor.userId)],
+      },
     });
     expect(h.findOwners).toHaveBeenCalledOnce();
     expect(body[0].routines[0].runsAs).toEqual({ name: "Riley", isViewer: true });

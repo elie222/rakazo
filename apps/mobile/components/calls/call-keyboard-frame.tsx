@@ -1,24 +1,15 @@
 import type { ReactNode } from "react";
 import { Platform } from "react-native";
-import { KeyboardAvoidingView, useKeyboardContext } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import { useThreadKeyboard } from "../../lib/thread/scroll/thread-keyboard";
 
-// Keeps the call card above the keyboard during a call. On Android, disabling
-// KeyboardAvoidingView leaves its last padding behind, so Android drives the padding itself.
+// Keeps the call card above the keyboard during a call. Reusing useThreadKeyboard drives
+// paddingBottom directly (so it always resets to 0 on Fabric) and settles missed hides.
 export function CallKeyboardFrame({ call, children }: { call: boolean; children: ReactNode }) {
-  const isAndroid = Platform.OS === "android";
-  const {
-    reanimated: { height: keyboardHeight },
-  } = useKeyboardContext();
-  const androidPadding = useAnimatedStyle(() => ({
-    paddingBottom: isAndroid && call ? -keyboardHeight.value : 0,
+  const keyboard = useThreadKeyboard({ restoreOnFocus: Platform.OS === "android" });
+  const padding = useAnimatedStyle(() => ({
+    paddingBottom: call ? keyboard.height.value : 0,
   }));
 
-  return (
-    <Animated.View style={[{ flex: 1 }, androidPadding]}>
-      <KeyboardAvoidingView enabled={!isAndroid && call} behavior="padding" style={{ flex: 1 }}>
-        {children}
-      </KeyboardAvoidingView>
-    </Animated.View>
-  );
+  return <Animated.View style={[{ flex: 1 }, padding]}>{children}</Animated.View>;
 }

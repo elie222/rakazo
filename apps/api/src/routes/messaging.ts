@@ -5,20 +5,16 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   crossSpaceCommunicationAllowed,
   formatMessagingLinkCode,
+  isPrivateBot,
   issueMessagingLinkCode,
   isUniqueViolation,
+  lockLinkableBot,
+  messagingLinkableBotsWhere,
   runAsSystem,
+  sharedBotMessagingIdentity,
   spaceIsShared,
 } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
-
-function ownedMessagingBots(userId: string) {
-  return {
-    userId,
-    archivedAt: null,
-    space: { memberships: { some: { userId } } },
-  };
-}
 
 export function messagingRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
@@ -28,11 +24,11 @@ export function messagingRoutes(ctx: RouterContext) {
         list: authed.messaging.installations.list.handler(async ({ context }) => {
           if (!deps.messagingInstallations)
             return { available: false, installations: [], personalLinkAvailable: false };
-          const [installations, personalLinkAvailable] = await Promise.all([
+          const [{ installations, bots }, personalLinkAvailable] = await Promise.all([
             deps.messagingInstallations.list(context.actor),
             deps.messagingInstallations.canLinkPersonalMessages(context.actor),
           ]);
-          return { available: true, installations, personalLinkAvailable };
+          return { available: true, installations, bots, personalLinkAvailable };
         }),
         start: authed.messaging.installations.start.handler(async ({ context, input }) => {
           if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
@@ -54,6 +50,11 @@ export function messagingRoutes(ctx: RouterContext) {
           await deps.messagingInstallations.remove(context.actor, input.id);
           return { ok: true as const };
         }),
+        setBot: authed.messaging.installations.setBot.handler(async ({ context, input }) => {
+          if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
+          await deps.messagingInstallations.setBot(context.actor, input.id, input.botId);
+          return { ok: true as const };
+        }),
       },
       status: authed.messaging.status.handler(async ({ context, input }) => {
         const userId = context.actor.userId;
@@ -66,16 +67,81 @@ export function messagingRoutes(ctx: RouterContext) {
         const bots = input?.includeLinkableBots
           ? await runAsSystem("list a person's bots available to messaging", () =>
               deps.prisma.bot.findMany({
-                where: ownedMessagingBots(userId),
-                select: { id: true, name: true, spaceId: true, space: { select: { name: true } } },
+                where: messagingLinkableBotsWhere(userId),
+                select: {
+                  id: true,
+                  name: true,
+                  spaceId: true,
+                  userId: true,
+                  space: { select: { name: true } },
+                },
                 orderBy: [{ name: "asc" }, { id: "asc" }],
               }),
             )
           : undefined;
         const linked = new Set(identities.map((identity) => identity.botId));
+        const providers =
+          (await deps.messaging?.resolveProviders?.()) ?? deps.messaging?.providers ?? [];
+        // Only a bot's creator starts its routines from chat, so only they learn it answers channels.
+        const channelBot = deps.messaging?.channelBot;
+        const ownsChannelBot =
+          channelBot &&
+          (await runAsSystem("find the caller's channel bot", () =>
+            deps.prisma.bot.findFirst({
+              where: { id: channelBot.botId, userId, archivedAt: null },
+              select: { id: true },
+            }),
+          ));
+        // Workspace installations replace the server-wide setup of their chat app.
+        const workspaceProvider = deps.messagingInstallations?.provider.provider;
+        // A disconnected workspace keeps its rooms but no longer answers them; a reinstall
+        // starts new rooms keyed by its own installation.
+        const installations = workspaceProvider
+          ? await runAsSystem("list the Space's connected chat workspaces", () =>
+              deps.prisma.messagingInstallation.findMany({
+                where: { spaceId: context.actor.spaceId, provider: workspaceProvider },
+                select: { id: true, workspaceId: true },
+              }),
+            )
+          : [];
+        // A channel can answer as another of its owner's bots than its workspace's own.
+        const rooms = await deps.prisma.externalConversation.groupBy({
+          by: ["botId", "provider"],
+          where: {
+            spaceId: context.actor.spaceId,
+            bot: { userId, archivedAt: null },
+            ...(workspaceProvider && {
+              OR: [
+                { provider: { not: workspaceProvider } },
+                ...installations.map(({ id, workspaceId }) => ({
+                  provider: workspaceProvider,
+                  workspaceId,
+                  externalKey: { startsWith: `${id}:` },
+                })),
+              ],
+            }),
+          },
+        });
+        const channelBots = new Map<string, { botId: string; provider: string }>();
+        if (ownsChannelBot) {
+          for (const provider of providers) {
+            if (provider === workspaceProvider || !channelBot.carries(provider)) continue;
+            channelBots.set(`${channelBot.botId}\0${provider}`, {
+              botId: channelBot.botId,
+              provider,
+            });
+          }
+        }
+        for (const { botId, provider } of rooms) {
+          if (!providers.includes(provider)) continue;
+          channelBots.set(`${botId}\0${provider}`, { botId, provider });
+        }
+        const enabled = deps.messaging?.resolveProviders
+          ? providers.length > 0 || Boolean(deps.messagingInstallations)
+          : (deps.messaging?.enabled ?? false);
         return {
-          enabled: deps.messaging?.enabled ?? false,
-          providers: deps.messaging?.providers ?? [],
+          enabled,
+          providers,
           addresses:
             (await deps.messaging?.resolveAddresses?.(context.signal)) ??
             deps.messaging?.addresses ??
@@ -93,8 +159,13 @@ export function messagingRoutes(ctx: RouterContext) {
                 spaceId,
                 spaceName: space.name,
               })),
-            hasWorkspaceBot: bots.some(({ spaceId }) => spaceId === context.actor.spaceId),
+            // Only their own bot can answer for a workspace they connect.
+            hasWorkspaceBot: bots.some(
+              (bot) => bot.spaceId === context.actor.spaceId && bot.userId === userId,
+            ),
           }),
+          ...(channelBots.size > 0 && { channelBots: [...channelBots.values()] }),
+          ...(workspaceProvider && { workspaceProviders: [workspaceProvider] }),
         };
       }),
       link: {
@@ -104,18 +175,22 @@ export function messagingRoutes(ctx: RouterContext) {
             deps.prisma.bot.findFirst({
               where: {
                 id: input.botId,
-                ...ownedMessagingBots(context.actor.userId),
+                ...messagingLinkableBotsWhere(context.actor.userId),
               },
-              select: { id: true, spaceId: true },
+              select: { id: true, spaceId: true, conversationMode: true },
             }),
           );
           if (!bot) throw new ORPCError("NOT_FOUND");
-          // One chat identity per bot: delivery mirrors a bot's replies to
-          // exactly one conversation.
+          const privateChats = isPrivateBot(bot);
+          // One chat identity per chat: delivery mirrors a reply to exactly one
+          // conversation. A private bot keeps one chat per member, so one each.
           // The bot may live in another space, so look across them.
           const linked = await acrossChatIdentities(() =>
-            deps.prisma.messagingIdentity.findUnique({
-              where: { botId: bot.id },
+            deps.prisma.messagingIdentity.findFirst({
+              where: {
+                botId: bot.id,
+                ...(privateChats ? { userId: context.actor.userId } : {}),
+              },
               select: { id: true },
             }),
           );
@@ -133,7 +208,7 @@ export function messagingRoutes(ctx: RouterContext) {
             },
             { signal: context.signal },
           );
-          const shared = await spaceIsShared(deps.prisma, bot.spaceId);
+          const shared = !privateChats && (await spaceIsShared(deps.prisma, bot.spaceId));
           return {
             code: formatMessagingLinkCode(issued.code),
             expiresAt: issued.expiresAt.toISOString(),
@@ -160,24 +235,31 @@ export function messagingRoutes(ctx: RouterContext) {
             where: {
               id: input.botId,
               spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
-              archivedAt: null,
+              ...messagingLinkableBotsWhere(context.actor.userId),
             },
             select: { id: true },
           });
           if (!bot) throw new ORPCError("NOT_FOUND");
           try {
             const updated = await acrossChatIdentities(() =>
-              deps.prisma.messagingIdentity.update({
-                where: { id: identity.id },
-                // The identity must live in the bot's space: runs resolve
-                // credentials, memory, and approval rules from run.spaceId.
-                data: { botId: bot.id, spaceId: context.actor.spaceId },
+              deps.prisma.$transaction(async (tx) => {
+                const target = {
+                  botId: bot.id,
+                  spaceId: context.actor.spaceId,
+                  userId: context.actor.userId,
+                };
+                if (!(await lockLinkableBot(tx, target))) throw new ORPCError("NOT_FOUND");
+                return tx.messagingIdentity.update({
+                  where: { id: identity.id },
+                  // The identity must live in the bot's space: runs resolve
+                  // credentials, memory, and approval rules from run.spaceId.
+                  data: { botId: bot.id, spaceId: context.actor.spaceId },
+                });
               }),
             );
             return messagingIdentityDto(deps.prisma, updated);
           } catch (error) {
-            // botId is unique: the target bot is already linked elsewhere.
+            // The target chat is already linked elsewhere.
             if (isUniqueViolation(error)) {
               throw new ClientError("BAD_REQUEST", "That bot is already linked to a chat app.");
             }
@@ -254,9 +336,8 @@ export function messagingRoutes(ctx: RouterContext) {
       },
       connections: {
         list: authed.messaging.connections.list.handler(async ({ context }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          if (identities.length === 0) return [];
-          const botIds = identities.map((identity) => identity.botId);
+          const botIds = await ownLinkedBotIds(deps.prisma, context.actor.userId);
+          if (botIds.length === 0) return [];
           const connections = await deps.prisma.agentConnection.findMany({
             where: {
               OR: [{ requesterBotId: { in: botIds } }, { targetBotId: { in: botIds } }],
@@ -271,9 +352,8 @@ export function messagingRoutes(ctx: RouterContext) {
           );
         }),
         respond: authed.messaging.connections.respond.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          const myBotIds = new Set(identities.map((identity) => identity.botId));
-          const connection = identities.length
+          const myBotIds = new Set(await ownLinkedBotIds(deps.prisma, context.actor.userId));
+          const connection = myBotIds.size
             ? await deps.prisma.agentConnection.findFirst({
                 where: {
                   id: input.connectionId,
@@ -283,6 +363,20 @@ export function messagingRoutes(ctx: RouterContext) {
               })
             : null;
           if (!connection) throw new ORPCError("NOT_FOUND");
+          // Resolve reply-only eligibility before acquiring the interactive transaction row lock.
+          let preloadedRequesterProvider: string | null = null;
+          let preloadedAllowsRequesterDm = true;
+          if (input.accept && deps.messagingDelivery?.allowsUnsolicitedDirect) {
+            const requesterPreview = await acrossChatIdentities(() =>
+              sharedBotMessagingIdentity(deps.prisma, connection.requesterBotId),
+            );
+            if (requesterPreview) {
+              preloadedRequesterProvider = requesterPreview.provider;
+              preloadedAllowsRequesterDm = await deps.messagingDelivery.allowsUnsolicitedDirect(
+                requesterPreview.provider,
+              );
+            }
+          }
           const { updated, requesterToNotify } = await acrossChatIdentities(() =>
             deps.prisma.$transaction(async (tx) => {
               // The claim holds the connection row lock through commit, so a
@@ -311,12 +405,21 @@ export function messagingRoutes(ctx: RouterContext) {
               });
               if (!input.accept) return { updated: row, requesterToNotify: null };
               // Parity with the text-command path: the requester hears about it.
-              const requesterIdentity = await tx.messagingIdentity.findUnique({
-                where: { botId: connection.requesterBotId },
-              });
+              const requesterIdentity = await sharedBotMessagingIdentity(
+                tx,
+                connection.requesterBotId,
+              );
               if (!requesterIdentity) return { updated: row, requesterToNotify: null };
               const delivery = deps.messagingDelivery;
               if (!delivery) return { updated: row, requesterToNotify: null };
+              const allowsDm =
+                requesterIdentity.provider === preloadedRequesterProvider
+                  ? preloadedAllowsRequesterDm
+                  : (await delivery.allowsUnsolicitedDirect?.(requesterIdentity.provider)) !==
+                    false;
+              if (!allowsDm) {
+                return { updated: row, requesterToNotify: null };
+              }
               // A re-approved pair starts a fresh cycle; the stale row would swallow the
               // new confirmation.
               await delivery.recordIn(
@@ -340,9 +443,8 @@ export function messagingRoutes(ctx: RouterContext) {
           return messagingConnectionDto(deps.prisma, myBotIds, updated);
         }),
         revoke: authed.messaging.connections.revoke.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          const botIds = identities.map((identity) => identity.botId);
-          const connection = identities.length
+          const botIds = await ownLinkedBotIds(deps.prisma, context.actor.userId);
+          const connection = botIds.length
             ? await deps.prisma.agentConnection.findFirst({
                 where: {
                   id: input.connectionId,
@@ -410,6 +512,18 @@ async function messagingIdentitiesFor(
   );
 }
 
+/** An agent connection joins bots, so a member's link to someone else's bot counts for none. */
+async function ownLinkedBotIds(prisma: PrismaClient, userId: string): Promise<string[]> {
+  const identities = await messagingIdentitiesFor(prisma, userId);
+  const bots = await acrossChatIdentities(() =>
+    prisma.bot.findMany({
+      where: { id: { in: identities.map((identity) => identity.botId) }, userId },
+      select: { id: true },
+    }),
+  );
+  return bots.map((bot) => bot.id);
+}
+
 /**
  * Chat identities belong to the account, linked to bots in any of its Spaces, and an
  * agent connection joins two accounts' bots. Every query run through this names the
@@ -425,6 +539,7 @@ async function messagingIdentityDto(
     id: string;
     provider: string;
     address: string;
+    displayName: string | null;
     botId: string;
     installationId: string | null;
     spaceId: string;
@@ -440,6 +555,7 @@ async function messagingIdentityDto(
     id: identity.id,
     provider: identity.provider,
     address: identity.address,
+    ...(identity.displayName && { displayName: identity.displayName }),
     botId: identity.botId,
     botName: bot?.name ?? "",
     ...(identity.installationId && { workspaceSpaceId: identity.spaceId }),
@@ -493,10 +609,7 @@ async function messagingConnectionDto(
   const [peerBot, peerIdentity] = await acrossChatIdentities(() =>
     Promise.all([
       prisma.bot.findUnique({ where: { id: peerBotId }, select: { name: true } }),
-      prisma.messagingIdentity.findUnique({
-        where: { botId: peerBotId },
-        select: { userId: true },
-      }),
+      sharedBotMessagingIdentity(prisma, peerBotId),
     ]),
   );
   const peerOwner = peerIdentity

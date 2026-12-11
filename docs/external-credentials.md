@@ -29,7 +29,9 @@ the worker, which holds the pairing keys.
 
 To try it without a password manager, run the example provider in
 [`examples/credential-provider-gateway`](../examples/credential-provider-gateway/README.md), which
-serves practice logins from a file.
+serves practice logins from a file. To connect self-hosted Vaultwarden or Bitwarden accounts with
+per-bot read-only or read-write rules, see
+[`examples/vaultwarden-credential-provider`](../examples/vaultwarden-credential-provider/README.md).
 
 ## Settings
 
@@ -69,38 +71,26 @@ vault was last mirrored; a read that finds it in step opens none of its logins. 
 last mirrored from is kept as one more encrypted account-level row beside the catalogs (see
 Storage), so it needs no column of its own.
 
+## A bot's new logins
+
+When a paired provider's catalog says it takes new logins (`saves: true`), a login a bot creates
+with `generate_secret` goes to that provider instead of the vault. The provider stores it and
+answers with its new item; the vault keeps a provider login pointing at that item, as it does for
+any other, and Rakazo keeps no copy of the values. With more than one such provider, the first
+paired one is used. The call is approved like any other `generate_secret` call; the provider
+decides which bots may use the login afterwards.
+
+If the provider can't save it, nothing is saved and the bot is told not to create the account
+with it. A login a bot saves from a login card, and a password also kept as a command variable,
+still go to the vault: the person typed the one and the bot's shell needs the other.
+
 ## When a provider login fills
 
-Before the call is gated and again at the fill, all of these must hold:
-
-1. The login's connection is the run user's, paired, and still allowed for them.
-2. The run is one the user started themselves, as approvals count it: their message, their
-   follow-up, the end of their call, or a run of one of their saved routines. As for the personal
-   calendar, a routine run counts only with the saved routine it ran for. Runs from channels,
-   team chat, email, other bots, webhooks, helpers and group chats never fill.
-3. The Space is not shared with other people.
-4. Nothing from outside the login's own sites has entered the run: no message from someone else,
-   no change a routine's trigger read (an MCP event, a changed page), no earlier turn's tool
-   result that the run replays from its thread (the rule that starts such a run as one that read
-   outside content; replayed results don't say which site they came from, so any of them counts,
-   a sign-in's own pages included), no page the page tools read on another site or on one the run
-   never saw (a failed step can show a dialog of the page left open), no result of a tool that
-   reads outside text (a connector or MCP read such as chat history, a fetched or searched page,
-   email, files, the screen, another bot), no read of earlier messages with
-   `read_history` or `search_history`, which return what replay would and reach past a cleared
-   conversation, and nothing a tool marks as outside content itself, such as recalled memory, a
-   reflection, or a saved page's source or titles, which an earlier run may have filled from
-   another site. Pages the page tools read on the login's site or one of its other sites don't
-   count, since every sign-in reads the site it signs in to. Nor does a `find_tool` call that
-   found only built-in tools, exactly as the run offers them; one that found anything else (a
-   connector's or MCP server's tool, a paid service, an app to connect) does. Which sites each
-   page read came from, which `find_tool` calls found only built-in tools, and whether a tool
-   marked outside content, is kept with the run's paused turn, so an approved call that resumes
-   later still knows them; a call whose results are not known counts as outside content, and a
-   call refused before it ran read nothing. Once outside content entered the run, its fills are
-   refused and the bot is told to ask the user to sign in with `request_takeover`, or to clear
-   the conversation and send the request again: a new run in the same thread would replay what
-   was read.
+A provider login fills under the same rules as a login saved in the vault. Before the call is
+gated and again at the fill, Rakazo checks only that the login's connection is the run user's,
+paired and still allowed for them, and that the bot itself fills it rather than a helper. Who
+started the run, whether the Space is shared and what the run has read are left to the approval
+mode, as for every other call.
 
 A provider login asks for no approval of its own: the call is gated like any other `browser_act`
 call. A call fills one provider login, and a call that signs in and also completes a purchase or
@@ -122,9 +112,8 @@ Every fill is a `credential.revealed` security event with `kind: credential_prov
 `credential_provider_code`), the run, bot, connection and site, and the result `provided`: the
 value was handed to the page browser, which types it only on the saved site's page. Every refusal,
 before the gate or at the fill, is a denied `browser_act` call in the audit log, with the stage,
-connection, site and a reason such as `credential_provider_not_owner_started`, `_shared_space`,
-`_outside_content`, `_not_connected`, `_with_purchase`, `_no_code` or the
-provider's refusal. Never a value.
+connection, site and a reason such as `credential_provider_not_connected`, `_helper`,
+`_with_purchase`, `_no_code` or the provider's refusal. Never a value.
 
 ## What a bot can see
 
@@ -133,8 +122,7 @@ The value is typed into the browser on the bot's computer. That browser, the bot
 computer and the computer's Shell tab all run as the same Linux user, and can read the filled
 field or the submitted form through the browser's debugging port, the screen or the browser's
 files. A fill from a credential provider is therefore no more secret from a bot that can run code
-on its computer than a login saved in the vault: the checks above decide when a fill happens, not
-what the computer can do with it afterwards.
+on its computer than a login saved in the vault.
 
 Every item the provider lists is a login the person's bots can fill, so the provider decides what
 is shared. Point it at a vault or collection kept for Rakazo, holding only the logins bots should
@@ -155,13 +143,14 @@ A `200` answer is accepted only if
 and its JSON echoes `v: 1`, the connection, the user, the nonce and `status: "ok"`. Its `payload` is
 `base64url(IV ‖ AES-256-GCM(Kenc, JSON) ‖ tag)` with a random 12-byte IV and
 `AAD = kind "\n" connectionId "\n" itemId "\n" origin "\n" nonce`, where `kind` is `catalog`
-(with an empty item and origin), `fill` or `code`. Everything else, every non-200
+(with an empty item and origin), `fill`, `code` or `save` (with an empty item). Everything else, every non-200
 included, is a failure. The client sends no redirect-following request, reads at most 64 KB and
 waits at most 10 seconds.
 
 - `GET /v1/catalog`: payload
   `{"items":[{"id","title","urls","fields":[{"label","hidden"}],"revision","code"?}]}`, with
-  `code: true` when the provider makes the item's authenticator codes. At most 500 items, and the
+  `code: true` when the provider makes the item's authenticator codes, and `"saves": true` beside
+  `items` when it takes new logins. At most 500 items, and the
   answer must fit the 64 KB read, so a provider with more lists only those that fit. An item id is
   opaque to the client: 1 to 128 letters, digits, `_` or `-`, in the provider's own form.
 - `POST /v1/fill` with `{"requestId","userId","botId","runId","itemId","origin"}`: payload
@@ -172,7 +161,16 @@ waits at most 10 seconds.
   a 6 to 8 digit code and the Unix millisecond time it stops being valid. The client types nothing
   unless the item, site and request match and the code is still valid.
 
-Test vectors: `packages/adapters/src/credential-providers/ecp1-vectors.json`.
+- `POST /v1/save`, only when the catalog says `saves`, with
+  `{"botId","login","origin","requestId","runId","userId"}`: payload `{"itemId","requestId","code"?}`.
+  `login` is `base64url(IV ‖ AES-256-GCM(Ksave, JSON) ‖ tag)` of
+  `{"fields":[{"label","value","hidden"}],"title"}`, with a random 12-byte IV, `Ksave` derived
+  like `Kenc` with info `ecp1 save`, and `AAD = "save-req\n" connectionId "\n" origin "\n" requestId`.
+  The provider keeps the login for that site and answers with its item id, which its catalog lists
+  from then on; the client saves nothing unless the request id matches.
+
+Test vectors: `packages/adapters/src/credential-providers/ecp1-vectors.json`. Saving is checked
+against the example gateway.
 
 ## Storage
 

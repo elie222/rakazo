@@ -26,9 +26,11 @@ vi.mock("../api/api", () => ({
   }),
 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => foreground.active }));
+vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
@@ -148,7 +150,10 @@ vi.mock("../../components/ui/menu-picker", () => {
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
-    Platform: { OS: "ios" },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
     View,
     ScrollView: View,
     Text: View,
@@ -327,13 +332,23 @@ it("answers requests and manages conversations by their own ids, then refreshes"
   expect(listCalls()).toBe(before + 6);
 });
 
-it("says which line to send a link code to", async () => {
+it("says which line to send a link code to and offers a one-tap deep link", async () => {
   await act(async () => root.render(<MessagingSettings />));
   await press("iMessage", "Connect");
   expect(rpc).toHaveBeenCalledWith("messaging/link/start", { botId: "bot-1" }, expect.anything());
   expect(container.textContent).toContain(
     "Send ABCD-2345 to +15550001111 from iMessage within 10 minutes.",
   );
+  const openButton = [...container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === "Open iMessage",
+  );
+  if (!openButton) throw new Error("Missing Open iMessage button");
+  await act(async () => openButton.click());
+  expect(Linking.openURL).toHaveBeenCalledWith("sms:+15550001111?&body=ABCD-2345");
+
+  vi.mocked(Linking.openURL).mockRejectedValueOnce(new Error("No handler"));
+  await act(async () => openButton.click());
+  expect(container.textContent).toContain("Couldn't open iMessage. Send the code manually.");
 });
 
 it("asks which bot a chat app links to when there are several", async () => {
@@ -362,9 +377,13 @@ it("opens a team conversation's room settings", async () => {
   });
 });
 
-it("connects Slack to the default bot with workspace authorization", async () => {
+it("connects Slack to the user's only bot with workspace authorization", async () => {
   responses["messaging/status"] = { enabled: true, providers: ["slack"], identities: [] };
-  responses["messaging/installations/list"] = { available: true, installations: [] };
+  responses["messaging/installations/list"] = {
+    available: true,
+    installations: [],
+    bots: [{ id: "bot-1", name: "Chief" }],
+  };
   responses["messaging/installations/start"] = { url: "https://slack.example.test/authorize" };
   await act(async () => root.render(<MessagingSettings />));
   expect(container.textContent).not.toContain("Chat with your bot");
@@ -374,7 +393,11 @@ it("connects Slack to the default bot with workspace authorization", async () =>
     ),
   ).toEqual(["Connect"]);
   await press("Slack", "Connect");
-  expect(rpc).toHaveBeenCalledWith("messaging/installations/start", {}, expect.anything());
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/installations/start",
+    { botId: "bot-1" },
+    expect.anything(),
+  );
   expect(rpc).not.toHaveBeenCalledWith(
     "messaging/link/start",
     expect.anything(),
@@ -401,6 +424,52 @@ it("links DMs to the bot that answers in the workspace", async () => {
   await press("Slack", "Link DMs");
   expect(rpc).toHaveBeenCalledWith("messaging/link/start", { botId: "bot-2" }, expect.anything());
   expect(container.textContent).toContain("ABCD-2345");
+});
+
+it("connects Slack to the bot the user picks", async () => {
+  responses["messaging/status"] = { enabled: true, providers: ["slack"], identities: [] };
+  responses["messaging/installations/list"] = {
+    available: true,
+    installations: [],
+    bots: [
+      { id: "bot-1", name: "Chief" },
+      { id: "bot-2", name: "Lead" },
+    ],
+  };
+  responses["messaging/installations/start"] = { url: "https://slack.example.test/authorize" };
+  await act(async () => root.render(<MessagingSettings />));
+  await press("Slack", "Lead");
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/installations/start",
+    { botId: "bot-2" },
+    expect.anything(),
+  );
+});
+
+it("moves a connected workspace to another of the user's bots in its space", async () => {
+  responses["messaging/status"] = { enabled: true, providers: [], identities: [] };
+  responses["messaging/installations/list"] = {
+    available: true,
+    installations: [
+      {
+        id: "install-1",
+        provider: "slack",
+        workspaceName: "Acme",
+        botId: "bot-1",
+        bots: [
+          { id: "bot-1", name: "Chief" },
+          { id: "bot-2", name: "Lead" },
+        ],
+      },
+    ],
+  };
+  await act(async () => root.render(<MessagingSettings />));
+  await press("Slack", "Lead");
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/installations/setBot",
+    { id: "install-1", botId: "bot-2" },
+    expect.anything(),
+  );
 });
 
 it("says which app holds a bot that can't be picked", async () => {

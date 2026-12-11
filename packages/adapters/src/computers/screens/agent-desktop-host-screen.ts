@@ -53,9 +53,18 @@ interface AgentDesktopNode {
   role?: string;
   name?: string;
   value?: string;
+  description?: string;
   states?: string[];
   subtree_truncated?: boolean;
   children?: AgentDesktopNode[];
+}
+
+interface AgentDesktopRows {
+  snapshot_id?: string;
+  complete?: boolean;
+  tree?: AgentDesktopNode;
+  matches?: AgentDesktopNode[];
+  window?: { title?: string };
 }
 
 interface Target {
@@ -233,19 +242,54 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
 
   async function rows(found: Target, signal: AbortSignal, query?: string) {
     const scope = ["--window-id", found.windowId, "--timeout-ms", OBSERVE_TIMEOUT_MS];
-    const data = (await call(
-      found.name,
-      query
-        ? ["find", ...scope, `--text=${query}`, "--limit", String(HOST_SCREEN_MAX_ELEMENTS)]
-        : ["snapshot", ...scope, "--compact", "--max-depth", "40"],
-      signal,
-    )) as {
-      snapshot_id?: string;
-      complete?: boolean;
-      tree?: AgentDesktopNode;
-      matches?: AgentDesktopNode[];
-      window?: { title?: string };
-    } | null;
+    const snapshotArgs = ["snapshot", ...scope, "--compact", "--max-depth", "40"];
+    const read = (args: string[]) =>
+      call(found.name, args, signal) as Promise<AgentDesktopRows | null>;
+    let data: AgentDesktopRows | null;
+    if (query) {
+      try {
+        data = await read([
+          "find",
+          ...scope,
+          `--text=${query}`,
+          "--limit",
+          String(HOST_SCREEN_MAX_ELEMENTS),
+        ]);
+      } catch (error) {
+        if (!(error instanceof AgentDesktopError) || error.code !== "TIMEOUT") throw error;
+        // The locator can time out walking a large window even when a compact snapshot succeeds.
+        const snapshot = await read(snapshotArgs);
+        if (!snapshot?.tree || !snapshot.snapshot_id) throw error;
+        const matches: AgentDesktopNode[] = [];
+        const text = query.toLowerCase();
+        let truncated = snapshot.complete === false;
+        function search(node: AgentDesktopNode) {
+          if (node.subtree_truncated) truncated = true;
+          if (
+            [node.name, node.value, node.description].some((value) =>
+              value?.toLowerCase().includes(text),
+            )
+          ) {
+            if (matches.length === HOST_SCREEN_MAX_ELEMENTS) {
+              truncated = true;
+              return;
+            }
+            matches.push(node);
+          }
+          for (const child of node.children ?? []) search(child);
+        }
+        search(snapshot.tree);
+        if (!matches.length) throw error;
+        data = {
+          snapshot_id: snapshot.snapshot_id,
+          window: snapshot.window,
+          complete: !truncated,
+          matches,
+        };
+      }
+    } else {
+      data = await read(snapshotArgs);
+    }
     const snapshot = typeof data?.snapshot_id === "string" ? data.snapshot_id : "";
     if (snapshot) snapshots.set(found.windowId, snapshot);
     else snapshots.delete(found.windowId);

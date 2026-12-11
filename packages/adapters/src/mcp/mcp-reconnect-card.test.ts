@@ -1,7 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import type * as db from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { McpReauthorizationRequiredError } from "./mcp-oauth.js";
+import { McpReauthorizationRequiredError } from "./mcp-oauth-errors.js";
 import {
   needsMcpReauthorization,
   postMcpReconnectCard,
