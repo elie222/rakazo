@@ -133,12 +133,15 @@ function mount(initialEntry = "/app/collections/col-1") {
   };
 }
 
-function openListMenu(container: HTMLElement) {
-  const trigger = container.querySelector(
-    'button[aria-label="List options"]',
-  ) as HTMLButtonElement | null;
-  expect(trigger).toBeTruthy();
-  act(() => trigger!.click());
+async function openListMenu(container: HTMLElement) {
+  const trigger = await vi.waitFor(() => {
+    const button = container.querySelector(
+      'button[aria-label="List options"]',
+    ) as HTMLButtonElement | null;
+    expect(button).toBeTruthy();
+    return button!;
+  });
+  act(() => trigger.click());
 }
 
 beforeEach(() => {
@@ -164,9 +167,7 @@ beforeEach(() => {
 
 it("deletes a CRM list after confirmation and redirects to the CRM index", async () => {
   const view = mount();
-  await act(flush);
-
-  openListMenu(view.container);
+  await openListMenu(view.container);
   const deleteItem = Array.from(document.body.querySelectorAll('[role="menuitem"]')).find((el) =>
     el.textContent?.includes("Delete list"),
   ) as HTMLElement | undefined;
@@ -190,8 +191,10 @@ it("deletes a CRM list after confirmation and redirects to the CRM index", async
     collectionId: "col-1",
     archived: true,
   });
-  expect(view.pathname()).toBe("/app/collections");
-  expect(view.container.textContent).toContain("No CRM lists yet");
+  await vi.waitFor(() => {
+    expect(view.pathname()).toBe("/app/collections");
+    expect(view.container.textContent).toContain("No CRM lists yet");
+  });
   view.unmount();
 });
 
@@ -201,9 +204,7 @@ it("does not redirect away when the user switches lists while a delete is in fli
   api.collections.archive.mockReturnValue(pendingArchive.promise);
 
   const view = mount("/app/collections/col-1");
-  await act(flush);
-
-  openListMenu(view.container);
+  await openListMenu(view.container);
   const deleteItem = Array.from(document.body.querySelectorAll('[role="menuitem"]')).find((el) =>
     el.textContent?.includes("Delete list"),
   ) as HTMLElement | undefined;
@@ -229,10 +230,7 @@ it("does not redirect away when the user switches lists while a delete is in fli
 it("omits Delete list from the menu for the system Calendar collection", async () => {
   api.collections.list.mockResolvedValue([calendarCollection]);
   const view = mount("/app/collections/col-cal");
-  await act(flush);
-  await act(flush);
-
-  openListMenu(view.container);
+  await openListMenu(view.container);
   const menuItems = Array.from(document.body.querySelectorAll('[role="menuitem"]')).map(
     (el) => el.textContent?.trim() ?? "",
   );
@@ -243,25 +241,28 @@ it("omits Delete list from the menu for the system Calendar collection", async (
 
 it("deletes a CRM record from the record detail sheet after confirmation", async () => {
   const view = mount();
-  await act(flush);
-  await act(flush);
-
-  const card = Array.from(view.container.querySelectorAll("button")).find((el) =>
-    el.textContent?.includes("Follow up with Acme"),
-  );
-  expect(card).toBeTruthy();
+  const card = await vi.waitFor(() => {
+    const button = Array.from(view.container.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Follow up with Acme"),
+    );
+    expect(button).toBeTruthy();
+    return button!;
+  });
 
   await act(async () => {
-    card!.click();
+    card.click();
     await flush();
   });
 
-  const deleteButton = document.body.querySelector(
-    'button[aria-label="Delete record"]',
-  ) as HTMLButtonElement | null;
-  expect(deleteButton).toBeTruthy();
+  const deleteButton = await vi.waitFor(() => {
+    const button = document.body.querySelector(
+      'button[aria-label="Delete record"]',
+    ) as HTMLButtonElement | null;
+    expect(button).toBeTruthy();
+    return button!;
+  });
 
-  act(() => deleteButton!.click());
+  act(() => deleteButton.click());
 
   const dialog = document.body.querySelector('[role="alertdialog"]');
   expect(dialog?.textContent).toContain("Delete record?");
@@ -280,6 +281,8 @@ it("deletes a CRM record from the record detail sheet after confirmation", async
     recordId: "rec-1",
     archived: true,
   });
-  expect(document.body.querySelector('[data-slot="sheet-content"]')).toBeNull();
+  await vi.waitFor(() => {
+    expect(document.body.querySelector('[data-slot="sheet-content"]')).toBeNull();
+  });
   view.unmount();
 });
