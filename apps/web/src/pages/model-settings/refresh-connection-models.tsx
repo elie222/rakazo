@@ -1,4 +1,4 @@
-import { Trans } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCredential, SettingsScope } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { useState } from "react";
@@ -13,6 +13,7 @@ export function RefreshConnectionModels({
   scope: SettingsScope;
   disabled: boolean;
 }) {
+  const { t } = useLingui();
   const queries = useSpaceQueries();
   const [names, setNames] = useState<string[]>([]);
   const refresh = useSave({
@@ -22,6 +23,7 @@ export function RefreshConnectionModels({
         credentialId: credential.id,
         scope,
       }),
+    failed: t`Could not refresh models`,
     stale: [
       queries.models.list.key(),
       queries.models.credentials.key(),
