@@ -56,6 +56,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "Field",
       "FieldDescription",
       "FieldLabel",
+      "FormActions",
       "OptionSelect",
       "SectionHeading",
       "Spinner",
