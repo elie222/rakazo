@@ -81,6 +81,27 @@ export function newBotLook(
   };
 }
 
+/** Re-picks an untouched new-bot color and body while keeping its reserved id. */
+export function reseedBotLook(
+  current: NewBotLook,
+  existing: readonly ExistingBotLook[],
+  random: () => number = Math.random,
+): NewBotLook {
+  const next = newBotLook(existing, random);
+  return { ...next, id: current.id };
+}
+
+/** Bots to balance a new bot's look against: live roster for that space first, then the space's list. */
+export function existingBotsForSpace(
+  spaceId: string | null | undefined,
+  spaces: readonly { id: string; bots?: readonly ExistingBotLook[] }[],
+  liveBots?: readonly ExistingBotLook[],
+): readonly ExistingBotLook[] {
+  const spaceBots = spaces.find((space) => space.id === spaceId)?.bots;
+  if (liveBots && liveBots.length > 0) return liveBots;
+  return spaceBots ?? liveBots ?? [];
+}
+
 /** The identity the creation preview draws for the account's avatar set. */
 export function newBotPreviewIdentity(avatarSet: BotAvatarSet, look: NewBotLook): string {
   return avatarSet === "rakazo" ? look.id : look.identity;

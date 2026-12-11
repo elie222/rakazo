@@ -4,10 +4,12 @@ import { BOT_NAME_MAX_LENGTH, memberLimits, resolveBotAvatarSet } from "@rakazo/
 import {
   botLookState,
   chooseSpaceId,
+  existingBotsForSpace,
   newBotLook,
   newBotLookInput,
   newBotPreviewIdentity,
   ORGANIC_PREVIEW_IDENTITIES,
+  reseedBotLook,
 } from "@rakazo/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -30,7 +32,6 @@ import { useScreenQuery } from "../lib/query/screen-query";
 type NewBotInput = Parameters<typeof createInboxBot>[0]["input"];
 
 const NO_SPACES: never[] = [];
-const NO_BOTS: never[] = [];
 
 /** Names a new bot and picks its look before creating it, as web's New bot dialog does. */
 export default function NewBot() {
@@ -57,11 +58,11 @@ export default function NewBot() {
     useScreenQuery(rpcQuery("spacePolicy/get", undefined, spaceId)).data,
   );
   const [name, setName] = useState("");
-  const spaceBots = spaces.find((space) => space.id === spaceId)?.bots;
-  const targetBots =
-    spaceBots ??
-    queryClient.getQueryData(rpcQuery("bots/list", undefined, spaceId).queryKey) ??
-    NO_BOTS;
+  const targetBots = existingBotsForSpace(
+    spaceId,
+    spaces,
+    queryClient.getQueryData(rpcQuery("bots/list", undefined, spaceId).queryKey),
+  );
   const [look, setLook] = useState(() => newBotLook(targetBots));
   const userPickedLook = useRef(false);
   const lookSpace = useRef(spaceId);
@@ -73,7 +74,7 @@ export default function NewBot() {
     if (!spaceChanged && !botsArrived) return;
     lookSpace.current = spaceId;
     hadBots.current = targetBots.length > 0;
-    setLook(newBotLook(targetBots));
+    setLook((current) => reseedBotLook(current, targetBots));
   }, [spaceId, targetBots]);
   // Once the screen is gone, a creation still in flight must not open the chat.
   const gone = useRef(false);

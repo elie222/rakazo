@@ -6,9 +6,11 @@ import {
   botLookState,
   botLookWithColor,
   botLookWithShape,
+  existingBotsForSpace,
   newBotLook,
   newBotLookInput,
   newBotPreviewIdentity,
+  reseedBotLook,
 } from "./bot-look.js";
 
 describe("newBotLook", () => {
@@ -54,6 +56,18 @@ describe("newBotLook", () => {
       others.add(organicAvatarFamily(newBotLook(existing, () => i / 20).identity));
     }
     expect(others.has(organicAvatarFamily(logoLook.identity))).toBe(true);
+  });
+
+  it("preserves the reserved id when reseeding and prefers live bots over a space snapshot", () => {
+    const initial = newBotLook([], () => 0);
+    const unused = BOT_COLORS.at(-1)!;
+    const live = BOT_COLORS.slice(0, -1).map((color, index) => ({ id: `live-${index}`, color }));
+    const spaces = [{ id: "space-a", bots: [{ id: "stale", color: unused }] }];
+    expect(existingBotsForSpace("space-a", spaces, live)).toBe(live);
+    expect(existingBotsForSpace("space-a", spaces, undefined)).toBe(spaces[0]!.bots);
+    const reseeded = reseedBotLook(initial, live, () => 0);
+    expect(reseeded.id).toBe(initial.id);
+    expect(reseeded.color).toBe(unused);
   });
 
   it("keeps the preview's look through creation", () => {

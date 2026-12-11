@@ -4,10 +4,12 @@ import { BOT_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import type { ExistingBotLook } from "@rakazo/core";
 import {
   chooseSpaceId,
+  existingBotsForSpace,
   newBotLook,
   newBotLookInput,
   newBotPreviewIdentity,
   ORGANIC_PREVIEW_IDENTITIES,
+  reseedBotLook,
 } from "@rakazo/core";
 import {
   BotAvatar,
@@ -40,8 +42,6 @@ export interface CreateBotDialogInput {
   spaceId?: string;
 }
 
-const NO_BOTS: readonly ExistingBotLook[] = [];
-
 /** Mounted only while open; the parent unmounts it from `onCancel` or after `onCreate`. */
 export function CreateBotDialog({
   avatarSet,
@@ -68,8 +68,11 @@ export function CreateBotDialog({
     if (spaces.length === 0) return;
     setSpaceId((current) => chooseSpaceId(current, spaces, currentSpaceId));
   }, [spaces, currentSpaceId]);
-  const spaceBots = spaces.find((space) => space.id === spaceId)?.bots;
-  const targetBots = spaceBots ?? (!spaceId || spaceId === currentSpaceId ? bots : NO_BOTS);
+  const targetBots = existingBotsForSpace(
+    spaceId,
+    spaces,
+    !spaceId || spaceId === currentSpaceId ? bots : undefined,
+  );
   const [look, setLook] = useState(() => newBotLook(targetBots));
   const userPickedLook = useRef(false);
   const lookSpace = useRef(spaceId);
@@ -81,7 +84,7 @@ export function CreateBotDialog({
     if (!spaceChanged && !botsArrived) return;
     lookSpace.current = spaceId;
     hadBots.current = targetBots.length > 0;
-    setLook(newBotLook(targetBots));
+    setLook((current) => reseedBotLook(current, targetBots));
   }, [spaceId, targetBots]);
   const identity = newBotPreviewIdentity(avatarSet, look);
   // Creating the bot closes this dialog, so a success keeps it held.
