@@ -206,3 +206,39 @@ it("invalidates an incomplete onboarding checklist on app, capability, and roste
   await refreshOnboardingChecklist(client);
   expect(client.getQueryState(incomplete)?.isInvalidated).toBe(false);
 });
+
+it("lets an in-flight onboarding checklist read finish without aborting on rapid signals", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const incomplete = {
+    eligible: true,
+    creditsEnabled: false,
+    totalRewardCents: 0,
+    earnedRewardCents: 0,
+    steps: [{ id: "connect_app", completed: false, rewardCents: 0 }],
+  };
+  const complete = {
+    ...incomplete,
+    steps: [{ id: "connect_app", completed: true, rewardCents: 0 }],
+  };
+  const first = deferred<typeof incomplete>();
+  const read = vi
+    .fn()
+    .mockImplementationOnce(() => first.promise)
+    .mockResolvedValue(complete);
+  const queryKey = key("onboarding", "checklist");
+  const observer = new QueryObserver(client, { queryKey, queryFn: read });
+  const stop = observer.subscribe(() => {});
+  try {
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    const signal = read.mock.calls[0]?.[0]?.signal as AbortSignal;
+    const changed = spaceChanged("runs", client);
+    first.resolve(incomplete);
+    await changed;
+    await vi.waitFor(() => expect(client.getQueryData(queryKey)).toEqual(complete));
+    expect(signal.aborted).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    stop();
+    client.clear();
+  }
+});

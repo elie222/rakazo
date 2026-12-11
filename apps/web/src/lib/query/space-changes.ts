@@ -24,7 +24,6 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["connections", "catalog"],
     ["connections", "list"],
     ["connections", "tools"],
-    ["onboarding", "checklist"],
   ],
   memory: [
     ["memory", "providerConfig"],
@@ -53,12 +52,10 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["routines", "history"],
     ["usage", "breakdown"],
     ["mail", "threads"],
-    ["onboarding", "checklist"],
   ],
   routines: [
     ["routines", "list"],
     ["calendar", "range"],
-    ["onboarding", "checklist"],
   ],
   nativeCalendar: [],
   deviceWork: [],
@@ -118,7 +115,14 @@ export function isOnboardingChecklistIncomplete(data: unknown): boolean {
   return checklist.eligible && checklist.steps.some((step) => !step.completed);
 }
 
-/** Refreshes the onboarding checklist after a roster change if steps remain incomplete. */
+const ONBOARDING_CHECKLIST_CHANGE_KINDS = new Set<ReadChangeKind>([
+  "integrations",
+  "capabilities",
+  "runs",
+  "routines",
+]);
+
+/** Refreshes the onboarding checklist without aborting an in-flight read. */
 export async function refreshOnboardingChecklist(client = queryClient): Promise<void> {
   const filters: QueryFilters = {
     predicate: (query) => {
@@ -130,17 +134,15 @@ export async function refreshOnboardingChecklist(client = queryClient): Promise<
       );
     },
   };
-  await refreshQueriesAfterSignal(client, filters);
+  await refreshQueriesAfterInFlight(client, filters);
 }
 
 /** Reads again what the server says may have changed; only screens showing it refetch. */
 export async function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
   const procedures = READS[kind].map((procedure) => procedure.join("."));
   const filters: QueryFilters = {
-    predicate: (query) => {
-      const [path, , segment] = query.queryKey;
+    predicate: ({ queryKey: [path, , segment] }) => {
       if (!Array.isArray(path)) return false;
-      const tail = path.slice(-2).join(".");
       // The credential provider reads, kept under their own key in the space's.
       if (kind === "vault" && segment === "credential-providers") return true;
       if (kind === "deploymentModel") return path[2] === "me" || path[2] === "models";
@@ -151,9 +153,6 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
       )
         return true;
       if (kind === "capabilities") {
-        if (tail === "onboarding.checklist") {
-          return isOnboardingChecklistIncomplete(query.state.data);
-        }
         return CAPABILITY_READ_PATHS.some(
           (procedure) => path.slice(-procedure.split("/").length).join("/") === procedure,
         );
@@ -164,14 +163,15 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
       if (kind === "mail" && path[2] === "mail") {
         return true;
       }
-      if (tail === "onboarding.checklist") {
-        return procedures.includes(tail) && isOnboardingChecklistIncomplete(query.state.data);
-      }
-      return procedures.includes(tail);
+      return procedures.includes(path.slice(-2).join("."));
     },
   };
+  const checklistRefresh = ONBOARDING_CHECKLIST_CHANGE_KINDS.has(kind)
+    ? refreshOnboardingChecklist(client)
+    : undefined;
   // Every open chat reads the Space's limits, so a capabilities change lets a read in flight finish.
   if (kind === "capabilities") await refreshQueriesAfterInFlight(client, filters);
   else await refreshQueriesAfterSignal(client, filters);
+  await checklistRefresh;
   if (kind === "preferences") preferencesChanges.dispatchEvent(new Event("change"));
 }
