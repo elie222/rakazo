@@ -17,6 +17,10 @@ export function resolveAccountToolCall(call: ConnectorCall, tools: ConnectorTool
   return tool ? { tool, call: { ...call, tool: tool.name, route: tool.route } } : undefined;
 }
 
+export function connectorAccountGroup(connection: ConnectedConnector): string {
+  return `${connection.externalId} (${connection.displayName}; ${connection.id})`;
+}
+
 export function connectorAccountRoute(
   tool: ConnectorTool,
   connection: ConnectedConnector,
@@ -28,7 +32,7 @@ export function connectorAccountRoute(
     toolName: tool.route?.toolName ?? tool.name,
     connectionId: connection.id,
     resourceRevision: tool.route?.resourceRevision ?? connection.providerRef,
-    catalogGroup: `${connection.externalId} (${connection.displayName}; ${connection.id})`,
+    catalogGroup: connectorAccountGroup(connection),
   };
 }
 
