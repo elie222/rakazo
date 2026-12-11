@@ -6,6 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-11
+
+### Added
+
+- Bot owners can share a bot as a template with a one-line summary. Once a server admin approves it, everyone on that server sees it in **Bot templates** under "Shared on this server". The owner can stop sharing at any time.
+- The `+` create menu and web command palette have a **New section** action for grouping chats in the sidebar, on web, desktop, and mobile.
+- Bots can say who attended a meeting using the people the meeting provider saw in the call, including guests who never spoke and late joiners.
+- Bots can show inline connect cards for built-in apps such as GitHub, Linear, Notion, and Slack, and ask for a token before treating a token-based app as connected. The GitHub token link pre-fills the read-only permissions it needs.
+- **Self-host:** An **Update server** button on `/admin` pulls the newest official build for Compose installs running the `updater` sidecar. See [Upgrading](docs/self-host-upgrading.md).
+- **Self-host:** `/admin/access` lists configured credit code redeem links with their credit amount, claim count, and a copy button, and `/admin/plugins` tabs show status counts.
+
+### Changed
+
+- First-time model setup shows the most popular providers with their icons, with the rest under **More providers**. The AI data-sharing notice calls OpenAI-compatible servers "Custom AI server".
+- Plan reset countdowns use a single unit (such as "Resets in 6 days"), and **Mobile:** token counts on the Account screen are shown compactly (such as `2.3M`).
+- Newly created bots ask what to tackle first instead of announcing work before you reply.
+- **Mobile:** Faster cold launch and smoother streaming.
+
+### Fixed
+
+- **Web:** While a reply streams, only the message being written redraws, restoring streaming speed in long chats.
+- **Web:** Archiving a thread right after opening an unread one is no longer dropped, and `e` no longer closes the thread while an archive is saving.
+- **Desktop:** Upgrading no longer signs you out of a server whose session lives in an isolated partition.
+- **Mobile:** Reopening a chat whose refresh fails no longer replays its whole event history and scrolls repeatedly.
+- Passkey prompts no longer appear on top of the paywall, and accounts using their own model keys are not asked to consent to the default AI provider.
+- Live page sources keep working when a panel or tab is closed and reopened while a read is in flight.
+- With content encryption on, background helpers started from a message with a file or picture no longer fail to start.
+- Computer workspace checkpoints no longer fail when a file name collides with a directory path.
+- Meeting bots in already-ended or failed calls no longer retry leaving the call repeatedly.
+
+### Self-host upgrade notes
+
+- New Linux `install-images.sh` installs start the `updater` sidecar by default, which mounts the Docker socket, and on the published-images stack the API connects to it without setting `RAKAZO_UPDATER_URL`. To turn it off, remove `COMPOSE_PROFILES=updater` from `.env` and run `docker compose --env-file .env -f docker-compose.images.yml rm -sf updater`. On `docker-compose.prod.yml` the updater stays opt-in.
+
 ## [0.25.0] - 2026-12-10
 
 ### Added

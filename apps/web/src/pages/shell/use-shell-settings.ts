@@ -47,7 +47,7 @@ export function useShellSettings({
     openSettings("space", spaceId);
   }
   // An approval card's answers save to the space's own approvals when it keeps its own.
-  function openApprovalSettings() {
+  function showApprovalSettings() {
     void approvalOverrides()
       .catch((): string[] => [])
       .then((overrides) =>
@@ -56,6 +56,11 @@ export function useShellSettings({
           : openSettings("confirmations"),
       );
   }
+  // Every message receives this, so a new function each render would redraw the whole
+  // transcript on every streamed chunk.
+  const showApprovalSettingsRef = useRef(showApprovalSettings);
+  showApprovalSettingsRef.current = showApprovalSettings;
+  const openApprovalSettings = useCallback(() => showApprovalSettingsRef.current(), []);
   // The app menu owns Cmd+, because macOS takes it before the page sees a keydown.
   const openSettingsRef = useRef(openSettings);
   openSettingsRef.current = openSettings;

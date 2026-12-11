@@ -130,6 +130,11 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
   await act(async () =>
     account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
   );
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "More providers")!
+      .click(),
+  );
   await act(async () => document.querySelector<HTMLElement>('[aria-label="Provider"]')!.click());
   await act(async () =>
     [...document.querySelectorAll<HTMLElement>('[role="option"]')]
@@ -189,10 +194,9 @@ it("offers the plans when included AI is chosen with no credits on the account",
   await act(async () =>
     account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: true }),
   );
-  await act(async () => document.querySelector<HTMLElement>('[aria-label="Provider"]')!.click());
   await act(async () =>
-    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-      .find((option) => option.textContent === "AI included with Rakazo")!
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "AI included with Rakazo")!
       .click(),
   );
   await act(async () =>

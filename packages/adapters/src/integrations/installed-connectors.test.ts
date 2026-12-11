@@ -448,6 +448,80 @@ describe("OpenAPI connector import", () => {
     ]);
   });
 
+  it("exposes a lone built-in collision under its prefix and resolves saved aliases in catalog mode", async () => {
+    const makeInstall = (extraCount: number) => ({
+      id: "fastmail-1",
+      kind: "api",
+      source: "https://93.184.216.34",
+      secretId: null,
+      createdAt: new Date(0),
+      config: {
+        auth: { type: "none" },
+        operations: [
+          {
+            id: "read_email",
+            method: "GET",
+            path: "/messages",
+            inputSchema: { type: "object", properties: { limit: { type: "integer" } } },
+            readOnly: true,
+          },
+          ...Array.from({ length: extraCount }, (_, index) => ({
+            id: `extra_${index}`,
+            method: "GET",
+            path: `/extra/${index}`,
+            inputSchema: { type: "object" },
+            readOnly: true,
+          })),
+        ],
+      },
+    });
+    const context = {
+      workspaceId: "workspace-1",
+      userId: "user-1",
+      signal: new AbortController().signal,
+    } as never;
+
+    const directProvider = new InstalledConnectorProvider(
+      {
+        spacePolicy: { findUnique: async () => null },
+        capabilityInstall: { findMany: vi.fn().mockResolvedValue([makeInstall(0)]) },
+      } as never,
+      {} as never,
+    );
+    const [directTool] = await directProvider.discoverTools(context);
+    expect(directTool?.name).toBe("installed__fastmail-1__read_email");
+    expect(directTool?.route?.toolName).toBe("read_email");
+
+    const catalogProvider = new InstalledConnectorProvider(
+      {
+        spacePolicy: { findUnique: async () => null },
+        capabilityInstall: { findMany: vi.fn().mockResolvedValue([makeInstall(20)]) },
+      } as never,
+      {} as never,
+    );
+    const resolved = await catalogProvider.resolveCall(
+      {
+        tool: "installed__fastmail-1__read_email",
+        args: { limit: 5 },
+        executionId: "watch-1",
+      },
+      context,
+    );
+    expect(resolved?.tool.name).toBe("installed__fastmail-1__read_email");
+    expect(resolved?.call.route).toMatchObject({
+      connectorId: "installed",
+      resourceId: "fastmail-1",
+      toolName: "read_email",
+    });
+    expect(resolved?.call.args).toEqual({ limit: 5 });
+    expect(
+      await catalogProvider.resolveCall(
+        { tool: "installed__fastmail-1__missing", args: {}, executionId: "watch-2" },
+        context,
+      ),
+    ).toBeUndefined();
+  });
+
   it("declares effects from the stored method and bounds provider descriptions", async () => {
     const operation = (id: string, method: string, readOnly: boolean, description?: string) => ({
       id,

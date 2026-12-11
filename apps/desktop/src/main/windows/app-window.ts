@@ -43,6 +43,7 @@ import {
   isRendererAssetMiss,
 } from "./renderer-assets.js";
 import { installRendererRecovery } from "./renderer-recovery.js";
+import { SSO_BROWSER_ARGUMENT, ssoBrowserSupported } from "./sso-browser-support.js";
 import {
   mcpOAuthPartition,
   mcpOAuthPopupServerId,
@@ -152,6 +153,23 @@ export async function resolveSessionForTarget(targetUrl: string) {
     } catch {
       // Continue with a storage probe when the profile looks pre-partition.
     }
+    let isolated: Session | undefined;
+    if (cookiesChecked) {
+      try {
+        isolated = session.fromPartition(partition);
+        const isolatedCookies = await isolated.cookies.get({ url: origin });
+        if (isolatedCookies.length > 0) {
+          try {
+            await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
+          } catch {
+            // Best-effort cache; the next launch can re-check if writing fails.
+          }
+          return { partition, value: isolated };
+        }
+      } catch {
+        // Fall through to the default-session probe when the partition cannot be read.
+      }
+    }
     if (defaultSessionProfileExists()) {
       const originData = await defaultSessionHasOriginData(origin);
       if (originData === "present") {
@@ -163,13 +181,13 @@ export async function resolveSessionForTarget(targetUrl: string) {
         return { partition: null, value: session.defaultSession };
       }
       if (originData === "unknown") {
-        // The probe did not read the default profile. Keep an isolated partition
-        // that already has this origin's cookies; otherwise stay on the default
-        // session without recording a legacy flag.
-        const isolated = session.fromPartition(partition);
+        // The probe did not read the default profile. Re-check the isolated
+        // partition in case cookies arrived while the probe was in flight;
+        // otherwise stay on the default session without recording a legacy flag.
+        const candidate = isolated ?? session.fromPartition(partition);
         try {
-          const cookies = await isolated.cookies.get({ url: origin });
-          if (cookies.length > 0) return { partition, value: isolated };
+          const cookies = await candidate.cookies.get({ url: origin });
+          if (cookies.length > 0) return { partition, value: candidate };
         } catch {
           // The partition's cookies could not be read; its session is undetermined.
         }
@@ -240,9 +258,11 @@ async function defaultSessionHasOriginData(
     if (probe.isDestroyed()) return "unknown";
     const loadedUrl = probe.webContents.getURL?.();
     if (loadedUrl && safeOrigin(loadedUrl) !== origin) return "unknown";
+    // Only persistent storage can belong to a pre-partition install; sessionStorage
+    // is per-window, so anything there was written by this probe's own navigation.
     const hasData = await withAbort(
       probe.webContents.executeJavaScript(`(async () => {
-      if (localStorage.length > 0 || sessionStorage.length > 0) return true;
+      if (localStorage.length > 0) return true;
       if (typeof indexedDB !== "undefined" && indexedDB.databases) {
         try {
           const databases = await indexedDB.databases();
@@ -352,6 +372,11 @@ export function createWindow(
   // A window being replaced may have moved within the save delay; record it so this one opens there.
   if (desktop.mainWindow && !desktop.mainWindow.isDestroyed()) saveWindowBounds(desktop.mainWindow);
   const saved = savedWindowBounds();
+  // What the preload offers depends on where the app runs, so main says so when it starts the window.
+  const additionalArguments = [
+    ...(pageAppsSupported() ? [PAGE_APPS_ARGUMENT] : []),
+    ...(ssoBrowserSupported() ? [SSO_BROWSER_ARGUMENT] : []),
+  ];
   const win = new BrowserWindow({
     ...browserWindowOptions(process.platform, screen.getPrimaryDisplay().workAreaSize),
     backgroundColor: appWindowBackground(lastPaintedBackground(), nativeTheme.shouldUseDarkColors),
@@ -375,7 +400,7 @@ export function createWindow(
       // seen them run a few times, so the launch right after an update is fast too.
       v8CacheOptions: "bypassHeatCheck",
       ...(partition === null ? {} : { partition }),
-      ...(pageAppsSupported() ? { additionalArguments: [PAGE_APPS_ARGUMENT] } : {}),
+      ...(additionalArguments.length > 0 ? { additionalArguments } : {}),
     },
   });
   if (saved?.maximized === true && !saved.fullScreen) win.maximize();

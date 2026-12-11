@@ -1023,8 +1023,8 @@ describe("server operation authorization", () => {
         () => client.deployment.update({ signupsEnabled: true }),
         () => client.security.events({}),
         () => client.updater.status(),
-        () => client.updater.check({}),
-        () => client.updater.apply({}),
+        () => client.updater.check(),
+        () => client.updater.apply(),
         () => client.computer.releaseInterrupted({ id: "update-1", workersStopped: true }),
         () => client.integrationSetup.save({ provider: "composio", apiKey: "fake-key" }),
       ])

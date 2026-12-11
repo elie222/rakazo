@@ -244,6 +244,7 @@ export async function completeRun(ctx: RunContext) {
       kind: "completion",
       title: `${displayName(bot.name, "Bot")} finished`,
       body: notifyBody,
+      ...(text && completed.messageId ? { messageId: completed.messageId } : {}),
       botId: bot.id,
       threadId: thread.id,
       runId: run.id,

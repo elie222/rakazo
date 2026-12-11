@@ -426,7 +426,9 @@ export function createRepos(
 
   return {
     async listBotSections(actor: Actor): Promise<BotSection[]> {
-      return listBotSectionsForSpaces([actor.spaceId]);
+      return (await listBotSectionsForSpaces([actor.spaceId])).map(
+        ({ spaceId: _spaceId, ...section }) => section,
+      );
     },
 
     listBotSectionsForSpaces,

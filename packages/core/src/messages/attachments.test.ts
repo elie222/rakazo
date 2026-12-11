@@ -255,6 +255,12 @@ describe("attachment helpers", () => {
       ),
     ).toBe("deck.pptx");
     expect(attachmentStoredName("script.py", "text/plain")).toBe("script.py");
+    const longDocx = attachmentStoredName("a".repeat(255), docx);
+    expect(longDocx.endsWith(".docx")).toBe(true);
+    expect(longDocx.length).toBeLessThanOrEqual(255);
+    const emojiDocx = attachmentStoredName(`${"a".repeat(249)}🙂`, docx);
+    expect(emojiDocx).toBe(`${"a".repeat(249)}.docx`);
+    expect(emojiDocx.length).toBeLessThanOrEqual(255);
   });
 
   it("keeps a CSV a CSV when Windows reports it as an Excel file", () => {
