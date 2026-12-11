@@ -153,7 +153,55 @@ export function StandaloneToolActivity({
   );
 }
 
-/** A bot message whose only visible blocks are tool cards: one slim line per card, no bubble. */
+/**
+ * Live reasoning text for the current turn, collapsed by default so the chat stays calm.
+ * Expanding it reveals the model's reasoning stream along the same trace rail as tool steps.
+ */
+export function ThinkingDisclosure({ text, live }: { text: string; live: boolean }) {
+  return (
+    <Collapsible
+      defaultOpen={false}
+      data-testid="thinking-activity"
+      data-live={live || undefined}
+      className="group"
+    >
+      <CollapsibleTrigger
+        className={`flex min-h-6 w-fit cursor-pointer list-none items-center gap-1 rounded-md py-0.5 pe-1.5 text-body-sm font-medium outline-none hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+          live ? "text-foreground/75" : "text-muted-foreground"
+        }`}
+      >
+        <ChevronRight
+          aria-hidden
+          size={14}
+          strokeWidth={1.8}
+          className="transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+        />
+        <span>{live ? <Trans>Thinking…</Trans> : <Trans>Thought</Trans>}</span>
+      </CollapsibleTrigger>
+      <CollapsibleContent hiddenUntilFound>
+        <div
+          className="ms-[7px] mt-0.5 max-h-64 overflow-y-auto border-s border-border ps-3 text-body-sm text-muted-foreground"
+          data-testid="thinking-content"
+        >
+          <ChatMarkdown streaming={live}>{text}</ChatMarkdown>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** A live thinking row outside a chat bubble, matching standalone tool activity. */
+export function StandaloneThinkingActivity({ text, live }: { text: string; live: boolean }) {
+  return (
+    <div className="flex justify-start" dir="ltr" data-testid="thinking-activity-line">
+      <div className="max-w-full min-w-0 ps-1">
+        <ThinkingDisclosure text={text} live={live} />
+      </div>
+    </div>
+  );
+}
+
+/** A bot message whose only visible blocks are tool or thinking cards: slim lines, no bubble. */
 export function ToolOnlyNarration({
   blocks,
   live,
@@ -162,7 +210,7 @@ export function ToolOnlyNarration({
   live: boolean;
 }) {
   return (
-    <>
+    <div className="space-y-1">
       {blocks.map((block, i) =>
         block.kind === "steps" ? (
           <StandaloneToolActivity
@@ -172,8 +220,14 @@ export function ToolOnlyNarration({
             stepCount={toolStepCount(block.steps)}
             durationMs={block.durationMs}
           />
+        ) : block.kind === "thinking" ? (
+          <StandaloneThinkingActivity
+            key={i}
+            text={block.text}
+            live={live && i === blocks.length - 1}
+          />
         ) : null,
       )}
-    </>
+    </div>
   );
 }

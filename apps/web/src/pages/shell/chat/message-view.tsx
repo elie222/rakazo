@@ -35,7 +35,9 @@ import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCar
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
   LIVE_TOOL_STEP_WINDOW,
+  StandaloneThinkingActivity,
   StandaloneToolActivity,
+  ThinkingDisclosure,
   ToolActivityDisclosure,
   ToolOnlyNarration,
   ToolSteps,
@@ -337,6 +339,15 @@ export const MessageView = memo(function MessageView({
               dir="auto"
             >
               {visibleNarrationBlocks.map((block, i) => {
+                if (block.kind === "thinking") {
+                  return (
+                    <ThinkingDisclosure
+                      key={i}
+                      text={block.text}
+                      live={isLive && i === visibleNarrationBlocks.length - 1}
+                    />
+                  );
+                }
                 if (block.kind === "steps") {
                   return (
                     <ToolActivityDisclosure
@@ -389,6 +400,15 @@ export const MessageView = memo(function MessageView({
         )}
       >
         {blocks.map((block, i) => {
+          if (block.kind === "thinking" && shouldRenderToolCard(block, showToolActivity)) {
+            return (
+              <StandaloneThinkingActivity
+                key={i}
+                text={block.text}
+                live={isLive && i === blocks.length - 1}
+              />
+            );
+          }
           if (block.kind === "steps" && shouldRenderToolCard(block, showToolActivity)) {
             return (
               <StandaloneToolActivity

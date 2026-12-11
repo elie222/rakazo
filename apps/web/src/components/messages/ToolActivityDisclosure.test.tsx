@@ -18,6 +18,7 @@ const visibleText = (html: string) =>
 import {
   LIVE_TOOL_STEP_WINDOW,
   StandaloneToolActivity,
+  ThinkingDisclosure,
   ToolActivityDisclosure,
   ToolOnlyNarration,
   ToolSteps,
@@ -237,5 +238,45 @@ describe("ToolOnlyNarration", () => {
     expect(html.match(/data-testid="tool-activity-line"/g)).toHaveLength(2);
     expect(visibleText(html)).toContain("Done 3 tools 12s");
     expect(html).not.toMatch(OPEN_TRIGGER);
+  });
+
+  it("renders live thinking rows collapsed alongside tool steps", () => {
+    const html = renderToStaticMarkup(
+      <ToolOnlyNarration
+        live
+        blocks={[
+          { kind: "thinking", text: "First check the guides." },
+          { kind: "steps", steps: stepsOf(1) },
+          { kind: "thinking", text: "Now comparing drafts." },
+        ]}
+      />,
+    );
+    expect(html.match(/data-testid="thinking-activity-line"/g)).toHaveLength(2);
+    expect(visibleText(html)).toContain("Thought");
+    expect(visibleText(html)).toContain("Thinking…");
+  });
+});
+
+describe("ThinkingDisclosure", () => {
+  it("starts collapsed even while live and reveals reasoning when expanded", () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    flushSync(() => root.render(<ThinkingDisclosure live text="Comparing the two **guides**." />));
+    const trigger = container.querySelector<HTMLButtonElement>("button[aria-expanded]");
+    expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger?.textContent).toBe("Thinking…");
+
+    flushSync(() => trigger?.click());
+    expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector('[data-testid="thinking-content"]')?.innerHTML).toContain(
+      "<strong>guides</strong>",
+    );
+
+    flushSync(() =>
+      root.render(<ThinkingDisclosure live={false} text="Comparing the two **guides**." />),
+    );
+    expect(trigger?.textContent).toBe("Thought");
+    expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+    root.unmount();
   });
 });

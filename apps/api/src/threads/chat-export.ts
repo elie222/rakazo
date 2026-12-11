@@ -168,6 +168,7 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   image: omitted,
   // Work in progress and tool views: their outcome is in the reply.
   progress: omitted,
+  thinking: omitted,
   steps: omitted,
   computer: omitted,
   app: omitted,

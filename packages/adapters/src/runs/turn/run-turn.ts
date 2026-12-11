@@ -1,5 +1,10 @@
 import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
-import { isBackgroundRunTrigger, redactSecrets, redactSecretsAfter } from "@rakazo/core";
+import {
+  createStreamingRedactor,
+  isBackgroundRunTrigger,
+  redactSecrets,
+  redactSecretsAfter,
+} from "@rakazo/core";
 import { RunHistoryWriteError, recordUsage, runLeaseTopic } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
@@ -55,6 +60,33 @@ export async function consumeRunEvents(
   const { reply } = ctx.state;
   const heldTurn: HeldSilentTurn = { active: true, separator: "", text: "" };
   let thinking = false;
+  let thinkingSecretsCount = ctx.secrets.length;
+  let thinkingRedactor = createStreamingRedactor(ctx.secrets);
+  let pendingThinking = "";
+  let lastThinkingAt = 0;
+  const syncThinkingRedactor = () => {
+    if (ctx.secrets.length === thinkingSecretsCount) return;
+    pendingThinking += thinkingRedactor.finish();
+    thinkingSecretsCount = ctx.secrets.length;
+    thinkingRedactor = createStreamingRedactor(ctx.secrets);
+  };
+  const flushThinking = async (finish = false) => {
+    syncThinkingRedactor();
+    if (finish) pendingThinking += thinkingRedactor.finish();
+    if (!pendingThinking) return;
+    const delta = pendingThinking;
+    pendingThinking = "";
+    lastThinkingAt = Date.now();
+    if (ctx.scripted || holdsTransientProgress(ctx)) return;
+    await deps.events.append({
+      spaceId: run.spaceId,
+      threadId: ctx.thread.id,
+      botId: bot.id,
+      type: "thread.progress",
+      runId,
+      payload: { thinkingDelta: delta },
+    });
+  };
   const publishThinking = async (active: boolean) => {
     if (thinking === active) return;
     thinking = active;
@@ -91,7 +123,16 @@ export async function consumeRunEvents(
         throw new Error("Daily check-ins cannot start a computer or helper.");
       }
       if (event.type === "thinking") {
+        if (!event.active) await flushThinking(true);
         await publishThinking(event.active);
+        continue;
+      }
+      if (event.type === "thinking_delta") {
+        if (event.text) {
+          syncThinkingRedactor();
+          pendingThinking += thinkingRedactor.push(event.text);
+          if (Date.now() - lastThinkingAt >= 250) await flushThinking();
+        }
         continue;
       }
       if (
@@ -102,8 +143,10 @@ export async function consumeRunEvents(
         event.type === "takeover" ||
         event.type === "turn" ||
         event.type === "done"
-      )
+      ) {
+        await flushThinking(true);
         await publishThinking(false);
+      }
 
       // Check complete assistant turns so split sentinel chunks are recognized
       // without treating a partial identifier (NO_RESPONSE_POLICY) as silence.
