@@ -329,8 +329,20 @@ async function markStuckNoticeDelivered(
     data: { payload },
   });
   if (updated.count > 0) return;
-  // A slower push can finish after another sweep expired and deleted its pending claim.
-  // Record delivery cleanly instead of throwing P2025 or losing the delivered stamp.
+  // A slower push can finish after another sweep expired and deleted its pending claim,
+  // or after the chat was cleared / run moved on. Only record delivery if the run is still
+  // in the same stuck episode.
+  const current = await tx.run.findUnique({
+    where: { id: run.id },
+    select: { status: true, updatedAt: true },
+  });
+  if (
+    !current ||
+    current.status !== run.status ||
+    current.updatedAt.getTime() !== run.updatedAt.getTime()
+  ) {
+    return;
+  }
   const existing = await tx.event.findMany({
     where: {
       runId: run.id,
