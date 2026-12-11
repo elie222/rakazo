@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "node ../../scripts/dev-watch.mjs src/index.ts",
-    "build": "node ../../scripts/build-server.mjs src/index.ts src/cli/migrate-database.ts src/cli/bootstrap-owner.ts src/cli/shared-storage.ts src/cli/diagnostics.ts src/cli/account-status.ts src/cli/model-credit-cap.ts src/cli/computer-allowance.ts src/cli/bot-email-policy.ts src/cli/admin.ts src/cli/wrap-env.ts",
+    "build": "node ../../scripts/build-server.mjs src/index.ts src/cli/migrate-database.ts src/cli/bootstrap-owner.ts src/cli/first-account-link.ts src/cli/shared-storage.ts src/cli/diagnostics.ts src/cli/account-status.ts src/cli/model-credit-cap.ts src/cli/computer-allowance.ts src/cli/bot-email-policy.ts src/cli/admin.ts src/cli/space-transfer.ts src/cli/wrap-env.ts",
     "start": "node --enable-source-maps dist/index.js",
     "check": "tsrs --noEmit -p tsconfig.json",
     "test": "vitest run --root ../.. apps/api/src",
@@ -19,10 +19,11 @@
     "content-encryption": "tsx src/cli/content-encryption.ts",
     "home-storage": "tsx src/cli/home-storage.ts",
     "shared-storage": "tsx src/cli/shared-storage.ts",
+    "space-transfer": "tsx src/cli/space-transfer.ts",
     "wrap-env": "tsx src/cli/wrap-env.ts"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.6",
+    "@hono/node-server": "2.1.11",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@orpc/server": "1.16.2",
     "@rakazo/adapter-kit": "workspace:*",
@@ -36,8 +37,9 @@
     "@rakazo/page-kit": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
     "fflate": "0.8.3",
-    "hono": "4.13.17",
+    "hono": "4.13.24",
     "mermaid": "11.17.2",
+    "sharp": "0.35.5",
     "tsx": "4.23.15",
     "zod": "4.6.7"
   },

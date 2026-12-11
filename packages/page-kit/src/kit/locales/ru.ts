@@ -39,6 +39,8 @@ export const ru: Messages = {
   asOf: "На {date}",
   updating: "Обновление…",
   refreshFailed: "Не удалось обновить, показано последнее значение",
+  refresh: "Обновить",
+  notConnected: "Подключите приложение, чтобы видеть данные в реальном времени",
   noDataToChart: "Нет данных для диаграммы",
   noData: "Нет данных",
   edge: "{from} → {to}",

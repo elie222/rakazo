@@ -5,7 +5,8 @@ everything on your own computer.
 
 ## Install
 
-Download it from [rakazo.com](https://rakazo.com). The Linux AppImage needs FUSE 2.
+Download it from [rakazo.com](https://rakazo.com). On Windows you can also install with
+`winget install Rakazo.Rakazo`, and on Linux from the Snap Store (the Linux AppImage needs FUSE 2).
 
 ## Choose a server
 
@@ -15,15 +16,16 @@ The first time it opens, the app asks which server to use:
 - **This computer**: run your own Rakazo locally in Docker. If Docker isn't installed, the app offers
   the Docker Desktop download (Docker Engine on Linux) and carries on by itself once Docker is
   installed and open; if Docker is installed but stopped, the app opens it. Everything, including
-  your bots' computers, then
-  runs on your machine. It is yours alone: once you create your account, it accepts no other, and
-  only this computer can reach it, so the mobile app can't connect to it
+  your bots' computers, then runs on your machine. It is yours alone: once you create your account,
+  only this desktop app can create accounts on it, and only this computer can reach it by default.
+  To connect a phone on an always-on host, turn on **Phone access** in **Settings → Computers**
+  and scan the pairing QR code from the mobile app
   ([details](./self-host-clients.md#desktop-this-computer-servers)).
 - **Existing instance**: connect to a Rakazo server you or your team already run. Enter its
   **Server address** and choose **Check connection**.
 
-To switch later, use **Change Rakazo Server…** in the app menu (Cmd+Shift+K, or Ctrl+Shift+K on
-Windows and Linux).
+To switch later, pick a previously used server in the app menu or use **Change Rakazo Server…**
+(Cmd+Shift+K, or Ctrl+Shift+K on Windows and Linux). Each server keeps its own sign-in.
 
 > [!NOTE]
 > A local server keeps running after you quit the app, so routines still run. Choose
@@ -50,6 +52,28 @@ Either way, the app asks **Allow bots to use this computer?** before access is g
 > [!WARNING]
 > With **Use this Mac**, bots can run commands without asking. Don't choose it for a server other
 > people use.
+
+## Route a bot’s browser through this computer
+
+In the desktop app, open the bot’s **Settings** and choose **Browser routing**. This option is
+available for a bot with **Own computer** in a private Space on an HTTPS server with paired
+devices. Confirm in the native prompt to route all public HTTPS sites through this computer, or
+optionally list specific website hostnames to limit routing.
+
+The bot and its browser still run on the bot’s computer. Public HTTPS sites on port 443 (or only
+the listed sites, if set) use the paired computer’s network connection when the computer is online
+at the start of a run and the browser image supports routing. Private and local network addresses
+are never routed through the paired computer. If the paired computer is unavailable at startup, the
+browser uses its usual cloud connection. On a self-hosted bot computer with an operator-configured
+browser proxy, the browser keeps using that proxy. Other traffic, including plain HTTP and WebRTC,
+can still use the bot computer’s network. Activity shows the selected browser route. If the
+connection drops mid-request, that request fails without being replayed through the cloud.
+
+**Use cloud only** in the bot’s browser routing settings turns it off, including from the web app.
+Changing the routing settings interrupts paired browsing for runs already in progress. Paired sites
+can also fail to load during manual takeover, while the run is paused.
+A paused run uses cloud routing when it resumes after you turn off desktop routing or replace the
+selected pairing.
 
 ## Updates
 
@@ -88,4 +112,6 @@ you are.
 - Esc in the message box: stop the bot's reply.
 - Typing anywhere outside a text field starts a message.
 
-The dock icon shows a badge count of unread chats.
+The dock icon shows a badge count of unread chats. The tray icon also shows unread chats and
+includes **Quick Ask** to bring Rakazo forward and focus the composer. On macOS, the menu bar lists
+up to five recently active bots and a **Settings…** (`⌘,`) item.

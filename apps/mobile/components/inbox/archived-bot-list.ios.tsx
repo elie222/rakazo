@@ -30,6 +30,10 @@ export function ArchivedBotList({
   bots,
   groups,
   pending,
+  isDeleting,
+  deleteConfirmationPending,
+  isBotRestoreBlocked,
+  isGroupRestoreBlocked,
   onOpen,
   onRestore,
   onDelete,
@@ -49,7 +53,10 @@ export function ArchivedBotList({
         <Button
           label={t`Restore`}
           systemImage="arrow.uturn.backward"
-          modifiers={swipe ? swipeTint : undefined}
+          modifiers={[
+            ...(swipe ? swipeTint : []),
+            ...(isBotRestoreBlocked?.(bot) ? [disabled(true)] : []),
+          ]}
           onPress={() => onRestore(bot)}
         />
         <Button
@@ -58,7 +65,10 @@ export function ArchivedBotList({
           // The swipe button is red by its tint, not the destructive role: SwiftUI removes a row
           // as soon as a destructive swipe button is tapped, even when the confirmation is cancelled.
           role={swipe ? undefined : "destructive"}
-          modifiers={swipe ? swipeDeleteTint : undefined}
+          modifiers={[
+            ...(swipe ? swipeDeleteTint : []),
+            ...(deleteConfirmationPending ? [disabled(true)] : []),
+          ]}
           onPress={() => onDelete(bot)}
         />
       </>
@@ -79,7 +89,10 @@ export function ArchivedBotList({
       <Section modifiers={edges.modifiers} header={edges.header} footer={edges.footer}>
         <List.ForEach>
           {bots.map((bot) => (
-            <SwipeActions key={bot.id} modifiers={[disabled(pending)]}>
+            <SwipeActions
+              key={bot.id}
+              modifiers={[disabled(pending || isDeleting?.(bot.id) === true)]}
+            >
               <ContextMenu modifiers={[contentShape(shapes.rectangle())]}>
                 <ContextMenu.Trigger>
                   <Button onPress={() => onOpen(bot)} modifiers={[buttonStyle("plain")]}>
@@ -101,7 +114,10 @@ export function ArchivedBotList({
             </SwipeActions>
           ))}
           {groups.map((group) => (
-            <SwipeActions key={`group-${group.id}`} modifiers={[disabled(pending)]}>
+            <SwipeActions
+              key={`group-${group.id}`}
+              modifiers={[disabled(pending || isGroupRestoreBlocked?.(group) === true)]}
+            >
               <ContextMenu modifiers={[contentShape(shapes.rectangle())]}>
                 <ContextMenu.Trigger>
                   <HStack

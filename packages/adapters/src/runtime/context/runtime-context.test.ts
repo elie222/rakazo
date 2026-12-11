@@ -4,7 +4,12 @@ import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { toHistory } from "../pi/pi-runtime-history.js";
-import { ContextBudgetError, ContextCacheTracker } from "./context-selection.js";
+import {
+  ContextBudgetError,
+  ContextCacheTracker,
+  estimateContextTokens,
+  providerContextPrefix,
+} from "./context-selection.js";
 import { createRuntimeContextPolicy } from "./runtime-context.js";
 
 const OFFERED = new Set(["shell", "SLACK_FIND_CHANNELS", "read_file"]);
@@ -94,8 +99,8 @@ function connectorPages() {
 }
 
 describe("runtime context policy", () => {
-  it.each([200_000, 80_000])(
-    "retains connector pages newest-first within a %i context budget",
+  it.each([1_000_000, 200_000, 80_000])(
+    "keeps used connector pages whole newest-first, within the cap, at a %i window",
     (contextWindow) => {
       const { request, context, bodies } = connectorPages();
       const policy = createRuntimeContextPolicy({ ...request, contextStrategy: "retrieval" });
@@ -110,17 +115,13 @@ describe("runtime context policy", () => {
           JSON.stringify(message.content) ===
           JSON.stringify([{ type: "text", text: bodies[index] }]),
       );
-      if (contextWindow === 200_000) expect(whole).toEqual(bodies.map(() => true));
-      else {
-        const firstWhole = whole.indexOf(true);
-        expect(firstWhole).toBeGreaterThan(0);
-        expect(firstWhole).toBeLessThan(10);
-        expect(whole).toEqual(whole.map((_, index) => index >= firstWhole));
-        for (const page of pages.slice(0, firstWhole))
-          expect(JSON.stringify(page.content)).toContain(
-            "Earlier result shortened after you read it",
-          );
-      }
+      const firstWhole = whole.indexOf(true);
+      expect(firstWhole).toBeGreaterThan(0);
+      expect(whole).toEqual(whole.map((_, index) => index >= firstWhole));
+      for (const page of pages.slice(0, firstWhole))
+        expect(JSON.stringify(page.content)).toContain(
+          "Earlier result shortened after you read it",
+        );
       expect(policy.getDecision()!.estimatedInputTokens).toBeLessThanOrEqual(contextWindow - 4096);
     },
   );
@@ -679,6 +680,28 @@ describe("runtime context policy", () => {
     expect(prepared.messages.length).toBeLessThan(context.messages.length);
     expect(prepared.messages.at(-1)).toEqual(context.messages.at(-1));
   });
+  it("keeps the bounded routine history when it fits the model window", () => {
+    const { request, context } = fixture(20);
+    const policy = createRuntimeContextPolicy({
+      ...request,
+      routineId: "routine",
+      recentRoutineHistory: true,
+      contextStrategy: "snapshots",
+    });
+    expect(policy.prepareContext(context, { ...model, contextWindow: 24000 }).messages).toEqual(
+      context.messages,
+    );
+  });
+  it("keeps navigation to older messages when an in-chat routine exceeds the window", () => {
+    const { request, context } = fixture();
+    const policy = createRuntimeContextPolicy({
+      ...request,
+      routineId: "routine",
+      contextStrategy: "snapshots",
+    });
+    const prepared = policy.prepareContext(context, { ...model, contextWindow: 12000 });
+    expect(prepared.messages[0]?.content).toContain("message message-21 at 2026-01-01T00:00:00Z");
+  });
   it("creates navigation snapshots from originals with IDs and dates without inference", () => {
     const { request, context } = fixture();
     const policy = createRuntimeContextPolicy({ ...request, contextStrategy: "snapshots" });
@@ -690,6 +713,100 @@ describe("runtime context policy", () => {
     expect(prepared.messages.at(-1)).toEqual(context.messages.at(-1));
     expect(policy.getDecision()!.estimatedInputTokens).toBeLessThan(32768);
   });
+  it("drops an optional reply when the opener would make a fitting user turn overflow", () => {
+    const { request, context } = fixture(0);
+    request.history = [{ role: "assistant", content: "OK" }];
+    request.prompt = "Current objective. ".repeat(800);
+    context.messages = [
+      ...toHistory(request.history, request.prompt),
+      { role: "user", content: request.prompt, timestamp: 100 },
+    ];
+    const transcript = providerContextPrefix(
+      context.systemPrompt!,
+      context.tools,
+      context.messages,
+    );
+    const maxTokens = 1024;
+    // The two messages fit exactly without the required opening turn.
+    const contextWindow =
+      maxTokens +
+      estimateContextTokens(transcript.systemPrompt) +
+      estimateContextTokens(transcript.tools) +
+      transcript.messages.reduce((tokens, message) => tokens + estimateContextTokens(message), 0);
+
+    const prepared = createRuntimeContextPolicy(request).prepareContext(context, {
+      ...model,
+      maxTokens,
+      contextWindow,
+    });
+
+    expect(prepared.messages).toEqual(context.messages.slice(-1));
+  });
+
+  it("keeps a fitting checkpoint catalog when its original history is unavailable", () => {
+    const { request, context } = fixture();
+    const snapshotRequest = { ...request, contextStrategy: "snapshots" as const };
+    const checkpoint = createRuntimeContextPolicy(snapshotRequest).prepareContext(context, model);
+    expect(checkpoint.messages[0]?.content).toContain("Historical navigation snapshots");
+
+    const resumed = createRuntimeContextPolicy({
+      ...snapshotRequest,
+      history: [],
+      turnCheckpoint: "fixture",
+    }).prepareContext(checkpoint, model);
+
+    expect(resumed.messages).toContainEqual(checkpoint.messages[0]);
+  });
+  it.each([false, true])(
+    "drops the navigation snapshot before cutting the newest tool result (resumed: %s)",
+    (resumed) => {
+      const { request, context } = fixture();
+      enableHistoryRetrieval(request);
+      const call = {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "capture", name: "capture", arguments: {} }],
+        timestamp: 101,
+      } as Message;
+      const result = {
+        role: "toolResult",
+        toolCallId: "capture",
+        toolName: "capture",
+        isError: false,
+        content: [
+          { type: "image", mimeType: "image/png", data: "Zml4dHVyZQ==" },
+          { type: "text", text: "Unread tool evidence. ".repeat(420) },
+        ],
+        timestamp: 102,
+      } as Message;
+      const policy = createRuntimeContextPolicy(
+        { ...request, contextStrategy: "snapshots" },
+        undefined,
+        { imageTokens: 3_900 },
+      );
+      const selectedModel = { ...model, contextWindow: 8_192, maxTokens: 1_024 };
+      const before = policy.prepareContext(context, selectedModel);
+      expect(before.messages[0]?.content).toContain("Historical navigation snapshots");
+
+      const activePolicy = resumed
+        ? createRuntimeContextPolicy(
+            { ...request, contextStrategy: "snapshots", turnCheckpoint: "fixture" },
+            undefined,
+            { imageTokens: 3_900 },
+          )
+        : policy;
+      const after = activePolicy.prepareContext(
+        { ...context, messages: [...(resumed ? before.messages : context.messages), call, result] },
+        selectedModel,
+      );
+
+      expect(after.messages).not.toContainEqual(
+        expect.objectContaining({
+          content: expect.stringContaining("Historical navigation snapshots"),
+        }),
+      );
+      expect(after.messages.slice(-3)).toEqual([context.messages.at(-1), call, result]);
+    },
+  );
   it("shows who spoke in navigation snapshots of a group thread", () => {
     const { request, context } = fixture();
     // Replayed as the new history shapes: another bot as a labelled user turn, own reply as assistant.

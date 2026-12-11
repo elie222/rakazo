@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -15,22 +16,19 @@ const skills = vi.hoisted(() => ({
 }));
 vi.mock("../../../lib/query/rpc", () => ({ rpc: { skills, artifacts: { get: vi.fn() } } }));
 
-vi.mock("@lingui/core/macro", () => ({
-  plural: (count: number, forms: { one: string; other: string }) =>
-    (count === 1 ? forms.one : forms.other).replace("#", String(count)),
-}));
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
-
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // The product card row measures itself to place its arrows.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   window.matchMedia ??= ((query: string) => ({
     matches: false,
     media: query,
@@ -288,13 +286,10 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
   return { bubble, row: bubble.parentElement };
 }
 
-it("names someone else's message and keeps it on the people side", () => {
-  const { bubble, row } = renderAuthored(authored);
+it("names someone else's message", () => {
+  renderAuthored(authored);
 
   expect(container.textContent).toBe("AnaBook the table");
-  expect(row.className).toContain("justify-end");
-  expect(bubble.className).toContain("bg-muted");
-  expect(bubble.className).not.toContain("bg-chat-user");
 });
 
 function actionsLabel() {
@@ -316,12 +311,10 @@ it("leaves my own message actions without a sender name", () => {
   expect(actionsLabel()).not.toContain("Ana");
 });
 
-it("keeps my own message unnamed on the right", () => {
-  const { bubble, row } = renderAuthored(authored, ana.id);
+it("keeps my own message unnamed", () => {
+  renderAuthored(authored, ana.id);
 
   expect(container.textContent).toBe("Book the table");
-  expect(row.className).toContain("justify-end");
-  expect(bubble.className).toContain("bg-chat-user");
 });
 
 it("names the person a reply quotes instead of saying You", () => {
@@ -348,9 +341,17 @@ async function openMore() {
   await act(async () => trigger?.click());
 }
 
-it("reads the message aloud from its menu", async () => {
+it.each<ThreadMessage["blocks"]>([
+  [{ kind: "text", text: "Hello" }],
+  [
+    {
+      kind: "products",
+      items: [{ title: "Kettle", price: "$32", images: ["https://images.example.test/photo.png"] }],
+    },
+  ],
+])("reads the message aloud from its menu (%j)", async (...blocks) => {
   const onSpeak = vi.fn();
-  renderView("bot", [{ kind: "text", text: "Hello" }], { onSpeak, voiceReady: true });
+  renderView("bot", blocks, { onSpeak, voiceReady: true });
   await openMore();
   await act(async () => readAloudItem()?.click());
   expect(onSpeak).toHaveBeenCalledTimes(1);

@@ -39,13 +39,14 @@ function executorFixture(
   };
   const prisma = {
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     user: {
       findUnique: vi.fn<
         (args: { select?: Record<string, boolean> }) => Promise<{ timezone: string } | null>
       >(async () => null),
     },
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
+    spacePolicy: { findUnique: async () => null },
     run: {
       findUnique: async () => run,
       findUniqueOrThrow: async () => run,
@@ -256,7 +257,7 @@ describe("Parallel through the ordinary bot caller", () => {
         expect(
           fixture.peer.requests.every(
             (request) =>
-              request.url === "https://search.parallel.ai/mcp" &&
+              request.url === "https://mcp.parallel.ai/mcp" &&
               request.headers.get("user-agent")?.startsWith("Rakazo/") &&
               !request.headers.has("authorization"),
           ),

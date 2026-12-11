@@ -20,32 +20,39 @@ export function stackStopAvailable(
   return mode === "new" || stackRunning;
 }
 
-export function quitAndStopBotsItem(input: {
-  mode: DesktopInstanceMode | null | undefined;
-  stackRunning: boolean;
+type QuitAndStopBots = {
   /** Deactivates local computer access and stops the stack. */
   stop: () => Promise<DesktopLocalStackState>;
   quit: () => void;
   rebuildMenu: () => void;
-}): MenuItemConstructorOptions {
+};
+
+/** A plain quit leaves the stack running (bots are always on); this is the explicit off switch. */
+export function quitAndStopBots(input: QuitAndStopBots): void {
+  const stopped = input.stop();
+  // Immediate rebuild: deactivating computer access changes other menu items.
+  input.rebuildMenu();
+  // A failed stop stays open so its error can be read and retried. A rejected stop is
+  // reported, so no caller ever leaks an unhandled rejection.
+  void stopped
+    .then((state) => {
+      if (state.phase !== "failed") input.quit();
+    })
+    .catch((error: unknown) => reportDesktopError(error, "desktop.menu"))
+    .finally(() => input.rebuildMenu());
+}
+
+export function quitAndStopBotsItem(
+  input: QuitAndStopBots & {
+    mode: DesktopInstanceMode | null | undefined;
+    stackRunning: boolean;
+  },
+): MenuItemConstructorOptions {
   return {
     id: "quit-and-stop-bots",
     label: t("Quit and Stop Bots"),
     visible: stackStopAvailable(input.mode, input.stackRunning),
-    // A plain quit leaves the stack running (bots are always on); this is the explicit off switch.
-    click: () => {
-      const stopped = input.stop();
-      // Immediate rebuild: deactivating computer access changes other menu items.
-      input.rebuildMenu();
-      // A failed stop stays open so its error can be read and retried. A rejected stop is
-      // reported, so the menu's click handler never leaks an unhandled rejection.
-      void stopped
-        .then((state) => {
-          if (state.phase !== "failed") input.quit();
-        })
-        .catch((error: unknown) => reportDesktopError(error, "desktop.menu"))
-        .finally(() => input.rebuildMenu());
-    },
+    click: () => quitAndStopBots(input),
   };
 }
 

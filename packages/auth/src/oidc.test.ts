@@ -1,4 +1,5 @@
 import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
+import { DESKTOP_SSO_RETURN_URL, EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
 import type * as Db from "@rakazo/db";
 import { recordSecurityEvent } from "@rakazo/db";
 import { memoryAdapter } from "better-auth/adapters/memory";
@@ -799,6 +800,121 @@ describe("OIDC callbacks", () => {
     const session = await request("/get-session", undefined, decodeURIComponent(signed));
     expect(session.status).toBe(200);
     expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+  });
+  describe("Exact alpha sign-in", () => {
+    const verifier = "exact-verifier-with-enough-entropy-for-the-test";
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+
+    async function exactReturn() {
+      setup();
+      const callback = await start(
+        undefined,
+        false,
+        `${EXACT_SIGN_IN_CALLBACK_URL}?${new URLSearchParams({ attempt: "a1", challenge })}`,
+      );
+      const returned = new URL((await request(callback)).headers.get("location")!);
+      cookies = "";
+      return returned;
+    }
+    const exchange = (code: string | null, proof = verifier) =>
+      request("/exact-sign-in/exchange", { code, verifier: proof });
+
+    it("returns only an attempt and a code, which its verifier exchanges once", async () => {
+      const returned = await exactReturn();
+      expect(returned.protocol).toBe("rakazo-exact:");
+      expect([...returned.searchParams.keys()].sort()).toEqual(["attempt", "code"]);
+      expect(returned.searchParams.get("attempt")).toBe("a1");
+      const code = returned.searchParams.get("code");
+      const first = await exchange(code);
+      expect(first.status).toBe(200);
+      const { token } = (await first.json()) as { token: string };
+      const session = await request("/get-session", undefined, token);
+      expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+      expect((await exchange(code)).status).toBe(400);
+    });
+    it("keeps fresh identity proof when Exact exchanges a Vault confirmation code", async () => {
+      setup();
+      await signIn();
+      const original = String(rows("session")[0]!.token);
+      cookies = "";
+      const callback = await start(
+        undefined,
+        false,
+        `rakazo-exact://vault-confirm?${new URLSearchParams({ attempt: "a1", challenge })}`,
+        true,
+        {},
+        { authorization: `Bearer ${signedBearer(original)}`, "x-skip-oauth-proxy": "true" },
+      );
+      const destination = new URL((await request(callback)).headers.get("location")!);
+      expect(destination.host).toBe("vault-confirm");
+      cookies = "";
+      const exchanged = await exchange(destination.searchParams.get("code"));
+      expect(exchanged.status).toBe(200);
+      const { token } = (await exchanged.json()) as { token: string };
+      expect(await (await request("/account-security", undefined, token)).json()).toMatchObject({
+        freshOidcAuth: true,
+      });
+    });
+
+    it("refuses a wrong verifier and spends the code", async () => {
+      const code = (await exactReturn()).searchParams.get("code");
+      expect((await exchange(code, "someone-elses-verifier")).status).toBe(400);
+      expect((await exchange(code)).status).toBe(400);
+    });
+    it("refuses an expired code", async () => {
+      const code = (await exactReturn()).searchParams.get("code");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 5 * 60_000 + 1);
+      expect((await exchange(code)).status).toBe(400);
+    });
+  });
+  describe("Desktop single sign-on return", () => {
+    const verifier = "desktop-verifier-with-enough-entropy-for-the-test";
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+
+    async function desktopReturn() {
+      setup();
+      const callback = await start(
+        undefined,
+        false,
+        `${DESKTOP_SSO_RETURN_URL}?${new URLSearchParams({ nonce: "n1", returnTo: `${origin}/app`, challenge })}`,
+      );
+      const returned = new URL((await request(callback)).headers.get("location")!);
+      cookies = "";
+      return returned;
+    }
+
+    it("returns the attempt and a code in place of the session cookie, which the verifier exchanges", async () => {
+      const returned = await desktopReturn();
+      expect(returned.protocol).toBe("rakazo:");
+      expect(returned.host).toBe("sso");
+      expect([...returned.searchParams.keys()].sort()).toEqual(["code", "nonce", "returnTo"]);
+      expect(returned.searchParams.get("returnTo")).toBe(`${origin}/app`);
+      const exchanged = await request("/exact-sign-in/exchange", {
+        code: returned.searchParams.get("code"),
+        verifier,
+      });
+      expect(exchanged.status).toBe(200);
+      const { token, setCookies } = (await exchanged.json()) as {
+        token: string;
+        setCookies: string[];
+      };
+      // Every cookie the sign-in set, so the app remembers the account as the server meant it to.
+      expect(
+        setCookies.some((cookie) => /^(?:__Secure-)?better-auth\.session_token=/.test(cookie)),
+      ).toBe(true);
+      expect(setCookies.some((cookie) => cookie.includes("_account-"))).toBe(true);
+      const session = await request("/get-session", undefined, token);
+      expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+    });
+    it("refuses a wrong verifier, so a return meant for the app signs nobody else in", async () => {
+      const code = (await desktopReturn()).searchParams.get("code");
+      const exchanged = await request("/exact-sign-in/exchange", {
+        code,
+        verifier: "someone-elses-verifier",
+      });
+      expect(exchanged.status).toBe(400);
+    });
   });
   it.each([
     "https://attacker.example.test/authorize",

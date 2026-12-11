@@ -25,7 +25,7 @@ import {
   voiceChatHoldsMessage,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
-import { Button, cn, Spinner } from "@rakazo/ui-web";
+import { Button, Spinner } from "@rakazo/ui-web";
 import { ArrowDown } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
@@ -62,6 +62,7 @@ import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
+import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
 import { useReplyAnnouncement } from "./use-reply-announcement";
@@ -120,6 +121,7 @@ export const Transcript = memo(function Transcript({
   onReleaseComputer,
   onOpenImportSetup,
   onOpenAgentImport,
+  onOpenApprovalSettings,
   rpc,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -180,6 +182,7 @@ export const Transcript = memo(function Transcript({
   ) => Promise<void>;
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
   onOpenAgentImport?: () => void;
+  onOpenApprovalSettings?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
 }) {
   const { t } = useLingui();
@@ -230,7 +233,14 @@ export const Transcript = memo(function Transcript({
     for (const message of messages) {
       for (const block of message.blocks) {
         if (block.kind !== "image") continue;
-        const image = { artifactId: block.artifactId, name: block.name, target: artifactTarget };
+        const image = {
+          artifactId: block.artifactId,
+          name: block.name,
+          mimeType: block.mimeType,
+          target: artifactTarget,
+          threadId: message.threadId,
+          messageId: message.id,
+        };
         const key = galleryImageKey(image);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -287,13 +297,25 @@ export const Transcript = memo(function Transcript({
     [onJumpToMessage],
   );
   const reactionView = useMemo(() => projectMessageReactions(pageView.visibleMessages), [pageView]);
-  const separateAnswers = useMemo(
-    () => separateAskAnswers(reactionView.visibleMessages),
-    [reactionView.visibleMessages],
-  );
-  const visibleReceipts = reactionView.visibleMessages.filter((message) =>
-    messageHasVisibleBlocks(message.blocks, showToolActivity),
-  );
+  const committedSeparateAnswers = useRef<ReturnType<typeof separateAskAnswers>>(new Map());
+  const separateAnswers = useMemo(() => {
+    const next = separateAskAnswers(reactionView.visibleMessages);
+    const prev = committedSeparateAnswers.current;
+    for (const [id, blocks] of next) {
+      const prior = prev.get(id);
+      if (prior && prior.size === blocks.size && [...blocks].every((b) => prior.has(b))) {
+        next.set(id, prior);
+      }
+    }
+    return next;
+  }, [reactionView.visibleMessages]);
+  useLayoutEffect(() => {
+    committedSeparateAnswers.current = separateAnswers;
+  }, [separateAnswers]);
+  // A reply made only of quotes has no blocks of its own to show.
+  const shown = (message: ThreadMessage) =>
+    messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
+  const visibleReceipts = reactionView.visibleMessages.filter(shown);
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
@@ -307,8 +329,7 @@ export const Transcript = memo(function Transcript({
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
   const items = groupVoiceChats(reactionView.visibleMessages).filter(
-    (item) =>
-      item.kind === "voiceChat" || messageHasVisibleBlocks(item.message.blocks, showToolActivity),
+    (item) => item.kind === "voiceChat" || shown(item.message),
   );
   const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
@@ -341,8 +362,9 @@ export const Transcript = memo(function Transcript({
     ) {
       return false;
     }
-    onQuote(quoteDraft.message, quoteDraft.text);
+    // Clear the selection first: onQuote focuses the composer, and clearing afterwards drops its caret.
     selection.removeAllRanges();
+    onQuote(quoteDraft.message, quoteDraft.text);
     setQuoteDraft(null);
     return true;
   }, [onQuote, quoteDraft]);
@@ -543,20 +565,32 @@ export const Transcript = memo(function Transcript({
     snapToEnd();
   }, [followRequest, messages, snapToEnd]);
 
+  const scrollPaddingTopRef = useRef<{
+    element: HTMLDivElement;
+    width: number;
+    value: number;
+  } | null>(null);
   useLayoutEffect(() => {
     const element = scrollRef.current;
     const replyRow =
       element && following.current
         ? firstReplyRow(element, messages, messagesBeforeReply.current)
         : null;
+    let scrollPaddingTop = 0;
+    if (element && replyRow) {
+      const width = element.clientWidth;
+      if (
+        scrollPaddingTopRef.current?.element === element &&
+        scrollPaddingTopRef.current.width === width
+      ) {
+        scrollPaddingTop = scrollPaddingTopRef.current.value;
+      } else {
+        scrollPaddingTop = Number.parseFloat(getComputedStyle(element).scrollPaddingTop) || 0;
+        scrollPaddingTopRef.current = { element, width, value: scrollPaddingTop };
+      }
+    }
     const replyTop =
-      element && replyRow
-        ? replyStartScrollTop(
-            element,
-            replyRow,
-            Number.parseFloat(getComputedStyle(element).scrollPaddingTop) || 0,
-          )
-        : null;
+      element && replyRow ? replyStartScrollTop(element, replyRow, scrollPaddingTop) : null;
     if (element && replyTop !== null) {
       // The reply no longer fits: hold its first line at the top and let the reader scroll on.
       following.current = false;
@@ -758,17 +792,22 @@ export const Transcript = memo(function Transcript({
                                   block.kind === "tool_question",
                               )
                             ? "relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
-                            : `relative ${
-                                message.blocks.some(
-                                  (block) =>
-                                    block.kind === "app_connect" ||
-                                    block.kind === "page" ||
-                                    block.kind === "computer" ||
-                                    block.kind === "routine_event",
-                                ) || pageView.pages.has(message.id)
-                                  ? "w-full"
-                                  : "w-fit"
-                              } min-w-0 ${bubbleFrameWidth(message.role)}`
+                            : // Product cards scroll across the transcript, wider than a bubble, but
+                              // still leave room for the actions beside them.
+                              message.blocks.some((block) => block.kind === "products")
+                              ? "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none"
+                              : `relative ${
+                                  message.blocks.some(
+                                    (block) =>
+                                      block.kind === "app_connect" ||
+                                      block.kind === "page" ||
+                                      block.kind === "computer" ||
+                                      block.kind === "phone_call" ||
+                                      block.kind === "routine_event",
+                                  ) || pageView.pages.has(message.id)
+                                    ? "w-full"
+                                    : "w-fit"
+                                } min-w-0 ${bubbleFrameWidth(message.role)}`
                       }
                     >
                       <MessageView
@@ -813,6 +852,7 @@ export const Transcript = memo(function Transcript({
                         onReleaseComputer={onReleaseComputer}
                         onOpenImportSetup={onOpenImportSetup}
                         onOpenAgentImport={onOpenAgentImport}
+                        onOpenApprovalSettings={onOpenApprovalSettings}
                         rpc={rpc}
                         showToolActivity={showToolActivity}
                         onReply={onReply}
@@ -821,24 +861,11 @@ export const Transcript = memo(function Transcript({
                       />
                     </div>
                   </div>
-                  {!peerReceipt && messageReactions ? (
-                    <div
-                      data-testid="message-reactions"
-                      className={cn(
-                        "mt-1 flex flex-wrap gap-1",
-                        message.role === "user" && "justify-end",
-                      )}
-                    >
-                      {[...messageReactions].map(([emoji, count]) => (
-                        <span
-                          key={emoji}
-                          className="rounded-full border border-border bg-muted px-2 py-0.5 text-label"
-                        >
-                          {emoji}
-                          {count > 1 ? ` ${count}` : ""}
-                        </span>
-                      ))}
-                    </div>
+                  {!peerReceipt ? (
+                    <MessageReactionChips
+                      reactions={messageReactions}
+                      align={message.role === "user" ? "end" : "start"}
+                    />
                   ) : null}
                 </div>
               </Fragment>

@@ -23,7 +23,7 @@ import {
   isSandboxGoneError,
   isSandboxNotFoundError,
   isSandboxUnsafeStopError,
-  SandboxUnsafeStopError,
+  pauseAfterUnsafeCommand,
   sandboxNotFoundError,
 } from "../../../computers/sandbox/sandbox-errors.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
@@ -426,7 +426,7 @@ async function runJob(
       throw translated;
     }
     // The process can start before its start result reaches us, leaving no job to kill.
-    return pauseAfterUnsafeCommand(pause, error);
+    return pauseAfterUnsafeCommand("instabox", pause, error);
   }
   if (signal?.aborted) {
     await confirmJobStopped(job, pause);
@@ -465,22 +465,7 @@ async function confirmJobStopped(job: InstaboxJob, pause: () => Promise<void>): 
     }
     if (attempt < 2) await delay(250 * 2 ** attempt);
   }
-  return pauseAfterUnsafeCommand(pause, cause);
-}
-
-async function pauseAfterUnsafeCommand(pause: () => Promise<void>, cause: unknown): Promise<never> {
-  try {
-    await pause();
-  } catch (pauseError) {
-    throw new SandboxUnsafeStopError(
-      "instabox command termination failed and the safety stop could not be completed; the computer may still be running",
-      new AggregateError([cause, pauseError]),
-    );
-  }
-  throw new SandboxUnsafeStopError(
-    "instabox computer was paused after command termination failed; the command may remain suspended",
-    cause,
-  );
+  return pauseAfterUnsafeCommand("instabox", pause, cause);
 }
 
 function commandResult(

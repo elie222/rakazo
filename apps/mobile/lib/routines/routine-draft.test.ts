@@ -17,6 +17,7 @@ const routine: Routine = {
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
+  eventFilters: {},
   modelProvider: null,
   modelId: null,
   thinkingLevel: null,
@@ -136,6 +137,7 @@ describe("routineSaveRequest", () => {
       ...routine,
       crons: [],
       webhookEnabled: true,
+      eventFilters: { webhook: { contains: ["invoice"] } },
       inChat: true,
       notify: false,
       modelProvider: "openai-compatible",
@@ -148,6 +150,7 @@ describe("routineSaveRequest", () => {
         active: false,
         crons: [],
         webhookEnabled: true,
+        eventFilters: { webhook: { contains: ["invoice"] } },
         inChat: true,
         notify: false,
       }),
@@ -160,6 +163,29 @@ describe("routineSaveRequest", () => {
     expect(routineSaveRequest(unhooked, null, "bot-1", "UTC", copy)).toEqual({ error: "trigger" });
     // A one-time routine is only set up from chat, so it has no copy.
     expect(routineCopy({ ...routine, crons: ["@once"] }, "Once (copy)")).toBeNull();
+  });
+
+  it("strips creator-only triggers when copying another member's scheduled routine", () => {
+    const shared: Routine = {
+      ...routine,
+      editable: false,
+      crons: ["0 9 * * *"],
+      webhookEnabled: true,
+      githubEnabled: true,
+      emailSenders: "owner",
+    };
+    const copy = routineCopy(shared, "Inbox (copy)")!;
+    expect(routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy)).toEqual({
+      create: expect.objectContaining({
+        name: "Inbox (copy)",
+        crons: ["0 9 * * *"],
+        webhookEnabled: false,
+        githubEnabled: false,
+      }),
+    });
+    expect(
+      routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy),
+    ).not.toHaveProperty("create.emailSenders");
   });
 
   it("creates a copy in the zone of the routine it copies, not the device's", () => {
@@ -209,6 +235,41 @@ describe("routineSaveRequest", () => {
         webhookEnabled: true,
       },
     });
+  });
+
+  it("creates a routine whose only trigger is a chat app added here", () => {
+    const draft = {
+      ...emptyRoutineDraft(),
+      name: "Standup",
+      prompt: "Reply.",
+      messageProvider: "teams",
+    };
+    expect(routineDraftChanged({ ...emptyRoutineDraft(), messageProvider: "teams" }, null)).toBe(
+      true,
+    );
+    expect(routineSaveRequest(draft, null, "bot-1", "UTC")).toEqual({
+      create: {
+        botId: "bot-1",
+        name: "Standup",
+        prompt: "Reply.",
+        crons: [],
+        timezone: "UTC",
+        active: true,
+        notify: true,
+        messageProvider: "teams",
+      },
+    });
+  });
+
+  it("adds a chat app trigger to a routine and removes it again", () => {
+    const opened = draftFromRoutine(routine);
+    expect(
+      routineSaveRequest({ ...opened, messageProvider: "slack" }, routine, "bot-1", "UTC"),
+    ).toEqual({ update: { routineId: "routine-1", messageProvider: "slack" } });
+    const chatted = { ...routine, messageProvider: "slack" };
+    expect(
+      routineSaveRequest({ ...opened, messageProvider: null }, chatted, "bot-1", "UTC"),
+    ).toEqual({ update: { routineId: "routine-1", messageProvider: null } });
   });
 
   it("asks for a name, an instruction and a trigger before saving", () => {
@@ -314,5 +375,21 @@ describe("routineDraftChanged", () => {
   it("counts a new routine as changed once anything is filled in", () => {
     expect(routineDraftChanged(emptyRoutineDraft(), null)).toBe(false);
     expect(routineDraftChanged({ ...emptyRoutineDraft(), prompt: "Go." }, null)).toBe(true);
+  });
+});
+
+describe("chat app swaps", () => {
+  it("drops a copied chat condition when the copy starts from another app", () => {
+    const chatted: Routine = {
+      ...routine,
+      messageProvider: "slack",
+      eventFilters: { chat: { where: { from: ["U123"] } } },
+    };
+    const copied = { ...draftFromRoutine(chatted), messageProvider: "teams" };
+    const request = routineSaveRequest(copied, null, "bot-1", "UTC", chatted);
+    expect(request).toMatchObject({ create: { messageProvider: "teams" } });
+    expect("create" in request && request.create.eventFilters).toEqual({});
+    const kept = routineSaveRequest(draftFromRoutine(chatted), null, "bot-1", "UTC", chatted);
+    expect(kept).toMatchObject({ create: { eventFilters: chatted.eventFilters } });
   });
 });

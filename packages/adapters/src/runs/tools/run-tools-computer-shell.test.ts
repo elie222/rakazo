@@ -1,4 +1,5 @@
 import type { ProcessEvent } from "@rakazo/adapter-kit";
+import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
@@ -41,6 +42,7 @@ function setup(stream: AsyncIterable<ProcessEvent>) {
     thread: { id: "thread-1" },
     context: {},
     secrets: ["hunter2"],
+    providers: {},
     tools: { offered: [{ name: "shell" }, { name: "browser_snapshot" }] },
     computer: {
       mode: "personal",
@@ -124,6 +126,20 @@ describe("shell Activity events", () => {
     await expect(shell(ctx, call)).resolves.toMatchObject({
       code: 1,
       notice: expect.stringContaining("Call browser_snapshot to open it"),
+    });
+  });
+
+  it("names the bot's home when the command's working directory does not exist", async () => {
+    // biome-ignore lint/correctness/useYield: the computer refuses before any output.
+    async function* stream(): AsyncGenerator<ProcessEvent> {
+      throw new SandboxCwdMissingError("/home/user/workspace");
+    }
+    const { ctx, call } = setup(stream());
+    (call.args as Record<string, unknown>).cwd = "/tmp/build";
+    await expect(shell(ctx, call)).resolves.toEqual({
+      error: expect.stringMatching(
+        /cwd \/tmp\/build is not an existing directory inside your home \(\/home\/user\/workspace\)/,
+      ),
     });
   });
 });

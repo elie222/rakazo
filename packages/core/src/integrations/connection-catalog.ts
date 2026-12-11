@@ -66,6 +66,7 @@ export function catalogWithOrganizationConnections(
         connected: false,
         noAuth: false,
         logo: null,
+        ...(row.chatApp && { chatApp: true }),
       };
       const key = catalogItemKey({ ...item, slug: item.slug.toLowerCase() });
       if (known.has(key)) return [];
@@ -240,4 +241,75 @@ export async function waitForSignIn<Row extends { status: string }>(
 /** The server's NOT_FOUND code, not any 404 a proxy or an older server might send. */
 function isNotFound(error: unknown) {
   return (error as { code?: unknown } | null)?.code === "NOT_FOUND";
+}
+
+type DeviceFlowPollResult =
+  | { status: "pending" }
+  | { status: "slow_down"; interval?: number }
+  | { status: "expired" }
+  | { status: "denied" }
+  | { status: "connected" };
+
+/**
+ * Poll an RFC 8628 device authorization session until it connects, expires, is denied, or is
+ * aborted. Respects the server's polling interval (and `slow_down` back-off) and checks once
+ * when `whenBack` signals the user returned from the browser.
+ */
+export async function waitForDeviceFlow<Result extends DeviceFlowPollResult>(
+  sessionToken: string,
+  poll: (input: { sessionToken: string }) => Promise<Result>,
+  options: {
+    signal: AbortSignal;
+    intervalSeconds: number;
+    expiresInSeconds: number;
+    whenBack: (read: () => void) => () => void;
+  },
+): Promise<
+  | { status: "connected"; result: Extract<Result, { status: "connected" }> }
+  | { status: "expired" | "denied" | "aborted" }
+> {
+  let intervalMs = Math.max(5_000, options.intervalSeconds * 1000);
+  const deadline = Date.now() + Math.max(30, options.expiresInSeconds) * 1000;
+  let wakeWait: (() => void) | null = null;
+  const stopBack = options.whenBack(() => wakeWait?.());
+  try {
+    while (!options.signal.aborted && Date.now() < deadline) {
+      await new Promise<void>((resolve) => {
+        if (options.signal.aborted) {
+          resolve();
+          return;
+        }
+        const onWake = () => {
+          clearTimeout(timer);
+          options.signal.removeEventListener("abort", onWake);
+          wakeWait = null;
+          resolve();
+        };
+        const timer = setTimeout(onWake, intervalMs);
+        wakeWait = onWake;
+        options.signal.addEventListener("abort", onWake, { once: true });
+      });
+      if (options.signal.aborted) return { status: "aborted" };
+      let res: Result;
+      try {
+        res = await poll({ sessionToken });
+      } catch {
+        continue;
+      }
+      if (options.signal.aborted) return { status: "aborted" };
+      if (res.status === "connected") {
+        return { status: "connected", result: res as Extract<Result, { status: "connected" }> };
+      }
+      if (res.status === "expired" || res.status === "denied") {
+        return { status: res.status };
+      }
+      if (res.status === "slow_down") {
+        intervalMs = res.interval ? Math.max(intervalMs, res.interval * 1000) : intervalMs + 5_000;
+      }
+    }
+    return options.signal.aborted ? { status: "aborted" } : { status: "expired" };
+  } finally {
+    wakeWait = null;
+    stopBack();
+  }
 }

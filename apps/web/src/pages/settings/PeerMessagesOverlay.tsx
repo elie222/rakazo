@@ -20,6 +20,7 @@ import { useQuery } from "@tanstack/react-query";
 import { XIcon } from "lucide-react";
 import { useCallback, useMemo, useRef } from "react";
 import { ArtifactFileCard } from "../../components/messages/ArtifactFileCard";
+import { Notice } from "../../components/Notice";
 import { PageBlockCard } from "../../components/pages/PageBlockCard";
 import { WindowChrome } from "../../components/WindowChrome";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../lib/chat/transcript-layout";
@@ -28,6 +29,7 @@ import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { ArtifactImage, ChartBlockView } from "../shell/chat/message-cards";
+import { ProductsBlockView } from "../shell/chat/products-block";
 
 /**
  * Full-screen view-only transcript of a bot-to-bot exchange.
@@ -142,23 +144,20 @@ export function PeerMessagesOverlay({
           </DialogTitle>
           <DialogClose
             aria-label={t`Close`}
-            render={
-              <Button variant="ghost" size="icon-sm" className="app-no-drag justify-self-end" />
-            }
+            render={<Button variant="ghost" size="icon" className="app-no-drag justify-self-end" />}
           >
             <XIcon />
           </DialogClose>
         </div>
 
         {history.data !== undefined && history.isError && !history.isFetching ? (
-          <div
-            role="alert"
-            className="flex items-center justify-center gap-2 px-4 pt-3 text-body-sm text-destructive"
-          >
-            <Trans>Could not load this chat.</Trans>
-            <Button variant="link" size="xs" onClick={() => void history.refetch()}>
-              <Trans>Retry now</Trans>
-            </Button>
+          <div className="px-4 pt-3">
+            <Notice tone="error">
+              <Trans>Could not load this chat.</Trans>{" "}
+              <Button variant="link" size="xs" onClick={() => void history.refetch()}>
+                <Trans>Retry now</Trans>
+              </Button>
+            </Notice>
           </div>
         ) : null}
         {!historyReady ? (
@@ -169,7 +168,7 @@ export function PeerMessagesOverlay({
           <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
             <div className="flex flex-col items-center gap-3">
               <Trans>Could not load this chat.</Trans>
-              <Button variant="outline" size="sm" onClick={() => void history.refetch()}>
+              <Button variant="secondary" size="sm" onClick={() => void history.refetch()}>
                 <Trans>Retry now</Trans>
               </Button>
             </div>
@@ -195,7 +194,7 @@ export function PeerMessagesOverlay({
                   className={`flex ${sent ? "justify-end" : "justify-start"}`}
                 >
                   <div
-                    className={`${peerMessage.blocks?.some((block) => block.kind === "page" || block.kind === "chart") ? "w-[552px]" : ""} max-w-[80%] rounded-2xl px-4 py-2.5 ${
+                    className={`${peerMessage.blocks?.some((block) => block.kind === "page" || block.kind === "chart" || block.kind === "products") ? "w-[552px]" : ""} max-w-[80%] rounded-2xl px-4 py-2.5 ${
                       sent ? "bg-accent" : "bg-muted"
                     }`}
                   >
@@ -232,6 +231,8 @@ export function PeerMessagesOverlay({
                             spec={block.spec}
                             data={block.data}
                           />
+                        ) : block.kind === "products" ? (
+                          <ProductsBlockView key={index} items={block.items} />
                         ) : block.kind === "page" ? (
                           <PageBlockCard
                             key={index}

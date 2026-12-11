@@ -39,8 +39,30 @@ function associatedRpIds(): string[] {
 /** Native association alone does not bind a server-supplied challenge to the API host. */
 function serverMatchesRp(apiBase: string, rpId: string | undefined | null): boolean {
   if (!rpId || !associatedRpIds().includes(rpId.toLowerCase())) return false;
-  const server = new URL(apiBase);
-  return server.protocol === "https:" && hostMatchesPasskeyRpId(server.hostname, rpId);
+  return httpsHostMatchesRp(apiBase, rpId);
+}
+
+function httpsHostMatchesRp(url: string, rpId: string | undefined | null): boolean {
+  if (!rpId) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  return parsed.protocol === "https:" && hostMatchesPasskeyRpId(parsed.hostname, rpId);
+}
+
+function browserPasskeyUrl(
+  apiBase: string,
+  capabilities: Pick<AuthCapabilities, "passkeyRpId" | "passkeySignInUrl"> | null | undefined,
+): string | null {
+  const rpId = capabilities?.passkeyRpId;
+  const signInUrl = capabilities?.passkeySignInUrl;
+  if (!signInUrl || !httpsHostMatchesRp(apiBase, rpId) || !httpsHostMatchesRp(signInUrl, rpId)) {
+    return null;
+  }
+  return signInUrl;
 }
 
 /**
@@ -55,6 +77,20 @@ export async function passkeysAvailable(
   const platform = Platform.OS === "ios" ? "ios" : Platform.OS === "android" ? "android" : null;
   if (!platform || capabilities?.nativePasskeys?.[platform] !== true) return false;
   return (await loadNative()) !== null;
+}
+
+/**
+ * Sign-in uses native passkeys when this binary is associated with the server, and falls back
+ * to an auth browser session on other HTTPS servers (such as custom servers) that support it.
+ */
+export async function passkeySignInAvailable(
+  capabilities:
+    | Pick<AuthCapabilities, "passkeyRpId" | "nativePasskeys" | "passkeySignInUrl">
+    | null
+    | undefined,
+): Promise<boolean> {
+  if (await passkeysAvailable(capabilities)) return true;
+  return browserPasskeyUrl(currentApiBase(), capabilities) !== null;
 }
 
 /** A dismissed native sheet resolves to null or rejects with a cancellation, never an error to show. */
@@ -114,10 +150,92 @@ async function exclusive<T>(run: () => Promise<T>, idle: T): Promise<T> {
   }
 }
 
+const MOBILE_SIGN_IN_CALLBACK = "rakazo://sign-in";
+
+async function savePasskeySession(
+  flow: ReturnType<typeof captureFlow>,
+  token: string,
+): Promise<boolean> {
+  if (!token) throw new Error(t`Sign-in did not return a session`);
+  flow.requireCurrent();
+  try {
+    if (!(await clearSpace()))
+      throw new Error(t`Could not save your sign-in on this device. Try again.`);
+    return await replaceSessionTokenIfCurrent(flow.generation, token);
+  } catch (error) {
+    throw new Error(sessionSaveErrorText(error));
+  }
+}
+
+async function signInWithBrowserPasskey(
+  flow: ReturnType<typeof captureFlow>,
+  rpId: string,
+): Promise<boolean> {
+  const start = await fetchMobileJson<{ url?: string; verifier?: string }>(
+    `${flow.apiBase}/api/auth/mobile-passkey/start`,
+    { ...WITHOUT_COOKIE_JAR, method: "POST", headers: { origin: "rakazo://" } },
+    {},
+  );
+  if (
+    !start.response.ok ||
+    start.invalidJson ||
+    typeof start.body.url !== "string" ||
+    typeof start.body.verifier !== "string" ||
+    !start.body.verifier
+  ) {
+    throw new Error(passkeyErrorText(start.response.status, start.body, start.invalidJson));
+  }
+  if (!httpsHostMatchesRp(start.body.url, rpId)) throw new Error(t`Could not continue`);
+  const { openAuthSessionAsync } = await import("expo-web-browser").catch(() => {
+    throw new Error(t`Could not continue`);
+  });
+  const result = await openAuthSessionAsync(start.body.url, MOBILE_SIGN_IN_CALLBACK, {
+    preferEphemeralSession: true,
+  });
+  if (result.type !== "success") return false;
+  const callback = new URL(result.url);
+  if (
+    callback.protocol !== "rakazo:" ||
+    callback.host !== "sign-in" ||
+    (callback.pathname && callback.pathname !== "/")
+  ) {
+    throw new Error(t`Could not continue`);
+  }
+  const code = callback.searchParams.get("code");
+  if (!code) throw new Error(t`Could not continue`);
+  flow.requireCurrent();
+  const { response, body, invalidJson } = await fetchMobileJson<{ token?: string }>(
+    `${flow.apiBase}/api/auth/mobile-passkey/exchange`,
+    {
+      ...WITHOUT_COOKIE_JAR,
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "rakazo://" },
+      body: JSON.stringify({ code, verifier: start.body.verifier }),
+    },
+    {},
+  );
+  if (!response.ok || invalidJson)
+    throw new Error(passkeyErrorText(response.status, body, invalidJson));
+  return savePasskeySession(flow, typeof body.token === "string" ? body.token : "");
+}
+
 /** Signs in with a passkey. Resolves false when the person dismisses the system sheet. */
-export function signInWithPasskey(): Promise<boolean> {
+export function signInWithPasskey(
+  capabilities?: Pick<
+    AuthCapabilities,
+    "passkeyRpId" | "nativePasskeys" | "passkeySignInUrl"
+  > | null,
+): Promise<boolean> {
   return exclusive(async () => {
     const flow = captureFlow();
+    if (
+      capabilities &&
+      !(await passkeysAvailable(capabilities)) &&
+      browserPasskeyUrl(flow.apiBase, capabilities) &&
+      capabilities.passkeyRpId
+    ) {
+      return signInWithBrowserPasskey(flow, capabilities.passkeyRpId);
+    }
     const passkeys = await loadNative();
     if (!passkeys) throw new Error(t`Could not continue`);
     const options = await fetchMobileJson<RequestOptions>(
@@ -150,16 +268,7 @@ export function signInWithPasskey(): Promise<boolean> {
     );
     if (!response.ok || invalidJson)
       throw new Error(passkeyErrorText(response.status, body, invalidJson));
-    const token = tokenFromAuthResponse(response, body);
-    if (!token) throw new Error(t`Sign-in did not return a session`);
-    flow.requireCurrent();
-    try {
-      if (!(await clearSpace()))
-        throw new Error(t`Could not save your sign-in on this device. Try again.`);
-      return await replaceSessionTokenIfCurrent(flow.generation, token);
-    } catch (error) {
-      throw new Error(sessionSaveErrorText(error));
-    }
+    return savePasskeySession(flow, tokenFromAuthResponse(response, body));
   }, false);
 }
 

@@ -6,30 +6,35 @@ import type {
   AutoReviewProvider,
   BrowserProvider,
   ConnectorProvider,
+  CredentialProxyProvider,
   JobPublisher,
   ManagedConnectorProvider,
   MediaGenerationProvider,
   MemoryStore,
+  MessagingSurface,
   NotificationProvider,
   PaidServiceProvider,
   PaymentWalletProvider,
+  ProductAnalytics,
   RealtimeFanout,
   SandboxProvider,
   SecretStore,
   TransactionalEmailProvider,
   WebProvider,
 } from "@rakazo/adapter-kit";
-import type { LabFeature } from "@rakazo/contracts";
+import type { LabFeature, McpSourcePreset } from "@rakazo/contracts";
 import type { PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
 import type {
   CloudAgentConnection,
   UserCloudAgents,
 } from "../../cloud-agents/cloud-agent-factory.js";
+import type { BrowserEgressRouteIssuer } from "../../computers/browser-egress-run.js";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
+import type { McpEventClient } from "../../mcp/events/event-client.js";
 import type { RemoteTransportDependencies } from "../../mcp/remote-mcp.js";
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
-import type { RoutineMcpEvents } from "../../routines/routine-mcp-watch.js";
+import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
 import type { CodexLiveCatalog } from "../../runtime/pi/models/pi-codex-catalog.js";
 import type { TicketChangeNotifier } from "../../tasks/ticket-changes.js";
 
@@ -48,14 +53,21 @@ export interface ExecutorDeps {
   home: AgentHomeStore;
   artifacts?: ArtifactStore;
   connector?: ConnectorProvider;
-  mcpEvents?: RoutineMcpEvents;
+  mcpEvents?: Pick<
+    McpEventClient,
+    "poll" | "stillAuthorized" | "servers" | "types" | "schema" | "validate"
+  >;
   connectors?: {
     managed(id: string): ManagedConnectorProvider | undefined;
     managedProviders?(): ManagedConnectorProvider[];
   };
+  /** Built-in MCP presets this deployment can connect, offered alongside managed app catalogs. */
+  mcpSourcePresets?: () => Promise<McpSourcePreset[]>;
   secrets: string[];
   secretStore: SecretStore;
   billingEnabled?: boolean;
+  /** Measures when a run first spends an own-key plan's credit grant. */
+  analytics?: ProductAnalytics;
   deploymentModelKey?: string;
   /** The deployment default model can run; see resolveDeploymentModel. */
   deploymentModelConfigured?: boolean;
@@ -67,6 +79,8 @@ export interface ExecutorDeps {
   /** Labs features this deployment turns on for every account. */
   deploymentLabs?: readonly LabFeature[];
   phoneCallsEnabled?: boolean;
+  /** Calls a bot places to phone numbers; absent where telephony is not configured. */
+  phoneCalls?: PhoneCallService;
   /** The domain bot email addresses are on; absent when this server receives no email. */
   inboundEmailDomain?: string;
   /** Sends a bot's email from its own address; absent when this server sends no email. */
@@ -75,9 +89,18 @@ export interface ExecutorDeps {
   phoneCallRingSeconds?: number;
   /** Messaging surface; absent means zero identity queries and no chat prompts. */
   messaging?: {
-    hasIdentity(botId: string): Promise<boolean>;
+    /**
+     * Whether this chat reaches a chat app: a member's private chat their own link, a shared
+     * chat its owner's.
+     */
+    hasIdentity(
+      bot: { id: string; userId: string; conversationMode: string },
+      privateMemberUserId: string | null,
+    ): Promise<boolean>;
     /** Names of the chat apps people can connect on this deployment. */
     chatApps?(): string[];
+    /** The chat apps themselves, for the tools that act in a team chat conversation. */
+    surface?: MessagingSurface;
   };
   /** Sends what runs say to the chat apps their turns came from; absent without one. */
   messagingDelivery?: MessagingDelivery;
@@ -88,6 +111,7 @@ export interface ExecutorDeps {
   web?: WebProvider;
   mediaGeneration?: MediaGenerationProvider;
   paidServices?: PaidServiceProvider;
+  credentialProxy?: CredentialProxyProvider;
   /** Page browser (DOM refs) on the bot computer. Defaults to the sandbox live browser when supported. */
   browser?: BrowserProvider;
   secretHttp?: RemoteTransportDependencies;
@@ -108,6 +132,7 @@ export interface ExecutorDeps {
   codexCatalog?: CodexLiveCatalog;
   /** The run starter's connected desktop; absent never offers user_computer_shell. */
   userDevices?: UserDeviceGateway;
+  browserEgress?: BrowserEgressRouteIssuer;
   /** Aborts when this process's runs must stop: each hands itself back to start elsewhere. */
   shutdownSignal?: AbortSignal;
   /**

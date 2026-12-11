@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import type { ComponentProps, ReactNode } from "react";
+import { toast } from "@rakazo/ui-web";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
@@ -46,18 +47,12 @@ vi.mock("../../lib/query/rpc", () => {
     recheckSessionOnUnauthorized: () => undefined,
   };
 });
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({ variant: _variant, ...props }: ComponentProps<"button"> & { variant?: string }) => (
     <button type="button" {...props} />
   ),
   Spinner: () => null,
-}));
-vi.mock("../ai/primitives", () => ({
-  SuccessPop: ({ label }: { label: string }) => <span data-testid="success">{label}</span>,
+  toast: { success: vi.fn(), error: vi.fn() },
 }));
 
 import { AccountDataSettings } from "./AccountDataSettings";
@@ -154,8 +149,8 @@ it("uploads the chosen archive and refreshes spaces", async () => {
     body: file,
   });
   expect(onImported).toHaveBeenCalledTimes(1);
-  expect(container.querySelector('[data-testid="success"]')).not.toBeNull();
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(toast.success).toHaveBeenCalledWith("Imported");
+  expect(toast.error).not.toHaveBeenCalled();
 });
 
 it("reports a failed refresh after a successful import without failing it", async () => {
@@ -171,8 +166,8 @@ it("reports a failed refresh after a successful import without failing it", asyn
   await chooseFile(new File(["zip"], "rakazo-export.zip", { type: "application/zip" }));
 
   expect(reportClientError).toHaveBeenCalledWith(refreshError, "account.import.refresh");
-  expect(container.querySelector('[data-testid="success"]')).not.toBeNull();
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(toast.success).toHaveBeenCalledWith("Imported");
+  expect(toast.error).not.toHaveBeenCalled();
 });
 
 it("shows the server's message when the import is rejected", async () => {
@@ -187,9 +182,7 @@ it("shows the server's message when the import is rejected", async () => {
 
   await chooseFile(new File(["zip"], "rakazo-export.zip"));
 
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-    "This archive is from a newer version.",
-  );
+  expect(toast.error).toHaveBeenCalledWith("This archive is from a newer version.");
   expect(onImported).not.toHaveBeenCalled();
   expect(button("Import").disabled).toBe(false);
 });

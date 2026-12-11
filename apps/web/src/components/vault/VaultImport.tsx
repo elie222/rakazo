@@ -7,8 +7,9 @@ import type {
 } from "@rakazo/contracts";
 import { newVaultImportRows, vaultImportCounts, vaultImportProblems } from "@rakazo/contracts";
 import { vaultImportProblemLines, vaultImportText } from "@rakazo/i18n/vault";
-import { Button } from "@rakazo/ui-web";
+import { Button, FormActions } from "@rakazo/ui-web";
 import { useState } from "react";
+import { Notice } from "../Notice";
 import { SettingsPageHeader } from "../settings/SettingsPageHeader";
 
 /** The review of a CSV export read on this device, then what the import saved. */
@@ -58,7 +59,7 @@ export function VaultImportPage({
     <div data-testid="vault-import-page" className="space-y-4">
       <SettingsPageHeader title={t`Import CSV`} onBack={() => !busy && onBack()} />
       {"error" in csv ? (
-        <p className="text-body-sm text-destructive">{fileProblems[csv.error]}</p>
+        <Notice tone="error">{fileProblems[csv.error]}</Notice>
       ) : plan ? (
         <ul className="overflow-hidden rounded-xl bg-muted/50">
           {vaultImportCounts(csv.skipped, plan, result).map(([kind, count]) => (
@@ -91,11 +92,11 @@ export function VaultImportPage({
         <p className="text-body-sm text-muted-foreground">{botsNote}</p>
       ) : null}
       {error ? (
-        <p role="alert" className="whitespace-pre-line text-body-sm text-destructive">
+        <Notice tone="error" className="whitespace-pre-line">
           {error}
-        </p>
+        </Notice>
       ) : null}
-      <div className="flex justify-end">
+      <FormActions>
         {result || !plan ? (
           <Button size="sm" onClick={onBack}>
             <Trans>Done</Trans>
@@ -105,7 +106,7 @@ export function VaultImportPage({
             <Trans>Import</Trans>
           </Button>
         )}
-      </div>
+      </FormActions>
     </div>
   );
 }

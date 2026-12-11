@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { SandboxRateLimitError } from "@rakazo/adapter-kit";
+import { isTimeoutError } from "@rakazo/core";
 import { sandboxIdleMs } from "../../../computers/computer-idle.js";
 import type {
   CommandResult,
@@ -11,6 +12,7 @@ import { RemoteDesktopSandboxProvider } from "../../../computers/sandbox/remote-
 import {
   isSandboxGoneError,
   isSandboxUnsafeStopError,
+  pauseAfterUnsafeCommand,
   SandboxUnsafeStopError,
 } from "../../../computers/sandbox/sandbox-errors.js";
 import { NOVITA_COMPUTER_TEMPLATE } from "./novita-template.js";
@@ -115,7 +117,7 @@ export class NovitaSandboxProvider extends RemoteDesktopSandboxProvider {
       apiKey: options.apiKey,
       template: options.template?.trim() || NOVITA_COMPUTER_TEMPLATE,
       sdk: sdk ?? novitaSdk(options.apiKey, options.onUnsafeStop),
-      isTimeoutError: (error) => isNamed(error, "TimeoutError"),
+      isTimeoutError,
     });
   }
 }
@@ -307,7 +309,7 @@ async function runNovitaCommand(
   } catch (error) {
     // The process can start before its start event reaches us, leaving no PID to kill.
     if (isNamed(error, "CommandExitError")) throw error;
-    return pauseAfterUnsafeCommand(pause, error);
+    return pauseAfterUnsafeCommand("Novita", pause, error);
   }
   let abort!: () => void;
   const aborted = new Promise<never>((_resolve, reject) => {
@@ -340,24 +342,9 @@ async function runNovitaCommand(
         return { exitCode: 130, stdout: handle.stdout, stderr: "command aborted\n" };
       throw error;
     }
-    return pauseAfterUnsafeCommand(pause, killError);
+    return pauseAfterUnsafeCommand("Novita", pause, killError);
   } finally {
     signal?.removeEventListener("abort", abort);
     await handle.disconnect();
   }
-}
-
-async function pauseAfterUnsafeCommand(pause: () => Promise<void>, cause: unknown): Promise<never> {
-  try {
-    await pause();
-  } catch (pauseError) {
-    throw new SandboxUnsafeStopError(
-      "Novita command termination failed and the safety stop could not be completed; the computer may still be running",
-      new AggregateError([cause, pauseError]),
-    );
-  }
-  throw new SandboxUnsafeStopError(
-    "Novita computer was paused after command termination failed; the command may remain suspended",
-    cause,
-  );
 }

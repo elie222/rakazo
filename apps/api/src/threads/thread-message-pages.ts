@@ -1,15 +1,18 @@
 import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import { MessageBlock as MessageBlockSchema, peerReceiptMarksUnread } from "@rakazo/contracts";
 import {
+  BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   isBackgroundInputBlock,
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
+  isPeerReplyBlock,
+  peerReceiptHasFiles,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { loadMessageAuthors, storedMessageBlocks } from "@rakazo/db";
+import { loadMessageAuthors, storedMessageBlocks, storedReplyQuotes } from "@rakazo/db";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 
@@ -47,7 +50,6 @@ export async function loadMessagePage(
         where: { threadId, seq: { gte: minSeq, lte: maxSeq } },
         orderBy: { seq: "asc" },
         take: pageSize,
-        include: { replyTo: { select: replySelection } },
       });
       const truncated = rows.length >= pageSize;
       const coveredThroughSeq = truncated ? (rows[rows.length - 1]?.seq ?? maxSeq) : maxSeq;
@@ -72,7 +74,9 @@ export async function loadMessagePage(
   }
 
   let cursor = before;
+  const carriedReceipts: MessageRow[] = [];
   while (true) {
+    const remaining = pageSize - carriedReceipts.length;
     const rows = await prisma.message.findMany({
       where: {
         threadId,
@@ -80,43 +84,90 @@ export async function loadMessagePage(
       },
       orderBy: { seq: "desc" },
       take: pageSize + 1,
-      include: { replyTo: { select: replySelection } },
     });
     const hasOlder = rows.length > pageSize;
     const pageRows = rows.slice(0, pageSize).reverse();
     const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
-    // Web hides receipts client-side, so its receipt-only pages keep scanning.
-    // Mobile explicitly retains them and must receive each page for pagination.
-    const hasSubstantive = visibleRows.some(
+    const lastOrdinary = visibleRows.findLastIndex(
       (row) => !isPeerReceiptBlocks(storedMessageBlocks(row)),
     );
-    if (hasSubstantive || includePeerReceipts || !hasOlder || includePeerRuns) {
+    const keepPage = includePeerReceipts || includePeerRuns || !hasOlder || lastOrdinary >= 0;
+    // Carry saved updates and file deliveries across receipt-only pages without using the
+    // viewer's read state, which can change while the chat opens.
+    const eligible = keepPage
+      ? visibleRows
+      : visibleRows.filter((row) => {
+          const blocks = storedMessageBlocks(row);
+          return peerReceiptMarksUnread(blocks) || peerReceiptHasFiles(blocks);
+        });
+    const pageStart = Math.max(0, eligible.length - remaining);
+    // Include the latest ordinary reply and every receipt after it if carried receipts would
+    // push it out of view. The page can grow by at most the number of carried receipts.
+    const start = lastOrdinary < 0 ? pageStart : Math.min(pageStart, lastOrdinary);
+    const pageMessages = eligible.slice(start);
+    if (keepPage || pageMessages.length === remaining) {
+      const oldestConsumed = start > 0 ? pageMessages[0] : pageRows[0];
       return {
         threadId,
-        messages: await toThreadMessages(prisma, visibleRows),
-        olderCursor: hasOlder ? (pageRows[0]?.seq ?? null) : null,
+        messages: await toThreadMessages(prisma, [...pageMessages, ...carriedReceipts.reverse()]),
+        olderCursor: hasOlder || start > 0 ? (oldestConsumed?.seq ?? null) : null,
       };
     }
+    carriedReceipts.push(...pageMessages.reverse());
     cursor = pageRows[0]?.seq;
   }
+}
+
+/** The thread's messages with a card a waiting run still needs answered, oldest first. */
+export async function loadWaitingAskMessages(
+  prisma: PrismaClient,
+  threadId: string,
+): Promise<ThreadMessage[]> {
+  // A background helper's card sits under the message that started it, as the snapshot finds it.
+  const runs = await prisma.run.findMany({
+    where: {
+      status: "waiting_input",
+      OR: [{ threadId }, { trigger: BACKGROUND_HELPER_TRIGGER, sourceMessage: { threadId } }],
+    },
+    select: { id: true },
+  });
+  if (runs.length === 0) return [];
+  const rows = await prisma.message.findMany({
+    where: { threadId, role: "bot", runId: { in: runs.map((run) => run.id) } },
+    orderBy: { seq: "asc" },
+  });
+  return toThreadMessages(
+    prisma,
+    rows.filter((row) =>
+      storedMessageBlocks(row).some((block) => block.kind === "ask" && block.status !== "answered"),
+    ),
+  );
 }
 
 export async function loadAllMessages(
   prisma: PrismaClient,
   threadId: string,
   pageSize: number,
+  { includePeerRuns = true }: { includePeerRuns?: boolean } = {},
 ): Promise<ThreadMessage[]> {
   const pages: ThreadMessage[][] = [];
   let before: number | undefined;
   do {
-    const page = await loadMessagePage(prisma, threadId, before, pageSize, undefined, true);
+    const page = await loadMessagePage(
+      prisma,
+      threadId,
+      before,
+      pageSize,
+      undefined,
+      includePeerRuns,
+    );
     pages.push(page.messages);
     before = page.olderCursor ?? undefined;
   } while (before !== undefined);
   return pages.reverse().flat();
 }
 
-async function withoutPeerRunMessages<
+export async function withoutPeerRunMessages<
   T extends {
     id: string;
     runId: string | null;
@@ -146,18 +197,14 @@ async function withoutPeerRunMessages<
       return blocks.some(isBackgroundInputBlock);
     }
     if (!peerRunIds.has(row.runId)) return true;
-    // Keep peer receipts (chips), ask cards, and the bot's text, chart, page or attachment reply.
+    // Keep peer receipts (chips), ask cards, and the bot's reply content.
     return blocks.some(
       (block) =>
         block.kind === "bot_message_sent" ||
         block.kind === "bot_message_received" ||
         block.kind === "ask" ||
-        block.kind === "text" ||
-        block.kind === "chart" ||
-        block.kind === "app" ||
-        block.kind === "file" ||
-        block.kind === "image" ||
-        block.kind === "page",
+        isPeerReplyBlock(block) ||
+        block.kind === "app",
     );
   });
 }
@@ -210,12 +257,8 @@ export function shouldForwardPeerThreadEvent(event: {
         (block.kind === "bot_message_received" ||
           block.kind === "bot_message_sent" ||
           block.kind === "ask" ||
-          block.kind === "text" ||
-          block.kind === "chart" ||
-          block.kind === "app" ||
-          block.kind === "file" ||
-          block.kind === "image" ||
-          block.kind === "page"),
+          isPeerReplyBlock(block) ||
+          block.kind === "app"),
     )
   );
 }
@@ -256,6 +299,7 @@ type MessageRow = {
   authorUserId?: string | null;
   replyToMessageId: string | null;
   replyQuote: string | null;
+  replyQuotes?: Prisma.JsonValue;
   replyTo?: {
     threadId: string;
     role: string;
@@ -269,11 +313,33 @@ type MessageRow = {
 };
 
 async function toThreadMessages(prisma: MessageDb, rows: MessageRow[]): Promise<ThreadMessage[]> {
+  // Resolve same-page reply targets in memory and batch-fetch only off-page parents.
+  const rowsById = new Map<string, MessageRow>();
+  for (const row of rows) rowsById.set(row.id, row);
+  const missingReplyIds = new Set<string>();
+  for (const row of rows) {
+    if (row.replyTo !== undefined || !row.replyToMessageId) continue;
+    if (!rowsById.has(row.replyToMessageId)) missingReplyIds.add(row.replyToMessageId);
+  }
+  const fetchedParents = new Map<string, NonNullable<MessageRow["replyTo"]>>();
+  const firstRow = rows[0];
+  if (missingReplyIds.size > 0 && firstRow) {
+    const parents = await prisma.message.findMany({
+      where: { id: { in: [...missingReplyIds] }, threadId: firstRow.threadId },
+      select: { id: true, ...replySelection },
+    });
+    for (const parent of parents) fetchedParents.set(parent.id, parent);
+  }
+  const resolvedRows = rows.map((row) => {
+    if (row.replyTo !== undefined || !row.replyToMessageId) return row;
+    const parent = rowsById.get(row.replyToMessageId) ?? fetchedParents.get(row.replyToMessageId);
+    return parent ? { ...row, replyTo: parent } : row;
+  });
   const authors = await loadMessageAuthors(
     prisma,
-    rows.flatMap((row) => [row.authorUserId, row.replyTo?.authorUserId]),
+    resolvedRows.flatMap((row) => [row.authorUserId, row.replyTo?.authorUserId]),
   );
-  return rows.map((row) => toThreadMessage(row, authors));
+  return resolvedRows.map((row) => toThreadMessage(row, authors));
 }
 
 function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): ThreadMessage {
@@ -291,6 +357,7 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
         ? null
         : undefined;
   const author = row.authorUserId ? authors.get(row.authorUserId) : undefined;
+  const replyQuotes = storedReplyQuotes(row);
   return {
     id: row.id,
     threadId: row.threadId,
@@ -301,6 +368,7 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
     ...(author ? { author } : {}),
     replyToMessageId: row.replyToMessageId ?? undefined,
     replyQuote: row.replyQuote ?? undefined,
+    ...(replyQuotes.length ? { replyQuotes } : {}),
     replyPreview,
     runId: row.runId ?? undefined,
     callId: callIdFromClientNonce(row.clientNonce),

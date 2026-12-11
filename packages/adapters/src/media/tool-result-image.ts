@@ -2,6 +2,7 @@ import type { AgentToolExecutionResult, AgentToolResultContent } from "@rakazo/a
 import type { AttachmentImageMimeType } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
+import { internalAgentToolResult } from "../approvals/approval-effect.js";
 import { detectImageMimeType } from "./image-mime-type.js";
 import { IMAGE_MODEL_CANNOT_SEE, IMAGE_UNREADABLE } from "./tool-result-image.prompt.js";
 
@@ -54,14 +55,14 @@ export async function imageToolResult(
     height: image.height,
     ...(image.scaled ? { scaledTo: `${image.sentWidth}x${image.sentHeight}` } : {}),
   };
-  return {
+  return internalAgentToolResult({
     kind: "agent_tool_result",
     content: [
       { type: "text", text: JSON.stringify(described) },
       { type: "image", data: image.data.toString("base64"), mimeType: image.mimeType },
     ],
     details: described,
-  };
+  });
 }
 
 /**

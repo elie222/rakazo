@@ -394,6 +394,14 @@ describe("tool-choice grading", () => {
     const member = toolChoiceEvalCase({ ...base, from: { member: "Ops" }, expect: {} });
     expect(member.group).toEqual({ members: ["Ops"] });
     expect(member.steps.at(-1)).toEqual({ fromMember: "Ops", text: "Do it." });
+    expect(
+      ToolChoiceCaseSchema.safeParse({
+        ...base,
+        from: { member: "Ops" },
+        priorTurns: [{ fromPeer: "Hello" }],
+        expect: {},
+      }).success,
+    ).toBe(false);
     const peer = { name: "Sales", description: "d", instructions: "i" };
     const fromPeer = toolChoiceEvalCase({ ...base, from: { peer }, expect: {} });
     expect(fromPeer.peer).toEqual(peer);
@@ -410,14 +418,17 @@ describe("tool-choice grading", () => {
     const routine = toolChoiceEvalCase({
       ...base,
       from: { routine: "Daily digest" },
+      priorTurns: [{ fromPeer: "Hello" }],
       teammates: [{ name: "Finance", description: "Books" }],
       wallet: true,
+      shellUnneeded: true,
       expect: {},
     });
     expect(routine.routine).toEqual({ prompt: "Do it.", name: "Daily digest" });
-    expect(routine.steps.at(-1)).toEqual({ wakeRoutine: true });
+    expect(routine.steps).toEqual([{ fromPeer: "Hello", setup: true }, { wakeRoutine: true }]);
     expect(routine.teammates).toEqual([{ name: "Finance", description: "Books" }]);
     expect(routine.wallet).toBe(true);
+    expect(routine.shellUnneeded).toBe(true);
   });
 
   it("puts a group case's bot in the group with its members, asked in its own chat", () => {
@@ -436,6 +447,34 @@ describe("tool-choice grading", () => {
       roles: { Mira: "Runs infrastructure." },
       directChat: true,
     });
+  });
+
+  it("validates created-intro cases and marks creation as the judge sender", () => {
+    const base = {
+      id: "intro-test",
+      area: "bot-intro",
+      kind: "control" as const,
+      purpose: "p",
+      prompt: "Created with clear profile.",
+      from: { created: true as const },
+      expect: { replyMeans: "Asks what to tackle first." },
+    };
+    const scenario = toolChoiceEvalCase(base);
+    expect(scenario.steps).toEqual([{ createdIntro: true }]);
+    expect(scenario.judge!(evidence({ text: "What first?" })).evidence).toMatchObject({
+      sender:
+        "bot creation (no user message; the bot saw only its initial profile and creation prompt)",
+    });
+    expect(ToolChoiceCaseSchema.safeParse({ ...base, priorTurns: ["Hi"] }).success).toBe(false);
+    expect(ToolChoiceCaseSchema.safeParse({ ...base, clearBeforePrompt: true }).success).toBe(
+      false,
+    );
+    expect(ToolChoiceCaseSchema.safeParse({ ...base, bot: { autoSpeak: true } }).success).toBe(
+      false,
+    );
+    expect(
+      ToolChoiceCaseSchema.safeParse({ ...base, bot: { thinkingLevel: "high" } }).success,
+    ).toBe(false);
   });
 
   it("calibrates the judge against passing and failing references", () => {

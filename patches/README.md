@@ -46,8 +46,10 @@ Introduced in #3694, which also carries the regression test.
 On Android, wide code blocks and tables reserve the first motion events to
 distinguish sideways drags from vertical chat scrolling. Their viewports
 start at the physical left, and table layout preserves the user's scroll
-position where it still fits. Drop when an upstream release handles both
-behaviors in a vertical chat list (#6368, #6369).
+position where it still fits. A code block's header buttons (copy, wrap) claim
+their touch as checkboxes do, so the chat message's Pressable can't cancel the
+tap. Drop when an upstream release handles these behaviors in a vertical chat
+list inside a Pressable (#6368, #6369, #8404).
 
 On iOS, text is measured at the unrounded width Yoga offers, but the frame it
 lands in is rounded to whole pixels and can be a pixel narrower. A line that
@@ -56,14 +58,19 @@ The patch wraps measured text at the width rounded down to the pixel grid.
 Drop on an upgrade whose shadow node takes the size the view laid out (1.3.0
 does): check a long mixed CJK reply at several text sizes keeps its last line.
 
-## `react-native-screens@4.30.1.patch`
+## `@expo__ui@58.1.1.patch`
 
-Native stack sheets request horizontal bars on iOS 27.1 so UIKit positions
-them clear of the camera and status bar on the iPhone Duo outer display.
-Drop when the native stack supports setting the sheet's vertical bar behavior.
+SwiftUI bottom sheets request horizontal bars on the iPhone Duo outer display.
+Drop when Expo UI exposes the vertical bar behavior on the presented sheet
+content.
 
-## `@expo__ui@58.0.29.patch`
+## `@daytona__sdk@0.231.0.patch`
 
-SwiftUI bottom sheets request the same horizontal bars on the iPhone Duo
-outer display. Drop when Expo UI exposes the vertical bar behavior on the
-presented sheet content.
+Tar 8 creates archives as Web streams. Convert the stream to a Node readable
+for object-storage uploads. Drop when the SDK version supports tar 8.
+
+## `node-gyp@12.4.0.patch`
+
+Tar 8 extracts from an input or a file. Save the downloaded headers to a temporary
+file while calculating their checksum, extract the file, and remove it before
+installing the headers. Drop when node-gyp supports tar 8.
