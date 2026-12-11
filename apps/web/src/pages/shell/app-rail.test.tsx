@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Organization } from "../../lib/spaces/organizations";
-import { AppRailLayout, SIDEBAR_TOOLTIP_DELAY_MS } from "./app-rail";
+import { AppRailLayout } from "./app-rail";
 import { SidebarHeader } from "./sidebar/sidebar-header";
 
 const organizations = vi.hoisted(() => ({
@@ -193,7 +193,7 @@ it("shows rail tooltips promptly without waiting for the app-wide delay", async 
   });
   expect(document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(SIDEBAR_TOOLTIP_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(100);
   });
   expect(document.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe("Calendar");
 });
