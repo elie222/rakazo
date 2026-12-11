@@ -13,7 +13,7 @@ import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
-import { callAutoLanguage } from "./call-language-preference.js";
+import { callAutoLanguage, conversationModel } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
 import { endCall, getSnapshot, startCall, toggleMute } from "./call-session";
 import { dictation, usesServerDictation } from "./dictation.js";
@@ -54,10 +54,18 @@ vi.mock("./tts.js", () => ({
   },
 }));
 
-vi.mock("../query/rpc.js", () => ({
-  recheckSessionOnUnauthorized: vi.fn(),
-  rpc: {
+vi.mock("../query/rpc.js", () => {
+  const rpc = {
+    aiConsent: {
+      status: vi.fn(async () => ({
+        recipients: [],
+        version: "fixture",
+        privacyUrl: "https://example.test/privacy",
+      })),
+      allow: vi.fn(),
+    },
     threads: {
+      converse: vi.fn(),
       answer: vi.fn(),
       endCall: vi.fn(async () => ({ ok: true })),
       followUp: vi.fn(),
@@ -66,8 +74,14 @@ vi.mock("../query/rpc.js", () => ({
       send: vi.fn(),
       subscribe: vi.fn(),
     },
-  },
-}));
+  };
+  return {
+    rpc,
+    createSpaceRpc: () => rpc,
+    selectedSpaceId: () => null,
+    recheckSessionOnUnauthorized: vi.fn(),
+  };
+});
 
 const listen = vi.mocked(dictation.listen);
 const speak = vi.mocked(speaker.speak);
@@ -98,6 +112,64 @@ describe("call session", () => {
   afterEach(() => {
     endCall();
     vi.useRealTimers();
+  });
+
+  it("ends the actual live media stream when its opt-in is revoked", async () => {
+    const stopped = deferred();
+    const stop = vi.fn(() => stopped.resolve());
+    const close = vi.fn();
+    vi.stubGlobal("navigator", {
+      mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ enabled: true, stop }] }) },
+    });
+    vi.stubGlobal(
+      "Audio",
+      class {
+        pause() {}
+        play() {
+          return Promise.resolve();
+        }
+      },
+    );
+    vi.stubGlobal(
+      "RTCPeerConnection",
+      class {
+        localDescription = { sdp: "offer" };
+        addTrack() {}
+        createDataChannel() {
+          return { close() {} };
+        }
+        createOffer() {
+          return Promise.resolve({ sdp: "offer" });
+        }
+        setLocalDescription() {
+          return Promise.resolve();
+        }
+        setRemoteDescription() {
+          return Promise.resolve();
+        }
+        close() {
+          close();
+        }
+      },
+    );
+    vi.mocked(rpc.threads.converse).mockImplementation(
+      async () =>
+        (async function* () {
+          yield { type: "connected", answerSdp: "answer" } as const;
+          await stopped.promise;
+          yield { type: "closed" } as const;
+        })() as never,
+    );
+    conversationModel.set("fixture-opt-in");
+    startCall({ botId: "call-bot", botName: "Ada", model: "fixture-model", threadId: "thread-1" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stop).not.toHaveBeenCalled();
+    conversationModel.set(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stop).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    expect(getSnapshot()).toBeNull();
+    expect(endCallRpc).not.toHaveBeenCalled();
   });
 
   it("ends the call once the bot has moved this person to another chat", async () => {

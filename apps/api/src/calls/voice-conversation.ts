@@ -104,7 +104,7 @@ export async function* converseWithBot(
           apiKey: voice.apiKey,
           voiceId: target.bot.voiceId || voice.cred.voiceId,
           offerSdp: input.offerSdp,
-          instructions: conversationInstructions(target.bot.name),
+          instructions: conversationInstructions,
         },
         voiceContext(actor, signal),
       ).catch((error: unknown) => {

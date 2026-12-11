@@ -42,7 +42,7 @@ import {
 import { reportClientError } from "../platform/monitoring";
 import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
 import { errorText } from "../query/user-error";
-import { callAutoLanguage } from "./call-language-preference.js";
+import { callAutoLanguage, conversationModel } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
 import { conversationalCall } from "./conversational-call.js";
 import { dictation, usesServerDictation } from "./dictation.js";
@@ -139,6 +139,10 @@ const interim = createInterimBargeIn(() => {
   set({ phase: "listening", caption: "" });
 });
 const watchers = new Set<() => void>();
+
+conversationModel.subscribe(() => {
+  if (live) endCall();
+});
 
 callAutoLanguage.subscribe(() => {
   if (live) return;
