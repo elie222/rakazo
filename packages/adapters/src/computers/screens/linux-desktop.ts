@@ -626,6 +626,20 @@ const BROWSER_POLICY_DIRS = [
 ];
 
 /**
+ * Same as infra/sandboxes/computer/chromium-policy.json, for Chromium only. Chromium builds
+ * without Google API keys cannot finish their own browser sign-in, and after a failed attempt the
+ * next start signs the Google web session out, so a bot's Google login was lost on every restart.
+ * Google Chrome reads its own directory and keeps browser sign-in and sync.
+ */
+export const CHROMIUM_POLICY = JSON.stringify({ BrowserSignin: 0 });
+
+/** Managed policy directories that only Chromium reads. */
+const CHROMIUM_POLICY_DIRS = [
+  "/etc/chromium/policies/managed",
+  "/etc/chromium-browser/policies/managed",
+];
+
+/**
  * The machine's own package jobs (or an earlier setup cut off mid-install) can hold APT's locks
  * while setup runs; waiting for them beats failing the run on the spot.
  */
@@ -690,6 +704,11 @@ export const PREPARE_LINUX_DESKTOP = [
   '  [ "$(cat "$dir/rakazo-browser.json" 2>/dev/null)" = "$policy" ] && continue',
   // A sandbox without root keeps working; its browser just shows the prompts.
   '  printf \'%s\\n\' "$policy" | $root sh -c \'mkdir -p "$1" && cat > "$1/rakazo-browser.json"\' sh "$dir" || echo "could not set browser policy in $dir" >&2',
+  "done",
+  `policy=${shellQuote(CHROMIUM_POLICY)}`,
+  `for dir in ${CHROMIUM_POLICY_DIRS.join(" ")}; do`,
+  '  [ "$(cat "$dir/rakazo-chromium.json" 2>/dev/null)" = "$policy" ] && continue',
+  '  printf \'%s\\n\' "$policy" | $root sh -c \'mkdir -p "$1" && cat > "$1/rakazo-chromium.json"\' sh "$dir" || echo "could not set Chromium policy in $dir" >&2',
   "done",
 ].join("\n");
 

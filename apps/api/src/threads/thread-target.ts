@@ -1225,6 +1225,7 @@ export async function sendThreadMessage(
       spaceId: actor.spaceId,
       threadId: target.threadId,
       authorUserId: actor.userId,
+      messageId: committed.message.id,
       text: text?.trim() ?? "",
     }).catch((error) => getLogger().error("member message notification", error));
   }
