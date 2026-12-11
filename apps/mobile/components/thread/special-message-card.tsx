@@ -146,9 +146,11 @@ function HelperMessageCard({
                 gap: 6,
               }}
             >
-              {running ? <ActivityIndicator size="small" color={tokens.mutedForeground} /> : null}
+              {running && !helperReducedMotion ? (
+                <ActivityIndicator size="small" color={tokens.mutedForeground} />
+              ) : null}
               <Text
-                numberOfLines={1}
+                numberOfLines={subagentOpen ? undefined : 1}
                 style={{
                   flexShrink: 1,
                   color: running ? tokens.foreground : tokens.mutedForeground,

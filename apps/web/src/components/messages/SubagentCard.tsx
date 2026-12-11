@@ -51,7 +51,10 @@ export function SubagentCard({
         <div className="flex items-center gap-1.5">
           <CollapsibleTrigger className="flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-0.5 pe-1 text-start outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
             {running ? (
-              <Spinner className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+              <Spinner
+                className="size-3.5 shrink-0 text-muted-foreground motion-reduce:animate-none"
+                aria-hidden
+              />
             ) : (
               <ChevronRight
                 data-testid="subagent-chevron"
