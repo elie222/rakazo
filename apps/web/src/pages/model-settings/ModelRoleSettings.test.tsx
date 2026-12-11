@@ -109,6 +109,18 @@ async function menu(name: string, item: string) {
   if (!found) throw new Error(`Missing menu item ${item}`);
   await click(found);
 }
+async function pickThinking(name: string, level: string) {
+  await click(
+    container.querySelector<HTMLElement>(
+      `button[aria-label^="Thinking: "][aria-label$=" (${name})"]`,
+    ),
+  );
+  await click(
+    [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
+      (entry) => entry.textContent === level,
+    ),
+  );
+}
 const rows = () =>
   [...container.querySelectorAll('[data-testid^="model-role-row-"]')].map(
     (row) => row.querySelector("button")?.textContent,
@@ -491,10 +503,9 @@ describe("shared role editor", () => {
     expect(container.textContent).toContain("Thinking: High");
     await menu("Chat", "Manage provider");
     expect(onManage).toHaveBeenCalledWith("openrouter", "key");
-    await click(trigger("Jev 1.14 options"));
     expect(
-      [...document.querySelectorAll('[role="menuitem"]')].map((entry) => entry.textContent),
-    ).not.toContain("Thinking");
+      container.querySelector('button[aria-label^="Thinking: "][aria-label$=" (Jev 1.14)"]'),
+    ).toBeNull();
   });
   it("saves the main model's thinking with its list", async () => {
     api.forRole.mockResolvedValue(
@@ -504,12 +515,7 @@ describe("shared role editor", () => {
     );
     saved = { primary: { ...chat, thinkingLevel: "high" }, backups: [jev] };
     await render({ thinking: true });
-    await menu("Chat", "Thinking");
-    await click(
-      [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
-        (entry) => entry.textContent === "Low",
-      ),
-    );
+    await pickThinking("Chat", "Low");
     expect(api.setRole).toHaveBeenLastCalledWith(
       {
         role: "main",
@@ -526,15 +532,12 @@ describe("shared role editor", () => {
         entry.id === "chat" ? { ...entry, thinkingLevels: ["off", "low", "high"] } : entry,
       ),
     );
-    saved = { primary: jev, backups: [{ ...chat, thinkingLevel: "high" }] };
+    saved = { primary: jev, backups: [chat] };
     await render({ thinking: true });
-    expect(container.textContent).toContain("Thinking: High");
-    await menu("Chat", "Thinking");
-    await click(
-      [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
-        (entry) => entry.textContent === "Low",
-      ),
+    expect(container.querySelector('[data-testid="model-role-row-2"]')?.textContent).toContain(
+      "Thinking: Default",
     );
+    await pickThinking("Chat", "Low");
     expect(api.setRole).toHaveBeenLastCalledWith(
       {
         role: "main",
