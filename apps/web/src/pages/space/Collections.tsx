@@ -8,6 +8,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Empty,
@@ -25,6 +27,7 @@ import {
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Calendar as CalendarIcon,
+  ChevronDown,
   ChevronLeft,
   List,
   MoreHorizontal,
@@ -47,7 +50,7 @@ import { CollectionListView } from "../../components/views/list-view";
 import { CollectionTableView } from "../../components/views/table-view";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
 import { useAppRail } from "../shell/app-rail";
@@ -57,6 +60,28 @@ import {
   RecordDetailSheet,
 } from "./collection-dialogs";
 
+const LAST_COLLECTION_STORAGE_PREFIX = "rakazo:collections:last:";
+
+function lastCollectionStorageKey(userId: string | null, spaceId: string): string {
+  return `${LAST_COLLECTION_STORAGE_PREFIX}${userId ?? ""}:${spaceId}`;
+}
+
+function readLastCollectionId(userId: string | null, spaceId: string): string | null {
+  try {
+    return window.localStorage.getItem(lastCollectionStorageKey(userId, spaceId));
+  } catch {
+    return null;
+  }
+}
+
+function writeLastCollectionId(userId: string | null, spaceId: string, collectionId: string) {
+  try {
+    window.localStorage.setItem(lastCollectionStorageKey(userId, spaceId), collectionId);
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
 export function CollectionsPage() {
   const { t } = useLingui();
   const rail = useAppRail();
@@ -64,6 +89,7 @@ export function CollectionsPage() {
   const { collectionId } = useParams<{ collectionId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const recordParam = searchParams.get("record");
+  const userId = useQueryUserId();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const [creatingCollection, setCreatingCollection] = useState(false);
@@ -82,12 +108,26 @@ export function CollectionsPage() {
   const botsQuery = useQuery(queries.bots.list.queryOptions());
   const bots = botsQuery.data ?? [];
   const collections = listQuery.data ?? [];
-  const activeCollection = useMemo(
-    () => collections.find((c) => c.id === collectionId) ?? null,
-    [collections, collectionId],
-  );
+  const firstCollection = collections[0] ?? null;
+  const lastCollectionId = firstCollection
+    ? readLastCollectionId(userId, firstCollection.spaceId)
+    : null;
+  const defaultCollection =
+    (lastCollectionId ? collections.find((c) => c.id === lastCollectionId) : null) ??
+    firstCollection;
+  const matchedCollection = collectionId
+    ? (collections.find((c) => c.id === collectionId) ?? null)
+    : null;
+  const activeCollection = matchedCollection ?? defaultCollection;
+  const recordParamApplies = !collectionId || activeCollection?.id === collectionId;
   const canDeleteCollection =
     activeCollection !== null && activeCollection.kind !== CALENDAR_COLLECTION_KIND;
+
+  useEffect(() => {
+    if (!activeCollection) return;
+    if (collectionId && activeCollection.id !== collectionId) return;
+    writeLastCollectionId(userId, activeCollection.spaceId, activeCollection.id);
+  }, [activeCollection, collectionId, userId]);
 
   const recordsQueryOptions = queries.collections.records.list.queryOptions({
     input: activeCollection
@@ -125,8 +165,6 @@ export function CollectionsPage() {
 
   const records = recordsQuery.data ?? [];
   const hasSearch = Boolean(search.trim());
-  const showingEmptyLists =
-    !listQuery.error && !listQuery.isPending && !activeCollection && collections.length === 0;
   const showingEmptyRecords =
     Boolean(activeCollection) &&
     !recordsQuery.error &&
@@ -174,14 +212,15 @@ export function CollectionsPage() {
     if (activeCollection?.views[0]) {
       setViewType(activeCollection.views[0].type);
     }
-    setSelectedRecordId(recordParam);
+    setSelectedRecordId(recordParamApplies ? recordParam : null);
+    setCreatingRecord(false);
     setConfirmDeleteCollection(false);
     setSearch("");
   }, [activeCollection?.id]);
 
   useEffect(() => {
-    if (recordParam) setSelectedRecordId(recordParam);
-  }, [recordParam]);
+    if (recordParam && recordParamApplies) setSelectedRecordId(recordParam);
+  }, [recordParam, recordParamApplies]);
 
   function clearSelectedRecord() {
     setSelectedRecordId(null);
@@ -241,39 +280,67 @@ export function CollectionsPage() {
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
       <header className="app-drag flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:gap-3 sm:px-4">
         {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
-        <div className="flex min-w-fit flex-1 items-center gap-1">
+        <div className="flex min-w-36 max-w-full flex-1 items-center gap-1">
+          <IconTooltip label={t`Back`}>
+            <Link
+              to="/app"
+              aria-label={t`Back`}
+              className={buttonVariants({
+                variant: "ghost",
+                size: "icon",
+                className: `app-no-drag text-muted-foreground ${rail ? "md:hidden" : ""}`,
+              })}
+            >
+              <ChevronLeft />
+            </Link>
+          </IconTooltip>
           {activeCollection ? (
-            <IconTooltip label={t`Back to CRM`}>
-              <Link
-                to="/app/collections"
-                aria-label={t`Back to CRM`}
-                className={buttonVariants({
-                  variant: "ghost",
-                  size: "icon",
-                  className: "app-no-drag text-muted-foreground",
-                })}
-              >
-                <ChevronLeft />
-              </Link>
-            </IconTooltip>
+            <SectionHeading as="h2" variant="title" className="min-w-0">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="app-no-drag -ms-2 max-w-full min-w-0 shrink gap-1 px-2 text-body-lg font-medium text-foreground"
+                      aria-label={t`CRM list: ${activeCollection.name}`}
+                    />
+                  }
+                >
+                  <span className="truncate">{activeCollection.name}</span>
+                  <ChevronDown
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-auto min-w-48">
+                  <DropdownMenuRadioGroup
+                    value={activeCollection.id}
+                    onValueChange={(nextId) => {
+                      if (nextId && nextId !== activeCollection.id) {
+                        navigate(`/app/collections/${encodeURIComponent(nextId)}`);
+                      }
+                    }}
+                  >
+                    {collections.map((collection) => (
+                      <DropdownMenuRadioItem key={collection.id} value={collection.id}>
+                        <span className="truncate">{collection.name}</span>
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => setCreatingCollection(true)}>
+                    <Plus aria-hidden="true" />
+                    <Trans>New list</Trans>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </SectionHeading>
           ) : (
-            <IconTooltip label={t`Back`}>
-              <Link
-                to="/app"
-                aria-label={t`Back`}
-                className={buttonVariants({
-                  variant: "ghost",
-                  size: "icon",
-                  className: `app-no-drag text-muted-foreground ${rail ? "md:hidden" : ""}`,
-                })}
-              >
-                <ChevronLeft />
-              </Link>
-            </IconTooltip>
+            <SectionHeading as="h2" variant="title" className="truncate">
+              <Trans>CRM</Trans>
+            </SectionHeading>
           )}
-          <SectionHeading as="h2" variant="title" className="truncate">
-            {activeCollection ? activeCollection.name : <Trans>CRM</Trans>}
-          </SectionHeading>
         </div>
 
         <div className="app-no-drag flex items-center gap-2">
@@ -363,11 +430,6 @@ export function CollectionsPage() {
                 </Button>
               ) : null}
             </>
-          ) : !showingEmptyLists ? (
-            <Button size="sm" onClick={() => setCreatingCollection(true)}>
-              <Plus data-icon="inline-start" aria-hidden="true" />
-              <Trans>New list</Trans>
-            </Button>
           ) : null}
         </div>
       </header>
@@ -380,57 +442,23 @@ export function CollectionsPage() {
             <Spinner />
           </div>
         ) : !activeCollection ? (
-          collections.length === 0 ? (
-            <Empty className="py-16">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Table2 aria-hidden="true" />
-                </EmptyMedia>
-                <EmptyTitle>
-                  <Trans>No CRM lists yet</Trans>
-                </EmptyTitle>
-              </EmptyHeader>
-              <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-                <Button onClick={() => setCreatingCollection(true)}>
-                  <Plus data-icon="inline-start" aria-hidden="true" />
-                  <Trans>New list</Trans>
-                </Button>
-                <AskBotButton bots={bots} prompt={t`Create a CRM list for `} />
-              </EmptyContent>
-            </Empty>
-          ) : (
-            <div className="mx-auto grid max-w-4xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {collections.map((collection) => (
-                <Link
-                  key={collection.id}
-                  to={`/app/collections/${encodeURIComponent(collection.id)}`}
-                  className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent/50"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="truncate text-body font-medium text-foreground">
-                      {collection.name}
-                    </span>
-                    {collection.pinned ? (
-                      <Pin
-                        size={14}
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                        className="shrink-0 text-muted-foreground"
-                      />
-                    ) : null}
-                  </div>
-                  <div className="flex items-center justify-between text-body-sm text-muted-foreground">
-                    <span>
-                      <Trans>{collection.recordCount ?? 0} records</Trans>
-                    </span>
-                    <span>
-                      <Trans>{collection.fields.length} fields</Trans>
-                    </span>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )
+          <Empty className="py-16">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Table2 aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>
+                <Trans>No CRM lists yet</Trans>
+              </EmptyTitle>
+            </EmptyHeader>
+            <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+              <Button onClick={() => setCreatingCollection(true)}>
+                <Plus data-icon="inline-start" aria-hidden="true" />
+                <Trans>New list</Trans>
+              </Button>
+              <AskBotButton bots={bots} prompt={t`Create a CRM list for `} />
+            </EmptyContent>
+          </Empty>
         ) : (
           <div className="flex flex-col gap-4">
             <div className="max-w-xs">
