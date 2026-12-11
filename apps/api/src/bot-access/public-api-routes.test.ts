@@ -6,7 +6,13 @@ import { mountPublicApiRoutes } from "./public-api-routes.js";
 
 const CALLER: KeyCaller = { userId: "user-1", email: "user@rakazo.test", keyId: "key-1" };
 const AUTH = { authorization: "Bearer rkz_key" };
-const EMPTY_PAGE = { object: "list" as const, data: [], has_more: false, next_cursor: null };
+const EMPTY_PAGE = {
+  object: "list" as const,
+  data: [],
+  has_more: false,
+  next_cursor: null,
+  latest_cursor: null,
+};
 
 function setup(overrides: Partial<BotAccess> = {}) {
   const app = new Hono();
@@ -51,6 +57,7 @@ describe("public chat history route", () => {
         headers: AUTH,
       });
       expect(response.status).toBe(400);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
       await expect(response.json()).resolves.toMatchObject({
         error: { status: 400, message: expect.any(String) },
       });
@@ -66,6 +73,7 @@ describe("public chat history route", () => {
     });
     const response = await app.request("/api/v1/spaces/space-1/bots/bot-1/messages");
     expect(response.status).toBe(401);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
     await expect(response.json()).resolves.toEqual({
       error: { message: "Missing API key", status: 401 },
     });

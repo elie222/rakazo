@@ -36,6 +36,8 @@ person, or export it.
 The default page is the newest. `before` opens the page older than an opaque cursor, while `after`
 opens the page newer than one; do not send both. `limit` is 1–100 (default 50). A complete backfill
 follows `before` until `has_more` is false; an incremental sync follows `after` from the last cursor.
+`latest_cursor` names the newest message seen in the page; store it and use it as the next `after`,
+even when `has_more` is false or the page has no visible message.
 
 ```sh
 curl -s "https://rakazo.example.com/api/v1/spaces/<spaceId>/bots/<botId>/messages?limit=50" \
@@ -70,14 +72,15 @@ curl -s "https://rakazo.example.com/api/v1/spaces/<spaceId>/bots/<botId>/message
     }
   ],
   "has_more": true,
-  "next_cursor": "…"
+  "next_cursor": "…",
+  "latest_cursor": "…"
 }
 ```
 
 A shared bot returns its shared conversation; a private bot returns the key person's private one.
 `sender.self` marks a message from that person. `task_id` links an assistant message to
-`GET /api/v1/tasks/<id>` for task status. Attachments carry metadata only; downloading bytes
-requires the same key.
+`GET /api/v1/tasks/<id>` for task status. Attachments carry metadata only; API-key downloads are
+not available yet.
 
 System prompts, hidden instructions, tool calls and their payloads, reasoning, bot secrets, email
 addresses and other members' private conversations are never returned. The endpoint rechecks that

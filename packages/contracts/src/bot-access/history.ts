@@ -10,7 +10,7 @@ const PublicChatMessageSenderSchema = z.object({
   self: z.boolean().optional(),
 });
 
-/** A file or image in a message; bytes are downloaded separately with the same key. */
+/** A file or image in a message; API keys currently get metadata, not the bytes. */
 const PublicChatAttachmentSchema = z.object({
   id: Id,
   name: z.string(),
@@ -38,6 +38,8 @@ export const PublicChatMessageListSchema = z.object({
   has_more: z.boolean(),
   /** The cursor for the next page in the requested direction, or null at the end. */
   next_cursor: z.string().nullable(),
+  /** The newest message seen in this page; use it as `after` to sync from there, even at the end. */
+  latest_cursor: z.string().nullable(),
 });
 export type PublicChatMessageList = z.infer<typeof PublicChatMessageListSchema>;
 

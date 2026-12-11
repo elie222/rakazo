@@ -118,12 +118,36 @@ export async function loadMessagePage(
   }
 }
 
+/** A bounded ordinary page for a read-only transcript; unlike the chat UI it never carries receipts. */
+export async function loadOlderMessagePage(
+  prisma: MessageDb,
+  threadId: string,
+  before: number | undefined,
+  pageSize: number,
+  includePeerRuns = false,
+): Promise<ThreadMessagePage> {
+  const rows = await prisma.message.findMany({
+    where: { threadId, ...(before === undefined ? {} : { seq: { lt: before } }) },
+    orderBy: { seq: "desc" },
+    take: pageSize + 1,
+  });
+  const hasOlder = rows.length > pageSize;
+  const pageRows = rows.slice(0, pageSize).reverse();
+  const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
+  return {
+    threadId,
+    messages: await toThreadMessages(prisma, visibleRows),
+    olderCursor: hasOlder ? (pageRows[0]?.seq ?? null) : null,
+  };
+}
+
 export async function loadNewerMessagePage(
   prisma: MessageDb,
   threadId: string,
   after: number,
   pageSize: number,
   includePeerRuns = false,
+  includePeerReceipts = false,
 ): Promise<ThreadMessagePage> {
   const rows = await prisma.message.findMany({
     where: { threadId, seq: { gt: after } },
@@ -133,10 +157,13 @@ export async function loadNewerMessagePage(
   const hasNewer = rows.length > pageSize;
   const pageRows = rows.slice(0, pageSize);
   const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
+  const projected = includePeerReceipts
+    ? visibleRows
+    : visibleRows.filter((row) => !isPeerReceiptBlocks(storedMessageBlocks(row)));
   const lastSeq = pageRows.at(-1)?.seq;
   return {
     threadId,
-    messages: await toThreadMessages(prisma, visibleRows),
+    messages: await toThreadMessages(prisma, projected),
     olderCursor: null,
     newerCursor: hasNewer && lastSeq !== undefined ? lastSeq : null,
   };

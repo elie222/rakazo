@@ -23,7 +23,13 @@ describe("publicApiOpenApi", () => {
     });
     expect(document.components.schemas.ChatMessageList).toMatchObject({
       type: "object",
-      required: expect.arrayContaining(["object", "data", "has_more", "next_cursor"]),
+      required: expect.arrayContaining([
+        "object",
+        "data",
+        "has_more",
+        "next_cursor",
+        "latest_cursor",
+      ]),
       properties: expect.objectContaining({ data: expect.objectContaining({ type: "array" }) }),
     });
     expect(

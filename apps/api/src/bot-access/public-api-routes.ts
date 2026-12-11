@@ -61,7 +61,9 @@ function withCaller(
   return async (c: Context) => {
     let answer: Answer;
     try {
-      return await handler(c, await access.authenticate(c.req.raw.headers));
+      const response = await handler(c, await access.authenticate(c.req.raw.headers));
+      response.headers.set("cache-control", "private, no-store");
+      return response;
     } catch (error) {
       const failure = publicApiFailure(error);
       if (!failure) throw error;
@@ -72,6 +74,7 @@ function withCaller(
       };
     }
     return c.json(answer.body, answer.status as 400, {
+      "cache-control": "private, no-store",
       ...(answer.status === 401 ? { "www-authenticate": 'Bearer realm="rakazo"' } : {}),
       ...(answer.retryAfterSeconds ? { "retry-after": String(answer.retryAfterSeconds) } : {}),
     });

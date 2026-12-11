@@ -20,7 +20,7 @@ import type {
   ThreadMessage,
 } from "@rakazo/contracts";
 import { taskSettled } from "@rakazo/contracts";
-import { ClientError, deadlineSignal } from "@rakazo/core";
+import { ClientError, deadlineSignal, isDeliveryMessage, isPeerReceiptBlocks } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertSpaceNotPaused,
@@ -32,6 +32,7 @@ import {
 import { clientErrorStatus } from "../client-error-status.js";
 import type { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
+import { loadNewerMessagePage, loadOlderMessagePage } from "../threads/thread-message-pages.js";
 import { ownSentTask, TASK_EVENTS } from "../threads/thread-send.js";
 
 /** Live task streams and waits one key may hold open in one process. */
@@ -60,6 +61,9 @@ export function presentedApiKey(headers: Headers): string | null {
 
 type HistoryCursor = { v: 1; threadId: string; seq: number };
 
+/** `Message.seq` is a PostgreSQL 32-bit integer; larger cursors cannot name a row. */
+const MAX_MESSAGE_SEQ = 2_147_483_647;
+
 function encodeHistoryCursor(threadId: string, seq: number): string {
   return Buffer.from(JSON.stringify({ v: 1, threadId, seq } satisfies HistoryCursor)).toString(
     "base64url",
@@ -80,7 +84,8 @@ function decodeHistoryCursor(raw: string): HistoryCursor {
     typeof cursor.threadId !== "string" ||
     typeof cursor.seq !== "number" ||
     !Number.isSafeInteger(cursor.seq) ||
-    cursor.seq < 0
+    cursor.seq < 0 ||
+    cursor.seq > MAX_MESSAGE_SEQ
   )
     throw new ClientError("BAD_REQUEST", "Invalid cursor");
   return { v: 1, threadId: cursor.threadId, seq: cursor.seq };
@@ -94,6 +99,8 @@ function publicChatMessage(
   taskIds: Map<string, string>,
 ): PublicChatMessage | null {
   if (message.role === "system") return null;
+  if (isDeliveryMessage(message.blocks) || isPeerReceiptBlocks(message.blocks)) return null;
+  const channel = message.blocks.find((block) => block.kind === "channel_message");
   const text = message.blocks
     .flatMap((block) => {
       if (block.kind === "text" || block.kind === "ask") return [block.text];
@@ -116,6 +123,15 @@ function publicChatMessage(
     return [];
   });
   if (!text && attachments.length === 0) return null;
+  const author = message.author
+    ? {
+        id: message.author.id,
+        name: message.author.name,
+        self: message.author.id === caller.userId,
+      }
+    : channel
+      ? { name: channel.fromLabel }
+      : {};
   return {
     id: message.id,
     object: "message",
@@ -126,16 +142,7 @@ function publicChatMessage(
     sender:
       message.role === "bot"
         ? { type: "bot", id: bot.id, name: bot.name }
-        : {
-            type: "person",
-            ...(message.author
-              ? {
-                  id: message.author.id,
-                  name: message.author.name,
-                  self: message.author.id === caller.userId,
-                }
-              : {}),
-          },
+        : { type: "person", ...author },
     attachments,
   };
 }
@@ -314,8 +321,8 @@ export function createBotAccess(deps: BotAccessDeps) {
   }
 
   /**
-   * One page of the caller's conversation with a bot. The app's message page decides which
-   * conversation (shared or private) the person sees; this only projects it for the public API.
+   * One page of the caller's conversation with a bot. Reading resolves the existing shared
+   * or private thread without creating one, then uses a bounded ordinary page loader.
    */
   async function listBotMessages(
     caller: BotCaller,
@@ -325,25 +332,48 @@ export function createBotAccess(deps: BotAccessDeps) {
   ): Promise<PublicChatMessageList> {
     if (query.before && query.after)
       throw new ClientError("BAD_REQUEST", "Use before or after, not both");
-    const actor = await memberActorOrThrow(caller, spaceId);
-    const rpc = client(caller, actor);
-    const bot = await rpc.bots.get({ botId });
     const cursor = query.before
       ? decodeHistoryCursor(query.before)
       : query.after
         ? decodeHistoryCursor(query.after)
         : undefined;
-    const page = await rpc.threads.messages({
-      botId,
-      limit: query.limit,
-      ...(cursor && query.before
-        ? { before: cursor.seq }
-        : cursor && query.after
-          ? { after: cursor.seq }
-          : {}),
-    });
-    if (cursor && cursor.threadId !== page.threadId)
+    const actor = await memberActorOrThrow(caller, spaceId);
+    await runAsTenant(actor, () => assertSpaceNotPaused(prisma, spaceId));
+    const bot = await runAsTenant(actor, () =>
+      prisma.bot.findFirst({
+        where: { id: botId, spaceId, archivedAt: null },
+        select: { id: true, name: true, conversationMode: true },
+      }),
+    );
+    if (!bot) throw new ClientError("NOT_FOUND", "No bot with that id");
+    const thread = await runAsTenant(actor, () =>
+      prisma.thread.findFirst({
+        where: {
+          spaceId,
+          ...(bot.conversationMode === "private"
+            ? { memberBotId: botId, memberUserId: caller.userId }
+            : { botId }),
+        },
+        select: { id: true },
+      }),
+    );
+    if (!thread) {
+      if (cursor) throw new ClientError("NOT_FOUND", "No conversation with that bot");
+      return {
+        object: "list",
+        data: [],
+        has_more: false,
+        next_cursor: null,
+        latest_cursor: null,
+      };
+    }
+    if (cursor && cursor.threadId !== thread.id)
       throw new ClientError("BAD_REQUEST", "Cursor does not belong to this conversation");
+    const page = await runAsTenant(actor, () =>
+      query.after
+        ? loadNewerMessagePage(prisma, thread.id, cursor?.seq ?? 0, query.limit)
+        : loadOlderMessagePage(prisma, thread.id, cursor?.seq, query.limit),
+    );
     const runIds = [
       ...new Set(page.messages.flatMap((message) => (message.runId ? [message.runId] : []))),
     ];
@@ -351,21 +381,27 @@ export function createBotAccess(deps: BotAccessDeps) {
       ? await runAsTenant(actor, () =>
           prisma.run.findMany({
             where: { id: { in: runIds }, spaceId: actor.spaceId },
-            select: { id: true, taskId: true },
+            select: { id: true, taskId: true, userId: true },
           }),
         )
       : [];
-    const taskIds = new Map(runs.map((run) => [run.id, run.taskId]));
+    const taskIds = new Map(
+      runs.flatMap((run) =>
+        run.userId === caller.userId && run.taskId ? [[run.id, run.taskId] as const] : [],
+      ),
+    );
     const data = page.messages.flatMap((message) => {
       const projected = publicChatMessage(message, bot, caller, taskIds);
       return projected ? [projected] : [];
     });
     const nextSeq = query.after ? page.newerCursor : page.olderCursor;
+    const latestSeq = page.messages.at(-1)?.seq ?? cursor?.seq;
     return {
       object: "list",
       data,
       has_more: nextSeq != null,
-      next_cursor: nextSeq != null ? encodeHistoryCursor(page.threadId, nextSeq) : null,
+      next_cursor: nextSeq != null ? encodeHistoryCursor(thread.id, nextSeq) : null,
+      latest_cursor: latestSeq != null ? encodeHistoryCursor(thread.id, latestSeq) : null,
     };
   }
 

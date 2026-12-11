@@ -256,6 +256,7 @@ export function threadsRoutes(ctx: RouterContext) {
             input.after,
             pageSize,
             input.includePeerRuns,
+            input.includePeerReceipts,
           );
         return loadMessagePage(
           deps.prisma,
