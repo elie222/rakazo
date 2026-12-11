@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MailFolderView, MailThreadSummaryDto } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
-import { Stack, useIsFocused } from "expo-router";
+import { Stack, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
@@ -27,7 +27,7 @@ import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
+import { accountRpcQuery, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useBackToSettings } from "../../lib/settings/back-to-settings";
 
@@ -48,6 +48,7 @@ function formatMailTime(iso: string): string {
 export default function MailScreen() {
   useBackToSettings();
   const { t } = useLingui();
+  const router = useRouter();
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
   const insets = useSafeAreaInsets();
@@ -65,6 +66,26 @@ export default function MailScreen() {
   const mailboxesRead = rpcQuery("mail/mailboxes");
   const mailboxesQuery = useScreenQuery(mailboxesRead);
   const mailboxes = mailboxesQuery.data ?? [];
+  const noMailboxes = mailboxesQuery.isSuccess && mailboxes.length === 0;
+  const botsQuery = useScreenQuery(rpcQuery("bots/list"), {
+    enabled: noMailboxes,
+    onForeground: false,
+  });
+  const meQuery = useScreenQuery(accountRpcQuery("me"), {
+    enabled: noMailboxes,
+    onForeground: false,
+  });
+  const activeBots = useMemo(
+    () => (botsQuery.data ?? []).filter((bot) => !bot.archivedAt),
+    [botsQuery.data],
+  );
+  const claimableBots = useMemo(
+    () =>
+      activeBots.filter(
+        (bot) => !bot.ownerId || !meQuery.data?.userId || bot.ownerId === meQuery.data.userId,
+      ),
+    [activeBots, meQuery.data?.userId],
+  );
 
   const activeMailboxId = useMemo(() => {
     if (selectedMailboxId && mailboxes.some((m) => m.id === selectedMailboxId)) {
@@ -288,10 +309,40 @@ export default function MailScreen() {
   }
 
   if (mailboxes.length === 0) {
+    const emptyAction =
+      claimableBots.length > 0
+        ? {
+            label: t`Give a bot an email address`,
+            prominence: "primary" as const,
+            onPress: () => {
+              if (claimableBots.length === 1) {
+                router.push({
+                  pathname: "/bot-settings",
+                  params: { botId: claimableBots[0]!.id },
+                });
+                return;
+              }
+              Alert.alert(t`Choose a bot`, undefined, [
+                ...claimableBots.map((bot) => ({
+                  text: bot.name,
+                  onPress: () =>
+                    router.push({ pathname: "/bot-settings", params: { botId: bot.id } }),
+                })),
+                { text: t`Cancel`, style: "cancel" },
+              ]);
+            },
+          }
+        : botsQuery.isSuccess && activeBots.length === 0
+          ? {
+              label: t`Create a bot`,
+              prominence: "primary" as const,
+              onPress: () => router.push("/new-bot"),
+            }
+          : undefined;
     return (
       <EmptyState
         title={t`No bot mailboxes yet`}
-        message={t`Give a bot an email address in its settings to read and send mail here.`}
+        action={emptyAction}
         style={[styles.screen, sideInsets]}
       />
     );

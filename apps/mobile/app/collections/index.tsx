@@ -3,6 +3,7 @@ import type { Collection, CollectionField, CollectionRecord } from "@rakazo/cont
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { AskBotButton } from "../../components/bots/ask-bot-button";
 import {
   HeaderAddButtonFallback,
   HeaderPinButtonFallback,
@@ -170,13 +171,14 @@ export default function CollectionsScreen() {
           ListEmptyComponent={
             <EmptyState
               title={t`No CRM lists yet`}
-              message={t`Create a list for contacts, deals, projects, or anything your bots track.`}
               action={{
                 label: t`New list`,
                 prominence: "primary",
                 onPress: () => setCreatingList(true),
               }}
-            />
+            >
+              <AskBotButton prompt={t`Create a CRM list for `} />
+            </EmptyState>
           }
           renderItem={({ item }) => (
             <Pressable
@@ -261,7 +263,9 @@ export default function CollectionsScreen() {
                 prominence: "primary",
                 onPress: () => setEditingRecord("new"),
               }}
-            />
+            >
+              <AskBotButton prompt={t`Add records to the "${activeCollection.name}" CRM list: `} />
+            </EmptyState>
           )
         }
         renderItem={({ item }) => {

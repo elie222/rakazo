@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
+  Bot,
   MailFolderView,
   MailLabelDto,
   MailMailboxDto,
@@ -10,12 +11,19 @@ import { followStream } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   Button,
+  buttonVariants,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
   Field,
+  FieldGroup,
   FieldLabel,
   Input,
   ListSearchInput,
@@ -24,6 +32,7 @@ import {
   Spinner,
   ToggleGroup,
   ToggleGroupItem,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -43,12 +52,14 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { BotEmailAddressField } from "../../components/BotEmailAddressField";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
@@ -98,6 +109,7 @@ export function MailPage() {
   const [layoutMode, setLayoutMode] = useState<MailLayoutMode>(readStoredLayout);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readStoredSidebarCollapsed);
   const [composing, setComposing] = useState(false);
+  const [claimingMailbox, setClaimingMailbox] = useState(false);
   const [creatingLabel, setCreatingLabel] = useState(false);
   const [newLabelName, setNewLabelName] = useState("");
   const [deletingLabel, setDeletingLabel] = useState<MailLabelDto | null>(null);
@@ -126,8 +138,27 @@ export function MailPage() {
     });
   };
 
+  const userId = useQueryUserId();
   const mailboxesQuery = useQuery(queries.mail.mailboxes.queryOptions());
   const mailboxes = mailboxesQuery.data ?? [];
+  const noMailboxes = mailboxesQuery.isSuccess && mailboxes.length === 0;
+  const botsQuery = useQuery({
+    ...queries.bots.list.queryOptions(),
+    enabled: noMailboxes,
+  });
+  const emailAddressesQuery = useQuery({
+    ...queries.bots.emailAddresses.queryOptions(),
+    enabled: noMailboxes,
+  });
+  const activeBots = useMemo(
+    () => (botsQuery.data ?? []).filter((bot) => !bot.archivedAt),
+    [botsQuery.data],
+  );
+  const claimableBots = useMemo(
+    () => activeBots.filter((bot) => !bot.ownerId || !userId || bot.ownerId === userId),
+    [activeBots, userId],
+  );
+  const emailDomain = emailAddressesQuery.data?.domain ?? null;
 
   const activeMailboxId = useMemo(() => {
     if (selectedMailboxId && mailboxes.some((m) => m.id === selectedMailboxId)) {
@@ -581,12 +612,25 @@ export function MailPage() {
               <EmptyTitle>
                 <Trans>No bot mailboxes yet</Trans>
               </EmptyTitle>
-              <EmptyDescription>
-                <Trans>
-                  Give a bot an email address in its settings to read and send mail here.
-                </Trans>
-              </EmptyDescription>
+              {emailAddressesQuery.isSuccess && emailAddressesQuery.data === null ? (
+                <EmptyDescription>
+                  <Trans>Bot email addresses aren't enabled on this server.</Trans>
+                </EmptyDescription>
+              ) : null}
             </EmptyHeader>
+            {emailDomain && claimableBots.length > 0 ? (
+              <EmptyContent>
+                <Button onClick={() => setClaimingMailbox(true)}>
+                  <Trans>Give a bot an email address</Trans>
+                </Button>
+              </EmptyContent>
+            ) : botsQuery.isSuccess && activeBots.length === 0 ? (
+              <EmptyContent>
+                <Link to="/app/new" className={buttonVariants()}>
+                  <Trans>Create a bot</Trans>
+                </Link>
+              </EmptyContent>
+            ) : null}
           </Empty>
         </div>
       ) : (
@@ -798,6 +842,19 @@ export function MailPage() {
         />
       ) : null}
 
+      {emailDomain && claimableBots.length > 0 ? (
+        <ClaimBotEmailDialog
+          open={claimingMailbox}
+          onOpenChange={setClaimingMailbox}
+          bots={claimableBots}
+          domain={emailDomain}
+          onClaimed={(address) => {
+            toast.success(t`Claimed ${address}`);
+            setClaimingMailbox(false);
+          }}
+        />
+      ) : null}
+
       <ConfirmDialog
         open={Boolean(deletingLabel)}
         onCancel={() => setDeletingLabel(null)}
@@ -816,5 +873,62 @@ export function MailPage() {
         }}
       />
     </div>
+  );
+}
+
+function ClaimBotEmailDialog({
+  open,
+  onOpenChange,
+  bots,
+  domain,
+  onClaimed,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  bots: readonly Bot[];
+  domain: string;
+  onClaimed: (address: string) => void;
+}) {
+  const { t } = useLingui();
+  const [selectedBotId, setSelectedBotId] = useState<string>(() => bots[0]?.id ?? "");
+  const selectedBot = bots.find((bot) => bot.id === selectedBotId) ?? bots[0];
+  if (!selectedBot) return null;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            <Trans>Give a bot an email address</Trans>
+          </DialogTitle>
+        </DialogHeader>
+        <FieldGroup>
+          {bots.length > 1 ? (
+            <Field>
+              <FieldLabel>
+                <Trans>Bot</Trans>
+              </FieldLabel>
+              <OptionSelect
+                aria-label={t`Bot`}
+                value={selectedBot.id}
+                onValueChange={setSelectedBotId}
+                options={bots.map((bot) => ({ value: bot.id, label: bot.name }))}
+              />
+            </Field>
+          ) : null}
+          <Field>
+            <FieldLabel>
+              <Trans>Email address</Trans>
+            </FieldLabel>
+            <BotEmailAddressField
+              bot={{ id: selectedBot.id, name: selectedBot.name }}
+              domain={domain}
+              address={null}
+              onClaimed={onClaimed}
+            />
+          </Field>
+        </FieldGroup>
+      </DialogContent>
+    </Dialog>
   );
 }
