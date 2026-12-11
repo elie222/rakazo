@@ -969,6 +969,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
             deps.prisma,
             { id: runId, threadId: run.threadId, botId: bot.id, userId: run.userId },
             applied!.effect.id,
+            name,
           ),
         )
       : undefined;

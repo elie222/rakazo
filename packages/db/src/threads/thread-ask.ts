@@ -667,6 +667,7 @@ export async function answerRunInput(
   if (committed.approval)
     await settleAnsweredApprovalNotices(prisma, realtime, appendEventInTransaction, {
       spaceId: input.spaceId,
+      runId: input.runId,
       cardMessageId: input.messageId,
       answer: committed.approval.decision,
       expired: Boolean(input.expired),

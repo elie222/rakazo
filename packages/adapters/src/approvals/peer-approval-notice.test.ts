@@ -1,12 +1,13 @@
 import { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
+import { buildApprovalAskBlock } from "./approval-ask.js";
 import { peerApprovalNotice } from "./peer-approval-notice.js";
 
 const run = { id: "run-1", threadId: "thread-1", botId: "scout", userId: "user-1" };
 
-function notice(blocks: MessageBlock[]) {
+function notice(blocks: MessageBlock[], toolName?: string) {
   const prisma = { message: { findMany: async () => [{ id: "card-1", blocks }] } };
-  return peerApprovalNotice(prisma as never, run, "effect-1");
+  return peerApprovalNotice(prisma as never, run, "effect-1", toolName);
 }
 
 describe("peer approval notice", () => {
@@ -105,5 +106,16 @@ describe("peer approval notice", () => {
         },
       ]),
     ).resolves.toBeUndefined();
+  });
+
+  it("leaves out child instruction and settings approvals even when built as plain summary cards", async () => {
+    const childInstructions = buildApprovalAskBlock("effect-1", "set_child_instructions", {}, [], {
+      summary: { title: "Update Planner's instructions", lines: ["Follow the release checklist."] },
+    });
+    const childSettings = buildApprovalAskBlock("effect-1", "update_bot", {}, [], {
+      summary: { title: "Update Planner's settings", lines: ["Team chat: allow"] },
+    });
+    await expect(notice([childInstructions], "set_child_instructions")).resolves.toBeUndefined();
+    await expect(notice([childSettings], "update_bot")).resolves.toBeUndefined();
   });
 });

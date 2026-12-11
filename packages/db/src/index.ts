@@ -101,6 +101,10 @@ export {
 export * from "./threads/events.js";
 export * from "./threads/message-blocks.js";
 export * from "./threads/messages.js";
+export {
+  capturePeerApprovalNotices,
+  settleCancelledApprovalNotices,
+} from "./threads/peer-approval-notices.js";
 export * from "./threads/thread-ask.js";
 export * from "./threads/thread-ask-batch.js";
 export { botRunStatuses, primaryActiveRun } from "./threads/thread-listing.js";

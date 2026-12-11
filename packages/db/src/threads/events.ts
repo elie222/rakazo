@@ -76,6 +76,10 @@ import {
   partialReplyClientNonce,
   RunHistoryWriteError,
 } from "./messages.js";
+import {
+  capturePeerApprovalNotices,
+  settleCancelledApprovalNotices,
+} from "./peer-approval-notices.js";
 import type { AnswerRunInput, PauseRunForInput, RunSecretWriter } from "./thread-ask.js";
 import { answerRunInput, pauseRunForInput } from "./thread-ask.js";
 import { clearThreadReads } from "./thread-reads.js";
@@ -357,10 +361,19 @@ export async function clearThread(
         ...conversationRunsWhere(input.threadId),
         status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
       },
-      select: { id: true, taskId: true, userId: true, spaceId: true },
+      select: {
+        id: true,
+        taskId: true,
+        userId: true,
+        spaceId: true,
+        trigger: true,
+        sourceMessageId: true,
+      },
     });
     const now = new Date();
-    const runIds = (await cancelRunsInTransaction(tx, activeRuns, now)).map((run) => run.id);
+    const cancelledRuns = await cancelRunsInTransaction(tx, activeRuns, now);
+    const runIds = cancelledRuns.map((run) => run.id);
+    const cancelledPeerNotices = await capturePeerApprovalNotices(tx, cancelledRuns);
     // Expire as tombstones so a still-open provider screen claim cannot reset fencing to 1.
     await expireComputerExecutionLeases(tx, { runId: { in: runIds } });
     // Capture hidden histories before deleting their source cards; other chats keep theirs.
@@ -443,6 +456,7 @@ export async function clearThread(
       event,
       userId: thread.userId,
       cancelledRunIds: runIds,
+      cancelledPeerNotices,
       historyCompactionGeneration: thread.historyCompactionGeneration,
       removedStorageKeys: screenshots.map((row) => row.storageKey),
     };
@@ -450,6 +464,13 @@ export async function clearThread(
   await notifyRealtime(realtime, committed.event.threadId, committed.event.seq);
   if (committed.cancelledRunIds.length > 0)
     await publishSpaceChange(realtime, input.spaceId, "runs");
+  await settleCancelledApprovalNotices(
+    prisma,
+    (threadId, seq) => notifyRealtime(realtime, threadId, seq),
+    appendEventInTransaction,
+    input.spaceId,
+    committed.cancelledPeerNotices,
+  );
   if (!input.groupId && committed.userId)
     await realtime?.publish(`incoming-calls:${committed.userId}`, "").catch(() => undefined);
   return {
