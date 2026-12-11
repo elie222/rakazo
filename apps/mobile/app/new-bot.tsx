@@ -24,7 +24,7 @@ import { askForModelBeforeFirstBot, createInboxBot } from "../lib/inbox/create-i
 import { openChatFromInbox } from "../lib/inbox/inbox-changes";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens } from "../lib/native/native";
-import { accountRpcQuery, rpcQuery, useSave } from "../lib/query/query";
+import { accountRpcQuery, queryClient, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
 type NewBotInput = Parameters<typeof createInboxBot>[0]["input"];
@@ -56,7 +56,9 @@ export default function NewBot() {
     useScreenQuery(rpcQuery("spacePolicy/get", undefined, spaceId)).data,
   );
   const [name, setName] = useState("");
-  const [look, setLook] = useState(newBotLook);
+  const [look, setLook] = useState(() =>
+    newBotLook(queryClient.getQueryData(rpcQuery("bots/list", undefined, spaceId).queryKey)),
+  );
   // Once the screen is gone, a creation still in flight must not open the chat.
   const gone = useRef(false);
   // Set with the Create tap: the header's Cancel can still be the one rendered before it.

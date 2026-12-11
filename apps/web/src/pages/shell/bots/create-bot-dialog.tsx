@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet, Space } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import type { ExistingBotLook } from "@rakazo/core";
 import {
   chooseSpaceId,
   newBotLook,
@@ -42,6 +43,7 @@ export interface CreateBotDialogInput {
 /** Mounted only while open; the parent unmounts it from `onCancel` or after `onCreate`. */
 export function CreateBotDialog({
   avatarSet,
+  bots = [],
   spaces,
   currentSpaceId,
   onCancel,
@@ -49,6 +51,7 @@ export function CreateBotDialog({
 }: {
   /** The account's set: the server gives it to the new bot, so the preview draws it too. */
   avatarSet: BotAvatarSet;
+  bots?: readonly ExistingBotLook[];
   spaces: readonly Space[];
   currentSpaceId: string | null;
   onCancel: () => void;
@@ -63,7 +66,7 @@ export function CreateBotDialog({
     if (spaces.length === 0) return;
     setSpaceId((current) => chooseSpaceId(current, spaces, currentSpaceId));
   }, [spaces, currentSpaceId]);
-  const [look, setLook] = useState(newBotLook);
+  const [look, setLook] = useState(() => newBotLook(bots));
   const identity = newBotPreviewIdentity(avatarSet, look);
   // Creating the bot closes this dialog, so a success keeps it held.
   const save = useSave({ save: onCreate, closesScreen: true });
