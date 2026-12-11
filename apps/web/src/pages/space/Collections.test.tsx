@@ -10,6 +10,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   notifications: { subscribe: vi.fn() },
+  bots: { list: vi.fn() },
   pins: { pin: vi.fn(), unpin: vi.fn() },
   collections: {
     list: vi.fn(),
@@ -148,6 +149,7 @@ beforeEach(() => {
       await new Promise(() => {});
     })(),
   );
+  api.bots.list.mockResolvedValue([]);
   api.collections.list.mockResolvedValue([collection]);
   api.collections.records.list.mockResolvedValue([record]);
   api.collections.records.relations.mockResolvedValue([]);
