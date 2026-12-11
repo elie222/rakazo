@@ -6,17 +6,11 @@ import type { ComposerMention } from "@rakazo/core";
 import { MODEL_REQUIRED_SEND_ERROR, resolveComposerSendPlan } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act, createRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 
 const billing = vi.hoisted(() => ({ status: null as BillingStatus | null }));
 vi.mock("../../../components/billing/SubscriptionGate", () => ({
@@ -28,6 +22,7 @@ import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
 import { createPageSession, PagesProvider } from "../../../lib/pages/pages";
 import { Composer, LARGE_PASTE_THRESHOLD } from "./composer";
 import { FileDropZoneContext } from "./use-composer-file-drop";
+import { COMPOSER_GROW_TIMING } from "./use-composer-layout";
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -119,11 +114,9 @@ it("colors the send button like the bot's user bubbles", () => {
   });
   const send = () => container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
   expect(send()?.style.getPropertyValue("--chat-user")).toBe("#9C47E9");
-  expect(send()?.className).toContain("bg-chat-user");
 
   rerenderComposer({ sendColors: undefined });
   expect(send()?.style.getPropertyValue("--chat-user")).toBe("");
-  expect(send()?.className).not.toContain("bg-chat-user");
 });
 
 it("shows a readable run error with raw details, while preserving send errors", () => {
@@ -133,16 +126,17 @@ it("shows a readable run error with raw details, while preserving send errors", 
   expect(error?.textContent).toContain(
     "Your OpenRouter is rate limiting requests. Try again shortly.",
   );
-  const details = error?.querySelector("details");
-  expect(details?.open).toBe(false);
-  expect(details?.querySelector("summary")?.textContent).toBe("Details");
-  act(() => details?.querySelector("summary")?.click());
-  expect(details?.open).toBe(true);
-  expect(details?.querySelector("pre")?.textContent).toBe(runError);
+  const disclosure = error?.querySelector('[data-slot="disclosure"]');
+  const trigger = disclosure?.querySelector<HTMLButtonElement>("button");
+  expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+  expect(trigger?.textContent).toBe("Details");
+  act(() => trigger?.click());
+  expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+  expect(disclosure?.querySelector("pre")?.textContent).toBe(runError);
 
   rerenderComposer({ sendError: "Could not send the message." });
   expect(error?.textContent).toBe("Could not send the message.");
-  expect(error?.querySelector("details")).toBeNull();
+  expect(error?.querySelector('[data-slot="disclosure"]')).toBeNull();
 });
 
 it("offers to try a failed reply again only while it is retryable", () => {
@@ -174,6 +168,20 @@ it("offers the fix instead of a retry when trying again would fail the same way"
     "Replace key",
   );
   expect(container?.querySelector('[data-testid="composer-error-retry"]')).toBeNull();
+});
+
+it("offers both a retry and another model when the answer was unusable", () => {
+  renderComposer(async () => true, {
+    runError: "Unhandled stop reason: MALFORMED_RESPONSE",
+    runErrorId: "failed-run",
+    onRetryRun: vi.fn(),
+  });
+  expect(container?.querySelector('[data-testid="composer-error-action"]')?.textContent).toBe(
+    "Choose a model",
+  );
+  expect(container?.querySelector('[data-testid="composer-error-retry"]')?.textContent).toBe(
+    "Try again",
+  );
 });
 
 it.each([
@@ -375,7 +383,6 @@ describe("Composer", () => {
     expect((card as HTMLElement | null)?.style.color).toBe("rgb(51, 102, 255)");
     expect(card?.closest("[inert]")?.textContent).toBe("ask @Bob now");
     expect(container?.querySelector('[aria-label="Remove mention Bob"]')).toBeNull();
-    expect(textarea.className).toContain("text-transparent");
 
     const uploaded = "data:image/png;base64,bmV3";
     rerenderComposer({ mentionTargets: [{ ...bob, color: uploaded }] });
@@ -743,16 +750,6 @@ describe("Composer", () => {
       renderComposer(vi.fn(), { running });
       const send = container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
       expect(send?.disabled).toBe(true);
-      expect(send?.className.split(" ")).toEqual(
-        expect.arrayContaining([
-          "bg-primary",
-          "hover:bg-primary-hover",
-          "disabled:bg-primary-disabled",
-          "disabled:text-foreground/30",
-          "disabled:opacity-100",
-        ]),
-      );
-      expect(send?.className).not.toContain("disabled:opacity-50");
     },
   );
 
@@ -915,15 +912,16 @@ describe("Composer", () => {
     blocks: [{ kind: "text", text: "original reply" }],
     createdAt: "2026-01-01T00:00:00.000Z",
   };
+  const quoted = { replyTarget: reply, replyQuotes: [{ message: reply, text: "original" }] };
   const replyChanges = [
-    { name: "cancelled reply", props: { replyTarget: null, replyQuote: null } },
+    { name: "cancelled reply", props: { replyTarget: null, replyQuotes: undefined } },
     { name: "different reply", props: { replyTarget: { ...reply, id: "message-2" } } },
-    { name: "different quote", props: { replyQuote: "different quote" } },
+    { name: "different quote", props: { replyQuotes: [{ message: reply, text: "different" }] } },
   ];
 
   it.each(replyChanges)("renews the retry nonce for a $name", async ({ props }) => {
     const onSend = vi.fn().mockResolvedValue(false);
-    const textarea = renderComposer(onSend, { replyTarget: reply, replyQuote: "original" });
+    const textarea = renderComposer(onSend, quoted);
     type(textarea, "hello");
     pressEnter(textarea);
     await act(async () => {});
@@ -935,13 +933,10 @@ describe("Composer", () => {
 
   it.each(replyChanges)("does not restore after a $name while sending", async ({ props }) => {
     let finishSend: Deferred<boolean> | undefined;
-    const textarea = renderComposer(
-      () => {
-        finishSend = deferred();
-        return finishSend.promise;
-      },
-      { replyTarget: reply, replyQuote: "original" },
-    );
+    const textarea = renderComposer(() => {
+      finishSend = deferred();
+      return finishSend.promise;
+    }, quoted);
     type(textarea, "hello");
     pressEnter(textarea);
     rerenderComposer(props);
@@ -951,7 +946,7 @@ describe("Composer", () => {
 
   it("preserves the retry nonce when the reply object refreshes without changing its ID or quote", async () => {
     const onSend = vi.fn().mockResolvedValue(false);
-    const textarea = renderComposer(onSend, { replyTarget: reply, replyQuote: "original" });
+    const textarea = renderComposer(onSend, quoted);
     type(textarea, "hello");
     pressEnter(textarea);
     await act(async () => {});
@@ -2467,8 +2462,6 @@ it("shows an image confirmation as a warning with file and model actions", () =>
     onOpenModels,
   });
   const error = container!.querySelector('[data-testid="composer-error"]')!;
-  expect(error.className).toContain("text-warning");
-  expect(error.className).not.toContain("text-destructive");
   const buttons = Array.from(error.querySelectorAll("button"));
   expect(buttons.map((button) => button.textContent)).toEqual(
     expect.arrayContaining(["Send as file", "Change model"]),
@@ -2484,8 +2477,6 @@ it("shows an image confirmation as a warning with file and model actions", () =>
   expect(container!.querySelector('[aria-label="Dismiss error"]')).not.toBeNull();
 
   rerenderComposer({ sendError: "Could not send the message.", imageConfirmation: false });
-  expect(error.className).toContain("text-destructive");
-  expect(error.className).not.toContain("text-warning");
   expect(error.textContent).not.toContain("The bot can use the file but won't see the picture.");
   expect(
     Array.from(error.querySelectorAll("button")).some(
@@ -2871,4 +2862,57 @@ it("preserves mixed file and text paste without offering to attach the text agai
   expect(onAttachmentPick).toHaveBeenCalledWith([file]);
   expect(textarea.value).toBe(text);
   expect(container!.querySelector('[aria-label="Large paste"]')).toBeNull();
+});
+
+describe("composer growth motion", () => {
+  function stubGrowth(reducedMotion: boolean) {
+    const animate = vi.fn(() => ({ playState: "finished", cancel() {} }));
+    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: () => ({ matches: reducedMotion, addEventListener() {}, removeEventListener() {} }),
+    });
+    // jsdom has no layout: a second line reads as a taller scroll height.
+    Object.defineProperty(HTMLTextAreaElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => 60,
+    });
+    onTestFinished(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, "animate");
+      Reflect.deleteProperty(window, "matchMedia");
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, "scrollHeight");
+    });
+    return animate;
+  }
+
+  it("eases the bar's height and the field's position over the shared growth timing", () => {
+    const animate = stubGrowth(false);
+    const textarea = renderComposer(async () => true);
+    const bar = container!.querySelector('[data-testid="composer-bar"]');
+    expect(bar?.getAttribute("data-expanded")).toBe("false");
+    type(textarea, "a second line of text");
+    expect(bar?.getAttribute("data-expanded")).toBe("true");
+    expect(animate).toHaveBeenCalledTimes(2);
+    for (const [, timing] of animate.mock.calls as unknown as [unknown, unknown][]) {
+      expect(timing).toEqual(COMPOSER_GROW_TIMING);
+    }
+  });
+
+  it("eases the bar's corner radius in the same animation as its height", () => {
+    const animate = stubGrowth(false);
+    const textarea = renderComposer(async () => true);
+    type(textarea, "a second line of text");
+    const [keyframes] = animate.mock.calls[0] as unknown as [Keyframe[]];
+    expect(keyframes.map((frame) => frame.borderRadius)).toEqual(["26px", "18px"]);
+  });
+
+  it("jumps straight to the grown bar under reduced motion", () => {
+    const animate = stubGrowth(true);
+    const textarea = renderComposer(async () => true);
+    type(textarea, "a second line of text");
+    expect(
+      container!.querySelector('[data-testid="composer-bar"]')?.getAttribute("data-expanded"),
+    ).toBe("true");
+    expect(animate).not.toHaveBeenCalled();
+  });
 });

@@ -29,6 +29,8 @@ export const PluginPreviewMcpServerSchema = z.object({
   transport: z.enum(["streamable_http", "sse"]),
   endpoint: z.string(),
   staticHeaderKeys: z.array(z.string()),
+  oauthClientRequired: z.boolean().optional(),
+  oauthAuthorizationServer: z.string().url().optional(),
 });
 export const PluginPreviewSkippedSchema = z.object({
   kind: z.enum([
@@ -87,6 +89,8 @@ export const PluginMarketplaceEntrySchema = z.object({
   hasConnector: z.boolean(),
   /** Skills, sub-agents and commands, which all install as skills. */
   skillCount: z.number().int().nonnegative(),
+  /** When false, the pack stays searchable but is hidden from the default browse list. */
+  featured: z.boolean().optional(),
 });
 export type PluginMarketplaceEntry = z.infer<typeof PluginMarketplaceEntrySchema>;
 export const PluginMarketplaceCatalogSchema = z.object({
@@ -96,13 +100,31 @@ export const PluginMarketplaceCatalogSchema = z.object({
 });
 export type PluginMarketplaceCatalog = z.infer<typeof PluginMarketplaceCatalogSchema>;
 
+export const SkillDirectoryEntrySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** Public GitHub repository URL passed to plugin preview/install. */
+  source: z.string().url(),
+  /** `owner/repo` label shown beside the skill name. */
+  repository: z.string(),
+  installs: z.number().int().nonnegative(),
+});
+export type SkillDirectoryEntry = z.infer<typeof SkillDirectoryEntrySchema>;
+
 export const PLUGIN_SUBMISSIONS_PATH = "/api/v1/plugin-submissions";
+export const PLUGIN_SUBMISSION_PREVIEW_PATH = `${PLUGIN_SUBMISSIONS_PATH}/preview`;
+/** Approved plugins, public so the marketing site can list each one at build time. */
+export const APPROVED_PLUGINS_PATH = `${PLUGIN_SUBMISSIONS_PATH}/approved`;
+/** A page that previews as an approved plugin's congratulations card when someone posts its link. */
+export const pluginSharePath = (id: string) => `${PLUGIN_SUBMISSIONS_PATH}/${id}/share`;
+export const pluginShareImagePath = (id: string) => `${pluginSharePath(id)}.jpg`;
 /** Approved claims, public so the marketing site can show each owner's page at build time. */
 export const INTEGRATION_CLAIMS_PATH = "/api/v1/integration-claims";
 /** Opened from the email that proves a claimant reads mail at the app's domain. */
 export const INTEGRATION_CLAIM_CONFIRM_PATH = "/api/v1/integration-claims/confirm";
 export const SUBMIT_PLUGIN_URL = "https://rakazo.com/plugins/submit/";
-export const integrationPageUrl = (slug: string) => `https://rakazo.com/integrations/${slug}/`;
+export const INTEGRATIONS_DIRECTORY_URL = "https://rakazo.com/integrations/";
+export const integrationPageUrl = (slug: string) => `${INTEGRATIONS_DIRECTORY_URL}${slug}/`;
 
 /** People type a bare domain like `acme.com`, so a URL without a scheme gets `https://`. */
 const HttpsUrlSchema = z
@@ -117,24 +139,39 @@ const HttpsUrlSchema = z
       .refine((value) => value.startsWith("https://"), "Use an https:// URL"),
   );
 
+const IntegrationPageSlugSchema = z
+  .string()
+  .max(100)
+  .regex(/^[a-z0-9-]+$/, "Use the page's URL slug");
+
+const SubmissionNameSchema = z.string().trim().min(1).max(80);
+const SubmissionDescriptionSchema = z.string().trim().min(1).max(2000);
+
+export const PluginSubmissionPreviewInputSchema = z.object({ source: HttpsUrlSchema });
+export const PluginSubmissionPreviewSchema = z.object({
+  name: SubmissionNameSchema,
+  description: SubmissionDescriptionSchema.nullable(),
+  website: HttpsUrlSchema.nullable(),
+  logo: HttpsUrlSchema.nullable().optional(),
+});
+
 export const PluginSubmissionInputSchema = z.object({
   email: z.string().trim().max(254).email(),
-  name: z.string().trim().min(1).max(80),
+  name: SubmissionNameSchema,
   website: HttpsUrlSchema.optional(),
-  logo: HttpsUrlSchema,
+  logo: HttpsUrlSchema.optional(),
   source: HttpsUrlSchema,
-  description: z.string().trim().min(1).max(2000),
-  testing: z.string().trim().min(1).max(4000),
-  tested: z.literal(true),
+  description: SubmissionDescriptionSchema,
+  testing: z.string().trim().max(4000).optional(),
+  tested: z.literal(true).optional(),
+  claimPage: IntegrationPageSlugSchema.optional(),
+  claimPageName: SubmissionNameSchema.optional(),
 });
 
 /** An app's owner claiming its integration page so it links to their site. */
 export const IntegrationClaimInputSchema = z.object({
   /** The page's URL slug, as in `integrationPageUrl`. */
-  claim: z
-    .string()
-    .max(100)
-    .regex(/^[a-z0-9-]+$/, "Use the page's URL slug"),
+  claim: IntegrationPageSlugSchema,
   email: z.string().trim().max(254).email(),
   name: z.string().trim().min(1).max(80),
   website: HttpsUrlSchema,
@@ -146,10 +183,33 @@ export const IntegrationClaimSchema = z.object({
 });
 export type IntegrationClaim = z.infer<typeof IntegrationClaimSchema>;
 
+const ApprovedPluginListingSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  description: z.string(),
+  logo: z.string().nullable(),
+  website: z.string().nullable(),
+  category: z.string().nullable(),
+  hasConnector: z.boolean(),
+  skillCount: z.number().int().nonnegative(),
+});
+export type ApprovedPluginListing = z.infer<typeof ApprovedPluginListingSchema>;
+
 export const PluginSubmissionStatusSchema = z.enum(["pending", "approved", "rejected"]);
 export type PluginSubmissionStatus = z.infer<typeof PluginSubmissionStatusSchema>;
 
-export const PluginSubmissionSchema = PluginSubmissionInputSchema.omit({ tested: true }).extend({
+export const PluginSubmissionCountsSchema = z.object({
+  pending: z.number().int().nonnegative(),
+  approved: z.number().int().nonnegative(),
+  rejected: z.number().int().nonnegative(),
+});
+export type PluginSubmissionCounts = z.infer<typeof PluginSubmissionCountsSchema>;
+
+export const PluginSubmissionSchema = PluginSubmissionInputSchema.omit({
+  tested: true,
+  claimPage: true,
+  claimPageName: true,
+}).extend({
   id: z.string(),
   website: z.string().nullable(),
   logo: z.string().nullable(),
@@ -159,6 +219,11 @@ export const PluginSubmissionSchema = PluginSubmissionInputSchema.omit({ tested:
   description: z.string(),
   /** The integration page URL slug a claim is for; null for plugins. */
   claim: z.string().nullable(),
+  relatedClaim: z
+    .object({ slug: z.string(), status: PluginSubmissionStatusSchema.or(z.literal("unconfirmed")) })
+    .nullable()
+    .optional(),
+  relatedPlugins: z.array(z.string()).optional(),
   status: PluginSubmissionStatusSchema,
   reason: z.string().nullable(),
   createdAt: z.string(),

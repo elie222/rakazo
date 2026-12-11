@@ -12,8 +12,9 @@ In **Settings**, under **API keys**, choose **Create key** and give it a name. R
 confirm it's you, then shows the key once. Copy it then: Rakazo keeps only a hash.
 
 Send the key as `Authorization: Bearer <key>`. Delete a key in the same place to stop everything
-using it at once. Each key may make 60 requests a minute; past that, the answer is `429` with a
-`Retry-After` header.
+using it at once. By default each key may make 60 requests a minute (self-host operators can tune
+this with `API_KEY_REQUESTS_PER_MINUTE`, and the per-account key cap with `MAX_API_KEYS_PER_ACCOUNT`);
+past that, the answer is `429` with a `Retry-After` header.
 
 ## How conversations work
 
@@ -26,6 +27,9 @@ A turn that needs you, such as an approval or a question, waits with status `nee
 question with a follow-up message; approve or decline an action in the app.
 
 ## OpenAI-compatible endpoint
+
+`https://rakazo.example.com/api/v1/openapi.json` describes these endpoints and the task API for
+tools that read OpenAPI.
 
 Point any OpenAI SDK at `https://rakazo.example.com/api/v1` with your key. Models are your bots:
 `GET /models` lists them, and `model` takes a bot's id or its exact name.

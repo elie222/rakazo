@@ -1,17 +1,106 @@
-import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
-import { appConnectCard, matchAppCatalog, matchesAppConnection } from "@rakazo/core";
+import type {
+  AdapterContext,
+  ConnectorCatalogItem,
+  ManagedConnectorProvider,
+} from "@rakazo/adapter-kit";
+import type { McpSourcePreset } from "@rakazo/contracts";
+import { spaceToolKey } from "@rakazo/contracts";
+import {
+  appConnectCard,
+  matchAppCatalog,
+  matchesAppConnection,
+  mcpPresetCatalogItem,
+  presetsOutsideCatalog,
+} from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertToolAllowed,
   createThreadMessageInTransaction,
+  personalOrOrganizationItemIn,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  ToolNotAllowedError,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { loadOrganizationReconnectCheck } from "./connection-context.js";
 import { DEFAULT_CONNECTOR_ID } from "./connector-registry.js";
 
 const RECENT_MESSAGES = 50;
+
+function normalizeEndpoint(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fixed-URL built-in MCP presets as catalog entries, marked connected when the user (or their
+ * organization) already has an install or MCP server at that endpoint with a saved credential
+ * (any saved one for a preset that needs no credential).
+ */
+export async function mcpPresetCatalogItems(
+  prisma: Pick<PrismaClient, "capabilityInstall" | "mcpServer">,
+  scope: { spaceId: string; userId: string },
+  presets: readonly McpSourcePreset[],
+): Promise<ConnectorCatalogItem[]> {
+  const fixedPresets = presets.filter((preset): preset is McpSourcePreset & { url: string } =>
+    Boolean(preset.url),
+  );
+  if (fixedPresets.length === 0) return [];
+  const where = personalOrOrganizationItemIn(scope);
+  const [installs, servers] = await Promise.all([
+    prisma.capabilityInstall.findMany({
+      where: { ...where, kind: "mcp" },
+      select: { source: true, secretId: true },
+    }),
+    prisma.mcpServer.findMany({
+      where: { ...where, enabled: true, endpoint: { not: null } },
+      select: { endpoint: true, secretId: true },
+    }),
+  ]);
+  const saved = [
+    ...installs.map((row) => ({ url: normalizeEndpoint(row.source), secretId: row.secretId })),
+    ...servers.map((row) => ({ url: normalizeEndpoint(row.endpoint), secretId: row.secretId })),
+  ];
+  const urls = (rows: typeof saved) =>
+    new Set(rows.map((row) => row.url).filter((url): url is string => url !== null));
+  const savedUrls = urls(saved);
+  const credentialedUrls = urls(saved.filter((row) => Boolean(row.secretId)));
+  return fixedPresets.map((preset) => {
+    const normalized = normalizeEndpoint(preset.url);
+    const connected =
+      normalized !== null && (preset.noAuth ? savedUrls : credentialedUrls).has(normalized);
+    return mcpPresetCatalogItem(preset, connected);
+  });
+}
+
+/** Append preset entries not already offered by a managed connector catalog. */
+export function appendPresetsOutsideCatalog(
+  managed: readonly ConnectorCatalogItem[],
+  presets: readonly ConnectorCatalogItem[],
+): ConnectorCatalogItem[] {
+  if (presets.length === 0) return [...managed];
+  return [
+    ...managed,
+    ...presetsOutsideCatalog(
+      presets.map((entry) => ({ ...entry, id: entry.slug })),
+      managed,
+    ),
+  ];
+}
+
+export async function isMcpPresetConnected(
+  prisma: Pick<PrismaClient, "capabilityInstall" | "mcpServer">,
+  scope: { spaceId: string; userId: string },
+  preset: McpSourcePreset & { url: string },
+): Promise<boolean> {
+  const items = await mcpPresetCatalogItems(prisma, scope, [preset]);
+  return items[0]?.connected === true;
+}
 
 /**
  * The catalog's entry for an app, and whether its saved sign-in gives it tools: `works` is
@@ -22,8 +111,12 @@ export async function appSignIn(
   providers: ManagedConnectorProvider[],
   context: AdapterContext,
   app: string,
+  options: {
+    prisma?: Pick<PrismaClient, "capabilityInstall" | "mcpServer">;
+    presets?: readonly McpSourcePreset[];
+  } = {},
 ) {
-  const catalog = (
+  const managedCatalog = (
     await Promise.all(
       providers.map(async (provider) => {
         try {
@@ -47,6 +140,11 @@ export async function appSignIn(
       }),
     )
   ).flat();
+  const presetCatalog =
+    options.presets?.length && options.prisma
+      ? await mcpPresetCatalogItems(options.prisma, context, options.presets)
+      : [];
+  const catalog = appendPresetsOutsideCatalog(managedCatalog, presetCatalog);
   // An app connected through any provider counts, even if another provider lists it first.
   const entry =
     matchAppCatalog(
@@ -104,6 +202,7 @@ export async function connectApp(
   target: { id: string; spaceId: string; threadId: string; botId: string },
   app: unknown,
   effectId: string,
+  presets: readonly McpSourcePreset[] = [],
   options: {
     onCard?: (app: {
       connectorId: string;
@@ -117,9 +216,15 @@ export async function connectApp(
   if (typeof app !== "string" || !app.trim() || app.length > 100) {
     return { error: "Provide an app name or slug of at most 100 characters." };
   }
-  const signIn = await appSignIn(providers, context, app);
+  const signIn = await appSignIn(providers, context, app, { prisma: deps.prisma, presets });
   if (!signIn) return { error: "No such app is available in the connector catalog." };
   const { entry, reconnect, organizationConnectionId } = signIn;
+  try {
+    await assertToolAllowed(deps.prisma, context, [spaceToolKey("app", entry.slug)]);
+  } catch (error) {
+    if (error instanceof ToolNotAllowedError) return { error: error.message };
+    throw error;
+  }
   if (signIn.works !== false)
     return {
       status: "connected",

@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import {
   applyMcpSourcePreset,
   createPluginMarketplace,
+  installsInPart,
   isTransientFetchError,
   pluginPreviewDto,
   prepareApiInstall,
@@ -11,17 +12,21 @@ import {
   verifyMcpInstall,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { ConnectionSetupError } from "@rakazo/contracts";
+import { ConnectionSetupError, spaceToolKey } from "@rakazo/contracts";
 import {
   ClientError,
+  CURATED_SKILL_PACKS,
   comparePlugins,
   containsSecret,
+  mapConcurrent,
   matchesPluginQuery,
   mcpSourcePresetsFor,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
+  allowConnectedTool,
+  assertToolAllowed,
   itemSecretIn,
   managedOrganizationId,
   OrganizationAdminRequiredError,
@@ -40,17 +45,22 @@ import {
 } from "../integrations/plugin-installs.js";
 import {
   approvedPluginEntries,
+  countPluginSubmissions,
   listPluginSubmissions,
   reviewPluginSubmission,
 } from "../integrations/plugin-submissions.js";
+import { searchSkillDirectory } from "../integrations/skill-directory.js";
 import { signalOrganizationCapabilities } from "../spaces/organization-capabilities.js";
 import type { RouterContext } from "./context.js";
 
 export function capabilitiesRoutes(ctx: RouterContext) {
-  const { deps, removeMcpServerInTransaction, authed } = ctx;
+  const { deps, mcpOAuth, removeMcpServerInTransaction, authed } = ctx;
+  const inspectOAuth = (endpoint: string, signal?: AbortSignal) =>
+    mcpOAuth.inspectOAuthRequirements(endpoint, signal);
   const onOrganizationChange = (id: string) =>
     signalOrganizationCapabilities(deps.prisma, deps.events, id);
-  const pluginMarketplace = createPluginMarketplace(deps.pluginMarketplaceRead);
+  const pluginMarketplace =
+    deps.pluginMarketplace ?? createPluginMarketplace(deps.pluginMarketplaceRead);
   /** Removes an install and, for a plugin, the servers, secrets and skills it added. */
   const removeInstall = async (actor: Actor, id: string) => {
     const notify: Array<{ threadId: string; seq: number }> = [];
@@ -102,17 +112,36 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         ]);
         // A plugin also listed by another registry shows once, as the version we reviewed.
         const reviewed = new Set(approved.map((entry) => entry.installedSource));
+        const curated = CURATED_SKILL_PACKS.filter(
+          (entry) =>
+            !reviewed.has(entry.installedSource) && !pluginMarketplace.isUnreadable(entry.source),
+        );
+        for (const entry of curated) reviewed.add(entry.installedSource);
         return {
           ...catalog,
           entries: [
             ...approved.filter((entry) => matchesPluginQuery(entry, input.query)),
+            ...curated.filter((entry) => matchesPluginQuery(entry, input.query)),
             ...catalog.entries.filter((entry) => !reviewed.has(entry.installedSource)),
           ].sort(comparePlugins),
         };
       }),
+      skillDirectorySearch: authed.marketplace.skillDirectorySearch.handler(
+        async ({ context, input }) => ({
+          results: await searchSkillDirectory({
+            query: input.query,
+            signal: context.signal ?? new AbortController().signal,
+            fetch: deps.remoteConnectors?.fetch,
+          }),
+        }),
+      ),
       submissions: authed.marketplace.submissions.handler(async ({ context, input }) => {
         await requireAdmin(deps, context.actor.userId);
         return listPluginSubmissions(deps.prisma, input.status);
+      }),
+      submissionCounts: authed.marketplace.submissionCounts.handler(async ({ context }) => {
+        await requireAdmin(deps, context.actor.userId);
+        return countPluginSubmissions(deps.prisma);
       }),
       review: authed.marketplace.review.handler(async ({ context, input }) => {
         await requireAdmin(deps, context.actor.userId);
@@ -141,8 +170,11 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           createdAt: row.createdAt.toISOString(),
         }));
       }),
-      sourcePresets: authed.capabilities.sourcePresets.handler(() =>
-        mcpSourcePresetsFor(deps.env.webOrigin),
+      sourcePresets: authed.capabilities.sourcePresets.handler(async () =>
+        mcpSourcePresetsFor(
+          deps.env.webOrigin,
+          (await deps.integrationSettings?.configuredIds()) ?? [],
+        ),
       ),
       catalogSearch: authed.capabilities.catalogSearch.handler(async ({ context, input }) => {
         const baseUrl =
@@ -166,6 +198,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
               fetcher: deps.pluginRepoFetcher,
               onOrganizationChange,
               assertEndpoint: (endpoint) => assertMcpRemoteEndpoint(endpoint, deps),
+              inspectOAuth,
             },
             context.actor,
             input,
@@ -174,6 +207,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         }
         if (input.organization)
           throw new ClientError("BAD_REQUEST", "Only plugins can be shared here.");
+        if (input.kind !== "skill") await assertToolAllowed(deps.prisma, context.actor);
         let source = input.source.trim();
         let config = input.config;
         const credential = input.credential?.trim() || undefined;
@@ -260,7 +294,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
               },
             });
           }
-          return tx.capabilityInstall.create({
+          const install = await tx.capabilityInstall.create({
             data: {
               spaceId: context.actor.spaceId,
               userId: context.actor.userId,
@@ -274,6 +308,9 @@ export function capabilitiesRoutes(ctx: RouterContext) {
               version: "1.0.0",
             },
           });
+          if (input.kind !== "skill")
+            await allowConnectedTool(tx, context.actor, [spaceToolKey("capability", install.id)]);
+          return install;
         });
         return {
           id: row.id,
@@ -294,16 +331,30 @@ export function capabilitiesRoutes(ctx: RouterContext) {
             source: input.source,
             signal: context.signal,
             fetcher: deps.pluginRepoFetcher,
+            previewOnly: true,
           });
           for (const server of preview.mcpServers) {
             await assertMcpRemoteEndpoint(server.endpoint, deps);
           }
-          // Browse lists only plugins that install completely; one that turns out partial leaves it.
-          if (preview.skipped.some((part) => part.kind !== "unsupported_field"))
-            pluginMarketplace.markUnreadable(input.source);
+          // Browse lists only plugins that install everything they run; one that turns out partial leaves it.
+          if (installsInPart(preview)) pluginMarketplace.markUnreadable(input.source);
           else pluginMarketplace.clearUnreadable(input.source);
+          const dto = pluginPreviewDto(preview);
+          // A server whose plugin sends its own headers already authenticates without OAuth.
+          const mcpServers = await mapConcurrent(dto.mcpServers, 4, async (server) => {
+            if (server.staticHeaderKeys.length) return server;
+            const inspected = await inspectOAuth(server.endpoint, context.signal);
+            return {
+              ...server,
+              ...(inspected.oauthClientRequired ? { oauthClientRequired: true } : {}),
+              ...(inspected.authorizationServer
+                ? { oauthAuthorizationServer: inspected.authorizationServer }
+                : {}),
+            };
+          });
           return {
-            ...pluginPreviewDto(preview),
+            ...dto,
+            mcpServers,
             pinnedSource: `${preview.source.gitUrl}@${preview.resolvedSha}${preview.source.subdir ? `#${preview.source.subdir}` : ""}`,
             installedSource: `${preview.source.gitUrl}${preview.source.subdir ? `#${preview.source.subdir}` : ""}`,
           };
@@ -332,6 +383,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
             fetcher: deps.pluginRepoFetcher,
             onOrganizationChange,
             assertEndpoint: (endpoint) => assertMcpRemoteEndpoint(endpoint, deps),
+            inspectOAuth,
             removeServer: async (tx, server) =>
               notify.push(...(await removeMcpServerInTransaction(tx, context.actor, server))),
           },

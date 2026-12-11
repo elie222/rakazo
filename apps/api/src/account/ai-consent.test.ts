@@ -14,21 +14,22 @@ vi.mock("../threads/thread-target.js", () => ({
 
 import type { RouterDeps } from "../router.js";
 import { deploymentVoiceFromEnv } from "../voice/deployment-config.js";
-import { aiConsentStatus, allowAiConsent } from "./ai-consent.js";
+import { aiConsentStatus, allowAiConsent, declineAiConsent } from "./ai-consent.js";
 
 function setup() {
   const upsert = vi.fn(async () => ({}));
+  const declineUpsert = vi.fn(async () => ({}));
   const deps = {
     env: { agentRuntime: "scripted" },
     prisma: {
-      spaceMember: { findUnique: vi.fn(async () => null) },
+      spaceMember: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
       organizationModelConnection: { findFirst: vi.fn(async () => null) },
       userModelPreference: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },
       userModelRoleChoice: { findMany: vi.fn(async () => []) },
       spaceModelRoleChoice: { findMany: vi.fn(async () => []) },
       userModelCredential: { findMany: vi.fn(async () => []) },
-      secret: { findMany: vi.fn(async () => []) },
+      secret: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
       bot: { findMany: vi.fn(async () => []) },
       routine: { findMany: vi.fn(async () => []) },
       userVoicePreference: {
@@ -38,12 +39,16 @@ function setup() {
       spaceMemoryConfig: { findUnique: vi.fn(async () => null) },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       aiDataConsent: { findMany: vi.fn(async () => []), upsert },
+      aiDataDecline: { findMany: vi.fn(async () => []) },
       $transaction: vi.fn(async (write: (tx: unknown) => Promise<unknown>) =>
-        write({ aiDataConsent: { upsert } }),
+        write({
+          aiDataConsent: { upsert },
+          aiDataDecline: { upsert: declineUpsert, deleteMany: vi.fn(async () => ({})) },
+        }),
       ),
     },
   } as unknown as RouterDeps;
-  return { deps, upsert, actor: { userId: "user", spaceId: "space" } as Actor };
+  return { deps, upsert, declineUpsert, actor: { userId: "user", spaceId: "space" } as Actor };
 }
 describe("consent grants", () => {
   it("requires fresh consent when the selected organization endpoint changes", async () => {
@@ -101,8 +106,26 @@ describe("consent grants", () => {
     const status = await aiConsentStatus(deps, actor, { uses: ["model"] });
 
     expect(status.recipients).toEqual([
-      expect.objectContaining({ name: "OpenAI-compatible", allowed: false }),
+      expect.objectContaining({ name: "Custom AI server", allowed: false }),
     ]);
+  });
+
+  it("omits deployment defaults for a BYOK user with no connected model", async () => {
+    const { deps, actor } = setup();
+    deps.env.agentRuntime = "pi";
+    deps.env.deploymentModelConfigured = true;
+    deps.env.defaultProvider = "openai-compatible";
+    deps.env.defaultModel = "default-model";
+    deps.billing = {
+      modelCreditsEnabled: true,
+      modelFundingAccess: vi
+        .fn()
+        .mockResolvedValue({ creditsAvailable: false, creditPurchasesEnabled: true }),
+    } as unknown as RouterDeps["billing"];
+
+    const status = await aiConsentStatus(deps, actor, { uses: ["model"] });
+
+    expect(status.recipients).toEqual([]);
   });
 
   it("includes reachable helper models and cloud services for a targeted send", async () => {
@@ -136,6 +159,37 @@ describe("consent grants", () => {
       }),
     );
   });
+  it("lets a targeted send decline a model only helpers and backups reach", async () => {
+    const { deps, declineUpsert, actor } = setup();
+    deps.env.agentRuntime = "pi";
+    vi.mocked(deps.prisma.bot.findMany).mockResolvedValue([
+      { modelProvider: "anthropic", modelId: "bot-model", thinkingLevel: null },
+    ] as never);
+    vi.mocked(deps.prisma.userModelPreference.findMany).mockResolvedValue(
+      [
+        { modelId: "bot-model", credential: { provider: "anthropic", secretId: "bot-secret" } },
+        // Another connection to the bot's provider stays required.
+        { modelId: "other-model", credential: { provider: "anthropic", secretId: "other-secret" } },
+        { modelId: "helper-model", credential: { provider: "openai", secretId: "helper-secret" } },
+      ].map((preference, index) => ({
+        ...preference,
+        credentialId: preference.credential.secretId,
+        updatedAt: new Date(index),
+      })) as never,
+    );
+    const status = await aiConsentStatus(deps, actor, { botId: "bot", uses: ["model"] });
+    const byName = new Map(status.recipients.map((recipient) => [recipient.name, recipient]));
+    expect(byName.get("Anthropic")?.optional).toBeUndefined();
+    expect(byName.get("OpenAI")).toMatchObject({ optional: true, declined: false });
+
+    const input = { scope: status.scope, version: status.version, botId: "bot" };
+    await expect(
+      declineAiConsent(deps, actor, { ...input, keys: [byName.get("Anthropic")!.key] }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await declineAiConsent(deps, actor, { ...input, keys: [byName.get("OpenAI")!.key] });
+    expect(declineUpsert).toHaveBeenCalledTimes(1);
+  });
+
   it("discloses the user's connected environment and asks again when it moves", async () => {
     const { deps, actor } = setup();
     deps.cloudAgent = {
@@ -215,6 +269,26 @@ describe("consent grants", () => {
         }),
       }),
     );
+  });
+  it("discloses the service a bot's picture edits go to, which no chat purpose names", async () => {
+    const { deps, actor } = setup();
+    deps.env.agentRuntime = "pi";
+    vi.mocked(deps.prisma.userModelCredential.findMany).mockResolvedValue([
+      {
+        id: "image-credential",
+        provider: "openai",
+        label: "fixture",
+        secretId: "image-secret",
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+      },
+    ] as never);
+
+    const status = await aiConsentStatus(deps, actor, { uses: ["model"] });
+
+    expect(status.recipients).toEqual([
+      expect.objectContaining({ name: "OpenAI", use: "model", allowed: false, optional: true }),
+    ]);
   });
   it("includes every purpose's selected models in the provider-sharing disclosure until each is allowed", async () => {
     const { deps, actor } = setup();
@@ -498,6 +572,28 @@ it("omits unavailable included speech and respects an explicitly empty Space voi
   expect(
     (await aiConsentStatus(deps, actor, { uses: ["voice"], settingsScope: "account" })).recipients,
   ).toHaveLength(2);
+});
+
+it("asks only for the endpoint that will transcribe audio", async () => {
+  const { deps, actor } = includedSpeechSetup();
+  const status = await aiConsentStatus(deps, actor, {
+    uses: ["voice"],
+    voiceOperation: "transcribe",
+  });
+  expect(status.recipients.map((recipient) => recipient.name)).toEqual([
+    "Self-hosted (https://recognition.example)",
+  ]);
+});
+
+it("asks only for the endpoint that will synthesize speech", async () => {
+  const { deps, actor } = includedSpeechSetup();
+  const status = await aiConsentStatus(deps, actor, {
+    uses: ["voice"],
+    voiceOperation: "synthesize",
+  });
+  expect(status.recipients.map((recipient) => recipient.name)).toEqual([
+    "Self-hosted (https://speech.example)",
+  ]);
 });
 
 it("discloses only the saved personal voice when it overrides included speech", async () => {

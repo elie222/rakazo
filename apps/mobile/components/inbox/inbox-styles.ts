@@ -32,12 +32,6 @@ export function createInboxStyles() {
       paddingTop: 8,
       paddingBottom: 10,
     },
-    headerTitle: {
-      flex: 1,
-      minWidth: 0,
-      alignItems: "flex-start",
-      overflow: "hidden",
-    },
     headerActions: {
       flexShrink: 0,
       flexDirection: "row",
@@ -135,7 +129,14 @@ export function createInboxStyles() {
       borderRadius: 16,
       gap: 4,
     },
+    pinnedNameRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      maxWidth: "100%",
+    },
     pinnedName: {
+      flexShrink: 1,
       color: native.label,
       fontSize: 13,
       fontWeight: "500",

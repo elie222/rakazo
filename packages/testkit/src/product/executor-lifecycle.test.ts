@@ -6,7 +6,10 @@ import {
   acquireDedicatedScreenLeaseFence,
   ComputerBusyError,
   DestinationEmulator,
+  LocalAgentHomeStore,
+  provisionComputer,
   releaseComputerExecutionLease,
+  screenLeaseIdForRun,
 } from "@rakazo/adapters";
 import type { createApp } from "@rakazo/api/app";
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
@@ -33,10 +36,11 @@ describeIntegration("run executor lifecycle", () => {
   let handles: Awaited<ReturnType<typeof createApp>>;
   let db: Awaited<ReturnType<typeof createApp>>["prisma"];
   const destination = new DestinationEmulator();
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-executor-lifecycle-"));
+  let dataDir = "";
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-executor-lifecycle-"));
     const { createApp } = await import("@rakazo/api/app");
     handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -52,8 +56,11 @@ describeIntegration("run executor lifecycle", () => {
   });
 
   afterAll(async () => {
-    await handles?.stop();
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      await handles?.stop();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it.each([
@@ -1134,42 +1141,45 @@ describeIntegration("run executor lifecycle", () => {
   });
 
   it("leaves a booting computer alone while its worker still holds the lease", async () => {
-    const seeded = await seedRun("live-boot", "write a file that says waited");
+    const seeded = await seedRun("live-boot", "write a file that says waited", {
+      status: "running",
+      leaseOwner: "worker-live-boot",
+      leaseFence: 1,
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+    });
     const bot = await db.bot.findUniqueOrThrow({ where: { id: seeded.bot.id } });
     const computerId = bot.computerId!;
+    const booter = { computerId, botId: "another-bot", runId: "run-still-booting", fence: 1 };
 
     await db.computerExecutionLease.deleteMany({ where: { computerId } });
     await db.computerExecutionLease.create({
-      data: {
-        computerId,
-        botId: "another-bot",
-        runId: "run-still-booting",
-        fence: 1,
-        expiresAt: new Date(Date.now() + 5 * 60_000),
-      },
+      data: { ...booter, expiresAt: new Date(Date.now() + 5 * 60_000) },
     });
-    // Age past BOOT_CLAIM_STALE_MS so reclaim reaches the live foreign-lease check
-    // instead of refusing on a fresh mid-provision stamp.
-    await db.computer.update({
-      where: { id: computerId },
-      data: {
-        state: "booting",
-        providerRef: "",
-        updatedAt: new Date(Date.now() - (5 * 60_000 + 1_000)),
-      },
-    });
+    // Age past BOOT_CLAIM_STALE_MS so only the live foreign lease keeps the boot claimed.
+    const booting = {
+      state: "booting",
+      providerRef: "",
+      updatedAt: new Date(Date.now() - (5 * 60_000 + 1_000)),
+    };
+    await db.computer.update({ where: { id: computerId }, data: booting });
 
     try {
-      await runAsSystem("background job run.continue", () =>
-        handles.executor.continueRun(seeded.run.id, "worker-live-boot"),
+      // A run waits for this lease before it provisions, so being refused it leaves the boot alone.
+      const acquire = () =>
+        acquireComputerExecutionLease(db, {
+          computerId,
+          botId: seeded.bot.id,
+          runId: seeded.run.id,
+          workerId: "worker-live-boot",
+          runFence: 1,
+        });
+      await expect(acquire()).rejects.toBeInstanceOf(ComputerBusyError);
+      expect(await db.computer.findUniqueOrThrow({ where: { id: computerId } })).toMatchObject(
+        booting,
       );
 
-      const computer = await db.computer.findUniqueOrThrow({
-        where: { id: computerId },
-      });
-      expect(computer.state).toBe("booting");
-      const run = await db.run.findUniqueOrThrow({ where: { id: seeded.run.id } });
-      expect(run.status).not.toBe("completed");
+      await releaseComputerExecutionLease(db, booter);
+      await expect(acquire()).resolves.toMatchObject({ computerId, runId: seeded.run.id });
     } finally {
       // Shared Postgres journeys reuse one database. Leave this run terminal and the computer
       // unblocked so later suites' reconcilers do not keep retrying a wedged boot forever.
@@ -1183,6 +1193,92 @@ describeIntegration("run executor lifecycle", () => {
         data: {
           status: "failed",
           error: "test cleanup after live-boot lease check",
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          completedAt: new Date(),
+        },
+      });
+    }
+  });
+
+  it("lets one waiting Team run recover a stale suspend after the live execution lease ends", async () => {
+    const runState = {
+      status: "running",
+      leaseOwner: "worker-waiting",
+      leaseFence: 1,
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+    };
+    const seeded = await seedRun("stale-suspend", "wait for the team computer", runState);
+    const { computerId } = await db.bot.findUniqueOrThrow({ where: { id: seeded.bot.id } });
+    if (!computerId) throw new Error("Team bot has no computer");
+    const bot = await rpc<{ id: string }>(seeded.cookie, "bots/create", {
+      name: "Second waiting bot",
+      title: "",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const thread = await db.thread.findUniqueOrThrow({ where: { botId: bot.id } });
+    const other = await createRunForBot({ ...seeded, bot, thread }, "wait for the same computer", {
+      ...runState,
+      leaseOwner: "worker-other",
+    });
+    const waiters = [
+      { runId: seeded.run.id, botId: seeded.bot.id, workerId: runState.leaseOwner },
+      { runId: other.id, botId: bot.id, workerId: "worker-other" },
+    ];
+    const acquire = (waiter: (typeof waiters)[number]) =>
+      acquireComputerExecutionLease(db, { computerId, runFence: 1, ...waiter });
+    const suspended = { state: "suspending", updatedAt: new Date("2024-01-01T00:00:00Z") };
+    const live = { computerId, botId: "checkpoint-bot", runId: "checkpoint-run", fence: 1 };
+
+    try {
+      await db.computer.update({ where: { id: computerId }, data: suspended });
+      await db.computerExecutionLease.create({
+        data: { ...live, expiresAt: runState.leaseExpiresAt },
+      });
+      await expect(acquire(waiters[0]!)).rejects.toBeInstanceOf(ComputerBusyError);
+      await releaseComputerExecutionLease(db, live);
+
+      const results = await Promise.allSettled(waiters.map(acquire));
+      const acquired = results.filter((result) => result.status === "fulfilled");
+      expect(acquired).toHaveLength(1);
+      const lease = acquired[0]?.value;
+      if (!lease) throw new Error("No waiting run acquired the Team computer");
+      for (const result of results) {
+        if (result.status === "rejected") expect(result.reason).toBeInstanceOf(ComputerBusyError);
+      }
+      await provisionComputer(
+        {
+          prisma: db,
+          sandbox: handles.sandbox,
+          home: new LocalAgentHomeStore(dataDir),
+          jobs: handles.jobs,
+          events: createThreadEvents(handles.prisma),
+          dataDir,
+        },
+        computerId,
+        {
+          operationId: "recover-stale-suspend",
+          traceId: "recover-stale-suspend",
+          ...seeded.me,
+          botId: lease.botId,
+          runId: lease.runId,
+          screenLeaseId: screenLeaseIdForRun(lease, lease.runId),
+          signal: AbortSignal.timeout(20_000),
+        },
+      );
+      await expect(
+        db.computer.findUniqueOrThrow({ where: { id: computerId } }),
+      ).resolves.toMatchObject({
+        state: "running",
+      });
+    } finally {
+      await db.computerExecutionLease.deleteMany({ where: { computerId } });
+      await db.run.updateMany({
+        where: { id: { in: waiters.map(({ runId }) => runId) } },
+        data: {
+          status: "completed",
           leaseOwner: null,
           leaseExpiresAt: null,
           completedAt: new Date(),

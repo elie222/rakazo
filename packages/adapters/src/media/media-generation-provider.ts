@@ -279,7 +279,7 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
 /** Deterministic provider; no network or billing. */
 export class FakeMediaGenerationProvider implements MediaGenerationProvider {
   readonly id = "fake";
-  readonly capabilities = { images: true, video: true, offline: true };
+  readonly capabilities = { images: true, video: true, offline: true, imageEdits: true };
   readonly prices = { imageMicros: 0, videoMicros: 0 };
   async generateImage(
     _input: MediaGenerationInput,

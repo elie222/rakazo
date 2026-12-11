@@ -7,26 +7,9 @@ import { connectorTool, integrationTools } from "./run-tools-integrations.js";
 const executed: Array<{ withApp?: boolean }> = [];
 const publishMessage = vi.fn(async (..._args: unknown[]) => null);
 const storeMcpAppHtml = vi.fn(async (..._args: unknown[]) => "artifact-app");
-const gmail = { connectorId: "fake", slug: "gmail", name: "Gmail" };
-const connectApp = vi.fn(async (...args: unknown[]) => {
-  await (args[6] as { onCard?: (app: typeof gmail) => Promise<void> }).onCard?.(gmail);
-  return { status: "pending" };
-});
-const holdRoutineForApp = vi.fn(async (..._args: unknown[]) => undefined);
 
 vi.mock("../assembly/run-messages.js", () => ({
   publishMessage: (...args: unknown[]) => publishMessage(...args),
-}));
-vi.mock("../../integrations/connect-app.js", () => ({
-  connectApp: (...args: unknown[]) => connectApp(...args),
-}));
-vi.mock("../../routines/routine-reconnect.js", () => ({
-  holdRoutineForApp: (...args: unknown[]) => holdRoutineForApp(...args),
-}));
-vi.mock("../lifecycle/run-progress.js", () => ({
-  flushProgress: async () => undefined,
-  publishMidTurnNarration: async () => undefined,
-  showNarrationStatus: async () => undefined,
 }));
 vi.mock("../../storage/thread-artifacts.js", () => ({
   storeMcpAppHtml: (...args: unknown[]) => storeMcpAppHtml(...args),
@@ -35,7 +18,7 @@ vi.mock("../../storage/thread-artifacts.js", () => ({
 function setup(events: ConnectorEvent[], artifacts: unknown = {}, secrets: string[] = []) {
   const ctx = {
     deps: {
-      prisma: {},
+      prisma: { spacePolicy: { findUnique: async () => null } },
       artifacts,
       events: { append: vi.fn() },
       connector: {
@@ -104,6 +87,22 @@ describe("connector tool with an MCP app", () => {
     ]);
   });
 
+  it("files a helper's widget under the group of the chat it works for", async () => {
+    const { ctx, call } = setup([
+      { type: "result", data: { content: [] } },
+      { type: "app", app },
+    ]);
+    // A helper runs on its own thread, which has no group.
+    (ctx as { fleetRun: unknown }).fleetRun = { groupId: "group-1" };
+
+    await connectorTool(ctx, call);
+
+    expect(storeMcpAppHtml).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ groupId: "group-1" }),
+    );
+  });
+
   it("keeps secrets revealed in the run out of the card", async () => {
     const secret = "sk-live-revealed-value";
     const { ctx, call } = setup(
@@ -164,104 +163,176 @@ describe("connector tool refused for an expired sign-in", () => {
     message: "The gmail connection is no longer active. Ask the user to reconnect gmail.",
     reconnect: "gmail",
   };
-  beforeEach(() => {
-    connectApp.mockClear();
-    holdRoutineForApp.mockClear();
-  });
+
+  function reconnectSetup(events: ConnectorEvent[], providers?: unknown[]) {
+    const { ctx, call } = setup(events);
+    const cards: Array<{ blocks: unknown[]; clientNonce: string | null }> = [];
+    const held: Array<Record<string, unknown>> = [];
+    const defaultProvider = {
+      describe: () => ({ id: "fake" }),
+      catalog: vi.fn(async () => [
+        { connectorId: "fake", slug: "gmail", name: "Gmail", logo: null, connected: false },
+      ]),
+    };
+    const tx = {
+      $executeRaw: async () => 1,
+      $queryRaw: async () => [{ crons: ["0 8 * * *"] }],
+      message: {
+        findFirst: async () => null,
+        findMany: async () => [],
+        create: async ({ data }: { data: { blocks: unknown[]; clientNonce: string | null } }) => {
+          cards.push(data);
+          return { id: `m-${cards.length}`, seq: cards.length, ...data };
+        },
+      },
+      thread: {
+        update: async () => ({
+          id: "thread-1",
+          spaceId: "space-1",
+          nextMessageSeq: cards.length + 1,
+          nextEventSeq: cards.length + 1,
+        }),
+        findUnique: async () => ({ lastMessageSeq: cards.length }),
+      },
+      event: { create: async () => ({ id: `ev-${cards.length}`, seq: cards.length }) },
+      spaceMember: { findMany: async () => [] },
+      run: {
+        count: async () => 0,
+        findUnique: async () => ({ id: "run-1", status: "running", firstResponseAt: null }),
+        updateMany: async () => ({ count: 0 }),
+      },
+      routine: {
+        updateManyAndReturn: async ({ data }: { data: Record<string, unknown> }) => {
+          held.push(data);
+          return [{ id: "routine-1" }];
+        },
+      },
+    };
+    Object.assign(ctx.deps, {
+      prisma: {
+        spacePolicy: { findUnique: async () => null },
+        space: { findFirst: async () => null },
+        routine: { findUnique: async () => null },
+        $transaction: (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
+      },
+      events: { append: vi.fn(), notify: vi.fn(async () => undefined) },
+      jobs: { enqueueIn: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) },
+      connectors: { managedProviders: () => providers ?? [defaultProvider] },
+    });
+    Object.assign(ctx, {
+      runId: "run-1",
+      state: {
+        reply: {
+          pendingProgress: "",
+          messageSegments: [],
+          currentTextSegment: "",
+          narrationSoFar: "",
+        },
+      },
+    });
+    return { ctx, call, cards, held };
+  }
 
   it("posts the app's reconnect card and leaves the result as it is", async () => {
-    const { ctx, call } = setup([refusal]);
+    const { ctx, call, cards } = reconnectSetup([refusal]);
     expect(await connectorTool(ctx, call)).toEqual({ error: refusal.message });
-    expect(connectApp).toHaveBeenCalledExactlyOnceWith(
-      ctx.deps,
-      [],
-      ctx.context,
-      ctx.run,
-      "gmail",
-      "effect-1:reconnect",
-      { onCard: undefined, acrossRuns: true },
-    );
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.clientNonce).toBe("connect-app:effect-1:reconnect");
+    expect(cards[0]?.blocks[0]).toMatchObject({ kind: "app_connect", provider: "gmail" });
   });
 
   it("rechecks a refused shared account in its own provider and organization, without a hold", async () => {
-    const { ctx, call } = setup([refusal]);
     const personal = {
       id: "mine",
       connectorId: "composio",
       externalId: "gmail",
       displayName: "Gmail",
     };
-    const shared = { ...personal, id: "team", organizationId: "org-1" };
-    const composio = { describe: () => ({ id: "composio" }) };
-    const pipedream = { describe: () => ({ id: "pipedream" }) };
-    Object.assign(ctx.deps, { connectors: { managedProviders: () => [pipedream, composio] } });
+    const shared = { ...personal, id: "team", organizationId: "org-1", providerRef: "acc-1" };
+    const composio = {
+      describe: () => ({ id: "composio" }),
+      catalog: vi.fn(async () => [
+        { connectorId: "composio", slug: "gmail", name: "Gmail", logo: null, connected: true },
+      ]),
+      listConnectedRefs: vi.fn(async () => []),
+    };
+    const pipedream = {
+      describe: () => ({ id: "pipedream" }),
+      catalog: vi.fn(async () => []),
+    };
+    const { ctx, call, cards, held } = reconnectSetup([refusal], [pipedream, composio]);
     Object.assign(ctx.run, { routineId: "routine-1" });
     Object.assign(ctx, { context: { connectedConnections: [personal, shared] } });
     Object.assign(call.connectorCall, {
       route: { connectorId: "composio", toolName: "x", connectionId: "team" },
     });
     await connectorTool(ctx, call);
-    const [, providers, context, , , , options] = connectApp.mock.calls[0]!;
-    expect(providers).toEqual([composio]);
-    expect(context).toEqual({ organizationId: "org-1", connectedConnections: [shared] });
-    expect(options).toEqual({ acrossRuns: true });
+    expect(composio.catalog).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: "org-1", connectedConnections: [shared] }),
+      "gmail",
+    );
+    expect(pipedream.catalog).not.toHaveBeenCalled();
+    expect(cards[0]?.blocks[0]).toMatchObject({
+      kind: "app_connect",
+      provider: "gmail",
+      organizationConnectionId: "team",
+    });
+    expect(held).toEqual([]);
   });
 
   it("rechecks a refused personal sign-in only in the provider that refused it", async () => {
-    const { ctx, call } = setup([refusal]);
-    const composio = { describe: () => ({ id: "composio" }) };
-    const pipedream = { describe: () => ({ id: "pipedream" }) };
-    Object.assign(ctx.deps, { connectors: { managedProviders: () => [pipedream, composio] } });
+    const composio = {
+      describe: () => ({ id: "composio" }),
+      catalog: vi.fn(async () => [
+        { connectorId: "composio", slug: "gmail", name: "Gmail", logo: null, connected: false },
+      ]),
+    };
+    const pipedream = {
+      describe: () => ({ id: "pipedream" }),
+      catalog: vi.fn(async () => []),
+    };
+    const { ctx, call } = reconnectSetup([refusal], [pipedream, composio]);
     Object.assign(call.connectorCall, { route: { connectorId: "composio", toolName: "x" } });
     await connectorTool(ctx, call);
-    const [, providers, context] = connectApp.mock.calls[0]!;
-    expect(providers).toEqual([composio]);
-    expect(context).toBe(ctx.context);
+    expect(composio.catalog).toHaveBeenCalled();
+    expect(pipedream.catalog).not.toHaveBeenCalled();
   });
 
   it("holds the owner's routine for the app the card shows, as connect_app does", async () => {
-    const { ctx, call } = setup([refusal]);
+    const { ctx, call, held } = reconnectSetup([refusal]);
     Object.assign(ctx.run, { routineId: "routine-1" });
-    Object.assign(ctx, { runId: "run-1" });
     await connectorTool(ctx, call);
     await integrationTools.connect_app!(ctx, {
       ...call,
       args: { app: "gmail" },
       executionId: "e2",
     });
-    const held = [
-      ctx.deps,
-      expect.objectContaining({ routineId: "routine-1", userId: "user-1" }),
-      gmail,
-    ];
-    expect(holdRoutineForApp.mock.calls).toEqual([held, held]);
+    expect(held).toEqual([
+      { reconnectApp: { connectorId: "fake", provider: "gmail", since: expect.any(String) } },
+      { reconnectApp: { connectorId: "fake", provider: "gmail", since: expect.any(String) } },
+    ]);
   });
 
   it("posts the card for a result that says the sign-in expired, leaving the result as it is", async () => {
     const data = { content: [{ type: "text", text: "expired" }], isError: true };
-    const { ctx, call } = setup([{ type: "result", data, reconnect: "gmail" }]);
+    const { ctx, call, cards } = reconnectSetup([{ type: "result", data, reconnect: "gmail" }]);
     expect(await connectorTool(ctx, call)).toEqual(data);
-    expect(connectApp).toHaveBeenCalledExactlyOnceWith(
-      ctx.deps,
-      [],
-      ctx.context,
-      ctx.run,
-      "gmail",
-      "effect-1:reconnect",
-      { onCard: undefined, acrossRuns: true },
-    );
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.clientNonce).toBe("connect-app:effect-1:reconnect");
   });
 
   it("posts no card in background work", async () => {
-    const { ctx, call } = setup([refusal]);
+    const { ctx, call, cards } = reconnectSetup([refusal]);
     (ctx.run as { trigger: string }).trigger = "tickets";
     await connectorTool(ctx, call);
-    expect(connectApp).not.toHaveBeenCalled();
+    expect(cards).toHaveLength(0);
   });
 
   it("posts no card for a refusal that names no app", async () => {
-    const { ctx, call } = setup([{ type: "error", message: "Rate limit reached." }]);
+    const { ctx, call, cards } = reconnectSetup([
+      { type: "error", message: "Rate limit reached." },
+    ]);
     await connectorTool(ctx, call);
-    expect(connectApp).not.toHaveBeenCalled();
+    expect(cards).toHaveLength(0);
   });
 });

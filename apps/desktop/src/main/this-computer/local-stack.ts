@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFile, lstat, mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
-import type { DesktopLocalStackState } from "@rakazo/contracts";
+import type { DesktopLocalStackState, DesktopPhoneAccessConfig } from "@rakazo/contracts";
 import { t } from "../i18n.js";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 import type { DockerFailureKind, RunDocker, RunDockerResult } from "./docker-cli.js";
@@ -12,6 +12,15 @@ import {
   dockerSpawnEnv,
   resolveDockerBinary,
 } from "./docker-cli.js";
+import {
+  DEFAULT_PHONE_ACCESS,
+  detectLanIpv4,
+  mergeCommaList,
+  phoneAccessStackEnv,
+  phoneAccessStackIdentity,
+  readPhoneAccessConfig,
+  recordAppliedLanBind,
+} from "./phone-access.js";
 
 export const STACK_DIR_NAME = "stack";
 export const STACK_PROJECT_NAME = "rakazo-desktop";
@@ -20,6 +29,7 @@ export const STACK_ENV_TEMPLATE = ".env.images.example";
 export const STACK_ENV_FILE = ".env";
 export const STACK_WEB_URL_FILE = ".desktop-web-url";
 export const STACK_HOST_CONFIG_FILE = ".desktop-host-config";
+const STACK_PHONE_ACCESS_APPLIED_FILE = ".desktop-phone-access-applied";
 export const STACK_TOKEN_FILE = ".desktop-stack-token";
 export const STACK_OUTPUT_LINES = 20;
 export const STACK_HEALTH_TIMEOUT_MS = 120_000;
@@ -361,7 +371,12 @@ function interrupted(signal: AbortSignal, result: RunDockerResult): boolean {
   return signal.aborted || result.code === 130;
 }
 
-export interface LocalStackDeps {
+export interface StackAliasDeps {
+  verifyAlias?: (url: string, origin: string) => Promise<boolean>;
+  onReuseConfirmed?: () => void;
+}
+
+export interface LocalStackDeps extends StackAliasDeps {
   hostComputer?: { url: string; token: string };
   platform: string;
   env: NodeJS.ProcessEnv;
@@ -380,8 +395,7 @@ export interface LocalStackDeps {
   randomHex: (bytes: number) => string;
   /** Called on every state change so the setup window is pushed progress instead of polling for it. */
   onState?: (state: DesktopLocalStackState) => void;
-  /** Called when a reuse probe confirms a running stack without a phase change, so dependent UI can refresh. */
-  onReuseConfirmed?: () => void;
+  detectLanIp?: () => string | null;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   healthTimeoutMs?: number;
 }
@@ -391,6 +405,7 @@ export interface StackController {
   webUrl(): string;
   state(): DesktopLocalStackState;
   matchesDesiredStack(): Promise<boolean>;
+  servesAddress(url: string): Promise<boolean>;
   /** True while a stack this app manages may still be running, so the menu offers its off-switch. */
   managedStackRunning(): boolean;
   start(): Promise<DesktopLocalStackState>;
@@ -424,6 +439,7 @@ export abstract class StackLifecycle implements StackController {
   private stopping: Promise<DesktopLocalStackState> | null = null;
   private inFlight: AbortController | null = null;
   private ticket = 0;
+  private stopRevision = 0;
   /** Starts ticketed at or below this were superseded by a later stop and must not run. */
   private voidBefore = 0;
 
@@ -431,6 +447,7 @@ export abstract class StackLifecycle implements StackController {
     imageTag: string,
     webUrl: string,
     private readonly onState?: (state: DesktopLocalStackState) => void,
+    private readonly alias?: StackAliasDeps,
   ) {
     this.current = initialStackState(imageTag);
     this.currentWebUrl = webUrl;
@@ -441,6 +458,20 @@ export abstract class StackLifecycle implements StackController {
   protected abstract attempt(signal: AbortSignal): Promise<void>;
   protected abstract attemptFailed(error: unknown, signal: AbortSignal): Promise<void>;
   protected abstract shutdown(): Promise<void>;
+
+  protected abstract recordAliasOwnership(): void;
+
+  async servesAddress(url: string): Promise<boolean> {
+    if (this.stopInFlight()) return false;
+    const revision = this.stopRevision;
+    const origin = this.currentWebUrl;
+    const verified = await this.alias?.verifyAlias?.(url, origin);
+    if (!verified || revision !== this.stopRevision || origin !== this.currentWebUrl) return false;
+    const alreadyOwned = this.managedStackRunning();
+    this.recordAliasOwnership();
+    if (!alreadyOwned) this.alias?.onReuseConfirmed?.();
+    return true;
+  }
 
   webUrl(): string {
     return this.currentWebUrl;
@@ -481,6 +512,7 @@ export abstract class StackLifecycle implements StackController {
     // Join a stop already running unless a start was queued behind it; the latest
     // intent is "stopped", so that start is voided and a fresh stop follows it.
     if (this.stopping !== null && this.running === null) return this.stopping;
+    this.stopRevision += 1;
     this.abort();
     // Release the attempt now so a start requested during this stop queues a fresh
     // attempt behind it instead of joining the one being torn down.
@@ -526,6 +558,9 @@ export abstract class StackLifecycle implements StackController {
  */
 export class LocalStackController extends StackLifecycle {
   private currentStackToken: string | null = null;
+  private currentPhoneAccess: DesktopPhoneAccessConfig = DEFAULT_PHONE_ACCESS;
+  private currentLanIp: string | null = null;
+  private currentStackEnv = new Map<string, string>();
   /** Set once setup has tried to start the Docker app, so a re-check never reopens it on top of the person's work. */
   private dockerAppLaunch: { app: string | null; at: number } | undefined;
   /** True once `compose up` may have left containers running, or a launch probe confirmed
@@ -536,7 +571,7 @@ export class LocalStackController extends StackLifecycle {
   private stopGeneration = 0;
 
   constructor(private readonly deps: LocalStackDeps) {
-    super(deps.imageTag, deps.localWebUrl, deps.onState);
+    super(deps.imageTag, deps.localWebUrl, deps.onState, deps);
   }
 
   /**
@@ -549,6 +584,10 @@ export class LocalStackController extends StackLifecycle {
     return this.managedStackMayRun;
   }
 
+  protected recordAliasOwnership() {
+    this.managedStackMayRun = true;
+  }
+
   /** Fast path for launch: only a stack with our private token and desired image may be reused. */
   async matchesDesiredStack(url = this.currentWebUrl): Promise<boolean> {
     // A successful stop during either file read invalidates the probe result.
@@ -558,6 +597,16 @@ export class LocalStackController extends StackLifecycle {
       this.deps.hostComputer &&
       (await readPrivateFile(path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE), 256)) !==
         this.hostConfigIdentity()
+    )
+      return false;
+    const phoneAccess = await readPhoneAccessConfig(this.deps.stackDir);
+    const appliedPhoneAccess = await readPrivateFile(
+      path.join(this.deps.stackDir, STACK_PHONE_ACCESS_APPLIED_FILE),
+      256,
+    );
+    if (
+      (phoneAccess.mode !== "off" || appliedPhoneAccess !== null) &&
+      appliedPhoneAccess !== phoneAccessStackIdentity(phoneAccess)
     )
       return false;
     const token = await readStackToken(this.deps.stackDir);
@@ -695,6 +744,11 @@ export class LocalStackController extends StackLifecycle {
     await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
     const stackToken = await ensureStackToken(this.deps.stackDir, this.deps.randomHex);
     this.currentStackToken = stackToken;
+    this.currentStackEnv = parseStackEnv(
+      await readFile(path.join(this.deps.stackDir, STACK_ENV_FILE), "utf8"),
+    );
+    this.currentPhoneAccess = await readPhoneAccessConfig(this.deps.stackDir);
+    this.currentLanIp = (this.deps.detectLanIp ?? detectLanIpv4)();
 
     const imagesCached = await this.hasLocalReleaseImages(binary, signal);
     if (signal.aborted) return this.push({ type: "failed", message: startInterrupted() });
@@ -753,6 +807,15 @@ export class LocalStackController extends StackLifecycle {
             path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE),
             this.hostConfigIdentity(),
           );
+        recordAppliedLanBind(
+          this.deps.stackDir,
+          phoneAccessStackEnv(this.currentPhoneAccess, this.currentWebUrl, this.currentLanIp)
+            .webBind === "0.0.0.0",
+        );
+        await writePrivateFile(
+          path.join(this.deps.stackDir, STACK_PHONE_ACCESS_APPLIED_FILE),
+          phoneAccessStackIdentity(this.currentPhoneAccess),
+        );
         this.push({ type: "ready" });
         return;
       }
@@ -794,6 +857,19 @@ export class LocalStackController extends StackLifecycle {
   }
 
   private docker(binary: string, args: string[], timeoutMs: number, signal?: AbortSignal) {
+    const phoneNet = phoneAccessStackEnv(
+      this.currentPhoneAccess,
+      this.currentWebUrl,
+      this.currentLanIp,
+    );
+    const extraAuthOrigins = mergeCommaList(
+      this.currentStackEnv.get("RAKAZO_EXTRA_AUTH_ORIGINS"),
+      phoneNet.extraAuthOrigins,
+    );
+    const allowedHosts = mergeCommaList(
+      this.currentStackEnv.get("RAKAZO_ALLOWED_HOSTS"),
+      phoneNet.allowedHosts,
+    );
     return this.deps.run(binary, args, {
       cwd: this.deps.stackDir,
       env: dockerSpawnEnv(this.deps.platform, this.deps.env, binary, {
@@ -814,6 +890,10 @@ export class LocalStackController extends StackLifecycle {
         ...(this.currentStackToken === null
           ? {}
           : { RAKAZO_DESKTOP_STACK_TOKEN: this.currentStackToken }),
+        RAKAZO_WEB_BIND: phoneNet.webBind,
+        RAKAZO_DESKTOP_PHONE_PAIRING: phoneNet.pairingEnabled ? "true" : "false",
+        ...(extraAuthOrigins ? { RAKAZO_EXTRA_AUTH_ORIGINS: extraAuthOrigins } : {}),
+        ...(allowedHosts ? { RAKAZO_ALLOWED_HOSTS: allowedHosts } : {}),
         RAKAZO_WEB_PORT: new URL(this.currentWebUrl).port || "80",
         // Only web needs a stable host address. Docker allocates the API host port.
         RAKAZO_API_PORT: "0",

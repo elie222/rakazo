@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -38,13 +37,6 @@ vi.mock("../../../lib/query/rpc", () => {
   };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
 });
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, index) => text + (index ? values[index - 1] : "") + part, ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 import { connectMcpOauth } from "../../../lib/integrations/mcp-connect";
 import { AppConnectCard, ChoiceCard, McpApprovalCard } from "./message-cards";
@@ -83,6 +75,7 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
         <McpApprovalCard
           botId="bot"
           threadId="thread"
+          messageId="message"
           block={{
             kind: "mcp_approval",
             name: "Example",
@@ -97,6 +90,9 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
     );
     await act(async () => host.querySelector("button")?.click());
     await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(calls.oauthBegin).toHaveBeenCalledWith(
+      expect.objectContaining({ card: { botId: "bot", threadId: "thread", messageId: "message" } }),
+    );
     expect(calls.approve).not.toHaveBeenCalled();
     await act(async () =>
       channels[0]?.onmessage?.({
@@ -107,6 +103,7 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
       botId: "bot",
       serverId: "server",
       threadId: "thread",
+      messageId: "message",
     });
     expect(vi.getTimerCount()).toBe(0);
   } finally {

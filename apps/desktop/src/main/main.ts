@@ -5,12 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { HostScreen } from "@rakazo/adapters/host-screen";
 import { startUserDeviceClient } from "@rakazo/adapters/user-device-client";
-import type {
-  DesktopLocalStackState,
-  DesktopReachability,
-  DesktopSetup,
-  RakazoDesktopDevice,
-} from "@rakazo/contracts";
+import type { DesktopLocalStackState, DesktopReachability, DesktopSetup } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import {
@@ -30,11 +25,11 @@ import { createBrowserAuthHandlers } from "./auth/browser-auth.js";
 import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
-import { createUserDeviceAccess, deviceName } from "./auth/user-device.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
+import { createUserDeviceAccess, deviceName } from "./devices/user-device.js";
+import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-device-ipc.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
-import type { IpcCaller } from "./ipc/ipc.js";
-import { handleIpc, sentFrom } from "./ipc/ipc.js";
+import { handleIpc } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { installServerHeaders } from "./setup/server-request-headers.js";
 import {
@@ -46,10 +41,11 @@ import {
   normalizeServerUrl,
   probeFailureMessage,
   readProbeJson,
+  serverHeadersFor,
 } from "./setup/setup-config.js";
 import {
   clearSetup,
-  readSetup,
+  readSavedSetup,
   readUiLocale,
   savedStartupTarget,
   writeSetup,
@@ -58,10 +54,10 @@ import {
 import {
   destroySetupWindow,
   isSetupSaveInProgress,
+  leftBehindStopSettled,
   registerSetupIpc,
   showSetupWindow,
 } from "./setup/setup-window.js";
-import { createBadgeHandler } from "./system/badge.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import {
   configureDesktopMonitoring,
@@ -72,6 +68,7 @@ import {
   reportDesktopError,
 } from "./system/monitoring.js";
 import { createSystemSpeech } from "./system/system-speech.js";
+import { focusDesktopComposer, registerDesktopTrayQuickAsk } from "./system/tray-quick-ask.js";
 import {
   confirmRemoteComputerAccess,
   createComputerAccessHandler,
@@ -117,6 +114,8 @@ import {
 import type { ServerBundle } from "./this-computer/mac-runtime.js";
 import { nativeStackEligible, readServerBundle } from "./this-computer/mac-runtime.js";
 import { NativeStackController, prefetchForUpdate } from "./this-computer/native-stack.js";
+import { registerPhoneAccessIpc } from "./this-computer/phone-access.js";
+import { stackAddressVerifier } from "./this-computer/stack-identity-request.js";
 import {
   StackStopMenuAvailability,
   stopStackLeftBehind,
@@ -136,9 +135,11 @@ import {
   remoteServerOrigin,
   resolveSessionForTarget,
   ServerUnavailable,
+  sessionLoading,
   startAppIcon,
 } from "./windows/app-window.js";
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
+import { registerMenuIpc } from "./windows/menu-ipc.js";
 import { registerDeepLinkHandlers } from "./windows/second-instance.js";
 import { registerWindowControls } from "./windows/window-controls.js";
 import { isMcpOAuthServerId, mcpOAuthPartition } from "./windows/window-open.js";
@@ -212,7 +213,6 @@ async function probeServer(
   const url = normalizeServerUrl(rawUrl);
   if (url === null) return { ok: false, error: t("Enter a valid http:// or https:// address.") };
   const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
-
   try {
     const response = await net.fetch(`${url}/rpc/health`, {
       method: "POST",
@@ -306,6 +306,7 @@ async function probeManagedStack(
   // Never put the private stack token on a cleartext LAN or .local hop.
   if (url === null || !maySendDesktopStackToken(url)) return null;
   const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+
   try {
     const response = await net.fetch(`${url}${DESKTOP_STACK_PROBE_PATH}`, {
       method: "GET",
@@ -342,7 +343,12 @@ function activateDesktopMonitoring(url: string | undefined, targetSession?: Sess
     targetSession.fetch(new URL("/api/monitoring/config", url).href, {
       signal: AbortSignal.timeout(8_000),
     });
-  const refreshMonitoringUser = () => {
+  const targetHost = new URL(url).hostname;
+  const refreshMonitoringUser = (_event: Electron.Event, cookie?: Electron.Cookie) => {
+    if (cookie?.domain) {
+      const domain = cookie.domain.replace(/^\./, "");
+      if (targetHost !== domain && !targetHost.endsWith(`.${domain}`)) return;
+    }
     if (monitoringSession === targetSession && monitoringTargetUrl === url)
       void refreshDesktopMonitoringUser(fetchMonitoringConfig);
   };
@@ -404,7 +410,7 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
       target.partition,
       desktop.currentSetup?.mode === "new",
     );
-    const created = createWindow(targetUrl, target.partition);
+    const created = createWindow(targetUrl, target.partition, { waitForMount: switching });
     win = created.win;
     // Kept until the caller commits (after setup.json is written) or the switch is abandoned.
     desktop.replacedAppWindow =
@@ -505,7 +511,7 @@ function abandonPendingAppSwitch(
 /** Best-effort restore of setup.json after a failed save that already wrote disk. */
 async function rollbackSetupFile(userDataDir: string, previousSetup: DesktopSetup | null) {
   try {
-    if (previousSetup !== null) await writeSetup(userDataDir, previousSetup);
+    if (previousSetup !== null) await writeSetup(userDataDir, previousSetup, desktop.savedServers);
     else await clearSetup(userDataDir);
   } catch {
     // Disk rollback is best-effort; callers already restored in-memory state when possible.
@@ -543,20 +549,22 @@ async function recoverFromCrashedSave(
   showSetupWindow(message);
   return message;
 }
-function reopenAppWindow() {
+function reopenAppWindow(focusComposer = false, afterOpen?: (win: BrowserWindow) => void) {
+  if (isSetupSaveInProgress()) return;
   if (desktop.currentTargetUrl === null) {
     showSetupWindow(desktop.setupError);
     return;
   }
+  const joining = appOpener.busy();
   void appOpener.open(desktop.currentTargetUrl).then((opened) => {
-    if (!opened) return;
-    commitPendingAppSwitch();
+    if (!opened || desktop.quitting) return;
+    if (!joining) commitPendingAppSwitch();
     deepLinks?.applyPending();
+    if (focusComposer) focusDesktopComposer(desktop.mainWindow);
+    if (desktop.mainWindow) afterOpen?.(desktop.mainWindow);
   });
 }
-
-// A second launch on Linux/Windows would rerun host-computer setup, overwrite
-// the saved token and restart the local stack under the running instance.
+// A duplicate launch could overwrite host-computer pairing and restart the running app's stack.
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 const deepLinks = hasSingleInstanceLock
   ? registerDeepLinkHandlers(app, {
@@ -664,22 +672,21 @@ app.whenReady().then(async () => {
   desktop.userDevices = createUserDeviceAccess({
     userDataDir,
     cipher: deviceTokenCipher(),
+    serverHeaders: (url) => serverHeadersFor(url, desktop.currentSetup),
     device: async () => ({
       name: await deviceName(),
       platform:
         process.platform === "win32" || process.platform === "linux" ? process.platform : "darwin",
     }),
     confirm: (host) => confirmRemoteComputerAccess(host),
+    confirmBrowserEgress,
     prepareAccess: prepareComputerAccess,
     // The app window's session carries the sign-in for that server; the token never reaches it.
     fetch: (url, init) =>
       (desktop.mainWindow && !desktop.mainWindow.isDestroyed()
         ? desktop.mainWindow.webContents.session
         : net
-      ).fetch(url, {
-        ...init,
-        bypassCustomProtocolHandlers: true,
-      }),
+      ).fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
     connect: (origin, token, events) =>
       startUserDeviceClient({
         serverUrl: origin,
@@ -689,7 +696,8 @@ app.whenReady().then(async () => {
         ...events,
       }),
   });
-  desktop.currentSetup = await readSetup(userDataDir);
+  ({ setup: desktop.currentSetup, servers: desktop.savedServers } =
+    await readSavedSetup(userDataDir));
   const userStackDir = stackDir(userDataDir);
   const resourceDir = stackResourceDir({
     packaged: app.isPackaged,
@@ -754,8 +762,11 @@ app.whenReady().then(async () => {
     run: runDocker,
     exists: existsSync,
     probe,
+    verifyAlias: stackAddressVerifier(userStackDir, sessionLoading),
     randomHex,
     onState,
+    // A confirmed reuse changes no phase; the menu must hear about it separately.
+    onReuseConfirmed: () => stopStackMenu.reuseConfirmed(),
   };
   const nativeStack = (bundle: ServerBundle, moving: boolean) =>
     new NativeStackController({
@@ -775,8 +786,6 @@ app.whenReady().then(async () => {
       platform: process.platform,
       env: process.env,
       launchDockerApp: (binary) => launchDockerApp(process.platform, binary),
-      // A confirmed reuse changes no phase; the menu must hear about it separately.
-      onReuseConfirmed: () => stopStackMenu.reuseConfirmed(),
     });
   const useStack = async (selected: StackChoice) => {
     const bundle = selected === "native" ? serverBundle : null;
@@ -817,7 +826,6 @@ app.whenReady().then(async () => {
     );
     markOnce("rk:main:caches-cleared");
   }
-
   await startAppIcon(userDataDir);
   installApplicationMenu();
   const browserAuth = createBrowserAuthHandlers((target) => shell.openExternal(target));
@@ -849,28 +857,12 @@ app.whenReady().then(async () => {
   handleIpc("desktop.computer.revokeAccess", async (event) => {
     if (isManagedComputerRequest(event)) await revokeLocalComputerAccess();
   });
-  /** The remote server the app window shows; null for the local stack, or once the window moved on. */
-  const remoteDeviceOrigin = (event: IpcCaller) =>
-    sentFrom("app", event) ? remoteServerOrigin() : null;
-  const deviceState = async (origin: string | null): Promise<RakazoDesktopDevice | null> => {
-    const state = origin === null ? null : desktop.userDevices?.state(origin);
-    return state ? { ...state, name: await deviceName() } : null;
-  };
-  handleIpc("desktop.device.state", (event) => deviceState(remoteDeviceOrigin(event)));
-  handleIpc("desktop.device.setAllowed", async (event, allowed) => {
-    const origin = remoteDeviceOrigin(event);
-    if (origin === null || typeof allowed !== "boolean") return null;
-    await desktop.userDevices?.setAllowed(origin, allowed);
-    return deviceState(remoteDeviceOrigin(event));
-  });
+  registerUserDeviceIpc();
   handleIpc(
     "desktop.locale.set",
     createLocaleHandler((locale) => writeUiLocale(userDataDir, locale), installApplicationMenu),
   );
-  handleIpc(
-    "desktop.badge.set",
-    createBadgeHandler((count) => app.setBadgeCount(count)),
-  );
+  const startTray = registerDesktopTrayQuickAsk(reopenAppWindow);
   if (process.platform === "darwin") {
     // Installed builds ship the helper as an extra resource; `pnpm build` compiles it for development.
     const helper = app.isPackaged
@@ -890,11 +882,10 @@ app.whenReady().then(async () => {
     createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)),
   );
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
+  registerPhoneAccessIpc(userStackDir);
   registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
-  handleIpc("desktop.server.change", () => {
-    showSetupWindow();
-  });
+  registerMenuIpc(() => installApplicationMenu());
   registerWindowControls();
   const updateState = () => desktop.desktopUpdater.state();
   handleIpc("desktop.update.state", updateState, updateState);
@@ -921,16 +912,13 @@ app.whenReady().then(async () => {
     settleLocalStack,
     onAppReady: () => deepLinks?.applyPending(),
   });
-
   const openInitialServer = async (url: string) => {
     if (!(await appOpener.open(url))) return;
     commitPendingAppSwitch();
     destroySetupWindow();
   };
-
   // Register before startup awaits so macOS dock clicks during probe/open are handled.
   deepLinks?.registerActivate();
-
   if (target.kind === "setup") {
     showSetupWindow();
   } else if (target.source === "saved" && desktop.currentSetup?.mode === "new") {
@@ -948,6 +936,8 @@ app.whenReady().then(async () => {
   } else if (target.source !== "env") {
     const reachability = await probeServer(target.url, undefined, desktop.currentSetup?.headers);
     if (reachability.ok) {
+      // A stack an earlier session left running is taken back when it answers at the saved address.
+      if (target.source === "saved") await desktop.localStack.servesAddress(target.url);
       await openInitialServer(target.url);
     } else {
       // An unreachable first-launch Cloud lands in setup, where the other servers are.
@@ -963,6 +953,7 @@ app.whenReady().then(async () => {
     await openInitialServer(target.url);
   }
   deepLinks?.finishStartup();
+  startTray();
 });
 app.on("window-all-closed", () => {
   // A hidden session probe (defaultSessionHasOriginData) can be the only window
@@ -975,19 +966,17 @@ app.on("quit", (_event, exitCode) => {
 });
 app.on("before-quit", (event) => {
   desktop.quitting = true;
-  // A ready update is staged before quitting; the updater quits again once it is.
-  const installing = desktop.desktopUpdater?.installBeforeQuit();
-  if (installing) {
+  // A stop from a server switch must settle before the updater can take over the quit.
+  const waiting =
+    leftBehindStopSettled() ??
+    desktop.desktopUpdater?.installBeforeQuit() ??
+    (desktop.localStack instanceof NativeStackController
+      ? desktop.localStack.stopBeforeQuit()
+      : null);
+  if (waiting) {
     event.preventDefault();
-    // Staging takes a few seconds; the app should look closed meanwhile.
     for (const window of BrowserWindow.getAllWindows()) window.hide();
-    void installing.then(() => app.quit());
-    return;
-  }
-  // Server processes this app runs itself stop with it; quit again once they have.
-  if (desktop.localStack instanceof NativeStackController && desktop.localStack.hasProcesses()) {
-    event.preventDefault();
-    void desktop.localStack.stop().finally(() => app.quit());
+    void waiting.then(() => app.quit());
     return;
   }
   clearTimeout(desktop.warmWindowTimer);

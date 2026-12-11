@@ -58,6 +58,7 @@ vi.mock("react-native", () => {
   const flatten = (style: unknown): CSSProperties =>
     Object.assign({}, ...[style].flat(Number.POSITIVE_INFINITY).filter(Boolean));
   return {
+    I18nManager: { isRTL: false },
     Alert: { alert: ui.alert },
     AppState: {
       addEventListener: (_event: string, listener: (state: string) => void) => {
@@ -549,6 +550,12 @@ it("ties the pinned tiles' avatars to the pinned row, so they freeze when it scr
   const bot = { id: "bot-p", name: "Pinned", preview: "", pinned: true } as MobileBot;
   render(<List items={[{ type: "pinned", chats: [{ kind: "bot", bot }] }]} />);
   expect(container.querySelector('[data-row="pinned"] b[data-identity="bot-p"]')).not.toBeNull();
+});
+
+it("names an unread pinned tile as unread", () => {
+  const bot = { id: "bot-p", name: "Pinned", preview: "", pinned: true, unread: true } as MobileBot;
+  render(<List items={[{ type: "pinned", chats: [{ kind: "bot", bot }] }]} />);
+  expect(rowLabels()).toEqual(["Pinned, unread"]);
 });
 
 it("collapses a section from its heading and keeps the choice for the account", async () => {

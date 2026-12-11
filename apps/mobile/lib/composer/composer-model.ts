@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
+import { memberLimits } from "@rakazo/contracts";
 import type { ModelMark } from "@rakazo/core";
-import { botModelState, modelOptionKey } from "@rakazo/core";
+import { botModelKey, botModelState } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { useRouter } from "expo-router";
@@ -24,6 +25,7 @@ export type ComposerModel = {
 type BotModel = {
   modelProvider?: string | null;
   modelId?: string | null;
+  modelCredentialId?: string | null;
   thinkingLevel?: string | null;
 };
 
@@ -41,10 +43,14 @@ export function useComposerModel(
   const on = me?.chatPreferences?.composerModelPicker ?? deviceModelPicker;
   const enabled = on && Boolean(botId);
   const read = { enabled };
+  // Space-wide catalogs are invalidated by SSE signals, so avoid refetching them on every chat focus.
+  const catalogRead = { enabled, onFocus: false };
   const bot = useScreenQuery(rpcQuery("bots/get", { botId: botId ?? "" }), read).data;
-  const catalog = useScreenQuery(rpcQuery("models/list"), read).data;
-  const credentials = useScreenQuery(rpcQuery("models/credentials"), read).data;
-  if (!enabled || !botId || !bot || !me || !catalog || !credentials) return undefined;
+  const catalog = useScreenQuery(rpcQuery("models/list"), catalogRead).data;
+  const credentials = useScreenQuery(rpcQuery("models/credentials"), catalogRead).data;
+  // A model the Space locks is not the chat's to change.
+  const locked = memberLimits(useScreenQuery(rpcQuery("spacePolicy/get"), catalogRead).data).model;
+  if (locked || !enabled || !botId || !bot || !me || !catalog || !credentials) return undefined;
   const chip = composerModelChip(bot, me, catalog, credentials);
   if (!chip) return undefined;
   return {
@@ -60,8 +66,7 @@ export function composerModelChip(
   catalog: MobileModel[],
   credentials: MobileModelCredential[],
 ): Omit<ComposerModel, "onPress"> | null {
-  const modelKey =
-    bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "";
+  const modelKey = botModelKey(bot);
   const state = botModelState({
     credentials,
     catalog: catalog.map(localizeModelEntry),

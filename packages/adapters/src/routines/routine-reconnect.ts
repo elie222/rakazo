@@ -11,7 +11,7 @@ import { JsonColumnMismatchError, Prisma, readJsonColumn, reportJsonColumnOnce }
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { appSignIn } from "../integrations/connect-app.js";
-import { ownerConnectionContext } from "../integrations/connection-context.js";
+import { connectedContextFor } from "../integrations/connection-context.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { notifyRun } from "../runs/lifecycle/run-notifications.js";
 
@@ -19,7 +19,7 @@ const CHECK_TIMEOUT_MS = 60_000;
 /** A hold's alert is tried directly; its backup job delivers it if that attempt fails. */
 const HOLD_ALERT_BACKUP_MS = 60_000;
 
-export type RoutineReconnectDeps = Pick<
+type RoutineReconnectDeps = Pick<
   ExecutorDeps,
   "prisma" | "events" | "notifications" | "messagingDelivery" | "connectors" | "jobs"
 >;
@@ -92,8 +92,9 @@ export async function holdRoutineForApp(
         active: true,
         nextRunAt: { not: null },
         reconnectApp: { equals: Prisma.DbNull },
-        // A sign-in that still stands as connected or as a failed attempt once worked. A row the
-        // owner removed is revoked, and that removal is deliberate, so it never holds.
+        // A sign-in that still stands as connected, or errored after receiving a providerRef,
+        // once worked. A row the owner removed is revoked (deliberate), and an error row without
+        // a ref is an abandoned first sign-in, so neither holds.
         space: {
           connections: {
             some: {
@@ -101,8 +102,7 @@ export async function holdRoutineForApp(
               organizationId: null,
               connectorId: app.connectorId,
               provider: { equals: app.slug, mode: "insensitive" },
-              status: { in: ["connected", "error"] },
-              signedInAt: { not: null },
+              OR: [{ status: "connected" }, { status: "error", providerRef: { not: null } }],
             },
           },
         },
@@ -212,7 +212,7 @@ export async function routineWaitsForApp(
           botId: routine.botId,
           signal,
         };
-        const { connectedConnections = [] } = await ownerConnectionContext(deps.prisma, routine);
+        const { connectedConnections = [] } = await connectedContextFor(deps.prisma, routine);
         // Only sign-ins the owner's runs in this Space can use count. Each provider checks its own,
         // personal and each organization's apart, so one stale row cannot hide a working one.
         const groups = new Map<string, typeof connectedConnections>();

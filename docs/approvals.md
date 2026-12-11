@@ -49,6 +49,14 @@ Every **Always allow** choice is saved in **Settings → Approvals**. Switch any
 **Allow** and **Block**, or **Remove** it. A blocked action is refused without a card, in every
 mode. **Preview** shows what would happen for a given tool before you change anything.
 
+You can also ask a bot in chat, for example "stop asking me every time before you run a command".
+The bot posts a card with the rule it would save, the rule
+there now and where it applies; nothing changes until you choose **Apply now**. It can suggest
+allowing, asking first, blocking, or removing your rule for one tool or one site. In **Never ask**
+only a block takes effect, so there it only suggests adding or removing a block. It suggests loosening a rule only
+while the conversation holds no tool result, page, email or another bot's message, and never in a
+routine, a webhook or another bot's message; otherwise change it in **Settings → Approvals**.
+
 To stop one bot from ever using a tool, open the bot's settings, expand **Advanced**, and use
 **Disable a tool** under **Tools**.
 
@@ -61,8 +69,9 @@ In **Auto** and **Ask**, these always show a card, and **Always allow** doesn't 
 - A payment, and a saved login or card the bot fills in.
 - The first use of your own computer in a space, and of each app on it.
 
-**Never ask** runs all of them. The one exception is accepting another owner's bot connection, which
-it refuses when someone else started the run or outside content entered it.
+**Never ask** runs all of them. Two exceptions: a rule a bot suggests in chat always shows its card,
+and accepting another owner's bot connection is refused when someone else started the run or outside
+content entered it.
 
 ## Spending limit
 

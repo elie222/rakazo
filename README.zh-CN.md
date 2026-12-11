@@ -11,7 +11,7 @@
 
 Rakazo 是 Grok Bot 的开源、自托管替代方案。
 
-长期在线的 AI 队友，各自拥有记忆、例行任务、应用和计算机。在自己的机器上运行，使用自己的模型。
+给每个 AI Bot 分配一份工作。每个 Bot 都有自己的记忆、例行任务、应用和计算机。在自己的机器上运行，模型随你选。
 
 可在[网页](https://app.rakazo.com)、[桌面端](https://rakazo.com/download/)、[iPhone](https://apps.apple.com/app/rakazo/id6801531099) 和
 [Android](https://play.google.com/store/apps/details?id=com.rakazo.app) 上使用。
@@ -101,7 +101,7 @@ Gmail、Slack、GitHub、Notion、Linear 等数千个应用，以及你自己的
 
 ## 快速开始（已发布镜像）
 
-需要 Docker Engine、Compose 插件、curl 和 OpenSSL。无需克隆仓库或安装 Node.js。
+需要 Docker Engine、Compose 插件、curl 和 OpenSSL。无需克隆仓库或安装 Node.js。在 Linux 上以 root 运行时，安装脚本会自动安装 Docker。
 
 ```bash
 mkdir -p rakazo && cd rakazo &&
@@ -113,9 +113,9 @@ bash install-images.sh
 再次运行时会保留已有的 `.env`。
 
 打开 [http://127.0.0.1:5173](http://127.0.0.1:5173)，创建账号并连接模型。
-默认启用本地 Docker 计算机。远程计算机所需的凭据、模板和准备步骤见[计算机提供商（英文）](./docs/self-host-sandbox-providers.md)。
+默认启用本地 Docker 计算机。可选远程提供商：`e2b`、`novita`、`daytona`、`createos`、`boat`、`boxd`、`instabox`、`digitalocean` 或 `railway`，需填写对应的 API 密钥。凭据、模板和准备步骤见[计算机提供商（英文）](./docs/self-host-sandbox-providers.md)。
 
-默认镜像标签为 `edge`，由主分支构建，支持 `linux/amd64` 和 `linux/arm64`。
+新安装默认使用 `latest`（稳定发布版本，`linux/amd64` + `linux/arm64`）。安装前必须已有稳定发布版本，安装器不会回退到主分支构建。
 镜像详情与标签见[自托管指南](./docs/zh-CN/self-host.md#已发布镜像无需检出源码)。
 
 在受限网络中，可以覆盖安装器的下载地址前缀（`RAKAZO_DOWNLOAD_BASE`），跳过已有的 Compose 文件
@@ -126,7 +126,13 @@ bash install-images.sh
 
 ## 在服务器上运行
 
-后端在服务器上运行时，机器人可以持续在线。在 VPS 上使用同一个安装脚本，
+选择一种一键部署方式。
+
+- [部署到 DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy)（推荐链接）
+- [部署到 Railway](https://railway.com/new/template/rakazo-template)（[设置指南](./infra/railway/README.md)）
+- [部署到 Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)（[设置指南](./infra/render/README.md)）
+
+后端在服务器上运行时，机器人可以持续在线。在 2 vCPU、4 GB 内存的 VPS 上使用同一个安装脚本，
 然后通过桌面应用、移动应用或浏览器连接。
 
 ```bash
@@ -137,9 +143,6 @@ bash install-images.sh
 
 为 5173 端口配置 HTTPS 入口。[docs/self-host-production.md](./docs/self-host-production.md#public-single-vm-deployment)
 介绍了 Caddy 配置和主机加固方法。在桌面应用中选择 **Existing instance**（现有实例），填写 `https://` 地址。
-
-也可以[部署到 Railway](https://railway.com/new/template/rakazo-template)；参见
-[Railway 设置指南](./infra/railway/README.md)。
 
 ## 本地开发（从源码运行）
 
@@ -163,9 +166,10 @@ Docker 沙箱还需要专用的 `SANDBOX_SUPERVISOR_TOKEN`。
 可以通过 `DOCKER_HOST` 或 `DOCKER_SOCKET` 覆盖该设置。
 
 托管应用目录是可选功能。使用 Composio 时设置 `COMPOSIO_API_KEY`；
-使用 Pipedream Connect 时设置 `PIPEDREAM_CLIENT_ID`、`PIPEDREAM_CLIENT_SECRET` 和 `PIPEDREAM_PROJECT_ID`。
-即使不启用这两个托管目录，用户也可以在 **Integrations**（集成）中添加 HTTPS MCP 服务器或
-OpenAPI JSON 文档。连接器凭据在服务器上加密存储，API 不会返回这些凭据。
+使用 Pipedream Connect 时设置 `PIPEDREAM_CLIENT_ID`、`PIPEDREAM_CLIENT_SECRET` 和 `PIPEDREAM_PROJECT_ID`；
+使用 DigitalOcean Action Gateway 时设置 `DIGITALOCEAN_ACTION_GATEWAY_TOKEN`。
+即使不启用托管目录，用户也可以在 **Integrations**（集成）中添加 HTTPS MCP 服务器或
+OpenAPI JSON 文档。除非设置 `MCP_STDIO_ENABLED=true` 并将允许的命令列入 `MCP_STDIO_ALLOWED_COMMANDS`，否则本地（stdio）MCP 服务器默认关闭；参见[工具与集成](./docs/zh-CN/self-host-integrations.md)。连接器凭据在服务器上加密存储，API 不会返回这些凭据。
 
 付费数据服务（地图地点、搜索结果、工作邮箱、个人资料、SEO 数据）同样是可选的。
 设置 `PAID_SERVICES_PROVIDER=treg`，并在 `PAID_SERVICES_API_KEY` 中填入组织级 [Treg](https://treg.to) 令牌，
@@ -237,6 +241,9 @@ Railway 沙箱按用量计费。
 
 Electron 和 Expo 应用都是 Rakazo API 的客户端，与网页版使用同一套 API。
 
+Rakazo Exact 是基于 [Exact](https://github.com/expo/exact) 构建的客户端，目前处于 macOS、iOS 和网页端的 **alpha** 阶段。
+参见 [macOS alpha 打包说明](./apps/exact/README.md#build-a-macos-alpha-download) 或[从源码运行 Exact 客户端](./apps/exact/README.md#run-the-macos-alpha)。
+
 开发服务启动后，使用以下命令启动 Electron：
 
 ```bash
@@ -279,8 +286,8 @@ Docker 兼容 CLI，请在启动应用前把 `RAKAZO_DOCKER_BINARY` 设为该 CL
 ## 界面语言
 
 网页版及 Electron 内嵌界面可在 **Settings → Language**（设置 → 语言）中选择英语、德语、韩语、土耳其语、
-印地语、巴西葡萄牙语、简体中文、繁体中文、西班牙语、俄语、法语、希伯来语、荷兰语、日语、波兰语和泰语。
-Expo 应用提供与网页版相同的 16 种语言，在 **Account → Language**（账户 → 语言）中选择。
+印地语、巴西葡萄牙语、简体中文、繁体中文、西班牙语、俄语、法语、希伯来语、荷兰语、日语、波兰语、泰语和越南语。
+Expo 应用提供与网页版相同的 17 种语言，在 **Account → Language**（账户 → 语言）中选择。
 在用户保存选择之前，设备语言或 `EXPO_PUBLIC_DEFAULT_UI_LOCALE` 仍决定初始语言目录。
 
 Electron 原生设置与菜单也支持网页版语言集，跟随已保存的应用选择；首次启动使用系统语言。
@@ -340,6 +347,7 @@ pnpm test:e2e
 ## 与其他产品对比
 
 - [Grok Bot](https://rakazo.com/grok-bot-alternative/)
+- [Claude Duet](https://rakazo.com/claude-duet-alternative/)
 - [Muse](https://rakazo.com/muse-alternative/)
 - [Dots](https://rakazo.com/dots-alternative/)
 - [Instinct](https://rakazo.com/instinct-alternative/)
@@ -350,12 +358,13 @@ pnpm test:e2e
 ## 致谢
 
 - [Inbox Zero](https://getinboxzero.com/?utm_source=github&utm_medium=referral&utm_campaign=rakazo_readme)
-- [PromptLayer](https://promptlayer.com/?utm_source=github&utm_medium=referral&utm_campaign=rakazo_readme)
 - [ConnectorMap](https://connectormap.luinbytes.dev/?utm_source=github&utm_medium=referral&utm_campaign=rakazo_readme)
 - [CodeRabbit](https://www.coderabbit.ai/?utm_source=github&utm_medium=referral&utm_campaign=rakazo_readme)
 - [Greptile](https://www.greptile.com/?utm_source=github&utm_medium=referral&utm_campaign=rakazo_readme)
 - [Snyk](https://snyk.io/?utm_source=github&utm_medium=referral&utm_campaign=rakazo_readme)
 - [Incredibuild](https://www.incredibuild.com/?utm_source=github&utm_medium=referral&utm_campaign=rakazo_readme)
+- [OpenSourceAlternatives.to](https://www.opensourcealternatives.to/?utm_source=github&utm_medium=referral&utm_campaign=rakazo_readme)
+- [Enclave](https://enclave.ai/?utm_source=github&utm_medium=referral&utm_campaign=rakazo_readme)
 
 ## 技术栈
 

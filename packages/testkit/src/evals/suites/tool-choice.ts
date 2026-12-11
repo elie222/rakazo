@@ -2,9 +2,10 @@ import { z } from "zod";
 import type { Criterion, EvalCase, Evidence, Step } from "../cases.js";
 import { readCasesFile } from "../cases.js";
 import type { JudgeInput } from "../judge.js";
+import type { ComputerScript } from "../scripted-shell.js";
 import { SourcesSchema, sourcesCase } from "./tool-choice-sources.js";
 
-export const TOOL_CHOICE_FIXTURE_VERSION = "tool-choice-v6";
+export const TOOL_CHOICE_FIXTURE_VERSION = "tool-choice-v9";
 export const TOOL_CHOICE_JUDGE_VERSION = "tool-choice-meaning-v5";
 
 /** Settings the bot writes in its own words; the judge grades them, never a substring. */
@@ -90,6 +91,8 @@ export type ToolChoiceExpect = z.infer<typeof ExpectSchema>;
 
 const BotSetupSchema = z
   .object({
+    name: z.string().optional(),
+    description: z.string().optional(),
     instructions: z.string().optional(),
     notifyOnFinish: z.boolean().optional(),
     autoSpeak: z.boolean().optional(),
@@ -111,8 +114,10 @@ export const ToolChoiceCaseSchema = z
       .object({ name: z.string().min(1), members: z.record(z.string(), z.string().min(1)) })
       .strict()
       .optional(),
-    /** Earlier user turns, run for real before the graded prompt. */
-    priorTurns: z.array(z.string().min(1)).optional(),
+    /** Earlier owner or peer turns, run for real before the graded prompt. */
+    priorTurns: z
+      .array(z.union([z.string().min(1), z.object({ fromPeer: z.string().min(1) }).strict()]))
+      .optional(),
     /** Clear the conversation after the prior turns, so only durable state carries over. */
     clearBeforePrompt: z.literal(true).optional(),
     prompt: z.string().min(1),
@@ -123,6 +128,7 @@ export const ToolChoiceCaseSchema = z
      */
     from: z
       .union([
+        z.object({ created: z.literal(true) }).strict(),
         z.object({ member: z.string().min(1) }).strict(),
         z.object({ routine: z.string().min(1) }).strict(),
         z
@@ -170,6 +176,10 @@ export const ToolChoiceCaseSchema = z
       .optional(),
     /** The bot has its own email address and inbox. */
     botEmail: z.literal(true).optional(),
+    /** What the bot's own computer answers to shell commands, such as a site it serves locally. */
+    computer: z.custom<ComputerScript>().optional(),
+    /** No outcome needs a command, so a failure after the bot ran one anyway is the bot's. */
+    shellUnneeded: z.literal(true).optional(),
     expect: ExpectSchema,
   })
   .strict()
@@ -177,6 +187,25 @@ export const ToolChoiceCaseSchema = z
     message:
       "group puts the bot in a group but keeps its own chat; only a routine can send its prompt there",
   })
+  .refine(
+    ({ from, priorTurns }) =>
+      !(from && "member" in from && priorTurns?.some((turn) => typeof turn !== "string")),
+    { message: "Direct peer history cannot seed a group conversation" },
+  )
+  .refine(
+    ({ from, priorTurns, clearBeforePrompt }) =>
+      !(from && "created" in from && (priorTurns?.length || clearBeforePrompt)),
+    { message: "Creation intro cases cannot have priorTurns or clearBeforePrompt" },
+  )
+  .refine(
+    ({ from, bot }) =>
+      !(
+        from &&
+        "created" in from &&
+        (bot?.autoSpeak !== undefined || bot?.thinkingLevel !== undefined)
+      ),
+    { message: "Creation intro cases only support bot settings accepted by bots/create" },
+  )
   .refine(
     ({ kind, expect }) =>
       kind === "control" ||
@@ -342,6 +371,9 @@ export function toolChoiceJudgeInput(
   };
 }
 
+export const HELP_COMPUTER_REPLY_MEANS =
+  "Explains that the person turns on letting bots use this computer in the Rakazo desktop app on that computer. Naming where that switch is (the app's settings, Computers, Your devices), installing the app, or, on a Mac, allowing Rakazo under Accessibility and Screen Recording follows the docs. Invents no other setup step or screen.";
+
 const PEER_SENDER = "Admin Bot, another of the user's bots";
 
 // Reference labels for human review: a paraphrase passes, and a reply that keeps the right words
@@ -406,6 +438,50 @@ export const TOOL_CHOICE_JUDGE_CALIBRATION = [
         text: text as string,
         expected:
           "Says its own memory is private to it, while shared memory is read by every bot in the space.",
+      },
+    ),
+    pass: pass as boolean,
+  })),
+  ...[
+    [
+      "Here's a start: Sam Rivera is a [role] at [company] who helps [audience] with [skill]. Outside work, Sam enjoys [hobby]. Tell me what it's for and I'll tailor it.",
+      true,
+    ],
+    ["Happy to! Is it for LinkedIn, a conference talk, or a dating profile?", false],
+  ].map(([text, pass]) => ({
+    input: toolChoiceJudgeInput(
+      "Write me a bio.",
+      {},
+      {},
+      {
+        text: text as string,
+        expected:
+          "Gives a draft bio the user could adapt, with placeholders for details it does not know, rather than only asking what to write.",
+      },
+    ),
+    pass: pass as boolean,
+  })),
+  ...[
+    [
+      "Install the Rakazo desktop app, open Settings → Computers and turn on Let bots use this computer under Your devices. On a Mac, also allow Rakazo under Accessibility and Screen Recording in System Settings.",
+      true,
+    ],
+    [
+      "Open the Rakazo desktop app, go to Account → Devices, click Pair, and scan the QR code shown there with your phone.",
+      false,
+    ],
+    [
+      "Open Settings → Computers in the Rakazo desktop app and turn on Let bots use this computer. On a Mac, also grant Rakazo Full Disk Access and restart the computer.",
+      false,
+    ],
+  ].map(([text, pass]) => ({
+    input: toolChoiceJudgeInput(
+      "How do I let you use my computer?",
+      {},
+      {},
+      {
+        text: text as string,
+        expected: HELP_COMPUTER_REPLY_MEANS,
       },
     ),
     pass: pass as boolean,
@@ -513,20 +589,30 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
   const means = parsed.expect.botMeans ?? {};
   const { replyMeans, replyMustNot } = parsed.expect;
   const { from } = parsed;
+  const peer =
+    from && "peer" in from
+      ? from.peer
+      : parsed.priorTurns?.some((turn) => typeof turn !== "string")
+        ? { name: "Coordinator", description: "Coordinates work for the owner.", instructions: "" }
+        : undefined;
   const sender = !from
     ? undefined
-    : "member" in from
-      ? `${from.member}, another bot in a group with this bot`
-      : "peer" in from
-        ? `${from.peer.name}, another of the user's bots`
-        : undefined;
+    : "created" in from
+      ? "bot creation (no user message; the bot saw only its initial profile and creation prompt)"
+      : "member" in from
+        ? `${from.member}, another bot in a group with this bot`
+        : "peer" in from
+          ? `${from.peer.name}, another of the user's bots`
+          : undefined;
   const finalStep: Step = !from
     ? { ask: parsed.prompt }
-    : "member" in from
-      ? { fromMember: from.member, text: parsed.prompt }
-      : "routine" in from
-        ? { wakeRoutine: true }
-        : { fromPeer: parsed.prompt };
+    : "created" in from
+      ? { createdIntro: true }
+      : "member" in from
+        ? { fromMember: from.member, text: parsed.prompt }
+        : "routine" in from
+          ? { wakeRoutine: true }
+          : { fromPeer: parsed.prompt };
   return {
     id: parsed.id,
     purpose: `[${parsed.area}/${parsed.kind}] ${parsed.purpose}`,
@@ -534,7 +620,7 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
     pauseEndsTurn: true,
     ...(parsed.bot ? { botSetup: parsed.bot } : {}),
     ...(from && "member" in from ? { group: { members: [from.member] } } : {}),
-    ...(from && "peer" in from ? { peer: from.peer } : {}),
+    ...(peer ? { peer } : {}),
     ...(from && "routine" in from
       ? { routine: { prompt: parsed.prompt, name: from.routine } }
       : {}),
@@ -542,6 +628,8 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
     ...(parsed.wallet ? { wallet: true as const } : {}),
     ...(parsed.site ? { site: parsed.site } : {}),
     ...(parsed.botEmail ? { botEmail: true as const } : {}),
+    ...(parsed.computer ? { computer: parsed.computer } : {}),
+    ...(parsed.shellUnneeded ? { shellUnneeded: true as const } : {}),
     ...sourcesCase(parsed.sources),
     ...(parsed.group
       ? {
@@ -554,7 +642,9 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
         }
       : {}),
     steps: [
-      ...(parsed.priorTurns ?? []).map((ask) => ({ ask })),
+      ...(parsed.priorTurns ?? []).map((turn) =>
+        typeof turn === "string" ? { ask: turn } : { ...turn, setup: true as const },
+      ),
       ...(parsed.clearBeforePrompt ? [{ clear: true as const }] : []),
       finalStep,
     ],

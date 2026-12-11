@@ -1,4 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { createSocket } from "node:dgram";
+import { lookup } from "node:dns/promises";
 import { networkInterfaces } from "node:os";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
@@ -17,6 +19,8 @@ export const USER_DEVICE_OFFLINE_MESSAGE =
   "Your computer is not connected. Open the Rakazo desktop app.";
 export const DISCONNECTED_MESSAGE = "Your computer disconnected. Check the result before retrying.";
 export const MAX_MESSAGE_BYTES = HOST_COMPUTER_MAX_BYTES + 64 * 1024;
+const FORWARD_FAILED_MESSAGE =
+  "Rakazo could not reach your computer. Check the result before retrying.";
 
 export class UserDeviceOfflineError extends Error {
   constructor(message = USER_DEVICE_OFFLINE_MESSAGE, options?: ErrorOptions) {
@@ -38,14 +42,50 @@ export function validUserDeviceForwardSecret(expected: string, header: string | 
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** The base URL other processes reach this API process at; a bound wildcard host uses the first network address. */
-export function userDeviceInternalAddress(host: string, port: number): string {
+/** The local address this host sends from to reach `host`. A UDP connect only picks the route; nothing is sent. */
+export async function routeSourceAddress(host: string): Promise<string | undefined> {
+  try {
+    const target = await lookup(host);
+    const socket = createSocket(target.family === 6 ? "udp6" : "udp4");
+    try {
+      await new Promise<void>((resolve, reject) => {
+        socket.once("error", reject);
+        socket.connect(9, target.address, resolve);
+      });
+      return socket.address().address;
+    } finally {
+      socket.close();
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The base URL other processes reach this API process at: the configured forward origin, else
+ * its bind address. A wildcard bind advertises the address it reaches the database from, since
+ * every forwarding process reaches the database too; a container on several networks lists them
+ * in no fixed order.
+ */
+export async function userDeviceInternalAddress(
+  {
+    apiHost: host,
+    port,
+    databaseUrl,
+    userDeviceForwardOrigin,
+  }: { apiHost: string; port: number; databaseUrl: string; userDeviceForwardOrigin?: string },
+  system = { interfaces: networkInterfaces, sourceAddress: routeSourceAddress },
+): Promise<string> {
+  if (userDeviceForwardOrigin) return userDeviceForwardOrigin;
   let address = host;
   if (!host || host === "0.0.0.0" || host === "::") {
-    const candidates = Object.values(networkInterfaces())
+    const candidates = Object.values(system.interfaces())
       .flat()
       .filter((entry) => entry && !entry.internal);
+    const databaseHost = URL.parse(databaseUrl)?.hostname.replace(/^\[|\]$/g, "");
+    const toDatabase = databaseHost ? await system.sourceAddress(databaseHost) : undefined;
     address =
+      candidates.find((entry) => entry?.address === toDatabase)?.address ??
       candidates.find((entry) => entry?.family === "IPv4")?.address ??
       candidates.find((entry) => entry?.family === "IPv6" && !entry.address.startsWith("fe80"))
         ?.address ??
@@ -91,11 +131,14 @@ export class DesktopDeviceForwarder {
       response = await this.post(address, USER_DEVICE_FORWARD_PATH, { ...route, request }, signal);
     } catch (error) {
       signal.throwIfAborted();
-      throw new UserDeviceOfflineError(undefined, { cause: error });
+      getLogger().warn("user device request forward failed", { error });
+      throw new Error(FORWARD_FAILED_MESSAGE, { cause: error });
     }
     if (!response.ok || !response.body) {
       await response.body?.cancel();
-      throw new UserDeviceOfflineError();
+      if (response.status === 409) throw new UserDeviceOfflineError();
+      getLogger().warn("user device request forward failed", { status: response.status });
+      throw new Error(FORWARD_FAILED_MESSAGE);
     }
     yield* ndjson(response.body, signal);
   }
@@ -111,7 +154,11 @@ export class DesktopDeviceForwarder {
       { deviceId, reason },
       AbortSignal.timeout(5_000),
     )
-      .then((response) => response.body?.cancel())
+      .then(async (response) => {
+        if (!response.ok)
+          getLogger().warn("user device disconnect forward failed", { status: response.status });
+        await response.body?.cancel();
+      })
       .catch((error) => getLogger().warn("user device disconnect forward failed", { error }));
   }
 

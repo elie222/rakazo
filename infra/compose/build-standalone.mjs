@@ -57,6 +57,15 @@ export function buildStandalone() {
   }
   merged.services = services;
   const { control: _control, ...networks } = base.networks;
+  for (const service of Object.values(services)) {
+    if (Array.isArray(service.networks)) {
+      service.networks = service.networks.filter((network) => network !== "control");
+    }
+  }
+  if (services.api?.environment) {
+    services.api.environment.RAKAZO_UPDATER_URL = "";
+    services.api.environment.RAKAZO_UPDATER_TOKEN = "";
+  }
   merged.networks = networks;
   merged.volumes = { ...base.volumes, ...overlay.volumes };
 

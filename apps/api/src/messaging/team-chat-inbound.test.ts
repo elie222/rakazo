@@ -1,15 +1,15 @@
 import type { MessagingInboundMessage, TeamChatInboundMessage } from "@rakazo/adapter-kit";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type * as Inbound from "./messaging-inbound.js";
 import type { MessagingInboundDeps } from "./messaging-inbound.js";
+import type * as RoutineWakes from "./messaging-routine-wakes.js";
 import type { TeamChatBridge } from "./team-chat-bridge.js";
 import { createTeamChatInboundHandler } from "./team-chat-inbound.js";
 
 const routing = vi.hoisted(() => ({ canWake: true, wake: vi.fn() }));
 
-vi.mock("./messaging-inbound.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof Inbound>()),
+vi.mock("./messaging-routine-wakes.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof RoutineWakes>()),
   teamChatSenderCanWakeMessageRoutines: async () => routing.canWake,
   wakeMessageRoutines: routing.wake,
 }));
@@ -34,7 +34,7 @@ function event(fields: Partial<MessagingInboundMessage> = {}): MessagingInboundM
   };
 }
 
-function setup(options: { recordedDeferred?: boolean } = {}) {
+function setup(options: { recordedDeferred?: boolean; paused?: boolean } = {}) {
   const target = {
     spaceId: "space-1",
     userId: "owner-1",
@@ -44,6 +44,7 @@ function setup(options: { recordedDeferred?: boolean } = {}) {
   };
   const bridge = {
     providerId: "slack",
+    paused: vi.fn(async () => options.paused ?? false),
     receive: vi.fn(async (_message: TeamChatInboundMessage, receive?: { defer?: boolean }) => ({
       ...target,
       deferred: options.recordedDeferred ?? Boolean(receive?.defer),
@@ -141,6 +142,16 @@ describe("TeamChat routine routing", () => {
     await expect(chat.handle(event())).resolves.toBeUndefined();
 
     expect(chat.teamChat.drop).toHaveBeenCalledExactlyOnceWith("external-1", ["deferred"]);
+    expect(chat.teamChat.routeToAgent).not.toHaveBeenCalled();
+  });
+
+  it("drops a message to a paused Space without recording it or waking routines", async () => {
+    const chat = setup({ paused: true });
+
+    await expect(chat.handle(event())).resolves.toBeUndefined();
+
+    expect(chat.bridge.receive).not.toHaveBeenCalled();
+    expect(routing.wake).not.toHaveBeenCalled();
     expect(chat.teamChat.routeToAgent).not.toHaveBeenCalled();
   });
 

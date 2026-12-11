@@ -1,13 +1,18 @@
-import type { DesktopMenuCommand, DesktopUpdateState } from "@rakazo/contracts";
+import type { DesktopMenuCommand, DesktopSetup, DesktopUpdateState } from "@rakazo/contracts";
 import { app, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
-import { showSetupWindow } from "../setup/setup-window.js";
+import {
+  isSetupSaveInProgress,
+  leftBehindStopSettled,
+  showSetupWindow,
+} from "../setup/setup-window.js";
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
 import { remoteServerOrigin } from "./app-window.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "./second-instance.js";
+import { switchServer } from "./server-switch.js";
 
 let menuUpdateCheck: Promise<void> | null = null;
 /** Works before sign-in, unlike the settings section, and answers with native alerts. */
@@ -75,6 +80,7 @@ async function runMenuUpdateCheck() {
 export async function installUpdate() {
   if (desktop.desktopUpdater.state().phase !== "ready") return desktop.desktopUpdater.state();
   desktop.quitting = true;
+  await leftBehindStopSettled();
   // Another install already replaced the app on disk: open that one instead of this download.
   if (desktop.desktopUpdater.installedElsewhere()) {
     app.relaunch();
@@ -126,6 +132,62 @@ type MenuActions = {
   updaterEnvironment: Parameters<typeof updaterSupport>[0];
 };
 
+/**
+ * Change Server opens setup. With servers used before, it becomes a list to switch between them
+ * at once, each signed in to its own session; setup stays one item below.
+ */
+function changeServerMenuItem(
+  current: DesktopSetup | null,
+  saved: readonly DesktopSetup[],
+  rebuildMenu: () => void,
+): Electron.MenuItemConstructorOptions {
+  // A switch in flight closes setup when it ends, so setup waits for it instead of losing input.
+  const openSetup = {
+    accelerator: "CmdOrCtrl+Shift+K",
+    click: () => {
+      if (!isSetupSaveInProgress()) showSetupWindow();
+    },
+  };
+  if (saved.length === 0) {
+    return { id: "change-rakazo-server", label: t("Change Rakazo Server…"), ...openSetup };
+  }
+  return {
+    id: "change-rakazo-server",
+    label: t("Switch Server"),
+    submenu: [
+      ...(current === null ? [] : [current]).map((server) => ({
+        label: server.mode === "new" ? t("This computer") : new URL(server.serverUrl).host,
+        type: "radio" as const,
+        checked: true,
+      })),
+      ...saved.map((server) => ({
+        label: new URL(server.serverUrl).host,
+        type: "radio" as const,
+        checked: false,
+        // A radio item checks itself when clicked; the rebuilt menu shows where the app is.
+        click: () => void switchServer(server, rebuildMenu),
+      })),
+      { type: "separator" },
+      { label: t("Add Server…"), ...openSetup },
+    ],
+  };
+}
+
+/** What Quit and Stop Bots does, from the menu or the page. */
+export function stopBotsActions(rebuildMenu: () => void) {
+  return {
+    stop: () => {
+      desktop.hostComputer?.activate(false);
+      return desktop.localStack.stop().then((state) => {
+        if (state.phase === "failed") showSetupWindow(state.message);
+        return state;
+      });
+    },
+    quit: () => app.quit(),
+    rebuildMenu,
+  };
+}
+
 /** The app menu's installer. It runs again whenever what the menu shows changes. */
 export function applicationMenuInstaller({
   revokeLocalComputerAccess,
@@ -157,24 +219,13 @@ export function applicationMenuInstaller({
       visible: updaterSupport(updaterEnvironment).supported,
       click: () => void checkForUpdatesFromMenu(),
     };
-    const changeServer: Electron.MenuItemConstructorOptions = {
-      id: "change-rakazo-server",
-      label: t("Change Rakazo Server…"),
-      accelerator: "CmdOrCtrl+Shift+K",
-      click: () => showSetupWindow(),
-    };
+    const changeServer = changeServerMenuItem(desktop.currentSetup, desktop.savedServers, () =>
+      installApplicationMenu(),
+    );
     const quitAndStopBots = quitAndStopBotsItem({
       mode: desktop.currentSetup?.mode,
       stackRunning: desktop.localStack.managedStackRunning(),
-      stop: () => {
-        desktop.hostComputer?.activate(false);
-        return desktop.localStack.stop().then((state) => {
-          if (state.phase === "failed") showSetupWindow(state.message);
-          return state;
-        });
-      },
-      quit: () => app.quit(),
-      rebuildMenu: () => installApplicationMenu(),
+      ...stopBotsActions(() => installApplicationMenu()),
     });
     const isMac = process.platform === "darwin";
     // The page handles these chords itself and stops them, so a key press runs them once; the menu
@@ -317,8 +368,10 @@ export function applicationMenuInstaller({
                 { type: "separator" },
                 connectAppsItem,
                 { type: "separator" },
+                // This menu bar stays hidden, so the page offers computer access (Settings) and
+                // Quit and Stop Bots (account menu). Revoke and Quit and Stop Bots stay here too
+                // for when the page cannot: signed out, or in setup after a failed start.
                 openSettings,
-                computerAccess,
                 revokeComputerAccess,
                 changeServer,
                 { type: "separator" },

@@ -21,7 +21,6 @@ import {
 import type Docker from "dockerode";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  assertVolumeSubpathSupport,
   COMPUTER_IMAGE,
   COMPUTER_IMAGE_CONTEXT_FILES,
   computerBridgeNameFor,
@@ -646,6 +645,17 @@ describe("graphical computer spec", () => {
     expect(isRegistryQualifiedImage("rakazo/computer:local")).toBe(false);
     expect(isRegistryQualifiedImage("rakazo/computer@sha256:0123")).toBe(false);
     expect(isRegistryQualifiedImage("computer:local")).toBe(false);
+  });
+
+  it("drops root privileges before the desktop reads user files", () => {
+    const start = readFileSync(
+      path.resolve(import.meta.dirname, "../../computer/start.sh"),
+      "utf8",
+    );
+    const beforeUserEnvironment = start.split("source /usr/local/lib/rakazo-user-env.sh")[0];
+    expect(beforeUserEnvironment).toMatch(
+      /if \(\( EUID == 0 \)\); then\n {2}exec \/usr\/bin\/setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs/,
+    );
   });
 
   it("ships a browser desktop, not a fullscreen terminal", () => {
@@ -1300,13 +1310,23 @@ describe("graphical computer spec", () => {
   );
 
   it.skipIf(process.platform === "win32")(
-    "passes the operator's PAC URL to the browser as one flag, and nothing when unset",
+    "passes the PAC URL as one flag and uses the assigned launcher for links",
     () => {
       const root = path.resolve(import.meta.dirname, "../../computer");
       const temp = mkdtempSync(path.join(tmpdir(), "rakazo-browser-proxy-pac-"));
       const bin = path.join(temp, "bin");
       const capture = path.join(temp, "args");
+      const runtime = path.join(temp, "runtime");
+      const wrapper = path.join(temp, "rakazo-browser");
       mkdirSync(bin);
+      mkdirSync(runtime);
+      writeFileSync(
+        wrapper,
+        readFileSync(path.join(root, "rakazo-browser"), "utf8").replaceAll(
+          "/tmp/rakazo/",
+          `${runtime}/`,
+        ),
+      );
       // A path the unquoted flag list would glob a data: URL's * into.
       mkdirSync(path.join(temp, "data:text"));
       writeFileSync(path.join(temp, "data:text", "plain"), "");
@@ -1314,8 +1334,12 @@ describe("graphical computer spec", () => {
       writeFileSync(chromium, '#!/bin/sh\nprintf "%s\\n" "$@" > "$RAKAZO_TEST_ARGS"\n');
       chmodSync(chromium, 0o755);
       const run = (pac: string | undefined, args: string[] = []) => {
-        const { RAKAZO_BROWSER_PROXY_PAC_URL: _host, ...env } = process.env;
-        const result = spawnSync("sh", [path.join(root, "rakazo-browser"), ...args], {
+        const {
+          RAKAZO_BROWSER_PROXY_PAC_URL: _host,
+          RAKAZO_BROWSER_PROFILE: _profile,
+          ...env
+        } = process.env;
+        const result = spawnSync("sh", [wrapper, ...args], {
           cwd: temp,
           env: {
             ...env,
@@ -1324,6 +1348,8 @@ describe("graphical computer spec", () => {
             HOME: path.join(temp, "home"),
             PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
             RAKAZO_TEST_ARGS: capture,
+            RAKAZO_TEST_WRAPPER: wrapper,
+            RAKAZO_TEST_PROFILE: path.join(temp, "assigned-profile"),
           },
           encoding: "utf8",
         });
@@ -1344,6 +1370,18 @@ describe("graphical computer spec", () => {
         expect(run("data:text/*")).toEqual(["--proxy-pac-url=data:text/*"]);
         for (const value of [`${url} --no-sandbox`, `${url}\tx`, `${url}\nx`])
           expect(run(value)).toEqual([]);
+
+        const launcher = path.join(runtime, "browser-launch-1");
+        writeFileSync(path.join(runtime, "browser-profile-1"), path.join(temp, "assigned-profile"));
+        writeFileSync(
+          launcher,
+          '#!/bin/sh\nexport RAKAZO_BROWSER_PROXY_PAC_URL=https://proxy.example.com/assigned.pac\nexec sh "$RAKAZO_TEST_WRAPPER" --user-data-dir="$RAKAZO_TEST_PROFILE" "$@"\n',
+          { mode: 0o755 },
+        );
+        expect(run(undefined, ["https://example.test/"])).toEqual([
+          "--proxy-pac-url=https://proxy.example.com/assigned.pac",
+        ]);
+        expect(run(undefined, [`--user-data-dir=${path.join(temp, "custom")}`])).toEqual([]);
       } finally {
         rmSync(temp, { recursive: true, force: true });
       }
@@ -2512,6 +2550,7 @@ describe("computer resource limits", () => {
     "RAKAZO_COMPUTER_MEMORY",
     "RAKAZO_COMPUTER_CPUS",
     "RAKAZO_COMPUTER_PIDS_LIMIT",
+    "RAKAZO_COMPUTER_SWAP",
   ] as const;
   const saved = new Map<string, string | undefined>();
 
@@ -2561,6 +2600,38 @@ describe("computer resource limits", () => {
     const { HostConfig } = containerCreateOptions(createInput);
     expect(HostConfig.Memory).toBe(1536 * 1024 ** 2);
     expect(HostConfig.MemorySwap).toBe(1536 * 1024 ** 2);
+  });
+
+  it("adds RAKAZO_COMPUTER_SWAP on top of memory", () => {
+    process.env.RAKAZO_COMPUTER_MEMORY = "4g";
+    process.env.RAKAZO_COMPUTER_SWAP = "4g";
+    const { HostConfig } = containerCreateOptions(createInput);
+    expect(HostConfig.Memory).toBe(4 * 1024 ** 3);
+    expect(HostConfig.MemorySwap).toBe(8 * 1024 ** 3);
+  });
+
+  it("reads a blank, 0 or none swap as no swap", () => {
+    for (const value of ["", "0", "none"]) {
+      process.env.RAKAZO_COMPUTER_SWAP = value;
+      const { HostConfig } = containerCreateOptions(createInput);
+      expect(HostConfig.MemorySwap).toBe(HostConfig.Memory);
+    }
+  });
+
+  it("lets swap go uncapped", () => {
+    process.env.RAKAZO_COMPUTER_SWAP = "unlimited";
+    expect(containerCreateOptions(createInput).HostConfig.MemorySwap).toBe(-1);
+  });
+
+  it("leaves swap alone when memory is unlimited", () => {
+    process.env.RAKAZO_COMPUTER_MEMORY = "unlimited";
+    process.env.RAKAZO_COMPUTER_SWAP = "4g";
+    expect(containerCreateOptions(createInput).HostConfig.MemorySwap).toBe(0);
+  });
+
+  it("rejects a malformed swap size", () => {
+    process.env.RAKAZO_COMPUTER_SWAP = "lots";
+    expect(() => containerCreateOptions(createInput)).toThrow(/RAKAZO_COMPUTER_SWAP/);
   });
 
   it("accepts fractional CPUs", () => {
@@ -2627,8 +2698,9 @@ describe("computer resource limits", () => {
 
 describe("computer home storage", () => {
   const runtime = (mount: object) => ({ Mounts: [mount] }) as Docker.ContainerInspectInfo;
-  it("keeps named volumes native and exposes only the bot subdirectory", () => {
-    const storage = computerHomeStorage(
+  const api = (version: string) => async () => version;
+  it("keeps named volumes native and exposes only the bot subdirectory", async () => {
+    const storage = await computerHomeStorage(
       "/data/homes/bot",
       "/data",
       runtime({
@@ -2637,6 +2709,7 @@ describe("computer home storage", () => {
         Source: "/var/lib/docker/volumes/example_appdata/_data",
         Destination: "/data",
       }),
+      api("1.45"),
     );
     const options = containerCreateOptions({
       name: "bot",
@@ -2663,28 +2736,30 @@ describe("computer home storage", () => {
       }),
     ).toBe(false);
   });
-  it("preserves native host paths and translates supervisor bind mounts", () => {
-    expect(computerHomeStorage("/data/homes/bot", "/data", undefined)).toEqual({
-      homePath: "/data/homes/bot",
-    });
-    expect(
+  it("preserves native host paths and translates supervisor bind mounts", async () => {
+    await expect(
+      computerHomeStorage("/data/homes/bot", "/data", undefined, api("1.45")),
+    ).resolves.toEqual({ homePath: "/data/homes/bot" });
+    await expect(
       computerHomeStorage(
         "/data/homes/bot",
         "/data",
         runtime({ Type: "bind", Source: "/srv/data", Destination: "/data" }),
+        api("1.45"),
       ),
-    ).toEqual({ homePath: "/srv/data/homes/bot" });
+    ).resolves.toEqual({ homePath: "/srv/data/homes/bot" });
   });
-  it("rejects paths outside the volume and missing volume names", () => {
+  it("rejects paths outside the volume and missing volume names", async () => {
     for (const home of ["/data", "/other", "/data/../other"])
-      expect(() => computerHomeStorage(home, "/data", undefined)).toThrow();
-    expect(() =>
+      await expect(computerHomeStorage(home, "/data", undefined, api("1.45"))).rejects.toThrow();
+    await expect(
       computerHomeStorage(
         "/data/homes/bot",
         "/data",
         runtime({ Type: "volume", Destination: "/data" }),
+        api("1.45"),
       ),
-    ).toThrow(/no name/);
+    ).rejects.toThrow(/no name/);
   });
   it("derives the network owner from where computer homes live, without exposing it", () => {
     const volume = (name: string) =>
@@ -2719,11 +2794,27 @@ describe("computer home storage", () => {
     }
   });
 
-  it("fails closed on daemons that could ignore volume subpaths", () => {
+  it("binds the bot directory inside the volume on daemons that could ignore subpaths", async () => {
+    const volume = runtime({
+      Type: "volume",
+      Name: "example_appdata",
+      Source: "/var/lib/containers/storage/volumes/example_appdata/_data",
+      Destination: "/data",
+    });
     for (const version of ["1.44", "", "invalid", "0.99"])
-      expect(() => assertVolumeSubpathSupport(version)).toThrow(/Docker Engine 26/);
-    for (const version of ["1.45", "1.46", "2.0"])
-      expect(() => assertVolumeSubpathSupport(version)).not.toThrow();
+      await expect(
+        computerHomeStorage("/data/homes/bot", "/data", volume, async () => version),
+      ).resolves.toEqual({
+        homePath: "/var/lib/containers/storage/volumes/example_appdata/_data/homes/bot",
+      });
+    await expect(
+      computerHomeStorage(
+        "/data/homes/bot",
+        "/data",
+        runtime({ Type: "volume", Name: "example_appdata", Destination: "/data" }),
+        async () => "1.44",
+      ),
+    ).rejects.toThrow(/Docker Engine 26/);
   });
 
   it("supervises computer control with a bounded restart delay", () => {

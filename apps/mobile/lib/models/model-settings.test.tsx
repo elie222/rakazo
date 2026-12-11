@@ -79,10 +79,18 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
     enabledModelIds: undefined as string[] | undefined,
     /** Procedures that answer with a failure. */
     failing: [] as string[],
+    organization: {
+      connections: [] as { id: string; provider: string; modelId: string; label: string }[],
+      selectedId: null as string | null,
+      canManage: false,
+    },
+    /** Settings the Space keeps its own copy of. */
+    overrides: [] as string[],
   },
 }));
 const settingsRouter = { push, back, replace };
 
+vi.mock("../../components/models/model-mark", () => ({ ModelMarkIcon: () => null }));
 vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
@@ -127,11 +135,13 @@ vi.mock("../api/api", () => ({
     }
     if (procedure === "models/setRole") {
       const {
-        role: _role,
+        role,
         scope: _scope,
         expectedUserId: _user,
         ...patch
       } = input as ModelRoleView & { role: string; scope: string; expectedUserId: string };
+      // Choosing a main model replaces the organization model, as the server does.
+      if (role === "main" && "primary" in patch) saved.organization.selectedId = null;
       saved.roleSettings = { ...saved.roleSettings, ...patch };
       return saved.roleSettings;
     }
@@ -190,8 +200,15 @@ vi.mock("../api/api", () => ({
           managed: true,
         },
       ];
-    if (procedure === "models/organizationConnections/available")
-      return { connections: [], canManage: false, selectedId: null };
+    if (procedure === "spaceSettings/overrides") return saved.overrides;
+    if (procedure === "models/organizationConnections/available") return saved.organization;
+    if (procedure === "models/organizationConnections/select") {
+      saved.organization = {
+        ...saved.organization,
+        selectedId: (input as { id: string | null }).id,
+      };
+      return {};
+    }
     if (procedure === "models/credentials")
       return [
         ...saved.extraCredentials,
@@ -214,10 +231,23 @@ vi.mock("../api/api", () => ({
   },
 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
+const headerOptions = vi.hoisted(() => ({}) as { headerRight?: () => ReactNode });
+const preferenceListeners = vi.hoisted(() => new Set<() => unknown>());
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (kind: string, onChange: () => unknown, enabled: boolean) => {
+    useEffect(() => {
+      if (kind !== "preferences" || !enabled) return;
+      preferenceListeners.add(onChange);
+      return () => void preferenceListeners.delete(onChange);
+    }, [kind, onChange, enabled]);
+  },
+}));
 vi.mock("expo-router", () => ({
   useIsFocused: () => focus.on,
   useRouter: () => settingsRouter,
-  useNavigation: () => ({ setOptions: vi.fn() }),
+  useNavigation: () => ({
+    setOptions: (next: typeof headerOptions) => Object.assign(headerOptions, next),
+  }),
   useLocalSearchParams: () => params,
   useFocusEffect: (effect: () => (() => void) | undefined) =>
     useEffect(() => (focus.on ? effect() : undefined), [effect, focus.on]),
@@ -360,6 +390,14 @@ notifyManager.setScheduler((callback) => callback());
 
 let container: HTMLDivElement;
 let root: Root;
+let header: HTMLDivElement;
+let headerRoot: Root;
+
+/** The connection form's Save, which the screen puts in its header. */
+function headerSave(): HTMLButtonElement | undefined {
+  act(() => headerRoot.render(headerOptions.headerRight?.() ?? null));
+  return [...header.querySelectorAll("button")].find((button) => button.textContent === "Save");
+}
 
 async function renderConnection(request: Partial<ModelConnectionRequest> = {}) {
   params.requestId = openModelConnection({
@@ -383,9 +421,14 @@ beforeEach(async () => {
   saved.roleCatalog = [];
   saved.roleSettings = { primary: null, backups: [] };
   saved.extraCredentials = [];
+  saved.organization = { connections: [], selectedId: null, canManage: false };
+  saved.overrides = [];
   saved.media = { image: { options: [], selected: null }, video: { options: [], selected: null } };
   delete params.spaceId;
   back.mockClear();
+  delete headerOptions.headerRight;
+  header = document.createElement("div");
+  headerRoot = createRoot(header);
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -398,6 +441,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  act(() => headerRoot.unmount());
   container.remove();
   vi.unstubAllGlobals();
 });
@@ -450,6 +494,8 @@ describe("mobile saved model headers", () => {
 
 async function remount(render: () => Promise<void>) {
   await act(async () => root.unmount());
+  // Each screen has its own header.
+  delete headerOptions.headerRight;
   root = createRoot(container);
   await render();
 }
@@ -503,22 +549,45 @@ it("keeps a pasted hosted URL editable and requires its key", async () => {
   await remount(() => renderConnection({ credentialId: null }));
   await change("OpenAI-compatible server URL", "https://ollama.com");
   await change("Model id", "fixture-model");
-  const save = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Save",
-  );
   expect(field("OpenAI-compatible server URL")?.value).toBe("https://ollama.com");
   expect(field("API key")).not.toBeNull();
-  expect(save?.disabled).toBe(true);
+  expect(headerSave()?.disabled).toBe(true);
   await change("API key", "fake-fixture-key");
-  expect(save?.disabled).toBe(false);
+  expect(headerSave()?.disabled).toBe(false);
+});
+
+it("offers found models with none chosen until the user picks one", async () => {
+  await remount(() => renderConnection({ credentialId: null }));
+  await change("OpenAI-compatible server URL", "http://127.0.0.1:8000/v1");
+  await act(async () =>
+    vi.waitFor(() =>
+      expect(rpcCalls.some(([name]) => name === "models/probeOpenAiCompatible")).toBe(true),
+    ),
+  );
+  expect(field("Model id")).toBeNull();
+  expect(container.textContent).toContain("Choose a model");
+  expect(headerSave()?.disabled).toBe(true);
+  await act(async () =>
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent === "Model")!
+      .click(),
+  );
+  await act(async () =>
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent === "found-3")!
+      .click(),
+  );
+  expect(headerSave()?.disabled).toBe(false);
+  await saveConnection();
+  expect(rpcCalls.find(([procedure]) => procedure === "models/connect")?.[1]).toMatchObject({
+    modelId: "found-3",
+  });
 });
 
 it("hands a connected model back to the slot that asked for it", async () => {
   const onConnected = vi.fn(async () => undefined);
   await remount(() => renderConnection({ makeDefault: true, onConnected }));
-  const save = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Save",
-  )!;
+  const save = headerSave()!;
   await act(async () => save.click());
   expect(rpcCalls.find(([procedure]) => procedure === "models/connect")?.[1]).toMatchObject({
     provider: "openai-compatible",
@@ -567,9 +636,7 @@ describe("a Space's model override", () => {
         onConnected,
       }),
     );
-    const save = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Save",
-    )!;
+    const save = headerSave()!;
     await act(async () => save.click());
     const connect = rpcCalls.find(([procedure]) => procedure === "models/connect");
     expect(connect?.[1]).toMatchObject({ makeDefault: true, scope: "space" });
@@ -691,9 +758,9 @@ function currentProtocol(): string | undefined {
 }
 
 async function saveConnection() {
-  const save = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Save",
-  )!;
+  const save =
+    headerSave() ??
+    [...container.querySelectorAll("button")].find((button) => button.textContent === "Save")!;
   await act(async () => save.click());
 }
 
@@ -865,8 +932,6 @@ it("resets a customized model to its defaults", async () => {
 describe("a model's own settings", () => {
   const saves = () => rpcCalls.filter(([procedure]) => procedure === "models/saveModelSettings");
   const reads = () => rpcCalls.filter(([procedure]) => procedure === "models/credentials").length;
-  const button = (label: string) =>
-    [...container.querySelectorAll("button")].find((node) => node.textContent === label);
   const show = () => act(async () => root.render(createElement(ModelSettingsScreen)));
   function hold() {
     const release = deferred();
@@ -895,12 +960,13 @@ describe("a model's own settings", () => {
     await change("Maximum output tokens", "8192");
     const readsBefore = reads();
     const release = hold();
+    const save = headerSave()!;
     await act(async () => {
-      button("Save")!.click();
-      button("Save")!.click();
+      save.click();
+      save.click();
     });
     expect(saves()).toHaveLength(1);
-    expect(button("Saving…")?.disabled).toBe(true);
+    expect(headerSave()?.disabled).toBe(true);
     saved.modelSettings = { "model-fixture": { maxTokens: 8192 } };
     try {
       await release();
@@ -909,7 +975,7 @@ describe("a model's own settings", () => {
       expect(container.textContent).toContain("Saved.");
       expect(field("Maximum output tokens")?.value).toBe("8192");
       // Nothing is left to save once the form shows what was read back.
-      expect(button("Save")).toBeUndefined();
+      expect(headerSave()).toBeUndefined();
     } finally {
       saved.modelSettings = undefined;
     }
@@ -925,7 +991,7 @@ describe("a model's own settings", () => {
     expect(container.textContent).not.toContain("Saved.");
     // The edit stays, and Save is offered again.
     expect(field("Maximum output tokens")?.value).toBe("8192");
-    expect(button("Save")?.disabled).toBe(false);
+    expect(headerSave()?.disabled).toBe(false);
   });
 
   it("says so when the save fails, keeps the edit, and lets Save be tapped again", async () => {
@@ -951,10 +1017,10 @@ describe("a model's own settings", () => {
     await show();
     // Nothing to edit or save until this model's own read is back.
     expect(field("Maximum output tokens")).toBeNull();
-    expect(button("Save")).toBeUndefined();
+    expect(headerSave()).toBeUndefined();
     await release();
     expect(field("Maximum output tokens")?.value).toBe("");
-    expect(button("Save")).toBeUndefined();
+    expect(headerSave()).toBeUndefined();
   });
 
   it("does not carry one model's Saved notice over to the next model", async () => {
@@ -1012,9 +1078,7 @@ it("keeps Save enabled with a saved Ollama key and keeps the endpoint fixed", as
   try {
     await remount(() => renderConnection());
     expect(field("OpenAI-compatible server URL")).toBeNull();
-    const save = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Save",
-    );
+    const save = headerSave();
     expect(save).toBeDefined();
     expect(save!.disabled).toBe(false);
   } finally {
@@ -1044,6 +1108,22 @@ it("paints a revisit from cache without a spinner and refreshes behind it", asyn
     expect(container.textContent).toContain("Renamed fixture");
   } finally {
     saved.held = null;
+    saved.label = "Fixture";
+  }
+});
+
+it("reads the connections again when the server says one landed while the list is open", async () => {
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).toContain("Fixture");
+  saved.label = "Signed in elsewhere";
+  try {
+    await act(async () => {
+      for (const listener of preferenceListeners) await listener();
+    });
+    expect(container.textContent).toContain("Signed in elsewhere");
+  } finally {
     saved.label = "Fixture";
   }
 });
@@ -1158,9 +1238,7 @@ describe("connection success with a failed refresh", () => {
     expect(container.textContent).toContain("Could not load model settings");
     expect(field("API key")?.value).toBe("");
     expect(field("API key")?.placeholder).toBe("Paste a replacement key");
-    const save = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Save",
-    )!;
+    const save = headerSave()!;
     expect(save.disabled).toBe(false);
     await saveConnection();
     const connects = rpcCalls.filter(([procedure]) => procedure === "models/connect");
@@ -1272,7 +1350,7 @@ it("keeps native picker credit and personal selections distinct for the same mod
   const request = modelPickerRequest(
     (push.mock.calls.at(-1)![0] as { params: { requestId: string } }).params.requestId,
   )!;
-  const credit = request.choices.find((choice) => choice.providerLabel === "Rakazo credits")!;
+  const credit = request.choices.find((choice) => choice.providerLabel === "Included")!;
   const personal = request.choices.find((choice) => choice.providerLabel?.includes("Personal"))!;
   expect(credit.key).not.toBe(personal.key);
   await act(async () => {
@@ -1289,4 +1367,80 @@ it("keeps native picker credit and personal selections distinct for the same mod
     modelId: "model-example",
     credentialId: "personal-example",
   });
+});
+
+it("runs the main model on an organization model until another model is picked", async () => {
+  const personal = {
+    provider: "anthropic",
+    modelId: "model-example",
+    credentialId: "personal-example",
+  };
+  saved.organization.connections = [
+    { id: "org-model", provider: "anthropic", modelId: "shared-model", label: "Shared" },
+  ];
+  saved.roleCatalog = [
+    {
+      provider: "anthropic",
+      providerName: "Anthropic",
+      id: "model-example",
+      label: "Example",
+      billing: "",
+    },
+  ];
+  saved.extraCredentials = [
+    {
+      id: "personal-example",
+      provider: "anthropic",
+      label: "Personal",
+      hasKey: true,
+      isDefault: false,
+    },
+  ];
+  saved.roleSettings = { primary: personal, backups: [] };
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  async function openPicker(title: string) {
+    const row = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.startsWith(title),
+    );
+    await act(async () => row!.click());
+    return modelPickerRequest(
+      (push.mock.calls.at(-1)![0] as { params: { requestId: string } }).params.requestId,
+    )!;
+  }
+
+  const first = await openPicker("Example");
+  await act(async () => {
+    first.onSelect(first.choices.find((choice) => choice.providerLabel === "Organization")!);
+  });
+  expect(saved.organization.selectedId).toBe("org-model");
+  expect(saved.roleSettings.primary).toEqual(personal);
+
+  const second = await openPicker("Shared");
+  expect(second.selectedKey).toBe("organization:org-model");
+  rpcCalls.length = 0;
+  await act(async () => {
+    second.onSelect(second.choices.find((choice) => choice.label.startsWith("Example"))!);
+  });
+  expect(saved.organization.selectedId).toBeNull();
+  const procedures = rpcCalls.map(([procedure]) => procedure);
+  expect(procedures).toContain("models/setRole");
+  expect(procedures).not.toContain("models/organizationConnections/select");
+  expect(saved.roleSettings.primary).toEqual(personal);
+});
+
+it("leaves organization models out of the account's list while the Space keeps its own", async () => {
+  saved.organization = {
+    connections: [
+      { id: "org-model", provider: "anthropic", modelId: "shared-model", label: "Shared" },
+    ],
+    selectedId: "org-model",
+    canManage: false,
+  };
+  saved.overrides = ["models"];
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).not.toContain("Shared");
 });

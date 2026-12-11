@@ -2,11 +2,6 @@ import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { holdRoutineForApp, routineWaitsForApp } from "./routine-reconnect.js";
 
-const notifyRun = vi.fn(async (..._args: unknown[]) => undefined);
-vi.mock("../runs/lifecycle/run-notifications.js", () => ({
-  notifyRun: (...args: unknown[]) => notifyRun(...args),
-}));
-
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => installLogger(createLogger({ service: "test", level: "off", sinks: [] })));
 
@@ -20,21 +15,37 @@ function holdFixture() {
     },
   };
   const routine = {
+    id: "routine",
     name: "Inbox digest",
     userId: "owner",
     spaceId: "space",
     botId: "bot",
+    notify: true,
     reconnectApp: { connectorId: "fake", provider: "gmail", since: SINCE },
     bot: { name: "Ada" },
   };
   const enqueueIn = vi.fn(async (..._args: unknown[]) => undefined);
   const cancel = vi.fn(async (..._args: unknown[]) => undefined);
   const notifyOwner = vi.fn(async (..._args: unknown[]) => undefined);
+  const publishChatAlert = vi.fn(async (..._args: unknown[]) => undefined);
   const deps = {
     prisma: {
       $transaction: (work: (client: typeof tx) => unknown) => work(tx),
       routine: { findUnique: async () => routine },
+      run: {
+        findFirst: async () => ({
+          bot: {
+            id: "bot",
+            name: "Ada",
+            color: "blue",
+            avatarSet: "default",
+            notifyOnFinish: true,
+          },
+          thread: { groupId: null, externalConversationId: null, memberUserId: null },
+        }),
+      },
     },
+    events: { publishChatAlert },
     jobs: { enqueueIn, cancel },
     messagingDelivery: { notifyOwner },
   } as unknown as Parameters<typeof holdRoutineForApp>[0];
@@ -45,7 +56,7 @@ function holdFixture() {
     botId: "bot",
     threadId: "chat",
   };
-  return { deps, run, enqueueIn, cancel, notifyOwner };
+  return { deps, run, enqueueIn, cancel, notifyOwner, publishChatAlert };
 }
 
 function at(time: string) {
@@ -57,7 +68,7 @@ const realTime = () => vi.useRealTimers();
 it("tells the owner about a new hold by push and in their linked chat app", async () => {
   at(SINCE);
   try {
-    const { deps, run, enqueueIn, cancel, notifyOwner } = holdFixture();
+    const { deps, run, enqueueIn, cancel, notifyOwner, publishChatAlert } = holdFixture();
     await holdRoutineForApp(deps, run, { connectorId: "fake", slug: "gmail", name: "Gmail" });
     // The alert is recorded with the hold, so a delivery that fails is tried again later.
     expect(enqueueIn).toHaveBeenCalledExactlyOnceWith(
@@ -70,17 +81,16 @@ it("tells the owner about a new hold by push and in their linked chat app", asyn
     );
     // Only this hold's backup is cancelled, so a newer hold of the routine keeps its own.
     expect(cancel).toHaveBeenCalledExactlyOnceWith(`routine.hold-alert:routine:${SINCE}`);
-    expect(notifyRun).toHaveBeenCalledExactlyOnceWith(
-      deps,
-      expect.objectContaining({ userId: "owner", threadId: "chat", routineId: "routine" }),
-      {
+    expect(publishChatAlert).toHaveBeenCalledExactlyOnceWith(
+      "owner",
+      expect.objectContaining({
+        spaceId: "space",
         kind: "help",
         title: "Ada needs you to reconnect Gmail",
         body: "The Inbox digest routine is on hold until you sign in again.",
         botId: "bot",
         threadId: "chat",
-      },
-      { retryOnFailure: true, routineSetting: true },
+      }),
     );
     const [note] = notifyOwner.mock.calls[0] as [
       { botId: string; userId: string; idempotencyKey: string; text: (url?: string) => string },
@@ -116,6 +126,8 @@ it("logs a sign-in check that could not run, so an outage is not read as an expi
   installLogger(createLogger({ service: "test", sinks: [sink] }));
   const deps = {
     prisma: {
+      space: { findUnique: async () => null, findFirst: async () => null },
+      spacePolicy: { findUnique: async () => null },
       connection: {
         findMany: async () => [
           {

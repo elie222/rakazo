@@ -34,8 +34,10 @@ postgres("history retrieval (PostgreSQL)", () => {
     pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
     prisma = new PrismaClient({ adapter: new PrismaPg(pool, { schema: "pg_temp" }) });
     await pool.query(`
-      CREATE TEMP TABLE bots (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz);
-      CREATE TEMP TABLE threads (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text);
+      CREATE TEMP TABLE bots (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz,
+        "conversationMode" text NOT NULL DEFAULT 'shared');
+      CREATE TEMP TABLE threads (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text,
+        "memberBotId" text, "memberUserId" text);
       CREATE TEMP TABLE chat_groups (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz);
       CREATE TEMP TABLE chat_group_members ("groupId" text, "botId" text);
       CREATE TEMP TABLE messages (id text PRIMARY KEY, "threadId" text, seq integer, role text, "runId" text,
@@ -53,7 +55,7 @@ postgres("history retrieval (PostgreSQL)", () => {
         jsonb_build_array(jsonb_build_object('kind','text','text', CASE WHEN n = 100 THEN 'exports use batching' ELSE 'filler exchange ' || n END))
         FROM generate_series(1,10000) n;
       CREATE INDEX synthetic_history_fts ON messages USING GIN (to_tsvector('simple',jsonb_path_query_array(blocks,
-        '$[*] ? (@.kind == "text" || @.kind == "channel_message" || @.kind == "bot_message_received" || @.kind == "bot_message_sent" || @.kind == "handoff").text')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "subagent").task')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "subagent").result')::text || translate(jsonb_path_query_array(blocks, '$[*] ? (@.kind == "file" || @.kind == "image").name')::text, '._-', '   ') || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "steps").steps[*].label')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "steps").steps[*].note')::text));
+        '$[*] ? (@.kind == "text" || @.kind == "channel_message" || @.kind == "bot_message_received" || @.kind == "bot_message_sent" || @.kind == "handoff").text')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "subagent").task')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "subagent").result')::text || translate(jsonb_path_query_array(blocks, '$[*] ? (@.kind == "file" || @.kind == "image").name')::text, '._-', '   ') || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "steps").steps[*].label')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "steps").steps[*].note')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "products").items[*].title')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "products").items[*].price')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "products").items[*].store')::text));
       CREATE INDEX synthetic_history_seq ON messages ("threadId",seq);
       ${toolWorkIndex}
       ANALYZE messages;
@@ -284,7 +286,7 @@ postgres("history retrieval (PostgreSQL)", () => {
     expect(JSON.stringify(explained.rows[0]["QUERY PLAN"])).toContain("synthetic_history_fts");
     await pool.query(`DELETE FROM messages WHERE id = 'steps-reply'`);
   });
-  it("keeps a reply made only of tool steps when search is narrowed to bot replies", async () => {
+  it("keeps a reply made only of tool steps or products when search is narrowed to bot replies", async () => {
     await pool.query(
       `INSERT INTO messages VALUES ('steps-only-reply', 'synthetic-thread', 10002, 'bot', NULL, NULL,
       '2026-03-01T00:00:00Z', $1::jsonb)`,
@@ -297,12 +299,30 @@ postgres("history retrieval (PostgreSQL)", () => {
         ]),
       ],
     );
+    // So is one made only of product cards, found by a product's name.
+    await pool.query(
+      `INSERT INTO messages VALUES ('products-only-reply', 'synthetic-thread', 10004, 'bot', NULL, NULL,
+      '2026-03-01T00:00:00Z', $1::jsonb)`,
+      [
+        JSON.stringify([
+          {
+            kind: "products",
+            items: [{ title: "Larkspur kettle", images: ["https://images.example.test/k.png"] }],
+          },
+        ]),
+      ],
+    );
     const results = await searchHistory(prisma, scope, {
       query: "larkspur",
       kinds: ["bot_replies"],
     });
-    expect(results.messages.map((message) => message.messageId)).toEqual(["steps-only-reply"]);
-    await pool.query(`DELETE FROM messages WHERE id = 'steps-only-reply'`);
+    expect(results.messages.map((message) => message.messageId).sort()).toEqual([
+      "products-only-reply",
+      "steps-only-reply",
+    ]);
+    await pool.query(
+      `DELETE FROM messages WHERE id IN ('steps-only-reply', 'products-only-reply')`,
+    );
   });
   it("lists only replies that used tools when browsing tool work without a keyword", async () => {
     await pool.query(
@@ -386,7 +406,7 @@ postgres("history retrieval (PostgreSQL)", () => {
     const broad = await searchHistory(prisma, historicalScope, {
       query: " continuation ",
       beforeSeq: 999999,
-      limit: 20,
+      limit: 5,
       after: "2026-01-01T00:00:00Z",
       before: "2026-01-02T00:00:00Z",
     });
@@ -916,11 +936,10 @@ postgres("history retrieval (PostgreSQL)", () => {
     const single = await searchHistory(prisma, grant, { scope: "my_chats", query: "quasar" });
     expect(single.queries).toEqual(["quasar"]);
     for (const hit of single.messages) expect(hit.matchedQueryIndexes).toEqual([0]);
-    // A page holds at most five hits; the sixth is on the next one.
-    expect(result.messages).toHaveLength(5);
-    const rest = await searchHistory(prisma, grant, result.nextSearch!);
-    expect(rest.nextSearch).toBeNull();
-    const all = [...result.messages, ...rest.messages];
+    expect(single.messages).toHaveLength(6);
+    expect(single.nextSearch).toBeNull();
+    expect(result.nextSearch).toBeNull();
+    const all = result.messages;
     expect(new Set(all.map((hit) => hit.messageId)).size).toBe(6);
     expect(new Set(all.map((hit) => hit.threadId))).toEqual(
       new Set([
@@ -1030,5 +1049,38 @@ postgres("history retrieval (PostgreSQL)", () => {
         messageId: "cross-structured",
       }),
     ).toEqual(missing);
+  });
+
+  it("reaches a member's private chats only from their own private chat", async () => {
+    await pool.query(`
+      INSERT INTO bots (id, "spaceId", "userId", "archivedAt", "conversationMode") VALUES
+        ('member-a','synthetic-space','synthetic-user',NULL,'private'),
+        ('member-b','synthetic-space','team-member',NULL,'private');
+      INSERT INTO threads (id, "spaceId", "userId", "botId", "memberBotId", "memberUserId") VALUES
+        ('member-a-own','synthetic-space','synthetic-user',NULL,'member-a','synthetic-user'),
+        ('member-b-own','synthetic-space','synthetic-user',NULL,'member-b','synthetic-user'),
+        ('member-b-teammate','synthetic-space','team-member',NULL,'member-b','team-member'),
+        ('member-b-shared','synthetic-space','team-member','member-b',NULL,NULL);
+      INSERT INTO messages SELECT 'msg-' || id, id, 1, 'user', NULL, NULL, '2026-02-01'::timestamptz,
+        '[{"kind":"text","text":"nebula ledger"}]'::jsonb
+        FROM threads WHERE id LIKE 'member-b-%';
+    `);
+    const fromChat = (requesterUserId?: string) =>
+      searchHistory(
+        prisma,
+        {
+          ...scope,
+          threadId: "member-a-own",
+          botId: "member-a",
+          allowMyChats: true,
+          searchAt: new Date("2026-03-01"),
+          ...(requesterUserId ? { requesterUserId } : {}),
+        },
+        { scope: "my_chats", query: "nebula" },
+      );
+    expect((await fromChat(scope.userId)).messages.map((m) => m.messageId)).toEqual([
+      "msg-member-b-own",
+    ]);
+    expect((await fromChat()).messages).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@ import { normalizedHttpUrl } from "@rakazo/core/egress";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
 import { connectApp } from "../../integrations/connect-app.js";
+import { withAllowedConnections } from "../../integrations/connection-context.js";
 import {
   redactConnectorPayload,
   sanitizeConnectorError,
@@ -16,6 +17,7 @@ import { holdRoutineForApp } from "../../routines/routine-reconnect.js";
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
 import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { conversationGroupId } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { runScopedToolExecutionId } from "../lifecycle/run-effects.js";
 import {
@@ -26,6 +28,7 @@ import {
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
+import { connectorFileReader } from "./run-tools-files.js";
 
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, context } = ctx;
@@ -48,9 +51,15 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
     let result: unknown = { error: `unknown tool ${name}` };
     // Background work posts no cards, so it does not fetch the app either.
     const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
+    // An app the Space's owner stopped allowing since the run started is gone for this call.
+    const allowedContext = await withAllowedConnections(deps.prisma, context);
     for await (const event of deps.connector.execute(
       { ...connectorCall, tool: name, args, executionId: effectKey, withApp },
-      { ...context, askPerson: toolAskFor(ctx) },
+      {
+        ...allowedContext,
+        askPerson: toolAskFor(ctx),
+        readComputerFile: connectorFileReader(ctx, call),
+      },
     )) {
       if (event.type === "app") {
         await showConnectorApp(ctx, call, event.app, result);
@@ -74,6 +83,14 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
         await showReconnectCard(ctx, call, event.reconnect);
       if (event.type === "error") {
         result = { error: event.message };
+        // Without this a broken integration goes unnoticed: the model sees the error and may work
+        // around it. The message stays out because provider errors can echo the user's content.
+        getLogger().warn("connector.tool_failed", {
+          "tool.name": connectorCall.route?.toolName ?? name,
+          "connector.id": connectorCall.route?.connectorId,
+          "run.id": run.id,
+          "space.id": run.spaceId,
+        });
         for (const logId of event.logIds ?? []) {
           await deps.events.append({
             spaceId: run.spaceId,
@@ -114,9 +131,10 @@ async function showReconnectCard(ctx: RunContext, call: ToolCall, app: string) {
         run,
         app,
         effectId,
+        [],
         { acrossRuns: true },
       )
-    : connectApp(deps, refusing.length ? refusing : providers, context, run, app, effectId, {
+    : connectApp(deps, refusing.length ? refusing : providers, context, run, app, effectId, [], {
         onCard: holdRoutineOnCard(ctx),
         acrossRuns: true,
       });
@@ -142,7 +160,7 @@ async function showConnectorApp(
   app: ConnectorApp,
   result: unknown,
 ): Promise<void> {
-  const { deps, run, bot, thread } = ctx;
+  const { deps, run, bot } = ctx;
   if (!deps.artifacts) return;
   try {
     const artifactId = await storeMcpAppHtml(
@@ -151,7 +169,7 @@ async function showConnectorApp(
         spaceId: run.spaceId,
         userId: run.userId,
         botId: bot.id,
-        groupId: thread.groupId ?? undefined,
+        groupId: conversationGroupId(ctx) ?? undefined,
         runId: run.id,
         server: app.server,
         html: redactSecrets(app.html, ctx.secrets),
@@ -237,6 +255,7 @@ export const integrationTools: ToolHandlers = {
     const { args, executionId, applied } = call;
     await flushProgress(ctx);
     await showNarrationStatus(ctx, await publishMidTurnNarration(ctx, true));
+    const presets = (await deps.mcpSourcePresets?.()) ?? [];
     return call.finish(
       await connectApp(
         deps,
@@ -245,6 +264,7 @@ export const integrationTools: ToolHandlers = {
         run,
         args.app,
         applied?.effect.id ?? runScopedToolExecutionId(runId, executionId),
+        presets,
         { onCard: holdRoutineOnCard(ctx) },
       ),
     );

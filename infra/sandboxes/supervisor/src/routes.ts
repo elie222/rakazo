@@ -17,7 +17,6 @@ import {
 } from "./computer-locale.js";
 import {
   assertComputerMountSources,
-  assertVolumeSubpathSupport,
   COMPUTER_GID,
   COMPUTER_IMAGE,
   COMPUTER_UID,
@@ -190,10 +189,12 @@ app.post("/computers", async (c) => {
       // do so as the same user, but a root supervisor must never create or chown
       // user-controlled paths at runtime; Compose data-init handles legacy data.
       if (hostUid !== 0) await mkdir(serviceHomePath, { recursive: true });
-      const storage = computerHomeStorage(serviceHomePath, dataDir, runtimeInfo);
-      if (storage.homeVolume) {
-        assertVolumeSubpathSupport((await docker.version()).ApiVersion);
-      }
+      const storage = await computerHomeStorage(
+        serviceHomePath,
+        dataDir,
+        runtimeInfo,
+        async () => (await docker.version()).ApiVersion,
+      );
       const computerUser = runtimeInfo ? COMPUTER_USER : hostComputerUser(hostUid, hostGid);
       const existing = await findBotContainer(body.botId, body.spaceId);
       if (existing) {
@@ -445,77 +446,72 @@ app.post("/computers/:id/exec", async (c) => {
   }
   const encoder = new TextEncoder();
   let stopKeepAlive = () => {};
-  const stream = new ReadableStream({
-    // A caller that stops reading may leave a stuck command running; its keep-alive ends now.
+  let resumeOutput: (() => void) | undefined;
+  const stream = new ReadableStream<Uint8Array>({
+    pull() {
+      resumeOutput?.();
+    },
+    // Keep draining the command after a disconnect without queueing any more output.
     cancel() {
       stopKeepAlive();
+      resumeOutput?.();
     },
-    async start(controller) {
+    start(controller) {
       let closed = false;
-      const send = (event: {
+      const waitForReader = async () => {
+        while (!closed && (controller.desiredSize ?? 0) <= 0) {
+          await new Promise<void>((resolve) => {
+            resumeOutput = resolve;
+          });
+          resumeOutput = undefined;
+        }
+      };
+      const send = async (event: {
         type: "stdout" | "stderr" | "exit";
         data?: string;
         code?: number;
       }) => {
+        await waitForReader();
         if (closed) return;
-        try {
-          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
-        } catch {
-          closed = true;
-        }
+        controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        await waitForReader();
       };
-      // A silent command sends nothing for minutes, and the caller's HTTP client drops a
-      // response that stays quiet for 5 minutes. Readers skip blank lines.
+      // Readers skip blank lines. Skip keep-alives while output is waiting to be read.
       const keepAlive = setInterval(() => {
-        try {
+        if (!closed && (controller.desiredSize ?? 0) > 0) {
           controller.enqueue(encoder.encode("\n"));
-        } catch {
-          stopKeepAlive();
         }
       }, EXEC_KEEP_ALIVE_MS);
       stopKeepAlive = () => {
         closed = true;
         clearInterval(keepAlive);
       };
-      try {
-        let streamedStderr = "";
-        const result = await runContainerCommand(
-          container,
-          body.argv.length ? body.argv : ["/bin/echo", "ready"],
-          {
-            workingDir: body.cwd ?? "/home/rakazo",
-            env: [
-              ...computerCommandEnv(layout),
-              ...Object.entries(body.env ?? {}).map(([k, v]) => `${k}=${v}`),
-            ],
-            timeoutMs,
-            onOutput: (chunk) => {
-              if (!chunk.data) return;
-              if (chunk.stream === "stderr") streamedStderr += chunk.data;
-              send({ type: chunk.stream, data: chunk.data });
-            },
-          },
-        );
-        const timeoutNote = `command timed out after ${timeoutMs} ms\n`;
-        if (result.stderr.startsWith(streamedStderr)) {
-          const extra = result.stderr.slice(streamedStderr.length);
-          if (extra) send({ type: "stderr", data: extra });
-        } else if (result.stderr.endsWith(timeoutNote) && !streamedStderr.endsWith(timeoutNote)) {
-          send({ type: "stderr", data: timeoutNote });
-        }
-        send({ type: "exit", code: result.code });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        send({ type: "stderr", data: message });
-        send({ type: "exit", code: 1 });
-      } finally {
-        stopKeepAlive();
+      // Returning a pending start promise would prevent pull() from running.
+      void (async () => {
         try {
-          controller.close();
-        } catch {
-          // The client already went away.
+          const result = await runContainerCommand(
+            container,
+            body.argv.length ? body.argv : ["/bin/echo", "ready"],
+            {
+              workingDir: body.cwd ?? "/home/rakazo",
+              env: [
+                ...computerCommandEnv(layout),
+                ...Object.entries(body.env ?? {}).map(([k, v]) => `${k}=${v}`),
+              ],
+              timeoutMs,
+              onOutput: (chunk) => send({ type: chunk.stream, data: chunk.data }),
+            },
+          );
+          await send({ type: "exit", code: result.code });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          await send({ type: "stderr", data: message });
+          await send({ type: "exit", code: 1 });
+        } finally {
+          if (!closed) controller.close();
+          stopKeepAlive();
         }
-      }
+      })();
     },
   });
   return new Response(stream, {

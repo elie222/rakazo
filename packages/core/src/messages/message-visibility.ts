@@ -1,4 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { canReactToThreadMessage, peerReceiptMarksUnread } from "@rakazo/contracts";
+import { isPeerReplyBlock } from "../peers/peer-exchanges.js";
 import { messageReaction } from "./message-reactions.js";
 
 type PresentableMessage = {
@@ -40,6 +42,15 @@ export function isDeliveryMessage(blocks: readonly unknown[]): boolean {
 export function isPeerReceiptBlocks(blocks: readonly MessageBlock[]): boolean {
   return blocks.some(
     (block) => block.kind === "bot_message_sent" || block.kind === "bot_message_received",
+  );
+}
+
+export function peerReceiptHasFiles(blocks: readonly MessageBlock[]): boolean {
+  const receipt = blocks.find((block) => block.kind === "bot_message_received");
+  return (
+    receipt !== undefined &&
+    (receipt.hasSharedFiles === true ||
+      blocks.some((block) => block.kind === "file" || block.kind === "image"))
   );
 }
 
@@ -101,7 +112,8 @@ export function jumpTargetId(transcript: FoldedTranscript<unknown>, messageId: s
  * Drop peer-run activity; optionally keep sent/received receipt rows. With receipts kept, a
  * peer run's bot text replies fold under its received marker when another bot handed it work;
  * its user-input cards stay inline, and so do replies about work it delegated itself. Such a
- * relay's marker is dropped when its "Messaged X" receipt is loaded, so the chat shows one chip.
+ * relay's marker is dropped when its "Messaged X" receipt is loaded, unless it has files or
+ * was explicitly saved unread.
  */
 export function foldPeerReplies<T extends PresentableMessage>(
   messages: readonly T[],
@@ -125,6 +137,8 @@ export function foldPeerReplies<T extends PresentableMessage>(
     if (
       includePeerReceipts &&
       relay &&
+      !peerReceiptMarksUnread(message.blocks) &&
+      !peerReceiptHasFiles(message.blocks) &&
       message.replyToMessageId &&
       sentReceiptIds.has(message.replyToMessageId)
     ) {
@@ -169,18 +183,18 @@ export function foldPeerReplies<T extends PresentableMessage>(
     if (!message.runId || !peerRunIds.has(message.runId)) return true;
     // User-input cards stay inline; previews without receipts keep only asks.
     if (message.blocks.some(includePeerReceipts ? isPeerInputBlock : isAskBlock)) return true;
+    if (
+      message.blocks.some(
+        (block) =>
+          (block.kind === "text" || (includePeerReceipts && block.kind === "steps")) &&
+          block.peerInline === true,
+      )
+    )
+      return true;
     // A relay is the bot's own reply to the user, so previews show it too.
     if (
       (!includeText && !relayRunIds.has(message.runId)) ||
-      !message.blocks.some(
-        (block) =>
-          block.kind === "text" ||
-          block.kind === "file" ||
-          block.kind === "image" ||
-          block.kind === "chart" ||
-          block.kind === "app" ||
-          block.kind === "page",
-      )
+      !message.blocks.some((block) => isPeerReplyBlock(block) || block.kind === "app")
     )
       return false;
     // Only bot replies fold: a person's answer, steering or reaction in the run stays inline.
@@ -211,5 +225,24 @@ export function expandPeerReplies<T extends PresentableMessage>(
     expandedMarkerIds.has(message.id)
       ? [message, ...(transcript.folded.get(message.id) ?? [])]
       : [message],
+  );
+}
+
+/** Only recognizable, stored chat content can be pinned. */
+export function canPinMessage(
+  message: Parameters<typeof canReactToThreadMessage>[0] & Parameters<typeof messageReaction>[0],
+): boolean {
+  return (
+    canReactToThreadMessage(message) &&
+    message.role !== "system" &&
+    !messageReaction(message) &&
+    !isDeliveryMessage(message.blocks) &&
+    !isPeerReceiptBlocks(message.blocks) &&
+    message.blocks.some(
+      (block) =>
+        (block.kind === "text" && Boolean(block.text.trim())) ||
+        block.kind === "image" ||
+        block.kind === "file",
+    )
   );
 }

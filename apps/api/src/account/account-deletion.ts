@@ -2,9 +2,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import {
   destroyBot,
   forgetPageShareSecrets,
-  removeAgentHome,
   removeDeletedBotsFromLegacyTeamHome,
-  toComputerRef,
 } from "@rakazo/adapters";
 import { requestDeadline } from "@rakazo/core";
 import type { HeldLease, Prisma, ThreadEvents } from "@rakazo/db";
@@ -23,7 +21,6 @@ import {
   leaveInvitedSpaces,
   listStalledOrganizationDeletions,
   recordAuditEvent,
-  recordComputerRunEnd,
   releaseOrganizationDeletionClaim,
   renewAccountDeletionClaims,
   restoreSpaceDeletionClaims,
@@ -36,6 +33,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { BillingService } from "../billing/billing.js";
+import { DELETABLE_COMPUTER_SELECT, deleteUnusedComputer } from "../computers/computer-deletion.js";
 import { cleanOrganizationConnections } from "../integrations/organization-connection-deletion.js";
 import type { RouterDeps } from "../router.js";
 import type { SpaceDeletionDeps } from "../spaces/space-deletion.js";
@@ -110,7 +108,7 @@ export async function deleteAccountContent(
     // instead of being torn down with it. None of them is claimed above: each keeps another full
     // member. As after leaving: tell members, stop the cancelled runs' work, free held screens,
     // and start others' waiting follow-ups.
-    await leaveInvitedSpaces(deps.prisma, userId, (departure) =>
+    await leaveInvitedSpaces(deps, userId, (departure) =>
       afterSpaceDeparture(deps, { spaceId: departure.spaceId, userId }, departure),
     );
     lease.signal.throwIfAborted();
@@ -152,6 +150,37 @@ export async function deleteAccountContent(
     for (const result of pictureCleanup)
       if (result.status === "rejected") getLogger().error("page picture cleanup", result.reason);
     if (deps.secrets) await forgetPageShareSecrets(deps.secrets, removedPages.secrets);
+
+    // Private chats in Spaces that stay belong to nobody else, so they go with the account. Their
+    // files go before the rows that list them, so a failed removal is found again on retry.
+    const privateRows = { memberUserId: userId, spaceId: { notIn: spaceIds } };
+    const privateFiles = await deps.prisma.artifact.findMany({
+      where: privateRows,
+      select: { spaceId: true, storageKey: true },
+    });
+    lease.signal.throwIfAborted();
+    await settleAll(
+      privateFiles.map(({ spaceId, storageKey }) =>
+        deps.artifacts.remove(
+          storageKey,
+          adapterContext(`account-delete:${userId}`, userId, spaceId),
+        ),
+      ),
+    );
+    await deps.prisma.$transaction(async (tx) => {
+      await assertLeaseHeld(tx, lease);
+      await tx.artifact.deleteMany({ where: privateRows });
+      await tx.routine.deleteMany({ where: privateRows });
+      await tx.scratchpadItem.deleteMany({ where: privateRows });
+      await tx.memberMemoryDocument.deleteMany({ where: privateRows });
+      await tx.memorySuggestion.deleteMany({
+        where: { proposerUserId: userId, spaceId: { notIn: spaceIds } },
+      });
+      await tx.thread.deleteMany({ where: privateRows });
+      // Nothing cascades from the member, so their own collections and lessons go here too.
+      await tx.collection.deleteMany({ where: privateRows });
+      await tx.taughtSkill.deleteMany({ where: privateRows });
+    });
 
     // Bot deletion cleans these best-effort; here a failure fails the account deletion, and the
     // retry finds the ids again in bot_deletions.
@@ -416,35 +445,14 @@ async function deleteClaimedSpaces(
 
   const computers = await deps.prisma.computer.findMany({
     where: input.computers,
-    select: {
-      id: true,
-      spaceId: true,
-      homeKey: true,
-      kind: true,
-      providerRef: true,
-      bots: { select: { id: true } },
-    },
+    select: DELETABLE_COMPUTER_SELECT,
   });
   input.signal?.throwIfAborted();
   await settleAll(
     computers.map(async (computer) => {
       // Only someone else's bot can still be on it, and its files are theirs.
-      if (computer.bots.length) {
+      if (!(await deleteUnusedComputer(deps, computer, context(computer.spaceId), input.lease)))
         getLogger().warn("account.delete.computer_in_use", { "computer.id": computer.id });
-        return;
-      }
-      if (computer.providerRef) {
-        await deps.sandbox.destroy(toComputerRef(computer), context(computer.spaceId));
-        await recordComputerRunEnd(deps.prisma, computer, "deleted");
-      }
-      await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
-      // The row holds the stored home's key, so the stored copy is unreadable from here on.
-      await deps.prisma.$transaction(async (tx) => {
-        if (input.lease) await assertLeaseHeld(tx, input.lease);
-        await tx.computer.deleteMany({
-          where: { id: computer.id, providerRef: computer.providerRef, bots: { none: {} } },
-        });
-      });
     }),
   );
 

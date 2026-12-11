@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -134,6 +135,115 @@ describe("provider desktop preparation", () => {
     expect(result.calls[3]).toContain("xvfb");
   });
 
+  it("finishes an interrupted dpkg state before running apt-get --fix-broken", () => {
+    const bin = mkdtempSync(path.join(tmpdir(), "rakazo-prepare-dpkg-"));
+    try {
+      const configured = path.join(bin, "configured");
+      const calls = path.join(bin, "calls");
+      const fakes: Record<string, string> = {
+        id: "#!/bin/sh\necho 1000\n",
+        sudo: '#!/bin/sh\n[ "$1" = -n ] && shift\n[ "$1" = sh ] && exit 0\nexec "$@"\n',
+        env: '#!/bin/sh\nshift\nexec "$@"\n',
+        dpkg: `#!/bin/sh
+echo "dpkg $*" >> ${JSON.stringify(calls)}
+[ "$1" = "--configure" ] && [ "$2" = "-a" ] || exit 99
+: > ${JSON.stringify(configured)}
+`,
+        "apt-get": `#!/bin/sh
+echo "apt-get $*" >> ${JSON.stringify(calls)}
+case " $* " in *" update "*) exit 0 ;; esac
+if [ ! -e ${JSON.stringify(configured)} ]; then
+  echo "E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a'" >&2
+  exit 100
+fi
+for tool in ${DESKTOP_TOOLS.join(" ")}; do
+  printf '#!/bin/sh\\n' > ${JSON.stringify(bin)}/"$tool"
+  /bin/chmod 755 ${JSON.stringify(bin)}/"$tool"
+done
+/bin/mkdir -p ${JSON.stringify(path.join(bin, "novnc"))}
+`,
+      };
+      for (const [name, script] of Object.entries(fakes)) {
+        writeFileSync(path.join(bin, name), script);
+        chmodSync(path.join(bin, name), 0o755);
+      }
+      const fontPath = path.join(bin, "NotoColorEmoji.ttf");
+      writeFileSync(fontPath, "");
+      const prepare = withNoVncIn(
+        PREPARE_LINUX_DESKTOP.replaceAll(
+          "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+          fontPath,
+        ),
+        bin,
+      );
+      const result = spawnSync("/bin/sh", ["-c", prepare], {
+        env: { PATH: bin },
+        encoding: "utf8",
+      });
+      expect(result.status, result.stderr).toBe(0);
+      const log = readFileSync(calls, "utf8").trim().split("\n");
+      expect(log[2]).toBe("dpkg --configure -a");
+      expect(log[3]).toMatch(/^apt-get .*--fix-broken/);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it("still runs apt-get --fix-broken when dpkg --configure -a exits nonzero", () => {
+    const bin = mkdtempSync(path.join(tmpdir(), "rakazo-prepare-dpkg-fail-"));
+    try {
+      const repaired = path.join(bin, "repaired");
+      const calls = path.join(bin, "calls");
+      const fakes: Record<string, string> = {
+        id: "#!/bin/sh\necho 1000\n",
+        sudo: '#!/bin/sh\n[ "$1" = -n ] && shift\n[ "$1" = sh ] && exit 0\nexec "$@"\n',
+        env: '#!/bin/sh\nshift\nexec "$@"\n',
+        dpkg: `#!/bin/sh
+echo "dpkg $*" >> ${JSON.stringify(calls)}
+echo "dpkg: dependency problems prevent configuration" >&2
+exit 1
+`,
+        "apt-get": `#!/bin/sh
+echo "apt-get $*" >> ${JSON.stringify(calls)}
+case " $* " in *" update "*) exit 0 ;; esac
+case " $* " in
+  *" --fix-broken "*) : > ${JSON.stringify(repaired)}; exit 0 ;;
+esac
+[ -e ${JSON.stringify(repaired)} ] || exit 100
+for tool in ${DESKTOP_TOOLS.join(" ")}; do
+  printf '#!/bin/sh\\n' > ${JSON.stringify(bin)}/"$tool"
+  /bin/chmod 755 ${JSON.stringify(bin)}/"$tool"
+done
+/bin/mkdir -p ${JSON.stringify(path.join(bin, "novnc"))}
+`,
+      };
+      for (const [name, script] of Object.entries(fakes)) {
+        writeFileSync(path.join(bin, name), script);
+        chmodSync(path.join(bin, name), 0o755);
+      }
+      const fontPath = path.join(bin, "NotoColorEmoji.ttf");
+      writeFileSync(fontPath, "");
+      const prepare = withNoVncIn(
+        PREPARE_LINUX_DESKTOP.replaceAll(
+          "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+          fontPath,
+        ),
+        bin,
+      );
+      const result = spawnSync("/bin/sh", ["-c", prepare], {
+        env: { PATH: bin },
+        encoding: "utf8",
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stderr).toContain("dependency problems prevent configuration");
+      const log = readFileSync(calls, "utf8").trim().split("\n");
+      expect(log[2]).toBe("dpkg --configure -a");
+      expect(log[3]).toMatch(/^apt-get .*--fix-broken/);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it("reinstalls missing tools, since a restored disk can list a package whose files are gone", () => {
     const result = prepareDesktop({ broken: false });
     expect(result.calls[1]).toMatch(/ install .*--reinstall --no-remove .*websockify/);
@@ -236,6 +346,54 @@ describe("provider desktop preparation", () => {
       rmSync(bin, { recursive: true, force: true });
     }
   });
+
+  it.each([
+    { hasPython: false, existing: false, linked: true },
+    { hasPython: true, existing: false, linked: false },
+    // A python the shell's PATH does not reach is still never replaced.
+    { hasPython: false, existing: true, linked: false },
+  ])(
+    "links python to python3 only when the image has no python ($hasPython, $existing)",
+    ({ hasPython, existing, linked }) => {
+      const bin = mkdtempSync(path.join(tmpdir(), "rakazo-prepare-"));
+      try {
+        const fakes: Record<string, string> = {
+          id: "#!/bin/sh\necho 1000\n",
+          // Only the link runs as root here; browser policy writes go through `sh` and are skipped.
+          sudo: '#!/bin/sh\n[ "$1" = -n ] && shift\n[ "$1" = sh ] && exit 0\nexec "$@"\n',
+          ln: '#!/bin/sh\nexec /bin/ln "$@"\n',
+        };
+        for (const tool of DESKTOP_TOOLS) fakes[tool] = "#!/bin/sh\n";
+        if (hasPython) fakes.python = "#!/bin/sh\n";
+        for (const [name, script] of Object.entries(fakes)) {
+          writeFileSync(path.join(bin, name), script);
+          chmodSync(path.join(bin, name), 0o755);
+        }
+        mkdirSync(path.join(bin, "novnc"));
+        const fontPath = path.join(bin, "NotoColorEmoji.ttf");
+        writeFileSync(fontPath, "");
+        const link = path.join(bin, "usr-local-bin-python");
+        if (existing) writeFileSync(link, "kept");
+        const prepare = withNoVncIn(
+          PREPARE_LINUX_DESKTOP.replaceAll(
+            "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+            fontPath,
+          ).replaceAll("/usr/local/bin/python", link),
+          bin,
+        );
+        const result = spawnSync("/bin/sh", ["-c", prepare], {
+          env: { PATH: bin },
+          encoding: "utf8",
+        });
+        expect(result.status, result.stderr).toBe(0);
+        if (linked) expect(readlinkSync(link)).toBe(path.join(bin, "python3"));
+        else if (existing) expect(readFileSync(link, "utf8")).toBe("kept");
+        else expect(existsSync(link)).toBe(false);
+      } finally {
+        rmSync(bin, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("retries the package-list refresh while its lock is busy, then gives up", () => {
     const bin = mkdtempSync(path.join(tmpdir(), "rakazo-prepare-"));

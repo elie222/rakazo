@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { DesktopSetup, DesktopStackProbeResponse } from "@rakazo/contracts";
 import { parseServerHeaders } from "@rakazo/contracts";
 import { isLoopbackHost, normalizeServerUrl } from "@rakazo/contracts/network-host";
+import { isAbortError, isTimeoutError } from "@rakazo/core";
 import { t } from "../i18n.js";
 
 /** Managed desktop origin; development keeps its usual web/API ports. */
@@ -27,6 +28,32 @@ export function managedLocalOpenUrl(requestedUrl: string, localWebUrl: string): 
   const requested = normalizeServerUrl(requestedUrl);
   if (managed === null || requested === null || requested !== managed) return null;
   return managed;
+}
+
+/**
+ * A loopback spelling of the managed origin: the same scheme and effective port on a loopback
+ * host, while the managed origin is loopback too. It is only a candidate. Another server can
+ * listen on another loopback address, so the stack itself must confirm that it answers there.
+ * The managed origin is not its own alias; `managedLocalOpenUrl` matches that exactly.
+ */
+export function isLoopbackAliasOfManagedStack(requestedUrl: string, localWebUrl: string): boolean {
+  const managed = normalizeServerUrl(localWebUrl);
+  const requested = normalizeServerUrl(requestedUrl);
+  if (managed === null || requested === null || requested === managed) return false;
+  const managedUrl = new URL(managed);
+  const targetUrl = new URL(requested);
+  return (
+    targetUrl.protocol === managedUrl.protocol &&
+    effectivePort(targetUrl) === effectivePort(managedUrl) &&
+    isLoopbackHost(targetUrl.hostname) &&
+    isLoopbackHost(managedUrl.hostname)
+  );
+}
+
+/** Explicit port, or the scheme's default when the URL omits one. */
+function effectivePort(url: URL): string {
+  if (url.port !== "") return url.port;
+  return url.protocol === "https:" ? "443" : "80";
 }
 
 /**
@@ -85,8 +112,50 @@ export function parseStoredSetup(raw: string): DesktopSetup | null {
   }
 }
 
-export function serializeSetup(setup: DesktopSetup): string {
-  return `${JSON.stringify(setup, null, 2)}\n`;
+/** How many servers besides the current one the app menu offers to switch back to. */
+export const MAX_SAVED_SERVERS = 5;
+
+/**
+ * The servers used before the current one, most recent first. A file written before the list
+ * existed has none; an entry that is not a usable setup is dropped.
+ */
+export function parseStoredServers(raw: string): DesktopSetup[] {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  const current = parseSetupInput(value);
+  const listed = (value as { servers?: unknown } | null)?.servers;
+  if (current === null || !Array.isArray(listed)) return [];
+  const servers = listed
+    .map(parseSetupInput)
+    .filter((server): server is DesktopSetup => server !== null);
+  return serversAfterSwitch(null, servers, current);
+}
+
+/**
+ * The list after switching from `left` to `entered`: the server left goes first. This computer is
+ * never listed: returning to it may need its stack started, which only setup does.
+ */
+export function serversAfterSwitch(
+  left: DesktopSetup | null,
+  servers: readonly DesktopSetup[],
+  entered: DesktopSetup,
+): DesktopSetup[] {
+  return [...(left === null ? [] : [left]), ...servers]
+    .filter(
+      (server, index, all) =>
+        server.mode === "existing" &&
+        server.serverUrl !== entered.serverUrl &&
+        all.findIndex((other) => other.serverUrl === server.serverUrl) === index,
+    )
+    .slice(0, MAX_SAVED_SERVERS);
+}
+
+export function serializeSetup(setup: DesktopSetup, servers: readonly DesktopSetup[] = []): string {
+  return `${JSON.stringify(servers.length > 0 ? { ...setup, servers } : setup, null, 2)}\n`;
 }
 
 /**
@@ -119,8 +188,7 @@ export function resolveStartupTarget(input: {
 
 /** Turns a network failure into something a person can act on. */
 export function probeFailureMessage(error: unknown): string {
-  const name = error instanceof Error ? error.name : "";
-  if (name === "TimeoutError" || name === "AbortError") {
+  if (isTimeoutError(error) || isAbortError(error)) {
     return t("Timed out reaching that address.");
   }
 
@@ -161,8 +229,11 @@ export function sessionPartitionForServerUrl(targetUrl: string): string | null {
   }
 }
 
-/** External pages are opened by the OS, never in a privileged Electron child window. */
+const SAFE_SMS_URL = /^sms:\+[1-9]\d{6,14}(?:\?&?body=[A-Za-z0-9%._-]+)?$/;
+
+/** External pages and strict E.164 SMS drafts open via the OS, never in a privileged Electron window. */
 export function safeExternalUrl(targetUrl: string): string | null {
+  if (SAFE_SMS_URL.test(targetUrl)) return targetUrl;
   try {
     const url = new URL(targetUrl);
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;

@@ -1,20 +1,271 @@
 import { LifecycleEmailKind } from "@rakazo/contracts";
 import { z } from "zod";
-import type {
-  BackgroundJob,
-  BackgroundJobAttempt,
-  BackgroundJobExecution,
-  BackgroundJobHandlers,
-  BackgroundJobName,
-  BackgroundJobPayloads,
-  UnreferencedMachine,
-} from "./types.js";
+import type { UnreferencedMachine } from "./computers.js";
+import type { TransactionalEmail } from "./notifications.js";
+
+export interface BackgroundJobPayloads {
+  "run.continue": { runId: string };
+  "page.revise": { requestId: string };
+  /** Removes an installed page app whose token was never used: its install never finished. */
+  "page.app-unused": { appId: string };
+  "routine.wakeup": { routineId: string; scheduledFor: string };
+  /** Run a failed routine run once more; the payload names the failed run. */
+  "routine.retry": { runId: string };
+  /** Tell a routine's owner that an expired app sign-in holds it; retried until delivered. */
+  "routine.hold-alert": {
+    routineId: string;
+    appName: string;
+    threadId: string;
+    since: string;
+  };
+  "computer.sleep": { computerId: string };
+  /** Tell an API caller's callback address that its task settled; rechecks until it does. */
+  "task.callback": { taskId: string };
+  "computer.update": { updateId: string };
+  "computer.control-expire": { computerId: string; leaseId: string };
+  "skill.teaching-expire": { skillId: string };
+  /** Drop the run-only logins and codes of a run still waiting on someone after the expiry. */
+  "run.forget-secrets": { runId: string };
+  "approval.expire": { runId: string; effectId: string };
+  /** A paired device did not answer an invocation by its deadline. */
+  "device.invocation-expire": { invocationId: string };
+  /** Expire a call which rang out or a pickup which was never confirmed. */
+  "call.expire": { threadId: string; callId: string; releaseAnswerKey?: string };
+  /**
+   * A placed phone call whose process stopped renewing its lease: point its audio at a live
+   * process, or settle it when the call already ended.
+   */
+  "phone_call.recover": { callId: string };
+  "history.compact": { threadId: string; userId?: string };
+  /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
+  "memory.purge-history": {
+    spaceId: string;
+    userId: string;
+    botId: string;
+    threadId: string;
+    generations: number[];
+    connectionIdentity: string;
+  };
+  /**
+   * `messageIds`: what the person sent while the run worked, which the run also answered.
+   * `pending`: cleanup captured before submission. `unconfirmed` keeps checking through the
+   * cleanup window if the submission response was lost; otherwise poll the provider token until
+   * settled, or just retry the purge when no token is needed. Purge the captured generation if
+   * the chat was cleared. `checks` bounds the window. Captured source identifiers survive group
+   * deletion; connectionIdentity prevents a replacement from handling the old operation.
+   */
+  "memory.retain-turn": {
+    runId: string;
+    messageIds?: string[];
+    pending?: {
+      token?: string;
+      /** Submission may have started but its response was not durably handed off. */
+      unconfirmed?: true;
+      generation: number;
+      checks: number;
+      connectionIdentity: string;
+      source: { spaceId: string; userId: string; botId: string; threadId: string };
+    };
+  };
+  /** Backup for one recorded outgoing chat message, and the conversation queued behind it. */
+  "messaging.send": { outboundId: string };
+  /**
+   * Backup for one direct message answered before its files were in: posts it with what was
+   * stored and the rest marked, and tells the sender. It carries the file names and what the
+   * person wrote, sealed under their Space's key as message content is; never a link, a token or
+   * a provider's media id.
+   */
+  "messaging.inbound_settle": {
+    provider: string;
+    handle: string;
+    identityId: string;
+    /** The Space and bot it was sent to; a sender who re-linked since has it dropped. */
+    spaceId: string;
+    botId: string;
+    /** When it arrived (epoch ms): an owner's "stop" after this keeps it from starting a turn. */
+    receivedAt: number;
+    text: string;
+    /** Every file of the message in order, with the size its chat app reported when it did. */
+    attachments: { name: string; mimeType: string; size?: number }[];
+    /**
+     * Due late only to settle after the sender's jobs ahead of it: whichever path settles the one
+     * ahead makes it due now.
+     */
+    follower?: boolean;
+  };
+  /** Backup for recording and sending what an ended run said where its turn came from. */
+  "messaging.reply": { runId: string };
+  /**
+   * The previous release's outbox drain, drained by the new path.
+   * Jobs under this name can stay queued across releases, so it goes only once none are left.
+   */
+  "messaging.deliver": { runId?: string };
+  /**
+   * The previous release's interim-message mirror.
+   * Jobs under this name can stay queued across releases, so it goes only once none are left.
+   */
+  "messaging.progress": { runId: string };
+  /**
+   * Backup for deleting one secret-store entry that nothing refers to any more. `kind` names what
+   * held the reference and `recordId` its record, so the job can confirm the entry is still
+   * unreferenced. `ref` is the store's reference to a remote entry, never a value.
+   */
+  "secret.cleanup": { kind: SecretCleanupKind; recordId: string; ref: string };
+  /**
+   * The previous release's `secret.cleanup` for a messaging install.
+   * Jobs under this name can stay queued across releases, so it goes only once none are left.
+   */
+  "messaging.credential-cleanup": { installationId: string; ref: string };
+  /**
+   * Backup for removing an authorization a connection flow left at the provider with no local
+   * row. `ref` names one authorization request or account; without it, the app's accounts that
+   * no local row references.
+   */
+  "connection.cleanup": {
+    spaceId: string;
+    userId: string;
+    connectorId: string;
+    provider: string;
+    ref?: string;
+  };
+  "connection.hosted-sign-in-cleanup": {
+    organizationId: string;
+    spaceId: string;
+    userId: string;
+    connectorId: string;
+    provider: string;
+    connectionId: string;
+    removeUnreferenced?: true;
+    legacyIssuedAt?: string;
+  };
+  /** Separate task so previous workers cannot treat an organization's account as personal. */
+  "connection.organization-cleanup": {
+    organizationId: string;
+    spaceId: string;
+    userId: string;
+    connectorId: string;
+    provider: string;
+    ref?: string;
+  };
+  /** Deletes a provider machine once no stored computer points at it and none may still keep it. */
+  "computer.machine-cleanup": UnreferencedMachine;
+  /** Deletes a retired member computer with its machine and home; `userId` is its member. */
+  "computer.member-cleanup": { spaceId: string; userId: string; computerId: string };
+  /** Backup for answering one inbound team-chat message, and the end of its routine routing. */
+  "team_chat.engage": { externalMessageId: string };
+  /** Decide whether a conversation's unanswered team-chat messages need the bot. */
+  "team_chat.ambient": { conversationId: string };
+  /** Reconcile durable remote-agent intent; scope is loaded from the database. */
+  "cloud_agent.poll": { agentId: string };
+  "meeting.calendar-sync": { connectionId: string };
+  "meeting.work": {
+    sessionId: string;
+    action:
+      | "join"
+      | "leave"
+      | "expire"
+      | "reconcile"
+      | "transcript"
+      | "transcript-check"
+      | "cleanup";
+    detached?: { provider: string; externalId?: string; recordingId?: string };
+  };
+  "purchase.poll": { purchaseId: string };
+  /** Check a submitted video and post it when ready; the ID is the bot-visible job ID. */
+  "media.poll": { jobId: string };
+  /** Read an Expo push receipt; the token is identified by its digest, never stored. */
+  "push.receipt": { userId: string; ticketId: string; tokenDigest: string };
+  /**
+   * One lifecycle mail to an organization's owner, re-checked when it fires. The API writes the
+   * message when it schedules: only it holds the templates and the key that signs the
+   * unsubscribe link. The address is read when the mail is sent.
+   */
+  "email.lifecycle": {
+    kind: LifecycleEmailKind;
+    organizationId: string;
+    userId: string;
+    message: Pick<TransactionalEmail, "subject" | "text" | "html" | "headers">;
+  };
+}
+
+/**
+ * What held a secret-store reference before it was replaced or dropped. `store_write` is an entry
+ * written before any record held it, which every record that can hold a reference may claim.
+ */
+export type SecretCleanupKind =
+  | "secret_row"
+  | "secret_tables"
+  | "messaging_installation"
+  | "deployment_computer_provider"
+  | "deployment_model"
+  | "purchase_request"
+  | "purchase_card"
+  | "purchase_token"
+  | "payment_wallet"
+  | "store_write";
+
+export type BackgroundJobName = keyof BackgroundJobPayloads;
+
+export type BackgroundJob = {
+  [Name in BackgroundJobName]: {
+    name: Name;
+    payload: BackgroundJobPayloads[Name];
+    availableAt?: Date;
+    replaceKey?: string;
+    /**
+     * Leave an existing job with `replaceKey` alone while it still has attempts
+     * left, including one waiting out backoff. An exhausted or missing job is
+     * replaced. Omit to replace, which is what an explicit continue does.
+     */
+    keepExisting?: boolean;
+    /**
+     * With `keepExisting`, still replace a job a worker locked at or before this
+     * time. A worker that died never unlocks its job, so it would never run again.
+     */
+    replaceLockedBefore?: Date;
+    /** Cap retried executions; omit to use the job queue's default. */
+    maxAttempts?: number;
+    /** Jobs sharing a queue run one at a time, in order. */
+    queueName?: string;
+  };
+}[BackgroundJobName];
+
+export interface BackgroundJobExecution {
+  /** Release the dispatch slot only after durable run ownership and heartbeat setup. */
+  onRunStarted(): void;
+}
+
+/** Which try this is, for a handler that settles its work differently on the last one. */
+export interface BackgroundJobAttempt {
+  number: number;
+  max: number;
+}
+
+export type BackgroundJobHandlers = {
+  [Name in BackgroundJobName]: (
+    payload: BackgroundJobPayloads[Name],
+    execution?: BackgroundJobExecution,
+    attempt?: BackgroundJobAttempt,
+  ) => Promise<void>;
+};
 
 /**
  * Files one direct message's backup settle lists by name, those past the attachment cap
  * included, so its message and the sender's notice account for each; more are left out.
  */
 export const MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS = 20;
+
+const lifecycleEmailPayload = z.object({
+  kind: LifecycleEmailKind,
+  organizationId: z.string().min(1),
+  userId: z.string().min(1),
+  message: z.object({
+    subject: z.string().min(1),
+    text: z.string().min(1),
+    html: z.string().optional(),
+    headers: z.record(z.string(), z.string()).optional(),
+  }),
+});
 
 const payloadSchemas = {
   "page.revise": z.object({ requestId: z.string().min(1) }),
@@ -41,7 +292,13 @@ const payloadSchemas = {
   "skill.teaching-expire": z.object({ skillId: z.string().min(1) }),
   "run.forget-secrets": z.object({ runId: z.string().min(1) }),
   "approval.expire": z.object({ runId: z.string().min(1), effectId: z.string().min(1) }),
-  "call.expire": z.object({ threadId: z.string().min(1), callId: z.string().min(1) }),
+  "device.invocation-expire": z.object({ invocationId: z.string().min(1) }),
+  "call.expire": z.object({
+    threadId: z.string().min(1),
+    callId: z.string().min(1),
+    releaseAnswerKey: z.uuid().optional(),
+  }),
+  "phone_call.recover": z.object({ callId: z.uuid() }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
     threadId: z.string().min(1),
@@ -147,6 +404,11 @@ const payloadSchemas = {
     machineId: z.string().min(1),
     homeKey: z.string().min(1).optional(),
   }),
+  "computer.member-cleanup": z.object({
+    spaceId: z.string().min(1),
+    userId: z.string().min(1),
+    computerId: z.string().min(1),
+  }),
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
@@ -177,17 +439,7 @@ const payloadSchemas = {
     ticketId: z.string().min(1),
     tokenDigest: z.string().min(1),
   }),
-  "email.lifecycle": z.object({
-    kind: LifecycleEmailKind,
-    organizationId: z.string().min(1),
-    userId: z.string().min(1),
-    message: z.object({
-      subject: z.string().min(1),
-      text: z.string().min(1),
-      html: z.string().optional(),
-      headers: z.record(z.string(), z.string()).optional(),
-    }),
-  }),
+  "email.lifecycle": lifecycleEmailPayload,
 } satisfies { [Name in BackgroundJobName]: z.ZodType<BackgroundJobPayloads[Name]> };
 
 export function parseBackgroundJob(name: string, payload: unknown): BackgroundJob {
@@ -215,15 +467,25 @@ export async function dispatchBackgroundJob(
   else await handler(job.payload);
 }
 
-/** Thrown by a job to be tried again no sooner than `delayMs`, such as a provider's retry-after. */
+/**
+ * Thrown by a job to be tried again no sooner than `delayMs`, such as a provider's retry-after.
+ * A `held` job did not run at all, so the wait uses up none of its attempts.
+ */
 export class RetryJobLaterError extends Error {
   override readonly name = "RetryJobLaterError";
+  readonly held: boolean;
   constructor(
     readonly delayMs: number,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; held?: boolean },
   ) {
     super(`Retry no sooner than ${delayMs}ms`, options);
+    this.held = options?.held === true;
   }
+}
+
+export function jobDeferral(error: unknown): "held" | "deferred" | undefined {
+  if (!(error instanceof RetryJobLaterError)) return undefined;
+  return error.held ? "held" : "deferred";
 }
 
 /** Failed deliveries back off between these attempts; the task is rechecked by a new job. */
@@ -370,12 +632,50 @@ export function approvalExpireJob(
   };
 }
 
-export function callExpireJob(threadId: string, callId: string, availableAt: Date): BackgroundJob {
+/** The backup that settles a device invocation nobody settled by its deadline. */
+export const deviceInvocationExpiryJobKey = (invocationId: string) =>
+  `device.invocation-expire:${invocationId}`;
+
+export function deviceInvocationExpiryJob(invocationId: string, availableAt: Date): BackgroundJob {
+  return {
+    name: "device.invocation-expire",
+    payload: { invocationId },
+    availableAt,
+    replaceKey: deviceInvocationExpiryJobKey(invocationId),
+  };
+}
+
+export function callPickupBackupKey(callId: string, answerKey: string): string {
+  return `call.expire:${callId}:${answerKey}`;
+}
+
+export function callExpireJob(
+  threadId: string,
+  callId: string,
+  availableAt: Date,
+  releaseAnswerKey?: string,
+): BackgroundJob {
   return {
     name: "call.expire",
-    payload: { threadId, callId },
+    payload: { threadId, callId, ...(releaseAnswerKey ? { releaseAnswerKey } : {}) },
     availableAt,
-    replaceKey: `call.expire:${callId}`,
+    replaceKey: releaseAnswerKey
+      ? callPickupBackupKey(callId, releaseAnswerKey)
+      : `call.expire:${callId}`,
+  };
+}
+
+export function phoneCallRecoverJobKey(callId: string): string {
+  return `phone_call.recover:${callId}`;
+}
+
+/** Recovers a phone call once its lease would have lapsed without renewal. */
+export function phoneCallRecoverJob(callId: string, availableAt: Date): BackgroundJob {
+  return {
+    name: "phone_call.recover",
+    payload: { callId },
+    availableAt,
+    replaceKey: phoneCallRecoverJobKey(callId),
   };
 }
 
@@ -559,6 +859,27 @@ export function machineCleanupJob(machine: UnreferencedMachine, availableAt: Dat
     payload: machine,
     availableAt,
     replaceKey: machineCleanupJobKey(machine.provider, machine.machineId),
+    maxAttempts: MACHINE_CLEANUP_MAX_ATTEMPTS,
+  };
+}
+
+export function memberComputerCleanupJobKey(computerId: string): string {
+  return `computer.member-cleanup:${computerId}`;
+}
+
+/**
+ * Deletes a retired member computer with its machine and home: due at `availableAt` as the
+ * backup to the cleanup right after the retirement commits, or now after that cleanup failed.
+ */
+export function memberComputerCleanupJob(
+  payload: BackgroundJobPayloads["computer.member-cleanup"],
+  availableAt?: Date,
+): BackgroundJob {
+  return {
+    name: "computer.member-cleanup",
+    payload,
+    ...(availableAt ? { availableAt } : {}),
+    replaceKey: memberComputerCleanupJobKey(payload.computerId),
     maxAttempts: MACHINE_CLEANUP_MAX_ATTEMPTS,
   };
 }

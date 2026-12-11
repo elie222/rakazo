@@ -42,6 +42,7 @@ function dispatchContext(tainted: boolean) {
   return {
     deps: {
       prisma: {
+        spacePolicy: { findUnique: async () => null },
         bot: { findUnique: async () => null },
         user: {
           findUniqueOrThrow: async () => ({
@@ -88,6 +89,26 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
+  it.each(["ticket_create", "post_to_group", "set_child_instructions"])(
+    "refuses %s in a private chat before approval or execution, whatever the runtime emits",
+    async (name) => {
+      const ctx = { ...dispatchContext(false), privateMemberUserId: "user-1" };
+      vi.mocked(gateToolCall).mockClear();
+      const result = await applyTool(ctx as never, name, {}, "call-1");
+      expect(result).toEqual({ error: `${name} is not available in a private chat.` });
+      expect(gateToolCall).not.toHaveBeenCalled();
+    },
+  );
+  it("refuses a computer tool before approval or execution when no computer is configured", async () => {
+    const ctx = { ...dispatchContext(false), computer: { available: false } };
+    vi.mocked(gateToolCall).mockClear();
+    const result = await applyTool(ctx as never, "shell", { command: "pwd" }, "call-1");
+    expect(result).toEqual({
+      error: "shell is not available because no computer is configured for this bot.",
+    });
+    expect(gateToolCall).not.toHaveBeenCalled();
+    expect(audited).toEqual([]);
+  });
   it("marks a replayed outside tool result before handing it to the model", async () => {
     const ctx = dispatchContext(false);
     vi.mocked(gateToolCall).mockResolvedValueOnce({
@@ -97,6 +118,44 @@ describe("dispatchTool audit outcomes", () => {
     await applyTool(ctx as never, "web_search", { query: "example" }, "call-1");
 
     expect(ctx.state.tainted).toBe(true);
+  });
+
+  it.each([
+    [{ ok: true, message_id: "out-1" }, true],
+    [{ error: "The chat app rejected sharing that reply." }, undefined],
+  ])(
+    "marks the run answered only by a replayed broadcast that went out: %j",
+    async (result, sent) => {
+      const ctx = dispatchContext(false);
+      vi.mocked(gateToolCall).mockResolvedValueOnce({ result, replayed: true } as never);
+      await applyTool(ctx as never, "broadcast_team_chat_reply", { message: "Shipped" }, "call-1");
+
+      expect((ctx.state as { teamChatBroadcastSent?: boolean }).teamChatBroadcastSent).toBe(sent);
+    },
+  );
+
+  it("restores staged routine decisions when it replays a successful approval receipt", async () => {
+    const base = dispatchContext(false);
+    const ctx = {
+      ...base,
+      run: { ...base.run, trigger: "routine" },
+      tools: {
+        ...base.tools,
+        routineItems: {
+          routineId: "routine-1",
+          userId: "user-1",
+          botId: "bot-1",
+          spaceId: "space-1",
+        },
+      },
+    };
+    vi.mocked(gateToolCall).mockResolvedValueOnce({ result: { staged: 1 }, replayed: true });
+    const items = [{ key: "feed/123", decision: "skipped" }];
+
+    await expect(
+      applyTool(ctx as never, "routine_items", { operation: "record", items }, "call-1"),
+    ).resolves.toEqual({ staged: 1 });
+    expect(ctx.state).toMatchObject({ routineItemNotes: items });
   });
 
   it("dispatches a connector named delete_bot to its connector instead of local archival", async () => {
@@ -121,7 +180,7 @@ describe("dispatchTool audit outcomes", () => {
     ).resolves.toEqual({ deleted: "remote-object" });
     expect(execute).toHaveBeenCalledWith(
       expect.objectContaining({ tool: "delete_bot", args: { id: "remote-object" } }),
-      ctx.context,
+      expect.objectContaining(ctx.context),
     );
   });
 

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createMcpAppHost,
   MCP_APP_SHELL_HTML,
+  mcpAppCardHeight,
   mcpAppContentSecurityPolicy,
   mcpAppDocument,
   mcpAppDomains,
@@ -169,6 +170,11 @@ describe("MCP app host", () => {
         method: "ui/notifications/tool-result",
         params: { content: [], structuredContent: { high: 23 } },
       },
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/host-context-changed",
+        params: { theme: "light" },
+      },
     ]);
   });
 
@@ -250,6 +256,13 @@ describe("MCP app host", () => {
     });
     expect(onHeight).toHaveBeenCalledTimes(1);
     expect(onHeight).toHaveBeenCalledWith(312);
+  });
+
+  it("folds a card for a zero height and clamps any other", () => {
+    expect(mcpAppCardHeight(0, 80, 640)).toBeNull();
+    expect(mcpAppCardHeight(0.4, 80, 640)).toBe(80);
+    expect(mcpAppCardHeight(312.2, 80, 640)).toBe(313);
+    expect(mcpAppCardHeight(900, 80, 640)).toBe(640);
   });
 
   it("ignores oversized messages from the view", () => {

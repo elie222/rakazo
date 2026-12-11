@@ -359,20 +359,62 @@ export function effectiveComputerSize(stored: string, allowed: readonly Computer
   return allowed.includes(size) ? size : (allowed.at(-1) ?? "standard");
 }
 
-/** The size the computer starts at next: its own choice, within its organization's plan. */
-export async function planComputerSize(
-  prisma: Pick<PrismaClient, "computer">,
+/**
+ * The size a computer is set to, before plan limits: a size chosen for it alone before sizes
+ * were set per account (anything but Standard), else its Space's, else its owner's.
+ */
+export function chosenComputerSize(computer: {
+  size: string;
+  spaceSize: string | null | undefined;
+  ownerSize: string | null | undefined;
+}): string {
+  if (computer.size !== "standard") return computer.size;
+  return computer.spaceSize ?? computer.ownerSize ?? "standard";
+}
+
+/** The size and trial status the computer starts at next, within its organization's plan. */
+export async function planComputerStart(
+  prisma: Pick<PrismaClient, "computer" | "user">,
   computerId: string,
-): Promise<ComputerSize> {
+): Promise<{ size: ComputerSize; trial: boolean }> {
   const computer = await prisma.computer.findUnique({
     where: { id: computerId },
     select: {
       size: true,
-      space: { select: { organization: { select: COMPUTER_SIZE_PLAN_SELECT } } },
+      userId: true,
+      space: {
+        select: {
+          computerSize: true,
+          organization: { select: COMPUTER_SIZE_PLAN_SELECT },
+        },
+      },
     },
   });
-  if (!computer) return "standard";
-  return effectiveComputerSize(computer.size, allowedComputerSizes(computer.space.organization));
+  if (!computer) return { size: "standard", trial: false };
+  const owner =
+    computer.size === "standard" && computer.space.computerSize === null
+      ? await prisma.user.findUnique({
+          where: { id: computer.userId },
+          select: { computerSize: true },
+        })
+      : null;
+  const chosen = chosenComputerSize({
+    size: computer.size,
+    spaceSize: computer.space.computerSize,
+    ownerSize: owner?.computerSize,
+  });
+  return {
+    size: effectiveComputerSize(chosen, allowedComputerSizes(computer.space.organization)),
+    trial: computer.space.organization?.billing?.status === "trialing",
+  };
+}
+
+/** The size the computer starts at next: the size chosen for it, within its organization's plan. */
+export async function planComputerSize(
+  prisma: Pick<PrismaClient, "computer" | "user">,
+  computerId: string,
+): Promise<ComputerSize> {
+  return (await planComputerStart(prisma, computerId)).size;
 }
 
 /** Months between two UTC calendar months, without rounding partial months. */

@@ -4,7 +4,7 @@ import type {
   PluginMarketplaceEntry,
   PluginPart,
 } from "@rakazo/contracts";
-import { PluginPartSchema } from "@rakazo/contracts";
+import { PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
 import { catalogItemKey } from "./connection-catalog.js";
 
 export const PLUGIN_CATEGORIES = [
@@ -225,23 +225,24 @@ export function matchesWordPrefixes(text: string, query: string): boolean {
   );
 }
 
+export function pluginSearchText(entry: PluginMarketplaceEntry, categoryLabel = ""): string {
+  return [
+    entry.name,
+    entry.displayName,
+    entry.description,
+    entry.category ?? "",
+    categoryLabel,
+    ...entry.keywords,
+    ...entry.domains,
+  ].join(" ");
+}
+
 export function matchesPluginQuery(
   entry: PluginMarketplaceEntry,
   query: string,
   categoryLabel = "",
 ): boolean {
-  return matchesWordPrefixes(
-    [
-      entry.name,
-      entry.displayName,
-      entry.description,
-      entry.category ?? "",
-      categoryLabel,
-      ...entry.keywords,
-      ...entry.domains,
-    ].join(" "),
-    query,
-  );
+  return matchesWordPrefixes(pluginSearchText(entry, categoryLabel), query);
 }
 
 function brandKey(name: string): string {
@@ -273,8 +274,16 @@ export function browsablePlugins(
 ): { plugins: PluginMarketplaceEntry[]; pluginForApp: Map<string, PluginMarketplaceEntry> } {
   const pluginForApp = new Map<string, PluginMarketplaceEntry>();
   const plugins: PluginMarketplaceEntry[] = [];
+  const appIndex = new Map<string, number>();
+  managed.forEach((app, index) => {
+    for (const key of [brandKey(app.name), brandKey(app.slug)])
+      if (key && !appIndex.has(key)) appIndex.set(key, index);
+  });
   for (const entry of entries) {
-    const app = managedAppFor(entry, managed);
+    const found = [brandKey(entry.displayName), brandKey(entry.name)]
+      .map((key) => (key ? appIndex.get(key) : undefined))
+      .filter((index) => index !== undefined);
+    const app = found.length ? managed[Math.min(...found)] : undefined;
     if (app) {
       if (entry.skillCount && !pluginForApp.has(catalogItemKey(app)))
         pluginForApp.set(catalogItemKey(app), entry);
@@ -303,16 +312,17 @@ export function pluginCategories(
   return PLUGIN_CATEGORIES.filter((name) => entries.some((entry) => entry.category === name));
 }
 
-function inCategory(entry: PluginMarketplaceEntry, category: string): boolean {
-  return entry.category === (category === OTHER_PLUGINS ? null : category);
-}
-
-function matchesPluginSearch(
-  entry: PluginMarketplaceEntry,
+/** Apply a category and the catalog search to either a marketplace entry or a client row. */
+export function matchesPluginBrowse(
+  entry: { category: string | null; searchText: string },
   query: string,
-  categoryLabel: (name: string) => string,
+  selected: string | null,
+  alsoMatches = false,
 ): boolean {
-  return matchesPluginQuery(entry, query, entry.category ? categoryLabel(entry.category) : "");
+  return (
+    (!selected || entry.category === (selected === OTHER_PLUGINS ? null : selected)) &&
+    (alsoMatches || matchesWordPrefixes(entry.searchText, query))
+  );
 }
 
 /** Plugins in the category, if one is chosen, that match the query or their category's label. */
@@ -322,10 +332,15 @@ export function filterPlugins(
   category: string | null,
   categoryLabel: (name: string) => string,
 ): PluginMarketplaceEntry[] {
-  return entries.filter(
-    (entry) =>
-      (!category || inCategory(entry, category)) &&
-      matchesPluginSearch(entry, query, categoryLabel),
+  return entries.filter((entry) =>
+    matchesPluginBrowse(
+      {
+        category: entry.category,
+        searchText: pluginSearchText(entry, entry.category ? categoryLabel(entry.category) : ""),
+      },
+      query,
+      category,
+    ),
   );
 }
 
@@ -337,11 +352,96 @@ export function filterPluginBrands(
   categoryLabel: (name: string) => string,
 ): PluginBrand[] {
   if (!category) return [];
-  return brands.filter(
-    ({ item, entry }) =>
-      inCategory(entry, category) &&
-      (matchesWordPrefixes(item.name, query) || matchesPluginSearch(entry, query, categoryLabel)),
+  return brands.filter(({ item, entry }) =>
+    matchesPluginBrowse(
+      {
+        category: entry.category,
+        searchText: pluginSearchText(entry, entry.category ? categoryLabel(entry.category) : ""),
+      },
+      query,
+      category,
+      matchesWordPrefixes(item.name, query),
+    ),
   );
+}
+
+/** Curated skill packs recommended by default in Skills. */
+export const CURATED_SKILL_PACKS: readonly PluginMarketplaceEntry[] = [
+  {
+    id: "rakazo:last30days",
+    name: "last30days",
+    displayName: "last30days",
+    description:
+      "Research any topic across Reddit, X, YouTube, Hacker News, GitHub, and more from the last 30 days.",
+    keywords: ["research", "reddit", "youtube", "hacker news", "github", "trends", "last 30 days"],
+    category: "data",
+    logo: null,
+    homepage: "https://github.com/mvanhorn/last30days-skill",
+    domains: [],
+    registry: "Rakazo",
+    source: "https://github.com/mvanhorn/last30days-skill@7b4eb89f74979945734c6c8601ef25f78e5ce476",
+    installedSource: "https://github.com/mvanhorn/last30days-skill",
+    hasConnector: false,
+    skillCount: 1,
+  },
+];
+
+/** Catalog packs add skills on their own. Plugins with connectors are browsed in Integrations. */
+export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "") {
+  const trimmed = query.trim();
+  return entries.filter((entry) => {
+    if (entry.hasConnector) return false;
+    if (!trimmed && entry.featured === false) return false;
+    return matchesPluginQuery(entry, query);
+  });
+}
+
+/** Hides already-installed skill packs from the default browse view; keeps them when searching. */
+export function browseSkillPacks(
+  packs: readonly PluginMarketplaceEntry[],
+  installedSkillSources: ReadonlySet<string>,
+  query: string,
+): PluginMarketplaceEntry[] {
+  if (query.trim()) return [...packs];
+  return packs.filter((entry) => !installedSkillSources.has(entry.installedSource.toLowerCase()));
+}
+
+/** Personal and organization skills shown in "Your skills" (user skills before built-ins; plugin skills are listed by pack). */
+export function sortOwnSkills<T extends { source: string }>(skills: readonly T[]): T[] {
+  return skills
+    .filter((skill) => skill.source !== "plugin")
+    .sort((a, b) => Number(a.source === "builtin") - Number(b.source === "builtin"));
+}
+
+const SKILL_DIRECTORY_QUERY_MIN = 2;
+const SKILL_DIRECTORY_QUERY_MAX = 100;
+
+/** Shared query gating for opt-in skills.sh directory search on web and mobile. */
+export function skillDirectoryQuery(value: string, requestedTerm: string) {
+  const term = value.trim();
+  const eligible =
+    term.length >= SKILL_DIRECTORY_QUERY_MIN && term.length <= SKILL_DIRECTORY_QUERY_MAX;
+  return { term, eligible, requested: eligible && requestedTerm === term };
+}
+
+/** Excludes directory entries whose repository is already shown in the local browse list. */
+export function filterSkillDirectoryResults<T extends { source: string }>(
+  results: readonly T[],
+  localSources: ReadonlySet<string>,
+): T[] {
+  return results.filter((entry) => !localSources.has(entry.source.toLowerCase()));
+}
+
+/** The saved skills are readable independently of the rest of a plugin's preview. */
+export function installedPluginSkills(config: CapabilityInstall["config"]) {
+  return PluginPreviewSchema.shape.skills.safeParse(config.skills).data;
+}
+
+/** A missing count still leaves an explicitly enabled pack available to manage. */
+export function pluginSkillCount(install: CapabilityInstall): number | null {
+  const parts = savedPluginParts(install.config);
+  if (install.kind !== "plugin" || (parts && !parts.includes("skills"))) return 0;
+  return installedPluginSkills(install.config)?.length ?? (parts ? null : 0);
 }
 
 /** GitHub homepages would give every plugin the same mark, so they never stand in for a site. */
@@ -361,10 +461,13 @@ export function pluginSite(
   }
 }
 
+function savedPluginParts(config: Record<string, unknown>): PluginPart[] | undefined {
+  return PluginPartSchema.array().safeParse(config.parts).data;
+}
+
 /** Installs from before parts could be chosen added everything they had. */
 export function installedPluginParts(config: Record<string, unknown>): PluginPart[] {
-  const parsed = PluginPartSchema.array().safeParse(config.parts);
-  return parsed.success ? parsed.data : ["connector", "skills"];
+  return savedPluginParts(config) ?? ["connector", "skills"];
 }
 
 export function selectPluginInstall(
@@ -413,6 +516,7 @@ export function installedPluginSelection(
     installedSource: install.source,
     name: entry?.displayName ?? install.name,
     description: entry?.description,
+    category: entry?.category ?? null,
     logo: entry?.logo ?? undefined,
     site: entry ? (pluginSite(entry) ?? undefined) : undefined,
     installId: install.id,

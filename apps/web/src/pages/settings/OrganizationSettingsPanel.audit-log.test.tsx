@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { AuditEvent } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
-import type { ReactNode } from "react";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -13,20 +13,7 @@ const api = vi.hoisted(() => ({
   recheckSession: vi.fn(),
   organizations: [] as unknown[],
 }));
-const uiLocale = vi.hoisted(() =>
-  Intl.DateTimeFormat().resolvedOptions().locale.startsWith("de") ? "en" : "de",
-);
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    i18n: { locale: uiLocale },
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce(
-        (text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`,
-        "",
-      ),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
+const uiLocale = Intl.DateTimeFormat().resolvedOptions().locale.startsWith("de") ? "en" : "de";
 vi.mock("../../lib/query/rpc", () => ({
   rpc: { audit: { events: api.events }, organizations: {} },
   selectedSpaceId: () => "space-1",
@@ -100,6 +87,7 @@ function organization(overrides: Record<string, unknown> = {}) {
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: uiLocale, messages: {} });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   queryClient.clear();
   queryClient.setDefaultOptions({ queries: { retry: false } });
@@ -209,6 +197,7 @@ it("keeps the log off the organization page until Activity log is chosen, and Ba
   expect(body.querySelector('button[aria-label="Organization options"]')).toBeNull();
   expect([...body.querySelectorAll("button")].map((each) => each.textContent)).toEqual([
     "Members3",
+    "Models",
     "Shared logins",
   ]);
   expect(container.querySelector('[data-testid="audit-log"]')).toBeNull();

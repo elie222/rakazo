@@ -20,32 +20,39 @@ export function stackStopAvailable(
   return mode === "new" || stackRunning;
 }
 
-export function quitAndStopBotsItem(input: {
-  mode: DesktopInstanceMode | null | undefined;
-  stackRunning: boolean;
+type QuitAndStopBots = {
   /** Deactivates local computer access and stops the stack. */
   stop: () => Promise<DesktopLocalStackState>;
   quit: () => void;
   rebuildMenu: () => void;
-}): MenuItemConstructorOptions {
+};
+
+/** A plain quit leaves the stack running (bots are always on); this is the explicit off switch. */
+export function quitAndStopBots(input: QuitAndStopBots): void {
+  const stopped = input.stop();
+  // Immediate rebuild: deactivating computer access changes other menu items.
+  input.rebuildMenu();
+  // A failed stop stays open so its error can be read and retried. A rejected stop is
+  // reported, so no caller ever leaks an unhandled rejection.
+  void stopped
+    .then((state) => {
+      if (state.phase !== "failed") input.quit();
+    })
+    .catch((error: unknown) => reportDesktopError(error, "desktop.menu"))
+    .finally(() => input.rebuildMenu());
+}
+
+export function quitAndStopBotsItem(
+  input: QuitAndStopBots & {
+    mode: DesktopInstanceMode | null | undefined;
+    stackRunning: boolean;
+  },
+): MenuItemConstructorOptions {
   return {
     id: "quit-and-stop-bots",
     label: t("Quit and Stop Bots"),
     visible: stackStopAvailable(input.mode, input.stackRunning),
-    // A plain quit leaves the stack running (bots are always on); this is the explicit off switch.
-    click: () => {
-      const stopped = input.stop();
-      // Immediate rebuild: deactivating computer access changes other menu items.
-      input.rebuildMenu();
-      // A failed stop stays open so its error can be read and retried. A rejected stop is
-      // reported, so the menu's click handler never leaks an unhandled rejection.
-      void stopped
-        .then((state) => {
-          if (state.phase !== "failed") input.quit();
-        })
-        .catch((error: unknown) => reportDesktopError(error, "desktop.menu"))
-        .finally(() => input.rebuildMenu());
-    },
+    click: () => quitAndStopBots(input),
   };
 }
 
@@ -58,34 +65,79 @@ const STARTING = new Set<DesktopLocalStackPhase>([
   "waiting-healthy",
 ]);
 
-/** Bots on a stack the user switched away from would keep running out of sight. */
-export function stopStackLeftBehind(input: {
+/**
+ * The stop of a stack a server switch left behind. `decided` settles once the stack was left
+ * alone or its stop began, so a later switch waits no longer than that. `settled` settles once
+ * that stop has ended too, whether it succeeded or failed: a quit waits for it.
+ */
+export interface LeftBehindStop {
+  decided: Promise<void>;
+  settled: Promise<void>;
+}
+
+export interface LeftBehindStopInput {
   mode: DesktopInstanceMode | null | undefined;
   serverUrl: string | undefined;
   previousMode: DesktopInstanceMode | null | undefined;
-  stack: Pick<StackController, "managedStackRunning" | "state" | "stop" | "webUrl">;
+  stack: Pick<
+    StackController,
+    "managedStackRunning" | "servesAddress" | "state" | "stop" | "webUrl"
+  >;
   rebuildMenu: () => void;
-}): void {
+}
+
+/**
+ * Bots on a stack the user switched away from would keep running out of sight. The address the
+ * person switched to is asked without the token, so this is safe whatever answers there.
+ */
+export function stopStackLeftBehind(input: LeftBehindStopInput): LeftBehindStop {
+  // The stack's stop once one began. Until then nothing is to be waited for.
+  let stopping: Promise<void> = Promise.resolve();
+  const decided = stopStackUnlessChosen(input, (stop) => {
+    stopping = stop;
+  });
+  return {
+    decided,
+    // A failed check leaves nothing to wait for; setup reports it where it awaits the decision.
+    settled: decided.then(
+      () => stopping,
+      () => undefined,
+    ),
+  };
+}
+
+/** Leaves the stack alone when the chosen address is its own, and begins its stop otherwise. */
+async function stopStackUnlessChosen(
+  input: LeftBehindStopInput,
+  begin: (stop: Promise<void>) => void,
+): Promise<void> {
   if (input.mode === "new") return;
-  // Its own address entered as an existing server still needs it running.
-  if (
-    input.serverUrl !== undefined &&
-    managedLocalOpenUrl(input.serverUrl, input.stack.webUrl()) !== null
-  )
-    return;
   // Leaving This computer always stops it: containers from an older version can still run
   // unflagged. A start still pulling or waiting for Docker has not launched anything yet, but would.
+  // With nothing left to stop, no address is asked about either.
   if (
     input.previousMode !== "new" &&
     !input.stack.managedStackRunning() &&
     !STARTING.has(input.stack.state().phase)
   )
     return;
+  const { serverUrl, stack } = input;
+  // Its own address entered as an existing server still needs it running. So does a loopback
+  // spelling of it, but only when the stack itself answers there: another server can hold that
+  // other address. It is asked without the token, so that other server proves nothing and the
+  // stop follows, also when the stack itself failed to start.
+  if (serverUrl !== undefined) {
+    if (managedLocalOpenUrl(serverUrl, stack.webUrl()) !== null) return;
+    if (await stack.servesAddress(serverUrl)) return;
+  }
   // A stop that only ended a reused stack changes no phase, so the settled state rebuilds the menu.
-  void input.stack
-    .stop()
-    .catch((error: unknown) => reportDesktopError(error, "desktop.ipc"))
-    .finally(() => input.rebuildMenu());
+  begin(
+    stack
+      .stop()
+      .catch((error: unknown) => reportDesktopError(error, "desktop.ipc"))
+      .finally(() => input.rebuildMenu())
+      .then(() => undefined),
+  );
 }
 
 /**

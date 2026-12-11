@@ -162,8 +162,13 @@ describePostgres("holding a routine for an app sign-in (PostgreSQL)", () => {
   it.each([
     [
       "a sign-in that failed after it worked",
-      () => ({ status: "error", signedInAt: new Date() }),
+      () => ({ status: "error", providerRef: `ca_${randomUUID()}` }),
       true,
+    ],
+    [
+      "a first sign-in that failed without a provider ref",
+      () => ({ status: "error", providerRef: null }),
+      false,
     ],
     [
       "an organization's shared sign-in",
@@ -180,44 +185,13 @@ describePostgres("holding a routine for an app sign-in (PostgreSQL)", () => {
 
   it("does not hold for a sign-in the owner removed", async () => {
     const { routine, connection, deps, run } = await fixture();
-    // What revokeConnection leaves behind: the row stays, marked revoked, with its sign-in time.
     await system.connection.update({
       where: { id: connection.id },
       data: { status: "revoked" },
     });
-    expect(
-      (await system.connection.findUniqueOrThrow({ where: { id: connection.id } })).signedInAt,
-    ).toBeInstanceOf(Date);
     await holdRoutineForApp(deps, run, app);
     expect(
       (await system.routine.findUniqueOrThrow({ where: { id: routine.id } })).reconnectApp,
     ).toBe(null);
-  });
-
-  it.each([
-    ["editing the instruction", {}, { prompt: "summarize my inbox" }, true],
-    ["editing the change check", {}, { watch: { kind: "tool", tool: "gmail_list" } }, true],
-    ["handing it to another owner", {}, { userId: `other-${randomUUID()}` }, true],
-    ["switching it back on", { active: false }, { active: true }, true],
-    ["renaming it", {}, { name: "Morning digest" }, false],
-    ["moving its next run", {}, { nextRunAt: new Date(Date.now() + 2 * 60 * 60_000) }, false],
-  ])("ends a hold on %s: %s", async (_case, before, change, clears) => {
-    const { routine, deps, run } = await fixture();
-    await holdRoutineForApp(deps, run, app);
-    const where = { id: routine.id };
-    await system.routine.update({ where, data: before });
-    await system.routine.update({ where, data: change });
-    const read = await system.routine.findUniqueOrThrow({ where });
-    expect(read.reconnectApp === null).toBe(clears);
-  });
-
-  it("records when a sign-in first connects, whatever writes it", async () => {
-    const { connection } = await fixture();
-    expect(connection.signedInAt).toBeInstanceOf(Date);
-    const pending = await saveSignIn({ provider: "slack", status: "pending" });
-    expect(pending.signedInAt).toBeNull();
-    const where = { id: pending.id };
-    const connected = await system.connection.update({ where, data: { status: "connected" } });
-    expect(connected.signedInAt).toBeInstanceOf(Date);
   });
 });

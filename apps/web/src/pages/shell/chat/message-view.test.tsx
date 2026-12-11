@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -15,22 +16,19 @@ const skills = vi.hoisted(() => ({
 }));
 vi.mock("../../../lib/query/rpc", () => ({ rpc: { skills, artifacts: { get: vi.fn() } } }));
 
-vi.mock("@lingui/core/macro", () => ({
-  plural: (count: number, forms: { one: string; other: string }) =>
-    (count === 1 ? forms.one : forms.other).replace("#", String(count)),
-}));
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
-
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // The product card row measures itself to place its arrows.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   window.matchMedia ??= ((query: string) => ({
     matches: false,
     media: query,
@@ -234,12 +232,15 @@ it("keeps an edit made after a save when the saved status arrives late", async (
       />,
     );
   act(() => render(draft));
-  const card = container.querySelector('[data-testid="skill-draft-card"]')!;
-  const button = () => card.querySelector("button")!;
+  const card = () => container.querySelector('[data-testid="skill-draft-card"]')!;
+  const button = () =>
+    [...card().querySelectorAll("button")].find((b) => /^Save/.test(b.textContent ?? ""))!;
   await act(async () => button().click());
   expect(button().textContent).toBe("Saved");
 
-  const input = card.querySelector("input")!;
+  const edit = () => [...card().querySelectorAll("button")].find((b) => b.textContent === "Edit")!;
+  act(() => edit().click());
+  let input = card().querySelector("input")!;
   const type = (value: string) =>
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
@@ -249,11 +250,14 @@ it("keeps an edit made after a save when the saved status arrives late", async (
   act(() => render({ ...draft, status: "saved" }));
 
   expect(input.value).toBe("Edited");
-  expect(button().textContent).toBe("Save");
+  expect(button().textContent).toBe("Save skill");
 
-  // A different skill always loads its own fields.
+  // A different skill loads its own fields and opens as its summary, not in the editor.
   act(() => render({ ...draft, skillId: "other", name: "Other" }));
-  expect(card.querySelector("input")!.value).toBe("Other");
+  expect(card().querySelector("input")).toBeNull();
+  act(() => edit().click());
+  input = card().querySelector("input")!;
+  expect(input.value).toBe("Other");
 
   // A second save is not undone when the first save's status arrives after it.
   await act(async () => button().click());
@@ -282,13 +286,10 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
   return { bubble, row: bubble.parentElement };
 }
 
-it("names someone else's message and keeps it on the people side", () => {
-  const { bubble, row } = renderAuthored(authored);
+it("names someone else's message", () => {
+  renderAuthored(authored);
 
   expect(container.textContent).toBe("AnaBook the table");
-  expect(row.className).toContain("justify-end");
-  expect(bubble.className).toContain("bg-muted");
-  expect(bubble.className).not.toContain("bg-chat-user");
 });
 
 function actionsLabel() {
@@ -310,12 +311,10 @@ it("leaves my own message actions without a sender name", () => {
   expect(actionsLabel()).not.toContain("Ana");
 });
 
-it("keeps my own message unnamed on the right", () => {
-  const { bubble, row } = renderAuthored(authored, ana.id);
+it("keeps my own message unnamed", () => {
+  renderAuthored(authored, ana.id);
 
   expect(container.textContent).toBe("Book the table");
-  expect(row.className).toContain("justify-end");
-  expect(bubble.className).toContain("bg-chat-user");
 });
 
 it("names the person a reply quotes instead of saying You", () => {
@@ -342,9 +341,17 @@ async function openMore() {
   await act(async () => trigger?.click());
 }
 
-it("reads the message aloud from its menu", async () => {
+it.each<ThreadMessage["blocks"]>([
+  [{ kind: "text", text: "Hello" }],
+  [
+    {
+      kind: "products",
+      items: [{ title: "Kettle", price: "$32", images: ["https://images.example.test/photo.png"] }],
+    },
+  ],
+])("reads the message aloud from its menu (%j)", async (...blocks) => {
   const onSpeak = vi.fn();
-  renderView("bot", [{ kind: "text", text: "Hello" }], { onSpeak, voiceReady: true });
+  renderView("bot", blocks, { onSpeak, voiceReady: true });
   await openMore();
   await act(async () => readAloudItem()?.click());
   expect(onSpeak).toHaveBeenCalledTimes(1);

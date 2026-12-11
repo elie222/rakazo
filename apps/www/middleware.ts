@@ -20,7 +20,40 @@ function permanentRedirect(location: string): Response {
   });
 }
 
-export default function middleware(request: Request): Response {
+const MARKDOWN_HEADERS = {
+  "Content-Language": "en",
+  "Content-Type": "text/markdown; charset=utf-8",
+  Link: AGENT_DISCOVERY_LINKS,
+  Vary: VARY_HEADER,
+};
+
+/** The fetched response's caching headers, so a proxied Markdown page revalidates like the file. */
+function cachingHeaders(response: Response): Record<string, string> {
+  return Object.fromEntries(
+    ["Cache-Control", "ETag", "Last-Modified"].flatMap((name) => {
+      const value = response.headers.get(name);
+      return value ? [[name, value]] : [];
+    }),
+  );
+}
+
+/** Serves a page's Markdown twin, or the Markdown 404 when the path has no page. */
+async function markdownTwin(request: Request, twin: URL): Promise<Response> {
+  const init = { method: request.method, headers: request.headers };
+  const found = await fetch(twin, init);
+  if (found.status !== 404)
+    return new Response(found.body, {
+      status: found.status,
+      headers: { ...cachingHeaders(found), ...MARKDOWN_HEADERS },
+    });
+  const notFound = await fetch(new URL("/404.md", twin), init);
+  return new Response(notFound.body, {
+    status: 404,
+    headers: { ...cachingHeaders(notFound), ...MARKDOWN_HEADERS, "X-Robots-Tag": "noindex" },
+  });
+}
+
+export default async function middleware(request: Request): Promise<Response> {
   const url = new URL(request.url);
 
   if (url.hostname.toLowerCase() === WWW_HOST) {
@@ -31,10 +64,7 @@ export default function middleware(request: Request): Response {
     return permanentRedirect(destination.toString());
   }
 
-  if (url.pathname === "/sitemap.xml") {
-    const destination = new URL(`/sitemap-index.xml${url.search}`, APEX_ORIGIN);
-    return permanentRedirect(destination.toString());
-  }
+  if (url.pathname === "/sitemap.xml") return rewrite(new URL("/sitemap-index.xml", url));
 
   if (request.method !== "GET" && request.method !== "HEAD") return next();
 
@@ -42,14 +72,7 @@ export default function middleware(request: Request): Response {
   if (markdownAlternate && negotiateRepresentation(request.headers.get("accept")) === "markdown") {
     const destination = new URL(url);
     destination.pathname = markdownAlternate;
-    return rewrite(destination, {
-      headers: {
-        "Content-Language": "en",
-        "Content-Type": "text/markdown; charset=utf-8",
-        Link: AGENT_DISCOVERY_LINKS,
-        Vary: VARY_HEADER,
-      },
-    });
+    return markdownTwin(request, destination);
   }
   return next({
     headers: {

@@ -15,6 +15,7 @@ import {
   isRecommendedPlugin,
   managedAppFor,
   OTHER_PLUGINS,
+  presetsOutsideCatalog,
   publicMcpCatalogQuery,
 } from "@rakazo/core";
 import { Button, SectionHeading, Spinner } from "@rakazo/ui-web";
@@ -91,8 +92,9 @@ export function PluginBrowse({
   const presets =
     category || !directReady
       ? []
-      : browseMcpPresets(sourcePresets, term).filter(
-          ({ name }) => !managedNames.has(name.toLowerCase()),
+      : presetsOutsideCatalog(
+          browseMcpPresets(sourcePresets, term, { catalogEmpty: catalogLoaded && !catalog.length }),
+          catalog,
         );
   const remoteMatches =
     searchingPublic && publicCatalog.data
@@ -242,59 +244,53 @@ export function PluginBrowse({
             <PluginRow
               key={preset.id}
               name={preset.name}
-              description=""
+              description={preset.description ?? ""}
+              logo={preset.logo}
+              site={preset.site}
               installed={Boolean(preset.url && addedEndpoints.has(preset.url))}
               onOpen={() => onOpenPreset(preset)}
             />
           ))}
         </div>
       ) : null}
-      {catalogLoaded && showFeatured && !category ? (
+      {catalogLoaded && showFeatured && !category && catalog.length > 0 ? (
         <div className="mb-6" data-testid="featured-connectors">
-          {catalog.length === 0 ? (
-            !catalogsReady || plugins.length ? null : (
-              <p className="text-body leading-6 text-muted-foreground/80">
-                <Trans>Managed apps haven’t been enabled on this server.</Trans>
-              </p>
-            )
-          ) : (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {featuredTiles.map((tile) => {
-                const item = tile.item;
-                const key = item ? catalogItemKey(item) : tile.id;
-                if (!item && presets.some(({ name }) => name === tile.label)) return null;
-                const disabled = tile.missing || !item;
-                if (item && !tile.missing) {
-                  // Featured is the stable hit target for connection-tile-* in E2E.
-                  return catalogTile(item, tile.label, item.logo, {
-                    tileTestId: true,
-                  });
-                }
-                return (
-                  <div
-                    key={key}
-                    className={`flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2 ${
-                      disabled ? "opacity-70" : ""
-                    }`}
-                  >
-                    <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-body font-semibold text-foreground">
-                      {tile.label[0]}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-body-lg font-medium text-foreground">
-                        {tile.label}
-                      </div>
-                      {disabled ? (
-                        <div className="truncate text-body-sm text-muted-foreground">
-                          <Trans>Not in the plugin catalog</Trans>
-                        </div>
-                      ) : null}
-                    </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {featuredTiles.map((tile) => {
+              const item = tile.item;
+              const key = item ? catalogItemKey(item) : tile.id;
+              if (!item && presets.some(({ name }) => name === tile.label)) return null;
+              const disabled = tile.missing || !item;
+              if (item && !tile.missing) {
+                // Featured is the stable hit target for connection-tile-* in E2E.
+                return catalogTile(item, tile.label, item.logo, {
+                  tileTestId: true,
+                });
+              }
+              return (
+                <div
+                  key={key}
+                  className={`flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2 ${
+                    disabled ? "opacity-70" : ""
+                  }`}
+                >
+                  <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-body font-semibold text-foreground">
+                    {tile.label[0]}
                   </div>
-                );
-              })}
-            </div>
-          )}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-body-lg font-medium text-foreground">
+                      {tile.label}
+                    </div>
+                    {disabled ? (
+                      <div className="truncate text-body-sm text-muted-foreground">
+                        <Trans>Not in the plugin catalog</Trans>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       ) : null}
 

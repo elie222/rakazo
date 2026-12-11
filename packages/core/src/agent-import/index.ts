@@ -9,6 +9,7 @@ import {
   AGENT_IMPORT_MAX_FILES,
   AGENT_IMPORT_MAX_TOTAL_LENGTH,
   GROK_BOT_EXPORT_PATH,
+  RAKAZO_BOT_EXPORT_PATH,
 } from "@rakazo/contracts";
 import { AgentImportArchiveError } from "./archive.js";
 import {
@@ -34,6 +35,7 @@ import {
   OPENCLAW_RUNTIME_FILES,
   parseOpenClaw,
 } from "./openclaw.js";
+import { parseRakazoBot, readRakazoBotImportJson } from "./rakazo-bot.js";
 import type { AgentImportParse, SkillFiles } from "./types.js";
 import { freeName, isPrivatePath, isSkillPath, renameSkillMd } from "./types.js";
 
@@ -43,6 +45,7 @@ export {
   type AgentImportArchiveErrorReason,
   type AgentImportArchiveLimits,
   openAgentImportArchive,
+  openExportArchive,
   safeArchivePath,
 } from "./archive.js";
 export type { AgentImportAssistant } from "./assistants.js";
@@ -58,11 +61,14 @@ export {
   readAgentImportConfig,
   stripAgentImportSecrets,
 } from "./config.js";
-export { looksLikeCredential } from "./credentials.js";
+export { containsRandomToken, looksLikeCredential } from "./credentials.js";
 export { AGENT_IMPORT_PROMPT } from "./document.js";
 export type {
   GrokBot,
+  GrokBotExportBundle,
   GrokBotExportErrorCode,
+  GrokBotGroup,
+  GrokBotWorkspaceFile,
   GrokRoutineTrigger,
   RoutineTriggersAvailable,
 } from "./grok-bot.js";
@@ -72,12 +78,33 @@ export {
   grokBotExportJson,
   grokRoutineTrigger,
   grokSkillNames,
+  mergeGrokGroups,
   NO_OPTIONAL_ROUTINE_TRIGGERS,
+  parseGrokBotBundle,
   parseGrokBotExport,
   readGrokBotExportJson,
 } from "./grok-bot.js";
 export { GROK_BOT_EXPORT_PROMPT } from "./grok-bot.prompt.js";
+export type { ResolvedGrokBotGroup } from "./grok-bot-archive.js";
+export {
+  isCredentialWorkspacePath,
+  isSafeWorkspaceImportPath,
+  readGrokBotArchive,
+  resolveGrokBotGroups,
+  restoreGrokBotGroups,
+} from "./grok-bot-archive.js";
 export { bundledSkillNames } from "./hermes.js";
+export type { RakazoBotArchiveEntry } from "./rakazo-bot.js";
+export {
+  RAKAZO_BOTS_EXPORT_MAX,
+  rakazoBotExportPaths,
+  rakazoRoutineName,
+  rakazoRoutineSchedulable,
+  readRakazoBotArchive,
+  readRakazoBotExport,
+  readRakazoBotImportJson,
+  spendRakazoReadBudget,
+} from "./rakazo-bot.js";
 export { agentImportSelection, agentImportUncheckedByDefault } from "./selection.js";
 export type { AgentImportReader, SkillFiles } from "./types.js";
 export { agentImportLeftoverMessages, renameSkillMd } from "./types.js";
@@ -95,12 +122,28 @@ const WORKSPACE_FILES = new Set<string>([
 /** A path starting with one of these has no upload root. */
 const SOURCE_FOLDERS = new Set(["skills", "memory", "memories", ".agents"]);
 const WORKSPACE_FOLDER = /^workspace(?:-[^/]+)?$/;
+const CONFIG_PATHS = [...AGENT_IMPORT_CONFIG_FILES];
 
 /** Clients send only these paths, so unrelated files stay on the device. */
 export function isAgentImportCandidate(path: string): boolean {
   if (AGENT_IMPORT_CONFIG_FILES.has(path)) return true;
   if (isPrivatePath(path)) return false;
   return WORKSPACE_FILES.has(path) || isOpenClawDailyMemory(path) || isSkillPath(path);
+}
+
+/** A folder picker visits only import paths and the names that describe a skill's extra files. */
+export function isAgentImportFolderEntry(path: string): boolean {
+  const first = path.split("/", 1)[0] ?? "";
+  const relative = WORKSPACE_FOLDER.test(first) ? path.slice(first.length + 1) : path;
+  return (
+    relative === "" ||
+    SOURCE_FOLDERS.has(relative) ||
+    CONFIG_PATHS.some((file) => file.startsWith(`${relative}/`)) ||
+    isAgentImportCandidate(relative) ||
+    relative.startsWith("skills/") ||
+    relative === ".agents/skills" ||
+    relative.startsWith(".agents/skills/")
+  );
 }
 
 /** Files only an OpenClaw or Hermes agent keeps (AGENTS.md alone is common in projects). */
@@ -216,7 +259,7 @@ export function readAgentImportFolder(
   files: AgentImportFile[],
   options: { includeSecrets: boolean },
 ): {
-  source: Exclude<AgentImportSource, "document" | "template" | "grok_bot">;
+  source: Exclude<AgentImportSource, "document" | "template" | "grok_bot" | "rakazo">;
   root: string;
   files: Map<string, string>;
 } | null {
@@ -327,11 +370,16 @@ export function parseAgentImport(
       !parsed.instructions.length &&
       !parsed.memory.length &&
       !parsed.skills.length &&
+      !parsed.workspaceFiles?.length &&
       !bot.routines.length &&
       !bot.apps.length
     )
       return { error: AGENT_IMPORT_NOT_FOUND };
     return plan("grok_bot", parsed);
+  }
+  if (only?.path === RAKAZO_BOT_EXPORT_PATH) {
+    const exported = readRakazoBotImportJson(only.content);
+    return exported ? plan("rakazo", parseRakazoBot(exported)) : { error: AGENT_IMPORT_NOT_FOUND };
   }
   // A known agent file (SOUL.md, MEMORY.md, memories/…) is read as one even when its text
   // has the document's headings; only another file or the pasted reply is a document.
@@ -377,6 +425,7 @@ function plan(source: AgentImportSource, parsed: AgentImportParse): AgentImportP
       routines: [],
       apiKeys: [],
       leftovers: (parsed.leftovers ?? []).map(flag),
+      workspaceFiles: parsed.workspaceFiles ?? [],
     },
     { spaceMemoryPaths: [], skillNames: [] },
   );
@@ -385,7 +434,7 @@ function plan(source: AgentImportSource, parsed: AgentImportParse): AgentImportP
 function detectSource(
   paths: Set<string>,
   root: string,
-): Exclude<AgentImportSource, "document" | "template" | "grok_bot"> | null {
+): Exclude<AgentImportSource, "document" | "template" | "grok_bot" | "rakazo"> | null {
   const has = (path: string) => paths.has(path);
   if (
     root === ".hermes" ||
@@ -397,6 +446,16 @@ function detectSource(
     return "hermes";
   }
   return [...paths].some((path) => path.endsWith(".md")) ? "openclaw" : null;
+}
+
+/** A Rakazo bot's instructions are one text, kept byte for byte; others are combined. */
+export function importedInstructions(
+  source: AgentImportSource,
+  items: readonly Pick<AgentImportInstruction, "title" | "content" | "role">[],
+): string {
+  return source === "rakazo" || source === "template"
+    ? items.map((item) => item.content).join("")
+    : combineImportedInstructions(items);
 }
 
 export const IMPORTED_INSTRUCTION_HEADINGS = {

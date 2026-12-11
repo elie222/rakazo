@@ -3,7 +3,14 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { Artifact, Bot } from "@rakazo/contracts";
 import { artifactPreviewKind } from "@rakazo/contracts";
-import { artifactTypeLabel } from "@rakazo/core";
+import type { ArtifactDateFilter } from "@rakazo/core";
+import {
+  artifactTypeLabel,
+  firstDayOfWeek,
+  localCalendarDay,
+  matchesArtifactDateFilter,
+  matchesArtifactQuery,
+} from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   BotAvatar,
@@ -17,6 +24,7 @@ import {
   EmptyTitle,
   ListSearchInput,
   OptionSelect,
+  SectionHeading,
   Select,
   SelectContent,
   SelectGroup,
@@ -65,10 +73,15 @@ import { desktopBridge } from "../../lib/platform/desktop";
 import { createStoredPreference } from "../../lib/preferences/stored-preference";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
+import { useEventListener } from "../../lib/use-event-listener";
 import { useRedrawAtMidnight } from "../shell/chat/use-redraw-at-midnight";
+import {
+  hasOpenDismissOverlay,
+  isComposingKey,
+  shouldIgnoreDismissEscape,
+} from "../shell/shell-shortcuts";
 
 type ViewMode = "grid" | "list";
-type DateFilter = "all" | "today" | "week" | "month";
 const viewModePreference = createStoredPreference<ViewMode>({
   key: "rakazo:artifacts-view-mode",
   parse: (raw) => (raw === "list" ? "list" : "grid"),
@@ -80,42 +93,6 @@ type ArtifactSummary = Artifact & { versionCount: number };
 
 const NO_BOTS: Bot[] = [];
 
-// Older browsers without locale week data still need the week start of each app language.
-const MONDAY_FIRST_LOCALES = new Set(["de", "es", "fr", "nl", "pl", "ru", "tr", "zh-CN"]);
-
-function firstDayOfWeek(locale: string): number {
-  const regional = new Intl.Locale(locale || "en") as Intl.Locale & {
-    getWeekInfo?: () => { firstDay: number };
-    weekInfo?: { firstDay: number };
-  };
-  const firstDay = (regional.getWeekInfo?.() ?? regional.weekInfo)?.firstDay;
-  // Intl uses 7 for Sunday; Date.getDay() uses 0.
-  return firstDay === undefined
-    ? MONDAY_FIRST_LOCALES.has(regional.baseName)
-      ? 1
-      : 0
-    : firstDay % 7;
-}
-
-function matchesCalendarDateFilter(
-  iso: string,
-  filter: DateFilter,
-  now: Date,
-  weekStartsOn: number,
-): boolean {
-  if (filter === "all") return true;
-  const date = new Date(iso);
-  if (filter === "today") return date.toDateString() === now.toDateString();
-  if (filter === "week") {
-    const startOfWeek = new Date(now);
-    startOfWeek.setHours(0, 0, 0, 0);
-    const daysSinceStart = (startOfWeek.getDay() - weekStartsOn + 7) % 7;
-    startOfWeek.setDate(startOfWeek.getDate() - daysSinceStart);
-    return date >= startOfWeek;
-  }
-  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
-}
-
 export function ArtifactsPage() {
   const { artifactId } = useParams<{ artifactId?: string }>();
   const navigate = useNavigate();
@@ -124,7 +101,7 @@ export function ArtifactsPage() {
   const [activeBotId, setActiveBotId] = useState<string | null>(null);
   const viewMode = viewModePreference.use();
   const [searchQuery, setSearchQuery] = useState("");
-  const [dateFilter, setDateFilter] = useState<DateFilter>("all");
+  const [dateFilter, setDateFilter] = useState<ArtifactDateFilter>("all");
   const [madeByBots, setMadeByBots] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ArtifactSummary | null>(null);
@@ -172,23 +149,38 @@ export function ArtifactsPage() {
     setMaximized(false);
   }, [artifactId]);
 
+  function dismissOpenArtifact() {
+    if (!artifactId || pendingDelete || hasOpenDismissOverlay(document)) return;
+    if (maximized) {
+      setMaximized(false);
+      return;
+    }
+    navigate("/app/artifacts");
+  }
+
+  useEventListener(artifactId ? document : null, "keydown", (event) => {
+    if (pendingDelete || shouldIgnoreDismissEscape(event)) return;
+    event.preventDefault();
+    dismissOpenArtifact();
+  });
+
   const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
 
   const { i18n } = useLingui();
   const locale = i18n.locale;
   const filteredItems = useMemo(() => {
     if (!items) return null;
-    const now = new Date();
+    const current = localCalendarDay(new Date());
     const weekStartsOn = dateFilter === "week" ? firstDayOfWeek(locale) : 0;
-    const query = searchQuery.trim().toLowerCase();
-    return items.filter((item) => {
-      if (!matchesCalendarDateFilter(item.createdAt, dateFilter, now, weekStartsOn)) return false;
-      if (!query) return true;
-      return (
-        item.name.toLowerCase().includes(query) ||
-        (item.description?.toLowerCase().includes(query) ?? false)
-      );
-    });
+    return items.filter(
+      (item) =>
+        matchesArtifactDateFilter(
+          localCalendarDay(new Date(item.createdAt)),
+          current,
+          dateFilter,
+          weekStartsOn,
+        ) && matchesArtifactQuery(item, searchQuery),
+    );
     // `today` is listed so the midnight tick invalidates cached date filters.
   }, [items, searchQuery, dateFilter, today, locale]);
 
@@ -359,6 +351,7 @@ export function ArtifactsPage() {
               artifactId={artifactId}
               maximized={maximized}
               onToggleMaximize={() => setMaximized((value) => !value)}
+              onEscape={dismissOpenArtifact}
             />
           </>
         ) : (
@@ -607,7 +600,8 @@ function SearchToggle({
         if (!query.trim()) setOpen(false);
       }}
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
+        if (event.key !== "Escape" || isComposingKey(event.nativeEvent)) return;
+        event.preventDefault();
         onQueryChange("");
         setOpen(false);
       }}
@@ -788,7 +782,7 @@ function ArtifactCard({
       </Link>
       <IconTooltip label={t`Delete ${artifact.name}`}>
         <Button
-          variant="ghost"
+          variant="destructive-ghost"
           size="icon-sm"
           aria-label={t`Delete ${artifact.name}`}
           onClick={(event) => {
@@ -796,7 +790,7 @@ function ArtifactCard({
             event.stopPropagation();
             onRequestDelete(artifact);
           }}
-          className="absolute bottom-3 end-3 bg-card text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100"
+          className="absolute bottom-3 end-3 bg-card opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
         >
           <Trash2 strokeWidth={1.9} />
         </Button>
@@ -854,7 +848,7 @@ function ArtifactRow({
       </Link>
       <IconTooltip label={t`Delete ${artifact.name}`}>
         <Button
-          variant="ghost"
+          variant="destructive-ghost"
           size="icon-sm"
           aria-label={t`Delete ${artifact.name}`}
           onClick={(event) => {
@@ -862,7 +856,7 @@ function ArtifactRow({
             event.stopPropagation();
             onRequestDelete(artifact);
           }}
-          className="absolute inset-y-0 end-2 my-auto text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100"
+          className="absolute inset-y-0 end-2 my-auto opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
         >
           <Trash2 strokeWidth={1.9} />
         </Button>
@@ -903,10 +897,12 @@ function PreviewPane({
   artifactId,
   maximized,
   onToggleMaximize,
+  onEscape,
 }: {
   artifactId: string;
   maximized: boolean;
   onToggleMaximize: () => void;
+  onEscape: () => void;
 }) {
   const { t } = useLingui();
   const [copied, copy, copyFailed, resetCopy, copyFailedText] = useCopyText();
@@ -956,9 +952,9 @@ function PreviewPane({
     >
       <header className="flex items-center gap-3 border-b border-border px-6 py-3">
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-body-lg font-semibold">
+          <SectionHeading as="h2" variant="title" className="truncate">
             {state.status === "ready" ? state.artifact.name : null}
-          </h2>
+          </SectionHeading>
           {state.status === "ready" && state.artifact.description ? (
             <p className="truncate text-body-sm text-muted-foreground">
               {state.artifact.description}
@@ -1040,7 +1036,7 @@ function PreviewPane({
           <Notice tone="error">{state.message}</Notice>
         ) : (
           <div className="relative h-full overflow-hidden rounded-2xl border border-border">
-            <ArtifactPreview artifact={state.artifact} bytes={state.bytes} />
+            <ArtifactPreview artifact={state.artifact} bytes={state.bytes} onEscape={onEscape} />
             {state.artifact.mimeType === "text/html" ? (
               <div className="absolute bottom-3 end-3 flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1.5 text-caption text-white">
                 <Lock size={12} strokeWidth={2} />
@@ -1056,11 +1052,23 @@ function PreviewPane({
   );
 }
 
-function ArtifactPreview({ artifact, bytes }: { artifact: Artifact; bytes: Uint8Array }) {
+function ArtifactPreview({
+  artifact,
+  bytes,
+  onEscape,
+}: {
+  artifact: Artifact;
+  bytes: Uint8Array;
+  onEscape?: () => void;
+}) {
   switch (artifactPreviewKind(artifact.mimeType)) {
     case "html":
       return (
-        <SandboxedHtmlViewer html={new TextDecoder("utf-8").decode(bytes)} title={artifact.name} />
+        <SandboxedHtmlViewer
+          html={new TextDecoder("utf-8").decode(bytes)}
+          title={artifact.name}
+          onEscape={onEscape}
+        />
       );
     case "markdown":
       return (

@@ -1,8 +1,11 @@
-import { rememberPartnerClick, rememberSignupAttribution } from "@rakazo/core/signup-attribution";
+import {
+  rememberAnalyticsVisitorId,
+  rememberSignupAttribution,
+} from "@rakazo/core/signup-attribution";
+import { rememberPartnerVisit } from "./partner-link";
 
 rememberSignupAttribution(window);
-// Partner links on the affiliate program add their click id under this parameter.
-rememberPartnerClick(window, "dub_id");
+void rememberPartnerVisit(window);
 
 const posthogKey = import.meta.env.PUBLIC_POSTHOG_KEY?.trim();
 
@@ -14,6 +17,7 @@ if (posthogKey) {
       capture_pageview: "history_change",
       defaults: "2026-06-25",
       person_profiles: "identified_only",
+      loaded: (ph) => rememberAnalyticsVisitorId(window, ph.get_distinct_id()),
     });
   });
 }

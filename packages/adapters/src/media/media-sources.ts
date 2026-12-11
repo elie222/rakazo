@@ -10,6 +10,8 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import { aiRecipient } from "../models/ai-consent.js";
+import { declinedAiRecipientKeys } from "../models/model-ai-recipient.js";
 import {
   modelProviderAllowed,
   modelProviderAllowlist,
@@ -27,8 +29,7 @@ export const mediaSourceSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("connection"),
     connectionId: z.string().min(1),
-    // compat-shim(after v0.15.0): jobs the previous release saves name no model; it made the default.
-    model: z.string().min(1).optional(),
+    model: z.string().min(1),
   }),
   z.object({ kind: z.literal("hosted") }),
 ]);
@@ -36,10 +37,7 @@ export type MediaSourceRecord = z.infer<typeof mediaSourceSchema>;
 
 const HOSTED: MediaSourceRecord = { kind: "hosted" };
 
-const mediaJobRequestSchema = z.object({
-  // compat-shim(after v0.15.0): jobs the previous release saves carry no source; all were hosted.
-  mediaSource: mediaSourceSchema.optional().transform((source) => source ?? HOSTED),
-});
+const mediaJobRequestSchema = z.object({ mediaSource: mediaSourceSchema });
 
 /** Where a media job was made; undefined when its saved request is unreadable. */
 export function readMediaJobSource(job: { id: string; request: unknown }) {
@@ -217,4 +215,33 @@ export async function resolveRunMediaSources(
     };
   };
   return { image: source("image", image), video: source("video", video) };
+}
+
+/** The provider a member's pictures go to when their bots edit one, where it is their own connection. */
+export async function imageConnectionProvider(
+  prisma: MediaSourceDeps["prisma"],
+  scope: { userId: string; spaceId: string },
+): Promise<string | undefined> {
+  const connections = await mediaConnections(prisma, scope.userId);
+  if (!connections.length) return undefined;
+  const chosen = await appliedModelRole(prisma, scope, "image");
+  return mediaChoice("image", connections, chosen?.primary ?? null)?.connection.provider;
+}
+
+/** Whether this member declined the service a saved media source sends their pictures to. */
+export async function mediaRecipientDeclined(
+  prisma: PrismaClient,
+  scope: { userId: string; spaceId: string },
+  source: MediaSourceRecord,
+  hostedProvider: string,
+): Promise<boolean> {
+  const connection =
+    source.kind === "connection"
+      ? await prisma.userModelCredential.findFirst({
+          where: { id: source.connectionId, userId: scope.userId },
+          select: { provider: true },
+        })
+      : { provider: hostedProvider };
+  const recipient = connection && aiRecipient({ provider: connection.provider, use: "model" });
+  return recipient ? (await declinedAiRecipientKeys(prisma, scope)).has(recipient.key) : false;
 }
