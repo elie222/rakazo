@@ -158,7 +158,7 @@ export function canonicalBuiltinToolName(name: string): string {
 /**
  * Tool names to store, with each retired name beside the tool that replaced it. The previous
  * release still running during a deploy knows only the retired names, and would otherwise turn
- * the tool back on. compat-shim(after v0.25.0)
+ * the tool back on. compat-shim(after v0.26.0)
  */
 export function withRetiredBuiltinToolNames(names: readonly string[]): string[] {
   const stored = new Set(names);
