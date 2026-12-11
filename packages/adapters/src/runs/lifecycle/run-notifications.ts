@@ -275,7 +275,11 @@ async function deliverChatNotice(
     retryOnFailure?: boolean;
   },
 ) {
-  const { spaceId, message, groupId, bot } = input;
+  const { spaceId, groupId, bot } = input;
+  // Team-chat runs live on an external conversation thread; the mobile push route opens the bot's
+  // own chat, where this message ID cannot be resolved.
+  const { messageId: _externalMessageId, ...withoutMessageId } = input.message;
+  const message = input.externalConversationId ? withoutMessageId : input.message;
   // News in a chat waits for whoever snoozed it. Questions, takeovers and failures still reach
   // the person whose run it is: the chat is hidden, so this is how they would hear of it.
   const snoozing =

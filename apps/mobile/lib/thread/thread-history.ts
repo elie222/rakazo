@@ -95,7 +95,10 @@ export function useThreadSnapshot(accountStreamReplies?: boolean | null): Thread
   function clear() {
     expandedHistoryThread.current = null;
     pinnedAroundRef.current = null;
+    jumpScrollTarget.current = null;
+    jumpAnchor.current.release();
     historyEpoch.current += 1;
+    jumpGeneration.current += 1;
     commitSnap(
       snapRef.current
         ? { ...snapRef.current, messages: [], olderCursor: null, run: null }
