@@ -11,6 +11,7 @@ import {
   MAX_MODEL_MAX_TOKENS,
   ModelApiProtocolSchema,
   ModelContextLimitsSchema,
+  ModelCredentialSchema,
   ModelSettingsSchema,
   parseModelHeaders,
   ThinkingLevelSchema,
@@ -109,6 +110,7 @@ export type StoredModelSecret =
   | ({
       kind: "cli";
       profileId?: string;
+      modelLabels?: Record<string, string>;
       maxTokens?: number;
       enabledModelIds?: string[];
     } & StoredModelLimits &
@@ -242,6 +244,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
     const enabledModelIds = parsedModelIds(parsed.enabledModelIds);
     return {
       kind: "cli",
+      modelLabels: ModelCredentialSchema.shape.modelLabels.safeParse(parsed.modelLabels).data,
       ...(parsed.profileId ? { profileId: parsed.profileId } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds ? { enabledModelIds } : {}),
@@ -299,6 +302,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
   if (secret.kind === "cli") {
     return JSON.stringify({
       kind: "cli",
+      modelLabels: secret.modelLabels,
       ...(secret.profileId ? { profileId: secret.profileId } : {}),
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
       ...(secret.enabledModelIds !== undefined ? { enabledModelIds: secret.enabledModelIds } : {}),

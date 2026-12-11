@@ -532,6 +532,9 @@ export function modelsRoutes(ctx: RouterContext) {
                           kind: "cli" as const,
                           profileId: login.profileId,
                           enabledModelIds: ids,
+                          modelLabels: Object.fromEntries(
+                            login.models.map((model) => [model.id, model.label]),
+                          ),
                           ...retained.settings,
                         };
                         if (current) {

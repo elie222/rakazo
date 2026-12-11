@@ -92,7 +92,7 @@ type ListedCredential = Pick<
   | "id"
   | "provider"
   | "authKind"
-  | "canRefreshModels"
+  | "modelLabels"
   | "modelId"
   | "enabledModelIds"
   | "modelSettings"
@@ -108,7 +108,7 @@ type ListedEntry = Pick<
 function servedModels(credential: ListedCredential, catalog: readonly ListedEntry[]) {
   return credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID || credential.authKind === "cli"
     ? (credential.enabledModelIds ?? (credential.modelId ? [credential.modelId] : [])).map(
-        (id) => ({ id, label: id, entry: undefined }),
+        (id) => ({ id, label: credential.modelLabels?.[id] ?? id, entry: undefined }),
       )
     : catalog
         .filter(
@@ -137,14 +137,14 @@ export function connectionServesModel(
 export function modelSettingsEditable(
   credential: Pick<
     ModelCredential,
-    "provider" | "modelSettings" | "maxTokens" | "contextWindow" | "canRefreshModels"
+    "provider" | "modelSettings" | "maxTokens" | "contextWindow" | "modelLabels"
   >,
   entry: Pick<ModelCatalogEntry, "live"> | undefined,
   modelId: string,
 ): boolean {
   return (
     credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID ||
-    credential.canRefreshModels === true ||
+    Boolean(credential.modelLabels?.[modelId]) ||
     entry?.live === true ||
     modelHasOwnSettings(credential, modelId) ||
     credential.maxTokens !== undefined ||

@@ -57,7 +57,11 @@ export async function refreshCliModels(
     actor,
     {
       ...input,
-      plaintext: serializeModelSecret({ ...secret, enabledModelIds: ids }),
+      plaintext: serializeModelSecret({
+        ...secret,
+        enabledModelIds: ids,
+        modelLabels: Object.fromEntries(result.models.map((model) => [model.id, model.label])),
+      }),
       modelId,
       thinkingLevel: preference?.modelId === modelId ? preference.thinkingLevel : null,
       expectedSecret: { id: credential.secretId, ciphertext: row.ciphertext },
@@ -77,40 +81,74 @@ export async function refreshCliModels(
     modelProvider: provider,
     modelId: { notIn: ids },
   };
-  const [bots, routines] = await runAsSystem("list member's affected model assignments", () =>
-    Promise.all([
-      deps.prisma.bot.findMany({
-        where: {
-          ...where,
-          archivedAt: null,
-          OR: [{ modelCredentialId: credentialId }, { modelCredentialId: null }],
-        },
-        select: { name: true, modelId: true, modelCredentialId: true, spaceId: true },
-      }),
-      deps.prisma.routine.findMany({
-        where: { ...where, bot: { archivedAt: null } },
-        select: { name: true, modelId: true, spaceId: true },
-      }),
-    ]),
+  const roleWhere = {
+    userId: actor.userId,
+    provider,
+    modelId: { notIn: ids },
+    creditOfferingId: null,
+    OR: [{ credentialId }, { credentialId: null }],
+  };
+  const roleSelect = { role: true, position: true, modelId: true, credentialId: true } as const;
+  const [bots, routines, accountRoles, spaceRoles] = await runAsSystem(
+    "list member's affected model assignments",
+    () =>
+      Promise.all([
+        deps.prisma.bot.findMany({
+          where: {
+            ...where,
+            archivedAt: null,
+            OR: [{ modelCredentialId: credentialId }, { modelCredentialId: null }],
+          },
+          select: { name: true, modelId: true, modelCredentialId: true },
+        }),
+        deps.prisma.routine.findMany({
+          where: { ...where, bot: { archivedAt: null } },
+          select: { name: true, modelId: true },
+        }),
+        deps.prisma.userModelRoleChoice.findMany({ where: roleWhere, select: roleSelect }),
+        deps.prisma.spaceModelRoleChoice.findMany({
+          where: {
+            ...roleWhere,
+            spaceMember: { settingOverrides: { some: { setting: "models" } } },
+          },
+          select: { ...roleSelect, spaceMember: { select: { space: { select: { name: true } } } } },
+        }),
+      ]),
   );
   const names = new Set<string>();
-  for (const pin of [...bots, ...routines]) {
-    if (!pin.modelId) continue;
-    const bound = "modelCredentialId" in pin ? pin.modelCredentialId : null;
-    if (
-      bound === credentialId ||
-      (!bound &&
-        (
-          await findConnectedModelCredential(
-            deps.prisma,
-            deps.secrets,
-            { ...actor, spaceId: pin.spaceId },
-            provider,
-            pin.modelId,
-          )
-        )?.id === credentialId)
-    )
-      names.add(pin.name);
+  const selected = new Map<string, boolean>();
+  async function usesConnection(modelId: string | null, bound?: string | null) {
+    if (bound) return bound === credentialId;
+    if (!modelId) return false;
+    if (!selected.has(modelId)) {
+      const choice = await findConnectedModelCredential(
+        deps.prisma,
+        deps.secrets,
+        actor,
+        provider,
+        modelId,
+      );
+      selected.set(modelId, choice?.id === credentialId);
+    }
+    return selected.get(modelId);
+  }
+  for (const bot of bots)
+    if (await usesConnection(bot.modelId, bot.modelCredentialId)) names.add(bot.name);
+  for (const routine of routines)
+    if (await usesConnection(routine.modelId)) names.add(routine.name);
+  for (const choice of [...spaceRoles, ...accountRoles]) {
+    if (!(await usesConnection(choice.modelId, choice.credentialId))) continue;
+    const scope =
+      "spaceMember" in choice
+        ? (choice as (typeof spaceRoles)[number]).spaceMember.space.name
+        : "Account";
+    const purpose =
+      choice.role === "approval"
+        ? "approval model"
+        : choice.role === "computer"
+          ? "computer model"
+          : "main model";
+    names.add(`${scope} · ${purpose}${choice.position ? ` (backup ${choice.position})` : ""}`);
   }
   return { affectedNames: [...names].sort() };
 }

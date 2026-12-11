@@ -217,6 +217,7 @@ export function buildModelConnectPlaintext(
     };
     return serializeModelSecret({
       kind: "cli",
+      modelLabels: cliPrevious?.modelLabels,
       ...(cliPrevious?.profileId ? { profileId: cliPrevious.profileId } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds !== undefined ? { enabledModelIds } : {}),
@@ -275,7 +276,12 @@ export function buildModelConnectPlaintext(
       ...limits,
       ...models,
     };
-    return serializeModelSecret({ kind: "cli", profileId: previous.profileId, ...limit });
+    return serializeModelSecret({
+      kind: "cli",
+      profileId: previous.profileId,
+      modelLabels: previous.modelLabels,
+      ...limit,
+    });
   }
   if (previous?.kind === "oauth") {
     const limit = { ...(maxTokens !== undefined ? { maxTokens } : {}), ...models };
@@ -441,7 +447,9 @@ export function modelCredentialDto(
     return {
       ...credential,
       authKind: modelCredentialAuthKind(parsed),
-      ...(parsed.kind === "cli" && parsed.profileId ? { canRefreshModels: true } : {}),
+      ...(parsed.kind === "cli" && parsed.profileId
+        ? { canRefreshModels: true, modelLabels: parsed.modelLabels }
+        : {}),
       ...(parsed.kind === "oauth" && parsed.reconnectRequired ? { reconnectRequired: true } : {}),
       ...(parsed.maxTokens !== undefined ? { maxTokens: parsed.maxTokens } : {}),
       ...(parsed.kind !== "oauth"

@@ -212,7 +212,9 @@ export function connectedBackupOptions(
       options.push({
         provider: credential.provider,
         modelId,
-        label: entry && !entry.placeholder ? entry.label : modelId,
+        label:
+          credential.modelLabels?.[modelId] ??
+          (entry && !entry.placeholder ? entry.label : modelId),
         providerName,
         credentialId: credential.id,
         connectionName: connectionDisplayName(credential, providerName),
