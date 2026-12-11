@@ -248,7 +248,13 @@ export function useThreadSync({
     if (!botId && !groupId) return;
     return onNotificationThreadOpened((target) => {
       if (groupId ? target.groupId !== groupId : target.botId !== botId) return;
-      if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
+      if (target.spaceId && target.spaceId !== selectedSpaceId()) return;
+      if (target.messageId) {
+        jumpAnchor.current.begin(target.messageId);
+        void applyMessageJump({ ...target, messageId: target.messageId }).catch((err) => {
+          setError(errorText(err, t`Could not open message`));
+        });
+      } else if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
         void bestEffort("refresh notification-opened thread", refreshRef.current());
       }
     });

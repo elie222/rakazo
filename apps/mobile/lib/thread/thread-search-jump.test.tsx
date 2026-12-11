@@ -134,6 +134,29 @@ describe("mobile search jump", () => {
     },
   );
 
+  it.each(["botId", "groupId"] as const)(
+    "falls back to the live %s chat when the requested message no longer exists",
+    async (targetKey) => {
+      const latest: MobileSnapshot = {
+        threadId: "thread-1",
+        cursor: 1,
+        olderCursor: null,
+        run: null,
+        messages: [{ id: "latest", seq: 1, role: "user", blocks: [{ kind: "text", text: "Hi" }] }],
+      };
+      const page = { threadId: latest.threadId, olderCursor: null, messages: latest.messages };
+      const { probe, container, unmount } = mountJumpProbe(latest, page, targetKey);
+      try {
+        await act(() => probe.jump({ [targetKey]: "target-1", messageId: "deleted" }));
+        expect(probe.snapshot).toEqual(latest);
+        expect(probe.anchor.holds()).toBe(false);
+        expect(container.querySelector('[data-list="live"]')).not.toBeNull();
+      } finally {
+        unmount();
+      }
+    },
+  );
+
   it("expands the peer marker a jumped-to reply folds under", async () => {
     const latest: MobileSnapshot = {
       threadId: "thread-1",

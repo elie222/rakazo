@@ -135,7 +135,13 @@ export async function notifyRun(
  */
 export async function notifyMemberMessage(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
-  input: { spaceId: string; threadId: string; authorUserId: string; text: string },
+  input: {
+    spaceId: string;
+    threadId: string;
+    authorUserId: string;
+    text: string;
+    messageId?: string;
+  },
 ) {
   if (!deps.notifications && !deps.events.publishChatAlert) return;
   const recipients = (await spaceMemberIds(deps.prisma, input.spaceId)).filter(
@@ -184,6 +190,7 @@ export async function notifyMemberMessage(
       body: completionNotificationPreview(`${authorName}: ${input.text}`),
       botId,
       threadId: input.threadId,
+      ...(input.messageId ? { messageId: input.messageId } : {}),
     },
     groupId: thread.groupId,
     bot: thread.groupId ? undefined : (thread.bot ?? undefined),
