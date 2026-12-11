@@ -2,8 +2,17 @@ import { useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
 import { CALENDAR_COLLECTION_KIND } from "@rakazo/contracts";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import {
+  Alert,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { AskBotButton } from "../../components/bots/ask-bot-button";
 import {
   HeaderAddButtonFallback,
@@ -74,24 +83,26 @@ export default function CollectionsScreen() {
   const listRead = rpcQuery("collections/list", {});
   const listQuery = useScreenQuery(listRead);
   const collections = listQuery.data ?? [];
-  const defaultCollection = useMemo(() => {
-    const first = collections[0];
-    if (!first) return null;
-    const lastId = lastCollectionIdBySpace.get(first.spaceId);
-    return (lastId ? collections.find((c) => c.id === lastId) : undefined) ?? first;
-  }, [collections]);
-  const activeCollection = useMemo(
-    () =>
-      (selectedCollectionId ? collections.find((c) => c.id === selectedCollectionId) : null) ??
-      defaultCollection,
-    [collections, selectedCollectionId, defaultCollection],
-  );
+  const firstCollection = collections[0] ?? null;
+  const lastCollectionId = firstCollection
+    ? (lastCollectionIdBySpace.get(firstCollection.spaceId) ?? null)
+    : null;
+  const defaultCollection =
+    (lastCollectionId ? collections.find((c) => c.id === lastCollectionId) : null) ??
+    firstCollection;
+  const activeCollection =
+    (selectedCollectionId ? collections.find((c) => c.id === selectedCollectionId) : null) ??
+    defaultCollection;
 
   useEffect(() => {
     if (!activeCollection) return;
     if (selectedCollectionId && activeCollection.id !== selectedCollectionId) return;
     lastCollectionIdBySpace.set(activeCollection.spaceId, activeCollection.id);
   }, [activeCollection, selectedCollectionId]);
+
+  useEffect(() => {
+    setEditingRecord(null);
+  }, [activeCollection?.id]);
 
   const recordsRead = rpcQuery("collections/records/list", {
     collectionId: activeCollection?.id ?? "",
@@ -237,10 +248,34 @@ export default function CollectionsScreen() {
     );
   }
 
+  const createListSheet = (
+    <CreateListSheet
+      visible={creatingList}
+      onClose={() => setCreatingList(false)}
+      onCreated={(created) => {
+        setSelectedCollectionId(created.id);
+        void listQuery.refetch();
+      }}
+    />
+  );
+
   if (!activeCollection) {
     return (
       <>
-        <View style={[styles.screen, sideInsets]}>
+        <ScrollView
+          style={[styles.screen, sideInsets]}
+          contentContainerStyle={styles.content}
+          contentInsetAdjustmentBehavior="automatic"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                void listQuery.refetch().finally(() => setRefreshing(false));
+              }}
+            />
+          }
+        >
           <EmptyState
             title={t`No CRM lists yet`}
             action={{
@@ -251,27 +286,23 @@ export default function CollectionsScreen() {
           >
             <AskBotButton prompt={t`Create a CRM list for `} />
           </EmptyState>
-        </View>
-        <CreateListSheet
-          visible={creatingList}
-          onClose={() => setCreatingList(false)}
-          onCreated={(created) => {
-            setSelectedCollectionId(created.id);
-            void listQuery.refetch();
-          }}
-        />
+        </ScrollView>
+        {createListSheet}
       </>
     );
   }
 
   if (recordsQuery.error && !recordsQuery.data) {
     return (
-      <View style={[styles.screen, sideInsets]}>
-        <LoadFailure
-          message={errorText(recordsQuery.error, t`Could not load records.`)}
-          onRetry={() => void recordsQuery.refetch()}
-        />
-      </View>
+      <>
+        <View style={[styles.screen, sideInsets]}>
+          <LoadFailure
+            message={errorText(recordsQuery.error, t`Could not load records.`)}
+            onRetry={() => void recordsQuery.refetch()}
+          />
+        </View>
+        {createListSheet}
+      </>
     );
   }
 
@@ -294,7 +325,9 @@ export default function CollectionsScreen() {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              void recordsQuery.refetch().finally(() => setRefreshing(false));
+              void Promise.all([listQuery.refetch(), recordsQuery.refetch()]).finally(() =>
+                setRefreshing(false),
+              );
             }}
           />
         }
@@ -345,14 +378,7 @@ export default function CollectionsScreen() {
           );
         }}
       />
-      <CreateListSheet
-        visible={creatingList}
-        onClose={() => setCreatingList(false)}
-        onCreated={(created) => {
-          setSelectedCollectionId(created.id);
-          void listQuery.refetch();
-        }}
-      />
+      {createListSheet}
       <RecordSheet
         collection={activeCollection}
         record={editingRecord === "new" ? null : editingRecord}

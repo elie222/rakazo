@@ -179,7 +179,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   expect(view.container.textContent).toContain("Follow up with Acme");
 
   const switcher = view.container.querySelector(
-    'button[aria-label="Switch CRM list"]',
+    'h2 button[aria-label="CRM list: Deals"]',
   ) as HTMLButtonElement | null;
   expect(switcher?.textContent).toContain("Deals");
 
@@ -196,6 +196,15 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   });
 
   expect(view.pathname()).toBe("/app/collections/col-2");
+
+  // Navigating back to /app/collections with the same cached list keeps the newly selected list.
+  view.navigate("/app/collections");
+  await act(flush);
+
+  const afterBackSwitcher = view.container.querySelector(
+    'h2 button[aria-label="CRM list: Contacts"]',
+  ) as HTMLButtonElement | null;
+  expect(afterBackSwitcher?.textContent).toContain("Contacts");
   view.unmount();
 
   const revisited = mount("/app/collections");
@@ -203,7 +212,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   await act(flush);
 
   const revisitedSwitcher = revisited.container.querySelector(
-    'button[aria-label="Switch CRM list"]',
+    'h2 button[aria-label="CRM list: Contacts"]',
   ) as HTMLButtonElement | null;
   expect(revisitedSwitcher?.textContent).toContain("Contacts");
   revisited.unmount();

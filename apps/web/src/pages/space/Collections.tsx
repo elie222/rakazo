@@ -103,17 +103,16 @@ export function CollectionsPage() {
   const botsQuery = useQuery(queries.bots.list.queryOptions());
   const bots = botsQuery.data ?? [];
   const collections = listQuery.data ?? [];
-  const defaultCollection = useMemo(() => {
-    const first = collections[0];
-    if (!first) return null;
-    const lastId = readLastCollectionId(first.spaceId);
-    return (lastId ? collections.find((c) => c.id === lastId) : undefined) ?? first;
-  }, [collections]);
-  const activeCollection = useMemo(
-    () =>
-      (collectionId ? collections.find((c) => c.id === collectionId) : null) ?? defaultCollection,
-    [collections, collectionId, defaultCollection],
-  );
+  const firstCollection = collections[0] ?? null;
+  const lastCollectionId = firstCollection ? readLastCollectionId(firstCollection.spaceId) : null;
+  const defaultCollection =
+    (lastCollectionId ? collections.find((c) => c.id === lastCollectionId) : null) ??
+    firstCollection;
+  const matchedCollection = collectionId
+    ? (collections.find((c) => c.id === collectionId) ?? null)
+    : null;
+  const activeCollection = matchedCollection ?? defaultCollection;
+  const recordParamApplies = !collectionId || activeCollection?.id === collectionId;
   const canDeleteCollection =
     activeCollection !== null && activeCollection.kind !== CALENDAR_COLLECTION_KIND;
 
@@ -206,14 +205,15 @@ export function CollectionsPage() {
     if (activeCollection?.views[0]) {
       setViewType(activeCollection.views[0].type);
     }
-    setSelectedRecordId(recordParam);
+    setSelectedRecordId(recordParamApplies ? recordParam : null);
+    setCreatingRecord(false);
     setConfirmDeleteCollection(false);
     setSearch("");
   }, [activeCollection?.id]);
 
   useEffect(() => {
-    if (recordParam) setSelectedRecordId(recordParam);
-  }, [recordParam]);
+    if (recordParam && recordParamApplies) setSelectedRecordId(recordParam);
+  }, [recordParam, recordParamApplies]);
 
   function clearSelectedRecord() {
     setSelectedRecordId(null);
@@ -273,7 +273,7 @@ export function CollectionsPage() {
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
       <header className="app-drag flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:gap-3 sm:px-4">
         {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
-        <div className="flex min-w-fit flex-1 items-center gap-1">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
           <IconTooltip label={t`Back`}>
             <Link
               to="/app"
@@ -288,45 +288,47 @@ export function CollectionsPage() {
             </Link>
           </IconTooltip>
           {activeCollection ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="app-no-drag -ms-2 max-w-full gap-1 px-2 text-body-lg font-medium text-foreground"
-                    aria-label={t`Switch CRM list`}
-                  />
-                }
-              >
-                <span className="truncate">{activeCollection.name}</span>
-                <ChevronDown
-                  className="size-3.5 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-auto min-w-48">
-                <DropdownMenuRadioGroup
-                  value={activeCollection.id}
-                  onValueChange={(nextId) => {
-                    if (nextId && nextId !== activeCollection.id) {
-                      navigate(`/app/collections/${encodeURIComponent(nextId)}`);
-                    }
-                  }}
+            <h2 className="min-w-0">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="app-no-drag -ms-2 max-w-full min-w-0 shrink gap-1 px-2 text-body-lg font-medium text-foreground"
+                      aria-label={t`CRM list: ${activeCollection.name}`}
+                    />
+                  }
                 >
-                  {collections.map((collection) => (
-                    <DropdownMenuRadioItem key={collection.id} value={collection.id}>
-                      <span className="truncate">{collection.name}</span>
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setCreatingCollection(true)}>
-                  <Plus aria-hidden="true" />
-                  <Trans>New list</Trans>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  <span className="truncate">{activeCollection.name}</span>
+                  <ChevronDown
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-auto min-w-48">
+                  <DropdownMenuRadioGroup
+                    value={activeCollection.id}
+                    onValueChange={(nextId) => {
+                      if (nextId && nextId !== activeCollection.id) {
+                        navigate(`/app/collections/${encodeURIComponent(nextId)}`);
+                      }
+                    }}
+                  >
+                    {collections.map((collection) => (
+                      <DropdownMenuRadioItem key={collection.id} value={collection.id}>
+                        <span className="truncate">{collection.name}</span>
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => setCreatingCollection(true)}>
+                    <Plus aria-hidden="true" />
+                    <Trans>New list</Trans>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </h2>
           ) : (
             <SectionHeading as="h2" variant="title" className="truncate">
               <Trans>CRM</Trans>
