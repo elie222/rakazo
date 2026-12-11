@@ -259,6 +259,25 @@ describe("directory", () => {
     },
   );
 
+  it("shows what each teammate is connected to, capped and escaped", () => {
+    const lines = formatBotRosterLines([
+      { id: "b_1", name: "Coach", description: "Training plans", sources: ["Hevy", "Notes <x>"] },
+      { id: "b_2", name: "Bare", sources: [] },
+      {
+        id: "b_3",
+        name: "Many",
+        sources: ["a", "b", "c", "d", "e", "f", "g", "a", "h".repeat(100)],
+      },
+    ]);
+    expect(lines[0]).toBe("- Coach (id: b_1): Training plans [connected: Hevy, Notes &lt;x&gt;]");
+    expect(lines[1]).toBe("- Bare (id: b_2)");
+    expect(lines[2]).toBe("- Many (id: b_3) [connected: a, b, c, d, e, f]");
+    expect(renderBotDirectory([{ id: "b_1", name: "Coach", sources: ["Hevy"] }])).toContain(
+      "[connected: …] names the tool sources",
+    );
+    expect(renderBotDirectory(bots)).not.toContain("[connected");
+  });
+
   it("treats directory fields as untrusted prompt data", () => {
     const directory =
       renderBotDirectory([

@@ -3,11 +3,17 @@ import { BOT_DESCRIPTION_MAX_LENGTH } from "@rakazo/contracts";
 import { truncatePlainText } from "../messages/markdown-plain.js";
 import { escapePromptData } from "../primitives/prompt-data.js";
 import type { BotAddress } from "./bot-messages.js";
-import { BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH, isQuietPeerUpdate } from "./bot-messages.js";
+import {
+  BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH,
+  BOT_DIRECTORY_SOURCE_NAME_MAX_LENGTH,
+  BOT_DIRECTORY_SOURCES_PER_BOT,
+  isQuietPeerUpdate,
+} from "./bot-messages.js";
 
 /**
  * Format `- name (id: …)` roster lines with the same escaping and description
- * budget used by the teammate directory and group member list.
+ * budget used by the teammate directory and group member list. A teammate's connected
+ * sources, when known, follow its description so a bot can route by what a teammate can reach.
  */
 export function formatBotRosterLines(bots: readonly BotAddress[]): string[] {
   let descriptionBudget = BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH;
@@ -27,8 +33,23 @@ export function formatBotRosterLines(bots: readonly BotAddress[]): string[] {
         description = escaped;
       }
     }
-    return `- ${name} (id: ${bot.id})${description ? `: ${description}` : ""}`;
+    const sources = botSourcesText(bot.sources);
+    const listed = sources && sources.length <= descriptionBudget ? sources : undefined;
+    if (listed) descriptionBudget -= listed.length;
+    return `- ${name} (id: ${bot.id})${description ? `: ${description}` : ""}${listed ? ` [connected: ${listed}]` : ""}`;
   });
+}
+
+/** The first few distinct source names, escaped, for one roster line. */
+function botSourcesText(sources: readonly string[] | undefined): string | undefined {
+  const names = [
+    ...new Set(
+      (sources ?? [])
+        .map((source) => truncatePlainText(source.trim(), BOT_DIRECTORY_SOURCE_NAME_MAX_LENGTH))
+        .filter(Boolean),
+    ),
+  ].slice(0, BOT_DIRECTORY_SOURCES_PER_BOT);
+  return names.length ? names.map(escapeDirectoryField).join(", ") : undefined;
 }
 
 /**
@@ -47,6 +68,11 @@ export function renderBotDirectory(
     "<teammate_directory>",
     ...formatBotRosterLines(bots),
     "</teammate_directory>",
+    ...(bots.some((bot) => bot.sources?.length)
+      ? [
+          "[connected: …] names the tool sources a teammate can use; route work to who has the tool.",
+        ]
+      : []),
   ];
   if (canMessage) {
     const work = canSchedule ? "recurring or computer-heavy" : "computer-heavy";
