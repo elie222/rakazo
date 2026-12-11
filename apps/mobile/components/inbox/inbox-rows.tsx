@@ -330,7 +330,10 @@ export const PinnedTiles = memo(function PinnedTiles({
                 )}
                 <View style={styles.pinnedNameRow}>
                   {unread ? <View accessibilityElementsHidden style={styles.unreadDot} /> : null}
-                  <Text style={[styles.pinnedName, unread && styles.pinnedUnread]} numberOfLines={1}>
+                  <Text
+                    style={[styles.pinnedName, unread && styles.pinnedUnread]}
+                    numberOfLines={1}
+                  >
                     {name}
                   </Text>
                 </View>
