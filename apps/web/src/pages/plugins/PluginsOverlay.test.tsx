@@ -369,6 +369,11 @@ it("opens both Unicode fallback screenshot targets through browse and manage", a
   expect(
     host.querySelector('[data-testid="connection-detail"] .place-items-center')?.textContent,
   ).toBe("𠮷");
+  const back = host.querySelector<HTMLButtonElement>(
+    '[data-testid="connection-detail"] button[aria-label="Back"]',
+  )!;
+  await act(async () => back.click());
+  expect(host.querySelector('[data-testid="connection-detail"]')).toBeNull();
 });
 
 it("opens a sign-in preset with its address filled in and no token to paste", async () => {

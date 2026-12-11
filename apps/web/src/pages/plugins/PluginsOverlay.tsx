@@ -641,7 +641,7 @@ export function PluginsOverlay({
               item={detailItem}
               organizationName={organizationName}
               state={state}
-              onBack={closeDetail}
+              onBack={() => closeDetail()}
               onOpenChatApp={onOpenMessaging}
             />
           ) : view === "manage" ? (
