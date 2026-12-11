@@ -72,6 +72,19 @@ describe("bindSkillManageRequest", () => {
     expect(request.args).toEqual({ name: "Invoices", skillId: "skill-1" });
   });
 
+  it("refuses a batch whose targets do not fit on one approval card", async () => {
+    const operations = Array.from({ length: 25 }, (_, index) => ({
+      action: "remove_file",
+      name: "Invoices",
+      file_path: `references/${index}/${"deep/".repeat(43)}rates.md`,
+    }));
+    const request = { name: "skill_manage", args: { operations } as Record<string, unknown> };
+
+    expect(await bindSkillManageRequest(prisma as never, owner, request)).toMatchObject({
+      error: expect.stringContaining("split them"),
+    });
+  });
+
   it("refuses a delete whose name no longer exists", async () => {
     const missing = {
       agentSkill: { findFirst: async () => null, findMany: async () => [] },

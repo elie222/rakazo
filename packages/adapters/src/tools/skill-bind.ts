@@ -1,4 +1,5 @@
 import type { Prisma } from "@rakazo/db";
+import { skillBatchFitsOnCard } from "../approvals/approval-ask.js";
 import { refusal } from "../runs/turn/tool-refusal.js";
 import type { SkillOwner } from "./skill-tools.js";
 import { findOwnedSkillRow, MAX_SKILL_OPERATIONS, parseSkillOperation } from "./skill-tools.js";
@@ -16,6 +17,9 @@ async function bindSkillManageOperations(
   // Refuse an oversized batch before a lookup per operation, and before any approval card.
   if (operations.length > MAX_SKILL_OPERATIONS)
     return { error: `Use at most ${MAX_SKILL_OPERATIONS} operations per call.` };
+  // The owner must see every target, so a batch too long for one card is split instead.
+  if (!skillBatchFitsOnCard(operations))
+    return { error: "These operations name more than one approval can show; split them." };
   const bound: unknown[] = [];
   // A later operation may add files to a skill this batch creates, which has no id yet.
   const created = new Set<string>();

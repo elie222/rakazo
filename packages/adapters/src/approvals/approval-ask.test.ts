@@ -118,7 +118,7 @@ describe("buildApprovalAskBlock", () => {
     expect(detail).not.toContain("fake-category-token");
   });
 
-  it("keeps a patch's file and scope when its name is long", () => {
+  it("keeps a patch's whole file path and scope when its name is long", () => {
     const block = buildApprovalAskBlock(
       "effect",
       "skill_manage",
@@ -140,8 +140,7 @@ describe("buildApprovalAskBlock", () => {
     const detail = block.kind === "ask" ? (block.detail ?? "") : "";
     const [line] = detail.split("\n");
     expect(line).toContain("(replace all matches)");
-    expect(line).toContain("rates.md");
-    expect(line?.length).toBeLessThanOrEqual(120);
+    expect(line).toContain(`references/${"y".repeat(90)}/rates.md`);
   });
 
   it("keeps two long skill names apart", () => {
