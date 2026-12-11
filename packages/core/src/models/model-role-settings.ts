@@ -65,12 +65,27 @@ export function createModelRoleSettings(
     for (const listener of listeners) listener();
   };
   async function fetchSettings(current: number) {
+    let catalogError: string | null = null;
     try {
       await pendingWrites.get(scopeKey)?.tail;
-      const [settings, catalog] = await Promise.all([transport.load(), transport.catalog()]);
+      // A catalogue that fails keeps the list it showed last time: the saved models still
+      // render and stay editable, and one message stands for the read that broke.
+      const [settings, catalog] = await Promise.all([
+        transport.load(),
+        transport.catalog().catch((error: unknown) => {
+          catalogError = error instanceof Error ? error.message : "Could not load models";
+          return null;
+        }),
+      ]);
       if (current === generation) {
         confirmed = settings;
-        publish({ settings, catalog, busy: false, stale: false });
+        publish({
+          settings,
+          ...(catalog ? { catalog } : {}),
+          busy: false,
+          stale: false,
+          error: catalogError,
+        });
       }
     } catch (error) {
       if (current === generation)

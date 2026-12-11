@@ -684,3 +684,13 @@ it("names a managed OAuth-only role by its catalog name without a credential", a
   await click(trigger("Change Model"));
   expect(document.body.textContent).not.toContain("Example subscription");
 });
+
+it("reads the role catalogue once when the screen reopens", async () => {
+  await render();
+  await vi.waitFor(() => expect(rows()).toEqual([]));
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await render();
+  await vi.waitFor(() => expect(api.role).toHaveBeenCalledTimes(2));
+  expect(api.forRole).toHaveBeenCalledTimes(1);
+});

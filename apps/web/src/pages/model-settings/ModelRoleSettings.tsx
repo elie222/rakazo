@@ -46,7 +46,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Notice } from "../../components/Notice";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { spaceQueries, useSave } from "../../lib/query/query";
@@ -54,6 +54,9 @@ import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import type { ConnectableProvider, RoleModelOption } from "./role-model-picker";
 import { RoleModelPicker, rolePickerTrigger } from "./role-model-picker";
+
+/** A role's catalogue changes when a connection does, not when the screen reopens. */
+const CATALOG_STALE_TIME = 5 * 60_000;
 
 export type ModelRoleConnectIntent = {
   /** Only the main role's empty first slot takes the new connection's model on connect. */
@@ -165,11 +168,13 @@ export function ModelRoleSettings({
             queryFn: () => rpc.models.role(input, { context: { spaceId } }),
             staleTime: 0,
           }),
+        // Which models a role can use changes when a connection does, not when the screen
+        // reopens: the catalogue is the expensive read, so a revisit reuses what it has.
         catalog: () =>
           queryClient.fetchQuery({
             queryKey: catalogKey,
             queryFn: () => rpc.models.forRole(catalogInput, { context: { spaceId } }),
-            staleTime: 0,
+            staleTime: CATALOG_STALE_TIME,
           }),
         save: async (patch) => {
           const saved = await rpc.models.setRole({ ...input, ...patch }, { context: { spaceId } });
@@ -254,9 +259,18 @@ export function ModelRoleSettings({
     loading: organizationUnknown,
   } = organizationModelRoleState(role, scope, overridesQuery.data, organizationQuery.data);
   // Another session can replace the organization selection and the saved main model in one save.
+  // Connections also change which models a role can run, so the cached catalogue is dropped
+  // when they do; reopening the screen on its own keeps it.
+  const connected = useRef(credentials);
   useEffect(() => {
+    if (connected.current !== credentials) {
+      connected.current = credentials;
+      void queryClient.invalidateQueries({
+        queryKey: spaceQueries(userId, spaceId).models.forRole.key(),
+      });
+    }
     void controller.load();
-  }, [controller, credentials, organizationId]);
+  }, [controller, credentials, organizationId, queryClient, userId, spaceId]);
   const organizationOptions: RoleModelOption[] = organizationConnections.map((connection) => ({
     provider: connection.provider,
     id: connection.modelId,
