@@ -11,83 +11,154 @@ type DiffFile = {
   lines: DiffLine[];
 };
 
-const DIFF_EXTENSION_RE = /\.(diff|patch)(\.txt)?$/i;
-const HUNK_HEADER_RE = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/;
+const MAX_DIFF_LINES = 5_000;
+const HUNK_HEADER_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+const METADATA_LINE_RE =
+  /^(?:rename from |rename to |copy from |copy to |new file mode |deleted file mode |old mode |new mode |Binary files )/;
 
-function stripDiffPrefix(raw: string): string {
-  const trimmed = raw.trim().replace(/\t.*$/, "");
-  if (trimmed.startsWith("a/") || trimmed.startsWith("b/")) return trimmed.slice(2);
-  return trimmed;
+/** Decodes Git C-style quoted paths (e.g. `"a/caf\303\251.txt"`), then strips `a/` or `b/`. */
+function decodeDiffPath(raw: string): string {
+  let path = raw.trim().replace(/\t.*$/, "");
+  if (path.startsWith('"') && path.endsWith('"') && path.length >= 2) {
+    const inner = path.slice(1, -1);
+    const bytes: number[] = [];
+    for (let i = 0; i < inner.length; i += 1) {
+      if (inner[i] === "\\" && i + 1 < inner.length) {
+        const oct = /^[0-7]{3}/.exec(inner.slice(i + 1));
+        if (oct) {
+          bytes.push(Number.parseInt(oct[0], 8));
+          i += 3;
+          continue;
+        }
+        const esc = inner[i + 1];
+        i += 1;
+        if (esc === "t") bytes.push(0x09);
+        else if (esc === "n") bytes.push(0x0a);
+        else if (esc === "r") bytes.push(0x0d);
+        else bytes.push(...new TextEncoder().encode(esc ?? ""));
+        continue;
+      }
+      bytes.push(...new TextEncoder().encode(inner[i]!));
+    }
+    path = new TextDecoder("utf-8").decode(new Uint8Array(bytes));
+  }
+  if (path.startsWith("a/") || path.startsWith("b/")) return path.slice(2);
+  return path;
+}
+
+function parseGitDiffPath(line: string): { oldPath: string | null; newPath: string } {
+  const rest = line.slice("diff --git ".length);
+  const quoted = /^("[^"\\]*(?:\\.[^"\\]*)*")\s+("[^"\\]*(?:\\.[^"\\]*)*")$/.exec(rest);
+  if (quoted) {
+    return { oldPath: decodeDiffPath(quoted[1]!), newPath: decodeDiffPath(quoted[2]!) };
+  }
+  const plain = /^a\/(.+?)\s+b\/(.+)$/.exec(rest);
+  if (plain) return { oldPath: plain[1]!, newPath: plain[2]! };
+  return { oldPath: null, newPath: rest.trim() };
 }
 
 /**
  * Parses a unified or `git diff` patch into per-file sections. Returns null when the text
- * is not a recognizable diff so plain text files fall back to normal text rendering.
+ * is not a recognizable diff or exceeds the line budget, so plain text and huge patches
+ * fall back to normal `<pre>` rendering.
  */
 export function parseUnifiedDiff(text: string, filename?: string): DiffFile[] | null {
   const normalized = text.replace(/\r\n/g, "\n");
   const lines = normalized.split("\n");
+  if (lines.length > MAX_DIFF_LINES) return null;
+
   const hasGitHeader = lines.some((line) => line.startsWith("diff --git "));
-  const hasHunk = lines.some((line) => HUNK_HEADER_RE.test(line));
-  if (!hasHunk && !(hasGitHeader && filename && DIFF_EXTENSION_RE.test(filename))) {
-    return null;
-  }
+  const hasFileHeaderPair = lines.some(
+    (line, idx) => line.startsWith("--- ") && Boolean(lines[idx + 1]?.startsWith("+++ ")),
+  );
+  if (!hasGitHeader && !hasFileHeaderPair) return null;
 
   const files: DiffFile[] = [];
   let current: DiffFile | null = null;
-  let inHunk = false;
+  let oldRemaining = 0;
+  let newRemaining = 0;
   let oldPath: string | null = null;
 
-  const ensureFile = (path: string): DiffFile => {
+  const startFile = (path: string): DiffFile => {
     const file: DiffFile = { path, additions: 0, deletions: 0, lines: [] };
     files.push(file);
-    inHunk = false;
+    oldRemaining = 0;
+    newRemaining = 0;
     return file;
   };
 
   for (const line of lines) {
+    const inHunk = oldRemaining > 0 || newRemaining > 0;
+
+    if (inHunk) {
+      if (line.startsWith("+") && newRemaining > 0) {
+        current!.additions += 1;
+        newRemaining -= 1;
+        current!.lines.push({ kind: "added", text: line.slice(1) });
+        continue;
+      }
+      if (line.startsWith("-") && oldRemaining > 0) {
+        current!.deletions += 1;
+        oldRemaining -= 1;
+        current!.lines.push({ kind: "removed", text: line.slice(1) });
+        continue;
+      }
+      if (line.startsWith(" ") && oldRemaining > 0 && newRemaining > 0) {
+        oldRemaining -= 1;
+        newRemaining -= 1;
+        current!.lines.push({ kind: "context", text: line.slice(1) });
+        continue;
+      }
+      if (line === "" && oldRemaining > 0 && newRemaining > 0) {
+        oldRemaining -= 1;
+        newRemaining -= 1;
+        current!.lines.push({ kind: "context", text: "" });
+        continue;
+      }
+      if (line.startsWith("\\ No newline")) {
+        current!.lines.push({ kind: "hunk", text: line });
+        continue;
+      }
+      // Malformed or early-ended hunk: fall through to header detection.
+      oldRemaining = 0;
+      newRemaining = 0;
+    }
+
     if (line.startsWith("diff --git ")) {
-      const match = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
-      oldPath = match?.[1] ?? null;
-      current = ensureFile(match?.[2] ?? line.slice("diff --git ".length));
+      const parsed = parseGitDiffPath(line);
+      oldPath = parsed.oldPath;
+      current = startFile(parsed.newPath);
       continue;
     }
 
     if (line.startsWith("--- ")) {
-      const nextOld = stripDiffPrefix(line.slice(4));
+      const nextOld = decodeDiffPath(line.slice(4));
       oldPath = nextOld === "/dev/null" ? null : nextOld;
-      if (!current) current = ensureFile(oldPath ?? filename ?? "diff");
-      inHunk = false;
+      // Start a new file for non-git multi-file unified diffs once the previous file has content.
+      if (!current || current.lines.length > 0) {
+        current = startFile(oldPath ?? filename ?? "diff");
+      }
       continue;
     }
 
     if (line.startsWith("+++ ")) {
-      const nextNew = stripDiffPrefix(line.slice(4));
+      const nextNew = decodeDiffPath(line.slice(4));
       const resolved = nextNew === "/dev/null" ? (oldPath ?? filename ?? "diff") : nextNew;
-      if (!current) current = ensureFile(resolved);
+      if (!current) current = startFile(resolved);
       else current.path = resolved;
-      inHunk = false;
       continue;
     }
 
-    if (HUNK_HEADER_RE.test(line)) {
-      if (!current) current = ensureFile(filename ?? "diff");
-      inHunk = true;
+    const hunkMatch = HUNK_HEADER_RE.exec(line);
+    if (hunkMatch) {
+      if (!current) current = startFile(filename ?? "diff");
+      oldRemaining = hunkMatch[2] === undefined ? 1 : Number.parseInt(hunkMatch[2], 10);
+      newRemaining = hunkMatch[4] === undefined ? 1 : Number.parseInt(hunkMatch[4], 10);
       current.lines.push({ kind: "hunk", text: line });
       continue;
     }
 
-    if (!current || !inHunk) continue;
-
-    if (line.startsWith("+")) {
-      current.additions += 1;
-      current.lines.push({ kind: "added", text: line.slice(1) });
-    } else if (line.startsWith("-")) {
-      current.deletions += 1;
-      current.lines.push({ kind: "removed", text: line.slice(1) });
-    } else if (line.startsWith(" ")) {
-      current.lines.push({ kind: "context", text: line.slice(1) });
-    } else if (line.startsWith("\\ No newline")) {
+    if (current && METADATA_LINE_RE.test(line)) {
       current.lines.push({ kind: "hunk", text: line });
     }
   }
