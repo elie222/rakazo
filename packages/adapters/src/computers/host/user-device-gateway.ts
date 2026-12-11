@@ -103,6 +103,8 @@ function revokeReason(revokedBy: string | null): UserDeviceRevokeReason | undefi
 export class UserDeviceHub {
   readonly address: string;
   private readonly live = new Map<string, LiveDevice>();
+  /** Per-device queue so connection upserts and deletes never reorder in the DB. */
+  private readonly connectionWrites = new Map<string, Promise<void>>();
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   private readonly timer: ReturnType<typeof setInterval>;
   private closed = false;
@@ -213,14 +215,19 @@ export class UserDeviceHub {
       this.drop(entry, DISCONNECTED_MESSAGE);
     });
     const now = new Date();
-    await recordPairedDesktopConnection(this.deps.prisma, {
-      deviceId: device.id,
-      connectionId,
-      address: this.address,
-      now,
+    await this.enqueueConnectionWrite(device.id, async () => {
+      if (this.closed || this.live.get(device.id) !== entry) return;
+      await recordPairedDesktopConnection(this.deps.prisma, {
+        deviceId: device.id,
+        connectionId,
+        address: this.address,
+        now,
+      });
     });
+    if (this.closed || this.live.get(device.id) !== entry) return connectionId;
     // A sign-out that revoked this device while it was connecting found no socket to close.
     const current = await readPairedDesktopConnectionSession(this.deps.prisma, device.id);
+    if (this.closed || this.live.get(device.id) !== entry) return connectionId;
     if (current?.revokedAt) this.disconnect(device.id, revokeReason(current.revokedBy));
     else if (current && (await revokeSignedOut(this.deps.prisma, [current])).length)
       this.disconnect(device.id, "session-ended");
@@ -296,6 +303,7 @@ export class UserDeviceHub {
     for (const entry of entries)
       this.drop(entry, DISCONNECTED_MESSAGE, [1001, "Server restarting"]);
     this.wss.close();
+    await Promise.allSettled(this.connectionWrites.values());
     if (entries.length)
       await forgetPairedDesktopConnections(
         this.deps.prisma,
@@ -327,9 +335,24 @@ export class UserDeviceHub {
     } catch {
       entry.socket.terminate();
     }
-    void forgetPairedDesktopConnection(this.deps.prisma, entry.connectionId).catch((error) =>
-      getLogger().warn("user device connection cleanup failed", { error }),
+    void this.enqueueConnectionWrite(entry.device.id, async () => {
+      await forgetPairedDesktopConnection(this.deps.prisma, entry.connectionId);
+    }).catch((error) => getLogger().warn("user device connection cleanup failed", { error }));
+  }
+
+  private enqueueConnectionWrite(deviceId: string, write: () => Promise<void>): Promise<void> {
+    const previous = this.connectionWrites.get(deviceId) ?? Promise.resolve();
+    const next = previous.then(write, write);
+    this.connectionWrites.set(deviceId, next);
+    void next.then(
+      () => {
+        if (this.connectionWrites.get(deviceId) === next) this.connectionWrites.delete(deviceId);
+      },
+      () => {
+        if (this.connectionWrites.get(deviceId) === next) this.connectionWrites.delete(deviceId);
+      },
     );
+    return next;
   }
 
   private async heartbeat() {

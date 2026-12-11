@@ -916,4 +916,34 @@ describe("device socket upgrade", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it("serializes connection DB writes so a replaced or closed socket never leaves a stale row", async () => {
+    const { hub, prisma, connections } = setup();
+    const firstUpsert = deferred<void>();
+    const originalUpsert = prisma.userDeviceConnection.upsert.bind(prisma.userDeviceConnection);
+    vi.spyOn(prisma.userDeviceConnection, "upsert").mockImplementationOnce((async (args: never) => {
+      await firstUpsert.promise;
+      return originalUpsert(args);
+    }) as never);
+
+    const first = new FakeSocket();
+    const second = new FakeSocket();
+    const attachFirst = hub.attach(device, first);
+    const attachSecond = hub.attach(device, second);
+    firstUpsert.resolve();
+    const [firstId, secondId] = await Promise.all([attachFirst, attachSecond]);
+
+    expect(firstId).not.toBe(secondId);
+    expect(connections.get(device.id)?.connectionId).toBe(secondId);
+    expect(
+      hub.holds({
+        deviceId: device.id,
+        connectionId: secondId,
+        userId: device.userId,
+      }),
+    ).toBe(true);
+
+    second.close();
+    await vi.waitFor(() => expect(connections.get(device.id)).toBeUndefined());
+  });
 });

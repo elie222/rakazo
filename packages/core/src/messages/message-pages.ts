@@ -26,6 +26,11 @@ export function mergeThreadHistory<
     return { ...merged, messages: applyImageSkips(merged, recent.messages) };
   }
   const merged = { ...recent, ...(skippedImageIds && { skippedImageIds }) };
+  // Only retain older history when it overlaps or touches `recent`; splicing across a gap would
+  // hide the missing seqs permanently behind `previous.olderCursor`.
+  if (!historyConnects(previous.messages, recent.messages)) {
+    return { ...merged, messages: applyImageSkips(merged, recent.messages) };
+  }
   return {
     ...merged,
     messages: applyImageSkips(merged, mergeMessagePages(previous.messages, recent.messages)),
@@ -269,16 +274,24 @@ function mergeMessagesBySeq<T extends MessageIdentity>(
   ];
 }
 
+function historyConnects(
+  previous: readonly MessageIdentity[],
+  recent: readonly MessageIdentity[],
+): boolean {
+  const firstRecentSeq = oldestSeq(recent);
+  const lastPreviousSeq = newestSeq(previous);
+  return (
+    firstRecentSeq !== null && lastPreviousSeq !== null && lastPreviousSeq >= firstRecentSeq - 1
+  );
+}
+
 export function mergeMessagePages<T extends MessageIdentity>(
   previous: readonly T[],
   recent: readonly T[],
 ): T[] {
-  const firstRecentSeq = recent.reduce<number | null>((first, message) => {
-    if (!isDurableMessage(message) || typeof message.seq !== "number") return first;
-    return Math.min(first ?? message.seq, message.seq);
-  }, null);
+  const firstRecentSeq = oldestSeq(recent);
   const retained =
-    firstRecentSeq === null
+    firstRecentSeq === null || !historyConnects(previous, recent)
       ? []
       : previous.filter(
           (message) =>

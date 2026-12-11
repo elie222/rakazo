@@ -3,6 +3,7 @@ import {
   appendNewerThreadPage,
   forwardProbeAfterPage,
   leaveThreadWindow,
+  mergeThreadHistory,
   openThreadWindow,
   prependThreadHistoryPage,
   threadWindowMessages,
@@ -168,5 +169,15 @@ describe("thread windows", () => {
       ids(range(100, 200)),
     );
     expect(leaveThreadWindow(left, null)).toBe(left);
+  });
+
+  it("drops disconnected older history instead of splicing a gap on refresh", () => {
+    const previous = page(7, 9);
+    const recent = page(11, 12);
+
+    const merged = mergeThreadHistory(previous, recent, true);
+
+    expect(ids(merged.messages)).toEqual(["m11", "m12"]);
+    expect(merged.olderCursor).toBe(11);
   });
 });
