@@ -42,7 +42,7 @@ import {
 import { clientErrorStatus } from "../client-error-status.js";
 import type { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
-import { loadMessagesByIds, loadOlderMessagePage } from "../threads/thread-message-pages.js";
+import { loadMessagePage, loadMessagesByIds } from "../threads/thread-message-pages.js";
 import { ownSentTask, TASK_EVENTS } from "../threads/thread-send.js";
 
 /** Live task streams and waits one key may hold open in one process. */
@@ -141,6 +141,8 @@ function publicChatMessage(
         const choices = publicAskText(block);
         return choices ? [block.text, choices] : [block.text];
       }
+      if (block.kind === "tool_question")
+        return [`${block.question.source}: ${block.question.message}`];
       if (block.kind === "channel_message" && message.role === "user") return [block.text];
       return [];
     })
@@ -460,7 +462,7 @@ export function createBotAccess(deps: BotAccessDeps) {
         }),
       );
       const page = await runAsTenant(actor, () =>
-        loadOlderMessagePage(prisma, thread.id, cursor?.seq, query.limit),
+        loadMessagePage(prisma, thread.id, cursor?.seq, query.limit, undefined, false, false, true),
       );
       messages = page.messages;
       hasMore = page.olderCursor != null;

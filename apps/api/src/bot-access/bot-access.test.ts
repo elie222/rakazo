@@ -269,15 +269,25 @@ function setup(
           ? { taskId: messageRun.taskId }
           : null,
       ),
-      findMany: vi.fn(async ({ where }: { where?: { id?: { in?: string[] } } } = {}) => {
-        const runs = [
-          { id: "run-chat", userId: "user-1", taskId: "task-chat", trigger: "created" },
-          { id: "run-other", userId: "user-2", taskId: "task-other", trigger: "created" },
-          { id: "run-peer", userId: "user-2", taskId: "task-peer", trigger: "created" },
-        ];
-        const ids = where?.id?.in;
-        return runs.filter((run) => !ids || ids.includes(run.id));
-      }),
+      findMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where?: { id?: { in?: string[] }; trigger?: { in?: string[] } };
+        } = {}) => {
+          const runs = [
+            { id: "run-chat", userId: "user-1", taskId: "task-chat", trigger: "created" },
+            { id: "run-other", userId: "user-2", taskId: "task-other", trigger: "created" },
+            { id: "run-peer", userId: "user-2", taskId: "task-peer", trigger: "created" },
+          ];
+          const ids = where?.id?.in;
+          const triggers = where?.trigger?.in;
+          return runs.filter(
+            (run) =>
+              (!ids || ids.includes(run.id)) && (!triggers || triggers.includes(run.trigger)),
+          );
+        },
+      ),
     },
   } as unknown as PrismaClient;
   const access = createBotAccess({
@@ -580,10 +590,40 @@ describe("chat history", () => {
         runId: "run-chat",
         createdAt: new Date("2026-12-11T10:00:05.000Z"),
       },
+      {
+        id: "tool",
+        threadId: "thread-1",
+        seq: 7,
+        role: "bot",
+        botId: "bot-c",
+        blocks: [
+          {
+            kind: "tool_question",
+            question: {
+              source: "Jira",
+              message: "Which project?",
+              fields: [
+                { name: "project", label: "Project", type: "text", required: true, maxLength: 200 },
+              ],
+            },
+            status: "pending",
+            expiresAt: "2026-12-11T11:00:00.000Z",
+            publicKey: "public-key",
+          },
+        ],
+        runId: "run-chat",
+        createdAt: new Date("2026-12-11T10:00:06.000Z"),
+      },
     ];
     const { access, caller } = setup(undefined, "task-sent", null, [], messages);
     const page = await access.listBotMessages(caller, "space-team", "bot-c", { limit: 10 });
-    expect(page.data.map((message) => message.id)).toEqual(["channel", "other", "own", "ask"]);
+    expect(page.data.map((message) => message.id)).toEqual([
+      "channel",
+      "other",
+      "own",
+      "ask",
+      "tool",
+    ]);
     expect(page.data[0]).toMatchObject({
       text: "Hello from Slack",
       sender: { type: "person", name: "Customer" },
@@ -601,6 +641,11 @@ describe("chat history", () => {
     });
     expect(page.data[3]).toMatchObject({
       text: "Pick a color\n\n- A. Red\n- B. Blue ✓",
+      sender: { type: "bot", id: "bot-c", name: "Twin" },
+      task_id: "task-chat",
+    });
+    expect(page.data[4]).toMatchObject({
+      text: "Jira: Which project?",
       sender: { type: "bot", id: "bot-c", name: "Twin" },
       task_id: "task-chat",
     });
