@@ -394,12 +394,13 @@ function formatApprovalDetail(
       const op = operation as Record<string, unknown>;
       const action = typeof op.action === "string" ? op.action : "unknown";
       // Both ends stay, so two long names that differ late still read as different skills.
+      // A break in a name or path would read as another line or heading, so both stay one line.
+      const oneLine = (text: string) => redactSecrets(text, secrets).replace(/[\r\n]+/g, " ");
       const name = shortRef(
-        redactSecrets(typeof op.name === "string" ? op.name : "unnamed skill", secrets),
+        oneLine(typeof op.name === "string" ? op.name : "unnamed skill"),
         SKILL_NAME_REF_LIMIT,
       );
-      const filePath =
-        typeof op.file_path === "string" ? redactSecrets(op.file_path.trim(), secrets) : "";
+      const filePath = typeof op.file_path === "string" ? oneLine(op.file_path.trim()) : "";
       const file = filePath ? ` ${shortRef(filePath, SKILL_FILE_REF_LIMIT)}` : "";
       // Two long paths can share both ends, so a shortened one is spelled out below.
       if (filePath.length > SKILL_FILE_REF_LIMIT) {
@@ -416,7 +417,6 @@ function formatApprovalDetail(
           : action === "patch" && op.replace_all === true && typeof op.old_string === "string"
             ? " (replace all matches)"
             : "";
-      // A break in a stored name would read as another action line, so the line stays one line.
       lines.push(`${readableToolName(action)} ${name}${file}${scope}`.replace(/[\r\n]+/g, " "));
       if (typeof op.content === "string" && op.content.trim()) {
         later.push(`Content for ${name}:\n${redactWritten(op.content, secrets)}`);

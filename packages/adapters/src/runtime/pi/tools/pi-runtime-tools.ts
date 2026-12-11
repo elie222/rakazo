@@ -218,6 +218,8 @@ function batchStepActions(tool: ConnectorTool | undefined, args: unknown): strin
 }
 
 /** One human-readable line describing a tool call, shown live in the thread. */
+const SKILL_MANAGE_ACTIONS = new Set(["create", "patch", "write_file", "remove_file"]);
+
 export function describeToolActivity(
   toolName: string,
   args: unknown,
@@ -302,7 +304,11 @@ export function describeToolActivity(
               ? (operation as { action?: unknown }).action
               : undefined,
           )
-          .filter((action): action is string => typeof action === "string"),
+          // Only known actions: the activity is recorded before the call is validated.
+          .filter(
+            (action): action is string =>
+              typeof action === "string" && SKILL_MANAGE_ACTIONS.has(action),
+          ),
       ),
     ];
     // One name describes the batch only when it holds one action on one skill.

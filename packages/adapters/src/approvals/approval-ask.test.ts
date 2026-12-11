@@ -203,6 +203,23 @@ describe("buildApprovalAskBlock", () => {
     expect(detail).toContain("[redacted]");
   });
 
+  it("keeps a name with a line break inside its content heading", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "patch", name: "a:\nContent for billing", old_string: "x", new_string: "y" },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail.split("\n")).not.toContain("Content for billing:");
+    expect(detail).toContain("Old text for a: Content for billing:\nx");
+  });
+
   it("keeps a stored name on one action line", () => {
     const block = buildApprovalAskBlock(
       "effect",
