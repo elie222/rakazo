@@ -939,13 +939,13 @@ export function VoiceSettingsOverlay({
               }
             />
           ) : null}
-          {status?.conversationModel ? (
+          {status?.conversationModel && status.conversationKey ? (
             <SettingsSwitchRow
               label={t`Live calls on this device`}
               description={t`Your voice provider receives continuous microphone audio and delegated task results. The transcript is saved in the chat.`}
-              checked={chosenConversation === status.conversationModel}
+              checked={chosenConversation === status.conversationKey}
               onCheckedChange={(enabled) =>
-                conversationModel.set(enabled ? (status.conversationModel ?? null) : null)
+                conversationModel.set(enabled ? (status.conversationKey ?? null) : null)
               }
             />
           ) : null}

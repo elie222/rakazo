@@ -17,7 +17,7 @@ export function useBotCall({
   function callBot(bot: Bot) {
     if (!phoneCallsEnabled) return;
     const model =
-      voiceStatus?.conversationModel === conversationModel.get()
+      voiceStatus?.conversationKey && voiceStatus.conversationKey === conversationModel.get()
         ? voiceStatus?.conversationModel
         : undefined;
     if (!voiceStatus?.ready && !model) {

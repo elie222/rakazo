@@ -48,7 +48,7 @@ describe("voice transcript", () => {
       endMs: 40,
     });
     expect(transcript.takeRequest(40)).toBe("Look up trains");
-    expect(transcript.entries()).toHaveLength(2);
+    expect(transcript.entries().map((row) => row.role)).toEqual(["user", "bot", "user"]);
   });
 });
 
@@ -63,4 +63,32 @@ it("binds a delegation to its timeline offset when a later correction already ar
   expect(transcript.takeRequest(100)).toBe("Book Monday");
   expect(transcript.takeRequest(100)).toBe("");
   expect(transcript.takeRequest(150)).toBe("Tuesday instead");
+});
+
+it("keeps a quick reply after the bot's question in the transcript", () => {
+  const transcript = new VoiceTranscript();
+  for (const [id, role, text, startMs, endMs] of [
+    ["a", "user", "Find trains.", 0, 30],
+    ["b", "bot", "What day?", 40, 80],
+    ["c", "user", "Tomorrow.", 85, 110],
+  ] as const)
+    transcript.append({ type: "transcript", id, role, text, startMs, endMs });
+  expect(transcript.entries().map((row) => row.text)).toEqual([
+    "Find trains.",
+    "What day?",
+    "Tomorrow.",
+  ]);
+});
+
+it("recognizes a standalone Stop after undelegated small talk", () => {
+  const transcript = new VoiceTranscript();
+  for (const [id, role, text, startMs, endMs] of [
+    ["a", "user", "How are you?", 0, 30],
+    ["b", "bot", "Doing well.", 40, 80],
+    ["c", "user", "Stop.", 85, 110],
+    ["d", "user", "Next request", 2000, 2040],
+  ] as const)
+    transcript.append({ type: "transcript", id, role, text, startMs, endMs });
+  expect(transcript.takeRequest(120)).toBe("Stop.");
+  expect(transcript.takeRequest(2040)).toBe("Next request");
 });

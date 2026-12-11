@@ -73,7 +73,29 @@ export function VoiceChatCard({
         <View style={styles.transcript}>
           {group.messages.map((message) => {
             // The marker is the card's summary line, never a transcript turn.
-            if (message === group.marker) return null;
+            if (message === group.marker) {
+              const transcript =
+                message.blocks.find((block) => block.kind === "voice_call")?.transcript ?? [];
+              return (
+                <Fragment key={message.id}>
+                  {transcript.map((line, index) => (
+                    <Text
+                      key={index}
+                      style={
+                        line.role === "user"
+                          ? [styles.user, { color: tokens.mutedForeground }]
+                          : [
+                              styles.bot,
+                              { backgroundColor: native.fillPressed, color: tokens.foreground },
+                            ]
+                      }
+                    >
+                      {line.text}
+                    </Text>
+                  ))}
+                </Fragment>
+              );
+            }
             const text = speechFromBlocks(message.blocks).trim();
             if (!text) return null;
             const turn =

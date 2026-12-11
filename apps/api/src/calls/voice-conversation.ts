@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import type { VoiceConversation } from "@rakazo/adapter-kit";
+import { VoiceAccountError } from "@rakazo/adapter-kit";
+import { VoiceProviderRefusedError } from "@rakazo/adapters";
 import type { Actor, MessageBlock, VoiceConversationEvent } from "@rakazo/contracts";
 import { MessageBlock as Blocks } from "@rakazo/contracts";
 import { pendingCallSecretAsk, realtimeHandoffClientNonce, VoiceTranscript } from "@rakazo/core";
@@ -11,7 +13,7 @@ import {
   IsolationError,
   settleSpeech,
 } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { aiConsentStatus } from "../account/ai-consent.js";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import type { RouterDeps } from "../router.js";
@@ -27,7 +29,7 @@ import {
   voiceProviderFor,
   withVoiceConnection,
 } from "./voice.js";
-import { conversationInstructions } from "./voice-conversation.prompt.js";
+import { conversationFeedback, conversationInstructions } from "./voice-conversation.prompt.js";
 
 type CallInput = { botId: string; expectedThreadId: string; model: string; offerSdp: string };
 type Send = (actor: Actor, input: Parameters<typeof sendAsUser>[2]) => Promise<{ runId: string }>;
@@ -48,9 +50,17 @@ export async function* converseWithBot(
   if (pendingCallSecretAsk(await threadSnapshot(deps, target, actor.userId))) {
     throw new ORPCError("CONFLICT", { message: "Complete private entry in chat before calling." });
   }
-  const consent = await aiConsentStatus(deps, actor, { botId, uses: ["voice", "model", "memory"] });
-  if (consent.recipients.some((r) => !r.optional && !r.allowed))
-    throw new ORPCError("FORBIDDEN", { message: "Review data sharing before starting this call." });
+  const assertConsent = async () => {
+    const consent = await aiConsentStatus(deps, actor, {
+      botId,
+      uses: ["voice", "model", "memory"],
+    });
+    if (consent.recipients.some((r) => !r.optional && !r.allowed))
+      throw new ORPCError("FORBIDDEN", {
+        message: "Review data sharing before starting this call.",
+      });
+  };
+  await assertConsent();
   const voice = await loadDefaultVoiceCredential(
     deps,
     actor,
@@ -85,17 +95,41 @@ export async function* converseWithBot(
     ? AbortSignal.any([caller.signal, controller.signal])
     : controller.signal;
   const openSession = provider.converse.bind(provider);
-  const session = await withVoiceConnection(voice.cred.provider, voice.linked, () =>
-    openSession(
-      {
-        apiKey: voice.apiKey,
-        voiceId: target.bot.voiceId || voice.cred.voiceId,
-        offerSdp: input.offerSdp,
-        instructions: conversationInstructions(target.bot.name),
-      },
-      voiceContext(actor, signal),
-    ),
-  );
+  let session: VoiceConversation;
+  let rejected = false;
+  try {
+    session = await withVoiceConnection(voice.cred.provider, voice.linked, () =>
+      openSession(
+        {
+          apiKey: voice.apiKey,
+          voiceId: target.bot.voiceId || voice.cred.voiceId,
+          offerSdp: input.offerSdp,
+          instructions: conversationInstructions(target.bot.name),
+        },
+        voiceContext(actor, signal),
+      ).catch((error: unknown) => {
+        // Classify the adapter's evidence before linked-account error translation.
+        rejected = error instanceof VoiceAccountError || error instanceof VoiceProviderRefusedError;
+        throw error;
+      }),
+    );
+  } catch (error) {
+    if (costId) {
+      getLogger().warn("Live session setup failed", {
+        speechCostId: costId,
+        reason: error instanceof Error ? error.name : "unknown",
+      });
+      await bestEffort(
+        `Settle failed live setup speechCostId=${costId}`,
+        settleSpeech(
+          deps.prisma,
+          costId,
+          rejected ? { model: input.model, unit: "seconds", units: 0 } : undefined,
+        ),
+      );
+    }
+    throw error;
+  }
   const transcript = new VoiceTranscript();
   const delegated = new Set<string>();
   const started = Date.now();
@@ -107,6 +141,7 @@ export async function* converseWithBot(
     signal.throwIfAborted();
     if (caller.stillAuthorized && !(await caller.stillAuthorized()))
       throw new ORPCError("UNAUTHORIZED");
+    await assertConsent();
     const current = await resolveThreadTarget(deps.prisma, actor, input);
     assertShownThread(current, threadId);
     if (pendingCallSecretAsk(await threadSnapshot(deps, current, actor.userId))) {
@@ -118,8 +153,8 @@ export async function* converseWithBot(
       throw new ORPCError("FORBIDDEN");
     lastAuthorized = Date.now();
   };
-  const save = async () => {
-    if (!dirty) return;
+  const save = async (final = false) => {
+    if (!dirty && !(final && markerId)) return;
     const blocks: MessageBlock[] = [
       {
         kind: "voice_call",
@@ -159,7 +194,7 @@ export async function* converseWithBot(
     lastAuthorized = Date.now();
     yield { type: "connected", answerSdp: session.answerSdp };
     for await (const event of session.events) {
-      if (signal.aborted) break;
+      signal.throwIfAborted();
       if (Date.now() - lastAuthorized >= 10000 || event.type === "delegation") await authorize();
       if (event.type === "transcript") {
         if (!transcript.append(event)) continue;
@@ -172,7 +207,7 @@ export async function* converseWithBot(
         delegated.add(event.id);
         const text = transcript.takeRequest(event.offsetMs);
         if (!text || text.length > 12000) {
-          session.respond(event.id, "Ask the caller to repeat the request.");
+          session.respond(event.id, conversationFeedback.repeat);
           continue;
         }
         await save();
@@ -207,15 +242,19 @@ export async function* converseWithBot(
             session,
             watching,
             authorize,
-          ).catch(() => {
-            if (!watching.aborted)
-              session.respond(event.id, "Check the chat for the task's current status.");
+          ).catch((error: unknown) => {
+            if (watching.aborted) return;
+            getLogger().warn("Live task follow failed", {
+              runId,
+              reason: error instanceof Error ? error.name : "unknown",
+            });
+            controller.abort(error);
           });
-        } catch {
-          session.respond(
-            event.id,
-            "The request could not be started. Check the chat for active work or an outstanding approval.",
-          );
+        } catch (error) {
+          if (error instanceof ORPCError && error.code === "CONFLICT") {
+            getLogger().info("Live task refused", { code: error.code });
+            session.respond(event.id, conversationFeedback.refused);
+          } else throw error;
         }
         continue;
       }
@@ -229,7 +268,7 @@ export async function* converseWithBot(
     if (costId) {
       const seconds = session.finalSeconds();
       await bestEffort(
-        "Settle live conversation cost",
+        `Settle live conversation cost speechCostId=${costId} providerRequestId=${session.sessionId}`,
         settleSpeech(
           deps.prisma,
           costId,
@@ -240,7 +279,7 @@ export async function* converseWithBot(
         ),
       );
     }
-    await save();
+    await save(true);
   }
 }
 
@@ -257,23 +296,21 @@ async function followDelegation(
 ) {
   const run = await deps.prisma.run.findFirst({
     where: { id: runId, threadId, userId: actor.userId, spaceId: actor.spaceId },
-    select: { id: true },
+    select: { id: true, status: true },
   });
   if (!run) throw new IsolationError();
+  if (run.status === "waiting_input" || run.status === "waiting_takeover") {
+    await authorize();
+    if (!signal.aborted) session.respond(id, conversationFeedback.waiting);
+  }
   let lastProgress = 0;
   for await (const event of deps.events.follow(threadId, cursor, signal)) {
     if (signal.aborted) return;
     if (event.runId !== runId) continue;
-    if (event.type === "run.started")
-      session.respond(id, "The bot is working on the request.", true);
+    if (event.type === "run.started") session.respond(id, conversationFeedback.working, true);
     if (event.type === "run.waiting_input" || event.type === "computer.takeover.requested") {
-      try {
-        await authorize();
-      } catch {
-        await session.close();
-        return;
-      }
-      if (!signal.aborted) session.respond(id, "Open the chat to respond on screen.");
+      await authorize();
+      if (!signal.aborted) session.respond(id, conversationFeedback.waiting);
     }
     // Only narration shown in chat goes to the voice model. Tool arguments and outputs stay in the run.
     if (
@@ -289,9 +326,7 @@ async function followDelegation(
     if (event.type === "run.cancelled" || event.type === "run.failed") {
       session.respond(
         id,
-        event.type === "run.cancelled"
-          ? "Work stopped. Actions already completed remain in effect."
-          : "The task failed. Check the chat.",
+        event.type === "run.cancelled" ? conversationFeedback.stopped : conversationFeedback.failed,
       );
       return;
     }
@@ -310,10 +345,7 @@ async function followDelegation(
           .join("\n")
       : "";
     if (!signal.aborted)
-      session.respond(
-        id,
-        text && text.length <= 4000 ? text : "The task finished. Check the chat for the result.",
-      );
+      session.respond(id, text && text.length <= 4000 ? text : conversationFeedback.finished);
     return;
   }
 }

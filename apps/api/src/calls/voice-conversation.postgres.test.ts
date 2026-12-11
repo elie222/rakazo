@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { VoiceConversation, VoiceProvider } from "@rakazo/adapter-kit";
+import { VoiceAccountError } from "@rakazo/adapter-kit";
 import { aiRecipient, createVoiceProvider } from "@rakazo/adapters";
 import type { Actor, VoiceConversationEvent } from "@rakazo/contracts";
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
@@ -14,6 +15,7 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import * as aiConsent from "../account/ai-consent.js";
 import type { RouterDeps } from "../router.js";
 import { resolveThreadTarget, sendThreadMessage } from "../threads/thread-target.js";
 import { deploymentVoiceFromEnv } from "../voice/deployment-config.js";
@@ -109,6 +111,7 @@ describe.skipIf(!process.env.VERIFY_DATABASE || !process.env.DATABASE_URL)(
 
     it("keeps media live during work, steers only the call's run, and persists the transcript and final usage", async () => {
       const onStop = deferred();
+      const onApproval = deferred();
       const heard = (id: string, text: string, time: number): VoiceConversationEvent => ({
         type: "transcript",
         role: "user",
@@ -123,6 +126,7 @@ describe.skipIf(!process.env.VERIFY_DATABASE || !process.env.DATABASE_URL)(
         offsetMs,
       });
       const respond = vi.fn((_id: string, text: string) => {
+        if (_id === "d2" && text.includes("Open the chat")) onApproval.resolve();
         if (text.includes("stopped")) onStop.resolve();
         else if (text.includes("could not be started")) onStop.reject(new Error(text));
       });
@@ -146,6 +150,7 @@ describe.skipIf(!process.env.VERIFY_DATABASE || !process.env.DATABASE_URL)(
           } as const;
           yield heard("c", "Only morning trains", 32);
           yield handoff("d2", 32);
+          await onApproval.promise;
           yield heard("e", "Stop.", 60);
           yield handoff("d3", 60);
           await onStop.promise;
@@ -237,6 +242,106 @@ describe.skipIf(!process.env.VERIFY_DATABASE || !process.env.DATABASE_URL)(
             providerRequestId: "provider-session",
           },
         ]);
+      });
+    });
+
+    it.each([
+      ["rejected", new VoiceAccountError("VOICE_KEY_REJECTED", "fixture"), "estimated", 0],
+      ["uncertain", new Error("fixture timeout"), "unresolved", null],
+    ] as const)(
+      "settles a %s setup failure with the available cost evidence",
+      async (_, error, state, units) => {
+        vi.spyOn(voice, "voiceProviderFor").mockResolvedValue(
+          Object.assign(createVoiceProvider("openai"), {
+            converse: vi.fn().mockRejectedValue(error),
+          }),
+        );
+        await runAsTenant(actor, async () => {
+          const previous = await db.prisma.speechCost.findMany({
+            where: { userId: actor.userId },
+            select: { id: true },
+          });
+          await expect(converseWithBot(deps, { actor }, input(), vi.fn()).next()).rejects.toBe(
+            error,
+          );
+          const rows = await db.prisma.speechCost.findMany({
+            where: { userId: actor.userId, id: { notIn: previous.map((row) => row.id) } },
+          });
+          expect(rows).toHaveLength(1);
+          expect(rows[0]).toMatchObject({ state, units });
+          if (units === 0) expect(rows[0]?.accountedMicros).toBe(0n);
+        });
+      },
+    );
+
+    it("closes before delegation after model or memory consent is withdrawn", async () => {
+      await runAsTenant(actor, async () => {
+        const initial = await aiConsent.aiConsentStatus(deps, actor, {
+          botId,
+          uses: ["voice", "model", "memory"],
+        });
+        const recipient = aiRecipient({ provider: "openai", use: "model" })!;
+        vi.spyOn(aiConsent, "aiConsentStatus")
+          .mockResolvedValueOnce(initial)
+          .mockResolvedValue({
+            ...initial,
+            recipients: [{ ...recipient, optional: false, allowed: false }],
+          });
+        const session: VoiceConversation = {
+          sessionId: "revoked",
+          answerSdp: "answer",
+          close: vi.fn(async () => {}),
+          finalSeconds: () => 1,
+          respond: vi.fn(),
+          events: (async function* () {
+            yield { type: "delegation", id: "revoked", offsetMs: 10 } as const;
+          })(),
+        };
+        vi.spyOn(voice, "voiceProviderFor").mockResolvedValue(
+          Object.assign(createVoiceProvider("openai"), { converse: async () => session }),
+        );
+        const send = vi.fn();
+        const stream = converseWithBot(deps, { actor }, input(), send);
+        expect((await stream.next()).value).toMatchObject({ type: "connected" });
+        await expect(stream.next()).rejects.toMatchObject({ code: "FORBIDDEN" });
+        expect(send).not.toHaveBeenCalled();
+        expect(session.close).toHaveBeenCalledOnce();
+      });
+    });
+
+    it("includes quiet time in the final persisted duration", async () => {
+      await runAsTenant(actor, async () => {
+        let now = 100000;
+        vi.spyOn(Date, "now").mockImplementation(() => now);
+        const session: VoiceConversation = {
+          sessionId: "quiet",
+          answerSdp: "answer",
+          close: vi.fn(async () => {}),
+          finalSeconds: () => 10,
+          respond: vi.fn(),
+          events: (async function* () {
+            yield {
+              type: "transcript",
+              id: "quiet",
+              role: "user",
+              text: "Hello",
+              startMs: 0,
+              endMs: 10,
+            } as const;
+            now += 10000;
+            yield { type: "closed" } as const;
+          })(),
+        };
+        vi.spyOn(voice, "voiceProviderFor").mockResolvedValue(
+          Object.assign(createVoiceProvider("openai"), { converse: async () => session }),
+        );
+        for await (const _event of converseWithBot(deps, { actor }, input(), vi.fn())) {
+        }
+        const marker = await db.prisma.message.findFirst({
+          where: { threadId, clientNonce: { endsWith: ":marker" } },
+          orderBy: { seq: "desc" },
+        });
+        expect(marker?.blocks).toMatchObject([{ durationSeconds: 10 }]);
       });
     });
   },

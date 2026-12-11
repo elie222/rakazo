@@ -17,7 +17,7 @@ import {
   VoiceProviderUnavailableError,
   voiceCatalogEntry,
 } from "@rakazo/adapters";
-import type { Actor, SettingsScope, VoiceCredential, VoiceStatus } from "@rakazo/contracts";
+import type { Actor, SettingsScope, VoiceCredential } from "@rakazo/contracts";
 import {
   AI_CONSENT_REQUIRED,
   ConnectionSetupError,
@@ -104,18 +104,6 @@ export function voiceContext(
 }
 
 export const catalogEntry = voiceCatalogEntry;
-
-export function toVoiceStatus(cred: { provider: string; voiceId: string } | null): VoiceStatus {
-  const entry = cred ? catalogEntry(cred.provider) : undefined;
-  return {
-    configured: Boolean(cred),
-    ready: Boolean(cred?.voiceId),
-    transcribe: Boolean(entry?.transcribe && cred),
-    provider: cred?.provider ?? null,
-    ...(entry?.conversationModel ? { conversationModel: entry.conversationModel } : {}),
-    voiceId: cred?.voiceId ?? "",
-  };
-}
 
 export function toVoiceCredential(row: {
   id: string;
@@ -270,26 +258,7 @@ export async function includedVoice(
   };
 }
 
-/** Status must not decrypt a user's saved connection just to advertise capabilities. */
-export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?: SettingsScope) {
-  const cred = await findDefaultVoiceCredential(deps.prisma, actor, scope);
-  if (cred) return toVoiceStatus(cred);
-  const included = await includedVoice(deps, actor, scope);
-  if (!included || (!included.synthesize && !included.transcribe && !included.conversation))
-    return toVoiceStatus(null);
-  const status = toVoiceStatus({
-    provider: included.deployment.provider,
-    voiceId: included.deployment.voiceId,
-  });
-  return {
-    ...status,
-    conversationModel: included.conversation
-      ? included.deployment.pricing.conversation?.model
-      : undefined,
-    ready: status.ready && included.synthesize,
-    transcribe: status.transcribe && included.transcribe,
-  };
-}
+export { effectiveVoiceStatus, toVoiceStatus } from "./voice-status.js";
 
 export async function loadDefaultVoiceCredential(
   deps: VoiceDeps,

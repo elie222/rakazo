@@ -45,7 +45,7 @@ export function conversationalCall(
           fail(new Error(t`The voice connection was lost. Call again to reconnect.`));
       };
       for (const track of stream.getTracks()) pc.addTrack(track, stream);
-      const channel = pc.createDataChannel("oai-events");
+      const channel = pc.createDataChannel("voice-events");
       return {
         async offer() {
           const offer = await pc.createOffer();
@@ -70,7 +70,9 @@ export function conversationalCall(
     },
     connect: async function* (offerSdp, signal) {
       const events = await rpc.threads.converse({ ...input, offerSdp }, { signal });
-      yield* events;
+      for await (const event of events) {
+        if (event.type !== "ready") yield event;
+      }
     },
     event,
     error,

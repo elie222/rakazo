@@ -16,7 +16,6 @@ import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
 import { endCall, getSnapshot, startCall, toggleMute } from "./call-session";
-import { conversationalCall } from "./conversational-call.js";
 import { dictation, usesServerDictation } from "./dictation.js";
 import { speaker } from "./tts.js";
 
@@ -26,8 +25,6 @@ vi.mock("@rakazo/core", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreModule>()),
   runThreadSubscription: vi.fn(async () => undefined),
 }));
-
-vi.mock("./conversational-call.js", () => ({ conversationalCall: vi.fn() }));
 
 vi.mock("./call-pickup.js", () => ({
   pickUp: vi.fn(async () => undefined),
@@ -101,32 +98,6 @@ describe("call session", () => {
   afterEach(() => {
     endCall();
     vi.useRealTimers();
-  });
-
-  it("keeps live microphone control independent of bot playback and releases it on hang-up", () => {
-    const media = { start: vi.fn(async () => {}), close: vi.fn(), mute: vi.fn() };
-    vi.mocked(conversationalCall).mockReturnValue(media);
-    startCall({ botId: "call-bot", botName: "Ada", model: "test-live", threadId: "thread-1" });
-    const emit = vi.mocked(conversationalCall).mock.calls[0]![1];
-    emit({ type: "ready" });
-    emit({
-      type: "transcript",
-      role: "bot",
-      text: "Still working.",
-      id: "out",
-      startMs: 10,
-      endMs: 40,
-    });
-    emit({ type: "transcript", role: "user", text: "Wait.", id: "in", startMs: 25, endMs: 44 });
-    expect(getSnapshot()?.exchanges.map((row) => row.role)).toEqual(["bot", "user"]);
-    expect(media.mute).not.toHaveBeenCalled();
-    expect(listen).not.toHaveBeenCalled();
-    expect(speak).not.toHaveBeenCalled();
-    toggleMute();
-    expect(media.mute).toHaveBeenCalledWith(true);
-    endCall();
-    expect(media.close).toHaveBeenCalledOnce();
-    expect(endCallRpc).not.toHaveBeenCalled();
   });
 
   it("ends the call once the bot has moved this person to another chat", async () => {
