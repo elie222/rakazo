@@ -398,6 +398,7 @@ describe("mobile app config", () => {
       "https://[::ffff:127.0.0.1]",
       "https://0.0.0.0:3100",
       "https://[::]:3100",
+      "https://[::ffff:0.0.0.0]",
     ])("rejects loopback API URL %s for device builds", (url) => {
       vi.stubEnv("EXPO_PUBLIC_API_URL", url);
       expect(() => appConfig(context(config))).toThrow("localhost or a loopback address");

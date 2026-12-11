@@ -181,7 +181,8 @@ function assertDeviceApiUrl(rawApiUrl: string | undefined, releaseContext: strin
     isLoopbackHost(host) ||
     isLoopbackAddress(parsed.hostname) ||
     host === "0.0.0.0" ||
-    host === "::"
+    host === "::" ||
+    host === "::ffff:0:0"
   ) {
     throw new Error(
       "EXPO_PUBLIC_API_URL must not target localhost or a loopback address for physical-device builds.",
