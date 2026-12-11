@@ -199,6 +199,10 @@ async function deliver(config: Config, text: Text) {
   // A text that could approve a payment, a new device or a reset is left to the person: its code
   // never leaves the device.
   if (read.sensitive) return console.log(`text from ${text.sender}: kept for you to read`);
+  // The server types a site-bound code only on the text's own host, so one for a page embedded
+  // from another host stays on the device.
+  if (read.method === "origin_bound" && (read.iframeHost ?? read.boundHost) !== read.boundHost)
+    return console.log(`text from ${text.sender}: for an embedded page, kept for you to type`);
   if (enabled === false) return console.log(`text from ${text.sender}: texted codes are off`);
   const card = cardFor(windows, text, read);
   if (!card) {

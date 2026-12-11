@@ -193,6 +193,21 @@ describe("the example relay serving", () => {
     expect(await relay.delivered).toMatchObject({ cardId: "card-1", method: "origin_bound" });
   }, 20_000);
 
+  it("keeps a site-bound code for a page embedded from another host", async () => {
+    const relay = await serving([
+      card("card-1", "https://login.example.test", -MINUTE, 10 * MINUTE),
+    ]);
+    relay.release();
+    relay.text(
+      ["Your code is 482913", "", "@login.example.test #482913 @widgets.example.test"].join("\n"),
+    );
+    await vi.waitFor(() => expect(relay.output()).toContain("for an embedded page"), {
+      timeout: 10_000,
+    });
+    relay.text(["Your code is 625841", "", "@login.example.test #625841"].join("\n"));
+    expect(await relay.delivered).toMatchObject({ cardId: "card-1", code: "625841" });
+  }, 20_000);
+
   it("sends a code for a card that opened just after the text on this device's slower clock", async () => {
     const relay = await serving([
       card("card-1", "https://login.example.test", MINUTE, 11 * MINUTE),
