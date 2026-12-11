@@ -116,6 +116,14 @@ describe("web provider conformance", () => {
       response: { code: 0, data: { results: [{ ...source, highlight: snippet }] } },
     },
     {
+      provider: "searchapi",
+      url: "https://www.searchapi.io/api/v1/search?engine=google&q=q&num=3",
+      keyHeader: "Authorization",
+      keyValue: "Bearer synthetic-key",
+      body: undefined,
+      response: { organic_results: [{ title: source.title, link: source.url, snippet }] },
+    },
+    {
       provider: "searxng",
       url: "http://searxng.test/search?q=q&format=json",
       keyHeader: undefined,
@@ -130,6 +138,7 @@ describe("web provider conformance", () => {
       if (request.url === source.url) {
         expect(request.headers.has("x-subscription-token")).toBe(false);
         expect(request.headers.has("x-api-key")).toBe(false);
+        expect(request.headers.has("authorization")).toBe(false);
         return new Response("<html><title>Page</title><body>Useful page text</body></html>", {
           headers: { "Content-Type": "text/html" },
         });
@@ -137,7 +146,9 @@ describe("web provider conformance", () => {
       expect(request.url).toBe(fixture.url);
       expect(request.redirect).toBe("error");
       if (fixture.keyHeader) {
-        expect(request.headers.get(fixture.keyHeader)).toBe("synthetic-key");
+        expect(request.headers.get(fixture.keyHeader)).toBe(fixture.keyValue ?? "synthetic-key");
+      }
+      if (fixture.body) {
         expect(await request.json()).toEqual(fixture.body);
       } else {
         expect(request.method).toBe("GET");
@@ -153,6 +164,15 @@ describe("web provider conformance", () => {
     expect(await provider.search({ query: "q", maxResults: 3 }, ctx)).toEqual([
       { ...source, snippet },
     ]);
+  });
+
+  it("returns no hits when SearchApi answers 200 without organic_results", async () => {
+    vi.stubEnv("WEB_SEARCH_API_KEY", "synthetic-key");
+    const provider = createWebProvider("searchapi", {
+      fetch: async () => Response.json({ error: "Google didn't return any results." }),
+      resolveHostname: publicResolver,
+    });
+    expect(await provider.search({ query: "q", maxResults: 3 }, ctx)).toEqual([]);
   });
 
   it("holds for fake (offline)", async () => {
