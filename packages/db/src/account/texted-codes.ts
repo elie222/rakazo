@@ -49,15 +49,21 @@ export async function watchCodeCards(realtime: RealtimeFanout | undefined, userI
 
 /**
  * Whether the person started this run themselves: a chat message from them, or a follow-up of
- * one. Anything a schedule, another bot, a group or an outside message started could be steered
- * by someone else.
+ * one, outside a group. Anything a schedule, another bot, a group or an outside message started
+ * could be steered by someone else.
  */
 export async function startedByPerson(
-  db: Pick<Prisma.TransactionClient, "message">,
-  run: { trigger: string; userId: string; sourceMessageId: string | null },
+  db: Pick<Prisma.TransactionClient, "message" | "thread">,
+  run: { trigger: string; userId: string; sourceMessageId: string | null; threadId: string },
 ): Promise<boolean> {
+  if (run.trigger !== "user" && run.trigger !== "follow_up") return false;
+  const thread = await db.thread.findFirst({
+    where: { id: run.threadId },
+    select: { groupId: true },
+  });
+  if (!thread || thread.groupId) return false;
   if (run.trigger === "user") return true;
-  if (run.trigger !== "follow_up" || !run.sourceMessageId) return false;
+  if (!run.sourceMessageId) return false;
   const source = await db.message.findFirst({
     where: { id: run.sourceMessageId },
     select: { role: true, authorUserId: true },

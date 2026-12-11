@@ -1175,6 +1175,17 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       status: "refused",
       reason: "trigger",
     });
+
+    // So does a run the person's message started in a group chat, even in a Space of their own.
+    const grouped = await codeCard(ada);
+    const group = await system.chatGroup.create({
+      data: { spaceId: ada.spaceId, userId: ada.userId, name: "Crew" },
+    });
+    await system.thread.update({
+      where: { id: grouped.thread.id },
+      data: { botId: null, groupId: group.id },
+    });
+    expect(await post(relay, grouped)).toMatchObject({ status: "refused", reason: "trigger" });
   });
 
   it("reads texts from the moment the login was typed, before the call's own clicks", async () => {

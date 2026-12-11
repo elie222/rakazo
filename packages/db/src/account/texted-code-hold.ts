@@ -23,6 +23,7 @@ export async function holdComputerForCodeCard(
     | "run"
     | "message"
     | "spaceMember"
+    | "thread"
   >,
   run: { id: string; userId: string },
   origin: string,
@@ -40,7 +41,7 @@ export async function holdComputerForCodeCard(
   if (!hasLab(resolveLabs(user?.labs, options.deploymentLabs), "texted_codes")) return;
   const started = await tx.run.findUnique({
     where: { id: run.id },
-    select: { trigger: true, userId: true, sourceMessageId: true, spaceId: true },
+    select: { trigger: true, userId: true, sourceMessageId: true, spaceId: true, threadId: true },
   });
   if (!started || !(await startedByPerson(tx, started))) return;
   if (await spaceIsShared(tx, started.spaceId)) return;

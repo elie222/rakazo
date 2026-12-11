@@ -126,6 +126,7 @@ export async function checkCard(
           status: true,
           trigger: true,
           sourceMessageId: true,
+          threadId: true,
         },
       })
     : null;
