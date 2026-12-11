@@ -7,11 +7,12 @@ import { summarizeOnboardingChecklist } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect, usePathname } from "expo-router";
+import { useFocusEffect, useGlobalSearchParams, usePathname } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
+import { currentApiBase } from "../../lib/api/api";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { hapticSelection } from "../../lib/native/haptics";
 import { native, useThemedStyles } from "../../lib/native/native";
@@ -32,39 +33,50 @@ type ChecklistPrefs = {
 type StoredChecklistMap = Record<string, ChecklistPrefs>;
 
 let saving: Promise<void> = Promise.resolve();
+let loading: Promise<StoredChecklistMap> | null = null;
 let memoryMap: StoredChecklistMap = {};
 let memoryLoaded = false;
 
-async function loadChecklistMap(): Promise<StoredChecklistMap> {
-  await saving;
-  try {
-    const raw = await SecureStore.getItemAsync(STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const map: StoredChecklistMap = {};
-    // Support legacy single-account shape `{ userId, dismissed, expanded }`.
-    const legacy = parsed as Partial<{ userId: unknown; dismissed: unknown; expanded: unknown }>;
-    if (typeof legacy.userId === "string") {
-      map[legacy.userId] = {
-        dismissed: Boolean(legacy.dismissed),
-        expanded: Boolean(legacy.expanded),
-      };
+function prefsKey(userId: string): string {
+  return `${currentApiBase()}\n${userId}`;
+}
+
+function loadChecklistMap(): Promise<StoredChecklistMap> {
+  if (loading) return loading;
+  loading = (async () => {
+    await saving;
+    try {
+      const raw = await SecureStore.getItemAsync(STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+      const map: StoredChecklistMap = {};
+      // Support legacy single-account shape `{ userId, dismissed, expanded }`.
+      const legacy = parsed as Partial<{ userId: unknown; dismissed: unknown; expanded: unknown }>;
+      if (typeof legacy.userId === "string") {
+        map[legacy.userId] = {
+          dismissed: Boolean(legacy.dismissed),
+          expanded: Boolean(legacy.expanded),
+        };
+        return map;
+      }
+      for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!value || typeof value !== "object") continue;
+        const entry = value as Partial<ChecklistPrefs>;
+        map[id] = { dismissed: Boolean(entry.dismissed), expanded: Boolean(entry.expanded) };
+      }
       return map;
+    } catch {
+      return {};
+    } finally {
+      loading = null;
     }
-    for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (!value || typeof value !== "object") continue;
-      const entry = value as Partial<ChecklistPrefs>;
-      map[id] = { dismissed: Boolean(entry.dismissed), expanded: Boolean(entry.expanded) };
-    }
-    return map;
-  } catch {
-    return {};
-  }
+  })();
+  return loading;
 }
 
 function saveChecklistPrefs(userId: string, prefs: ChecklistPrefs): StoredChecklistMap {
-  memoryMap = { ...memoryMap, [userId]: prefs };
+  memoryMap = { ...memoryMap, [prefsKey(userId)]: prefs };
   memoryLoaded = true;
   const value = JSON.stringify(memoryMap);
   saving = saving.then(() =>
@@ -78,6 +90,7 @@ type OnboardingChecklistState = {
   data: OnboardingChecklistData | undefined;
   expanded: boolean;
   layoutKey: string | undefined;
+  refresh: () => Promise<void>;
   toggleExpanded: () => void;
   dismiss: () => void;
 };
@@ -85,11 +98,9 @@ type OnboardingChecklistState = {
 export function useOnboardingChecklist({
   userId,
   enabled,
-  refreshNonce = 0,
 }: {
   userId: string | undefined;
   enabled: boolean;
-  refreshNonce?: number;
 }): OnboardingChecklistState {
   const [prefsMap, setPrefsMap] = useState<StoredChecklistMap>(() => memoryMap);
   const [loaded, setLoaded] = useState(() => memoryLoaded);
@@ -98,10 +109,11 @@ export function useOnboardingChecklist({
     if (memoryLoaded) return;
     let active = true;
     void loadChecklistMap().then((map) => {
-      memoryMap = map;
+      // Preserve any preference saved while the initial read was in flight.
+      memoryMap = { ...map, ...memoryMap };
       memoryLoaded = true;
       if (!active) return;
-      setPrefsMap(map);
+      setPrefsMap(memoryMap);
       setLoaded(true);
     });
     return () => {
@@ -109,7 +121,7 @@ export function useOnboardingChecklist({
     };
   }, []);
 
-  const userPrefs = userId ? prefsMap[userId] : undefined;
+  const userPrefs = userId ? (prefsMap[prefsKey(userId)] ?? prefsMap[userId]) : undefined;
   const dismissed = Boolean(userPrefs?.dismissed);
   const expanded = Boolean(userPrefs?.expanded);
   const queryEnabled = Boolean(userId && enabled && loaded && !dismissed);
@@ -133,21 +145,23 @@ export function useOnboardingChecklist({
     }, [queryEnabled, refetch]),
   );
 
-  // In split view the inbox stays mounted beside the active route, so route changes
-  // in the adjacent pane also refresh checklist progress.
+  // In split view the inbox stays mounted beside the active route, so route or bot
+  // switches in the adjacent pane also refresh checklist progress.
   const pathname = usePathname();
-  const previousPathname = useRef(pathname);
+  const { botId } = useGlobalSearchParams<{ botId?: string }>();
+  const routeKey = `${pathname}:${typeof botId === "string" ? botId : ""}`;
+  const previousRouteKey = useRef(routeKey);
   useEffect(() => {
-    if (previousPathname.current !== pathname) {
-      previousPathname.current = pathname;
+    if (previousRouteKey.current !== routeKey) {
+      previousRouteKey.current = routeKey;
       if (queryEnabled) void refetch();
     }
-  }, [pathname, queryEnabled, refetch]);
+  }, [routeKey, queryEnabled, refetch]);
 
-  useEffect(() => {
-    if (!queryEnabled || refreshNonce === 0) return;
-    void refetch();
-  }, [queryEnabled, refreshNonce, refetch]);
+  const refresh = useCallback(async () => {
+    if (!queryEnabled) return;
+    await refetch();
+  }, [queryEnabled, refetch]);
 
   const data = checklist.data;
   const visible = Boolean(queryEnabled && data?.eligible && data.steps.length > 0);
@@ -167,7 +181,7 @@ export function useOnboardingChecklist({
     setPrefsMap(saveChecklistPrefs(userId, { dismissed: false, expanded: !expanded }));
   }, [userId, expanded]);
 
-  return { visible, data, expanded, layoutKey, toggleExpanded, dismiss };
+  return { visible, data, expanded, layoutKey, refresh, toggleExpanded, dismiss };
 }
 
 export function OnboardingChecklist({

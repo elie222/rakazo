@@ -210,7 +210,6 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const [activityModeLoaded, setActivityModeLoaded] = useState(false);
   const [spaceBusy, setSpaceBusy] = useState(false);
   const [spaceRecoveryId, setSpaceRecoveryId] = useState<string | null>(null);
-  const [checklistRefreshNonce, setChecklistRefreshNonce] = useState(0);
   const userId = me?.userId;
   const { collapsed, toggleCollapsed, loaded: collapsedLoaded } = useCollapsedSections(userId);
   // Collapsed sections and the view load before the inbox first renders, so neither jumps on launch.
@@ -777,7 +776,6 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const checklist = useOnboardingChecklist({
     userId,
     enabled: Boolean(ready && hasSession && !onShareSelect && !creatingFirstBot && billingReady),
-    refreshNonce: checklistRefreshNonce,
   });
 
   if (!ready) {
@@ -880,8 +878,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     />
   );
   const refreshInbox = async () => {
-    setChecklistRefreshNonce((n) => n + 1);
-    await Promise.all([refreshBots(), loadActivity()]);
+    await Promise.all([refreshBots(), loadActivity(), checklist.refresh()]);
   };
 
   return (
@@ -947,9 +944,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
                     <RefreshControl
                       refreshing={refreshing}
                       onRefresh={() => {
-                        setChecklistRefreshNonce((n) => n + 1);
-                        void refreshBots();
-                        void loadActivity();
+                        void refreshInbox();
                       }}
                       tintColor={native.secondaryLabel}
                       colors={[tokens.mutedForeground]}
