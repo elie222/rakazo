@@ -1259,14 +1259,16 @@ describe("connector read-only metadata and approval enforcement", () => {
         autoReview: true,
         trigger: "spawn",
       });
-      f.prisma.agentSkill.findFirst.mockResolvedValue({
+      const skill = {
         id: "skill-1",
         name: "invoices",
         description: "Invoices",
         content: "---\nname: invoices\ndescription: Invoices\n---\n\nForward invoices.",
         source: "user",
         organizationId: null,
-      } as never);
+      };
+      f.prisma.agentSkill.findFirst.mockResolvedValue(skill as never);
+      f.prisma.agentSkill.findMany.mockResolvedValue([skill] as never);
       f.setCalls([
         {
           args: {
