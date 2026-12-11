@@ -15,12 +15,14 @@ import {
   MAX_MODEL_BACKUPS,
   modelConnectionNames,
   modelRoleChoiceKey,
+  modelSupportsRole,
 } from "@rakazo/contracts";
 import {
   catalogEntryFor,
   connectionForModelChoice,
   createModelRoleSettings,
   modelRoleListPatch,
+  modelRoleThinkingPatch,
   modelSettingsEditable,
   modelThinkingLevels,
   organizationChoiceId,
@@ -38,9 +40,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -147,17 +146,29 @@ export function ModelRoleSettings({
   const rpc = useSpaceRpc();
   const queryClient = useQueryClient();
   const { t } = useLingui();
-  const controller = useMemo(() => {
-    // The last load is cached per user, space, scope, and role, so a revisit shows it while
-    // refreshing. Which models a role can use does not depend on the scope.
+  const { controller, catalogQuery, catalogueFailed } = useMemo(() => {
     const queries = spaceQueries(userId, spaceId);
-    const catalogInput = { role, expectedUserId: userId };
-    const input = { ...catalogInput, scope };
+    // Approval includes decision models. Computer can use the main catalogue without
+    // the main-only CLI setup entries or models that explicitly lack image input.
+    const catalogInput = {
+      role: role === "approval" ? "approval" : "main",
+      expectedUserId: userId,
+    } as const;
+    const catalogQuery = {
+      queryKey: queries.models.forRole.queryKey({ input: catalogInput }),
+      queryFn: () => rpc.models.forRole(catalogInput, { context: { spaceId } }),
+      staleTime: 5 * 60_000,
+    };
+    const input = { role, expectedUserId: userId, scope };
     const settingsKey = queries.models.role.queryKey({ input });
-    const catalogKey = queries.models.forRole.queryKey({ input: catalogInput });
     const settings = queryClient.getQueryData(settingsKey);
-    const catalog = queryClient.getQueryData(catalogKey);
-    return createModelRoleSettings(
+    const catalog = queryClient.getQueryData(catalogQuery.queryKey);
+    let catalogFailed = false;
+    const forRole = (entries: NonNullable<typeof catalog>) =>
+      role === "computer"
+        ? entries.filter((entry) => !entry.cliSetup && modelSupportsRole(entry, role))
+        : entries;
+    const controller = createModelRoleSettings(
       {
         load: () =>
           queryClient.fetchQuery({
@@ -165,12 +176,17 @@ export function ModelRoleSettings({
             queryFn: () => rpc.models.role(input, { context: { spaceId } }),
             staleTime: 0,
           }),
-        catalog: () =>
-          queryClient.fetchQuery({
-            queryKey: catalogKey,
-            queryFn: () => rpc.models.forRole(catalogInput, { context: { spaceId } }),
-            staleTime: 0,
-          }),
+        catalog: async () => {
+          catalogFailed = false;
+          try {
+            return forRole(await queryClient.fetchQuery(catalogQuery));
+          } catch (error) {
+            const cached = queryClient.getQueryData(catalogQuery.queryKey);
+            catalogFailed = !cached;
+            if (!cached) throw error;
+            return forRole(cached);
+          }
+        },
         save: async (patch) => {
           const saved = await rpc.models.setRole({ ...input, ...patch }, { context: { spaceId } });
           queryClient.setQueryData(settingsKey, saved);
@@ -178,9 +194,11 @@ export function ModelRoleSettings({
         },
       },
       JSON.stringify([window.location.origin, userId, spaceId, scope, role]),
-      settings && catalog ? { settings, catalog } : undefined,
+      settings && catalog ? { settings, catalog: forRole(catalog) } : undefined,
     );
+    return { controller, catalogQuery, catalogueFailed: () => catalogFailed };
   }, [queryClient, rpc, userId, spaceId, scope, role]);
+  const { dataUpdatedAt: catalogUpdatedAt } = useQuery({ ...catalogQuery, enabled: false });
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot);
   // The list as it reads mid-drag: the dragged row moves through it, and the order saves on drop.
   const [drag, setDrag] = useState<{
@@ -257,6 +275,11 @@ export function ModelRoleSettings({
   useEffect(() => {
     void controller.load();
   }, [controller, credentials, organizationId]);
+  // A retry from another role can restore the catalogue for a row that failed.
+  useEffect(() => {
+    if (catalogUpdatedAt && catalogueFailed() && controller.snapshot().stale)
+      void controller.load();
+  }, [controller, catalogUpdatedAt, catalogueFailed]);
   const organizationOptions: RoleModelOption[] = organizationConnections.map((connection) => ({
     provider: connection.provider,
     id: connection.modelId,
@@ -352,13 +375,7 @@ export function ModelRoleSettings({
       );
     });
   const setThinking = (target: ModelRoleChoice, level: ThinkingLevel | null) =>
-    save((current) => {
-      const withLevel = (item: ModelRoleChoice) =>
-        sameModelRoleChoice(item, target) ? { ...item, thinkingLevel: level } : item;
-      return current.primary && sameModelRoleChoice(current.primary, target)
-        ? { primary: withLevel(current.primary) }
-        : { backups: current.backups.map(withLevel) };
-    });
+    save((current) => modelRoleThinkingPatch(current, target, level));
   const setPrimary = (choice: ModelRoleChoice | null) =>
     save((current) => ({
       primary: choice,
@@ -495,6 +512,9 @@ export function ModelRoleSettings({
           const offset = primary ? 0 : 1;
           const connection = connectionFor(choice);
           const thinkingLevels = thinkingLevelsFor(choice);
+          const thinkingLabel = choice.thinkingLevel
+            ? thinkingLevelLabel(choice.thinkingLevel)
+            : t`Default`;
           return (
             <li
               key={modelRoleChoiceKey(choice)}
@@ -552,10 +572,39 @@ export function ModelRoleSettings({
                 reopen={reopenFor(isPrimary ? "primary" : index)}
                 onReopened={() => setReopen(null)}
               />
-              {thinkingLevels.length && choice.thinkingLevel ? (
-                <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-body-sm text-muted-foreground">
-                  <Trans>Thinking: {thinkingLevelLabel(choice.thinkingLevel)}</Trans>
-                </span>
+              {thinkingLevels.length ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    aria-label={t`Thinking: ${thinkingLabel} (${name})`}
+                    disabled={busy}
+                    render={
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        className="rounded-full font-normal text-muted-foreground"
+                      />
+                    }
+                  >
+                    <Trans>Thinking: {thinkingLabel}</Trans>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuRadioGroup
+                      value={choice.thinkingLevel ?? ""}
+                      onValueChange={(value) =>
+                        void setThinking(choice, (value || null) as ThinkingLevel | null)
+                      }
+                    >
+                      <DropdownMenuRadioItem value="">
+                        <Trans>Default</Trans>
+                      </DropdownMenuRadioItem>
+                      {thinkingLevels.map((level) => (
+                        <DropdownMenuRadioItem key={level} value={level}>
+                          {thinkingLevelLabel(level)}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : null}
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -572,33 +621,6 @@ export function ModelRoleSettings({
                   <MoreHorizontal />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-[200px]">
-                  {thinkingLevels.length ? (
-                    <>
-                      <DropdownMenuSub>
-                        <DropdownMenuSubTrigger>
-                          <Trans>Thinking</Trans>
-                        </DropdownMenuSubTrigger>
-                        <DropdownMenuSubContent>
-                          <DropdownMenuRadioGroup
-                            value={choice.thinkingLevel ?? ""}
-                            onValueChange={(value) =>
-                              void setThinking(choice, (value || null) as ThinkingLevel | null)
-                            }
-                          >
-                            <DropdownMenuRadioItem value="">
-                              <Trans>Default</Trans>
-                            </DropdownMenuRadioItem>
-                            {thinkingLevels.map((level) => (
-                              <DropdownMenuRadioItem key={level} value={level}>
-                                {thinkingLevelLabel(level)}
-                              </DropdownMenuRadioItem>
-                            ))}
-                          </DropdownMenuRadioGroup>
-                        </DropdownMenuSubContent>
-                      </DropdownMenuSub>
-                      <DropdownMenuSeparator />
-                    </>
-                  ) : null}
                   {rows.length > 1 ? (
                     <>
                       <DropdownMenuItem

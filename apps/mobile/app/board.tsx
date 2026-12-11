@@ -4,6 +4,7 @@ import { TICKET_LIST_SCOPES, ticketInScope } from "@rakazo/contracts";
 import { useIsFocused } from "expo-router";
 import { useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
+import { AskBotButton } from "../components/bots/ask-bot-button";
 import {
   HeaderAddButtonFallback,
   HeaderFilterMenuFallback,
@@ -134,6 +135,12 @@ export default function BoardScreen() {
                 : { label: t`Show all tickets`, onPress: () => setScope("board") }
             }
           >
+            {scope === "board" ? (
+              <AskBotButton
+                conversationMode="shared"
+                prompt={t`Create a ticket on the board for `}
+              />
+            ) : null}
             <NativeActionButton
               label={t`Refresh`}
               busy={refreshingEmpty}

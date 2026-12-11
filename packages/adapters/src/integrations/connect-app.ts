@@ -39,7 +39,8 @@ function normalizeEndpoint(url: string | null | undefined): string | null {
 
 /**
  * Fixed-URL built-in MCP presets as catalog entries, marked connected when the user (or their
- * organization) already has an active install or signed-in MCP server at that endpoint.
+ * organization) already has an install or MCP server at that endpoint with a saved credential
+ * (any saved one for a preset that needs no credential).
  */
 export async function mcpPresetCatalogItems(
   prisma: Pick<PrismaClient, "capabilityInstall" | "mcpServer">,
@@ -54,35 +55,25 @@ export async function mcpPresetCatalogItems(
   const [installs, servers] = await Promise.all([
     prisma.capabilityInstall.findMany({
       where: { ...where, kind: "mcp" },
-      select: { source: true },
+      select: { source: true, secretId: true },
     }),
     prisma.mcpServer.findMany({
       where: { ...where, enabled: true, endpoint: { not: null } },
       select: { endpoint: true, secretId: true },
     }),
   ]);
-  const installUrls = new Set(
-    installs
-      .map((row) => normalizeEndpoint(row.source))
-      .filter((url): url is string => url !== null),
-  );
-  const serverUrls = new Set(
-    servers
-      .map((row) => normalizeEndpoint(row.endpoint))
-      .filter((url): url is string => url !== null),
-  );
-  const signedInServerUrls = new Set(
-    servers
-      .filter((row) => Boolean(row.secretId))
-      .map((row) => normalizeEndpoint(row.endpoint))
-      .filter((url): url is string => url !== null),
-  );
+  const saved = [
+    ...installs.map((row) => ({ url: normalizeEndpoint(row.source), secretId: row.secretId })),
+    ...servers.map((row) => ({ url: normalizeEndpoint(row.endpoint), secretId: row.secretId })),
+  ];
+  const urls = (rows: typeof saved) =>
+    new Set(rows.map((row) => row.url).filter((url): url is string => url !== null));
+  const savedUrls = urls(saved);
+  const credentialedUrls = urls(saved.filter((row) => Boolean(row.secretId)));
   return fixedPresets.map((preset) => {
     const normalized = normalizeEndpoint(preset.url);
     const connected =
-      normalized !== null &&
-      (installUrls.has(normalized) ||
-        (preset.signIn ? signedInServerUrls.has(normalized) : serverUrls.has(normalized)));
+      normalized !== null && (preset.noAuth ? savedUrls : credentialedUrls).has(normalized);
     return mcpPresetCatalogItem(preset, connected);
   });
 }

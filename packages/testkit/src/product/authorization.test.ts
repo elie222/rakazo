@@ -702,6 +702,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["agentSkills/remove", { skillId: "missing-skill" }],
       ["capabilities/list"],
       ["capabilities/sourcePresets"],
+      ["capabilities/deviceFlow/begin", { presetId: "github" }],
+      ["capabilities/deviceFlow/poll", { sessionToken: "invalid" }],
       ["capabilities/install", capabilityInput("Unauthenticated")],
       ["capabilities/remove", { id: "missing-capability" }],
       ["capabilities/catalogSearch"],

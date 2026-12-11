@@ -5,6 +5,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "../database/transaction-retry.js";
+import { resolveMarkReadAdvance } from "./read-advance.js";
 
 /**
  * Each member of a Space has their own state for each chat there (`thread_reads`): how far they
@@ -155,12 +156,21 @@ export async function clearThreadReads(
 }
 
 /**
- * Marks the chat read up to its latest message for one person. Returns the seq they had read up
- * to before, or null when the chat wasn't unread for them or nothing new arrived; the first
- * answer of a visit places the "New" divider. The thread row is held so a message cannot land
- * between reading the latest seq and writing it.
+ * Marks the chat read up to the client's displayed sequence (or the latest
+ * message when no cap is given) for one person. Returns the seq they had read up
+ * to before, or null when the chat wasn't unread for them or nothing new arrived;
+ * the first answer of a visit places the "New" divider. The thread row is held so
+ * a message cannot land between reading the latest seq and writing it.
+ *
+ * `displayedSeq` caps the advance so a cached transcript behind the server cannot
+ * acknowledge messages the user has not seen yet (rakazo#8449). When the cap is
+ * behind the latest sequence the unread flag is retained.
  */
-export function markThreadReadFor(prisma: PrismaClient, reader: Reader): Promise<number | null> {
+export function markThreadReadFor(
+  prisma: PrismaClient,
+  reader: Reader,
+  options: { displayedSeq?: number } = {},
+): Promise<number | null> {
   const { threadId, userId } = reader;
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
@@ -174,18 +184,24 @@ export function markThreadReadFor(prisma: PrismaClient, reader: Reader): Promise
         SELECT unread, "lastReadSeq", "snoozedUntil" <= now() AS woke FROM thread_reads
         WHERE "threadId" = ${threadId} AND "userId" = ${userId}
         FOR UPDATE`;
-      if (!read || (!read.unread && !read.woke && read.lastReadSeq >= latestSeq)) return null;
+      const advance = resolveMarkReadAdvance({
+        latestSeq,
+        read: read ? { unread: read.unread, woke: read.woke, lastReadSeq: read.lastReadSeq } : null,
+        displayedSeq: options.displayedSeq,
+      });
+      if (advance.noop) return advance.unreadAfterSeq;
       await tx.threadRead.update({
         where: { threadId_userId: { threadId, userId } },
-        // Opening a chat that woke from a snooze ends the snooze.
+        // A partial acknowledgement advances the cursor but keeps the unread flag set so the
+        // unseen newer messages still surface. A full read clears it; a snooze wake ends snooze.
         data: {
-          unread: false,
-          lastReadSeq: latestSeq,
-          ...(read.woke ? { snoozedUntil: null } : {}),
+          lastReadSeq: advance.seq,
+          ...(advance.clearUnread ? { unread: false } : {}),
+          ...(read?.woke ? { snoozedUntil: null } : {}),
         },
       });
       // A chat only gets a divider when its unread dot was on, so replies seen live never do.
-      return read.unread && read.lastReadSeq < latestSeq ? read.lastReadSeq : null;
+      return advance.unreadAfterSeq;
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );
 }

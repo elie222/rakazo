@@ -24,6 +24,35 @@ export function signupSurveyAsksTeamSize(use: SignupSurvey["use"]): boolean {
   return use === "work" || use === "both";
 }
 
+const SIGNUP_WALKTHROUGH_STEPS = [
+  "team",
+  "routines",
+  "models",
+  "use",
+  "team-size",
+  "source",
+  "reason",
+] as const;
+
+export type SignupWalkthroughStep = (typeof SIGNUP_WALKTHROUGH_STEPS)[number];
+
+/** Ordered steps for the walkthrough; omits team-size unless work/both is chosen. */
+export function signupWalkthroughSteps(use: SignupSurvey["use"]): SignupWalkthroughStep[] {
+  return SIGNUP_WALKTHROUGH_STEPS.filter(
+    (step) => step !== "team-size" || signupSurveyAsksTeamSize(use),
+  );
+}
+
+/** Resolves a URL step param onto the active walkthrough steps without stranding team-size. */
+export function resolveSignupWalkthroughStep(
+  raw: string | null | undefined,
+  use: SignupSurvey["use"],
+): SignupWalkthroughStep {
+  if (!raw || !(SIGNUP_WALKTHROUGH_STEPS as readonly string[]).includes(raw)) return "team";
+  if (raw === "team-size" && !signupSurveyAsksTeamSize(use)) return "use";
+  return raw as SignupWalkthroughStep;
+}
+
 export type SignupSurveyTeamSize = (typeof SIGNUP_SURVEY_TEAM_SIZES)[number];
 
 export const SIGNUP_SURVEY_TEAM_SIZE_CHOICES = SIGNUP_SURVEY_TEAM_SIZES.map((key) => ({

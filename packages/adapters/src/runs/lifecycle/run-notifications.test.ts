@@ -18,6 +18,7 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   countUnreadInboxChats: async (_: unknown, { userId }: { userId: string }) =>
     userId === "user-1" ? 2 : 5,
   ensureMemberThread: async () => "member-thread",
+  botChatThreadId: async () => "bot-thread",
   memorySuggestionReviewerIds: async () => ["user-1"],
   chatHoldsFor: async (_: unknown, _threadId: string, userIds: string[]) =>
     new Map(
@@ -88,6 +89,7 @@ const message: NotificationMessage = {
 function deps({
   notifyOnFinish = true,
   groupId = null as string | null,
+  externalConversationId = null as string | null,
   publish = vi.fn(async () => undefined),
   members = ["user-1"],
 } = {}) {
@@ -110,7 +112,7 @@ function deps({
       run: {
         findFirst: async () => ({
           bot: { id: "bot-1", name: "Scout", color: "#000000", avatarSet: "", notifyOnFinish },
-          thread: { groupId },
+          thread: { groupId, externalConversationId },
         }),
       },
     },
@@ -169,6 +171,23 @@ describe("notifyRun chat alerts", () => {
     delete (value as { notifications?: unknown }).notifications;
     await notifyRun(value, run, message);
     expect(publish).toHaveBeenCalledOnce();
+  });
+
+  it("omits messageId on pushes for external team-chat threads while keeping it for direct chats", async () => {
+    const direct = deps();
+    await notifyRun(direct.value, run, { ...message, messageId: "msg-1" });
+    expect(direct.send).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: "msg-1" }),
+      expect.anything(),
+    );
+
+    const teamChat = deps({ externalConversationId: "ext-conv-1" });
+    await notifyRun(teamChat.value, run, { ...message, messageId: "msg-2" });
+    const sent = (teamChat.send.mock.calls[0] as unknown[] | undefined)?.[0] as
+      | Record<string, unknown>
+      | undefined;
+    expect(sent).toBeDefined();
+    expect(sent).not.toHaveProperty("messageId");
   });
 });
 

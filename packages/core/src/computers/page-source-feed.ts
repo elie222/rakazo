@@ -14,17 +14,21 @@ const FINAL_ERRORS: ReadonlySet<string> = new Set(["not_connected", "forbidden"]
 export function createPageSourceFeed(now: () => number = Date.now) {
   let failures = 0;
   let stopped = false;
-  let reading = false;
+  let reading = 0;
   let lastAt = 0;
   return {
     /** A read has begun. One the page asked for clears a stop; a tick's does not. */
     begin(askedByPage: boolean) {
       if (askedByPage) stopped = false;
-      reading = true;
+      reading += 1;
       lastAt = now();
     },
+    /** A read was discarded (page left or stopped); release its slot without changing failure state. */
+    cancel() {
+      reading = Math.max(0, reading - 1);
+    },
     end(error?: string) {
-      reading = false;
+      reading = Math.max(0, reading - 1);
       if (error === undefined) {
         failures = 0;
         stopped = false;
@@ -35,7 +39,7 @@ export function createPageSourceFeed(now: () => number = Date.now) {
     },
     /** Whether a tick that arrives now should be read: visible, not read lately, not stopped. */
     acts(everySeconds: number, hidden: boolean) {
-      if (hidden || stopped || reading) return false;
+      if (hidden || stopped || reading > 0) return false;
       const every = everySeconds * 1000;
       const gap = Math.min(every * 2 ** failures, Math.max(every, MAX_BACKOFF_MS));
       return now() - lastAt >= gap * EARLY_TICK;
@@ -64,6 +68,7 @@ export function createPageSourceFollower<Reading extends object>(options: {
 }) {
   const follows = new Map<string, () => void>();
   const feeds = new Map<string, ReturnType<typeof createPageSourceFeed>>();
+  let generation = 0;
   const feedOf = (id: string) => {
     const feed = feeds.get(id) ?? createPageSourceFeed();
     feeds.set(id, feed);
@@ -78,6 +83,7 @@ export function createPageSourceFollower<Reading extends object>(options: {
   return {
     /** Stops following every source; reading afterwards follows again. */
     stop() {
+      generation += 1;
       for (const stop of follows.values()) stop();
       follows.clear();
     },
@@ -89,8 +95,12 @@ export function createPageSourceFollower<Reading extends object>(options: {
       const feed = feedOf(id);
       feed.begin(true);
       const reading = read(id);
-      void reading.then((result) => feed.end(errorOf(result)));
+      void reading.then(
+        (result) => feed.end(errorOf(result)),
+        () => feed.end("failed"),
+      );
       if (push && !follows.has(id)) {
+        const followGeneration = generation;
         follows.set(
           id,
           options.follow(
@@ -99,10 +109,23 @@ export function createPageSourceFollower<Reading extends object>(options: {
               if (frame.type !== "tick" || !options.current()) return;
               if (!feed.acts(frame.everySeconds ?? 60, options.hidden())) return;
               feed.begin(false);
-              void read(id).then((result) => {
-                feed.end(errorOf(result));
-                push(result);
-              });
+              void options.read(id).then(
+                (result) => {
+                  if (!options.current() || generation !== followGeneration) {
+                    feed.cancel();
+                    return;
+                  }
+                  feed.end(errorOf(result));
+                  push(result);
+                },
+                () => {
+                  if (!options.current() || generation !== followGeneration) {
+                    feed.cancel();
+                    return;
+                  }
+                  feed.end("failed");
+                },
+              );
             },
             () => follows.delete(id),
           ),

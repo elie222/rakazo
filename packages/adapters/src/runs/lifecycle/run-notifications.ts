@@ -215,7 +215,13 @@ export async function notifyRun(
  */
 export async function notifyMemberMessage(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
-  input: { spaceId: string; threadId: string; authorUserId: string; text: string },
+  input: {
+    spaceId: string;
+    threadId: string;
+    authorUserId: string;
+    text: string;
+    messageId?: string;
+  },
 ) {
   if (!deps.notifications && !deps.events.publishChatAlert) return;
   const recipients = (await spaceMemberIds(deps.prisma, input.spaceId)).filter(
@@ -264,6 +270,7 @@ export async function notifyMemberMessage(
       body: completionNotificationPreview(`${authorName}: ${input.text}`),
       botId,
       threadId: input.threadId,
+      ...(input.messageId ? { messageId: input.messageId } : {}),
     },
     groupId: thread.groupId,
     bot: thread.groupId ? undefined : (thread.bot ?? undefined),
@@ -369,7 +376,11 @@ async function deliverChatNotice(
     retryOnFailure?: boolean;
   },
 ) {
-  const { spaceId, message, groupId, bot } = input;
+  const { spaceId, groupId, bot } = input;
+  // Team-chat runs live on an external conversation thread; the mobile push route opens the bot's
+  // own chat, where this message ID cannot be resolved.
+  const { messageId: _externalMessageId, ...withoutMessageId } = input.message;
+  const message = input.externalConversationId ? withoutMessageId : input.message;
   // News in a chat waits for whoever snoozed or muted it. Questions, takeovers and failures only
   // go to the person whose run it is, which `notifyRun` already let through.
   const holds =
