@@ -14,17 +14,17 @@ export const MCP_PRESET_CONNECTOR_ID = "mcp_preset";
 
 export type AppConnectBlock = Extract<MessageBlock, { kind: "app_connect" }>;
 
-/** Fixed-URL built-in MCP preset for an `app_connect` block, when the card is preset-backed. */
+/** Built-in MCP preset for an `app_connect` block, when the card is preset-backed. */
 export function mcpPresetForBlock(
   block: Pick<AppConnectBlock, "connectorId" | "provider">,
-): (McpSourcePreset & { url: string }) | undefined {
+): McpSourcePreset | undefined {
   if (block.connectorId !== MCP_PRESET_CONNECTOR_ID) return undefined;
   const preset = MCP_SOURCE_PRESETS.find(
-    (entry) => entry.id.toLowerCase() === block.provider.toLowerCase() && Boolean(entry.url),
+    (entry) => entry.id.toLowerCase() === block.provider.toLowerCase(),
   );
-  if (!preset?.url) return undefined;
+  if (!preset) return undefined;
   const { signInOrigins: _, replacedBy: __, ...publicPreset } = preset;
-  return { ...publicPreset, url: preset.url };
+  return publicPreset;
 }
 
 /** Shared `capabilities/install` input for non-OAuth MCP presets across every client. */

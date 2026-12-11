@@ -228,8 +228,13 @@ describe("built-in MCP presets", () => {
   };
 
   function presetFixture(
-    installs: { source: string; secretId: string | null }[] = [],
-    servers: { endpoint: string | null; secretId: string | null }[] = [],
+    installs: { source: string; secretId: string | null; config?: unknown }[] = [],
+    servers: {
+      endpoint: string | null;
+      secretId: string | null;
+      name?: string;
+      slug?: string;
+    }[] = [],
   ) {
     const f = fixture([]);
     Object.assign(f.deps.prisma, {
@@ -310,6 +315,83 @@ describe("built-in MCP presets", () => {
     expect(
       await connectApp(signedIn.deps, [], signedIn.context, signedIn.target, "linear", "e2", [
         linearPreset,
+      ]),
+    ).toMatchObject({ status: "connected" });
+    expect(stored).toHaveLength(0);
+  });
+
+  it("offers editable-URL presets and treats them as connected once signed in", async () => {
+    const t3Preset: McpSourcePreset = {
+      id: "t3code",
+      name: "T3 Code",
+      description: "Run coding tasks in your T3 Code environment",
+      urlPlaceholder: "https://…/mcp",
+      signIn: true,
+    };
+    const executorPreset: McpSourcePreset = {
+      id: "executor",
+      name: "Executor",
+      defaultUrl: "https://mcp.executor.sh/mcp",
+      signIn: true,
+    };
+
+    const empty = presetFixture();
+    expect(
+      await connectApp(empty.deps, [], empty.context, empty.target, "t3code", "e1", [t3Preset]),
+    ).toMatchObject({ status: "pending" });
+    expect(stored[0]?.blocks[0]).toMatchObject({
+      kind: "app_connect",
+      connectorId: MCP_PRESET_CONNECTOR_ID,
+      provider: "t3code",
+      name: "T3 Code",
+    });
+    stored.length = 0;
+
+    // A saved server without OAuth credentials is not yet connected.
+    const unsigned = presetFixture(
+      [],
+      [
+        {
+          endpoint: "https://user.t3.connect/mcp",
+          secretId: null,
+          name: "T3 Code",
+          slug: "t3-code",
+        },
+      ],
+    );
+    expect(
+      await connectApp(unsigned.deps, [], unsigned.context, unsigned.target, "T3 Code", "e2", [
+        t3Preset,
+      ]),
+    ).toMatchObject({ status: "pending" });
+    stored.length = 0;
+
+    // Once signed in, both a custom-URL server (matched by name/slug) and a defaultUrl server count.
+    const connected = presetFixture(
+      [],
+      [
+        {
+          endpoint: "https://user.t3.connect/mcp",
+          secretId: "secret-t3",
+          name: "T3 Code",
+          slug: "t3-code",
+        },
+        {
+          endpoint: "https://mcp.executor.sh/mcp",
+          secretId: "secret-exec",
+          name: "Custom Gateway",
+          slug: "custom-gateway",
+        },
+      ],
+    );
+    expect(
+      await connectApp(connected.deps, [], connected.context, connected.target, "t3code", "e3", [
+        t3Preset,
+      ]),
+    ).toMatchObject({ status: "connected" });
+    expect(
+      await connectApp(connected.deps, [], connected.context, connected.target, "executor", "e4", [
+        executorPreset,
       ]),
     ).toMatchObject({ status: "connected" });
     expect(stored).toHaveLength(0);

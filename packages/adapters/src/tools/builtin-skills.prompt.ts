@@ -11,7 +11,7 @@ const RAKAZO_DOCS: ReadonlyArray<readonly [topics: string, url: string]> = [
     "https://rakazo.com/docs/import-an-agent.md",
   ],
   [
-    "Connecting apps and integrations (Gmail, GitHub, MCP tools)",
+    "Connecting apps and integrations (Gmail, GitHub, T3 Code, MCP tools)",
     "https://rakazo.com/docs/integrations.md",
   ],
   ["Slack, Telegram, WhatsApp and other chat apps", "https://rakazo.com/docs/messaging-apps.md"],

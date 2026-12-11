@@ -170,22 +170,27 @@ export function AddCustomForm({
             />
           ) : null}
           {!sourcePreset?.url ? (
-            <TextInput
-              value={url}
-              onChangeText={setUrl}
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder={
-                sourcePreset?.urlPlaceholder ??
-                (sourceKind === "mcp"
-                  ? t`https://example.com/mcp`
-                  : sourceKind === "graphql"
-                    ? t`https://example.com/graphql`
-                    : t`https://example.com/openapi.json`)
-              }
-              placeholderTextColor={native.tertiaryLabel}
-              style={styles.input}
-            />
+            <>
+              <TextInput
+                value={url}
+                onChangeText={setUrl}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder={
+                  sourcePreset?.urlPlaceholder ??
+                  (sourceKind === "mcp"
+                    ? t`https://example.com/mcp`
+                    : sourceKind === "graphql"
+                      ? t`https://example.com/graphql`
+                      : t`https://example.com/openapi.json`)
+                }
+                placeholderTextColor={native.tertiaryLabel}
+                style={styles.input}
+              />
+              {sourcePreset?.connectHint ? (
+                <Text style={styles.secondary}>{sourcePreset.connectHint}</Text>
+              ) : null}
+            </>
           ) : null}
           {organizationName ? (
             <ConnectionOwnerPicker

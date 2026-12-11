@@ -161,6 +161,13 @@ export function AppConnectCard({
   const { t } = useLingui();
   const [busy, setBusy] = useState(false);
   const [localStatus, setLocalStatus] = useState<"pending" | "connected">(block.status);
+  const preset = mcpPresetForBlock(block);
+  const presetAuthMode = preset ? presetAuth(preset) : null;
+  const hasDeviceFlow = Boolean(preset?.deviceFlow);
+  const needsUrl = Boolean(preset && !preset.url);
+  const needsToken = !hasDeviceFlow && presetAuthMode === "bearer";
+  const needsForm = needsUrl || needsToken;
+  const [endpointUrl, setEndpointUrl] = useState(preset?.defaultUrl ?? "");
   const [token, setToken] = useState("");
   const [devicePrompt, setDevicePrompt] = useState<{
     userCode: string;
@@ -173,10 +180,6 @@ export function AppConnectCard({
   const rpc = useSpaceRpc();
   const spaceId = useBoundSpaceId();
   const queries = useSpaceQueries();
-  const preset = mcpPresetForBlock(block);
-  const presetAuthMode = preset ? presetAuth(preset) : null;
-  const hasDeviceFlow = Boolean(preset?.deviceFlow);
-  const needsToken = !hasDeviceFlow && presetAuthMode === "bearer";
   const connections = useQuery(
     queries.connections.list.queryOptions({ enabled: Boolean(block.organizationConnectionId) }),
     queryClient,
@@ -196,6 +199,8 @@ export function AppConnectCard({
 
   async function authorize() {
     if (!canAuthorize) return;
+    const endpoint = preset ? (preset.url ?? endpointUrl.trim()) : "";
+    if (preset && needsUrl && !endpoint) return;
     if (preset && needsToken && !token.trim()) return;
     connectionAttempt.current?.abort();
     const controller = new AbortController();
@@ -244,7 +249,7 @@ export function AppConnectCard({
         if (presetAuthMode === "oauth") {
           const result = await connectMcpEndpoint({
             name: preset.name,
-            endpoint: preset.url,
+            endpoint,
             botId,
             spaceId,
           });
@@ -257,7 +262,7 @@ export function AppConnectCard({
           return;
         }
         await rpc.capabilities.install(
-          mcpPresetInstallInput(preset, needsToken ? token : undefined),
+          mcpPresetInstallInput({ ...preset, url: endpoint }, needsToken ? token : undefined),
         );
         if (controller.signal.aborted) return;
         await finishConnect();
@@ -325,7 +330,7 @@ export function AppConnectCard({
         </span>
         {status === "connected" ? (
           <SuccessPop label={t`Connected`} />
-        ) : needsToken ? null : canAuthorize ? (
+        ) : needsForm ? null : canAuthorize ? (
           <Button disabled={busy} onClick={() => void authorize()}>
             {busy ? t`Waiting…` : block.organizationConnectionId ? t`Reconnect` : t`Connect`}
           </Button>
@@ -362,7 +367,7 @@ export function AppConnectCard({
           </div>
         </div>
       ) : null}
-      {status !== "connected" && needsToken && canAuthorize ? (
+      {status !== "connected" && needsForm && canAuthorize ? (
         <form
           className="mt-3 space-y-2.5"
           onSubmit={(event) => {
@@ -370,17 +375,32 @@ export function AppConnectCard({
             void authorize();
           }}
         >
-          <Input
-            type="password"
-            autoComplete="new-password"
-            aria-label={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
-            placeholder={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-            disabled={busy}
-          />
+          {needsUrl ? (
+            <Input
+              type="url"
+              aria-label={t`Server URL`}
+              placeholder={preset?.urlPlaceholder ?? "https://example.com/mcp"}
+              value={endpointUrl}
+              onChange={(event) => setEndpointUrl(event.target.value)}
+              disabled={busy}
+            />
+          ) : null}
+          {needsToken ? (
+            <Input
+              type="password"
+              autoComplete="new-password"
+              aria-label={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
+              placeholder={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              disabled={busy}
+            />
+          ) : null}
+          {preset?.connectHint ? (
+            <p className="text-body-sm text-muted-foreground">{preset.connectHint}</p>
+          ) : null}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {preset?.credentialHelpUrl ? (
+            {needsToken && preset?.credentialHelpUrl ? (
               <a
                 href={preset.credentialHelpUrl}
                 target="_blank"
@@ -392,7 +412,10 @@ export function AppConnectCard({
             ) : (
               <span />
             )}
-            <Button type="submit" disabled={busy || !token.trim()}>
+            <Button
+              type="submit"
+              disabled={busy || (needsUrl && !endpointUrl.trim()) || (needsToken && !token.trim())}
+            >
               {busy ? t`Connecting…` : t`Connect`}
             </Button>
           </div>
