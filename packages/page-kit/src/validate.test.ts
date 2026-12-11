@@ -387,6 +387,68 @@ describe("checkPageSource", () => {
     ).toBe(false);
   });
 
+  describe("live sources", () => {
+    const page = (sources: unknown) =>
+      `/* page-sources\n${JSON.stringify(sources)}\n*/\nexport default function App(){return <Page title="x"/>}`;
+    const rejected = (sources: unknown) => {
+      const result = checkPageSource(page(sources));
+      return result.ok ? null : result.errors.join("\n");
+    };
+
+    it("accepts a source bound to a tool, with or without arguments and an interval", () => {
+      expect(
+        checkPageSource(
+          page({
+            sales: { snapshot: [1], live: { tool: "stripe.list_charges", args: { limit: 5 } } },
+            mail: { snapshot: 0, live: { tool: "gmail.count_unread", refreshSeconds: 120 } },
+          }),
+        ).ok,
+      ).toBe(true);
+    });
+
+    it.each([
+      ["a live that is not an object", { a: { live: "stripe.list" } }],
+      ["a missing tool", { a: { live: { args: {} } } }],
+      ["a tool that is not a string", { a: { live: { tool: 4 } } }],
+      ["an empty tool", { a: { live: { tool: " " } } }],
+      ["args that are not an object", { a: { live: { tool: "t", args: [1] } } }],
+      ["an unknown field", { a: { live: { tool: "t", run: "x" } } }],
+      [
+        "a refresh interval that is not a number",
+        { a: { live: { tool: "t", refreshSeconds: "5" } } },
+      ],
+      ["a fractional interval", { a: { live: { tool: "t", refreshSeconds: 1.5 } } }],
+      ["a negative interval", { a: { live: { tool: "t", refreshSeconds: -5 } } }],
+      ["oversized args", { a: { live: { tool: "t", args: { q: "x".repeat(9_000) } } } }],
+      ["a source id that is too long", { ["x".repeat(65)]: { live: { tool: "t" } } }],
+    ])("rejects %s", (_, sources) => {
+      expect(rejected(sources)).toMatch(/live|Source/);
+    });
+
+    it("rejects more live sources than a page may declare", () => {
+      const many = Object.fromEntries(
+        Array.from({ length: 9 }, (_, index) => [`s${index}`, { live: { tool: "t" } }]),
+      );
+      expect(rejected(many)).toMatch(/at most 8 live sources/);
+      expect(checkPageSource(page(Object.fromEntries(Object.entries(many).slice(0, 8)))).ok).toBe(
+        true,
+      );
+    });
+
+    it("leaves the tool and arguments out of the sources the page can read at run time", () => {
+      const source = page({
+        a: { snapshot: 1, live: { tool: "secret.tool_name", args: { q: "needle" } } },
+      });
+      const result = checkPageSource(source);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.code).toContain('"live":{}');
+      expect(result.code).not.toContain("secret.tool_name");
+      expect(result.code).not.toContain("needle");
+      expect(result.code.split("\n")).toHaveLength(source.split("\n").length);
+    });
+  });
+
   it("accepts the chart and data components as reference pages write them", () => {
     const source = `export default function App() {
   return (

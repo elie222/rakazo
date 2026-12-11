@@ -82,4 +82,3 @@ export const ExternalConversationAsksSchema = z.object({
   title: z.string(),
   messages: z.array(ThreadMessageSchema),
 });
-export type ExternalConversationAsks = z.infer<typeof ExternalConversationAsksSchema>;

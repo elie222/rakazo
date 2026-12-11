@@ -1,3 +1,4 @@
+import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
   Id,
@@ -16,6 +17,7 @@ import {
   escapeSearchWildcards,
   redactSecrets,
   textEditsGiven,
+  watchToolRefusal,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -29,11 +31,13 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { pageLiveBindings } from "@rakazo/page-kit/compile";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
 import { checkPageSource, PAGE_KIT_GUIDE } from "@rakazo/page-kit/validate";
 import { z } from "zod";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../approvals/approval-ask.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
+import { declaredRead } from "../../routines/routine-watch.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import { editText } from "../../tools/text-edits.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -58,7 +62,8 @@ import {
 
 /**
  * A bot reaches its own pages and its group's pages, from any of its chats or routines; another
- * bot's page answers as if it did not exist, since its source may hold that chat's text.
+ * bot's page answers as if it did not exist, since its source may hold that chat's text. A page
+ * made in a member's private chat is reached only from that private chat, for the same reason.
  */
 function reachablePages(ctx: RunContext) {
   const { run, bot } = ctx;
@@ -67,6 +72,7 @@ function reachablePages(ctx: RunContext) {
     userId: run.userId,
     botId: bot.id,
     groupId: conversationGroupId(ctx),
+    memberUserId: ctx.privateMemberUserId,
   });
 }
 
@@ -88,11 +94,12 @@ async function listPages(ctx: RunContext, args: Record<string, unknown>) {
       OR: [{ updatedAt: { lt: updatedAt } }, { updatedAt, id: { lt: cursor.data.pageId } }],
     };
   }
+  const reachable = reachablePages(ctx);
   const rows = await ctx.deps.prisma.page.findMany({
     where: {
-      ...reachablePages(ctx),
+      ...reachable,
       ...(query ? { title: { contains: escapeSearchWildcards(query), mode: "insensitive" } } : {}),
-      ...(afterCursor ? { AND: afterCursor } : {}),
+      AND: [...reachable.AND, ...(afterCursor ? [afterCursor] : [])],
     },
     select: { id: true, title: true, visibility: true, updatedAt: true },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
@@ -244,6 +251,9 @@ export async function holdSharedPageSave(
     ...(parsedTitle
       ? [`Title: ${redactSecrets(parsedTitle.data, ctx.secrets).slice(0, PAGE_TITLE_MAX_LENGTH)}`]
       : []),
+    ...(typeof args.pin === "boolean"
+      ? [args.pin ? "Sidebar: pin page" : "Sidebar: unpin page"]
+      : []),
     ...changedLines(current, proposed.source),
     ...Object.entries(
       await pageImageSourceLabels(ctx, pageImagesNamedIn(sources, proposed.source)),
@@ -273,6 +283,29 @@ function pageSharingHint(visibility: string | undefined) {
   return {};
 }
 
+/**
+ * The first tool a page reads live that its author's connectors declare as able to change data.
+ * A tool they do not offer passes here; the read refuses it again for each viewer.
+ */
+async function liveWriteTool(ctx: RunContext, source: string): Promise<string | undefined> {
+  const { connector } = ctx.deps;
+  const bindings = Object.values(pageLiveBindings(source));
+  if (!connector || !bindings.length) return undefined;
+  let tools: ConnectorTool[];
+  try {
+    tools = await connector.discoverTools(ctx.context);
+  } catch {
+    return undefined;
+  }
+  for (const { tool } of bindings) {
+    const found = tools.find((candidate) => candidate.name === tool);
+    if (found && watchToolRefusal({ toolName: tool, readOnly: declaredRead(found), rules: [] })) {
+      return tool;
+    }
+  }
+  return undefined;
+}
+
 async function savePage(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot } = ctx;
   const { args } = call;
@@ -293,6 +326,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   }
   const appIcon = parseAppIcon(args);
   if (typeof appIcon === "string") return { error: appIcon, unchanged: true };
+  const pin = typeof args.pin === "boolean" ? args.pin : undefined;
 
   const page = pageId
     ? await deps.prisma.page.findFirst({
@@ -315,11 +349,58 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
 
-  if (page && !hasSource && !hasEdits && !title && !hasImages && Object.keys(appIcon).length) {
-    await deps.prisma.page.update({ where: { id: page.id }, data: appIcon });
-    if (deps.events?.publishSpaceChange)
-      await bestEffort("signal page icon", signalPage(deps.prisma, deps.events, page.id));
-    return { pageId: page.id, ...appIcon };
+  if (
+    page &&
+    !hasSource &&
+    !hasEdits &&
+    !title &&
+    !hasImages &&
+    (Object.keys(appIcon).length > 0 || pin !== undefined)
+  ) {
+    await deps.prisma.$transaction(async (tx) => {
+      await tx.page.update({
+        where: { id: page.id },
+        data: {
+          ...appIcon,
+          ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
+        },
+      });
+      if (pin === true) {
+        const existingPin = await tx.sidebarPin.findUnique({
+          where: { userId_pageId: { userId: run.userId, pageId: page.id } },
+          select: { id: true },
+        });
+        if (!existingPin) {
+          const last = await tx.sidebarPin.findFirst({
+            where: { spaceId: run.spaceId, userId: run.userId },
+            orderBy: { position: "desc" },
+            select: { position: true },
+          });
+          await tx.sidebarPin.create({
+            data: {
+              spaceId: run.spaceId,
+              userId: run.userId,
+              pageId: page.id,
+              position: (last?.position ?? 0) + 1024,
+            },
+          });
+        }
+      } else if (pin === false) {
+        await tx.sidebarPin.deleteMany({
+          where: { spaceId: run.spaceId, userId: run.userId, pageId: page.id },
+        });
+      }
+    });
+    if (deps.events?.publishSpaceChange) {
+      await bestEffort("signal page update", signalPage(deps.prisma, deps.events, page.id));
+      if (pin !== undefined) {
+        await bestEffort(
+          "signal sidebar pins",
+          deps.events.publishSpaceChange(run.spaceId, "pins"),
+        );
+      }
+    }
+    return { pageId: page.id, ...appIcon, ...(pin === undefined ? {} : { pinned: pin }) };
   }
   if (page && !hasSource && !hasEdits && !title && !hasImages) {
     // The stored source may hold outside text an earlier run put in the page, so reading it
@@ -368,6 +449,14 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     };
   }
 
+  const writeTool = await liveWriteTool(ctx, source);
+  if (writeTool) {
+    return {
+      error: `The page reads live from ${writeTool}, which can change data. A live source may only use a read-only tool; nothing was saved.`,
+      unchanged: true,
+    };
+  }
+
   const kept = keptPageImageNames(previousImages, sources, source);
   if (kept.length > PAGE_IMAGES_MAX)
     return { error: `A page shows at most ${PAGE_IMAGES_MAX} images.`, unchanged: true };
@@ -392,6 +481,34 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   let saved: { pageId: string; version: number; title: string };
   try {
     const { kept: keptFiles, ...committed } = await deps.prisma.$transaction(async (tx) => {
+      const syncPin = async (targetPageId: string) => {
+        if (pin === undefined) return;
+        if (pin) {
+          const existingPin = await tx.sidebarPin.findUnique({
+            where: { userId_pageId: { userId: run.userId, pageId: targetPageId } },
+            select: { id: true },
+          });
+          if (!existingPin) {
+            const last = await tx.sidebarPin.findFirst({
+              where: { spaceId: run.spaceId, userId: run.userId },
+              orderBy: { position: "desc" },
+              select: { position: true },
+            });
+            await tx.sidebarPin.create({
+              data: {
+                spaceId: run.spaceId,
+                userId: run.userId,
+                pageId: targetPageId,
+                position: (last?.position ?? 0) + 1024,
+              },
+            });
+          }
+        } else {
+          await tx.sidebarPin.deleteMany({
+            where: { spaceId: run.spaceId, userId: run.userId, pageId: targetPageId },
+          });
+        }
+      };
       if (!page) {
         const created = await tx.page.create({
           data: {
@@ -399,8 +516,10 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             userId: run.userId,
             botId: bot.id,
             groupId: conversationGroupId(ctx),
+            memberUserId: ctx.privateMemberUserId,
             title: title!,
             ...appIcon,
+            ...(pin ? { pinnedAt: new Date() } : {}),
             versions: {
               create: {
                 version: 1,
@@ -412,6 +531,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             },
           },
         });
+        await syncPin(created.id);
         const stored = await storePageImages(tx, created, {}, staged, source);
         if (stored.kept.length)
           await tx.pageVersion.updateMany({
@@ -435,9 +555,16 @@ async function savePage(ctx: RunContext, call: ToolCall) {
               ? { visibility: { in: ["private", approvedVisibility] } }
               : {}),
         },
-        data: { currentVersion: version, title, ...appIcon, updatedAt: new Date() },
+        data: {
+          currentVersion: version,
+          title,
+          ...appIcon,
+          ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
+          updatedAt: new Date(),
+        },
       });
       if (moved.count === 0) throw new PageChangedError();
+      await syncPin(page.id);
       let nextTitle =
         title ??
         (await tx.page.findUniqueOrThrow({ where: { id: page.id }, select: { title: true } }))
@@ -482,6 +609,9 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       ? signalPage(deps.prisma, deps.events, page.id)
       : signalPageUsers(deps.events, [run.userId]);
     await bestEffort("signal page save", change);
+    if (pin !== undefined) {
+      await bestEffort("signal sidebar pins", deps.events.publishSpaceChange(run.spaceId, "pins"));
+    }
   }
   const block: MessageBlock = { kind: "page", ...saved };
   const linkText = saved.title.replace(/[\\[\]]/g, "\\$&");

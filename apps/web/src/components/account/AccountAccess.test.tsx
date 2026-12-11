@@ -12,10 +12,6 @@ import { readComposerDraft, writeComposerDraft } from "../../lib/composer/compos
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { AccountAccess, LinkSsoRow } from "./AccountAccess";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({ variant: _variant, ...props }: ComponentProps<"button"> & { variant?: string }) => (
     <button {...props} />

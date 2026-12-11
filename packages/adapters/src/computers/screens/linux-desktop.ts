@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import type {
   AdapterContext,
+  BrowserEgressRoute,
   CommandRequest,
   ComputerAction,
   ComputerActionRequest,
@@ -19,9 +20,11 @@ import type {
 import type { DesktopEnvironment } from "@rakazo/core/node/desktop-runtime";
 import {
   BROWSER_APPLICATIONS,
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
   BROWSER_STILL_RUNNING_EXIT,
   browserLauncherPath,
   browserProfilePathForScreen,
+  configureBrowserEgressCommand,
   desktopControlCommand,
   desktopTerminalCommand,
   desktopUrl,
@@ -339,16 +342,42 @@ export class LinuxDesktop {
     await this.run(computer, stopAllDesktopBrowsersCommand(env), context);
   }
 
+  async configureBrowserEgress(
+    computer: ComputerRef,
+    route: BrowserEgressRoute,
+    context: AdapterContext,
+  ) {
+    if (!context.screenLeaseId || !this.host.runWithInput) return false;
+    const env = await this.host.environment(computer, context);
+    const key = screenSessionKey(context);
+    const result = await this.host.runWithInput(
+      computer,
+      configureBrowserEgressCommand(key, context.screenLeaseId, env),
+      JSON.stringify({ ...route, lease: context.screenLeaseId }),
+      60_000,
+      context,
+    );
+    if (result.code === 78) return false;
+    if (result.code === BROWSER_EGRESS_PROXY_CONFIGURED_EXIT) {
+      getLogger().warn("computer.browser_routing_operator_proxy", { kind: computer.kind });
+      return false;
+    }
+    if (result.code !== 0)
+      throw new Error("Could not confirm the desktop browser route was installed.");
+    return true;
+  }
+
   async releaseScreen(computer: ComputerRef, context: AdapterContext) {
     const env = await this.host.environment(computer, context);
     const key = screenSessionKey(context);
     if (context.keepScreenWarm && !context.cancelRunWork && !context.signal.aborted) {
-      // Revoke the run's control and keep the display and browser for this bot's next run.
+      // Keep the display. A routed browser must stop before the next run can reuse its profile.
       // A stale fence (75) is already someone else's screen. If revocation is uncertain,
       // fall through to full teardown rather than retaining control.
-      const control = await this.host
-        .run(computer, desktopControlCommand(key, context.screenLeaseId, env, false), context)
-        .catch(() => undefined);
+      const command = context.browserEgressActive
+        ? releaseDesktopCommand(key, context.screenLeaseId, env, { keepView: true })
+        : desktopControlCommand(key, context.screenLeaseId, env, false);
+      const control = await this.host.run(computer, command, context).catch(() => undefined);
       if (control?.code === 0 || control?.code === 75) return;
     }
     // A stale release is a successful no-op. A failed stop must retain the slot
@@ -379,6 +408,14 @@ export function observationSnapshot(observation: ComputerObservation): SnapshotR
  */
 export abstract class LinuxDesktopSandbox {
   protected abstract readonly desktops: LinuxDesktop;
+
+  configureBrowserEgress(
+    computer: ComputerRef,
+    route: BrowserEgressRoute,
+    context: AdapterContext,
+  ) {
+    return this.desktops.configureBrowserEgress(computer, route, context);
+  }
 
   async connectScreen(
     computer: ComputerRef,
@@ -504,7 +541,7 @@ function focusOrLaunchActionCommand(
   // up must not hold the command open, and one that exits at once with an error still fails.
   const launch = browser
     ? `nohup ${browserLauncherPath(layout.displayNumber)} ${shellQuote(action.uri ?? "about:blank")} </dev/null >/tmp/rakazo/browser-open-${layout.displayNumber}.log 2>&1 &`
-    : `DISPLAY=${layout.display} python3 -c ${shellQuote(FOCUS_LAUNCH_PROBE)} ${quotedApp}${quotedArg} || exit $?`;
+    : `DISPLAY=${layout.display} python3 -I -c ${shellQuote(FOCUS_LAUNCH_PROBE)} ${quotedApp}${quotedArg} || exit $?`;
   if (!browser && !binary) return launch;
   const classCase = browser ? CHROME_WM_CLASSES : binary.toLowerCase();
   return [
@@ -568,7 +605,8 @@ const FIND_MISSING_DESKTOP_TOOLS = [
  * Same as infra/sandboxes/computer/browser-policy.json. Rakazo keeps credentials itself, so
  * the browser's save-password, address, and card prompts only cover the page. Pop-ups open: a
  * page that opens a report once it has made it is past the click's user activation, and the
- * pop-up blocker would drop it without a sign the page tools can see. Only the hosted sandboxes
+ * pop-up blocker would drop it without a sign the page tools can see. The --no-sandbox warning
+ * bar is off, so the browser needs no --test-type to hide it. Only the hosted sandboxes
  * that are the bot's own computer are prepared with it, never the person's own computer.
  */
 export const BROWSER_POLICY = JSON.stringify({
@@ -576,6 +614,7 @@ export const BROWSER_POLICY = JSON.stringify({
   AutofillAddressEnabled: false,
   AutofillCreditCardEnabled: false,
   DefaultPopupsSetting: 1,
+  CommandLineFlagSecurityWarningsEnabled: false,
 });
 
 /** Managed policy directories for Chromium, Ubuntu's Chromium, Google Chrome, and Brave. */
@@ -629,8 +668,10 @@ export const PREPARE_LINUX_DESKTOP = [
   // The dependency owns the executable. Reinstalling websockify alone leaves it missing.
   '  case "$missing " in *" websockify "*) packages="$packages python3-websockify" ;; esac',
   `  if ! $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --reinstall --no-remove $packages; then`,
-  // Provider images can arrive with unrelated, unfinished package dependencies. Let APT
-  // solve those without specifying the desktop packages, and never remove existing tools.
+  // Provider images can arrive with an interrupted dpkg state or unrelated, unfinished package
+  // dependencies. Finish any interrupted configure (best-effort so APT can still repair missing
+  // dependencies that kept dpkg from configuring) and let APT repair without removing tools.
+  "    if command -v dpkg >/dev/null 2>&1; then $root env DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true; fi",
   `    $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --fix-broken --no-remove`,
   `    $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --reinstall --no-remove $packages`,
   "  fi",

@@ -2,14 +2,24 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { signInProviders } from "@rakazo/contracts";
 import {
+  authCapabilities,
+  authFlow,
   credentialIssue,
+  initialAuthFlow,
   MAX_PASSWORD_LENGTH,
   PASSWORD_RULES,
   suggestEmailCorrection,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useReducer,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -43,9 +53,8 @@ import {
   signInWithCode,
   signUp,
 } from "../lib/auth/api-auth";
-import type { AuthMode } from "../lib/auth/auth-routing";
 import { initialAuthMode } from "../lib/auth/auth-routing";
-import { passkeysAvailable, signInWithPasskey } from "../lib/auth/passkey";
+import { passkeySignInAvailable, signInWithPasskey } from "../lib/auth/passkey";
 import { continueWithSso } from "../lib/auth/sso";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { hasIncomingShare } from "../lib/composer/incoming-share";
@@ -62,7 +71,16 @@ export default function SignIn() {
   const tokens = useMobileTokens();
   const router = useRouter();
   const { mode: requestedMode } = useLocalSearchParams<{ mode?: string | string[] }>();
-  const [mode, setMode] = useState<AuthMode>(() => initialAuthMode(requestedMode));
+  const [flow, dispatch] = useReducer(
+    authFlow<PasswordResetCapabilities>,
+    initialAuthMode(requestedMode),
+    initialAuthFlow<PasswordResetCapabilities>,
+  );
+  const { mode } = flow;
+  const reset = authCapabilities(flow);
+  const capabilityError = flow.capabilities.status === "failed";
+  const emailStep = flow.step === "email";
+  const resetSent = flow.step === "sent";
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [emailBlurred, setEmailBlurred] = useState(false);
@@ -75,13 +93,7 @@ export default function SignIn() {
   const [ready, setReady] = useState(false);
   const [hasSession, setHasSession] = useState(false);
   const [apiBase, setApiBase] = useState(() => currentApiBase());
-  const [reset, setReset] = useState<PasswordResetCapabilities | null>(null);
-  const [capabilityError, setCapabilityError] = useState(false);
-  const [capabilityAttempt, setCapabilityAttempt] = useState(0);
-  const [resetSent, setResetSent] = useState(false);
   const [code, setCode] = useState("");
-  const [codeSent, setCodeSent] = useState(false);
-  const [emailStep, setEmailStep] = useState(false);
   const [passkeys, setPasskeys] = useState(false);
   // Adding an account parks the one in use; until another signs in, it is one tap away.
   const parked = useSyncExternalStore(subscribeParkedAccounts, parkedAccounts);
@@ -90,10 +102,6 @@ export default function SignIn() {
   useEffect(() => {
     setPasswordVisible(false);
   }, [mode, apiBase]);
-
-  useEffect(() => {
-    setEmailStep(false);
-  }, [apiBase]);
 
   useFocusEffect(
     useCallback(() => {
@@ -116,27 +124,26 @@ export default function SignIn() {
 
   useEffect(() => {
     let active = true;
-    setReset(null);
-    setCapabilityError(false);
-    // A code belongs to the server that sent it.
-    setCodeSent(false);
+    dispatch({ type: "load" });
     setCode("");
     void passwordResetCapabilities()
       .then((capabilities) => {
-        if (active) setReset(capabilities);
+        if (!active) return;
+        dispatch({ type: "loaded", capabilities });
+        if (!capabilities.passwordAuth) dispatch({ type: "switchMode", mode: "in" });
       })
       .catch(() => {
-        if (active) setCapabilityError(true);
+        if (active) dispatch({ type: "loadFailed" });
       });
     return () => {
       active = false;
     };
-  }, [apiBase, capabilityAttempt]);
+  }, [apiBase, flow.attempt]);
 
   useEffect(() => {
     let active = true;
     setPasskeys(false);
-    void passkeysAvailable(reset).then((available) => {
+    void passkeySignInAvailable(reset).then((available) => {
       if (active) setPasskeys(available);
     });
     return () => {
@@ -145,8 +152,10 @@ export default function SignIn() {
   }, [reset]);
 
   useEffect(() => {
-    if (resetSent || codeSent) AccessibilityInfo.announceForAccessibility(t`Check your email`);
-  }, [resetSent, codeSent, t]);
+    if (flow.step === "sent" || flow.step === "code") {
+      AccessibilityInfo.announceForAccessibility(t`Check your email`);
+    }
+  }, [flow.step, t]);
 
   if (!ready) {
     return (
@@ -167,8 +176,8 @@ export default function SignIn() {
   const providers = reset ? signInProviders(reset) : [];
   const codeFlow = Boolean(reset?.passwordAuth && reset.emailCode && mode !== "forgot");
   // A blank password asks for an emailed code, so code-only accounts need no toggle.
-  const usingCode = codeFlow && (codeSent || !password);
-  const codeStep = codeFlow && codeSent;
+  const codeStep = codeFlow && flow.step === "code";
+  const usingCode = codeFlow && (codeStep || !password);
   const chooser = Boolean(
     reset?.passwordAuth && providers.length > 0 && !emailStep && mode !== "forgot" && !codeStep,
   );
@@ -204,15 +213,15 @@ export default function SignIn() {
           throw new Error(t`Password recovery is not configured for this server`);
         }
         await requestPasswordReset(email.trim(), reset.resetUrl);
-        setResetSent(true);
+        dispatch({ type: "emailSent" });
         return;
       }
-      if (usingCode && !codeSent) {
+      if (usingCode && !codeStep) {
         const sentFrom = apiBase;
         await sendSignInCode(email.trim());
         if (currentApiBase() !== sentFrom) return;
         setCode("");
-        setCodeSent(true);
+        dispatch({ type: "codeSent" });
         return;
       }
       // Everything past this point saves new credentials, which deletes the unsent
@@ -234,7 +243,7 @@ export default function SignIn() {
           name.trim() || trimmedEmail.split("@")[0] || "User",
         );
         if (result.verificationRequired) {
-          setResetSent(true);
+          dispatch({ type: "emailSent" });
           return;
         }
       } else {
@@ -341,7 +350,7 @@ export default function SignIn() {
                     hitSlop={8}
                     onPress={() => {
                       setError(null);
-                      setEmailStep(false);
+                      dispatch({ type: "back" });
                     }}
                     style={{
                       alignSelf: "flex-start",
@@ -408,9 +417,7 @@ export default function SignIn() {
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => {
-                        setMode("in");
-                        setResetSent(false);
-                        setCodeSent(false);
+                        dispatch({ type: "backToSignIn" });
                       }}
                     >
                       <Text style={{ color: tokens.foreground, fontSize: 15, fontWeight: "600" }}>
@@ -427,7 +434,7 @@ export default function SignIn() {
                         </Text>
                         <NativeActionButton
                           label={t`Retry`}
-                          onPress={() => setCapabilityAttempt((value) => value + 1)}
+                          onPress={() => dispatch({ type: "retry" })}
                         />
                       </View>
                     ) : !reset ? (
@@ -496,7 +503,7 @@ export default function SignIn() {
                           prominence="quiet"
                           disabled={pending}
                           onPress={() => {
-                            setCodeSent(false);
+                            dispatch({ type: "back" });
                             setCode("");
                             setError(null);
                           }}
@@ -510,10 +517,12 @@ export default function SignIn() {
                           disabled={pending}
                           onEmail={() => {
                             setError(null);
-                            setEmailStep(true);
+                            dispatch({ type: "chooseEmail" });
                           }}
                           onPasskey={
-                            passkeys ? () => void externalSignIn(signInWithPasskey) : undefined
+                            passkeys
+                              ? () => void externalSignIn(() => signInWithPasskey(reset))
+                              : undefined
                           }
                           onPress={(providerId) => {
                             const provider = providers.find((item) => item.id === providerId);
@@ -528,6 +537,56 @@ export default function SignIn() {
                             {error}
                           </Text>
                         ) : null}
+                      </>
+                    ) : reset?.passwordAuth &&
+                      mode === "forgot" &&
+                      (!reset.passwordReset || !reset.resetUrl) ? (
+                      <>
+                        <Text
+                          style={{
+                            color: tokens.mutedForeground,
+                            fontSize: 15,
+                            lineHeight: 22,
+                            marginTop: 20,
+                            textAlign: "center",
+                          }}
+                        >
+                          {t`Password reset emails aren’t enabled on this server because outgoing email isn’t configured.`}
+                        </Text>
+                        <Text
+                          style={{
+                            color: tokens.mutedForeground,
+                            fontSize: 15,
+                            lineHeight: 22,
+                            marginTop: 12,
+                            textAlign: "center",
+                          }}
+                        >
+                          {t`Ask your server administrator for help, or configure an email provider on the server to enable password resets.`}
+                        </Text>
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            justifyContent: "center",
+                            alignItems: "center",
+                            marginTop: 24,
+                          }}
+                        >
+                          <Pressable
+                            accessibilityRole="button"
+                            hitSlop={8}
+                            onPress={() => {
+                              dispatch({ type: "switchMode", mode: "in" });
+                              setError(null);
+                            }}
+                          >
+                            <Text
+                              style={{ color: tokens.foreground, fontSize: 15, fontWeight: "600" }}
+                            >
+                              {t`Back to sign in`}
+                            </Text>
+                          </Pressable>
+                        </View>
                       </>
                     ) : reset?.passwordAuth ? (
                       <>
@@ -655,16 +714,16 @@ export default function SignIn() {
                             prominence="secondary"
                             fill
                             disabled={pending}
-                            onPress={() => void externalSignIn(signInWithPasskey)}
+                            onPress={() => void externalSignIn(() => signInWithPasskey(reset))}
                             style={{ marginTop: 12 }}
                           />
                         ) : null}
-                        {mode === "in" && reset?.passwordReset && reset.resetUrl ? (
+                        {mode === "in" ? (
                           <Pressable
                             accessibilityRole="button"
                             hitSlop={8}
                             onPress={() => {
-                              setMode("forgot");
+                              dispatch({ type: "switchMode", mode: "forgot" });
                               setError(null);
                             }}
                             style={{ alignSelf: "center", marginTop: 16 }}
@@ -695,7 +754,7 @@ export default function SignIn() {
                             accessibilityRole="button"
                             hitSlop={8}
                             onPress={() => {
-                              setMode((current) => (current === "in" ? "up" : "in"));
+                              dispatch({ type: "switchMode", mode: mode === "in" ? "up" : "in" });
                               setError(null);
                             }}
                             style={{ marginLeft: 5 }}

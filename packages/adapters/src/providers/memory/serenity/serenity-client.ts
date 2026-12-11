@@ -7,11 +7,10 @@ import {
   isLocalhostOrLoopbackIp,
   isNonPublicAddress,
 } from "@rakazo/contracts";
-import { cancelResponseBody } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { Agent } from "undici";
 import {
-  combineSignals,
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../../../integrations/connector-safety.js";
@@ -26,7 +25,6 @@ import { isBlockedHostname } from "../../../web/web-ssrf.js";
 
 const SERENITY_TIMEOUT_MS = 15_000;
 const SERENITY_TERMINATE_TIMEOUT_MS = 2_000;
-export const MAX_SERENITY_FACT_CHARS = 10_000;
 /** Hosted Serenity rejects larger facts; self-hosted brains share the same bound. */
 export const MAX_SERENITY_FACT_BYTES = 4096;
 export const MAX_SERENITY_PROVENANCE_CHARS = 500;
@@ -321,7 +319,7 @@ async function withSerenityClient<T>(
   network: SerenityNetworkDependencies = {},
 ): Promise<T> {
   const url = normalizeSerenityEndpointUrl(config.endpoint);
-  const requestSignal = combineSignals(signal, AbortSignal.timeout(SERENITY_TIMEOUT_MS));
+  const requestSignal = deadlineSignal(SERENITY_TIMEOUT_MS, signal);
   const path = serenityFetchPath(config, url);
   const resolve = network.resolveHostname ?? defaultResolveHostname();
   const pinnedFetch: SafeRemoteFetch | null =
@@ -600,13 +598,9 @@ function parseRecallFacts(payload: unknown): SerenityRecallFact[] {
       kind?: unknown;
       entity_slug?: unknown;
     };
-    const fact =
-      typeof row.fact === "string" ? row.fact.trim().slice(0, MAX_SERENITY_FACT_CHARS) : "";
+    const fact = typeof row.fact === "string" ? row.fact.trim() : "";
     const factId = typeof row.fact_id === "string" ? row.fact_id : "";
-    const provenance =
-      typeof row.provenance === "string"
-        ? row.provenance.trim().slice(0, MAX_SERENITY_PROVENANCE_CHARS)
-        : "";
+    const provenance = typeof row.provenance === "string" ? row.provenance.trim() : "";
     if (!fact || !factId) continue;
     parsed.push({
       factId,

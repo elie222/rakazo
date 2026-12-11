@@ -16,34 +16,40 @@ import {
   SandboxUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
-import type { ComputerSize, ComputerUpdate } from "@rakazo/contracts";
+import type { ComputerSize, ComputerState, ComputerUpdate } from "@rakazo/contracts";
 import { COMPUTER_BUSY_ERROR, COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
   ClientError,
   computerUsingRuns,
+  isAbortError,
   isRetryableError,
   PERSON_RUN_TRIGGERS,
   pollUntil,
+  RELEASED_CONTROL,
+  stoppedComputer,
   WakeLatch,
 } from "@rakazo/core";
 import { parseScreenLeaseId, screenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   computerLeaseTopic,
+  computerServesBot,
   expireComputerExecutionLeases,
   isUniqueViolation,
   parseComputerMode,
-  planComputerSize,
+  planComputerStart,
   recordComputerRunEnd,
   recordComputerRunStart,
+  runsOnComputer,
   spaceTakesWork,
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveAgentHomePath } from "../storage/home.js";
-import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
+import { ObjectAgentHomeStore, unwrapObjectAgentHomeStore } from "../storage/home-object-store.js";
+import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import {
   checkpointComputerWorkspace,
@@ -158,13 +164,13 @@ export function computerReplacementRuns(): Prisma.RunWhereInput {
  */
 async function hasLiveForeignRunLease(
   prisma: PrismaClient,
-  computerId: string,
+  computer: Parameters<typeof runsOnComputer>[0],
   exceptRunId?: string,
 ): Promise<boolean> {
   const live = await prisma.run.findFirst({
     where: {
       ...computerReplacementRuns(),
-      bot: { computerId },
+      AND: [runsOnComputer(computer)],
       leaseExpiresAt: { gt: new Date() },
       ...(exceptRunId ? { id: { not: exceptRunId } } : {}),
     },
@@ -219,14 +225,6 @@ async function computerOwnerLocale(
     return {};
   }
 }
-
-const RELEASED_CONTROL = {
-  controlHolder: "none",
-  controlLeaseId: null,
-  controlUserId: null,
-  controlLeaseExpiresAt: null,
-  controlBotId: null,
-} as const;
 
 export async function provisionComputer(
   deps: {
@@ -293,7 +291,7 @@ export async function provisionComputer(
     }
   }
   const homePath = resolveAgentHomePath(deps.home, existing.homeKey, deps.dataDir ?? "./data");
-  const size = await planComputerSize(deps.prisma, computerId);
+  const { size, trial } = await planComputerStart(deps.prisma, computerId);
 
   // Re-provisioning a live computer enters booting and revokes its screen URLs.
   // A provider-confirmed live reference needs setup, not a new lifecycle claim.
@@ -303,7 +301,7 @@ export async function provisionComputer(
     !existing.restorePending &&
     deps.sandbox.isRunning
   ) {
-    const ref: ComputerRef = { ...toComputerRef(existing), startSize: size };
+    const ref: ComputerRef = { ...toComputerRef(existing), startSize: size, trial };
     const checking = performance.now();
     const running = await confirmedRunning(deps.sandbox, ref, context);
     providerReadyMs += performance.now() - checking;
@@ -318,7 +316,7 @@ export async function provisionComputer(
           kind: existing.kind,
           screenGeneration: existing.screenGeneration,
           maintenanceId: existing.maintenanceId ?? null,
-          ...(context.botId ? { bots: { some: { id: context.botId, archivedAt: null } } } : {}),
+          ...(context.botId ? { AND: [computerServesBot(context.botId)] } : {}),
         },
         // A row activated by an older release has no clock yet; start it now.
         data: { updatedAt: new Date(), runningSince },
@@ -390,7 +388,7 @@ export async function provisionComputer(
   if (
     existing.state === "booting" &&
     !usesTeamBootLease &&
-    (await hasLiveForeignRunLease(deps.prisma, computerId, context.runId))
+    (await hasLiveForeignRunLease(deps.prisma, existing, context.runId))
   ) {
     throw busy("boot_by_live_run");
   }
@@ -403,7 +401,7 @@ export async function provisionComputer(
     existing.state === "suspending" &&
     suspendClaimIsStale &&
     (existing.scope === "team" ||
-      !(await hasLiveForeignRunLease(deps.prisma, computerId, context.runId)));
+      !(await hasLiveForeignRunLease(deps.prisma, existing, context.runId)));
   if (
     !staleSuspending &&
     !["running", "stopped", "suspended", "error", "booting"].includes(existing.state)
@@ -426,7 +424,7 @@ export async function provisionComputer(
     existing.state === "booting" &&
     reclaimStamp !== null &&
     !usesTeamBootLease &&
-    (await hasLiveForeignRunLease(deps.prisma, computerId, context.runId))
+    (await hasLiveForeignRunLease(deps.prisma, existing, context.runId))
   ) {
     throw busy("reclaim_blocked_by_live_run");
   }
@@ -468,7 +466,7 @@ export async function provisionComputer(
       // A start this one reclaims from may have marked its new machine since it was read.
       restorePending: existing.restorePending,
       maintenanceId: existing.maintenanceId ?? null,
-      ...(context.botId ? { bots: { some: { id: context.botId, archivedAt: null } } } : {}),
+      ...(context.botId ? { AND: [computerServesBot(context.botId)] } : {}),
     },
     data: { state: "booting", updatedAt: claimStamp },
   });
@@ -490,23 +488,26 @@ export async function provisionComputer(
     // produce; any other computer downloads the revision only if a replacement restores it below.
     // Only the reconnect of a computer that mounts it may find its live copy there.
     const cache = deps.home instanceof ObjectAgentHomeStore ? deps.home : undefined;
+    const remoteDisk = deps.home instanceof RemoteDiskAgentHomeStore ? deps.home : undefined;
+    const objectCache = unwrapObjectAgentHomeStore(deps.home);
     // Once this start holds the claim and before anything recreates the folder, so a deleted
     // cache comes back downloaded, never as an empty folder taken for the stored revision.
-    await cache?.forgetMissingCache(existing.homeKey);
+    await objectCache?.forgetMissingCache(existing.homeKey);
     const hydrated =
-      cache !== undefined &&
+      (cache !== undefined || remoteDisk !== undefined) &&
       sandboxKindCapabilities(
         (await deps.sandbox.provisionKind?.(existing.homeKey)) ?? deps.sandbox.describe().id,
       ).serverHomeMount === "always";
-    if (hydrated)
-      await cache.hydrate(existing.homeKey, {
-        keepLiveCache:
-          reconnecting && sandboxKindCapabilities(existing.kind).serverHomeMount === "always",
-      });
+    if (hydrated) {
+      const keepLiveCache =
+        reconnecting && sandboxKindCapabilities(existing.kind).serverHomeMount === "always";
+      if (cache) await cache.hydrate(existing.homeKey, { keepLiveCache });
+      else if (remoteDisk) await remoteDisk.hydrate(existing.homeKey, context, { keepLiveCache });
+    }
     await mkdir(homePath, { recursive: true });
     await onProgress?.("recreating");
     const owner = await computerOwnerLocale(deps.prisma, existing.userId);
-    const provisionAt = (startSize: ComputerSize | undefined) =>
+    const provisionAt = (startSize: ComputerSize | undefined, useTrial = trial) =>
       getLogger().withContext(
         { "computer.id": computerId, "run.id": context.runId, previousState: existing.state },
         () =>
@@ -522,6 +523,7 @@ export async function provisionComputer(
                   ? undefined
                   : (existing.homeRevisionAt ?? undefined),
               size: startSize,
+              ...(useTrial ? { trial: true } : {}),
               ...owner,
             },
             context,
@@ -530,12 +532,12 @@ export async function provisionComputer(
     const provision = async () => {
       const start = performance.now();
       try {
-        return await provisionAt(size);
+        return await provisionAt(size, trial);
       } catch (error) {
         // A provider that cannot move the computer to the plan's size starts it at the size it has.
         if (!(error instanceof SandboxSizeUnavailableError)) throw error;
         log.warn("computer.size_unavailable", { size, reason: error.reason });
-        return await provisionAt(undefined);
+        return await provisionAt(undefined, false);
       } finally {
         providerReadyMs += performance.now() - start;
       }
@@ -570,7 +572,11 @@ export async function provisionComputer(
       // Provision chooses its kind again, so a host change since the check above can mount a
       // cache that was not brought up to date. Failing rolls this computer back; the next start
       // downloads.
-      if (cache && !hydrated && sandboxKindCapabilities(current.kind).serverHomeMount === "always")
+      if (
+        (cache || remoteDisk) &&
+        !hydrated &&
+        sandboxKindCapabilities(current.kind).serverHomeMount === "always"
+      )
         throw new Error("Computer host changed while it was starting");
       const restores = replaces(current);
       if (restores) {
@@ -616,7 +622,7 @@ export async function provisionComputer(
       try {
         // A computer this call just created holds nothing yet; make another rather than leave
         // it behind while starting again would create a second one.
-        if (ref.fresh) await deps.sandbox.destroy(ref, context);
+        if (ref.fresh) await deps.sandbox.destroy(ref, context, { discardUnsaved: true });
         else await deps.sandbox.stop(ref, context, { discardUnsaved: true });
         ref = await provision();
         provisioned = ref;
@@ -666,7 +672,7 @@ export async function provisionComputer(
           updatedAt: claimStamp,
           ...previousRef,
           maintenanceId: existing.maintenanceId ?? null,
-          ...(context.botId ? { bots: { some: { id: context.botId, archivedAt: null } } } : {}),
+          ...(context.botId ? { AND: [computerServesBot(context.botId)] } : {}),
         },
         data: {
           state: "running",
@@ -723,7 +729,7 @@ export async function provisionComputer(
       existing.state === "running" ? "gone" : "reconciled",
     );
     logProvisioned(ref, replacement ? "create" : ref.started ? "resume" : "reuse");
-    return { ...ref, startSize: size };
+    return { ...ref, startSize: size, ...(trial ? { trial: true } : {}) };
   } catch (error) {
     log.warn("computer.provision_failed", {
       provider: existing.kind,
@@ -915,7 +921,11 @@ async function rollbackProvisionedComputer(
   try {
     await sandbox.releaseScreen?.(computer, cleanupContext).catch(() => undefined);
     if (computer.fresh) {
-      await sandbox.destroy(computer, cleanupContext);
+      if (isSandboxDamagedError(cause)) {
+        await sandbox.destroy(computer, cleanupContext, { discardUnsaved: true });
+      } else {
+        await sandbox.destroy(computer, cleanupContext);
+      }
     } else if (cause instanceof ComputerBusyError) {
       try {
         await sandbox.stop(computer, cleanupContext);
@@ -965,17 +975,21 @@ export async function acquireDedicatedScreenLeaseFence(
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       // Lock in a fixed order and fail fast if assignment or worker ownership is changing.
+      // A member's computer for a private bot is no bot's link, so its own row names the bot.
       const assignedBot = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM bots
-      WHERE id = ${input.botId}
-        AND "computerId" = ${input.computerId}
-        AND "computerSwitching" = false
-      FOR UPDATE SKIP LOCKED`;
+      SELECT b.id FROM bots b
+      WHERE b.id = ${input.botId}
+        AND b."computerSwitching" = false
+        AND (b."computerId" = ${input.computerId} OR EXISTS (
+          SELECT 1 FROM computers m
+          WHERE m.id = ${input.computerId} AND m.scope = 'member' AND m."memberBotId" = b.id
+            AND b."conversationMode" = 'private'))
+      FOR UPDATE OF b SKIP LOCKED`;
       if (assignedBot.length !== 1) throw new ComputerBusyError();
 
       const computer = await tx.$queryRaw<Array<{ id: string; scope: string }>>`
       SELECT id, scope FROM computers WHERE id = ${input.computerId} FOR UPDATE SKIP LOCKED`;
-      if (computer.length !== 1 || computer[0]?.scope !== "dedicated") {
+      if (computer.length !== 1 || computer[0]?.scope === "team") {
         throw new ComputerBusyError();
       }
 
@@ -1052,8 +1066,8 @@ async function lockOwnedRun(
 ): Promise<void> {
   const now = new Date();
   const people = [...PERSON_RUN_TRIGGERS];
-  // Background work leaves a free computer to a person's run waiting for it, but keeps one it
-  // holds. A marked person run that the lease row names already had its turn.
+  // Background work leaves a free computer to a person's run waiting for that same computer, but
+  // keeps one it holds. A marked person run that the lease row names already had its turn.
   const currentRun = await tx.$queryRaw<Array<{ yieldsToPerson?: boolean }>>`
     SELECT (
       trigger <> ALL(${people})
@@ -1071,6 +1085,20 @@ async function lockOwnedRun(
           AND waiting.trigger = ANY(${people})
           AND waiting."computerUseStartedAt" IS NOT NULL
           AND waiting."leaseExpiresAt" > ${now}
+          AND EXISTS (
+            SELECT 1 FROM bots b
+            JOIN threads t ON t.id = waiting."threadId"
+            LEFT JOIN messages sm ON sm.id = waiting."sourceMessageId" AND t."helperBotId" IS NOT NULL
+            LEFT JOIN threads st ON st.id = sm."threadId"
+            LEFT JOIN computers m ON m.scope = 'member' AND m."memberBotId" = b.id
+              AND m."userId" = COALESCE(t."memberUserId", st."memberUserId")
+            WHERE b.id = waiting."botId"
+              AND CASE
+                WHEN b."conversationMode" = 'private'
+                  AND COALESCE(t."memberUserId", st."memberUserId") IS NOT NULL
+                THEN m.id = ${input.computerId}
+                ELSE b."computerId" = ${input.computerId}
+              END)
           AND NOT EXISTS (
             SELECT 1 FROM computer_execution_leases
             WHERE "computerId" = ${input.computerId}
@@ -1266,12 +1294,16 @@ async function waitForComputerLease(
           });
           marked = true;
         }
-        const bot = await prisma.bot.findUnique({
-          where: { id: input.botId },
-          select: { computerId: true, computerSwitching: true, archivedAt: true },
-        });
-        if (!bot || bot.archivedAt || bot.computerId !== input.computerId)
-          return { changed: true as const };
+        const [bot, served] = await Promise.all([
+          prisma.bot.findUnique({
+            where: { id: input.botId },
+            select: { computerSwitching: true },
+          }),
+          prisma.computer.count({
+            where: { id: input.computerId, AND: [computerServesBot(input.botId)] },
+          }),
+        ]);
+        if (!bot || served === 0) return { changed: true as const };
         if (bot.computerSwitching) return undefined;
         const lease = await acquireComputerExecutionLease(prisma, input);
         return lease ?? (await acquireDedicatedScreenLeaseFence(prisma, input));
@@ -1422,7 +1454,7 @@ export async function replaceComputer(
     const activeBootRun = await deps.prisma.run.findFirst({
       where: {
         ...computerReplacementRuns(),
-        bot: { computerId },
+        AND: [runsOnComputer(existing)],
       },
       select: { id: true },
     });
@@ -1454,7 +1486,7 @@ export async function replaceComputer(
         state: previousState,
         maintenanceId: existing.maintenanceId ?? null,
         ...(options?.requireAssignedBot
-          ? { bots: { some: { id: botId, archivedAt: null, computerSwitching: false } } }
+          ? { AND: [computerServesBot(botId, { computerSwitching: false })] }
           : {}),
         // CAS the booting/suspending stamp so a concurrent live claim cannot be overwritten.
         ...(previousState === "booting" || previousState === "suspending"
@@ -1481,11 +1513,7 @@ export async function replaceComputer(
         updatedAt: claimStamp,
         ...(handBackIdleTakeover
           ? {
-              controlHolder: "none" as const,
-              controlLeaseId: null,
-              controlUserId: null,
-              controlLeaseExpiresAt: null,
-              controlBotId: null,
+              ...RELEASED_CONTROL,
             }
           : {}),
       },
@@ -1509,7 +1537,7 @@ export async function replaceComputer(
       : await deps.prisma.run.findFirst({
           where: {
             ...computerReplacementRuns(),
-            bot: { computerId },
+            AND: [runsOnComputer(existing)],
           },
           select: { id: true },
         });
@@ -1624,7 +1652,9 @@ export async function replaceComputer(
     if (oldRef) {
       await deps.sandbox.releaseScreen?.(oldRef, context).catch(() => undefined);
       try {
-        await deps.sandbox.destroy(oldRef, context);
+        await (mode === "recover"
+          ? deps.sandbox.destroy(oldRef, context, { discardUnsaved: true })
+          : deps.sandbox.destroy(oldRef, context));
       } catch (error) {
         // Recover too: dropping the reference would orphan a sandbox that may still run.
         if (!isSandboxGoneError(error)) throw error;
@@ -1638,13 +1668,7 @@ export async function replaceComputer(
         maintenanceId: existing.maintenanceId ?? null,
       },
       data: {
-        state: "stopped",
-        providerRef: null,
-        controlHolder: "none",
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
+        ...stoppedComputer({ machine: "gone", control: "release" }),
         // The replacement is a new machine; damage to the old one is no reason to hold it back.
         autoRecoveredAt: null,
         diskUsedBytes: null,
@@ -1658,7 +1682,7 @@ export async function replaceComputer(
     await endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId);
     return provisionComputer(deps, computerId, context, controlHolder, onProgress);
   } catch (error) {
-    const failedState =
+    const failedState: ComputerState =
       previousState === "quarantined"
         ? "quarantined"
         : previousState === "running" && !tornDown
@@ -1681,6 +1705,7 @@ export async function replaceComputer(
 function isCancellation(error: unknown, signal: AbortSignal) {
   return (
     error === signal.reason ||
-    (error instanceof Error && (error.name === "AbortError" || error.message === "command aborted"))
+    isAbortError(error) ||
+    (error instanceof Error && error.message === "command aborted")
   );
 }

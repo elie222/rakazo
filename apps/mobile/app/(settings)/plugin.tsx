@@ -28,16 +28,7 @@ import {
   useRouter,
 } from "expo-router";
 import { useCallback, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { McpOAuthClientSetup } from "../../components/integrations/mcp-oauth-client-setup";
 import { PluginIcon } from "../../components/integrations/plugin-icon";
@@ -50,6 +41,8 @@ import {
   SpaceAvailabilityPicker,
   useOwnSpaces,
 } from "../../components/settings/space-availability";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -402,27 +395,22 @@ function PluginScreen() {
           />
         ) : null}
 
-        {error ? (
+        {error && !installed && !preview && !previewLoading && loaded ? (
+          <LoadFailure
+            message={error}
+            // Back to the spinner while it reads again.
+            onRetry={() => {
+              if (change.error) change.reset();
+              void queryClient.resetQueries({ queryKey: previewRead.queryKey });
+            }}
+          />
+        ) : error ? (
           <View style={styles.errorRow}>
             <Text style={styles.error}>{error}</Text>
-            {!installed && !preview && !previewLoading && loaded ? (
-              <NativeActionButton
-                fill={false}
-                label={t`Retry`}
-                // Back to the spinner while it reads again.
-                onPress={() => {
-                  if (change.error) change.reset();
-                  void queryClient.resetQueries({ queryKey: previewRead.queryKey });
-                }}
-                prominence="secondary"
-              />
-            ) : null}
           </View>
         ) : null}
 
-        {!loaded || previewLoading ? (
-          <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-        ) : null}
+        {!loaded || previewLoading ? <LoadingIndicator accessibilityLabel={t`Loading…`} /> : null}
 
         {!skillsOnly && (managed || connectorCount) ? (
           <View style={styles.section}>

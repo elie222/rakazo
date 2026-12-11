@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   capabilities: { list: vi.fn(), catalogSearch: vi.fn(), sourcePresets: vi.fn() },
   mcp: { servers: { list: vi.fn() }, assignments: { list: vi.fn() } },
   marketplace: { catalog: vi.fn() },
+  me: vi.fn(),
 }));
 
 vi.mock("../../lib/query/rpc", () => ({
@@ -35,14 +36,6 @@ vi.mock("../../components/integrations/space-availability", () => ({
   AvailabilityLabel: () => null,
   reachesOtherSpaces: () => false,
   useOwnSpaces: () => [],
-}));
-vi.mock("@lingui/react/macro", () => ({
-  Plural: () => null,
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, i) => text + (i ? String(values[i - 1]) : "") + part, ""),
-  }),
 }));
 vi.mock("@rakazo/ui-web", async () => {
   const { createElement } = await import("react");

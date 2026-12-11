@@ -23,13 +23,6 @@ vi.mock("@rakazo/core", async (original) => ({
   ...(await original<typeof import("@rakazo/core")>()),
   runThreadSubscription: vi.fn(async () => {}),
 }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    i18n: { locale: "en" },
-    t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw({ raw: parts }, ...values),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({
     size: _size,
@@ -37,6 +30,20 @@ vi.mock("@rakazo/ui-web", () => ({
     ...props
   }: ComponentProps<"button"> & { size?: string; variant?: string }) => (
     <button type="button" {...props} />
+  ),
+  Disclosure: ({
+    summary,
+    children,
+    className,
+  }: {
+    summary: ReactNode;
+    children: ReactNode;
+    className?: string;
+  }) => (
+    <details className={className}>
+      <summary>{summary}</summary>
+      {children}
+    </details>
   ),
   SectionHeading: (props: ComponentProps<"h3">) => <h3 {...props} />,
   Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,

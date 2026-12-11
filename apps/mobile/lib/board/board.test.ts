@@ -1,6 +1,6 @@
 import type { Ticket, TicketStatus } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { boardSections, ticketStatusLabel } from "./board";
+import { boardSections } from "./board";
 
 const ticket = (id: string, status: TicketStatus): Ticket => ({
   id,
@@ -37,16 +37,5 @@ describe("boardSections", () => {
 
   it("has no sections for an empty board", () => {
     expect(boardSections([])).toEqual([]);
-  });
-});
-
-describe("ticketStatusLabel", () => {
-  it("names every status the way the board does", () => {
-    expect(ticketStatusLabel("todo")).toBe("To do");
-    expect(ticketStatusLabel("doing")).toBe("In progress");
-    expect(ticketStatusLabel("review")).toBe("In review");
-    expect(ticketStatusLabel("blocked")).toBe("Blocked");
-    expect(ticketStatusLabel("done")).toBe("Done");
-    expect(ticketStatusLabel("closed")).toBe("Won't do");
   });
 });

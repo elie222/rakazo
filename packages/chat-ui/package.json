@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./hooks": "./src/hooks.ts",
+    "./image-markup": "./src/use-image-markup.ts",
     "./mermaid": "./src/mermaid.ts",
     "./model-discovery": "./src/use-compatible-model-discovery.ts",
     "./native": "./src/markdown.native.tsx",
@@ -61,7 +62,7 @@
     "micromark-util-types": "2.0.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-native": "0.88.1",
+    "react-native": "0.88.2",
     "react-native-enriched-markdown": "1.2.0",
     "typescript": "7.0.2",
     "vitest": "5.1.0"

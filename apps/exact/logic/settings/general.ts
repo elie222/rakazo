@@ -7,7 +7,7 @@ import type {
   Me,
   RpcInput,
 } from "@rakazo/contracts";
-import { hasLab, withLab } from "@rakazo/contracts/labs";
+import { hasLab } from "@rakazo/contracts/labs";
 import { canonicalTimeZone, sameTimeZone } from "@rakazo/core/device-timezone";
 import { APP_LOCALE_LABELS } from "@rakazo/core/ui-locale";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
@@ -200,7 +200,7 @@ export const generalSources: Pick<
       const me = await rpc(store, "me", {}, { space: null });
       const known = (me.labsAvailable ?? []).find((lab) => lab === feature);
       if (!known) throw new Refusal("Couldn't update Labs");
-      await update(store, { labs: withLab(me.labs, known, on) });
+      await update(store, { labToggle: { feature: known, enabled: on } });
     }),
 
   aiSharing: async (_args, store) => {

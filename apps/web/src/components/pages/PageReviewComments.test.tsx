@@ -1,19 +1,13 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import { flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PageReviewComments } from "./PageReviewComments";
 
 const commentCreatedAt = "2026-12-07T10:30:00.000Z";
-const localeState = vi.hoisted(() => ({ current: "en" }));
-
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ i18n: { locale: localeState.current }, t: String.raw }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 vi.mock("../../lib/query/query", () => ({
   useSpaceQueries: () => ({
@@ -55,7 +49,7 @@ vi.mock("../../lib/query/query", () => ({
 
 describe("PageReviewComments date locale", () => {
   afterEach(() => {
-    localeState.current = "en";
+    i18n.loadAndActivate({ locale: "en", messages: {} });
     vi.unstubAllGlobals();
     document.body.replaceChildren();
   });
@@ -64,7 +58,7 @@ describe("PageReviewComments date locale", () => {
     "formats comment dates and tooltips in the active %s app locale",
     async (locale) => {
       vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-      localeState.current = locale;
+      i18n.loadAndActivate({ locale, messages: {} });
 
       const queryClient = new QueryClient({
         defaultOptions: { queries: { retry: false } },

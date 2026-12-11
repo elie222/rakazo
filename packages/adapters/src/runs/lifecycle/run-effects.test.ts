@@ -1,4 +1,8 @@
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import {
+  legacyScopedToolEffectIdempotencyKey,
+  toolEffectIdempotencyKey,
+} from "@rakazo/core/node/approval-effect-key";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -27,6 +31,20 @@ function fixture(initial: Effect[] = []) {
     return effect;
   });
   const append = vi.fn();
+  const findMany = vi.fn(
+    async ({
+      where,
+    }: {
+      where: { runId: string; spaceId: string; kind: string; id?: { in: string[] } };
+    }) =>
+      [...stored.values()].filter(
+        (row) =>
+          row.runId === where.runId &&
+          row.spaceId === where.spaceId &&
+          row.kind === where.kind &&
+          (where.id === undefined || where.id.in.includes(row.id)),
+      ),
+  );
   const deps = {
     prisma: {
       externalEffect: {
@@ -34,21 +52,13 @@ function fixture(initial: Effect[] = []) {
           async ({ where }: { where: { idempotencyKey: string } }) =>
             stored.get(where.idempotencyKey) ?? null,
         ),
-        findMany: vi.fn(
-          async ({ where }: { where: { runId: string; spaceId: string; kind: string } }) =>
-            [...stored.values()].filter(
-              (row) =>
-                row.runId === where.runId &&
-                row.spaceId === where.spaceId &&
-                row.kind === where.kind,
-            ),
-        ),
+        findMany,
         create,
       },
     },
     events: { append },
   } as unknown as Parameters<typeof recordEffect>[0];
-  return { deps, create, append, stored };
+  return { deps, create, append, stored, findMany };
 }
 const run = (id: string, spaceId = "space-a") => ({
   id,
@@ -66,6 +76,12 @@ const effect = (idempotencyKey: string, runId: string, spaceId = "space-a"): Eff
   status: "completed",
   result: { privateResult: "synthetic foreign result" },
 });
+/** The key-only scan of the run's effects of one tool that each recorded call starts with. */
+const keyScan = {
+  where: { runId: "one", spaceId: "space-a", kind: "write_fixture" },
+  orderBy: { createdAt: "asc" },
+  select: { id: true, idempotencyKey: true },
+};
 
 describe("executor tool effect ownership", () => {
   it("refuses a new effect from an attempt a newer claim superseded", async () => {
@@ -220,6 +236,87 @@ describe("executor tool effect ownership", () => {
       runScopedToolExecutionId("one", "call_1"),
       {},
       "call_1",
+    );
+    expect(result.duplicate).toBe(false);
+    expect(f.create).toHaveBeenCalledTimes(1);
+  });
+  it("reads only keys while a run records modern effects", async () => {
+    const f = fixture();
+    const calls = 50;
+    for (let index = 0; index < calls; index += 1) {
+      await recordEffect(
+        f.deps,
+        run("one"),
+        "write_fixture",
+        toolEffectIdempotencyKey("one", "write_fixture", { index }),
+        { index },
+      );
+    }
+    // Each call scans the keys of every earlier effect; no stored request or result is read.
+    expect(f.findMany.mock.calls.map(([query]) => query)).toEqual(
+      Array.from({ length: calls }, () => keyScan),
+    );
+  });
+  it("loads a legacy row's request alone and replays it", async () => {
+    const request = { command: "ls" };
+    const modern = (args: Record<string, unknown>, id: string): Effect => ({
+      ...effect(toolEffectIdempotencyKey("one", "write_fixture", args), "one"),
+      id,
+      request: args,
+    });
+    // A pre-fix key shares the modern prefix, so the whole key tells the two apart.
+    const legacy: Effect = {
+      ...effect(
+        legacyScopedToolEffectIdempotencyKey("one", "write_fixture", "old-call", request),
+        "one",
+      ),
+      id: "legacy",
+      request,
+    };
+    const f = fixture([
+      ...Array.from({ length: 20 }, (_, index) => modern({ index }, `modern-${index}`)),
+      modern(request, "modern-same"),
+      legacy,
+    ]);
+    // A restart under a new provider call id finds the row by run, tool, and request.
+    expect(
+      await recordEffect(
+        f.deps,
+        run("one"),
+        "write_fixture",
+        toolEffectIdempotencyKey("one", "write_fixture", { fresh: true }),
+        request,
+        "call_2",
+      ),
+    ).toEqual({ duplicate: true, effect: legacy });
+    expect(f.findMany.mock.calls.map(([query]) => query)).toEqual([
+      keyScan,
+      {
+        where: { id: { in: ["legacy"] }, runId: "one", spaceId: "space-a", kind: "write_fixture" },
+        orderBy: { createdAt: "asc" },
+      },
+    ]);
+    expect(f.create).not.toHaveBeenCalled();
+  });
+  it("does not replay a legacy row a parallel call claimed while its row loaded", async () => {
+    const legacy = { ...effect("old-call", "one"), id: "legacy" };
+    const f = fixture([legacy]);
+    const consumed = new Set<string>();
+    const scan = f.findMany.getMockImplementation()!;
+    f.findMany.mockImplementation(async (query) => {
+      const rows = await scan(query);
+      // Another call of this run replays the same row between the key scan and the row read.
+      if (query.where.id) consumed.add("legacy");
+      return rows;
+    });
+    const result = await recordEffect(
+      f.deps,
+      run("one"),
+      "write_fixture",
+      toolEffectIdempotencyKey("one", "write_fixture", {}),
+      {},
+      "call_2",
+      consumed,
     );
     expect(result.duplicate).toBe(false);
     expect(f.create).toHaveBeenCalledTimes(1);

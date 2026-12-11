@@ -318,7 +318,8 @@ describe("screen tools keep off the screen while a takeover holds it or teaching
     const run = await runScreenTool(name, false, true);
     expect(run.result).toEqual({ error: teachingMessage });
     expect(run.findFirst).toHaveBeenCalledWith({
-      where: { spaceId: "space", botId: "b1", status: "recording" },
+      // A lesson on a member's own computer never holds the bot's shared one.
+      where: { spaceId: "space", botId: "b1", status: "recording", memberUserId: null },
     });
     expect(run.get).not.toHaveBeenCalled();
     expect(run.act).not.toHaveBeenCalled();

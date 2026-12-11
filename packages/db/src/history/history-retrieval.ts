@@ -48,6 +48,8 @@ export interface HistoryScope {
    * words, so it reads only their messages and this bot's replies in turns they started.
    */
   ownerOnly?: string;
+  /** Whose my_chats search this is: their own private chats join it, nobody else's ever do. */
+  requesterUserId?: string;
 }
 interface HistoryRow {
   id: string;
@@ -171,7 +173,7 @@ function visible(scope: HistoryScope, myChats = false, targetThreadId?: string):
   // Match loadRunHistoryMessages: only an unassigned row for this bot means waiting.
   // Cross-chat direct threads use their owning bot; groups retain the reading bot.
   const historyBot = myChats
-    ? Prisma.sql`COALESCE(t."botId", ${scope.botId})`
+    ? Prisma.sql`COALESCE(t."botId", t."memberBotId", ${scope.botId})`
     : Prisma.sql`${scope.botId}`;
   const notWaiting = Prisma.sql`NOT EXISTS (
     SELECT 1 FROM steering_messages pending
@@ -185,8 +187,11 @@ function visible(scope: HistoryScope, myChats = false, targetThreadId?: string):
     ${targetThreadId ? Prisma.sql`AND t.id = ${targetThreadId}` : Prisma.empty}
     AND ((t."groupId" IS NULL AND EXISTS (
       SELECT 1 FROM bots b WHERE b.id = t."botId" AND b."spaceId" = ${scope.spaceId}
-        AND b."archivedAt" IS NULL
-    )) OR (t."botId" IS NULL AND EXISTS (
+        AND b."archivedAt" IS NULL AND b."conversationMode" = 'shared'
+    )) OR (t."memberUserId" = ${scope.requesterUserId ?? null} AND EXISTS (
+      SELECT 1 FROM bots b WHERE b.id = t."memberBotId" AND b."spaceId" = ${scope.spaceId}
+        AND b."archivedAt" IS NULL AND b."conversationMode" = 'private'
+    )) OR (t."botId" IS NULL AND t."memberBotId" IS NULL AND EXISTS (
       SELECT 1 FROM chat_groups g WHERE g.id = t."groupId" AND g."spaceId" = ${scope.spaceId}
         AND g."archivedAt" IS NULL
     )))`;
@@ -194,7 +199,7 @@ function visible(scope: HistoryScope, myChats = false, targetThreadId?: string):
   return Prisma.sql`
     t.id = ${scope.threadId} AND t."spaceId" = ${scope.spaceId}
     AND ${notWaiting}
-    AND (t."botId" = ${scope.botId} OR (t."botId" IS NULL AND EXISTS (
+    AND (t."botId" = ${scope.botId} OR t."memberBotId" = ${scope.botId} OR (t."botId" IS NULL AND EXISTS (
       SELECT 1 FROM chat_groups g JOIN chat_group_members member ON member."groupId" = g.id
       WHERE g.id = t."groupId" AND g."spaceId" = ${scope.spaceId}
         AND g."archivedAt" IS NULL AND member."botId" = ${scope.botId}
@@ -476,7 +481,7 @@ export async function searchHistory(
     ${matches.length ? Prisma.sql`AND (${Prisma.join(matches, " OR ")})` : Prisma.empty}
     ${
       input.botId
-        ? Prisma.sql`AND (t."botId" = ${input.botId} OR EXISTS (
+        ? Prisma.sql`AND (t."botId" = ${input.botId} OR t."memberBotId" = ${input.botId} OR EXISTS (
       SELECT 1 FROM chat_group_members member JOIN bots b ON b.id = member."botId"
       WHERE member."groupId" = t."groupId" AND b.id = ${input.botId}
         AND b."spaceId" = ${scope.spaceId} AND b."archivedAt" IS NULL
@@ -509,7 +514,8 @@ export async function searchHistory(
         ? Prisma.sql`
     SELECT ${columns}, ${indexed} AS indexed, COALESCE(b.name, g.name) AS "chatName"
     FROM messages m JOIN threads t ON t.id = m."threadId"
-    LEFT JOIN bots b ON b.id = t."botId" LEFT JOIN chat_groups g ON g.id = t."groupId"
+    LEFT JOIN bots b ON b.id = COALESCE(t."botId", t."memberBotId")
+    LEFT JOIN chat_groups g ON g.id = t."groupId"
     WHERE ${filters}
     ORDER BY m."createdAt" DESC, m.id DESC LIMIT ${limit + 1} OFFSET ${scanned}`
         : Prisma.sql`
@@ -647,7 +653,8 @@ export async function readHistory(
   const anchors = await messageRows(
     prisma,
     Prisma.sql`
-    SELECT ${columns}, t."botId" FROM messages m JOIN threads t ON t.id = m."threadId"
+    SELECT ${columns}, COALESCE(t."botId", t."memberBotId") AS "botId"
+    FROM messages m JOIN threads t ON t.id = m."threadId"
     WHERE ${authorized} AND m.id = ${input.messageId} LIMIT 1
   `,
   );

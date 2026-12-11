@@ -15,12 +15,18 @@ import type {
 import { ConnectorAuthUnavailableError } from "@rakazo/adapter-kit";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { connectorAccountGroup } from "../../../integrations/connector-accounts.js";
 import { collectPages, filterCatalog } from "../../../integrations/connector-catalog.js";
-import { catalogGroupLabel, isLazyCatalogControlRoute } from "../../../tools/lazy-tool-catalog.js";
+import { isLazyCatalogControlRoute } from "../../../tools/lazy-tool-catalog.js";
 import { connectedCalendarProvider } from "./calendar.js";
 import { composioAccountIdentity } from "./composio-account-identity.js";
-import { composioAccountTools, composioOwner, scopedAccounts } from "./composio-account-tools.js";
+import {
+  callUsesToolkit,
+  composioAccountTools,
+  composioOwner,
+  personalSessionConnections,
+  scopedAccountCallError,
+} from "./composio-account-tools.js";
+import { resolveComposioAppAction } from "./composio-app-action.js";
 import { COMPOSIO_MULTI_EXECUTE_TOOL } from "./composio-batch.js";
 import type { ToolkitDirectoryEntry } from "./composio-catalog-cache.js";
 import {
@@ -39,7 +45,7 @@ import {
   sanitizeIntegrationError,
   sanitizePayload,
   staleAccountIds,
-  withSharedAccessHint,
+  withRecoveryHint,
 } from "./composio-errors.js";
 import {
   composioFileInputs,
@@ -63,6 +69,7 @@ export {
   isNoAuthToolkitError,
   isNoManagedAuthError,
   sanitizeIntegrationError,
+  withRecoveryHint,
   withSharedAccessHint,
 } from "./composio-errors.js";
 export { asConnectorTools } from "./composio-tool-mapping.js";
@@ -105,6 +112,11 @@ export type ComposioClient = {
         items: unknown[];
         next_cursor?: string | null;
       }>;
+      retrieve(
+        slug: string,
+        query: Record<string, never>,
+        options?: { signal?: AbortSignal },
+      ): Promise<unknown>;
     };
   };
   authConfigs: {
@@ -205,28 +217,6 @@ export function expandComposioMultiExecute(
     return [{ tool, args }];
   }
   return calls;
-}
-
-/** Composio tool slugs are prefixed with their toolkit slug, including multi-execute items. */
-function callUsesToolkit(call: ConnectorCall, toolkit: string, toolkits: string[]): boolean {
-  const prefix = `${composioSlugKey(toolkit)}_`;
-  const tools = Array.isArray(call.args?.tools) ? call.args.tools : [];
-  const slugs = [
-    call.tool,
-    ...tools.map((item) =>
-      item && typeof item === "object" ? (item as { tool_slug?: unknown }).tool_slug : undefined,
-    ),
-  ];
-  return slugs.some((slug) => {
-    if (typeof slug !== "string") return false;
-    const key = composioSlugKey(slug);
-    if (!key.startsWith(prefix)) return false;
-    // A longer connected toolkit owns its tools (e.g. GITHUB_MCP, not GITHUB).
-    return !toolkits.some((candidate) => {
-      const candidatePrefix = `${composioSlugKey(candidate)}_`;
-      return candidatePrefix.length > prefix.length && key.startsWith(candidatePrefix);
-    });
-  });
 }
 
 function accountPinCount(
@@ -630,8 +620,13 @@ export class ComposioConnector implements ComposioProvider {
     (tool, args, context) => this.prepareFileInputs(tool, args, context),
   );
 
-  resolveCall(call: ConnectorCall, context: AdapterContext) {
-    return this.accountTools.resolveCall(call, context);
+  async resolveCall(call: ConnectorCall, context: AdapterContext) {
+    return (
+      (await this.accountTools.resolveCall(call, context)) ??
+      (await resolveComposioAppAction(call, context, async (slug, signal) =>
+        (await this.sdk()).getClient().tools.retrieve(slug, {}, { signal }),
+      ))
+    );
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
@@ -643,7 +638,7 @@ export class ComposioConnector implements ComposioProvider {
   }
 
   private async discoverPersonalTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const connections = sharedSessionConnections(context);
+    const connections = personalSessionConnections(context);
     if (connections.length === 0) return [];
     try {
       const { session } = await this.sessionForExecute(context.userId, connections);
@@ -666,39 +661,17 @@ export class ComposioConnector implements ComposioProvider {
     }
     const executed = [];
     try {
-      const scoped = scopedAccounts(context);
-      const connections = sharedSessionConnections(context, scoped);
-      const sharedToolkits = new Set(
-        connections.map(({ externalId }) => composioSlugKey(externalId)),
-      );
-      const toolkits = [...connections, ...scoped].map(({ externalId }) => externalId);
-      const scopedOnly = scoped.find(
-        ({ externalId }) =>
-          !sharedToolkits.has(composioSlugKey(externalId)) &&
-          callUsesToolkit(call, externalId, toolkits),
-      );
-      if (scopedOnly) {
-        const app = scopedOnly.externalId;
-        const accounts = scoped.filter(
-          ({ externalId }) => composioSlugKey(externalId) === composioSlugKey(app),
-        );
-        const groups = accounts.map((account) =>
-          JSON.stringify(catalogGroupLabel(connectorAccountGroup(account), "account", account.id)),
-        );
-        const reason =
-          accounts.length > 1
-            ? `${app} has more than one connected account.`
-            : `${app} is connected through an organization account.`;
-        yield {
-          type: "error",
-          message: `${reason} Use the tool for the selected account, or call composio_search_tools with one of these group labels: ${groups.join(", ")}.`,
-        };
+      const scopedError = scopedAccountCallError(call, context);
+      if (scopedError) {
+        yield { type: "error", message: scopedError };
         return;
       }
+      const connections = personalSessionConnections(context);
       const { session, reconnect, connectedAccounts } = await this.sessionForExecute(
         context.userId,
         connections,
       );
+      const toolkits = connections.map((connection) => connection.externalId);
       const stale = reconnect.find((toolkit) => callUsesToolkit(call, toolkit, toolkits));
       if (stale) {
         getLogger().warn("composio connected accounts need reconnect", {
@@ -741,7 +714,7 @@ export class ComposioConnector implements ComposioProvider {
           const logIds = collectLogIds(executed);
           yield {
             type: "error",
-            message: withSharedAccessHint(
+            message: withRecoveryHint(
               sanitizeIntegrationError(
                 composioResultError(result.error || `${item.tool} failed`, result.data),
               ),
@@ -774,7 +747,7 @@ export class ComposioConnector implements ComposioProvider {
       const logIds = collectLogIds(executed);
       yield {
         type: "error",
-        message: withSharedAccessHint(sanitizeIntegrationError(error)),
+        message: withRecoveryHint(sanitizeIntegrationError(error)),
         ...(logIds.length > 0 ? { logIds } : {}),
       };
     }
@@ -1012,26 +985,4 @@ function isComposioNotFoundError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const candidate = error as { status?: unknown; statusCode?: unknown };
   return candidate.status === 404 || candidate.statusCode === 404;
-}
-
-function connectedComposioConnections(context: AdapterContext): ConnectedConnector[] {
-  return (
-    context.connectedConnections?.filter(
-      (connection) => connection.connectorId === "composio" && !connection.organizationId,
-    ) ??
-    (context.connectedProviders ?? []).map((externalId) => ({
-      id: `legacy:${externalId}`,
-      connectorId: "composio",
-      externalId,
-      displayName: externalId,
-    }))
-  );
-}
-
-function sharedSessionConnections(
-  context: AdapterContext,
-  scoped = scopedAccounts(context),
-): ConnectedConnector[] {
-  const scopedIds = new Set(scoped.map(({ id }) => id));
-  return connectedComposioConnections(context).filter(({ id }) => !scopedIds.has(id));
 }

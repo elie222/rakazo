@@ -563,7 +563,7 @@ describe("iOS swipe row", () => {
       ["Snooze", "moon.zzz", null],
       ["Move to", "folder", null],
       ["Archive", "eye.slash", null],
-      ["Delete…", "trash", "destructive"],
+      ["Delete", "trash", "destructive"],
     ]);
     // Menu items keep their titles; only the swipe buttons are icon-only.
     for (const button of items.querySelectorAll<HTMLElement>("button")) {
@@ -587,10 +587,10 @@ describe("iOS swipe row", () => {
       "Snooze",
       "Move to",
       "Archive",
-      "Delete…",
+      "Delete",
     ]);
     expect(items.querySelector('[data-label="Archive"]')?.getAttribute("data-role")).toBeNull();
-    expect(items.querySelector('[data-label="Delete…"]')?.getAttribute("data-role")).toBe(
+    expect(items.querySelector('[data-label="Delete"]')?.getAttribute("data-role")).toBe(
       "destructive",
     );
     expect(entries(find('[data-ui="Menu"][data-label="Move to"]')!)).toEqual([
@@ -637,7 +637,7 @@ describe("iOS swipe row", () => {
     press("New section");
     press("Rename section");
     press("Archive");
-    press("Delete…");
+    press("Delete");
     expect(onAction.mock.calls).toEqual([["unread"], ["pin"], ["archive"], ["delete"]]);
     // Choosing the current section again changes nothing.
     expect(onOrganize.mock.calls).toEqual([

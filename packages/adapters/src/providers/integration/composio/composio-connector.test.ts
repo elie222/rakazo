@@ -1,10 +1,12 @@
 import type { ToolkitConnectionState } from "@composio/core";
 import type {
   AdapterContext,
+  ConnectedConnector,
   ConnectorCall,
   ConnectorEvent,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
+import { connectorToolApprovalIdentity, resolveActionApprovalDetail } from "@rakazo/core";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { collectPages, filterCatalog } from "../../../integrations/connector-catalog.js";
@@ -29,6 +31,7 @@ import {
   planLiveConnectionSync,
   sanitizeIntegrationError,
   toolkitDisplayName,
+  withRecoveryHint,
   withSharedAccessHint,
 } from "./composio-connector.js";
 
@@ -88,6 +91,7 @@ const composioSdkState = vi.hoisted(() => ({
   repeatToolCursor: false,
   gmailToolCount: 250,
   rawToolQueries: [] as Array<{ toolkit_slug: string; limit: number; cursor?: string }>,
+  retrievedTools: [] as string[],
   logIds: null as null | string[],
   connectedAccounts: {
     list: async (_query?: Record<string, unknown>) => ({ items: [] as Array<{ id: string }> }),
@@ -142,12 +146,27 @@ vi.mock("@composio/core", () => ({
                 slug:
                   offset + index === 0 ? "GMAIL_FETCH_EMAILS" : `GMAIL_ACTION_${offset + index}`,
                 description: "An action",
+                input_parameters: { type: "object", properties: { query: { type: "string" } } },
               })),
               next_cursor: composioSdkState.repeatToolCursor
                 ? "0"
                 : end < composioSdkState.gmailToolCount
                   ? String(end)
                   : null,
+            };
+          },
+          retrieve: async (slug: string) => {
+            composioSdkState.retrievedTools.push(slug);
+            if (slug === "GMAIL_FORBIDDEN")
+              throw Object.assign(new Error("Forbidden"), { status: 403, headers: {} });
+            if (slug === "GMAIL_OUTAGE")
+              throw Object.assign(new Error("Unavailable"), { status: 503, headers: {} });
+            if (!slug.startsWith("GMAIL_"))
+              throw Object.assign(new Error("Tool not found"), { status: 404, headers: {} });
+            return {
+              slug,
+              description: "An action",
+              ...(slug === "GMAIL_FETCH_EMAILS" ? { tags: ["readOnlyHint", "openWorldHint"] } : {}),
             };
           },
         },
@@ -197,18 +216,13 @@ vi.mock("@composio/core", () => ({
         tools: async () =>
           scopedToCanonicalGithub
             ? [
+                { slug: "COMPOSIO_SEARCH_TOOLS" },
+                { slug: "COMPOSIO_MULTI_EXECUTE_TOOL" },
                 {
                   type: "function",
                   function: {
                     name: "GITHUB_GET_REPOS",
                     description: "List GitHub repositories",
-                    parameters: { type: "object", properties: {} },
-                  },
-                },
-                {
-                  type: "function",
-                  function: {
-                    name: "COMPOSIO_SEARCH_TOOLS",
                     parameters: { type: "object", properties: {} },
                   },
                 },
@@ -292,6 +306,82 @@ describe("composio app tools", () => {
     expect(tools.at(-1)?.name).toBe("GMAIL_ACTION_249");
     expect(composioSdkState.rawToolQueries.at(-1)?.toolkit_slug.toLowerCase()).toBe("gmail");
   });
+
+  it("resolves a bare action of an app with one personal account, with its read-only tag", async () => {
+    const gmail: ConnectedConnector = {
+      id: "gmail-1",
+      connectorId: "composio",
+      externalId: "gmail",
+      displayName: "Gmail",
+    };
+    const context = (connectedConnections: ConnectedConnector[]) => ({
+      operationId: "composio-app-call",
+      traceId: "composio-app-call",
+      spaceId: "workspace",
+      userId: "user-1",
+      signal: new AbortController().signal,
+      connectedConnections,
+    });
+    const connector = new ComposioConnector();
+    const call = (tool: string) => ({ tool, args: {}, executionId: tool });
+
+    const resolved = await connector.resolveCall(call("GMAIL_FETCH_EMAILS"), context([gmail]));
+    expect(resolved?.tool).toMatchObject({ name: "GMAIL_FETCH_EMAILS", readOnly: true });
+    expect(resolved?.call.route).toEqual({
+      connectorId: "composio",
+      toolName: "GMAIL_FETCH_EMAILS",
+    });
+    expect(
+      (await connector.resolveCall(call("GMAIL_SEND_EMAIL"), context([gmail])))?.tool.readOnly,
+    ).toBeUndefined();
+
+    const before = composioSdkState.retrievedTools.length;
+    // An app that isn't connected, a routed or account-bound call, and an app with two accounts.
+    expect(
+      await connector.resolveCall(call("SLACK_LIST_CHANNELS"), context([gmail])),
+    ).toBeUndefined();
+    expect(
+      await connector.resolveCall(
+        {
+          ...call("GMAIL_FETCH_EMAILS"),
+          route: {
+            connectorId: "composio",
+            toolName: "GMAIL_FETCH_EMAILS",
+            connectionId: "gmail-1",
+          },
+        },
+        context([gmail]),
+      ),
+    ).toBeUndefined();
+    expect(
+      await connector.resolveCall(
+        { ...call("GMAIL_FETCH_EMAILS"), connectionId: "gmail-1" },
+        context([gmail]),
+      ),
+    ).toBeUndefined();
+    expect(
+      await connector.resolveCall(
+        call("GMAIL_FETCH_EMAILS"),
+        context([gmail, { ...gmail, id: "gmail-2", providerRef: "ca_second" }]),
+      ),
+    ).toBeUndefined();
+    // A longer app with two accounts owns its actions, even beside a shorter single-account app.
+    const mcp = { ...gmail, id: "mcp-1", externalId: "gmail_mcp" };
+    expect(
+      await connector.resolveCall(
+        call("GMAIL_MCP_LIST_THREADS"),
+        context([gmail, mcp, { ...mcp, id: "mcp-2", providerRef: "ca_second" }]),
+      ),
+    ).toBeUndefined();
+    expect(composioSdkState.retrievedTools).toHaveLength(before);
+    // An outage surfaces instead of reading as an unknown action.
+    await expect(connector.resolveCall(call("GMAIL_OUTAGE"), context([gmail]))).rejects.toThrow(
+      "Unavailable",
+    );
+    await expect(connector.resolveCall(call("GMAIL_FORBIDDEN"), context([gmail]))).rejects.toThrow(
+      "Forbidden",
+    );
+  });
 });
 
 describe("composio tool mapping", () => {
@@ -349,6 +439,16 @@ describe("composio tool mapping", () => {
       });
     }
     expect(tools[2]?.batch).toBeUndefined();
+  });
+
+  it("marks schema-lookup session tools as toolDiscovery", () => {
+    const tools = asConnectorTools([
+      { slug: "COMPOSIO_SEARCH_TOOLS" },
+      { type: "function", function: { name: "COMPOSIO_GET_TOOL_SCHEMAS" } },
+      { slug: "COMPOSIO_MULTI_EXECUTE_TOOL" },
+      { slug: "GMAIL_FETCH_EMAILS" },
+    ]);
+    expect(tools.map((tool) => tool.toolDiscovery)).toEqual([true, true, undefined, undefined]);
   });
 
   it("retains provider route metadata independently of the tool name", async () => {
@@ -634,7 +734,7 @@ describe("composio tool mapping", () => {
           {
             type: "error",
             message: expect.stringMatching(
-              /gmail has more than one connected account.*composio_search_tools.*First inbox.*Second inbox/i,
+              /gmail has more than one connected account.*composio_search_account_tools.*First inbox.*Second inbox/i,
             ),
           },
         ]);
@@ -657,7 +757,7 @@ describe("composio tool mapping", () => {
             expect(direct.route?.toolName).toBe("GMAIL_FETCH_EMAILS");
             call = { tool: direct.name, route: direct.route, args: {} };
           } else {
-            const search = tools.find(({ name }) => name === "composio_search_tools")!;
+            const search = tools.find(({ name }) => name === "composio_search_account_tools")!;
             expect(tools).toContainEqual(
               expect.objectContaining({
                 name: "COMPOSIO_SEARCH_TOOLS",
@@ -708,6 +808,117 @@ describe("composio tool mapping", () => {
         restore();
       }
     });
+  });
+
+  it("finds and executes Gmail actions on the selected account alongside vendor search", async () => {
+    composioSdkState.created.length = 0;
+    composioSdkState.sessions.clear();
+    composioSdkState.executions.length = 0;
+    composioToolkitDirectory.invalidate();
+    const restore = stubActiveAccounts(["ca-personal", "ca-work", "ca-github"]);
+    const connector = new ConnectorRegistry([new ComposioConnector()]);
+    const context: AdapterContext = {
+      operationId: "gmail-account-catalog",
+      traceId: "test",
+      spaceId: "workspace",
+      userId: "user-1",
+      signal: new AbortController().signal,
+      connectedConnections: [
+        ...["personal", "work"].map((label) => ({
+          id: `connection-${label}`,
+          connectorId: "composio",
+          externalId: "gmail",
+          displayName: label,
+          providerRef: `ca-${label}`,
+        })),
+        {
+          id: "connection-github",
+          connectorId: "composio",
+          externalId: "github",
+          displayName: "GitHub",
+          providerRef: "ca-github",
+        },
+      ],
+    };
+    try {
+      const tools = await connector.discoverTools(context);
+      const byName = new Map(tools.map((tool) => [tool.name.toLowerCase(), tool]));
+      expect(byName.size).toBe(tools.length);
+      const call = (name: string, args: Record<string, unknown>) => {
+        const tool = byName.get(name.toLowerCase())!;
+        return { tool: tool.name, route: tool.route, args, executionId: "gmail-account-catalog" };
+      };
+      const execute = async (request: ConnectorCall) => {
+        const events: ConnectorEvent[] = [];
+        for await (const event of connector.execute(request, context)) events.push(event);
+        return events;
+      };
+      await execute(
+        call("COMPOSIO_SEARCH_TOOLS", { queries: [{ use_case: "find repositories" }] }),
+      );
+      await execute(
+        call("COMPOSIO_MULTI_EXECUTE_TOOL", {
+          tools: [{ tool_slug: "GITHUB_GET_REPOS", arguments: {} }],
+        }),
+      );
+      expect(composioSdkState.created.filter(({ userId }) => userId === "user-1")).toEqual([
+        expect.objectContaining({
+          config: expect.objectContaining({
+            toolkits: ["GITHUB"],
+            connectedAccounts: { GITHUB: ["ca-github"] },
+          }),
+        }),
+      ]);
+
+      for (const label of ["work", "personal"]) {
+        const searchCall = call("composio_search_account_tools", {
+          group: `gmail (${label}; connection-${label})`,
+          query: "GMAIL_FETCH_EMAILS",
+        });
+        const savedSearch = await connector.resolveCall(
+          { ...searchCall, tool: "composio_search_tools", route: undefined },
+          context,
+        );
+        expect(savedSearch?.call).toEqual(searchCall);
+        const [search] = await execute(savedSearch!.call);
+        const { tools: hits } = (search as { data: { tools: Array<{ id: string }> } }).data;
+        expect(hits).toHaveLength(1);
+        const args = { query: "is:unread" };
+        const requested = call("composio_execute_tool", { id: hits[0]!.id, arguments: args });
+        const resolved = await connector.resolveCall(requested, context);
+        expect(resolved?.call).toMatchObject({
+          args,
+          route: { connectionId: `connection-${label}` },
+        });
+        await expect(execute(resolved!.call)).resolves.toEqual([
+          expect.objectContaining({ type: "result" }),
+        ]);
+        expect(composioSdkState.executions.at(-1)).toEqual({ tool: "GMAIL_FETCH_EMAILS", args });
+        expect(composioSdkState.created.at(-1)?.config).toMatchObject({
+          connectedAccounts: { GMAIL: [`ca-${label}`] },
+        });
+      }
+      const searchTool = byName.get("composio_search_account_tools")!;
+      const approval = connectorToolApprovalIdentity(
+        searchTool.name,
+        searchTool.route,
+        searchTool.previousName,
+      );
+      for (const [effect, decision] of [
+        ["deny", "deny"],
+        ["require_approval", "ask"],
+      ] as const) {
+        expect(
+          resolveActionApprovalDetail({
+            toolName: approval.name,
+            toolAliases: approval.aliases,
+            rules: [{ effect, matchKind: "tool", matchValue: "composio_search_tools" }],
+          }).decision,
+        ).toBe(decision);
+      }
+    } finally {
+      restore();
+    }
   });
 
   it("discovers exact routes for personal accounts and pins only the selected account", async () => {
@@ -1639,6 +1850,17 @@ describe("composio tool mapping", () => {
     ]) {
       expect(withSharedAccessHint(message)).toBe(message);
     }
+  });
+
+  it("ends a Google refusal with what fixes it, and leaves unexplained ones alone", () => {
+    expect(
+      withRecoveryHint(
+        "Gmail API has not been used in project 123 before or it is disabled. (SERVICE_DISABLED)",
+      ),
+    ).toBe(
+      "Gmail API has not been used in project 123 before or it is disabled. (SERVICE_DISABLED). This API is turned off in the Google Cloud project the connection uses; turn it on there. Reconnecting will not help.",
+    );
+    expect(withRecoveryHint("Access denied")).toBe("Access denied");
   });
 
   it("names the permission when it ends a sentence or sits in a list", () => {
