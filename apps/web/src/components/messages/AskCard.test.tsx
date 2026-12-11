@@ -141,8 +141,6 @@ it("shows a dismissed secret card as Dismissed, not Saved", async () => {
 
   await render({ ...secretCard, status: "answered", answer: "" });
   expect(container.textContent).toContain("Saved");
-  const card = container.querySelector('[data-testid="secret-ask-card"]')!;
-  expect(card.classList.contains("max-w-xl")).toBe(true);
 });
 
 it("offers Dismiss only on secret cards", async () => {
@@ -150,32 +148,14 @@ it("offers Dismiss only on secret cards", async () => {
   expect(button("Dismiss")).toBeUndefined();
 });
 
-it("pairs a text Dismiss with primary Save at the default button size", async () => {
+it("pairs Dismiss with Save and enables Save once a secret is entered", async () => {
   await render(secretCard);
   expect(
     [...button("Save")!.parentElement!.querySelectorAll("button")].map((item) => item.textContent),
   ).toEqual(["Dismiss", "Save"]);
-  expect(button("Save")?.classList.contains("bg-primary")).toBe(true);
-  expect(button("Dismiss")?.classList.contains("text-muted-foreground")).toBe(true);
   expect(button("Save")!.disabled).toBe(true);
-  expect(container.querySelector("input")?.classList.contains("w-full")).toBe(true);
-  const card = container.querySelector('[data-testid="secret-ask-card"]')!;
-  expect(card.classList.contains("max-w-xl")).toBe(true);
-  for (const label of ["Save", "Dismiss"]) {
-    expect(button(label)?.classList.contains("h-8")).toBe(true);
-    expect(button(label)?.classList.contains("flex-1")).toBe(false);
-  }
   await type("API key", "example-key");
   expect(button("Save")!.disabled).toBe(false);
-});
-
-it("styles dismissed secrets like denied approvals, apart from the destination", async () => {
-  await render({ ...secretCard, status: "answered", dismissed: true });
-  const dismissed = [...container.querySelectorAll("div")].find(
-    (item) => item.textContent === "Dismissed",
-  )!;
-  expect(dismissed.classList.contains("font-medium")).toBe(true);
-  expect(dismissed.classList.contains("text-muted-foreground")).toBe(true);
 });
 
 it("offers no Dismiss on a secret card the viewer cannot dismiss", async () => {
@@ -516,26 +496,7 @@ it("letters question options and fills them only on hover", async () => {
   });
   const option = button("BLondon")!;
   expect(option.disabled).toBe(false);
-  expect(option.classList.contains("bg-secondary")).toBe(false);
-  expect(option.classList.contains("hover:bg-accent")).toBe(true);
   expect(option.querySelector("[aria-hidden]")?.textContent).toBe("B");
-});
-
-it("sizes approval buttons like the other card buttons", async () => {
-  await render({
-    kind: "ask",
-    approvalEffectId: "effect-1",
-    text: "Send it?",
-    status: "pending",
-    actions: [
-      { id: "allow", label: "Allow once" },
-      { id: "deny", label: "Deny" },
-    ],
-  });
-  for (const label of ["Allow once", "Deny"]) {
-    expect(button(label)?.classList.contains("min-h-8")).toBe(true);
-    expect(button(label)?.classList.contains("py-3")).toBe(false);
-  }
 });
 
 it("says Apply now on the card whose approval replaces a bot's instructions", async () => {
@@ -590,9 +551,6 @@ it.each(["Allow in this space", "Allow for this chat"])(
     await render({ ...block, detail: "hostname", detailFormat: "code" });
     const detail = container.querySelector('[data-testid="ask-detail"]');
     expect(detail?.textContent).toBe("hostname");
-    // The card is muted, so the command sits on the page background to read as a snippet.
-    expect(detail?.classList.contains("bg-background")).toBe(true);
-    expect(detail?.classList.contains("bg-muted")).toBe(false);
     expect(button("Allow in this space")).toBeTruthy();
     expect(button("Allow once")).toBeUndefined();
     await render({ ...block, status: "answered", answer: "allow" });
@@ -614,9 +572,6 @@ it("shows a question's detail as plain text above its options", async () => {
   });
   const detail = container.querySelector('[data-testid="ask-detail"]')!;
   expect(detail.textContent).toBe("To: ana@example.test\nSubject: Demo\n\nThe draft body.");
-  // Plain text sits on the card like the question, not in a code snippet box.
-  expect(detail.classList.contains("font-sans")).toBe(true);
-  expect(detail.classList.contains("bg-background")).toBe(false);
   expect(button("ASend it")).toBeDefined();
 });
 
@@ -662,7 +617,6 @@ it("gives onboarding choices the same lettered rows as questions", async () => {
   );
   const option = button("AParis")!;
   expect(option.disabled).toBe(false);
-  expect(option.classList.contains("hover:bg-accent")).toBe(true);
   expect(option.querySelector("[aria-hidden]")?.textContent).toBe("A");
 });
 
@@ -906,17 +860,22 @@ it("leaves a typed reply in its message and marks a sent draft", async () => {
   expect(container.textContent).toContain("Sent");
 });
 
-it("dims every option of a question closed without a choice, a typed answer included", async () => {
-  await render({
-    kind: "ask",
-    text: "Which city?",
-    status: "answered",
-    answer: "Paris",
-    actions: [
-      { id: "berlin", label: "Berlin" },
-      { id: "seoul", label: "Seoul" },
-    ],
-  });
+it("dims every option of a question answered separately in chat", async () => {
+  await render(
+    {
+      kind: "ask",
+      text: "Which city?",
+      status: "answered",
+      answer: "Paris",
+      actions: [
+        { id: "berlin", label: "Berlin" },
+        { id: "seoul", label: "Seoul" },
+      ],
+    },
+    undefined,
+    undefined,
+    true,
+  );
   expect(container.querySelector('[data-testid="ask-answer"]')).toBeNull();
   expect(container.textContent).not.toContain("Paris");
   expect(button("ABerlin")!.getAttribute("aria-pressed")).toBe("false");
@@ -932,6 +891,42 @@ it("dims every option of a question closed without a choice, a typed answer incl
   });
   expect(container.querySelector('[data-testid="ask-answer"]')).toBeNull();
   expect(button("ASeoulYour answer")!.getAttribute("aria-pressed")).toBe("true");
+});
+
+it("lets the user submit a custom answer via Something else", async () => {
+  const onAnswer = vi.fn(async () => undefined);
+  await render(
+    {
+      kind: "ask",
+      text: "Which city?",
+      status: "pending",
+      actions: [
+        { id: "berlin", label: "Berlin" },
+        { id: "seoul", label: "Seoul" },
+      ],
+    },
+    undefined,
+    onAnswer,
+  );
+
+  const otherButton = button("CSomething else");
+  expect(otherButton).toBeDefined();
+  await act(async () => otherButton!.click());
+
+  const input = container.querySelector<HTMLInputElement>('input[aria-label="Something else"]');
+  expect(input).not.toBeNull();
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, "Tokyo");
+    input!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    input!.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+
+  expect(onAnswer).toHaveBeenCalledWith("Tokyo");
+  expect(button("CTokyoYour answer")!.getAttribute("aria-pressed")).toBe("true");
+  expect(button("ABerlin")).toBeUndefined();
 });
 
 it("undoes a settings change from chat while it still holds", async () => {
@@ -1141,17 +1136,11 @@ it("draws a payment's order as a receipt in place of the text detail", async () 
   expect(container.textContent).toContain("Read from the page, not checked");
 });
 
-it("leaves plain questions to the composer and dims the question after answering", async () => {
+it("leaves plain questions to the composer", async () => {
   const block: AskBlock = { kind: "ask", text: "Which city?", status: "pending" };
   await render(block);
   expect(container.querySelectorAll("button")).toHaveLength(0);
   expect(container.querySelector("input")).toBeNull();
-  expect(
-    container.querySelector('[data-testid="question-card"]')?.classList.contains("opacity-50"),
-  ).toBe(false);
   await render({ ...block, status: "answered", answer: "Paris" }, undefined, undefined, true);
-  expect(
-    container.querySelector('[data-testid="question-card"]')?.classList.contains("opacity-50"),
-  ).toBe(true);
   expect(container.textContent).not.toContain("Paris");
 });

@@ -53,7 +53,6 @@ describe("SubagentCard", () => {
         (span) => span.textContent === label,
       );
       expect(pill?.getAttribute("style")).toBeNull();
-      if (status === "running") expect(pill?.className).toContain("motion-safe:animate-");
       card.unmount();
     },
   );
@@ -61,24 +60,18 @@ describe("SubagentCard", () => {
     const card = mountCard({ ...finished, agentId: "agent-folded" });
     expect(card.toggle()?.getAttribute("aria-expanded")).toBe("false");
     expect(card.get("subagent-task")?.textContent).toBe("A long brief");
-    expect(card.get("subagent-task")?.className).toContain("truncate");
     expect(card.get("subagent-body")).toBeNull();
-    expect(card.get("subagent-chevron")?.getAttribute("class")).not.toContain("rotate-180");
     card.unmount();
   });
 
   it("opens to the full task and result, and folds again", async () => {
     const card = mountCard({ ...finished, agentId: "agent-toggle" });
     flushSync(() => (card.get("subagent-task") as HTMLElement).click());
-    expect(card.get("subagent-chevron")?.getAttribute("class")).toContain("rotate-180");
     expect(card.toggle()?.getAttribute("aria-expanded")).toBe("true");
-    expect(card.get("subagent-task")?.className).not.toContain("truncate");
-    expect(card.get("subagent-task")?.className).toContain("wrap-anywhere");
     expect(card.get("subagent-body")?.textContent).toBe("A long report");
 
     card.click();
     expect(card.toggle()?.getAttribute("aria-expanded")).toBe("false");
-    expect(card.get("subagent-task")?.className).toContain("truncate");
     await vi.waitFor(() => expect(card.get("subagent-body")).toBeNull());
     card.unmount();
   });

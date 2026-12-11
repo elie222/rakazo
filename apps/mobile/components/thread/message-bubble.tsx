@@ -8,7 +8,6 @@ import {
   isApprovalAskBlock,
   isQuestionAskBlock,
   messagingProviderLabel,
-  resolveAskChoice,
   selectedAskActionLabel,
 } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
@@ -23,7 +22,6 @@ import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
 import { allowsSpace } from "../../lib/cards/ask-action-label";
-import { plainAskTitle } from "../../lib/cards/ask-title";
 import { attachmentGroups } from "../../lib/messages/attachment-groups";
 import { isInlineImageBlock } from "../../lib/messages/inline-image";
 import {
@@ -46,6 +44,7 @@ import { PageCard } from "../../lib/pages/page-card";
 import { botDisplayName, speakerColorFor } from "../../lib/thread/thread-message-text";
 import { AppConnectCard } from "../cards/AppConnectCard";
 import { AskActions } from "../cards/AskActions";
+import { AskTitle } from "../cards/AskTitle";
 import { AskReceiptView } from "../cards/ask-receipt";
 import { ChoiceCard } from "../cards/ChoiceCard";
 import { ComputerCard } from "../cards/ComputerCard";
@@ -83,6 +82,7 @@ function formatApprovalAnswer(
   const outcome = selectedAction?.outcome;
   if (approval && outcome === "created") return t`Created`;
   if (approval && outcome === "cancelled") return t`Cancelled`;
+  if (approval && answer === "allow" && selectedAction?.label === "Apply now") return t`Approved`;
   if (approval && answer === "allow")
     return allowsSpace(actions) ? t`Allowed in this space` : t`Allowed once`;
   if (approval && answer === "always") return t`Always allowed`;
@@ -173,6 +173,7 @@ export function hasSenderLabelContent(message: { blocks: MessageBlock[] }): bool
 
 function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
   const { message } = props;
+  const target = props.groupId ? { groupId: props.groupId } : { botId: props.botId };
   const pieces = splitMessageBlocks(message.blocks, isOwnCardBlock);
   if (pieces[0] === message.blocks) return <MessageBubbleContent {...props} />;
   const firstContent = pieces.findIndex(pieceShowsSender);
@@ -190,7 +191,7 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           key={`question-${index}`}
           block={first}
           messageId={message.id}
-          target={props.groupId ? { groupId: props.groupId } : { botId: props.botId }}
+          target={target}
           canAnswer={props.canAnswer}
         />
       );
@@ -200,16 +201,11 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           key={`products-${index}`}
           items={first.items}
           actionProps={props.actionProps}
+          target={target}
         />
       );
     if (first.kind === "app")
-      return (
-        <McpAppCard
-          key={`app-${index}`}
-          block={first}
-          target={props.groupId ? { groupId: props.groupId } : { botId: props.botId }}
-        />
-      );
+      return <McpAppCard key={`app-${index}`} block={first} target={target} />;
     return isSpecialMessageBlock(first) ? (
       <SpecialMessageCard
         key={first.kind === "subagent" ? first.agentId : `${first.kind}-${index}`}
@@ -472,9 +468,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     const question = isQuestionAskBlock(askBlock);
     const answered = askBlock.status === "answered";
     const answeredQuestion = question && answered;
-    const selectedChoice = answeredQuestion
-      ? resolveAskChoice(askBlock.answer ?? "", askBlock.actions)
-      : undefined;
+    const hideAnswerStatus =
+      separateAnswers?.has(askBlock) || (answeredQuestion && Boolean(askBlock.answer?.trim()));
     return (
       <View style={{ gap: 8, width: "100%" }}>
         <View
@@ -500,17 +495,14 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           ) : (
             <>
               {askBlock.text ? (
-                <Text
-                  {...actionProps}
-                  style={{
-                    color: answeredQuestion ? tokens.mutedForeground : tokens.foreground,
-                    ...typeScale.cardTitle,
-                  }}
-                >
-                  {askBlock.instructionUpdate
-                    ? t`Update instructions?`
-                    : plainAskTitle(askBlock.text)}
-                </Text>
+                <AskTitle
+                  block={askBlock}
+                  muted={answeredQuestion}
+                  textProps={actionProps}
+                  onAnswer={
+                    canAnswer && onAnswer ? (answer) => onAnswer(message, answer) : undefined
+                  }
+                />
               ) : null}
               {askBlock.routineUpdate ? (
                 <RoutineApprovalDetail review={askBlock.routineUpdate} />
@@ -526,11 +518,11 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                         : tokens.mutedForeground,
                     marginTop: askBlock.text ? 8 : 0,
                     // Commands and an approval's tool arguments read as code; a bot's own note
-                    // under its question is text.
+                    // under its question reads at the size of the question and its options.
                     ...(askBlock.detailFormat === "code" ||
                     (!askBlock.detailFormat && askBlock.approvalEffectId)
                       ? { ...typeScale.caption, fontFamily: "Menlo" }
-                      : typeScale.secondary),
+                      : typeScale.body),
                   }}
                 >
                   {askBlock.detail}
@@ -542,12 +534,13 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   approval={false}
                   disabled={answered}
                   selectedAnswer={answered ? askBlock.answer : undefined}
+                  answerIsSeparate={separateAnswers?.has(askBlock)}
                   accessibilityActions={actionProps.accessibilityActions}
                   onAccessibilityAction={actionProps.onAccessibilityAction}
                   onAnswer={(answer) => onAnswer(message, answer)}
                 />
               ) : null}
-              {separateAnswers?.has(askBlock) || selectedChoice ? null : answered ? (
+              {hideAnswerStatus ? null : answered ? (
                 <Text
                   {...actionProps}
                   style={{

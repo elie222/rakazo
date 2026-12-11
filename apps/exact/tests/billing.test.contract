@@ -42,7 +42,7 @@ test "Credit purchases open checkout"
   clock data
   clock settle
   tap "billing-buy"
-  type "billing-amount" "3000"
+  type "billing-amount" "2000"
   tap "billing-checkout"
   clock data
   tap "@browser" opened
@@ -73,7 +73,7 @@ test "Owners can lower the monthly amount at renewal"
   clock data
   clock settle
   tap "billing-monthly-edit"
-  type "billing-monthly-amount" "3000"
+  type "billing-monthly-amount" "2000"
   expect text "billing-monthly-save" == "Downgrade at renewal"
   tap "billing-monthly-save"
   clock data

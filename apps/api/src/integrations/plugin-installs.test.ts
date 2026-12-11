@@ -82,6 +82,7 @@ const unreachable = {
 };
 function setup() {
   const prisma = {
+    spacePolicy: { findUnique: async () => null, findMany: async () => [] },
     space: { findUnique: vi.fn(async () => null) },
     $executeRaw: vi.fn(),
     $queryRaw: vi.fn().mockResolvedValue([{ bypass: null }]),

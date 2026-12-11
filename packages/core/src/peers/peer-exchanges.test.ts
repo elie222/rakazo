@@ -38,6 +38,48 @@ const reply = (id: string, runId: string, text = "Answer") =>
   message(id, [{ kind: "text", text }], runId);
 
 describe("peer exchanges", () => {
+  it("shows the attachment on a received update in the peer chat", () => {
+    const sent = message("m1", [
+      { kind: "bot_message_sent", toBotId: "peer", toBotName: "Peer", text: "Already filed." },
+    ]);
+    const update = received("m2", "fyi");
+    const file = {
+      kind: "file" as const,
+      artifactId: "artifact-report",
+      name: "report.txt",
+      mimeType: "text/plain",
+      size: 42,
+    };
+    const deliveries = [
+      sent,
+      { ...update, replyToMessageId: sent.id, blocks: [...update.blocks, file] },
+    ];
+    expect(
+      peerMessagesFrom(deliveries).find((item) => item.messageId === update.id)?.blocks,
+    ).toEqual([file]);
+    const transcript = foldPeerReplies(deliveries, { includePeerReceipts: true });
+    expect(transcript.messages).toContainEqual(deliveries[1]);
+  });
+
+  it("keeps a linked shared-computer file delivery in the transcript", () => {
+    const sent = message("m1", [
+      { kind: "bot_message_sent", toBotId: "peer", toBotName: "Peer", text: "Already filed." },
+    ]);
+    const receivedFile = message("m2", [
+      {
+        kind: "bot_message_received",
+        fromBotId: "peer",
+        fromBotName: "Peer",
+        text: "I saved the report on our shared computer.",
+        intent: "fyi",
+        hasSharedFiles: true,
+      },
+    ]);
+    const deliveries = [sent, { ...receivedFile, replyToMessageId: sent.id }];
+
+    expect(foldPeerReplies(deliveries, { includePeerReceipts: true }).messages).toEqual(deliveries);
+  });
+
   it.each([
     { kind: "chart", name: "Summary", spec: {}, data: [] },
     {

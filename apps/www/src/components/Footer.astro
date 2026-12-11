@@ -15,7 +15,7 @@ import { localizedHref, pageVersions } from "../i18n/translations";
 import type { HomeCopy } from "../i18n/home";
 import {
   AFFILIATE_PROGRAM_URL,
-  CHANGELOG_URL,
+  CHANGELOG_PATH,
   GITHUB_URL,
   INBOX_ZERO_URL,
   IOS_APP_URL,
@@ -79,7 +79,7 @@ const [product, resources, alternatives, company, marketplaces]: Array<{ heading
       { href: PLUGIN_SUBMIT_PATH, label: linkLabels.submitPlugin },
       { href: SELF_HOST_GUIDE_PATH, label: localeCopy.selfHost.heading },
       { href: "/enterprise/", label: linkLabels.enterprise },
-      { href: CHANGELOG_URL, label: linkLabels.changelog, external: true },
+      { href: CHANGELOG_PATH, label: linkLabels.changelog },
       { href: GITHUB_URL, label: "GitHub", external: true },
     ],
   },
@@ -111,6 +111,7 @@ const [product, resources, alternatives, company, marketplaces]: Array<{ heading
       { href: "/support/", label: linkLabels.support },
       { href: "/privacy/", label: linkLabels.privacy },
       { href: "/terms/", label: linkLabels.terms },
+      { href: "/dpa/", label: "DPA" },
     ],
   },
   {

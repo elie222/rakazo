@@ -18,7 +18,7 @@ import {
   McpOAuthUnavailableError,
   McpReauthorizationRequiredError,
 } from "./mcp-oauth-errors.js";
-import { launchArgSecrets, oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
+import { oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
 import { MAX_AUTHORIZATION_URL_LENGTH, McpSession } from "./mcp-transport.js";
 
@@ -3371,6 +3371,7 @@ describe("MCP OAuth", () => {
           oauthCiphertext: "session-encrypted",
           createdAt: new Date(),
         });
+        const allowServer = vi.fn(async () => undefined);
 
         await broker.complete({
           sessionId,
@@ -3378,8 +3379,10 @@ describe("MCP OAuth", () => {
           state: sessionId,
           spaceId: "workspace-1",
           userId: "user-1",
+          allowServer,
         });
 
+        expect(allowServer).toHaveBeenCalledWith(expect.anything(), "server-1");
         expect(authorization).toBe(
           `Basic ${Buffer.from("registered-client:registered-secret").toString("base64")}`,
         );
@@ -3444,6 +3447,42 @@ describe("MCP OAuth", () => {
 
         expect(error?.message).toContain("Could not complete MCP OAuth");
         expect(error?.message).not.toContain("registered-secret");
+      });
+
+      it("checks the server before a failed code exchange but allows it only once one succeeds", async () => {
+        nonRegisteringAuthServer(() => Response.json({ error: "invalid_grant" }, { status: 400 }));
+        const sessionId = "c3b2a190-8e7d-4c6b-9a5f-4e3d2c1b0a98";
+        const { broker, prisma } = brokerWithMaterial(
+          {
+            oauthClient: stdioClient,
+            oauth: { redirectUri: begin.redirectUri, codeVerifier: "verifier", discoveryState },
+          },
+          stdio,
+        );
+        prisma.mcpOAuthSession.findFirst.mockResolvedValue({
+          id: sessionId,
+          serverId: "server-1",
+          endpoint: AUTH_SERVER,
+          redirectUri: begin.redirectUri,
+          oauthCiphertext: "session-encrypted",
+          createdAt: new Date(),
+        });
+        const checkServer = vi.fn(async () => undefined);
+        const allowServer = vi.fn(async () => undefined);
+
+        await expect(
+          broker.complete({
+            sessionId,
+            code: "authorization-code",
+            state: sessionId,
+            spaceId: "workspace-1",
+            userId: "user-1",
+            checkServer,
+            allowServer,
+          }),
+        ).rejects.toThrow("Could not complete MCP OAuth");
+        expect(checkServer).toHaveBeenCalledWith("server-1");
+        expect(allowServer).not.toHaveBeenCalled();
       });
 
       it("refreshes an expired grant at the issuer", async () => {
@@ -4380,6 +4419,79 @@ describe("MCP OAuth", () => {
       provider.saveTokens({ access_token: "must-not-cross-origins", token_type: "bearer" }),
     ).rejects.toThrow(/endpoint changed/i);
     expect(secrets.put).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the adopted secret record to onPersisted when another process already rotated the grant", async () => {
+    const adoptedMaterial = {
+      oauth: {
+        tokens: {
+          access_token: "rotated-access",
+          refresh_token: "rotated-refresh",
+          token_type: "Bearer",
+          expires_in: 3600,
+        },
+        obtainedAt: Date.now(),
+      },
+    };
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      mcpServer: {
+        findFirst: vi.fn().mockResolvedValue({
+          endpoint: "https://mcp.example.test/mcp",
+          secretId: "secret-rotated",
+        }),
+      },
+      secret: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "secret-rotated",
+          ciphertext: "ref-rotated",
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    };
+    const secrets = {
+      load: vi.fn(async () => JSON.stringify(adoptedMaterial)),
+      put: vi.fn(),
+    };
+    const onPersisted = vi.fn();
+    const broker = new McpOAuthBroker(prisma as never, secrets as never, TEST_NETWORK);
+    const provider = await broker.providerFor(
+      {
+        id: "server-1",
+        endpoint: "https://mcp.example.test/mcp",
+        secretId: "secret-old",
+      },
+      { spaceId: "workspace-1", userId: "user-1" },
+      {
+        material: {
+          oauth: {
+            tokens: {
+              access_token: "expired-access",
+              refresh_token: "old-refresh",
+              token_type: "Bearer",
+              expires_in: 60,
+            },
+            obtainedAt: Date.now() - 120_000,
+          },
+        },
+        secretId: "secret-old",
+      },
+      onPersisted,
+    );
+    if (!provider) throw new Error("expected an OAuth provider");
+
+    const tokens = await provider.tokens();
+
+    expect(tokens?.access_token).toBe("rotated-access");
+    expect(secrets.put).not.toHaveBeenCalled();
+    expect(onPersisted).toHaveBeenCalledWith({
+      id: "secret-rotated",
+      ref: "ref-rotated",
+      material: adoptedMaterial,
+    });
   });
 
   it("rejects redirects during OAuth discovery instead of following them", async () => {

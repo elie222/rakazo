@@ -160,7 +160,7 @@ async function render(props: Partial<React.ComponentProps<typeof SettingsOverlay
             onTimezoneChange={async () => undefined}
             labs={[]}
             labsAvailable={["board"]}
-            onLabsChange={async () => undefined}
+            onLabToggle={async () => undefined}
             onClose={() => undefined}
             section="general"
             onSectionChange={() => undefined}

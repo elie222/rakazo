@@ -4,6 +4,7 @@ import { ACTIVE_RUN_STATUSES, ClientError, canRetryRun } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  findNewerReplyInput,
   IsolationError,
   readJsonColumn,
   SpaceDeletionInProgressError,
@@ -74,10 +75,7 @@ export async function findRetryableReplySource(
   });
   if (!source) return null;
   const [newerMessage, busyRun] = await Promise.all([
-    tx.message.findFirst({
-      where: { threadId, role: "user", seq: { gt: source.seq } },
-      select: { id: true },
-    }),
+    findNewerReplyInput(tx, { threadId, afterSeq: source.seq }),
     tx.run.findFirst({
       where: { threadId, botId, status: { in: [...ACTIVE_RUN_STATUSES] } },
       select: { id: true },
@@ -134,7 +132,7 @@ export async function retryThreadRun(
       const source = await findRetryableReplySource(tx, failed, actor.userId);
       if (!source) throw new StaleRetryError();
       if (target.kind === "bot") {
-        await assertTeachingSendAllowed(tx, actor.spaceId, botId);
+        await assertTeachingSendAllowed(tx, actor, botId);
       }
       const task = await tx.task.create({
         data: {

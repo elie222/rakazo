@@ -15,17 +15,23 @@ import {
   MeetingPlatformSchema,
   MeetingStatusSchema,
 } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, runAsSystemInTransaction, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { parseMeetingUrl } from "./meeting-link.js";
-import { meetingTranscriptArtifact, readMeetingTurns } from "./meeting-transcript.js";
+import {
+  meetingTranscriptArtifact,
+  readMeetingAttendance,
+  readMeetingTurns,
+} from "./meeting-transcript.js";
 
 const MINUTE = 60_000;
 const DAY_MS = 24 * 60 * MINUTE;
 const WORK_TIMEOUT = 25_000;
 const BACKUP_AFTER = WORK_TIMEOUT + 5_000;
+/** Well inside WORK_TIMEOUT, so waiting on attendance never costs the transcript. */
+export const ATTENDANCE_DEADLINE = 8_000;
 export const MEETING_SESSION_DURATION = 2 * 60 * MINUTE + 5 * MINUTE;
 export const MEETING_DAILY_LIMIT = 20;
 const TRANSCRIPT_DEADLINE = 15 * MINUTE;
@@ -220,9 +226,14 @@ export class MeetingService {
     if (row.status !== "ready" || row.transcript === null) {
       throw new ClientError("NOT_FOUND", "The meeting transcript is unavailable.");
     }
+    const attendance = readMeetingAttendance(row.id, row.attendees);
     return {
       botId: row.botId,
       turns: readMeetingTurns(row.id, row.transcript),
+      ...(attendance && {
+        attendees: attendance.attendees,
+        attendeesComplete: attendance.complete,
+      }),
       artifactAvailable:
         row.shareTranscript &&
         Boolean(
@@ -257,7 +268,7 @@ export class MeetingService {
     const artifactDeleted = await this.deps.prisma.$transaction(async (tx) => {
       const { count } = await tx.meetingSession.updateMany({
         where: { id: sessionId, status: "ready" },
-        data: { transcript: null, status: "ended" },
+        data: { transcript: null, attendees: null, status: "ended" },
       });
       if (!count) return false;
       const deleted = await tx.artifact.deleteMany({
@@ -401,7 +412,12 @@ export class MeetingService {
               const provider = this.provider();
               if (retired.externalId) {
                 const current = await provider.get(retired.externalId, signal);
-                if (current && !["ended", "processing"].includes(current.status ?? "")) {
+                const alreadyLeft =
+                  current?.status === "ended" ||
+                  current?.status === "processing" ||
+                  (current?.status === "failed" &&
+                    (current.error === "join" || current.error === "admission"));
+                if (current && !alreadyLeft) {
                   await provider.leave(retired.externalId, signal);
                 }
                 if (current?.recordingId)
@@ -461,7 +477,7 @@ export class MeetingService {
       sessionId: row.id,
       meetingUrl: row.meetingUrl,
       platform: MeetingPlatformSchema.parse(row.platform),
-      botName: `${bot.name.slice(0, 88)} · Rakazo`,
+      botName: meetingBotName(bot.name),
       expiresAt: row.expiresAt,
     };
     const { count } = await prisma.meetingSession.updateMany({
@@ -590,12 +606,28 @@ export class MeetingService {
     }
     const bot = await prisma.bot.findUnique({ where: { id: row.botId }, select: { name: true } });
     const turns = await provider.downloadTranscript(artifact.id, signal, { selfName: bot?.name });
+    // A transcript without attendees beats none, so a failed or slow attendee read only leaves
+    // them out; only the import's own signal fails the import.
+    const attendance = provider.describe().capabilities.attendees
+      ? await bestEffort(
+          "read meeting attendees",
+          provider.downloadAttendees?.(
+            row.recordingId,
+            deadlineSignal(ATTENDANCE_DEADLINE, signal),
+            {
+              selfName: bot ? meetingBotName(bot.name) : undefined,
+            },
+          ),
+        )
+      : undefined;
+    signal.throwIfAborted();
     const artifactAdded = await prisma.$transaction(async (tx) => {
       const { count } = await tx.meetingSession.updateMany({
         where: { id: row.id, status: "processing", recordingId: row.recordingId },
         data: {
           status: "ready",
           transcript: JSON.stringify(turns),
+          attendees: attendance ? JSON.stringify(attendance) : null,
           transcriptId: artifact.id,
           error: null,
         },
@@ -698,7 +730,7 @@ export class MeetingService {
   private async session(actor: Actor, id: string, includeTranscript = false) {
     const row = await this.deps.prisma.meetingSession.findFirst({
       where: { id, spaceId: actor.spaceId, userId: actor.userId },
-      omit: { transcript: !includeTranscript },
+      omit: { transcript: !includeTranscript, attendees: !includeTranscript },
     });
     if (!row) throw new ClientError("NOT_FOUND", "Meeting not found.");
     return row;
@@ -738,7 +770,15 @@ function nextObservation(
   actions: JobAction[];
 } {
   const actions: JobAction[] = [];
-  if (row.status === "ready" || (row.status === "ended" && row.transcriptId)) return { actions };
+  if (
+    row.status === "ready" ||
+    (row.status === "ended" && row.transcriptId) ||
+    (row.status === "failed" &&
+      row.closedAt &&
+      (event.status === "ended" || event.status === "processing") &&
+      !event.recordingId)
+  )
+    return { actions };
   if (!event.status) return { actions };
   if (event.recordingId && row.recordingId && event.recordingId !== row.recordingId)
     return { actions };
@@ -859,4 +899,9 @@ export async function keepDeletedBotMeetingsCounted(
       })),
     });
   });
+}
+
+/** The name the bot shows in a call, so its own seat can be told apart from the people in it. */
+function meetingBotName(name: string) {
+  return `${name.slice(0, 88)} · Rakazo`;
 }

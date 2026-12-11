@@ -203,7 +203,7 @@ type ProviderOptions = {
   redirectUri?: string;
   state?: string;
   onAuthorization?: (url: URL) => void;
-  onPersisted?: (record: { id: string; ref: string; material: OAuthMaterial }) => void;
+  onPersisted?: (record?: { id: string; ref: string; material: OAuthMaterial }) => void;
   /** Renews the grant under the server's credential lock and returns the grant now stored. */
   refresh?: (heldRefreshToken: string) => Promise<TokenGrant>;
   /** The instance opt-in that lets OAuth URLs use plain HTTP on a private network. */
@@ -1369,6 +1369,10 @@ export class McpOAuthBroker {
     state: string;
     spaceId: string;
     userId: string;
+    /** Refuses a server the caller may no longer sign in, before the code is spent. */
+    checkServer?: (serverId: string) => Promise<void>;
+    /** Allows the server in the transaction that records the sign-in, so a failed one allows nothing. */
+    allowServer?: (tx: Prisma.TransactionClient, serverId: string) => Promise<void>;
   }): Promise<{ serverId: string; revision: number; botId: string | null; card?: McpOAuthCard }> {
     await this.sweepExpiredPending();
     if (input.state !== input.sessionId) {
@@ -1439,6 +1443,7 @@ export class McpOAuthBroker {
         expiry: undefined,
       };
     }
+    await input.checkServer?.(pending.serverId);
     // Consume the session up front so a failed token exchange cannot be
     // retried with a replayed code; the user starts a fresh flow instead.
     this.pending.delete(input.sessionId);
@@ -1498,7 +1503,11 @@ export class McpOAuthBroker {
     // default transaction timeout.
     const { revision } = await withRefreshLock(
       this.prisma,
-      (tx) => lockMcpOAuthMaterial(tx, pending.serverId),
+      async (tx) => {
+        // Policy first: a policy save can wait on a server edit that waits for the material lock.
+        await input.allowServer?.(tx, pending.serverId);
+        await lockMcpOAuthMaterial(tx, pending.serverId);
+      },
       async (tx) => {
         const endpoint = pending.stdio ? null : pending.endpoint;
         const snapshot = await this.snapshot(tx, pending.serverId, input, endpoint);
@@ -1679,7 +1688,12 @@ export class McpOAuthBroker {
               const oauth = material.oauth;
               const current = oauth?.tokens?.refresh_token;
               if (!oauth || !current || (current !== held && !accessTokenExpired(oauth)))
-                return { grant: { tokens: oauth?.tokens, obtainedAt: oauth?.obtainedAt } };
+                return {
+                  grant: { tokens: oauth?.tokens, obtainedAt: oauth?.obtainedAt },
+                  record: snapshot.secret
+                    ? { id: snapshot.secret.id, ref: snapshot.secret.ciphertext, material }
+                    : undefined,
+                };
               let grant: TokenGrant;
               try {
                 grant = {
@@ -1856,12 +1870,16 @@ export class McpOAuthBroker {
             );
           }),
         (committed) => {
-          if (committed && stored)
-            options.onPersisted?.({
-              id: stored.id,
-              ref: stored.ciphertext,
-              material: nextMaterial,
-            });
+          if (!committed) return;
+          options.onPersisted?.(
+            stored
+              ? {
+                  id: stored.id,
+                  ref: stored.ciphertext,
+                  material: nextMaterial,
+                }
+              : undefined,
+          );
         },
       );
       if (committed) {

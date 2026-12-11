@@ -14,6 +14,7 @@ export function BotEmailAddressField(props: {
   bot: { id: string; name: string };
   domain: string;
   address: string | null;
+  onClaimed?: (address: string) => void;
 }) {
   // A fresh form per bot, so a name suggested for one bot is never claimed for another.
   return <AddressField key={props.bot.id} {...props} />;
@@ -23,10 +24,12 @@ function AddressField({
   bot,
   domain,
   address,
+  onClaimed,
 }: {
   bot: { id: string; name: string };
   domain: string;
   address: string | null;
+  onClaimed?: (address: string) => void;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
@@ -57,8 +60,10 @@ function AddressField({
         queries.bots.emailAddress.queryKey({ input: { botId: bot.id } }),
         (current) => (current ? { ...current, address: claimed.address } : current),
       );
-      // The Vault lists every bot's address.
+      // The Vault lists every bot's address and Mail lists every bot with a mailbox.
       void queryClient.invalidateQueries({ queryKey: queries.bots.emailAddresses.queryKey() });
+      void queryClient.invalidateQueries({ queryKey: queries.mail.mailboxes.queryKey() });
+      onClaimed?.(claimed.address);
     } catch (error) {
       setClaimError(errorText(error, t`That address isn't available`));
     } finally {

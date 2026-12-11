@@ -6,12 +6,14 @@ import type {
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import {
+  AnalyticsVisitorId,
   EXACT_SIGN_IN_CALLBACK_URL,
   LAST_SIGN_IN_COOKIE,
   PartnerClickId,
   SignupAttribution,
 } from "@rakazo/contracts";
 import {
+  analyticsVisitorIdFromHeaders,
   displayName,
   emailAllowed,
   isMessagingEmail,
@@ -67,9 +69,11 @@ import { emailLocale, passwordResetEmail, signInCodeEmail, verificationEmail } f
 import { EXACT_SIGN_IN_CODE_PREFIX, exactSignIn } from "./exact-sign-in.js";
 import { hasRecentIdentityConfirmation, identityConfirmation } from "./identity-confirmation.js";
 import type { mcpOAuthPlugins } from "./mcp-oauth.js";
+import { MOBILE_PASSKEY_CODE_PREFIX, mobilePasskeySignIn } from "./mobile-passkey.js";
 import type { OidcConfig } from "./oidc.js";
 import { isCurrentOidcAccount, oidcDiscovery } from "./oidc.js";
 import { passkeyRelyingParty } from "./passkey.js";
+import { PHONE_PAIRING_CODE_PREFIX, phonePairing } from "./phone-pairing.js";
 import type { AppleProviderConfig, GoogleProviderConfig, SocialAuthConfig } from "./social.js";
 import {
   appleUserInfo,
@@ -82,6 +86,7 @@ import { socialCallbackProtection } from "./social-callback-protection.js";
 import type { TokenKey } from "./token-storage.js";
 import { encryptStoredOAuthTokens, openIdToken, sealIdToken } from "./token-storage.js";
 
+export { hashPassword, verifyPassword } from "better-auth/crypto";
 export { agentImportEmail } from "./agent-import-email.js";
 export type { VerifiedApiKey } from "./api-keys.js";
 export { API_KEY_PREFIX, API_KEY_RATE_LIMIT } from "./api-keys.js";
@@ -97,6 +102,7 @@ export {
 export { emailCopyAvailable } from "./email-copy/deployment-copy.js";
 export type { HomeDeletionReason } from "./home-deletion-email.js";
 export { homeDeletionEmail } from "./home-deletion-email.js";
+export { MOBILE_PASSKEY_SIGN_IN_PATH } from "./mobile-passkey.js";
 export { modelCreditEmail } from "./model-connection-email.js";
 export type { OidcConfig } from "./oidc.js";
 export { oidcAuthorizationParams } from "./oidc.js";
@@ -133,6 +139,8 @@ export interface AuthEnv {
   signupAllowlist: string | undefined;
   /** When set, only a request it accepts may create an account, whatever the signup policy. */
   admitsSignup?: (headers: Headers | undefined) => boolean;
+  /** False on desktop `This computer` stacks while phone access is turned off. */
+  phonePairingEnabled?: boolean;
   extraOrigins?: string[];
   /** SHA-256 signing certificate fingerprints of Android apps allowed to use this server's passkeys. */
   androidAppCertFingerprints?: string[];
@@ -186,7 +194,12 @@ function isUnusedEmailCodePath(path: string, body: { type?: unknown } | undefine
 export const CLIENT_IP_HEADER = "x-rakazo-client-ip";
 
 /** Routes that end sessions other than the caller's own sign-out. Recorded per deleted session. */
-const REVOCATION_PATHS = new Set(["/revoke-session", "/revoke-sessions", "/revoke-other-sessions"]);
+const REVOCATION_PATHS = new Set([
+  "/revoke-session",
+  "/revoke-sessions",
+  "/revoke-other-sessions",
+  "/phone-pairing/revoke",
+]);
 
 /**
  * Whether a successful request ends every other sign-in, as someone does after losing a device.
@@ -239,6 +252,10 @@ export function authRateLimitOptions(
       "/passkey/verify-registration": rule,
       // Sign-in pages request a challenge on load for passkey autofill.
       "/passkey/generate-authenticate-options": { window: 60, max: 30 },
+      "/mobile-passkey/start": { window: 60, max: 30 },
+      "/mobile-passkey/exchange": rule,
+      "/phone-pairing/create": { window: 600, max: 10 },
+      "/phone-pairing/exchange": rule,
     },
   };
 }
@@ -335,6 +352,8 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           [ACCOUNT_EXPORT_TOKEN_PREFIX]: "hashed",
           [BOTS_EXPORT_TOKEN_PREFIX]: "hashed",
           [EXACT_SIGN_IN_CODE_PREFIX]: "hashed",
+          [MOBILE_PASSKEY_CODE_PREFIX]: "hashed",
+          [PHONE_PAIRING_CODE_PREFIX]: "hashed",
         },
       },
     },
@@ -420,6 +439,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       // Set by the directory; read with every session so a deactivated account is refused.
       additionalFields: {
         ...DEACTIVATED_AT_FIELD,
+        labs: { type: "string[]", required: false, input: false, returned: true },
         signupSurface: attributionField,
         signupUtmSource: attributionField,
         signupUtmMedium: attributionField,
@@ -531,6 +551,10 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       signedBearer,
       expo(),
       exactSignIn(),
+      // SSO-only deployments keep the identity provider as the only way in.
+      ...(env.passwordAuth !== false
+        ? [phonePairing(prisma, { enabled: env.phonePairingEnabled === true })]
+        : []),
       accountSwitching(),
       accountSecurity(
         env.email,
@@ -570,6 +594,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               rpName: "Rakazo",
               origin: relyingParty.origins,
             }) as BetterAuthPlugin,
+            mobilePasskeySignIn(env.webOrigin),
           ]
         : []),
       apiKeys(env.apiKeyRequestsPerMinute),
@@ -595,6 +620,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           await addOAuthServerContext({
             signupAttribution: signupAttributionFromHeaders(ctx.headers),
             partnerClickId: partnerClickFromHeaders(ctx.headers),
+            analyticsVisitorId: analyticsVisitorIdFromHeaders(ctx.headers),
           });
         }
         if (
@@ -963,6 +989,15 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               { name: "account_created", ...(attribution.success ? attribution.data : {}) },
               { id: user.id, at: user.createdAt },
             );
+            const callbackVisitor = AnalyticsVisitorId.safeParse(
+              ctx?.path === "/callback/:id"
+                ? (await getOAuthState())?.serverContext?.analyticsVisitorId
+                : undefined,
+            );
+            const analyticsVisitorId = callbackVisitor.success
+              ? callbackVisitor.data
+              : analyticsVisitorIdFromHeaders(ctx?.headers);
+            if (analyticsVisitorId) env.analytics?.aliasVisitor?.(user.id, analyticsVisitorId);
             await recordSecurityEvent({
               type: "auth.sign_up",
               userId: user.id,

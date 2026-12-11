@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { AccessGrant } from "@rakazo/contracts";
+import type { AccessGrant, CreditCodeSummary } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -10,8 +10,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
+  codes: vi.fn(),
   create: vi.fn(),
   revoke: vi.fn(),
+  copy: vi.fn(),
   toastError: vi.fn(),
 }));
 
@@ -28,12 +30,18 @@ vi.mock("../../lib/query/query", async (importOriginal) => ({
         key: () => ["grants"],
         queryOptions: () => ({ queryKey: ["grants"], queryFn: () => api.list() }),
       },
+      codes: {
+        queryOptions: () => ({ queryKey: ["credit-codes"], queryFn: () => api.codes() }),
+      },
     },
   }),
 }));
 vi.mock("../../lib/query/user-error", () => ({
   errorText: (error: unknown, fallback: string) =>
     error instanceof Error ? error.message : fallback,
+  errorDetails: (error: unknown, fallback: string) => ({
+    message: error instanceof Error ? error.message : fallback,
+  }),
 }));
 vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
 vi.mock("../../components/PageLoading", () => ({ PageLoading: () => null }));
@@ -49,13 +57,16 @@ vi.mock("@rakazo/ui-web", () => {
       <button type="button" {...props} />
     ),
     buttonVariants: () => "",
+    CopyTextFallback: () => null,
     Field: Pass,
     FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor}>{children}</label>
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    SectionHeading: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
     Spinner: () => <span role="status" />,
     toast: { error: api.toastError },
+    useCopyText: () => [false, api.copy, false, vi.fn(), ""] as const,
   };
 });
 
@@ -73,14 +84,24 @@ const pending: AccessGrant = {
   appliedAt: null,
 };
 
+const creditCode: CreditCodeSummary = {
+  code: "GIFT-7QK2M9XA",
+  url: "https://app.example.test/redeem/GIFT-7QK2M9XA",
+  creditCents: 1000,
+  claims: 3,
+  maxClaims: 50,
+};
+
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.list.mockReset().mockResolvedValue([pending]);
+  api.codes.mockReset().mockResolvedValue([creditCode]);
   api.create.mockReset();
   api.revoke.mockReset();
+  api.copy.mockReset().mockResolvedValue(true);
   api.toastError.mockReset();
   container = document.createElement("div");
   document.body.append(container);
@@ -179,4 +200,16 @@ it("says why a revoke failed", async () => {
   await act(async () => button("Revoke").click());
   expect(api.toastError).toHaveBeenCalledWith("Could not revoke grant");
   expect(button("Revoke").disabled).toBe(false);
+});
+
+it("lists configured credit links and copies the redeem URL", async () => {
+  await vi.waitFor(() =>
+    expect(container.querySelector('[data-testid="credit-codes"]')).toBeTruthy(),
+  );
+  const section = container.querySelector('[data-testid="credit-codes"]')!;
+  expect(section.textContent).toContain("https://app.example.test/redeem/GIFT-7QK2M9XA");
+  expect(section.textContent).toMatch(/\$10|10\.00 USD/);
+  expect(section.textContent).toContain("3 / 50 claimed");
+  await act(async () => button("Copy").click());
+  expect(api.copy).toHaveBeenCalledWith("https://app.example.test/redeem/GIFT-7QK2M9XA");
 });

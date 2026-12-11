@@ -39,6 +39,7 @@ import {
   createMediaGenerationProvider,
   createMeetingServices,
   createPaymentWalletProvider,
+  createPluginMarketplace,
   createPushDelivery,
   createRunReconciler,
   createRunRuntime,
@@ -50,12 +51,11 @@ import {
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
   machineCleanupRecords,
-  messagingAddresses,
-  ObjectAgentHomeStore,
   PiAgentRuntime,
   PiOAuthLogins,
   PostgresRealtimeFanout,
   piSessionsRoot,
+  RemoteDiskAgentHomeStore,
   RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
@@ -65,10 +65,8 @@ import {
   StripeBillingProvider,
   startServerFoundation,
   stripeBillingConfigFromEnv,
-  UserDeviceHub,
   UserDevices,
-  userDeviceForwardSecret,
-  userDeviceInternalAddress,
+  unwrapObjectAgentHomeStore,
   verifyModelServesAgents,
   withHostComputerScreen,
 } from "@rakazo/adapters";
@@ -82,6 +80,7 @@ import {
   createBoardEvents,
   createDb,
   createPool,
+  databaseOutage,
   parsePositiveInteger,
   runAsSystem,
 } from "@rakazo/db";
@@ -125,6 +124,7 @@ import { mountArtifactHttpRoutes } from "./content/artifact-routes.js";
 import { storeInboundAttachment } from "./content/artifacts.js";
 import { mountPageAppRoutes } from "./content/page-app-routes.js";
 import { mountSharedPages } from "./content/shared-pages.js";
+import { appUserDevices } from "./devices/app-user-devices.js";
 import { apiEmail, emailErrorLogger } from "./email/email.js";
 import { mountEmailInboundRoute } from "./email/email-inbound.js";
 import { lifecycleEmailScheduler } from "./email/lifecycle-email.js";
@@ -158,7 +158,7 @@ import {
 import { mountMeetingCalendarHttp } from "./meetings/calendar/calendar-routes.js";
 import { createMeetingAnswers } from "./meetings/meeting-answers.js";
 import { mountMeetingWebhook } from "./meetings/meeting-routes.js";
-import { startMessagingRuntime } from "./messaging/messaging-runtime.js";
+import { messagingRouterStatus, startMessagingRuntime } from "./messaging/messaging-runtime.js";
 import { mountSlackInstallCallback } from "./messaging/messaging-webhook.js";
 import { settleWithTimeout } from "./messaging/team-chat-startup.js";
 import { recordSignInEnded } from "./models/model-connect-analytics.js";
@@ -188,6 +188,7 @@ export interface AppHandles extends AppLifecycle {
   notifications: NotificationProvider;
   executor: ReturnType<typeof createRunExecutor>;
   runtime: AgentRuntime;
+  warmPluginMarketplace: () => Promise<void>;
 }
 
 // Startup and everything it schedules (pollers, team chat, the in-memory job
@@ -255,7 +256,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const runtimeEnv: RunRuntimeEnv = { ...env, inboundEmailDomain: env.inboundEmail?.domain };
   const logger = loggerOverride ?? createServiceLogger({ service: SERVICE_NAMES.api });
   installLogger(logger);
-  const poolMax = parsePositiveInteger(process.env.DB_POOL_MAX, 4);
+  const poolMax = parsePositiveInteger(process.env.DB_POOL_MAX, 8);
   configureProviderTransactionPool(poolMax);
   const created = prismaOverride
     ? { prisma: prismaOverride, pool: undefined }
@@ -264,6 +265,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         applicationName: "rakazo-api",
         keyProvider: contentKeyProviderFromEnv(),
         encryptContent: env.contentEncryption,
+        onQuerySuccess: () => databaseOutage.querySucceeded(),
       });
   // Built before anything listens, so a bad TRUSTED_PROXIES entry stops startup.
   const clientIp = createClientIpResolver({
@@ -324,6 +326,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     prisma,
     deploymentLabs: env.deploymentLabs,
   });
+  const home = createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits);
+  void home.removeStaleStaging().catch((error) => getLogger().error("home staging cleanup", error));
   const sandbox: SandboxProvider =
     sandboxOverride ??
     (await createRunSandbox(env.sandboxProvider, {
@@ -334,13 +338,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       prisma,
       secrets,
       unreferencedMachines: machineCleanupRecords(jobs),
+      remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
     }));
   const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
   const oauthLogins = new PiOAuthLogins<ModelCredential>(undefined, { prisma, secrets }, (ended) =>
     recordSignInEnded(analytics, ended),
   );
-  const home = createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits);
-  void home.removeStaleStaging().catch((error) => getLogger().error("home staging cleanup", error));
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const memory = new MarkdownMemoryStore(prisma);
   const { messaging, installations: messagingInstallations } = messagingOverride
@@ -454,15 +457,18 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetings,
     meetingCalendar,
   };
-  const userDeviceSecret = userDeviceForwardSecret(env.encryptionKey);
-  const address = await userDeviceInternalAddress(env);
-  const userDeviceHub = env.userDevicesEnabled ? new UserDeviceHub({ prisma, address }) : undefined;
-  const userDevices = userDeviceHub
-    ? new UserDevices({ prisma, forwardSecret: userDeviceSecret, hub: userDeviceHub })
-    : undefined;
+  const { userDeviceSecret, userDeviceHub, userDevices, deviceUpgrade } = await appUserDevices(
+    prisma,
+    env,
+    events,
+    shutdown.signal,
+  );
+  const browserEgressEnabled =
+    Boolean(userDevices) && URL.parse(env.webOrigin)?.protocol === "https:";
   const deviceSessions = {
     prisma,
     devices: userDevices ?? new UserDevices({ prisma, forwardSecret: userDeviceSecret }),
+    publishSpaceChange: events.publishSpaceChange,
   };
   const directory = await scimDirectory(prisma, env);
   const mcpAuth = await prepareMcpAuthorization(env, prisma);
@@ -482,6 +488,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     signupsEnabled: env.signupsEnabled,
     signupAllowlist: env.signupAllowlist,
     admitsSignup: env.desktopStackToken ? localSignupAdmitter(env.desktopStackToken) : undefined,
+    phonePairingEnabled: env.desktopPhonePairing === true,
     email,
     logger: authLibraryLogger("auth.request.failed"),
     onEmailError,
@@ -636,13 +643,16 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   // Self-hosted deployments without billing keep every saved home.
   const onRetentionError = emailErrorLogger("saved home retention failed");
   const stopHomeRetention =
-    email && billing && home instanceof ObjectAgentHomeStore
+    email &&
+    billing &&
+    (unwrapObjectAgentHomeStore(home) || home instanceof RemoteDiskAgentHomeStore)
       ? startHourlySweep(
           homeRetentionSweep({
             prisma,
             email,
             appUrl: new URL("/app", env.webOrigin).href,
             syncBilling: (customerId) => billing.sync(customerId),
+            remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
             onError: onRetentionError,
           }),
           onRetentionError,
@@ -672,11 +682,13 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       providerId: meetingProvider.describe().id,
       enabled: (spaceId) => meetings.enabled(spaceId),
     });
+  const pluginMarketplace = createPluginMarketplace(pluginMarketplaceRead);
   const routerDeps: RouterDeps = {
     phoneCalls: phoneCalls.service,
     organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
     // The server's own screen is independent of a routine's paired-computer approval.
     userDevices: userDevicesOverride ?? userDevices,
+    browserEgressEnabled,
     mediaGeneration,
     pageRevisions,
     meetings,
@@ -702,6 +714,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     analytics,
     experiments,
     pluginRepoFetcher: withListedServers(prisma, pluginRepoFetcher ?? fetchGitHubRepo),
+    pluginMarketplace,
     pluginMarketplaceRead,
     cloudAgent,
     userCloudAgents,
@@ -739,15 +752,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     billing,
     messagingInstallations,
     messagingDelivery,
-    messaging: {
-      enabled: Boolean(messaging),
-      providers: messaging?.platforms().map((platform) => platform.provider) ?? [],
-      get addresses() {
-        return messagingAddresses(messaging?.platforms() ?? []);
-      },
-      resolveAddresses: messaging?.resolveAddresses?.bind(messaging),
-      openSignup: env.messagingOpenSignup,
-    },
+    messaging: messagingRouterStatus(messaging, env.messagingOpenSignup, env.teamChatBotId),
     env: routerEnv(env),
   };
   const router = createRouter(routerDeps);
@@ -800,8 +805,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     pluginSubmissionRoutes({
       prisma,
       email,
-      adminEmails: env.adminEmails,
-      webOrigin: env.webOrigin,
+      env,
       clientIp: requestClientIp,
       onEmailError,
     }),
@@ -817,18 +821,14 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   for (const [path, reason] of SYSTEM_CONTEXT_PATHS) {
     app.use(path, (_c, next) => runAsSystem(reason, next));
   }
+  const departureDeps = { prisma, sandbox, home, dataDir: env.dataDir, jobs, events, meetings };
   directory?.mount(app, {
-    prisma,
+    ...departureDeps,
     pushTokens,
     devices: deviceSessions,
-    events,
     meetingCalendar,
     afterDeparture: (actor, departure) =>
-      afterSpaceDeparture(
-        { prisma, sandbox, jobs, events, meetings, meetingCalendar },
-        actor,
-        departure,
-      ),
+      afterSpaceDeparture({ ...departureDeps, meetingCalendar }, actor, departure),
   });
   mountAuthCapabilities(app, { env, auth, email, billing, prisma });
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
@@ -854,6 +854,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       hub: userDeviceHub,
       devices: userDevices,
       forwardSecret: userDeviceSecret,
+      browserEgressEnabled,
+      publishSpaceChange: events.publishSpaceChange,
       pairingSecret: createHmac("sha256", env.encryptionKey)
         .update("rakazo:user-device-pair:v1")
         .digest("hex"),
@@ -954,9 +956,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     notifications,
     executor,
     runtime,
+    warmPluginMarketplace: () => pluginMarketplace.warm(),
     awaitIdle: inMemoryJobs ? () => inMemoryJobs.awaitIdle() : undefined,
     backgroundFailures: inMemoryJobs ? () => inMemoryJobs.failureCounts() : undefined,
-    ...phoneCalls.serve(app, userDeviceHub),
+    ...phoneCalls.serve(app, deviceUpgrade),
     stop: (options = {}) => {
       if (!options.letRunsFinish) runDrain.end();
       stopped ??= (async () => {

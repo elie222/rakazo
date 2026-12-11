@@ -6,6 +6,7 @@ import {
   BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
   chatAppAskText,
+  chatAppCardText,
   chatAppTakeoverText,
   nextBotMessageHop,
   pageLink,
@@ -20,19 +21,27 @@ import {
   CrossSpaceCommunicationBlockedError,
   createThreadMessageInTransaction,
   crossSpaceCommunicationAllowed,
+  isPrivateBot,
   JsonColumnMismatchError,
   readJsonColumn,
   readMessageBlocks,
   reportJsonColumnOnce,
   runAsSystem,
   SpaceDeletionInProgressError,
+  sharedBotMessagingIdentity,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { z } from "zod";
+import { isExactNoResponse } from "../runs/assembly/silent-reply.js";
 import { loadRunOrigin } from "../runs/lifecycle/run-origin.js";
 import { isUserProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
+import {
+  isLinkedChat,
+  linkedChatThread,
+  OwnerChatMovedError,
+} from "../threads/linked-chat-thread.js";
 import { loadBotMessageContext } from "./bot-messages.js";
 import type { OutboundLane, OutboundRow } from "./messaging-outbound-queue.js";
 import { lockLane, MessagingOutboundQueue } from "./messaging-outbound-queue.js";
@@ -40,6 +49,7 @@ import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
 import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { loadTeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
+import { teamChatBroadcastKeyPrefix } from "./team-chat/team-chat-tools.js";
 
 const SteeringDeliveryProof = z.object({ externalSafe: z.boolean().optional() });
 
@@ -76,8 +86,10 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         where: { id: runId },
         include: {
           sourceMessage: true,
-          bot: { select: { name: true } },
-          thread: { select: { externalConversation: { select: { botId: true } } } },
+          bot: { select: { name: true, conversationMode: true } },
+          thread: {
+            select: { memberUserId: true, externalConversation: { select: { botId: true } } },
+          },
           externalMessage: { include: { externalConversation: true } },
         },
       });
@@ -181,23 +193,23 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           if (lane) lanes.push(lane);
         }
       } else if (run.trigger === "bot_message" && !options.progress) {
-        // A delegated run answers its owner's 1:1 chat, and once it ends, the team-chat thread
-        // the delegation started in. Only a run in that conversation's own thread, by its bot,
+        // A delegated run answers its owner's 1:1 chat. A run in a team-chat conversation's own
+        // thread, by its bot, answers in the team-chat thread the delegation started in once it
+        // ends, and like team chat sends its 1:1 chat only a question it waits on. Only that run
         // runs with the shared chat's privacy: a continuation in the bot's private thread may
         // have read its owner's memory and stays in the app.
         // The chat app has no quiet message, so it gets what the app marks unread: a failure or
         // an answer to this bot's own request. Other bot-to-bot talk sends only a question the
         // run waits on the owner for.
+        const inTeamChat = run.thread.externalConversation?.botId === run.botId;
         const news =
-          run.status === "failed" ||
-          (await loadBotMessageContext(this.deps.prisma, run.sourceMessageId))?.repliesToRequest ===
-            true;
-        const direct = await this.recordDirectRun(run, false, !news);
+          !inTeamChat &&
+          (run.status === "failed" ||
+            (await loadBotMessageContext(this.deps.prisma, run.sourceMessageId))
+              ?.repliesToRequest === true);
+        const direct = await this.recordDirectRun(run, false, !news, true);
         if (direct) lanes.push(direct);
-        if (
-          (run.status === "completed" || run.status === "failed") &&
-          run.thread.externalConversation?.botId === run.botId
-        ) {
+        if ((run.status === "completed" || run.status === "failed") && inTeamChat) {
           const delegated = await this.recordDelegatedReply(run);
           if (delegated) lanes.push(delegated);
         }
@@ -230,21 +242,34 @@ export class MessagingDelivery extends MessagingOutboundQueue {
    * after it goes ahead of it.
    */
   private async recordDirectRun(
-    run: { id: string; spaceId: string; botId: string; userId: string; status: string },
+    run: {
+      id: string;
+      spaceId: string;
+      botId: string;
+      userId: string;
+      status: string;
+      bot: { conversationMode: string };
+      thread: { memberUserId: string | null };
+    },
     progress: boolean,
     onlyAsks = false,
+    unsolicited = false,
   ): Promise<OutboundLane | undefined> {
+    // The linked DM is one person's chat: the owner's for a shared chat, the member's for their
+    // private chat. Another member's run on this bot, such as a reply to their message_bot, stays
+    // in the app instead of reaching that person's chat app.
+    const member = run.thread.memberUserId;
+    if (!member && isPrivateBot(run.bot)) return undefined;
     const identity = await this.deps.prisma.messagingIdentity.findUnique({
-      where: { botId: run.botId },
+      where: { botId_userId: { botId: run.botId, userId: member ?? run.userId } },
     });
-    // The linked DM is one person's chat. In a shared Space another member's run on this bot, such
-    // as a reply to their message_bot, stays in the app instead of reaching that person's chat app.
     if (!identity || identity.userId !== run.userId) return undefined;
+    const platform = await this.resolvePlatform(identity.provider);
+    if (unsolicited && platform?.capabilities.replyOnly) return undefined;
     const messages = await this.deps.prisma.message.findMany({
       where: { runId: run.id, role: "bot" },
       orderBy: { seq: "asc" },
     });
-    const platform = this.platformFor(identity.provider);
     const linkedPages = linkedPageIds(messages);
     // A run that ended, such as one cancelled or expired while it waited, leaves its question
     // pending with nothing to resume, so the chat app is not asked it.
@@ -252,6 +277,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const rowsByMessage = messages.map((message) => {
       const body = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
         asks,
+        appCards: true,
         pageLink: this.pageLink(run.spaceId, platform),
         appUrl:
           this.deps.webOrigin &&
@@ -328,7 +354,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     channelBlock: Extract<MessageBlock, { kind: "channel_message" }>,
   ): Promise<OutboundLane | undefined> {
     const { prisma } = this.deps;
-    const identity = await prisma.messagingIdentity.findUnique({ where: { botId: run.botId } });
+    const identity = await sharedBotMessagingIdentity(prisma, run.botId);
     // A deactivated person's bot neither posts to the group nor reaches its other bots.
     if (!identity || (await accountDeactivated(prisma, identity.userId))) return undefined;
     const channel = await prisma.messagingChannel.findUnique({
@@ -421,14 +447,22 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           where: { id: peer.identityId! },
         });
         if (!peerIdentity || (await accountDeactivated(prisma, peerIdentity.userId))) continue;
-        if (!(await crossSpaceCommunicationAllowed(prisma, identity.botId, peerIdentity.botId)))
-          continue;
-        const peerThread = await prisma.thread.findFirst({ where: { botId: peerIdentity.botId } });
-        if (!peerThread) continue;
         const peerBot = await prisma.bot.findUnique({
           where: { id: peerIdentity.botId },
-          select: { name: true },
+          select: { name: true, userId: true },
         });
+        // Group posts reach the bot's owner alone; a member's link reaches only their own chat.
+        if (peerBot?.userId !== peerIdentity.userId) continue;
+        if (!(await crossSpaceCommunicationAllowed(prisma, identity.botId, peerIdentity.botId)))
+          continue;
+        // A private bot takes the post in its linked owner's own chat, as a direct message.
+        const linked = {
+          spaceId: peerIdentity.spaceId,
+          userId: peerIdentity.userId,
+          botId: peerIdentity.botId,
+        };
+        const firstThread = await linkedChatThread(prisma, linked);
+        if (!firstThread) continue;
         const block: MessageBlock = {
           kind: "channel_message",
           provider: identity.provider,
@@ -440,63 +474,85 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           hop,
         };
         const clientNonce = `messaging-peer:${message.id}:${peerIdentity.botId}`;
-        const mentioned = peerBot?.name
-          ? new RegExp(`@${escapeRegExp(peerBot.name)}\\b`, "i").test(text)
-          : false;
-        if (mentioned && !botMessageHopExhausted(hop)) {
-          const sent = await events
-            .sendUserMessage({
-              spaceId: peerIdentity.spaceId,
-              threadId: peerThread.id,
-              botId: peerIdentity.botId,
-              userId: peerIdentity.userId,
-              blocks: [block],
-              prompt: `[Group "${channel.name ?? "group"}" — ${fromLabel}]: ${text}`,
-              trigger: "messaging",
-              clientNonce,
-              crossSpaceSenderBotId: identity.botId,
-            })
-            .catch((error: unknown) => {
-              if (
-                error instanceof CrossSpaceCommunicationBlockedError ||
-                error instanceof SpaceDeletionInProgressError
-              )
-                return null;
-              throw error;
+        const mentioned = new RegExp(`@${escapeRegExp(peerBot.name)}\\b`, "i").test(text);
+        const stillLinked = async (tx: Prisma.TransactionClient, threadId: string) => {
+          if (!(await isLinkedChat(tx, { ...linked, threadId }))) throw new OwnerChatMovedError();
+        };
+        const deliver = async (
+          peerThread: { id: string; memberUserId: string | null },
+          allowRetry: boolean,
+        ): Promise<void> => {
+          const peerThreadId = peerThread.id;
+          try {
+            // A private chat's answer stays in the app, never the group, so a mention is context.
+            if (mentioned && !peerThread.memberUserId && !botMessageHopExhausted(hop)) {
+              const sent = await events
+                .sendUserMessage({
+                  spaceId: peerIdentity.spaceId,
+                  threadId: peerThreadId,
+                  botId: peerIdentity.botId,
+                  userId: peerIdentity.userId,
+                  blocks: [block],
+                  prompt: `[Group "${channel.name ?? "group"}" — ${fromLabel}]: ${text}`,
+                  trigger: "messaging",
+                  clientNonce,
+                  crossSpaceSenderBotId: identity.botId,
+                  claim: async (tx) => {
+                    await stillLinked(tx, peerThreadId);
+                    return true;
+                  },
+                })
+                .catch((error: unknown) => {
+                  if (
+                    error instanceof CrossSpaceCommunicationBlockedError ||
+                    error instanceof SpaceDeletionInProgressError
+                  )
+                    return null;
+                  throw error;
+                });
+              if (sent?.runId) {
+                await wakeRun(jobs, sent.runId);
+              }
+              return;
+            }
+            // Context only: the peer sees the post in history without a wake.
+            const existing = await prisma.message.findUnique({
+              where: { threadId_clientNonce: { threadId: peerThreadId, clientNonce } },
             });
-          if (sent?.runId) {
-            await wakeRun(jobs, sent.runId);
+            if (existing) return;
+            const event = await prisma
+              .$transaction(async (tx) => {
+                await tx.$queryRaw`SELECT id FROM threads WHERE id = ${peerThreadId} FOR UPDATE`;
+                await stillLinked(tx, peerThreadId);
+                const created = await createThreadMessageInTransaction(tx, {
+                  threadId: peerThreadId,
+                  role: "user",
+                  blocks: [block],
+                  clientNonce,
+                });
+                if (!(await crossSpaceCommunicationAllowed(tx, identity.botId, peerIdentity.botId)))
+                  throw new CrossSpaceCommunicationBlockedError();
+                return appendEventInTransaction(tx, {
+                  spaceId: peerIdentity.spaceId,
+                  threadId: peerThreadId,
+                  botId: peerIdentity.botId,
+                  type: "thread.message.created",
+                  payload: { messageId: created.id, role: "user", blocks: [block] },
+                });
+              }, THREAD_LOCK_TRANSACTION_OPTIONS)
+              .catch((error: unknown) => {
+                if (error instanceof CrossSpaceCommunicationBlockedError) return null;
+                throw error;
+              });
+            if (event) await events.notify(peerThreadId, event.seq);
+          } catch (error) {
+            // Moved again during the retry: fail so the job delivers it once the chat settles.
+            if (!(error instanceof OwnerChatMovedError) || !allowRetry) throw error;
+            const moved = await linkedChatThread(prisma, linked);
+            if (moved) await deliver(moved, false);
           }
-          continue;
-        }
-        // Context only: the peer sees the post in history without a wake.
-        const existing = await prisma.message.findUnique({
-          where: { threadId_clientNonce: { threadId: peerThread.id, clientNonce } },
-        });
-        if (existing) continue;
-        const event = await prisma
-          .$transaction(async (tx) => {
-            const created = await createThreadMessageInTransaction(tx, {
-              threadId: peerThread.id,
-              role: "user",
-              blocks: [block],
-              clientNonce,
-            });
-            if (!(await crossSpaceCommunicationAllowed(tx, identity.botId, peerIdentity.botId)))
-              throw new CrossSpaceCommunicationBlockedError();
-            return appendEventInTransaction(tx, {
-              spaceId: peerIdentity.spaceId,
-              threadId: peerThread.id,
-              botId: peerIdentity.botId,
-              type: "thread.message.created",
-              payload: { messageId: created.id, role: "user", blocks: [block] },
-            });
-          }, THREAD_LOCK_TRANSACTION_OPTIONS)
-          .catch((error: unknown) => {
-            if (error instanceof CrossSpaceCommunicationBlockedError) return null;
-            throw error;
-          });
-        if (event) await events.notify(peerThread.id, event.seq);
+        };
+        await deliver(firstThread, true);
       }
     }
   }
@@ -516,7 +572,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       id: string;
       kind: string;
       replyThreadId: string | null;
-      externalConversation: { provider: string; conversationId: string };
+      externalConversation: { id: string; provider: string; conversationId: string };
     };
   }): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
@@ -530,9 +586,27 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const reply =
       run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
     const ambient = message.kind === "ambient";
+    const { provider } = message.externalConversation;
+    // A run that already broadcast its answer may end without more to say in the thread.
+    const answeredByBroadcast =
+      run.status === "completed" &&
+      !ambient &&
+      isSilentReply(this.teamChatReplyText(reply, run, provider, true)) &&
+      (await this.deps.prisma.messagingOutbound.count({
+        where: {
+          idempotencyKey: {
+            startsWith: teamChatBroadcastKeyPrefix(message.externalConversation.id, run.id),
+          },
+          status: "sent",
+          providerHandle: { not: null },
+        },
+        take: 1,
+      })) > 0;
     const body =
       run.status === "completed"
-        ? this.teamChatReplyText(reply, run, message.externalConversation.provider, ambient)
+        ? answeredByBroadcast
+          ? ""
+          : this.teamChatReplyText(reply, run, provider, ambient)
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
@@ -805,13 +879,15 @@ function linkedPageIds(messages: readonly { blocks: unknown }[]): Set<string> {
 /**
  * The text other channels get. A page card cannot travel, so a page the reply does not name goes
  * as its title. With `asks`, for a 1:1 chat, a pending question or takeover request goes as text
- * too, so the person learns the bot is waiting on them.
+ * too, so the person learns the bot is waiting on them. With `appCards`, also for a 1:1 chat, a
+ * connected app's card goes as a line pointing to it in the app.
  */
 function extractText(
   blocks: unknown,
   linkedPages: ReadonlySet<string>,
   options: {
     asks?: boolean;
+    appCards?: boolean;
     appUrl?: string | undefined;
     pageLink?: PageLinker | undefined;
   } = {},
@@ -827,6 +903,7 @@ function extractText(
           const ask = chatAppAskText(block as MessageBlock, options.appUrl);
           return ask ? [ask] : [];
         }
+        if (options.appCards && block?.kind === "app") return [chatAppCardText(options.appUrl)];
         if (options.asks && block?.kind === "computer") {
           const takeover = chatAppTakeoverText(block as Parameters<typeof chatAppTakeoverText>[0]);
           return takeover ? [takeover] : [];
@@ -843,4 +920,9 @@ function extractText(
     )
     .join("\n")
     .trim();
+}
+
+/** A reply with nothing to say: empty, or only the no-response sentinel. */
+function isSilentReply(text: string): boolean {
+  return !text || isExactNoResponse(text);
 }

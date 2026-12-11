@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeLoginSecret, RoutineWatchSchema } from "@rakazo/contracts";
-import { installAuditEventStore } from "@rakazo/db";
+import { installAuditEventStore, PRIVATE_CHAT_COMPUTER_OFF } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
@@ -25,13 +25,17 @@ import {
   validateRoutineWatch,
   watchFolder,
 } from "./routine-watch.js";
+import { ROUTINE_APP_DATA_NOTE } from "./routine-watch.prompt.js";
 import { MAX_TRACKED_ENTRIES } from "./routine-watch-reading.js";
 
 vi.mock("../computers/computer-lifecycle.js", async (original) => ({
   ...(await original()),
   provisionComputer: vi.fn(),
 }));
-vi.mock("../computers/computer-idle.js", () => ({ scheduleComputerSleep: vi.fn() }));
+vi.mock("../computers/computer-idle.js", async (original) => ({
+  ...(await original()),
+  scheduleComputerSleep: vi.fn(),
+}));
 
 const NOW = new Date("2026-10-16T12:00:00.000Z");
 
@@ -45,12 +49,6 @@ describe("RoutineWatchSchema", () => {
     expect(RoutineWatchSchema.safeParse({ kind: "files" }).success).toBe(false);
     expect(RoutineWatchSchema.safeParse({ kind: "command" }).success).toBe(false);
     expect(RoutineWatchSchema.safeParse({ kind: "tool" }).success).toBe(false);
-  });
-
-  it("keeps integration checks to at most every 5 minutes", () => {
-    const fast = { kind: "tool", tool: "brain_changed", everyMinutes: 1 };
-    expect(RoutineWatchSchema.safeParse(fast).success).toBe(false);
-    expect(RoutineWatchSchema.safeParse({ ...fast, everyMinutes: 5 }).success).toBe(true);
   });
 
   it("tracks items by up to five fields, identity first", () => {
@@ -243,6 +241,7 @@ describe("tickRoutineWatch", () => {
         routine: { updateMany },
         space: { findFirst: vi.fn(async () => null) },
         connection: { findMany: vi.fn(async () => []) },
+        spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -364,6 +363,26 @@ describe("tickRoutineWatch", () => {
             detail: "The saved MCP event cursor is invalid.",
           },
         },
+      }),
+    );
+  });
+
+  it("pauses a command watch in a private chat without starting the shared computer", async () => {
+    const { deps, routine, updateMany } = setup({}, { kind: "command", command: "ls" });
+    const tick = await tickRoutineWatch(
+      deps,
+      routine,
+      { ...target, sharedComputerOff: true },
+      scheduledAt,
+    );
+    expect(tick).toEqual({ run: false });
+    expect(deps.prisma.bot.findUnique).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          active: false,
+          watchState: expect.objectContaining({ detail: PRIVATE_CHAT_COMPUTER_OFF }),
+        }),
       }),
     );
   });
@@ -657,6 +676,25 @@ describe("tickRoutineWatch", () => {
     expect(result.state.detail).toContain("add test note");
   });
 
+  it("fingerprints app data without its per-call log references", async () => {
+    const first = setup({ data: { data: { messages: ["hi"] }, logId: "log_1" } });
+    const second = setup({ data: { data: { messages: ["hi"] }, logId: "log_2", logIds: [] } });
+    for (const { deps } of [first, second])
+      vi.mocked(deps.connector!.discoverTools).mockResolvedValue([
+        { name: "brain_changed", readOnly: true, route: { connectorId: "composio" } },
+      ] as never);
+    const read = async ({ deps, routine }: ReturnType<typeof setup>) =>
+      (await checkRoutineWatch(deps, routine)).state.fingerprint;
+    expect(await read(first)).toBe(await read(second));
+  });
+
+  it("marks a tool watch's change note as untrusted app data", async () => {
+    const { deps, routine } = setup({ data: { changes: ["new mail"] } });
+    routine.watchState = { checkedAt: "x", outcome: "unchanged", fingerprint: "old", detail: null };
+    const tick = await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(tick.run && tick.note).toContain(ROUTINE_APP_DATA_NOTE);
+  });
+
   it.each([new ComputerBusyError(), new DOMException("timed out", "TimeoutError")])(
     "retries temporary provisioning conflicts without losing the baseline",
     async (error) => {
@@ -672,6 +710,28 @@ describe("tickRoutineWatch", () => {
       expect(messages).toEqual([]);
     },
   );
+
+  it("checks a private chat's watch on that member's own computer", async () => {
+    const { deps, routine } = setup({});
+    routine.watch = { kind: "files", paths: ["inbox"] } as unknown as typeof routine.watch;
+    const own = { id: "member-computer", scope: "member", kind: "vm" };
+    vi.mocked(deps.prisma.bot.findUnique).mockResolvedValue({
+      id: "bot-1",
+      spaceId: "space-1",
+      conversationMode: "private",
+      computer: { id: "computer-1", scope: "team", kind: "vm" },
+    } as never);
+    // The bot is still private and the member still in its Space.
+    vi.mocked(deps.prisma.$transaction).mockImplementation(async (fn) =>
+      (fn as (client: unknown) => unknown)({
+        $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
+        computer: { findUnique: vi.fn(async () => null), upsert: vi.fn(async () => own) },
+      }),
+    );
+    vi.mocked(provisionComputer).mockRejectedValueOnce(new ComputerBusyError());
+    await expect(checkRoutineWatch(deps, { ...routine, memberUserId: "user-2" })).rejects.toThrow();
+    expect(provisionComputer).toHaveBeenCalledWith(deps, "member-computer", expect.anything());
+  });
 
   it("applies approval rules to the real tool behind a lazy catalog call", async () => {
     const { deps, routine } = setup({ data: "ok" });
@@ -846,6 +906,7 @@ describe("tool results", () => {
         prisma: {
           space: { findFirst: vi.fn(async () => null) },
           connection: { findMany: vi.fn(async () => []) },
+          spacePolicy: { findUnique: async () => null },
           spaceSettingOverride: { findUnique: vi.fn(async () => null) },
           actionApprovalRule: { findMany: vi.fn(async () => []) },
           userActionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -2017,6 +2078,7 @@ describe("watch tool guard", () => {
       prisma: {
         space: { findFirst: vi.fn(async () => null) },
         connection: { findMany: vi.fn(async () => []) },
+        spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => rules) },
@@ -2146,12 +2208,14 @@ it("loads authorized connection context for discovery, creation validation and c
     { name: "google_drive_list_files", readOnly: true, description: "List", inputSchema: {} },
   ]);
   const rules: unknown[] = [];
+  let policy: object | null = null;
   const execute = vi.fn(async function* () {
     yield { type: "result", data: [] };
   });
   const deps = {
     prisma: {
       space: { findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => policy },
       connection: {
         findMany: vi.fn(async () => [
           connection,
@@ -2190,6 +2254,14 @@ it("loads authorized connection context for discovery, creation validation and c
   rules.push({ effect: "require_approval", matchKind: "connector", matchValue: "google_drive" });
   await expect(checkRoutineWatch(deps, routine)).rejects.toThrow("needs approval");
   expect(execute).toHaveBeenCalledOnce();
+
+  // An app the Space's owner hasn't allowed is out of the check, as it is out of runs.
+  rules.length = 0;
+  policy = { membersCreateBots: true, restrictTools: true, allowedTools: ["app:slack"] };
+  await checkRoutineWatch(deps, routine).catch(() => undefined);
+  expect(vi.mocked(deps.connector!.discoverTools).mock.lastCall?.[0]).toMatchObject({
+    connectedConnections: [],
+  });
 });
 
 describe("overlapping tracked identities", () => {

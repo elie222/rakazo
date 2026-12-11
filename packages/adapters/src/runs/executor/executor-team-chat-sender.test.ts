@@ -250,7 +250,7 @@ async function teamChatRun(input: {
     task: {
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.taskId,
-        prompt: "Use @Private recipe and @Rakazo and @Interrogate",
+        prompt: "Use @Private recipe and @Rakazo and @Grill Me",
       })),
     },
     connection: { findMany: vi.fn(async () => []) },
@@ -263,6 +263,7 @@ async function teamChatRun(input: {
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: {
       findMany: vi.fn(async () => [
         {
@@ -286,7 +287,7 @@ async function teamChatRun(input: {
         },
         {
           id: "shadow-1",
-          name: "Interrogate",
+          name: "Grill Me",
           description: "PRIVATE_SKILL_SHADOW",
           content: "PRIVATE_SKILL_OVERRIDE",
           source: "user",
@@ -516,7 +517,7 @@ describe("private skills in shared-channel prompts", () => {
     expect(result.context).not.toContain("PRIVATE_SKILL");
     expect(result.context).not.toContain("PRIVATE_TAUGHT");
     expect(result.context).toContain("Use skill: Rakazo");
-    expect(result.context).toContain("Use skill: Interrogate");
+    expect(result.context).toContain("Use skill: Grill Me");
   });
 
   it("keeps private skills available to the owner", async () => {

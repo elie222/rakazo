@@ -29,7 +29,7 @@ import {
   resolveMcpOAuthFileTemplate,
 } from "@rakazo/contracts";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
+import { personalOrOrganizationItemIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
@@ -478,7 +478,7 @@ export class McpConnector implements ConnectorProvider {
     refresh: (serverId: string, slug: string) => boolean = () => false,
   ): Promise<ConnectorTool[]> {
     if (!context.botId) return [];
-    const usable = { enabled: true, ...personalOrOrganizationItemIn(context) };
+    const usable = await usableMcpServerIn(this.prisma, context);
     const [assigned, shared] = await Promise.all([
       this.prisma.botMcpServer.findMany({
         where: {
@@ -1198,12 +1198,21 @@ export class McpConnector implements ConnectorProvider {
     if (existing) await this.evict(sessionKey);
 
     let connected: SessionEntry | undefined;
+    let adoptedNewRef = false;
     const promise = this.connectSession(
       server,
       context,
       (ref, recordId, digest) => {
         const entry = this.connecting.get(sessionKey);
-        if (entry?.promise === promise) entry.ref = ref;
+        if (entry?.promise === promise) {
+          // Adopting a newer secret supersedes an invalidation of the ref it replaced;
+          // we re-verify revision and secretId against Postgres before caching the session.
+          if (entry.ref !== undefined && ref !== entry.ref) {
+            adoptedNewRef = true;
+            entry.invalidated = false;
+          }
+          entry.ref = ref;
+        }
         const live = this.sessions.get(sessionKey);
         if (live && live === connected) {
           live.ref = ref;
@@ -1226,6 +1235,17 @@ export class McpConnector implements ConnectorProvider {
         if (this.connecting.get(sessionKey)?.invalidated) {
           await closeEntry({ session, credentialDir });
           throw new McpSecretChangedError();
+        }
+        if (adoptedNewRef) {
+          const current = await this.readCurrentSecretPointer(server, context);
+          if (
+            !current ||
+            (current.secretId ?? undefined) !== recordId ||
+            this.connecting.get(sessionKey)?.invalidated
+          ) {
+            await closeEntry({ session, credentialDir });
+            throw new McpSecretChangedError();
+          }
         }
         connected = {
           session,
@@ -1262,7 +1282,7 @@ export class McpConnector implements ConnectorProvider {
   private async connectSession(
     server: McpServer,
     context: AdapterContext,
-    onRef: (ref: string, recordId: string, digest?: string) => void,
+    onRef: (ref: string | undefined, recordId: string | undefined, digest?: string) => void,
     options?: { recordHealth?: boolean },
   ): Promise<{
     session: McpSession;
@@ -1316,10 +1336,10 @@ export class McpConnector implements ConnectorProvider {
       const args = material.args ?? (Array.isArray(server.args) ? server.args.map(String) : []);
       launchSecrets.push(...launchArgSecrets(args));
       const env = { ...(material.env ?? {}) };
-      const onPersisted = (record: { id: string; ref: string; material: OAuthMaterial }) => {
-        ref = record.ref;
-        recordId = record.id;
-        digest = credentialDigest(JSON.stringify(record.material));
+      const onPersisted = (record?: { id: string; ref: string; material: OAuthMaterial }) => {
+        ref = record?.ref;
+        recordId = record?.id;
+        digest = record ? credentialDigest(JSON.stringify(record.material)) : undefined;
         onRef(ref, recordId, digest);
       };
       let accessTokenExpiresAtMs: number | undefined;
@@ -1462,7 +1482,7 @@ export class McpConnector implements ConnectorProvider {
           endpoint.protocol === "http:" && isLocalhostOrLoopbackIp(endpoint.hostname);
         const allowPrivateEndpoint = this.options.allowPrivateEndpoint === true;
         const authProvider =
-          !localHttp && this.oauth
+          (!localHttp || allowPrivateEndpoint) && this.oauth
             ? await this.oauth.providerFor(server, context, loaded, onPersisted)
             : undefined;
         const staticToken = material.secret

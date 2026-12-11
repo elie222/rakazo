@@ -4,7 +4,7 @@ import { pageReviewPath } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageSquare } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { usePageStateSaver } from "../../lib/pages/page-state";
 import type { PageSession } from "../../lib/pages/pages";
@@ -15,6 +15,7 @@ import {
   useMedia,
   usePageDocument,
   usePageSession,
+  usePageSourceReader,
   useReviewedPageContent,
 } from "../../lib/pages/pages";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -33,7 +34,7 @@ const SHEET = "(pointer: coarse) and (min-width: 900px)";
 const DOCK_CLEARANCE = 72;
 
 /** The page named in the URL, full screen over the chat with the chat's composer docked. */
-export function PageViewHost() {
+export const PageViewHost = memo(function PageViewHost() {
   const [searchParams] = useSearchParams();
   const pageId = searchParams.get(PAGE_PARAM);
   const session = usePageSession();
@@ -49,7 +50,7 @@ export function PageViewHost() {
   return view.shownId && session ? (
     <OpenPage key={view.opening} pageId={pageId} shownId={view.shownId} session={session} />
   ) : null;
-}
+});
 
 function OpenPage({
   pageId,
@@ -85,6 +86,7 @@ function OpenPage({
     pageId !== null &&
     page.data?.abilities.includes("ask") === true &&
     pageAskChat(page.data) !== null;
+  const readSource = usePageSourceReader(rpc, pageId === null ? undefined : page.data);
   const viewer = usePageDocument(
     content,
     sheet ? "background" : "card",
@@ -94,6 +96,7 @@ function OpenPage({
     undefined,
     savedState,
     askChat,
+    true,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const link = useQuery({
@@ -208,6 +211,7 @@ function OpenPage({
       onAsk={
         data && askChat ? (text) => askPageBot(rpc, data, text, asking.current?.signal) : undefined
       }
+      onSource={readSource}
       onSaveState={savedState ? readerState.save : undefined}
       share={
         data ? (

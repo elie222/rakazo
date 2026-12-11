@@ -250,9 +250,12 @@ system prompt rather than replacing it. Rakazo never reads or refreshes your Goo
 
 What it needs:
 
-- The API and worker running from a source checkout on your own computer, as the same OS user as
-  the CLI. As with OpenCode, this is only for your own machine.
-- A current `agy` on that user's `PATH`. Its `agy acp --help` must list `--gemini-dir` and
+- The API and worker running directly on your own computer as the same OS user as the CLI — either
+  the desktop app's native **This computer** stack on Apple Silicon macOS or a source checkout. As
+  with OpenCode, this is only for your own machine: hosted Rakazo, multi-account servers, and
+  Docker-based stacks do not include or offer it.
+- A current `agy` on that user's `PATH` (including `~/.local/bin`, `~/.antigravity/antigravity/bin`,
+  `/opt/homebrew/bin`, or `/usr/local/bin`). Its `agy acp --help` must list `--gemini-dir` and
   `--process-per-session`.
 - One account on the server, as with the other CLI routes.
 
@@ -269,6 +272,12 @@ agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login
 On Windows, run the same `agy` command in PowerShell. Rakazo starts the CLI with this profile
 and lets the CLI manage its own sign-in, settings and sessions. The profile keeps your everyday
 Antigravity hooks, MCP servers and skills separate from the bots.
+
+Once signed in, open **Settings → Models**, choose **Add provider → Gemini (Antigravity CLI)**,
+pick a model from the list the CLI offers, and choose **Connect**. Rakazo verifies the CLI and
+lists its models without sending a prompt or enabling any CLI tools.
+
+For a source-checkout deployment default, you can also configure it in `.env`:
 
 ```env
 PI_DEFAULT_PROVIDER=antigravity-cli
@@ -339,6 +348,13 @@ In **Settings → Models**, choose **Ollama Cloud**, paste an API key from ollam
 Each user can also connect their own OpenAI-compatible endpoint from **Connect a model** /
 **Settings → Models** on web and mobile. Choose **OpenAI-compatible**, enter the server base URL
 (for example `http://127.0.0.1:8000/v1`), the exact model id, and an optional API key.
+A remote gateway that serves the OpenAI API connects the same way:
+
+- **Server URL**: the gateway's API root, for example `https://gateway.example.com/v1`.
+- **API key**: the key the gateway issued.
+- **Model**: pick from the list the gateway returns, or choose **Other model…** and enter the
+  exact model id from the gateway's catalog.
+
 Add optional request headers under **Advanced**; values are stored encrypted, and only their names
 are shown afterwards.
 Public hosts and ordinary hostnames need HTTPS when they receive an API key or custom headers,

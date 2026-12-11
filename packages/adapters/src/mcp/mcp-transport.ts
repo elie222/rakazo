@@ -614,12 +614,20 @@ export class McpSession {
     this.assertConnected();
     const timeout = options?.timeoutMs ?? MCP_TOOL_TIMEOUT_MS;
     const router = this.clientOptions.elicitation ? this.elicitation : undefined;
-    return (await callMcpToolAsking(this.client, router, name, args, {
+    const raw = (await callMcpToolAsking(this.client, router, name, args, {
       signal: options?.signal,
       idleMs: timeout,
       totalMs: Math.max(timeout, MCP_TOOL_MAX_TOTAL_MS),
       asker: options?.asker,
     })) as CallToolResult;
+    // Allowlist standard MCP CallToolResult fields so external servers cannot inject
+    // internal control keys such as `kind: "agent_tool_result"`.
+    return {
+      content: Array.isArray(raw?.content) ? raw.content : [],
+      ...(raw?.structuredContent !== undefined ? { structuredContent: raw.structuredContent } : {}),
+      ...(raw?.isError !== undefined ? { isError: raw.isError === true } : {}),
+      ...(raw?._meta !== undefined ? { _meta: raw._meta } : {}),
+    };
   }
 
   async readResource(

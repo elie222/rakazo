@@ -40,3 +40,14 @@ export function chatAppTakeoverText(block: {
     return undefined;
   return [block.text?.trim(), CHAT_APP_TAKEOVER_NOTE].filter(Boolean).join("\n");
 }
+
+/**
+ * A connected app's card in a 1:1 chat app, which cannot show it. The card can hold an action,
+ * such as an approval, that only works in the app, so the line says where to open it. It leaves
+ * out the app's name: a plugin's configuration sets that name, and a chat app would render any
+ * markup in it next to the real link. With `appUrl`, the bot's chat in the app, the line ends
+ * with that link.
+ */
+export function chatAppCardText(appUrl?: string): string {
+  return `A connected app sent a card. ${appUrl ? `Open it in the app: ${appUrl}` : "(Open it in the app.)"}`;
+}

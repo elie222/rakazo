@@ -10,7 +10,6 @@
   "apps/mobile/app/server.tsx": 1,
   "apps/mobile/app/sign-in.tsx": 1,
   "apps/mobile/components/calls/IncomingCall.tsx": 1,
-  "apps/mobile/components/cards/AppConnectCard.tsx": 1,
   "apps/mobile/components/cards/secret-ask-sheet.tsx": 1,
   "apps/mobile/components/computers/computer-update-progress.tsx": 1,
   "apps/mobile/components/inbox/bot-organize-modal.tsx": 1,

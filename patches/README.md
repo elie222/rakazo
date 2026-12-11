@@ -46,20 +46,16 @@ Introduced in #3694, which also carries the regression test.
 On Android, wide code blocks and tables reserve the first motion events to
 distinguish sideways drags from vertical chat scrolling. Their viewports
 start at the physical left, and table layout preserves the user's scroll
-position where it still fits. Drop when an upstream release handles both
-behaviors in a vertical chat list (#6368, #6369).
+position where it still fits. A code block's header buttons (copy, wrap) claim
+their touch as checkboxes do, so the chat message's Pressable can't cancel the
+tap. Drop when an upstream release handles these behaviors in a vertical chat
+list inside a Pressable (#6368, #6369, #8404).
 
-## `react-native-screens@4.30.1.patch`
+## `@expo__ui@58.1.1.patch`
 
-Native stack sheets request horizontal bars on iOS 27.1 so UIKit positions
-them clear of the camera and status bar on the iPhone Duo outer display.
-Drop when the native stack supports setting the sheet's vertical bar behavior.
-
-## `@expo__ui@58.0.29.patch`
-
-SwiftUI bottom sheets request the same horizontal bars on the iPhone Duo
-outer display. Drop when Expo UI exposes the vertical bar behavior on the
-presented sheet content.
+SwiftUI bottom sheets request horizontal bars on the iPhone Duo outer display.
+Drop when Expo UI exposes the vertical bar behavior on the presented sheet
+content.
 
 ## `@daytona__sdk@0.231.0.patch`
 
