@@ -1,5 +1,6 @@
 import { Trans } from "@lingui/react/macro";
-import { Button, Field, FieldLabel, Input } from "@rakazo/ui-web";
+import { BUILD_A_PLUGIN_DOCS_URL } from "@rakazo/core";
+import { Button, Field, FieldDescription, FieldLabel, Input } from "@rakazo/ui-web";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
 import { ViewTitle } from "./parts";
 
@@ -43,6 +44,20 @@ export function GithubImport({
             maxLength={2048}
             autoFocus
           />
+          <FieldDescription>
+            <Trans>
+              Public GitHub repository or subfolder with a plugin.json (Agent Plugins, Claude, or
+              Cursor) or SKILL.md files.{" "}
+              <a
+                href={BUILD_A_PLUGIN_DOCS_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                Plugin format
+              </a>
+            </Trans>
+          </FieldDescription>
         </Field>
         <Button type="submit" disabled={!value.trim()}>
           <Trans>Preview</Trans>

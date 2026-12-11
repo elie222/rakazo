@@ -6,6 +6,7 @@ import {
   installsInPart,
   isTransientFetchError,
   pluginPreviewDto,
+  pluginSourceErrorMessage,
   prepareApiInstall,
   prepareGraphqlInstall,
   previewPluginInstall,
@@ -450,7 +451,12 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           if (!isTransientFetchError(error)) pluginMarketplace.markUnreadable(input.source);
           throw new ClientError(
             "BAD_REQUEST",
-            "Could not preview a supported plugin from this repository",
+            error instanceof ConnectionSetupError
+              ? error.message
+              : pluginSourceErrorMessage(
+                  error,
+                  "Could not preview a supported plugin from this repository",
+                ),
           );
         }
       }),

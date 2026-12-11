@@ -13,6 +13,7 @@ import {
   parsePluginDirectory,
   parsePluginSource,
   pluginPreviewDto,
+  pluginSourceErrorMessage,
   pluginSourceHeaders,
   previewPluginInstall,
 } from "./plugin-connectors.js";
@@ -1006,6 +1007,30 @@ describe("GitHub acquisition", () => {
     );
     expect(isPluginLoadFault(new SyntaxError("Unexpected token in JSON"))).toBe(false);
     expect(isPluginLoadFault(new Error("No plugin manifest found"))).toBe(false);
+  });
+  it("maps known plugin source errors to user-facing messages and hides internal ones", () => {
+    const fallback = "Could not preview";
+    expect(
+      pluginSourceErrorMessage(new Error("Plugin directory has too many files"), fallback),
+    ).toContain("too many files");
+    expect(
+      pluginSourceErrorMessage(new Error('Plugin subdirectory "missing" not found'), fallback),
+    ).toContain("subfolder was not found");
+    expect(pluginSourceErrorMessage(new Error("Request failed: HTTP 404"), fallback)).toContain(
+      "public GitHub repository",
+    );
+    expect(pluginSourceErrorMessage(new Error("Request failed: HTTP 429"), fallback)).toContain(
+      "rate-limited",
+    );
+    expect(
+      pluginSourceErrorMessage(
+        new DOMException("The operation timed out", "TimeoutError"),
+        fallback,
+      ),
+    ).toContain("Timed out");
+    expect(pluginSourceErrorMessage(new Error("connect ECONNREFUSED 10.0.0.1:443"), fallback)).toBe(
+      fallback,
+    );
   });
   it.each([
     { path: "../plugin.json", mode: "100644", type: "blob" },

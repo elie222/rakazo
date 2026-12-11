@@ -23,9 +23,9 @@ import {
   referencedSkillResources,
   skillFolder,
 } from "./plugin-skill-resources.js";
-import { parsePluginSource, safePath } from "./plugin-source.js";
+import { parsePluginSource, pluginSourceErrorMessage, safePath } from "./plugin-source.js";
 
-export { parsePluginSource };
+export { parsePluginSource, pluginSourceErrorMessage };
 
 export type PluginSourceRef = { gitUrl: string; ref?: string; subdir?: string };
 export type PluginRepoFile = { path: string; content: string; blobSha?: string };
