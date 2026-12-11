@@ -160,6 +160,14 @@ export async function deleteSpaceWithContent(
       lease.signal.throwIfAborted();
     };
 
+    const checkConnection = deps.sandbox.assertDestroyConnection?.bind(deps.sandbox);
+    if (checkConnection) {
+      const computers = await listClaimedSpaceComputers(deps.prisma, claimedInput);
+      await Promise.all(
+        computers.map((computer) => checkConnection(toComputerRef(computer), lease.signal)),
+      );
+    }
+    lease.signal.throwIfAborted();
     // A pending calendar disconnect is safe to retry before structural teardown begins.
     await disconnectMeetingCalendarsForDeletion(deps, { spaceId });
     lease.signal.throwIfAborted();
@@ -188,6 +196,7 @@ export async function deleteSpaceWithContent(
         () =>
           deps.sandbox.destroy(toComputerRef(computer), context(computer.homeKey), {
             discardUnsaved: true,
+            requireRemoval: true,
           }),
         "Space sandbox teardown timed out",
       );

@@ -92,12 +92,10 @@ export async function deleteAccountContent(
     const { claimId, spaceIds } = claim;
     const leaving = { OR: [{ userId }, { spaceId: { in: spaceIds } }] };
     lease.signal.throwIfAborted();
-    // Leave settings accessible if a removed provider connection blocks teardown.
     const checkConnection = deps.sandbox.assertDestroyConnection?.bind(deps.sandbox);
-    if (checkConnection) {
-      const transfers = await accountDepartureTransferSpaces(deps.prisma, userId);
-      const staying = transfers.filter((spaceId) => !spaceIds.includes(spaceId));
-      const removing = { ...leaving, spaceId: { notIn: staying } };
+    const checkConnections = async (transferring: string[]) => {
+      if (!checkConnection) return;
+      const removing = { ...leaving, spaceId: { notIn: transferring } };
       const computers = await deps.prisma.computer.findMany({
         where: {
           providerRef: { not: null },
@@ -107,7 +105,7 @@ export async function deleteAccountContent(
               bots: { every: removing },
               memberBotId: null,
             },
-            { scope: "member", OR: [...leaving.OR, { memberBot: { is: removing } }] },
+            { ...leaving, scope: "member" },
           ],
         },
         select: { homeKey: true, kind: true, providerRef: true },
@@ -115,6 +113,24 @@ export async function deleteAccountContent(
       await settleAll(
         computers.map((computer) => checkConnection(toComputerRef(computer), lease.signal)),
       );
+    };
+    const leaveOtherSpaces = () =>
+      leaveInvitedSpaces(deps, userId, (departure) =>
+        afterSpaceDeparture(deps, { spaceId: departure.spaceId, userId }, departure),
+      );
+    // Leave settings accessible if a removed provider connection blocks teardown.
+    const transfers = checkConnection
+      ? await accountDepartureTransferSpaces(deps.prisma, userId)
+      : [];
+    const transferring = transfers.filter((spaceId) => !spaceIds.includes(spaceId));
+    await checkConnections(transferring);
+    lease.signal.throwIfAborted();
+    if (transferring.length) {
+      // A peer can leave before handover. Check the actual owners before changing billing or
+      // disconnecting the remaining calendars.
+      await leaveOtherSpaces();
+      lease.signal.throwIfAborted();
+      await checkConnections([]);
     }
     lease.signal.throwIfAborted();
     await disconnectMeetingCalendarsForDeletion(deps, { userId });
@@ -135,9 +151,7 @@ export async function deleteAccountContent(
     // instead of being torn down with it. None of them is claimed above: each keeps another full
     // member. As after leaving: tell members, stop the cancelled runs' work, free held screens,
     // and start others' waiting follow-ups.
-    await leaveInvitedSpaces(deps, userId, (departure) =>
-      afterSpaceDeparture(deps, { spaceId: departure.spaceId, userId }, departure),
-    );
+    if (!transferring.length) await leaveOtherSpaces();
     lease.signal.throwIfAborted();
     await deleteClaimedSpaces(deps, {
       userId,

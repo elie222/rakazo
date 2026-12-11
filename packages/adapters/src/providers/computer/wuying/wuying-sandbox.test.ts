@@ -351,7 +351,7 @@ describe("WuyingSandboxProvider", () => {
     expect(desktop.control).not.toContain("stop");
   });
 
-  it("finishes destruction when Wuying confirms the desktop is missing", async () => {
+  it("checks credentials and accepts confirmed absence during strict deletion", async () => {
     const desktop = new FakeWuyingDesktop();
     const provider = desktop.provider();
     const computer = await provisionPrepared(provider, { botId: "bot", homePath: "/h" }, ctx);
@@ -359,12 +359,40 @@ describe("WuyingSandboxProvider", () => {
     const status = vi
       .spyOn(desktop, "desktopStatus")
       .mockRejectedValueOnce(sandboxNotFoundError("Wuying desktop not found"))
+      .mockRejectedValueOnce(refused)
+      .mockRejectedValueOnce(sandboxNotFoundError("Wuying desktop not found"))
       .mockRejectedValueOnce(refused);
 
-    await expect(provider.destroy(computer, ctx)).resolves.toBeUndefined();
-    await expect(provider.destroy(computer, ctx)).rejects.toBe(refused);
-    expect(status).toHaveBeenCalledTimes(2);
+    await expect(provider.assertDestroyConnection(computer, ctx.signal)).resolves.toBeUndefined();
+    await expect(provider.assertDestroyConnection(computer, ctx.signal)).rejects.toBe(refused);
+    await expect(
+      provider.destroy(computer, ctx, { requireRemoval: true }),
+    ).resolves.toBeUndefined();
+    await expect(provider.destroy(computer, ctx, { requireRemoval: true })).rejects.toBe(refused);
+    expect(status).toHaveBeenCalledTimes(4);
     expect(desktop.calls.some(({ tool }) => tool === "fs_delete")).toBe(false);
+  });
+
+  it("waits for the user to start a stopped desktop before removing its workspace", async () => {
+    const desktop = new FakeWuyingDesktop();
+    const provider = desktop.provider();
+    const computer = await provisionPrepared(provider, { botId: "bot", homePath: "/h" }, ctx);
+    const home = `${FAKE_PROFILE}\\rakazo\\bot`;
+    desktop.status = "Stopped";
+
+    await expect(provider.assertDestroyConnection(computer, ctx.signal)).rejects.toMatchObject({
+      kind: "CONFLICT",
+    });
+    await expect(provider.destroy(computer, ctx, { requireRemoval: true })).rejects.toThrow(
+      "Start the Wuying desktop and try again",
+    );
+    await expect(provider.destroy(computer, ctx)).resolves.toBeUndefined();
+    expect(desktop.has(home)).toBe(true);
+    expect(desktop.control).not.toContain("start");
+
+    desktop.status = "Running";
+    await provider.destroy(computer, ctx, { requireRemoval: true });
+    expect(desktop.has(home)).toBe(false);
   });
 
   it("removes only well-formed workspace children", async () => {

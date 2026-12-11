@@ -26,7 +26,9 @@ import {
   computerScopeKey,
   createDb,
   createThreadEvents,
+  ensureComputerRecord,
   LocalKeyProvider,
+  leaveSpace,
   legacyTeamHomeKey,
   lockSpaceForContentCreation,
   runAsSystem,
@@ -59,6 +61,11 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     userId: "test",
     signal: new AbortController().signal,
   };
+  const jobs = {
+    cancel: vi.fn(),
+    enqueue: vi.fn(),
+    enqueueManyIn: vi.fn(),
+  } as unknown as JobPublisher;
   const cancelForDeletedUser = vi.fn(async () => undefined);
   const deleteAccount = (
     userId: string,
@@ -73,7 +80,7 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
           memoryProviders: { resolve: async () => null },
           sandbox: sandbox as unknown as SandboxProvider,
           home,
-          jobs: { cancel: vi.fn() } as unknown as JobPublisher,
+          jobs,
           artifacts: { remove } as unknown as ArtifactStore,
           billing: { cancelForDeletedUser },
           events: createThreadEvents(prisma),
@@ -542,6 +549,60 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
       userId: ids.stayer,
     });
     expect(sandbox.destroyAttempts).not.toContain(ref);
+  });
+
+  it("checks a computer before billing if the only successor leaves during preflight", async () => {
+    const ref = `sb-own-${suffix}`;
+    await system.spaceMember.update({
+      where: { spaceId_userId: { spaceId: ids.sharedSpace, userId: ids.stayer } },
+      data: { role: "member" },
+    });
+    let successorLeft = false;
+    sandbox.assertDestroyConnection = async ({ providerRef }) => {
+      if (providerRef === `sb-solo-${suffix}` && !successorLeft) {
+        successorLeft = true;
+        await leaveSpace({ prisma, jobs }, { spaceId: ids.sharedSpace, userId: ids.stayer });
+      }
+      if (providerRef === ref) throw new ClientError("CONFLICT", "Computer connection unavailable");
+    };
+
+    await expect(deleteAccount(ids.leaver)).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(cancelForDeletedUser).not.toHaveBeenCalled();
+    expect(sandbox.destroyAttempts).toEqual([]);
+    expect(successorLeft).toBe(true);
+    expect(await system.space.findUnique({ where: { id: ids.personalSpace } })).toMatchObject({
+      deletionClaimId: null,
+    });
+  });
+
+  it("lets the retirement job handle a surviving member's private computer", async () => {
+    const computer = await ensureComputerRecord(system, {
+      mode: "member",
+      spaceId: ids.sharedSpace,
+      userId: ids.stayer,
+      botId: ids.leaverBot,
+      kind: "e2b",
+    });
+    const providerRef = `sb-private-${suffix}`;
+    await system.computer.update({ where: { id: computer.id }, data: { providerRef } });
+    sandbox.failDestroy.add(providerRef);
+    sandbox.assertDestroyConnection = async (ref) => {
+      if (ref.providerRef === providerRef) throw new Error("provider unavailable");
+    };
+
+    await deleteAccount(ids.leaver);
+
+    expect(await system.bot.findUnique({ where: { id: ids.leaverBot } })).toBeNull();
+    expect(await system.computer.findUnique({ where: { id: computer.id } })).toMatchObject({
+      scopeKey: `retired:${computer.id}`,
+      memberBotId: null,
+      providerRef,
+    });
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({ computerId: computer.id }),
+      }),
+    );
   });
 
   it("does not let a running computer's later save bring the deleted bot's folder back", async () => {

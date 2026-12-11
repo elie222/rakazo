@@ -81,8 +81,8 @@ export async function pauseAfterUnsafeCommand(
   );
 }
 export class SandboxConnectionRequiredError extends ClientError {
-  constructor() {
-    super("CONFLICT", "Reconnect the original computer provider and try again");
+  constructor(message = "Reconnect the original computer provider and try again") {
+    super("CONFLICT", message);
     this.name = "SandboxConnectionRequiredError";
   }
 }
