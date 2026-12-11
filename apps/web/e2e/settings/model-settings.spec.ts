@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { MediaModelsView, ModelRoleSettings } from "@rakazo/contracts";
+import type { MediaModelsView, ModelCredential, ModelRoleSettings } from "@rakazo/contracts";
 import {
   captureScreenshot,
   chooseOption,
@@ -271,10 +271,13 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     ).toBeVisible();
     await page.getByRole("button", { name: "Use a found model" }).click();
     const discoveredModels = page.getByRole("combobox", { name: "Models from server" });
-    await expect(discoveredModels).toHaveText(LOCAL_MODEL_ID);
+    // Nothing is chosen for the user.
+    await expect(discoveredModels).toContainText("Choose a model");
     await chooseOption(discoveredModels, "Other model…");
     await expect(page.getByLabel("Model id")).toBeVisible();
     await page.getByRole("button", { name: "Use a found model" }).click();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await chooseOption(discoveredModels, LOCAL_MODEL_ID);
     await expect(discoveredModels).toHaveText(LOCAL_MODEL_ID);
     await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
     await captureScreenshot(page, testInfo, "openai-compatible-model-discovery");
@@ -338,14 +341,10 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     await expect(saved.getByLabel("Header value", { exact: true })).toHaveValue("");
     await saved.getByRole("group", { name: "Headers", exact: true }).scrollIntoViewIfNeeded();
     await captureScreenshot(page, testInfo, "openai-compatible-header-saved");
-    const savedCredentials = await rpc<Array<{ modelId?: string; enabledModelIds?: string[] }>>(
-      page,
-      "models/credentials",
-      {},
-    );
-    expect(
-      savedCredentials.find((entry) => entry.modelId === LOCAL_MODEL_ID)?.enabledModelIds,
-    ).toEqual([LOCAL_MODEL_ID, SECOND_MODEL_ID]);
+    const savedCredentials = await rpc<ModelCredential[]>(page, "models/credentials", {});
+    const connection = savedCredentials.find((entry) => entry.modelId === LOCAL_MODEL_ID);
+    if (!connection) throw new Error("The compatible fixture connection was not saved");
+    expect(connection.enabledModelIds).toEqual([LOCAL_MODEL_ID, SECOND_MODEL_ID]);
 
     await saved.getByLabel("OpenAI-compatible server URL").fill("");
     await expect(saved.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
@@ -354,6 +353,43 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
 
     await saved.getByRole("button", { name: "Back", exact: true }).click();
     await expect(saved).toBeHidden();
+    await page.getByRole("button", { name: "Close model settings" }).click();
+
+    await rpc(page, "models/saveModelSettings", {
+      credentialId: connection.id,
+      modelId: SECOND_MODEL_ID,
+      settings: { reasoning: true },
+    });
+    const role = { role: "main", scope: "account" } as const;
+    await rpc(page, "models/setRole", {
+      ...role,
+      backups: [
+        {
+          provider: connection.provider,
+          credentialId: connection.id,
+          modelId: SECOND_MODEL_ID,
+          thinkingLevel: "high",
+        },
+      ],
+    });
+    await page.reload();
+    await openUserSettings(page, "models");
+    const main = page.getByTestId("model-role-main");
+    await expect(main.getByTestId("model-role-row-1")).toContainText(LOCAL_MODEL_ID);
+    const fallback = main.getByTestId("model-role-row-2");
+    await expect(fallback).toContainText(SECOND_MODEL_ID);
+    await expect(fallback.getByText("Thinking: High", { exact: true })).toBeVisible();
+    await fallback.getByRole("button", { name: /^Thinking: High \(/ }).click();
+    const high = page.getByRole("menuitemradio", { name: "High", exact: true });
+    await expect(high).toBeVisible();
+    await expect(high).toBeChecked();
+    await captureScreenshot(page, testInfo, "model-role-fallback-thinking");
+
+    await page.getByRole("menuitemradio", { name: "Low", exact: true }).click();
+    await expect(fallback.getByText("Thinking: Low", { exact: true })).toBeVisible();
+    await expect
+      .poll(async () => (await rpc<ModelRoleSettings>(page, "models/role", role)).backups)
+      .toMatchObject([{ modelId: SECOND_MODEL_ID, thinkingLevel: "low" }]);
     await page.getByRole("button", { name: "Close model settings" }).click();
     await openBotSettings(page);
     const settings = page.getByTestId("bot-settings");
@@ -562,14 +598,14 @@ test("model funding connections", async ({ page }, testInfo) => {
   await openUserSettings(page, "models");
   const main = page.getByTestId("model-role-main");
   await main.getByRole("button", { name: "Change Reasoning model", exact: true }).click();
-  await expect(page.locator("[cmdk-group]").filter({ hasText: "Rakazo credits" })).toBeVisible();
+  await expect(page.locator("[cmdk-group]").filter({ hasText: "Included" })).toBeVisible();
   await captureScreenshot(page, testInfo, "model-funding-connections-picker");
   await page
     .locator("[cmdk-group]")
-    .filter({ hasText: "Rakazo credits" })
-    .getByRole("option", { name: "Reasoning model", exact: true })
+    .filter({ hasText: "Included" })
+    .getByRole("option", { name: /^Reasoning model/ })
     .click();
-  await expect(main.getByTestId("model-role-row-1")).toContainText("Rakazo credits");
+  await expect(main.getByTestId("model-role-row-1")).toContainText("Included");
   expect(settings.primary).toEqual({
     provider: model.provider,
     modelId: model.id,

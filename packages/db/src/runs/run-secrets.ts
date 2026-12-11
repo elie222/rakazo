@@ -1,3 +1,4 @@
+import { approvalEffectStatusSources } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { readMessageBlocks } from "../threads/message-blocks.js";
 import { clearRunTurnCheckpoints } from "./run-turn-checkpoint.js";
@@ -80,7 +81,11 @@ export async function clearEndedRunState(
   );
   if (openCards.length > 0) {
     await prisma.externalEffect.updateMany({
-      where: { id: { in: openCards }, runId: { in: [...runIds] }, status: "intended" },
+      where: {
+        id: { in: openCards },
+        runId: { in: [...runIds] },
+        status: approvalEffectStatusSources("denied"),
+      },
       data: { status: "denied" },
     });
   }

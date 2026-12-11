@@ -56,6 +56,47 @@ describe("loadEnv", () => {
     );
   });
 
+  it("defaults API key count and request rate and accepts configured positive integers", () => {
+    expect(loadEnv(base)).toMatchObject({
+      maxApiKeysPerAccount: 50,
+      apiKeyRequestsPerMinute: 60,
+    });
+    expect(
+      loadEnv({
+        ...base,
+        MAX_API_KEYS_PER_ACCOUNT: "   ",
+        API_KEY_REQUESTS_PER_MINUTE: "",
+      }),
+    ).toMatchObject({
+      maxApiKeysPerAccount: 50,
+      apiKeyRequestsPerMinute: 60,
+    });
+    for (const value of [1, 10, 240, 2_147_483_647]) {
+      expect(
+        loadEnv({
+          ...base,
+          MAX_API_KEYS_PER_ACCOUNT: ` ${value} `,
+          API_KEY_REQUESTS_PER_MINUTE: ` ${value} `,
+        }),
+      ).toMatchObject({
+        maxApiKeysPerAccount: value,
+        apiKeyRequestsPerMinute: value,
+      });
+    }
+  });
+
+  it.each(["0", "-5", "1.5", "1e2", "abc", "2147483648"])(
+    "rejects invalid API key limits %s",
+    (value) => {
+      expect(() => loadEnv({ ...base, MAX_API_KEYS_PER_ACCOUNT: value })).toThrow(
+        "MAX_API_KEYS_PER_ACCOUNT",
+      );
+      expect(() => loadEnv({ ...base, API_KEY_REQUESTS_PER_MINUTE: value })).toThrow(
+        "API_KEY_REQUESTS_PER_MINUTE",
+      );
+    },
+  );
+
   it("reads credit codes case-insensitively, with an optional account limit", () => {
     expect(
       loadEnv({ ...base, CREDIT_CODES: "gift-code:10, LAUNCH2027:2.50:100" }).creditCodes,
@@ -389,6 +430,46 @@ describe("loadEnv", () => {
     );
     expect(loadEnv({ ...base, MCP_ALLOW_PRIVATE_ENDPOINT: "1" }).mcpAllowPrivateEndpoint).toBe(
       false,
+    );
+  });
+});
+
+describe("MCP_OAUTH_DEFAULT_CLIENTS", () => {
+  const client = {
+    client_id: "fake-client",
+    client_secret: "fake-secret",
+    scope: "read",
+    servers: ["https://mcp.example.test"],
+  };
+
+  it("is off unless set", () => {
+    expect(loadEnv(base).mcpOAuthDefaultClients).toEqual({});
+    expect(loadEnv({ ...base, MCP_OAUTH_DEFAULT_CLIENTS: " " }).mcpOAuthDefaultClients).toEqual({});
+  });
+
+  it("reads a client per issuer, normalizing the issuer", () => {
+    const env = loadEnv({
+      ...base,
+      MCP_OAUTH_DEFAULT_CLIENTS: JSON.stringify({ "https://issuer.example": client }),
+    });
+
+    expect(env.mcpOAuthDefaultClients).toEqual({ "https://issuer.example/": client });
+  });
+
+  it.each([
+    ["malformed JSON", "{oops"],
+    ["an http issuer", JSON.stringify({ "http://issuer.example/": client })],
+    [
+      "a client with no servers",
+      JSON.stringify({ "https://issuer.example/": { client_id: "fake-client" } }),
+    ],
+    [
+      "a missing client_id",
+      JSON.stringify({ "https://issuer.example/": { servers: client.servers } }),
+    ],
+  ])("refuses %s at startup", (_name, value) => {
+    expect(() => loadEnv({ ...base, MCP_OAUTH_DEFAULT_CLIENTS: value })).toThrow(
+      /^MCP_OAUTH_DEFAULT_CLIENTS /,
     );
   });
 });

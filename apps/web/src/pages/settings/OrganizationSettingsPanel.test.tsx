@@ -44,14 +44,6 @@ vi.mock("../../lib/query/rpc", async (original) => {
     selectedSpaceId: () => "space-work",
   };
 });
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-  };
-});
 vi.mock("@rakazo/ui-web", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -72,6 +64,12 @@ vi.mock("@rakazo/ui-web", () => {
     SectionHeading: (props: ComponentProps<"h3">) => <h3 {...props} />,
     FieldGroup: Box,
     FieldError: Box,
+    FormActions: ({ destructive, children }: { destructive?: ReactNode; children?: ReactNode }) => (
+      <div>
+        {destructive}
+        {children}
+      </div>
+    ),
     FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor}>{children}</label>
     ),

@@ -29,7 +29,7 @@ import {
   resolveMcpOAuthFileTemplate,
 } from "@rakazo/contracts";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
+import { personalOrOrganizationItemIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
@@ -64,14 +64,13 @@ import {
   unavailableTool,
 } from "./mcp-connector.tool-definition.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
+import { accessTokenExpiresAt, TOKEN_REFRESH_SKEW_MS } from "./mcp-oauth.js";
+import { McpReauthorizationRequiredError } from "./mcp-oauth-errors.js";
 import {
-  accessTokenExpiresAt,
   launchArgSecrets,
   looksLikeSecretValue,
-  McpReauthorizationRequiredError,
   oauthMaterialSecrets,
-  TOKEN_REFRESH_SKEW_MS,
-} from "./mcp-oauth.js";
+} from "./mcp-oauth-secrets.js";
 import type { InstalledMcpBin } from "./mcp-package-installer.js";
 import {
   DEFAULT_MCP_INSTALL_TIMEOUT_MS,
@@ -399,6 +398,11 @@ export class McpConnector implements ConnectorProvider {
       }) ?? (() => {});
   }
 
+  /** The grant's credentials and the deployment's default client secrets, which are not in the grant. */
+  private oauthSecrets(material: OAuthMaterial): string[] {
+    return [...oauthMaterialSecrets(material), ...(this.oauth?.defaultClientSecrets?.() ?? [])];
+  }
+
   describe() {
     return {
       id: "mcp",
@@ -474,7 +478,7 @@ export class McpConnector implements ConnectorProvider {
     refresh: (serverId: string, slug: string) => boolean = () => false,
   ): Promise<ConnectorTool[]> {
     if (!context.botId) return [];
-    const usable = { enabled: true, ...personalOrOrganizationItemIn(context) };
+    const usable = await usableMcpServerIn(this.prisma, context);
     const [assigned, shared] = await Promise.all([
       this.prisma.botMcpServer.findMany({
         where: {
@@ -609,7 +613,7 @@ export class McpConnector implements ConnectorProvider {
           // same reason execute() captures it before callTool.
           const material = (entry ?? this.sessions.get(key))?.material;
           const secrets = [
-            ...(material ? oauthMaterialSecrets(material) : []),
+            ...(material ? this.oauthSecrets(material) : []),
             ...((entry ?? this.sessions.get(key))?.launchSecrets ?? []),
           ];
           const reason = this.installing.has(key)
@@ -832,7 +836,7 @@ export class McpConnector implements ConnectorProvider {
     let used: McpSession | undefined;
     let material: OAuthMaterial | undefined;
     let launchSecrets: string[] = [];
-    const secrets = () => [...(material ? oauthMaterialSecrets(material) : []), ...launchSecrets];
+    const secrets = () => [...(material ? this.oauthSecrets(material) : []), ...launchSecrets];
     try {
       return await this.withSession(server, context, async (session) => {
         used = session;
@@ -923,7 +927,7 @@ export class McpConnector implements ConnectorProvider {
             peer = session.client.getServerVersion()?.name;
             const material = this.sessions.get(key)?.material;
             secrets = [
-              ...(material ? oauthMaterialSecrets(material) : []),
+              ...(material ? this.oauthSecrets(material) : []),
               ...(this.sessions.get(key)?.launchSecrets ?? []),
             ];
             return session.listTools({ signal: context.signal, refresh: true });
@@ -934,7 +938,7 @@ export class McpConnector implements ConnectorProvider {
         const connected = await this.connectSession(server, context, () => undefined, {
           recordHealth,
         });
-        secrets = [...oauthMaterialSecrets(connected.material), ...(connected.launchSecrets ?? [])];
+        secrets = [...this.oauthSecrets(connected.material), ...(connected.launchSecrets ?? [])];
         try {
           peer = connected.session.client.getServerVersion()?.name;
           ({ tools } = await connected.session.listTools({ signal: context.signal }));
@@ -1189,12 +1193,21 @@ export class McpConnector implements ConnectorProvider {
     if (existing) await this.evict(sessionKey);
 
     let connected: SessionEntry | undefined;
+    let adoptedNewRef = false;
     const promise = this.connectSession(
       server,
       context,
       (ref, recordId, digest) => {
         const entry = this.connecting.get(sessionKey);
-        if (entry?.promise === promise) entry.ref = ref;
+        if (entry?.promise === promise) {
+          // Adopting a newer secret supersedes an invalidation of the ref it replaced;
+          // we re-verify revision and secretId against Postgres before caching the session.
+          if (entry.ref !== undefined && ref !== entry.ref) {
+            adoptedNewRef = true;
+            entry.invalidated = false;
+          }
+          entry.ref = ref;
+        }
         const live = this.sessions.get(sessionKey);
         if (live && live === connected) {
           live.ref = ref;
@@ -1217,6 +1230,17 @@ export class McpConnector implements ConnectorProvider {
         if (this.connecting.get(sessionKey)?.invalidated) {
           await closeEntry({ session, credentialDir });
           throw new McpSecretChangedError();
+        }
+        if (adoptedNewRef) {
+          const current = await this.readCurrentSecretPointer(server, context);
+          if (
+            !current ||
+            (current.secretId ?? undefined) !== recordId ||
+            this.connecting.get(sessionKey)?.invalidated
+          ) {
+            await closeEntry({ session, credentialDir });
+            throw new McpSecretChangedError();
+          }
         }
         connected = {
           session,
@@ -1253,7 +1277,7 @@ export class McpConnector implements ConnectorProvider {
   private async connectSession(
     server: McpServer,
     context: AdapterContext,
-    onRef: (ref: string, recordId: string, digest?: string) => void,
+    onRef: (ref: string | undefined, recordId: string | undefined, digest?: string) => void,
     options?: { recordHealth?: boolean },
   ): Promise<{
     session: McpSession;
@@ -1307,10 +1331,10 @@ export class McpConnector implements ConnectorProvider {
       const args = material.args ?? (Array.isArray(server.args) ? server.args.map(String) : []);
       launchSecrets.push(...launchArgSecrets(args));
       const env = { ...(material.env ?? {}) };
-      const onPersisted = (record: { id: string; ref: string; material: OAuthMaterial }) => {
-        ref = record.ref;
-        recordId = record.id;
-        digest = credentialDigest(JSON.stringify(record.material));
+      const onPersisted = (record?: { id: string; ref: string; material: OAuthMaterial }) => {
+        ref = record?.ref;
+        recordId = record?.id;
+        digest = record ? credentialDigest(JSON.stringify(record.material)) : undefined;
         onRef(ref, recordId, digest);
       };
       let accessTokenExpiresAtMs: number | undefined;
@@ -1453,7 +1477,7 @@ export class McpConnector implements ConnectorProvider {
           endpoint.protocol === "http:" && isLocalhostOrLoopbackIp(endpoint.hostname);
         const allowPrivateEndpoint = this.options.allowPrivateEndpoint === true;
         const authProvider =
-          !localHttp && this.oauth
+          (!localHttp || allowPrivateEndpoint) && this.oauth
             ? await this.oauth.providerFor(server, context, loaded, onPersisted)
             : undefined;
         const staticToken = material.secret
@@ -1510,7 +1534,7 @@ export class McpConnector implements ConnectorProvider {
       if (!material) throw error;
       if (error instanceof McpReauthorizationRequiredError) throw error;
       throw new McpConnectFailure(
-        sanitizeConnectorError(error, [...oauthMaterialSecrets(material), ...launchSecrets]),
+        sanitizeConnectorError(error, [...this.oauthSecrets(material), ...launchSecrets]),
         isRejectedTokenError(error) ? "reconnect" : expectedFailure(error),
       );
     }

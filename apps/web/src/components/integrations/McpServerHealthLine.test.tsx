@@ -1,15 +1,8 @@
-// @vitest-environment jsdom
-
 import type { McpServerHealth } from "@rakazo/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 // The macros compile away in the app build; tests run the source, so expand them by hand.
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: unknown }) => children,
-  Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
-    (value === 1 ? one : other).replace("#", String(value)),
-}));
 vi.mock("../../lib/locale/relative-time", () => ({ formatRelativeTime: () => "5m ago" }));
 
 import { McpServerHealthLine } from "./McpServerHealthLine";

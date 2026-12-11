@@ -10,8 +10,16 @@ import {
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { countUnreadInboxChats, membersSnoozing } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import {
+  countUnreadInboxChats,
+  ensureMemberThread,
+  isPrivateBot,
+  membersSnoozing,
+  memorySuggestionReviewerIds,
+  runAsSystem,
+} from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import { memorySuggestionNotice } from "../../memory/memory-suggestions.prompt.js";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { messageBlocksText } from "../assembly/run-replies.prompt.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -32,6 +40,8 @@ async function runNotice(
   routineId?: string | null,
 ): Promise<{
   enabled: boolean;
+  /** The member a private chat belongs to: nobody else hears about it. */
+  privateTo?: string | null;
   groupId: string | null;
   externalConversationId?: string | null;
   bot?: { id: string; name: string; color: string; avatarSet: string };
@@ -49,11 +59,12 @@ async function runNotice(
     },
     select: {
       bot: { select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true } },
-      thread: { select: { groupId: true, externalConversationId: true } },
+      thread: { select: { groupId: true, externalConversationId: true, memberUserId: true } },
     },
   });
   if (!source) return { enabled: false, groupId: null };
   return {
+    privateTo: source.thread.memberUserId,
     enabled: routine ? routine.notify : Boolean(source.thread.groupId || source.bot.notifyOnFinish),
     groupId: source.thread.groupId,
     externalConversationId: source.thread.externalConversationId,
@@ -98,8 +109,9 @@ export async function notifyRun(
   if (!notice?.enabled) return;
   // A reply is news to everyone in the Space. Only the person whose run it is can answer its
   // questions, take its screen, or fix what made it fail, and a reply to another bot is theirs.
-  const recipients =
-    message.kind === "completion" && run.trigger !== "bot_message"
+  const recipients = notice.privateTo
+    ? [notice.privateTo]
+    : message.kind === "completion" && run.trigger !== "bot_message"
       ? await spaceMemberIds(deps.prisma, run.spaceId).catch((error) => {
           if (options.retryOnFailure) throw error;
           getLogger().error("notification recipients", error);
@@ -123,7 +135,13 @@ export async function notifyRun(
  */
 export async function notifyMemberMessage(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
-  input: { spaceId: string; threadId: string; authorUserId: string; text: string },
+  input: {
+    spaceId: string;
+    threadId: string;
+    authorUserId: string;
+    text: string;
+    messageId?: string;
+  },
 ) {
   if (!deps.notifications && !deps.events.publishChatAlert) return;
   const recipients = (await spaceMemberIds(deps.prisma, input.spaceId)).filter(
@@ -132,7 +150,13 @@ export async function notifyMemberMessage(
   if (!recipients.length) return;
   const [thread, author] = await Promise.all([
     deps.prisma.thread.findFirst({
-      where: { id: input.threadId, spaceId: input.spaceId, externalConversationId: null },
+      // A private chat has one member, who wrote the message: nobody else is told.
+      where: {
+        id: input.threadId,
+        spaceId: input.spaceId,
+        externalConversationId: null,
+        memberUserId: null,
+      },
       select: {
         bot: {
           select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true },
@@ -166,9 +190,66 @@ export async function notifyMemberMessage(
       body: completionNotificationPreview(`${authorName}: ${input.text}`),
       botId,
       threadId: input.threadId,
+      ...(input.messageId ? { messageId: input.messageId } : {}),
     },
     groupId: thread.groupId,
     bot: thread.groupId ? undefined : (thread.bot ?? undefined),
+  });
+}
+
+/**
+ * A private bot's suggestion goes to its creator and the Space's owners alone, each in their own
+ * chat with it; other members never hear of it. Their chats are not the proposer's to read, so
+ * finding or making them bypasses row security.
+ */
+export async function notifyMemorySuggestion(
+  deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
+  input: { spaceId: string; botId: string; proposerUserId: string; content: string },
+) {
+  if (!deps.notifications && !deps.events.publishChatAlert) return;
+  await runAsSystem("notify a private bot's reviewers of a suggestion", async () => {
+    const bot = await deps.prisma.bot.findFirst({
+      where: { id: input.botId, spaceId: input.spaceId },
+      select: {
+        id: true,
+        name: true,
+        color: true,
+        avatarSet: true,
+        userId: true,
+        conversationMode: true,
+      },
+    });
+    if (!bot || !isPrivateBot(bot)) return;
+    const reviewers = await memorySuggestionReviewerIds(deps.prisma, {
+      spaceId: input.spaceId,
+      botCreatorId: bot.userId,
+    });
+    // One reviewer's failed delivery must not cost the others theirs.
+    const deliver = async (userId: string) => {
+      const threadId = await ensureMemberThread(deps.prisma, {
+        spaceId: input.spaceId,
+        userId,
+        botId: bot.id,
+      });
+      await deliverChatNotice(deps, {
+        spaceId: input.spaceId,
+        recipients: [userId],
+        message: {
+          kind: "completion",
+          title: displayName(bot.name, "Bot"),
+          body: completionNotificationPreview(memorySuggestionNotice(input.content)),
+          botId: bot.id,
+          threadId,
+        },
+        groupId: null,
+        bot,
+      });
+    };
+    await Promise.all(
+      reviewers
+        .filter((id) => id !== input.proposerUserId)
+        .map((userId) => bestEffort("notify a reviewer of a memory suggestion", deliver(userId))),
+    );
   });
 }
 
@@ -194,7 +275,11 @@ async function deliverChatNotice(
     retryOnFailure?: boolean;
   },
 ) {
-  const { spaceId, message, groupId, bot } = input;
+  const { spaceId, groupId, bot } = input;
+  // Team-chat runs live on an external conversation thread; the mobile push route opens the bot's
+  // own chat, where this message ID cannot be resolved.
+  const { messageId: _externalMessageId, ...withoutMessageId } = input.message;
+  const message = input.externalConversationId ? withoutMessageId : input.message;
   // News in a chat waits for whoever snoozed it. Questions, takeovers and failures still reach
   // the person whose run it is: the chat is hidden, so this is how they would hear of it.
   const snoozing =

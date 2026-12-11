@@ -1,7 +1,7 @@
 {
   "name": "Rakazo",
   "short_name": "Rakazo",
-  "description": "An open source Grok Bot alternative for persistent AI teammates that do real work.",
+  "description": "The open source Grok Bot alternative. Give each AI bot a job.",
   "start_url": "/",
   "display": "browser",
   "background_color": "#FDFDFD",

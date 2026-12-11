@@ -1,4 +1,5 @@
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
+import type { RemoteDiskAgentHomeStore } from "@rakazo/adapters";
 import { sandboxKindsWhere } from "@rakazo/adapters";
 import type { HomeDeletionReason } from "@rakazo/auth";
 import { emailLocale, homeDeletionEmail } from "@rakazo/auth";
@@ -12,7 +13,7 @@ import {
   runAsSystem,
   withLease,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PLAN_ENDED_DAYS = 30;
@@ -68,7 +69,7 @@ function planIsLive({ billing, modelCredits }: Account, now: Date) {
 }
 
 const candidate = {
-  homeStorageId: { not: null },
+  OR: [{ homeStorageId: { not: null } }, { homeDiskId: { not: null } }],
   // These work in a copy on a host the user or the server runs; the stored home only backs it up.
   kind: { notIn: sandboxKindsWhere((capabilities) => capabilities.storedHomeIsBackup) },
 } satisfies Prisma.ComputerWhereInput;
@@ -79,6 +80,8 @@ interface HomeRetentionDeps {
   appUrl: string;
   /** Pulls the customer's subscription from the billing provider again. */
   syncBilling: (customerId: string) => Promise<void>;
+  /** Revokes any active remote-disk mount token before retention clears the disk reference. */
+  remoteDiskHome?: RemoteDiskAgentHomeStore;
   onError: (error: unknown) => void;
 }
 
@@ -111,7 +114,7 @@ export function homeRetentionSweep(
           await recheckPayment(deps, organizationId);
           rechecked.add(organizationId);
         }
-        await removeHome(prisma, id);
+        await removeHome(deps, id, signal);
       };
       let cursor: string | undefined;
       while (!signal.aborted) {
@@ -337,14 +340,69 @@ async function recheckPayment(deps: HomeRetentionDeps, organizationId: string) {
  * billing or credit account's foreign key check waits on, so a payment either lands before the
  * read or waits for the deletion to commit.
  */
-async function removeHome(prisma: PrismaClient, computerId: string) {
-  const removed = await prisma.$transaction(async (tx) => {
-    const [locked] = await tx.$queryRaw<Array<{ organizationId: string }>>`
-      SELECT s."organizationId" FROM computers c
+async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: AbortSignal) {
+  const { prisma } = deps;
+  // Only revoke an active remote-disk mount token when the computer is confirmed idle and past
+  // retention (so a just-started VM is never cut off), and only when a remote-disk store is active
+  // (so disabling remote disks never blocks retiring expired homes and legacy archives).
+  if (deps.remoteDiskHome) {
+    const checkAt = new Date();
+    const [eligible] = await dueDates(
+      prisma,
+      { id: computerId, state: { in: IDLE_STATES }, maintenanceId: null },
+      checkAt,
+    );
+    const notice = eligible?.notice;
+    const isDue = Boolean(
+      eligible?.due &&
+        notice?.warnedAt &&
+        notice.deleteAfter &&
+        notice.deleteAfter <= checkAt &&
+        eligible.due.at <= notice.deleteAfter,
+    );
+    if (isDue) {
+      const current = await prisma.computer.findFirst({
+        where: {
+          id: computerId,
+          state: { in: IDLE_STATES },
+          maintenanceId: null,
+          homeDiskId: { not: null },
+        },
+        select: { homeKey: true, homeDiskMountTokenId: true },
+      });
+      if (current?.homeDiskMountTokenId) {
+        await deps.remoteDiskHome.revokeActiveMountToken(
+          current.homeKey,
+          {
+            operationId: `retention-${current.homeKey}`,
+            traceId: `retention-${current.homeKey}`,
+            spaceId: "system",
+            userId: "system",
+            signal,
+          },
+          current.homeDiskMountTokenId,
+        );
+      }
+      if (current) {
+        // Evict any local host cache outside the DB transaction while the remote disk is still
+        // attached: if retention aborts, the remote disk keeps all files; if it commits, no stale
+        // local copy remains to resurrect on next boot.
+        await bestEffort(
+          "evict local home cache before retention deletion",
+          deps.remoteDiskHome.evictLocalCache(current.homeKey),
+        );
+      }
+    }
+  }
+  const removedHomeKey = await prisma.$transaction(async (tx) => {
+    const [locked] = await tx.$queryRaw<
+      Array<{ organizationId: string; homeKey: string; homeDiskMountTokenId: string | null }>
+    >`
+      SELECT s."organizationId", c."homeKey", c."homeDiskMountTokenId" FROM computers c
       JOIN home_deletion_notices n ON n."computerId" = c.id
       JOIN spaces s ON s.id = c."spaceId"
       WHERE c.id = ${computerId} FOR UPDATE OF c, n`;
-    if (!locked) return false;
+    if (!locked || (deps.remoteDiskHome && locked.homeDiskMountTokenId)) return undefined;
     const { organizationId } = locked;
     await tx.$queryRaw`SELECT id FROM organization WHERE id = ${organizationId} FOR UPDATE`;
     await tx.$queryRaw`
@@ -367,22 +425,27 @@ async function removeHome(prisma: PrismaClient, computerId: string) {
       notice.deleteAfter > now ||
       computer.due.at > notice.deleteAfter
     )
-      return false;
+      return undefined;
     await tx.computer.update({
       where: { id: computerId },
       data: {
         homeStorageId: null,
         homeStorageKey: null,
         homeStorageRevision: null,
+        homeDiskProvider: null,
+        homeDiskId: null,
+        homeDiskMountTokenId: null,
         homeRevision: "empty",
         homeRevisionAt: null,
       },
     });
     await tx.computerHomeVersion.deleteMany({ where: { computerId } });
     await tx.homeDeletionNotice.delete({ where: { computerId } });
-    return true;
+    return locked.homeKey;
   });
-  if (removed) getLogger().info("home.retention.deleted", { "computer.id": computerId });
+  if (removedHomeKey) {
+    getLogger().info("home.retention.deleted", { "computer.id": computerId });
+  }
 }
 
 function addDays(date: Date, days: number) {

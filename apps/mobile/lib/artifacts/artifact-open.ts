@@ -7,6 +7,7 @@ import { captureApiRequestContext, currentApiBase, rpc, selectedSpaceId } from "
 import { currentSessionGeneration, loadSessionToken } from "../api/session";
 import type { ImageSize } from "../messages/inline-image";
 import { createKeyedPromiseCache } from "../messages/inline-image";
+import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
 import { artifactCacheSession } from "./artifact-cache-session";
 import { artifactCacheFileName, artifactShareFileName } from "./artifact-file";
 import { ARTIFACT_DOWNLOAD_TIMEOUT_MS } from "./artifacts";
@@ -70,14 +71,17 @@ function artifactScope(): Promise<ArtifactScope> {
       selectionId !== selectedSpaceId()
     )
       throw new Error("Artifact session changed");
-    const me = await rpc("me", {}, { requestContext: context });
+    const cachedUserId =
+      queryClient.getQueryData(rpcQuery("me").queryKey)?.userId ??
+      queryClient.getQueryData(accountRpcQuery("me").queryKey)?.userId;
+    const userId = cachedUserId || (await rpc("me", {}, { requestContext: context })).userId;
     if (generation !== currentSessionGeneration()) throw new Error("Artifact session changed");
-    if (!me.userId) throw new Error("Missing artifact owner");
+    if (!userId) throw new Error("Missing artifact owner");
     const result: ArtifactScope = {
       context,
       generation,
       selectionId,
-      userId: me.userId,
+      userId,
       namespace: await artifactCacheSession(token),
       downloads: new Map(),
     };

@@ -103,9 +103,9 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
 
   await openBotPanel(page);
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Monday briefing");
+  await page.getByLabel("Name").fill("Monday briefing");
   await page
-    .locator("label:has-text('Instruction') textarea")
+    .getByLabel("Instruction")
     .fill("write a file in your home called notes/result.txt that says routine-ok");
   await page.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "On a schedule" }).hover();
@@ -285,10 +285,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
     "MCP server",
     "OpenAPI",
     "GraphQL",
-    "GitHub",
-    "Linear",
-    "Notion",
-    "Postiz",
+    // The managed catalog already offers the featured apps, so only the editable-URL preset stays.
     "Executor",
     "Browse MCP servers",
     "Search by domain",

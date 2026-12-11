@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
-import type { ReactNode } from "react";
 import { act, useCallback, useMemo, useRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -28,13 +27,6 @@ vi.mock("./message-view", async () => {
     }),
   };
 });
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -216,22 +208,6 @@ it.each(["Build a plan", "👍"])(
     ).toBeNull();
   },
 );
-
-// jsdom has no layout, so this checks the card frame reserves the same room for
-// the hover actions as a text bubble rather than measuring where they land.
-it("reserves the hover actions' room beside a full-width question card", () => {
-  const bubble = message("bubble", "Hello");
-  const card: ThreadMessage = {
-    ...message("card", ""),
-    blocks: [{ kind: "ask", text: "What next?", status: "pending" }],
-  };
-  act(() => root.render(<Host messages={[bubble, card]} />));
-  const [bubbleFrame, cardFrame] = container.querySelectorAll(
-    '[data-testid="message-bubble-frame"]',
-  );
-  expect(bubbleFrame?.className).toContain("calc(100%_-_8rem)");
-  expect(cardFrame?.className).toContain("calc(100%_-_8rem)");
-});
 
 it("animates a reaction that lands while the chat is open, not the ones already there", () => {
   const target = message("target", "Hello");

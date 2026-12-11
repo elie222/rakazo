@@ -15,6 +15,8 @@ import {
   popularModelProvidersFirst,
   resolveSelectableModelId,
   savedCompatibleModelIds,
+  spaceModelChoices,
+  spacePolicySettings,
   toggleEnabledModelId,
 } from "./model-providers.js";
 
@@ -822,6 +824,65 @@ it("offers managed models without a personal key and hides unconnected providers
   expect(connectedModelChoices([{ provider: "hosted", label: "Hosted" }], catalog)).toHaveLength(2);
 });
 
+it("locks a Space only to managed models, starting on the owner's default when it is one", () => {
+  const catalog = [
+    { provider: "hosted", id: "small", label: "Small", managed: true },
+    { provider: "hosted", id: "large", label: "Large", managed: true },
+    { provider: "own", id: "personal", label: "Personal" },
+  ];
+  const lock = (preferred: { provider: string; modelId: string }) =>
+    spaceModelChoices(catalog, "", preferred);
+  expect(lock({ provider: "hosted", modelId: "large" })).toEqual({
+    choices: [
+      expect.objectContaining({ key: "hosted::small" }),
+      expect.objectContaining({ key: "hosted::large" }),
+    ],
+    first: { provider: "hosted", modelId: "large" },
+  });
+  // A default only the owner's own connection runs would fail every member's run.
+  expect(lock({ provider: "own", modelId: "personal" }).first).toEqual({
+    provider: "hosted",
+    modelId: "small",
+  });
+});
+
+it("shows a Space's policies to its owner once shared or limited, and saves whole policies", () => {
+  const view = {
+    model: null,
+    membersCreateBots: true,
+    allowedTools: null,
+    canEdit: true,
+    tools: [
+      { key: "app:github", kind: "app" as const, name: "GitHub" },
+      { key: "mcp:notes", kind: "mcp" as const, name: "Notes" },
+    ],
+  };
+  const settings = (overrides: object, members: number) =>
+    spacePolicySettings({ ...view, ...overrides }, members, [], undefined);
+  expect(settings({}, 1)).toBeNull();
+  expect(settings({ canEdit: false, membersCreateBots: false }, 2)).toBeNull();
+  expect(settings({ membersCreateBots: false }, 1)?.policy).toEqual({
+    model: null,
+    membersCreateBots: false,
+    allowedTools: null,
+  });
+
+  const shared = settings({}, 2)!;
+  // Limiting starts from every tool listed, so nothing in use stops at once.
+  expect(shared.limitTools(true).allowedTools).toEqual(["app:github", "mcp:notes"]);
+  expect(shared.change({ membersCreateBots: false })).toEqual({
+    model: null,
+    membersCreateBots: false,
+    allowedTools: null,
+  });
+
+  const limited = settings({ allowedTools: ["app:github"] }, 2)!;
+  expect(limited.toolAllowed("app:github")).toBe(true);
+  expect(limited.allowTool("mcp:notes", true).allowedTools).toEqual(["app:github", "mcp:notes"]);
+  expect(limited.allowTool("app:github", false).allowedTools).toEqual([]);
+  expect(limited.limitTools(false).allowedTools).toBeNull();
+});
+
 describe("connectionForModelChoice", () => {
   const connections = [
     { id: "newest", provider: "zai", label: "Newest" },
@@ -835,5 +896,37 @@ describe("connectionForModelChoice", () => {
     expect(pick("glm-flash")).toBe("matching");
     expect(pick("glm-other")).toBe("preferred");
     expect(pick("glm-flash", "newest")).toBe("newest");
+  });
+
+  it("prefers provider preference over isDefault for OpenAI-compatible rows and falls back to enabled models", () => {
+    const compatible = [
+      {
+        id: "main",
+        provider: "openai-compatible",
+        label: "Main",
+        isDefault: true,
+        preferenceRank: 1,
+        modelId: "main-model",
+        enabledModelIds: ["main-model", "shared-model", "main-only"],
+      },
+      {
+        id: "preferred",
+        provider: "openai-compatible",
+        label: "Preferred",
+        isDefault: false,
+        preferenceRank: 0,
+        modelId: "preferred-model",
+        enabledModelIds: ["preferred-model", "shared-model"],
+      },
+    ];
+    const pick = (modelId: string, credentialId?: string) =>
+      connectionForModelChoice(compatible, {
+        provider: "openai-compatible",
+        modelId,
+        credentialId,
+      })?.id;
+    expect(pick("shared-model")).toBe("preferred");
+    expect(pick("main-only")).toBe("main");
+    expect(pick("shared-model", "main")).toBe("main");
   });
 });

@@ -108,7 +108,7 @@ describe("local history retrieval", () => {
         expect(query.sql).toContain('pending."messageId" = m.id AND pending."botId" =');
         expect(query.sql).toContain('pending."runId" IS NULL');
         expect(query.values).toContain(scope.botId);
-        expect(query.sql.includes('COALESCE(t."botId",')).toBe(crossChat);
+        expect(query.sql.includes(`COALESCE(t."botId", t."memberBotId", ?)`)).toBe(crossChat);
       }
     },
   );

@@ -1,9 +1,62 @@
-import type { Connection, ConnectionCatalogItem, MessageBlock } from "@rakazo/contracts";
+import type {
+  Connection,
+  ConnectionCatalogItem,
+  McpSourcePreset,
+  MessageBlock,
+} from "@rakazo/contracts";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { connectionLabelFrom } from "./connection-catalog.js";
 import { featuredConnectorProvidersMatch } from "./featured-connectors.js";
+import { MCP_SOURCE_PRESETS } from "./mcp-source-presets.js";
+
+/** Synthetic connector id for inline `app_connect` cards backed by a built-in MCP preset. */
+export const MCP_PRESET_CONNECTOR_ID = "mcp_preset";
 
 export type AppConnectBlock = Extract<MessageBlock, { kind: "app_connect" }>;
+
+/** Fixed-URL built-in MCP preset for an `app_connect` block, when the card is preset-backed. */
+export function mcpPresetForBlock(
+  block: Pick<AppConnectBlock, "connectorId" | "provider">,
+): (McpSourcePreset & { url: string }) | undefined {
+  if (block.connectorId !== MCP_PRESET_CONNECTOR_ID) return undefined;
+  const preset = MCP_SOURCE_PRESETS.find(
+    (entry) => entry.id.toLowerCase() === block.provider.toLowerCase() && Boolean(entry.url),
+  );
+  if (!preset?.url) return undefined;
+  const { signInOrigins: _, replacedBy: __, ...publicPreset } = preset;
+  return { ...publicPreset, url: preset.url };
+}
+
+/** Shared `capabilities/install` input for non-OAuth MCP presets across every client. */
+export function mcpPresetInstallInput(
+  preset: Pick<McpSourcePreset, "id" | "name"> & { url: string },
+  credential?: string,
+) {
+  const trimmed = credential?.trim();
+  return {
+    kind: "mcp" as const,
+    name: preset.name,
+    source: preset.url,
+    ...(trimmed ? { credential: trimmed } : {}),
+    config: { preset: preset.id },
+  };
+}
+
+/** Represent a fixed-URL MCP preset as a catalog item so `find_tool` and `connect_app` share one path. */
+export function mcpPresetCatalogItem(
+  preset: McpSourcePreset,
+  connected: boolean,
+): ConnectionCatalogItem {
+  return {
+    connectorId: MCP_PRESET_CONNECTOR_ID,
+    slug: preset.id,
+    name: preset.name,
+    description: preset.description,
+    logo: preset.logo ?? null,
+    connected,
+    noAuth: Boolean(preset.noAuth),
+  };
+}
 
 const APP_DESCRIPTIONS: Record<string, string> = {
   slack: "Search, read, and send messages.",

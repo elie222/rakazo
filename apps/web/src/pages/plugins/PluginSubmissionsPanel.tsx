@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
   Disclosure,
+  SectionHeading,
   Spinner,
   Tabs,
   TabsList,
@@ -27,6 +28,11 @@ import { useState } from "react";
 import { PluginLogo } from "../../components/integrations/plugin-marketplace";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
+
+function TabCount({ value }: { value: number | undefined }) {
+  if (value === undefined) return null;
+  return <span className="ml-1.5 tabular-nums text-muted-foreground">{value}</span>;
+}
 
 function ExternalLink({ href }: { href: string }) {
   return (
@@ -49,9 +55,14 @@ export function PluginSubmissionsPanel() {
   const [rejecting, setRejecting] = useState<PluginSubmission | null>(null);
   const [reason, setReason] = useState("");
   const submissions = useQuery(queries.marketplace.submissions.queryOptions({ input: { status } }));
+  const counts = useQuery(queries.marketplace.submissionCounts.queryOptions());
   const review = useSave({
     save: (input: PluginSubmissionReview, rpc) => rpc.marketplace.review(input),
-    stale: [queries.marketplace.submissions.key(), queries.marketplace.catalog.key()],
+    stale: [
+      queries.marketplace.submissions.key(),
+      queries.marketplace.submissionCounts.key(),
+      queries.marketplace.catalog.key(),
+    ],
     onSaved: (_reviewed, input) => {
       if (input.decision === "reject") setRejecting(null);
     },
@@ -78,12 +89,15 @@ export function PluginSubmissionsPanel() {
         <TabsList>
           <TabsTrigger value="pending" className="px-3">
             <Trans>Pending</Trans>
+            <TabCount value={counts.data?.pending} />
           </TabsTrigger>
           <TabsTrigger value="approved" className="px-3">
             <Trans>Approved</Trans>
+            <TabCount value={counts.data?.approved} />
           </TabsTrigger>
           <TabsTrigger value="rejected" className="px-3">
             <Trans>Rejected</Trans>
+            <TabCount value={counts.data?.rejected} />
           </TabsTrigger>
         </TabsList>
       </Tabs>
@@ -119,9 +133,9 @@ export function PluginSubmissionsPanel() {
                   site={submission.website}
                 />
                 <div className="min-w-0 flex-1 space-y-0.5 text-body-sm">
-                  <h3 className="truncate text-body-lg font-medium text-foreground">
+                  <SectionHeading variant="title" className="truncate">
                     {submission.name}
-                  </h3>
+                  </SectionHeading>
                   {submission.source ? <ExternalLink href={submission.source} /> : null}
                   {submission.claim ? (
                     <ExternalLink href={integrationPageUrl(submission.claim)} />

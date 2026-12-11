@@ -1,10 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { MeetingJoinRequest, MeetingObservation, MeetingProvider } from "@rakazo/adapter-kit";
 import { MeetingJoinRejected } from "@rakazo/adapter-kit";
-import type { MeetingTurn } from "@rakazo/contracts";
+import type { MeetingAttendance, MeetingAttendee, MeetingTurn } from "@rakazo/contracts";
 import {
   cancelResponseBody,
   parseRetryAfter,
+  pollUntil,
   ResponseBodyTooLargeError,
   readBoundedJsonResponse,
 } from "@rakazo/core";
@@ -53,6 +54,36 @@ const download = z.array(
     ),
   }),
 );
+
+const participantArtifacts = z.object({
+  results: z.array(
+    z.object({
+      status: z.object({ code: z.string() }).optional(),
+      data: z
+        .object({
+          participants_download_url: z.url().nullish(),
+          participant_events_download_url: z.url().nullish(),
+        })
+        .nullish(),
+    }),
+  ),
+});
+// Only what attendance needs: the provider's emails and platform extras are never read.
+const participants = z.array(
+  z.object({ id: z.number().int(), name: z.string().nullish(), is_host: z.boolean().nullish() }),
+);
+const participantEvents = z.array(
+  z.object({
+    action: z.string(),
+    participant: z.object({ id: z.number().int() }),
+    timestamp: z.object({ relative: z.number() }),
+  }),
+);
+const MAX_ATTENDEES = 1000;
+const MAX_INTERVALS = 100;
+// Inside the caller's deadline, so an unfinished artifact reads as not ready instead of aborting.
+const ATTENDANCE_WAIT_MS = 6_000;
+const ATTENDANCE_POLL_MS = 1_000;
 
 // The provider reserves this speaker ID for bot output audio with perfect diarization.
 // https://docs.recall.ai/docs/transcription-faq#who-is-participant-2147483647
@@ -112,7 +143,10 @@ export class RecallMeetingProvider implements MeetingProvider {
       id: "recall",
       contractVersion: "1",
       adapterVersion: "1",
-      capabilities: { platforms: ["zoom", "google_meet", "microsoft_teams"] as const },
+      capabilities: {
+        platforms: ["zoom", "google_meet", "microsoft_teams"] as const,
+        attendees: true,
+      },
     };
   }
 
@@ -225,17 +259,7 @@ export class RecallMeetingProvider implements MeetingProvider {
       signal,
     );
     if (!result.data?.download_url) throw new Error("Meeting transcript is unavailable");
-    const url = new URL(result.data.download_url);
-    if (
-      url.protocol !== "https:" ||
-      url.username ||
-      url.password ||
-      !(url.hostname.endsWith(".amazonaws.com") || url.hostname.endsWith(".recall.ai"))
-    ) {
-      throw new Error("Meeting transcript download origin is invalid");
-    }
-    const response = await (this.config.fetch ?? fetch)(url, { signal, redirect: "error" });
-    const rows = await this.read(response, download, signal, MAX_DOWNLOAD_BYTES);
+    const rows = await this.download(result.data.download_url, download, signal);
     return rows
       .flatMap(({ participant, words }) => {
         const text = words
@@ -256,6 +280,39 @@ export class RecallMeetingProvider implements MeetingProvider {
         ];
       })
       .sort((a, b) => a.startMs - b.startMs);
+  }
+
+  async downloadAttendees(
+    recordingId: string,
+    signal: AbortSignal,
+    options?: { selfName?: string },
+  ): Promise<MeetingAttendance | null> {
+    const query = new URLSearchParams({ recording_id: id.parse(recordingId) });
+    // The recording is deleted right after import, so this is the only chance to read attendance.
+    const data = await pollUntil(
+      async () => {
+        const { results } = await this.read(
+          await this.call(`participant_events/?${query}`, signal),
+          participantArtifacts,
+          signal,
+        );
+        return results.find((item) => item.status?.code === "done")?.data ?? null;
+      },
+      {
+        intervalMs: ATTENDANCE_POLL_MS,
+        timeoutMs: ATTENDANCE_WAIT_MS,
+        signal,
+        onTimeout: () => null,
+      },
+    );
+    if (!data?.participants_download_url || !data.participant_events_download_url) return null;
+    const people = await this.download(data.participants_download_url, participants, signal);
+    const events = await this.download(
+      data.participant_events_download_url,
+      participantEvents,
+      signal,
+    );
+    return recallAttendance(people, events, options?.selfName);
   }
 
   async deleteRecording(recordingId: string, signal: AbortSignal) {
@@ -339,6 +396,21 @@ export class RecallMeetingProvider implements MeetingProvider {
     });
   }
 
+  /** Fetches one of the provider's signed download links, which carry their own authorization. */
+  private async download<T>(href: string, schema: z.ZodType<T>, signal: AbortSignal) {
+    const url = new URL(href);
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      !(url.hostname.endsWith(".amazonaws.com") || url.hostname.endsWith(".recall.ai"))
+    ) {
+      throw new Error("Meeting download origin is invalid");
+    }
+    const response = await (this.config.fetch ?? fetch)(url, { signal, redirect: "error" });
+    return this.read(response, schema, signal, MAX_DOWNLOAD_BYTES);
+  }
+
   private async read<T>(
     response: Response,
     schema: z.ZodType<T>,
@@ -388,6 +460,7 @@ function statusFor(
       return { status: "joining" };
     case "in_waiting_room":
       return { status: "waiting" };
+    case "in_call_not_recording":
     case "in_call_recording":
       return { status: "joined" };
     case "recording_permission_denied":
@@ -398,7 +471,11 @@ function statusFor(
       return subCode?.includes("waiting_room")
         ? { status: "failed", error: "admission" }
         : { status: "processing" };
+    case "recording_done":
+      return { status: "processing" };
     case "done":
+    case "analysis_done":
+    case "media_expired":
       return { status: "ended" };
     default:
       return {};
@@ -424,4 +501,77 @@ export function verifyRecallSignature(
     const candidate = Buffer.from(signature.slice(3), "base64");
     return candidate.length === digest.length && timingSafeEqual(digest, candidate);
   });
+}
+
+/**
+ * Joins and leaves per participant id, so two people with one display name, or one person who
+ * rejoined, stay apart. A leave as someone's first event means they were there before the
+ * recording began.
+ */
+export function recallAttendance(
+  people: z.infer<typeof participants>,
+  events: z.infer<typeof participantEvents>,
+  selfName?: string,
+): MeetingAttendance {
+  let complete = true;
+  const roster = new Set(people.map(({ id }) => id));
+  const intervals = new Map<number, MeetingAttendee["intervals"]>();
+  const ordered = [...events].sort((a, b) => a.timestamp.relative - b.timestamp.relative);
+  for (const { action, participant, timestamp } of ordered) {
+    if (action !== "join" && action !== "leave") continue;
+    if (!roster.has(participant.id)) {
+      complete = false;
+      continue;
+    }
+    const at = Math.max(0, Math.round(timestamp.relative * SECOND));
+    const list = intervals.get(participant.id) ?? [];
+    intervals.set(participant.id, list);
+    const open = list.at(-1);
+    if (action === "join") {
+      if (!open || open.leftMs !== undefined) list.push({ joinedMs: at });
+    } else if (open && open.leftMs === undefined) open.leftMs = at;
+    else if (!open) list.push({ joinedMs: 0, leftMs: at });
+  }
+  const self = selfName && botSeat(people, intervals, selfName);
+  const attendees: MeetingAttendee[] = [];
+  for (const person of people) {
+    if (person.id === BOT_OUTPUT_SPEAKER_ID || person.id === self) continue;
+    const name = person.name?.trim();
+    if (!name) {
+      complete = false;
+      continue;
+    }
+    const stays = intervals.get(person.id) ?? [];
+    // Without a join or leave the provider never said when they were in the call.
+    if (!stays.length || stays.length > MAX_INTERVALS) complete = false;
+    attendees.push({
+      name: name.slice(0, 256),
+      ...(person.is_host && { host: true }),
+      intervals: stays.slice(0, MAX_INTERVALS),
+    });
+  }
+  attendees.sort(
+    (a, b) => (a.intervals[0]?.joinedMs ?? Infinity) - (b.intervals[0]?.joinedMs ?? Infinity),
+  );
+  if (attendees.length > MAX_ATTENDEES) complete = false;
+  return { attendees: attendees.slice(0, MAX_ATTENDEES), complete };
+}
+
+/**
+ * The provider marks no participant as a bot, so the bot is the earliest to join under its own
+ * name; anyone else with that name is a person and stays.
+ */
+function botSeat(
+  people: z.infer<typeof participants>,
+  intervals: Map<number, MeetingAttendee["intervals"]>,
+  selfName: string,
+) {
+  const joined = (id: number) => intervals.get(id)?.[0]?.joinedMs ?? Infinity;
+  return people
+    .filter(({ name }) => name?.trim() === selfName)
+    .reduce<number | undefined>(
+      (earliest, { id }) =>
+        earliest === undefined || joined(id) < joined(earliest) ? id : earliest,
+      undefined,
+    );
 }

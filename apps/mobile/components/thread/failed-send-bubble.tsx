@@ -97,74 +97,96 @@ export function FailedSendBubble({
   }
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={messageLabel ? `${messageLabel}. ${caption}` : caption}
-      accessibilityHint={sending ? undefined : t`Long press to delete`}
-      accessibilityState={{ disabled: sending }}
-      disabled={sending}
-      onPress={
-        attempt.imageConfirmation ? () => showActions(false) : retryable ? onRetry : undefined
-      }
-      onLongPress={() => showActions()}
-      style={{ alignSelf: "flex-end", maxWidth: "90%", marginTop: 12, gap: 4 }}
-    >
-      <View
-        style={{
-          borderRadius: 20,
-          backgroundColor: tokens.chatUser,
-          paddingHorizontal: 14,
-          paddingVertical: 12,
-          gap: 8,
-          opacity: 0.8,
-        }}
+    <View style={{ alignSelf: "flex-end", maxWidth: "90%", marginTop: 12, gap: 4 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={messageLabel ? `${messageLabel}. ${caption}` : caption}
+        accessibilityHint={sending ? undefined : t`Long press to delete`}
+        accessibilityState={{ disabled: sending }}
+        disabled={sending}
+        onPress={
+          attempt.imageConfirmation ? () => showActions(false) : retryable ? onRetry : undefined
+        }
+        onLongPress={() => showActions()}
+        style={{ gap: 4 }}
       >
-        {payload.replyPreview ? (
-          <Text
-            numberOfLines={3}
-            style={{
-              color: tokens.chatUserForeground,
-              fontSize: 13,
-              borderLeftWidth: 2,
-              borderLeftColor: tokens.border,
-              paddingLeft: 8,
-            }}
-          >
-            {payload.replyPreview}
-          </Text>
-        ) : null}
-        {payload.displayText ? (
-          <Text style={{ color: tokens.chatUserForeground, ...typeScale.body }}>
-            {payload.displayText}
-          </Text>
-        ) : null}
-        {payload.attachments.map((attachment) => (
-          <View key={attachment.id} style={{ gap: 4 }}>
-            {attachment.previewUri ? (
-              <Image
-                source={{ uri: attachment.previewUri }}
-                style={{ width: 180, height: 120, borderRadius: 12 }}
-              />
-            ) : null}
-            <Text style={{ color: tokens.chatUserForeground, fontSize: 13 }}>
-              {attachment.name}
+        <View
+          style={{
+            borderRadius: 20,
+            backgroundColor: tokens.chatUser,
+            paddingHorizontal: 14,
+            paddingVertical: 12,
+            gap: 8,
+            opacity: 0.8,
+          }}
+        >
+          {payload.replyPreview ? (
+            <Text
+              numberOfLines={3}
+              style={{
+                color: tokens.chatUserForeground,
+                fontSize: 13,
+                borderLeftWidth: 2,
+                borderLeftColor: tokens.border,
+                paddingLeft: 8,
+              }}
+            >
+              {payload.replyPreview}
             </Text>
-          </View>
-        ))}
-      </View>
-      <View
-        style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4 }}
-      >
-        {!sending ? (
-          <NativeSymbol
-            ios="exclamationmark.circle.fill"
-            android="alert-circle"
-            size={13}
-            color={color}
-          />
-        ) : null}
-        <Text style={{ color, fontSize: 13 }}>{caption}</Text>
-      </View>
-    </Pressable>
+          ) : null}
+          {payload.displayText ? (
+            <Text style={{ color: tokens.chatUserForeground, ...typeScale.body }}>
+              {payload.displayText}
+            </Text>
+          ) : null}
+          {payload.attachments.map((attachment) => (
+            <View key={attachment.id} style={{ gap: 4 }}>
+              {attachment.previewUri ? (
+                <Image
+                  source={{ uri: attachment.previewUri }}
+                  style={{ width: 180, height: 120, borderRadius: 12 }}
+                />
+              ) : null}
+              <Text style={{ color: tokens.chatUserForeground, fontSize: 13 }}>
+                {attachment.name}
+              </Text>
+            </View>
+          ))}
+        </View>
+        <View
+          style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4 }}
+        >
+          {!sending ? (
+            <NativeSymbol
+              ios="exclamationmark.circle.fill"
+              android="alert-circle"
+              size={13}
+              color={color}
+            />
+          ) : null}
+          <Text style={{ color, fontSize: 13 }}>{caption}</Text>
+        </View>
+      </Pressable>
+      {modelRequired && !sending ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t`Connect a model`}
+          onPress={() => openModelSettings()}
+          style={({ pressed }) => ({
+            alignSelf: "flex-end",
+            marginTop: 6,
+            paddingHorizontal: 18,
+            paddingVertical: 11,
+            borderRadius: 999,
+            backgroundColor: tokens.primary,
+            opacity: pressed ? 0.85 : 1,
+          })}
+        >
+          <Text style={{ color: tokens.primaryForeground, fontSize: 15, fontWeight: "600" }}>
+            {t`Connect a model`}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }

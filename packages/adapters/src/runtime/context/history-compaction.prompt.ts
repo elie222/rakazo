@@ -3,6 +3,7 @@ import { formatCurrentTimeInstruction } from "../../runs/assembly/current-time.p
 import { RECALLED_MEMORY_LEAD } from "./runtime-context.prompt.js";
 
 export const MAX_COMPACTED_SUMMARY_CHARS = 20_000;
+export const TRUNCATED_TRANSCRIPT_MESSAGE_NOTE = "[Message truncated to fit compaction budget]";
 
 export function historyCompactionInstructions(): string {
   return [

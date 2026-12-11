@@ -132,6 +132,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   space_setting_overrides: bySpace,
   notification_preferences: bySpace,
   space_memory_configs: bySpace,
+  space_policies: bySpace,
 
   // Bots, chats and work
   bots: bySpace,
@@ -139,6 +140,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   bot_deletions: bySpace,
   bot_email_addresses: { space: `"botId" IN (${SPACE_BOTS})` },
   bot_email_messages: bySpace,
+  email_labels: bySpace,
+  bot_email_message_labels: {
+    space: `"messageId" IN (SELECT m.id FROM bot_email_messages m WHERE m."spaceId" = ANY($1))`,
+  },
   bot_email_sends: { space: `"botId" IN (${SPACE_BOTS})` },
   bot_mcp_servers: bySpace,
   bot_secrets: { space: IN_SPACES, secrets: [{ column: "ciphertext", recordId: rowId }] },
@@ -163,6 +168,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     space: `"messageId" IN (SELECT m.id FROM messages m WHERE m."threadId" IN (${SPACE_THREADS}))`,
   },
   routines: bySpace,
+  routine_items: bySpace,
   external_effects: bySpace,
   native_calendar_requests: bySpace,
   cloud_agents: bySpace,
@@ -191,8 +197,19 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   memory_revisions: {
     space: `"documentId" IN (SELECT d.id FROM memory_documents d WHERE d."spaceId" = ANY($1))`,
   },
+  member_memory_documents: bySpace,
+  member_memory_revisions: {
+    space: `"documentId" IN (SELECT d.id FROM member_memory_documents d WHERE d."spaceId" = ANY($1))`,
+  },
+  memory_suggestions: bySpace,
   artifacts: bySpace,
   pages: bySpace,
+  sidebar_pins: bySpace,
+  collections: bySpace,
+  collection_records: bySpace,
+  collection_record_keys: bySpace,
+  collection_record_relations: bySpace,
+  collection_record_activities: bySpace,
   page_versions: { space: `"pageId" IN (${SPACE_PAGES})` },
   page_images: { space: `"pageId" IN (${SPACE_PAGES})` },
   page_grants: { space: `"pageId" IN (${SPACE_PAGES})` },
@@ -292,6 +309,9 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     ...leftWith(`"organizationId" = ANY($3)`),
   },
   space_invites: { skip: "invite links are sent again", ...leftWith(IN_SPACES) },
+  // The numbers belong to the source deployment's phone account, and each call to one of them.
+  phone_lines: { skip: "phone numbers belong to the source deployment", ...leftWith(IN_SPACES) },
+  phone_calls: { skip: "phone numbers belong to the source deployment", ...leftWith(IN_SPACES) },
   mcp_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   model_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   messaging_install_sessions: {
@@ -301,6 +321,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   messaging_link_codes: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   meeting_calendar_authorizations: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   messaging_outbound: { skip: QUEUED, ...leftWith(`"threadId" IN (${SPACE_THREADS})`) },
+  messaging_delivery_receipts: { skip: TRANSIENT },
   computer_execution_leases: {
     skip: "a computer's lease ends with the run that held it",
     ...leftWith(`"computerId" IN (${SPACE_COMPUTERS})`),
@@ -330,6 +351,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   deployment_settings: { skip: INSTALL },
   integration_provider_configs: { skip: INSTALL },
   plugin_submissions: { skip: INSTALL },
+  bot_template_shares: {
+    skip: "a shared template is listed by the admins who reviewed it; share again on the destination",
+    ...leftWith(`"botId" IN (${SPACE_BOTS})`),
+  },
   _prisma_migrations: { skip: INSTALL },
   // Made by the migration runner only once it holds back a deferred migration.
   _deferred_migrations: { skip: INSTALL, optional: true },

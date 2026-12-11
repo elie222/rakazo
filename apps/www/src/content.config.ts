@@ -2,8 +2,10 @@ import { defineCollection } from "astro:content";
 import { readFile } from "node:fs/promises";
 import { z } from "astro/zod";
 import type { collections as marketingCollections } from "marketing-content";
+import { filterPublishedChangelog, parseChangelog, prefixHeadingIds } from "./changelog";
 import { DOCS_SLUGS } from "./docs";
 import { rewriteDocsLinks, rewriteRepoLinks } from "./docs-links";
+import { latestPublishedReleaseVersion } from "./github";
 
 const marketing = import.meta.glob<{ collections: typeof marketingCollections }>(
   "./marketing/content.ts",
@@ -43,15 +45,34 @@ const docs = defineCollection({
   },
 });
 
-/** The repository's own release notes, served as markdown for bots that answer what changed. */
+/** The repository's own release notes, served as markdown for bots and rendered at /changelog/. */
 const changelog = defineCollection({
+  schema: z.object({
+    releases: z.array(
+      z.object({
+        version: z.string(),
+        date: z.string().nullable(),
+        anchor: z.string(),
+        html: z.string(),
+      }),
+    ),
+  }),
   loader: {
     name: "repo-changelog",
-    async load({ store, watcher }) {
+    async load({ store, renderMarkdown, watcher }) {
       store.clear();
       const url = new URL("../../../CHANGELOG.md", import.meta.url);
-      const body = rewriteRepoLinks(await readFile(url, "utf8"), "CHANGELOG.md");
-      store.set({ id: "changelog", data: {}, body });
+      const raw = rewriteRepoLinks(await readFile(url, "utf8"), "CHANGELOG.md");
+      const body = filterPublishedChangelog(raw, await latestPublishedReleaseVersion());
+      const releases = await Promise.all(
+        parseChangelog(body).map(async (section) => ({
+          version: section.version,
+          date: section.date,
+          anchor: section.anchor,
+          html: prefixHeadingIds((await renderMarkdown(section.body)).html, section.anchor),
+        })),
+      );
+      store.set({ id: "changelog", data: { releases }, body });
       watcher?.add(url.pathname);
     },
   },
