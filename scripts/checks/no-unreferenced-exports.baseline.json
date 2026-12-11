@@ -229,8 +229,6 @@
   "packages/adapters/src/approvals/auto-review.ts:AutoReviewJudgeResult",
   "packages/adapters/src/approvals/auto-review.ts:AutoReviewProviderKind",
   "packages/adapters/src/approvals/changed-text-review-args.ts:ReviewedChanges",
-  "packages/adapters/src/approvals/http-decisions.ts:DECISION_HOSTS",
-  "packages/adapters/src/approvals/http-decisions.ts:DecisionHost",
   "packages/adapters/src/billing/billing-emulator.ts:BillingEmulatorOptions",
   "packages/adapters/src/billing/plan-limits.ts:PLAN_LIMIT_PROVIDERS",
   "packages/adapters/src/bots/agent-import-settings.ts:ImportedApiKey",
