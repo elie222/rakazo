@@ -63,25 +63,25 @@ export default function BoardScreen() {
     onFailed: (cause, input) =>
       Alert.alert(
         "status" in input
-          ? t`Could not move the ticket`
+          ? t`Could not move the task`
           : input.archived
-            ? t`Could not archive the ticket`
-            : t`Could not restore the ticket`,
+            ? t`Could not archive the task`
+            : t`Could not restore the task`,
         errorText(cause, t`Try again.`),
       ),
   });
   useSpaceChanges("board", () => refreshRpcQueries("tickets/list"), useIsFocused());
   const labels: Record<TicketListScope, string> = {
-    board: t`All tickets`,
-    open: t`Open tickets`,
+    board: t`All tasks`,
+    open: t`Open tasks`,
     archived: t`Archived`,
   };
   useScreenHeader({
-    title: scope === "board" ? t`Board` : labels[scope],
+    title: scope === "board" ? t`Tasks` : labels[scope],
     actions: [
       {
         kind: "menu",
-        label: t`Filter tickets`,
+        label: t`Filter tasks`,
         symbol:
           scope === "board"
             ? "line.3.horizontal.decrease.circle"
@@ -99,7 +99,7 @@ export default function BoardScreen() {
       },
       {
         kind: "icon",
-        label: t`New ticket`,
+        label: t`New task`,
         symbol: "plus",
         onPress: () => setCreating(true),
         Fallback: HeaderAddButtonFallback,
@@ -128,17 +128,17 @@ export default function BoardScreen() {
           <LoadFailure message={error} centered onRetry={() => void list.refetch()} />
         ) : (
           <EmptyState
-            message={scope === "board" ? t`No tickets yet.` : t`No matching tickets`}
+            message={scope === "board" ? t`No tasks yet.` : t`No matching tasks`}
             action={
               scope === "board"
-                ? { label: t`New ticket`, prominence: "primary", onPress: () => setCreating(true) }
-                : { label: t`Show all tickets`, onPress: () => setScope("board") }
+                ? { label: t`New task`, prominence: "primary", onPress: () => setCreating(true) }
+                : { label: t`Show all tasks`, onPress: () => setScope("board") }
             }
           >
             {scope === "board" ? (
               <AskBotButton
                 conversationMode="shared"
-                prompt={t`Create a ticket on the board for `}
+                prompt={t`Create a task on the Tasks board for `}
               />
             ) : null}
             <NativeActionButton
