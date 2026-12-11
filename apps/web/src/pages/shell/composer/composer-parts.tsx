@@ -73,19 +73,20 @@ function PendingAttachmentChip({
 }) {
   const { t } = useLingui();
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  if (attachment.previewUrl && failedUrl !== attachment.previewUrl) {
+  const previewUrl = attachment.previewUrl;
+  if (previewUrl && failedUrl !== previewUrl) {
     return (
       <div className="relative">
         <AttachmentImageThumb
-          url={attachment.previewUrl}
+          url={previewUrl}
           file={attachment.file}
-          onError={() => setFailedUrl(attachment.previewUrl ?? null)}
+          onError={() => setFailedUrl(previewUrl)}
         />
         <button
           type="button"
           aria-label={t`Remove ${attachment.file.name}`}
           onClick={() => onRemove(attachment)}
-          className="absolute -end-1.5 -top-1.5 grid size-5 place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-xs hover:text-foreground"
+          className="absolute -end-2 -top-2 grid size-6 place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-xs hover:text-foreground"
         >
           <X size={12} strokeWidth={2} />
         </button>

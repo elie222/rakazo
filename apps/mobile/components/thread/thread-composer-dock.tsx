@@ -228,13 +228,14 @@ function PendingAttachmentChip({
   const tokens = mobileTokens();
   const { t } = useLingui();
   const [failedUri, setFailedUri] = useState<string | null>(null);
+  const previewUri = attachment.previewUri;
 
-  if (attachment.previewUri && failedUri !== attachment.previewUri) {
+  if (previewUri && failedUri !== previewUri) {
     return (
       <View style={{ paddingTop: 6, paddingEnd: 6 }}>
         <Image
-          source={{ uri: attachment.previewUri }}
-          onError={() => setFailedUri(attachment.previewUri ?? null)}
+          source={{ uri: previewUri }}
+          onError={() => setFailedUri(previewUri)}
           style={{
             width: 56,
             height: 56,

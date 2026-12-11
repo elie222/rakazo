@@ -194,11 +194,12 @@ function FailedAttachmentPreview({
   textColor: string;
 }) {
   const [failedUri, setFailedUri] = useState<string | null>(null);
-  if (attachment.previewUri && failedUri !== attachment.previewUri) {
+  const previewUri = attachment.previewUri;
+  if (previewUri && failedUri !== previewUri) {
     return (
       <Image
-        source={{ uri: attachment.previewUri }}
-        onError={() => setFailedUri(attachment.previewUri ?? null)}
+        source={{ uri: previewUri }}
+        onError={() => setFailedUri(previewUri)}
         style={{ width: 180, height: 120, borderRadius: 12 }}
       />
     );
