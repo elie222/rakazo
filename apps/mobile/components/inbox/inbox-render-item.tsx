@@ -165,10 +165,11 @@ function SpaceHeading({
   busy: boolean;
   /** Selects the Space. */
   onPress: () => void;
-  collapsed: boolean;
-  count: number;
+  /** Omitted when the Space has no rows under its heading to fold. */
+  collapsed?: boolean;
+  count?: number;
   /** Folds or unfolds the Space's chats, from the chevron at the row's end. */
-  onToggle: () => void;
+  onToggle?: () => void;
   menu?: HeadingMenu;
   appearance: ResolvedAppearance;
 }) {
@@ -202,21 +203,27 @@ function SpaceHeading({
               </Text>
             </View>
           </DragSafePressable>
-          <DragSafePressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              collapsed ? t`Expand ${ph({ name: title })}` : t`Collapse ${ph({ name: title })}`
-            }
-            accessibilityState={{ expanded: !collapsed }}
-            accessibilityValue={collapsed ? { text: String(count) } : undefined}
-            onPress={onToggle}
-            // The menu's hold covers the chevron too, so lifting after it must not fold.
-            onLongPress={press.onLongPress}
-            style={({ pressed }) => [styles.spaceFold, pressed && styles.rowPressed]}
-          >
-            {collapsed ? <Text style={styles.sectionCount}>{count}</Text> : null}
-            <SectionChevron collapsed={collapsed} />
-          </DragSafePressable>
+          {onToggle && collapsed !== undefined ? (
+            <DragSafePressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                collapsed ? t`Expand ${ph({ name: title })}` : t`Collapse ${ph({ name: title })}`
+              }
+              accessibilityState={{ expanded: !collapsed }}
+              accessibilityValue={
+                collapsed && count !== undefined ? { text: String(count) } : undefined
+              }
+              onPress={onToggle}
+              // The menu's hold covers the chevron too, so lifting after it must not fold.
+              onLongPress={press.onLongPress}
+              style={({ pressed }) => [styles.spaceFold, pressed && styles.rowPressed]}
+            >
+              {collapsed && count !== undefined ? (
+                <Text style={styles.sectionCount}>{count}</Text>
+              ) : null}
+              <SectionChevron collapsed={collapsed} />
+            </DragSafePressable>
+          ) : null}
         </>
       )}
     </HeadingWithMenu>
@@ -363,11 +370,15 @@ export function useInboxRenderItem({
             onPress={() => {
               if (item.space) void chooseInboxSpace(item.space.id);
             }}
-            collapsed={item.collapsed === true}
-            count={item.count ?? 0}
-            onToggle={() => {
-              if (item.space) toggleCollapsed(spaceHeadingKey(item.space.id));
-            }}
+            collapsed={item.collapsed}
+            count={item.count}
+            onToggle={
+              item.collapsed === undefined
+                ? undefined
+                : () => {
+                    if (item.space) toggleCollapsed(spaceHeadingKey(item.space.id));
+                  }
+            }
             menu={
               sharing
                 ? undefined

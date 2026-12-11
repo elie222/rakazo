@@ -1248,13 +1248,12 @@ it("lets screen readers reach a heading's long-press menu through the heading", 
 it("folds a Space from the chevron while its name still selects it", () => {
   const chooseInboxSpace = vi.fn();
   const toggleCollapsed = vi.fn();
-  const heading = (collapsed: boolean) =>
+  const heading = (collapsed?: boolean) =>
     ({
       type: "heading",
       key: "space-work",
       title: "Work",
-      collapsed,
-      count: 3,
+      ...(collapsed === undefined ? {} : { collapsed, count: 3 }),
       space: {
         id: "space-work",
         name: "Work",
@@ -1265,6 +1264,15 @@ it("folds a Space from the chevron while its name still selects it", () => {
         botSections: [],
       },
     }) as unknown as InboxItem;
+  render(
+    <List
+      items={[heading(undefined)]}
+      spaceId="space-home"
+      options={{ chooseInboxSpace, toggleCollapsed }}
+    />,
+  );
+  // A Space with no rows beneath its heading renders no fold chevron.
+  expect(rowLabels()).toEqual(["Work"]);
   render(
     <List
       items={[heading(false)]}

@@ -153,18 +153,39 @@ describe("spaceInboxItems", () => {
       "asking",
     ]);
   });
-  it("keeps an empty space visible and selectable by its own id", () => {
+  it("keeps an empty space visible and selectable by its own id without a fold toggle", () => {
     const empty = space();
     expect(spaceInboxItems([empty])).toEqual([
+      { type: "heading", key: empty.id, title: empty.name, space: empty },
+    ]);
+    // A Space with no rows beneath it (empty, or only top-row pins) ignores any saved fold key.
+    expect(spaceInboxItems([empty], new Set([spaceHeadingKey(empty.id)]))).toEqual([
+      { type: "heading", key: empty.id, title: empty.name, space: empty },
+    ]);
+    // Saved sections still sit under the Space heading, so they remain foldable.
+    const sectioned = space({
+      botSections: [
+        {
+          id: "ideas",
+          name: "Ideas",
+          position: 0,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+    const folded = spaceInboxItems([sectioned], new Set([spaceHeadingKey(sectioned.id)]));
+    expect(folded).toEqual([
       {
         type: "heading",
-        key: empty.id,
-        title: empty.name,
-        space: empty,
-        collapsed: false,
+        key: sectioned.id,
+        title: sectioned.name,
+        space: sectioned,
+        collapsed: true,
         count: 0,
       },
     ]);
+    expect(inboxHasNoChats(folded)).toBe(true);
   });
 
   it("folds a Space's chats, sections and snoozed chats under its heading", () => {

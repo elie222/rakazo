@@ -156,17 +156,23 @@ export function spaceInboxItems(
     const items: InboxSpaceItem[] = [];
     // A Space with guests keeps its heading, which marks them, even as the only one.
     if (spaces.length > 1 || !space.isDefault || allChats.length === 0 || space.hasGuests) {
-      const folded = collapsed.has(spaceHeadingKey(space.id));
-      items.push({
-        type: "heading",
-        key: space.id,
-        title: space.name,
-        space,
-        collapsed: folded,
-        count: allChats.length,
-      });
-      // A folded Space hides its chats and its section headings.
-      if (folded) return items;
+      // Only Spaces with rows beneath their heading (chats or saved sections) can fold; an empty
+      // Space or one whose chats are all pinned tiles above the list has nothing here to hide.
+      if (allChats.length > 0 || space.botSections.length > 0) {
+        const folded = collapsed.has(spaceHeadingKey(space.id));
+        items.push({
+          type: "heading",
+          key: space.id,
+          title: space.name,
+          space,
+          collapsed: folded,
+          count: allChats.length,
+        });
+        // A folded Space hides its chats and its section headings.
+        if (folded) return items;
+      } else {
+        items.push({ type: "heading", key: space.id, title: space.name, space });
+      }
     }
     for (const group of groupBotsForSidebar(chats, space.botSections, {
       includeEmptySections: true,
