@@ -1,16 +1,23 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
-const RELEASE_PROFILES = new Set(["production", "android-apk", "diagnostic"]);
+const RELEASE_PROFILES = new Set(["production", "preview", "android-apk", "diagnostic"]);
 const BUNDLE_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 const APPLE_TEAM_ID = /^[A-Z0-9]{10}$/;
 const EXPO_PROJECT_ID = /^[A-Za-z0-9-]+$/;
 
 export default ({ config }: ConfigContext): ExpoConfig => {
-  if (RELEASE_PROFILES.has(process.env.EAS_BUILD_PROFILE ?? "")) {
+  const profile = process.env.EAS_BUILD_PROFILE;
+  const releaseContext =
+    profile && RELEASE_PROFILES.has(profile)
+      ? `EAS ${profile} environment`
+      : process.env.CONFIGURATION === "Release"
+        ? "Xcode Release archive"
+        : null;
+  if (releaseContext) {
     const apiUrl = process.env.EXPO_PUBLIC_API_URL;
     if (!apiUrl) {
       throw new Error(
-        "EXPO_PUBLIC_API_URL must be set in the EAS production environment before building a release.",
+        `EXPO_PUBLIC_API_URL must be set in the ${releaseContext} before building for physical devices.`,
       );
     }
 
@@ -21,7 +28,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       throw new Error("EXPO_PUBLIC_API_URL must be a valid URL.");
     }
     if (parsed.protocol !== "https:") {
-      throw new Error("EXPO_PUBLIC_API_URL must use HTTPS for production builds.");
+      throw new Error("EXPO_PUBLIC_API_URL must use HTTPS for physical-device builds.");
     }
   }
 
