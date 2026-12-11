@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { ViewProps } from "react-native";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
+import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
@@ -42,13 +43,23 @@ export function McpApprovalCard({
   const readOnly = useThreadReadOnly();
   const tokens = useMobileTokens();
   const [localStatus, setLocalStatus] = useState<"pending" | "connected" | "dismissed">("pending");
+  const card = threadId && messageId ? { botId, threadId, messageId } : undefined;
   const answer = useSave({
-    save: async (action: "approve" | "dismiss", send) => {
+    save: async (action: "approve" | "dismiss", send): Promise<typeof localStatus> => {
       const input = { botId, serverId: block.serverId, threadId, messageId };
-      if (action === "approve") await send("mcp/assignments/approve", input);
-      else await send("mcp/assignments/dismiss", input);
+      if (action === "dismiss") {
+        await send("mcp/assignments/dismiss", input);
+        return "dismissed";
+      }
+      if (block.needsOAuth) {
+        if (!card) return "pending";
+        const result = await signInToMcpServer(send, block.serverId, card);
+        if (result === "cancelled") return "pending";
+      }
+      await send("mcp/assignments/approve", input);
+      return "connected";
     },
-    onSaved: (_, action) => setLocalStatus(action === "approve" ? "connected" : "dismissed"),
+    onSaved: setLocalStatus,
     onFailed: (reason, action) =>
       Alert.alert(
         action === "approve" ? t`Could not approve this server` : t`Could not complete action`,
@@ -102,18 +113,16 @@ export function McpApprovalCard({
         <>
           <Text style={[styles.description, { color: tokens.foreground }]}>
             {block.needsOAuth
-              ? t`Finish MCP authorization in the web app.`
+              ? t`Sign in to let this bot use the server’s tools.`
               : t`Approve this server to let your agent use its tools.`}
           </Text>
           <View style={styles.actions}>
-            {!block.needsOAuth ? (
-              <NativeActionButton
-                label={t`Approve`}
-                fill={false}
-                disabled={answer.pending}
-                onPress={() => submit("approve")}
-              />
-            ) : null}
+            <NativeActionButton
+              label={block.needsOAuth ? t`Authorize` : t`Approve`}
+              fill={false}
+              disabled={answer.pending || (block.needsOAuth && !card)}
+              onPress={() => submit("approve")}
+            />
             <NativeActionButton
               label={t`Not now`}
               prominence="secondary"
