@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  EmptyResponseBodyError,
   isUnauthorizedError,
   ResponseBodyTooLargeError,
   readBoundedJsonResponse,
@@ -73,6 +74,20 @@ describe("readBoundedJsonResponse", () => {
   it("rejects malformed JSON after a complete bounded read", async () => {
     await expect(readBoundedJsonResponse(new Response("not-json"), 64)).rejects.toBeInstanceOf(
       SyntaxError,
+    );
+  });
+
+  it("reports the abort reason when the response has no body", async () => {
+    const signal = AbortSignal.abort(new Error("request timed out"));
+
+    await expect(readBoundedJsonResponse(new Response(null), 64, signal)).rejects.toThrow(
+      "request timed out",
+    );
+  });
+
+  it("rejects a response with no body instead of parsing an empty string", async () => {
+    await expect(readBoundedJsonResponse(new Response(null), 64)).rejects.toBeInstanceOf(
+      EmptyResponseBodyError,
     );
   });
 });
