@@ -168,11 +168,12 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
                 <Input
                   id={`${field}-key`}
                   name="apiKey"
+                  aria-describedby={`${field}-key-advice`}
                   type="password"
                   minLength={ORGANIZATION_MODEL_API_KEY_MIN_LENGTH}
                   required
                 />
-                <ModelApiKeyAdvice />
+                <ModelApiKeyAdvice id={`${field}-key-advice`} />
               </Field>
               <FormActions>
                 <Button

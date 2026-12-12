@@ -1688,7 +1688,10 @@ it("folds the key form behind Or paste an API key once a subscription is signed 
     expect(keyField(view.container)).toBeTruthy();
     expect(buttons(view.container, "Connect API key")).toHaveLength(1);
     await typeInto(keyField(view.container), "fixture-key");
-    expect(view.container.textContent).toContain(modelApiKeyAdvice());
+    const descriptionId = keyField(view.container).getAttribute("aria-describedby");
+    const advice = document.getElementById(descriptionId ?? "");
+    expect(advice?.getAttribute("aria-live")).toBe("polite");
+    expect(advice?.textContent).toBe(modelApiKeyAdvice());
     await typeInto(keyField(view.container), "");
     expect(view.container.textContent).not.toContain(modelApiKeyAdvice());
     expect(view.container.textContent).not.toContain("Replace API key");

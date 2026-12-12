@@ -33,6 +33,35 @@ describe("model catalog offered to pickers", () => {
     expect(roles()).toEqual([]);
   });
 
+  it("shows an unpinned main model from saved endpoint settings without opening the key", async () => {
+    const compatible = { enabledModelIds: ["own", "main"], defaultModel: "own" };
+    const { prisma, deps, call } = setup({ compatible });
+    vi.mocked(prisma.userModelRoleChoice.findMany).mockResolvedValue([
+      { position: 0, provider: "openai-compatible", modelId: "main", credentialId: null },
+    ] as never);
+    const ciphertext = "v2:fixture";
+    vi.mocked(prisma.secret.findMany).mockResolvedValue([
+      {
+        id: "secret-one",
+        ciphertext,
+        modelDisplay: adapters.modelDisplay(
+          {
+            kind: "openai_compatible",
+            baseUrl: "https://ollama.com/v1",
+            apiKey: "fixture-key",
+            enabledModelIds: compatible.enabledModelIds,
+          },
+          ciphertext,
+        ),
+      },
+    ] as never);
+    const { response } = await call("models/credentials", null);
+    expect((await response.json()).json).toMatchObject([
+      { isDefault: true, modelId: "main", hasKey: true },
+    ]);
+    expect(deps.secrets.load).not.toHaveBeenCalled();
+  });
+
   it("leaves out models agents cannot run but keeps one the account saved", async () => {
     const { call, prisma } = setup();
     const saved = "openai/gpt-5.5-pro:batch";

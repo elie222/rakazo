@@ -418,7 +418,7 @@ export function modelCredentialDto(
     thinkingLevel?: string | null;
     supportsImages?: boolean;
   },
-  source?: string | ModelDisplay,
+  source?: string | StoredModelSecret | ModelDisplay,
 ): ModelCredential {
   const parsed =
     typeof source === "string" ? (source ? parseModelSecret(source) : undefined) : source;

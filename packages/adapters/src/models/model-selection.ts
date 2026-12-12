@@ -58,7 +58,7 @@ import {
 import type { modelCredentialDto } from "./model-connect.js";
 import { compatibleModelThinkingLevels } from "./model-connect.js";
 import { readModelCredential } from "./model-credential-read.js";
-import { readModelDisplay } from "./model-display.js";
+import { loadModelDetails } from "./model-display.js";
 import {
   MODEL_PROVIDER_NOT_ALLOWED_ERROR,
   modelProviderAllowed,
@@ -365,21 +365,15 @@ export async function modelCredentialAuthKindsForSpace(
   const lookupKind = async (secretId: string): Promise<ModelCredentialAuthKind | undefined> => {
     const row = byId.get(secretId);
     if (!row?.ciphertext) return undefined;
-    const display = mode === "display" && readModelDisplay(row);
-    if (display) {
-      if (display.models) empty.modelSettingsBySecretId![secretId] = display.models;
-      return display.kind;
-    }
-    try {
-      const plaintext = await readModelCredential(secretStore, row.ciphertext, secretId, "catalog");
-      const kind = modelCredentialAuthKindFromPlaintext(plaintext);
-      const models = modelSettingsOf(plaintext);
-      if (models) empty.modelSettingsBySecretId![secretId] = models;
-      return kind;
-    } catch (error) {
-      if (error instanceof SecretStoreUnavailableError) throw error;
-      return undefined;
-    }
+    const details = await loadModelDetails(
+      prisma,
+      secretStore,
+      scope.userId,
+      row,
+      mode === "display" ? "catalog" : "selection",
+    );
+    if (details?.models) empty.modelSettingsBySecretId![secretId] = details.models;
+    return details?.kind;
   };
   const readKind = (secretId: string): Promise<ModelCredentialAuthKind | undefined> => {
     if (!kindBySecretId.has(secretId)) kindBySecretId.set(secretId, lookupKind(secretId));
@@ -525,14 +519,6 @@ export function loadStoredModelSecret(
       return { status: "unreadable", ciphertext: secret.ciphertext };
     }
   });
-}
-
-function modelSettingsOf(plaintext: string) {
-  try {
-    return parseModelSecret(plaintext).models;
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -682,6 +668,8 @@ export type ConnectedModelResolution = {
   hostedProvider?: string;
   codexCatalog?: CodexLiveCatalog;
   reads?: CatalogReads;
+  /** Already read by the settings picker, keyed by the account's secret row. */
+  displayModelIds?: (secretId: string) => Promise<string[] | undefined>;
   /** Preview a connection save using the same runtime selection. */
   replacement?: { credentialId: string; secret: StoredModelSecret; defaultModel?: string | null };
 };
@@ -715,17 +703,26 @@ export async function findConnectedModelCredential(
   ) {
     selected = { ...selected, defaultModel: replacement.defaultModel };
   }
-  const readSecret = (credential: { id: string; secretId: string }) =>
-    credential.id === replacement?.credentialId
-      ? Promise.resolve(replacement.secret)
-      : loadModelSecret(prisma, secretStore, actor.userId, credential.secretId, resolution.reads);
+  const enabledModels = async (credential: { id: string; secretId: string }) => {
+    if (resolution.displayModelIds) return resolution.displayModelIds(credential.secretId);
+    const secret =
+      credential.id === replacement?.credentialId
+        ? replacement.secret
+        : await loadModelSecret(
+            prisma,
+            secretStore,
+            actor.userId,
+            credential.secretId,
+            resolution.reads,
+          );
+    return secret?.kind === "openai_compatible" ? secret.enabledModelIds : [];
+  };
   const id = usableModelId(modelId);
   if (!selected || provider !== OPENAI_COMPATIBLE_PROVIDER_ID || !id) return selected;
   if (selected.defaultModel === id) return selected;
-  const secret = await readSecret(selected);
   const preferred = {
     credential: selected,
-    enabledModelIds: secret?.kind === "openai_compatible" ? secret.enabledModelIds : [],
+    enabledModelIds: await enabledModels(selected),
     defaultModel: selected.defaultModel,
   };
   if (preferred.enabledModelIds?.includes(id)) return selected;
@@ -736,11 +733,10 @@ export async function findConnectedModelCredential(
   const candidates = [];
   for (const credential of credentials) {
     if (credential.id === selected.id) continue;
-    const candidate = await readSecret(credential);
     candidates.push({
       credential: { ...credential, defaultModel: null, thinkingLevel: null },
       defaultModel: null,
-      enabledModelIds: candidate?.kind === "openai_compatible" ? candidate.enabledModelIds : [],
+      enabledModelIds: await enabledModels(credential),
     });
   }
   return selectCompatibleModelCredential(preferred, candidates, id)?.credential ?? selected;

@@ -122,6 +122,7 @@ export function DeploymentModelSettings() {
                   </FieldLabel>
                   <Input
                     id={keyId}
+                    aria-describedby={`${keyId}-advice`}
                     type="password"
                     autoComplete="off"
                     spellCheck={false}
@@ -130,7 +131,10 @@ export function DeploymentModelSettings() {
                     required={!keySaved}
                     onChange={(event) => set({ apiKey: event.target.value })}
                   />
-                  {!keySaved || draft.apiKey.trim() ? <ModelApiKeyAdvice /> : null}
+                  <ModelApiKeyAdvice
+                    id={`${keyId}-advice`}
+                    show={!keySaved || Boolean(draft.apiKey.trim())}
+                  />
                 </Field>
                 <Field>
                   <FieldLabel htmlFor={modelId}>

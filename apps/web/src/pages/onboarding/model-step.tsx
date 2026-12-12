@@ -206,6 +206,7 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
               >
                 <Input
                   aria-label={t`API key`}
+                  aria-describedby={`${fieldId}-key-advice`}
                   value={apiKey}
                   onChange={(e) => updateApiKey(e.target.value)}
                   required={compatibleKeyRequired}
@@ -223,6 +224,7 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
                 {subscriptionSignIn ? <Trans>Or paste an API key</Trans> : <Trans>API key</Trans>}
                 <Input
                   id={`${fieldId}-api-key`}
+                  aria-describedby={`${fieldId}-key-advice`}
                   value={apiKey}
                   onChange={(e) => updateApiKey(e.target.value)}
                   placeholder="sk-…"
@@ -233,9 +235,14 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
               </label>
             )
           ) : null}
-          {acceptsKey &&
-          (apiKey.trim() || (isOpenAiCompatible ? compatibleKeyRequired : !subscriptionSignIn)) ? (
-            <ModelApiKeyAdvice />
+          {acceptsKey ? (
+            <ModelApiKeyAdvice
+              id={`${fieldId}-key-advice`}
+              show={
+                Boolean(apiKey.trim()) ||
+                (isOpenAiCompatible ? compatibleKeyRequired : !subscriptionSignIn)
+              }
+            />
           ) : null}
           {isOpenAiCompatible ? <CompatibleModelSelection model={model} /> : null}
           {!isOpenAiCompatible && acceptsKey && modelItems.length ? (

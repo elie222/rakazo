@@ -247,17 +247,13 @@ it("upgrades old API keys once, without trusting display settings for runs or af
     serializeModelSecret({ kind: "api_key", key: "fixture-private-key", maxTokens: 500 }),
   );
   const deps = customServer(load, "anthropic", stored);
-  const before = await listModelCredentials(deps, scope);
+  const catalog = () =>
+    modelCredentialAuthKindsForSpace(deps.prisma, deps.secretStore, scope, undefined, "display");
+  await catalog();
   expect(stored.modelDisplay).toMatchObject({ hasKey: true, maxTokens: 500 });
   expect(JSON.stringify(stored)).not.toContain("fixture-private-key");
-  expect(await listModelCredentials(deps, scope)).toEqual(before);
-  await modelCredentialAuthKindsForSpace(
-    deps.prisma,
-    deps.secretStore,
-    scope,
-    undefined,
-    "display",
-  );
+  await catalog();
+  expect(await listModelCredentials(deps, scope)).toMatchObject([{ hasKey: true, maxTokens: 500 }]);
   expect(load).toHaveBeenCalledTimes(1);
   load.mockRejectedValue(new Error("unreadable"));
   expect(await listModelCredentials(deps, scope, { runnable: true })).toEqual([]);
