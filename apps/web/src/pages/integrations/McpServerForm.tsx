@@ -288,7 +288,7 @@ export function McpServerForm({
               onValueChange={(owner) => update({ organization: owner === "organization" })}
               options={[
                 { value: "me", label: t`Just me` },
-                { value: "organization", label: organizationName },
+                { value: "organization", label: t`Everyone in ${organizationName} Organization` },
               ]}
             />
           </Field>

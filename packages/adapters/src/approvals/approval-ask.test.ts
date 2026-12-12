@@ -585,6 +585,7 @@ describe("approval card arguments", () => {
     ["web_fetch", "Web fetch"],
     ["createIssue", "Create issue"],
     ["mcp__tasklog__add_task", "Tasklog add task"],
+    ["installed__srv_fastmail__read_email", "Read email"],
   ])("reads the tool name %s as words", (name, words) => {
     expect(readableToolName(name)).toBe(words);
   });
@@ -718,11 +719,24 @@ describe("approval card arguments", () => {
       body: "{}",
     });
     expect(detail.split("\n")).toEqual([
-      "URL: https://api.example.test/v1/items",
-      "Method: POST",
+      "POST https://api.example.test/v1/items",
       'Headers: {"x-account":"other-account"}',
       "Body: {}",
     ]);
+  });
+
+  it("formats web_fetch with a plain site title and bare URL detail", () => {
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "web_fetch",
+      { url: "https://github.com/pingdotgg/t3code" },
+      [],
+    );
+    expect(block).toMatchObject({
+      text: "Fetch github.com?",
+      detail: "https://github.com/pingdotgg/t3code",
+      site: "github.com",
+    });
   });
 
   it("redacts a secret in a tool name or argument key before rewording it", () => {

@@ -1532,7 +1532,7 @@ describe("updateScheduleFromTool", () => {
     });
     expect(updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ prompt: "Order the usual groceries" }),
-      data: { prompt: "Order this week's groceries" },
+      data: { prompt: "Order this week's groceries", reconnectApp: Prisma.DbNull },
     });
   });
 
@@ -1540,7 +1540,9 @@ describe("updateScheduleFromTool", () => {
     const { updateMany, update } = setup({ ...weekly, prompt: "  Order the usual groceries " });
     await update({ promptEdits: [{ find: "usual", replace: "weekly" }] });
     expect(updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { prompt: "  Order the weekly groceries " } }),
+      expect.objectContaining({
+        data: { prompt: "  Order the weekly groceries ", reconnectApp: Prisma.DbNull },
+      }),
     );
   });
 
@@ -1592,8 +1594,8 @@ describe("updateScheduleFromTool", () => {
         id: "routine-1",
         bot: { archivedAt: null },
       },
-      // Only the prompt, so a run claimed meanwhile keeps its advance.
-      data: { prompt },
+      // Only the prompt (and clearing any app sign-in hold), so a run claimed meanwhile keeps its advance.
+      data: { prompt, reconnectApp: Prisma.DbNull },
     });
     expect(enqueue).not.toHaveBeenCalled();
     expect(append).toHaveBeenCalledWith(

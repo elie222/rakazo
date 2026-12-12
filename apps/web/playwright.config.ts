@@ -22,6 +22,7 @@ const prSmokeSpecs = [
   "bots/routine-execution.spec.ts",
   "calls/call-controls.spec.ts",
   "chat/artifact-preview.spec.ts",
+  "chat/composer-overlap.spec.ts",
   "chat/composer-slash.spec.ts",
   "chat/group-chats.spec.ts",
   "chat/peer-messages.spec.ts",

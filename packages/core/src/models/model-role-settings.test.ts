@@ -4,6 +4,7 @@ import { deferred } from "../primitives/async.test-support.js";
 import {
   createModelRoleSettings,
   modelRoleListPatch,
+  modelRoleThinkingPatch,
   sameModelRoleChoice,
 } from "./model-role-settings.js";
 
@@ -172,6 +173,35 @@ describe("modelRoleListPatch", () => {
       primary: null,
       backups: [],
     });
+  });
+});
+
+describe("modelRoleThinkingPatch", () => {
+  const primary = { provider: "openrouter", modelId: "typesafe/jev-1.14", credentialId: "a" };
+  const backup = { provider: "anthropic", modelId: "opus" };
+
+  it("sets the primary's effort and leaves the fallbacks out of the save", () => {
+    expect(modelRoleThinkingPatch({ primary, backups: [backup] }, primary, "low")).toEqual({
+      primary: { ...primary, thinkingLevel: "low" },
+    });
+  });
+
+  it("sets a fallback's effort and leaves the primary out of the save", () => {
+    const other = { ...backup, credentialId: "b" };
+    expect(modelRoleThinkingPatch({ primary, backups: [backup, other] }, other, "high")).toEqual({
+      backups: [backup, { ...other, thinkingLevel: "high" }],
+    });
+  });
+
+  it("clears a row's effort without rewriting the same model on another connection", () => {
+    const other = { ...primary, credentialId: "b", thinkingLevel: "high" as const };
+    expect(
+      modelRoleThinkingPatch(
+        { primary: { ...primary, thinkingLevel: "low" }, backups: [other] },
+        primary,
+        null,
+      ),
+    ).toEqual({ primary: { ...primary, thinkingLevel: null } });
   });
 });
 

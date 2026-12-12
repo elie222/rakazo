@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { markdownCodeBlocks } from "@rakazo/chat-ui/native";
+import { canSwipeToReply } from "@rakazo/chat-ui/reply-swipe";
 import type {
   BotAvatarSet,
   LoginFieldInput,
@@ -56,6 +57,7 @@ import { MessageBubble } from "./message-bubble";
 import { QuoteLines, ReplyLine } from "./reply-line";
 import { TimeSeparator } from "./time-separator";
 import { UnreadDivider } from "./unread-divider";
+import { useReplySwipe } from "./use-reply-swipe";
 
 export type MessageRowActions = {
   helperToggle: (
@@ -495,6 +497,11 @@ export const MessageRow = memo(function MessageRow({
   const quotesOnly = ownMessage !== message && ownMessage.blocks.length === 0;
   const layout = messageRowLayout(message.blocks, { activityBotId, inGroup, columnWidth });
   const choosable = selecting && canSelectMessage(message);
+  const inlineControls = messageHasInlineControls(message.blocks);
+  const swipe = useReplySwipe(
+    !readOnly && !selecting && !inlineControls && canSwipeToReply(message),
+    () => actions.reply(message),
+  );
   const selectionInset = choosable ? 30 : 0;
   return (
     <View
@@ -533,18 +540,36 @@ export const MessageRow = memo(function MessageRow({
             />
           </View>
         ) : null}
-        <View
+        <Animated.View
+          {...swipe.handlers}
           // Taps belong to the selection while messages are being chosen, not to links and buttons in them.
           pointerEvents={selecting ? "none" : undefined}
           importantForAccessibility={choosable ? "no-hide-descendants" : undefined}
           accessibilityElementsHidden={choosable}
-          style={{
-            width: layout.width,
-            maxWidth: layout.maxWidth,
-            flex: activityBotId ? 1 : undefined,
-            flexShrink: 1,
-          }}
+          style={[
+            swipe.style,
+            {
+              width: layout.width,
+              maxWidth: layout.maxWidth,
+              flex: activityBotId ? 1 : undefined,
+              flexShrink: 1,
+            },
+          ]}
         >
+          {swipe.armed ? (
+            <View
+              pointerEvents="none"
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={{ position: "absolute", left: -32, top: 10 }}
+            >
+              <NativeSymbol
+                ios="arrowshape.turn.up.left"
+                android="arrow-undo-outline"
+                color={tokens.mutedForeground}
+              />
+            </View>
+          ) : null}
           {message.replyQuotes?.length ? (
             quotesOnly ? null : (
               <QuoteLines quotes={message.replyQuotes} onJump={actions.jump} />
@@ -567,7 +592,9 @@ export const MessageRow = memo(function MessageRow({
             colorScheme={colorScheme}
             onAction={onMenuAction}
             onLongPress={actionProps.onLongPress}
-            onDoubleTap={messageHasInlineControls(message.blocks) ? undefined : likeMessage}
+            onSwipeStart={swipe.onSwipeStart}
+            onSwipeCancel={swipe.handlers?.onTouchCancel}
+            onDoubleTap={inlineControls ? undefined : likeMessage}
           >
             {quotesOnly && message.replyQuotes ? (
               <QuoteLines
@@ -602,7 +629,8 @@ export const MessageRow = memo(function MessageRow({
                   peerExchange={peerExchange}
                   onOpenPeerChat={actions.openPeerChat}
                   actionProps={actionProps}
-                  doubleTapSurface={Boolean(likeMessage)}
+                  attachmentSwipe={swipe.attachmentSwipe}
+                  surfaceGestures={Boolean(likeMessage || swipe.onSwipeStart)}
                   onHelperToggle={actions.helperToggle}
                   userBubble={userBubble}
                 />
@@ -652,7 +680,7 @@ export const MessageRow = memo(function MessageRow({
               ))}
             </View>
           ) : null}
-        </View>
+        </Animated.View>
         {choosable ? (
           <Pressable
             accessibilityRole="checkbox"

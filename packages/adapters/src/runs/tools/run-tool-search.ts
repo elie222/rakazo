@@ -5,6 +5,7 @@ import { PAID_SERVICE_SEARCH_LIMIT } from "../../payments/paid-service-tools.js"
 import { appCatalogSource } from "../../tools/tool-search/app-catalog-source.js";
 import { connectorCatalogSource } from "../../tools/tool-search/connector-catalog-source.js";
 import { paidServiceSource } from "../../tools/tool-search/paid-service-source.js";
+import { searchPublicMcpDirectoryHits } from "../../tools/tool-search/public-mcp-directory-source.js";
 import type { ToolSearchSource } from "../../tools/tool-search/tool-search.js";
 import { searchToolSources } from "../../tools/tool-search/tool-search.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -13,7 +14,9 @@ import { modelCreditBillingEnabled } from "../turn/run-model.js";
 
 /**
  * find_tool's search beyond the listed tools, over what this run was offered: a connector's held
- * back tools, apps to connect when connect_app is offered, paid services when service_call is.
+ * back tools, apps to connect when connect_app is offered, paid services when service_call is,
+ * and first-party servers from the public MCP directory when add_mcp_server is offered and no
+ * local tool or catalog app matched.
  */
 export async function searchRunTools(
   ctx: RunContext,
@@ -28,9 +31,31 @@ export async function searchRunTools(
       ? { ...request, limit: PAID_SERVICE_SEARCH_LIMIT }
       : request,
   );
-  // Held-back tool and service descriptions come from outside. The app catalog is the
-  // deployment's own, and hits the runtime passed alongside were already in front of the model.
   const alongside = new Set("alongside" in request ? request.alongside : []);
+  const hasLocalToolOrApp = result.hits.some(
+    (hit) => !alongside.has(hit) && (hit.next === "use_tool" || hit.next === "connect_app"),
+  );
+  if (
+    !hasLocalToolOrApp &&
+    request.source !== "paid_services" &&
+    "query" in request &&
+    ctx.deps.searchPublicMcpCatalog &&
+    ctx.tools.offered.some((tool) => tool.name === "add_mcp_server")
+  ) {
+    const publicSearch = await searchPublicMcpDirectoryHits(
+      ctx.deps.searchPublicMcpCatalog,
+      request.query,
+      request.limit,
+      ctx.context.signal,
+    );
+    if (publicSearch.hits.length) {
+      result.hits = [...publicSearch.hits, ...result.hits].slice(0, request.limit);
+    } else if (publicSearch.unavailable) {
+      result.unavailableSources = [...(result.unavailableSources ?? []), "public MCP directory"];
+    }
+  }
+  // Held-back tool, service, and public MCP directory results come from outside. The app catalog
+  // is the deployment's own, and hits the runtime passed alongside were already in front of the model.
   const outside = result.hits.filter((hit) => hit.next !== "connect_app" && !alongside.has(hit));
   if (outside.length) await markReadOutsideContent(ctx, outside);
   return result;

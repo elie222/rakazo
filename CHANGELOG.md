@@ -6,6 +6,78 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-12
+
+### Security
+
+- **Self-host:** Node.js is updated to 24.24.0 for the December 2026 security release, and the supported minimum is raised to the patched 24.x and 26.x lines.
+- **Self-host:** `CREDENTIAL_PROXY_BASE_URL` must be HTTPS or a loopback address (this machine) unless `CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP=true` is set. See [credential proxy](docs/self-host-credential-proxy.md).
+- Links drawn inside charts and product cards pass the same web address check as ordinary Markdown links.
+- Plugin submissions refuse MCP server URLs that carry credentials in the query string.
+- `RAKAZO_NAV_LINKS` paths refuse percent-encoded double slashes and backslashes.
+- The worker replaces its heartbeat file instead of writing through whatever sits at that path.
+- Human-readable CLI output strips terminal control sequences.
+- Tool refusal sentences and secret tool errors stay out of tool completion logs.
+
+### Added
+
+- Connect GitHub from an inline connect card with a device code, no personal access token needed. The built-in GitHub preset now uses the read/write endpoint.
+- New remote MCP presets: DataForSEO and T3 Code. Self-hosted deployments also get Treg. Bots can post connect cards for presets whose URL you fill in, such as T3 Code.
+- GPT-6.3 Astra can be selected on OpenAI API key and ChatGPT sign-in connections when the account offers it.
+- With **Show tool activity and thinking** on, live runs show each reasoning step as a collapsed **Thinking…** row you can expand. See [tool activity](docs/tool-activity.md).
+- Remote MCP servers that support MCP `2026-07-28` can ask their approval questions in chat.
+- CRM opens straight into a collection with a switcher in the header, lists and records can be deleted, and board cards can be dragged between columns.
+- Empty Mail, Tasks, CRM and Calendar screens offer a create action and **Ask a bot**.
+- Diff and patch attachments show as per-file diff blocks.
+- In Settings → Models, each model row shows its thinking level as a badge you can click to change it.
+- Reply notifications open at the message you tapped.
+- **Desktop:** Single sign-on finishes in your browser when the identity provider needs a passkey.
+- **Mobile:** A **Get started** checklist on the Inbox for new accounts.
+- **Mobile:** Space headings in the bot list fold like on web.
+- **Self-host:** New `.env` templates use Parallel for web search, falling back to keyless search on rate limits or errors. See [configuration](docs/self-host-configuration.md).
+
+### Changed
+
+- **Board** is now called **Tasks**, and tickets are called tasks.
+- **Bot templates** moved from Integrations to the account menu, and the Integrations **+** menu no longer repeats the featured apps.
+- Switching between chats is faster.
+- The Models settings screen and chat model picker are less cluttered, and the picker no longer cuts off the thinking level.
+- Subagent rows are a quieter activity row without the pulsing **Running** badge.
+- Right-to-left Markdown tables run right to left, and on mobile a right-to-left paragraph that opens with inline code reads right to left.
+- New bots default to one of the least-used colors in the Space.
+- Bots get an error when they ask you to confirm a draft without showing it.
+- When registration is closed, first-time visitors go straight to sign-in.
+- A messages-mode bot can end an update that answers its own request silently with an exact `NO_RESPONSE`.
+- Results a bot hands off from a team chat thread come back once, in that thread, instead of also as a direct message to the owner.
+- On amd64, Docker computers install Google Chrome, and Google sign-in in the computer's browser survives sleep and wake. WebGL renders on Mesa, and the browser no longer starts in test mode.
+
+### Removed
+
+- Credit checkout no longer accepts the retired $30 amount. Older app versions that still offer it need an update.
+
+### Fixed
+
+- A bot can use an installed connector tool that shares a built-in tool's name.
+- Apps with more than one connected Composio account stay out of the shared session, so calls reach the right account.
+- History compaction no longer gets stuck on a single oversized message.
+- A continued agent CLI session no longer shows the model older chat messages as new.
+- When the API stops suddenly, the web app reconnects and catches up by itself.
+- Hidden browser tabs no longer read aloud replies to turns started on other devices.
+- The computer screen's hand-back buttons send exactly one answer.
+- Ten state and concurrency bugs across payments, task callbacks, group handoffs, runs, calls and screen reconnects are fixed.
+- Live page sources, thread history merging and paired desktop connections no longer race.
+- Memory changes show up in other open windows.
+- The composer no longer flips between one and two lines with a long model label on a narrow screen.
+- **Self-host:** The published web port stays up when a computer network is removed, and the supervisor finds its container when `HOSTNAME` is stale.
+- **Self-host:** AWS KMS gets 8 seconds to connect instead of 3.
+- **Self-host:** Recall meeting transcripts with an unknown host load.
+- **Mobile:** Files of about 12 MiB and larger download and open, and only complete downloads are kept.
+- **Mobile:** Opening a cached chat no longer marks unseen messages as read.
+- **Mobile:** Pages load through custom server headers.
+- **Mobile:** Chat settings no longer show "Could not reach the server" for background reads while offline.
+- **iOS:** Long Markdown replies keep their last line, the pinned chat tile's long-press menu is back, and the empty Inbox's **New bot** button is sized correctly.
+- **Web:** Photo previews no longer show filenames, and sidebar tooltips appear sooner.
+
 ## [0.26.0] - 2026-12-11
 
 ### Added

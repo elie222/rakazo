@@ -1,6 +1,10 @@
 import { Cron, CronDate } from "croner";
 import { validTimezoneOrUtc } from "../primitives/time.js";
-import { isOneShotRoutineCrons } from "../routines/schedule.js";
+import {
+  isOneShotRoutineCrons,
+  nextDayIntervalDate,
+  unevenInterval,
+} from "../routines/schedule.js";
 
 interface CalendarRoutineInput {
   id: string;
@@ -78,6 +82,10 @@ export function calendarOccurrences(
   const limitMs = endsAtMs !== null ? Math.min(to.getTime(), endsAtMs + 1) : to.getTime();
   if (limitMs <= effectiveFromMs) return [];
 
+  // Minute and hour intervals are excluded above, so only a day interval is left.
+  const interval = crons.length === 1 ? unevenInterval(crons[0]!) : undefined;
+  const anchor = routine.nextRunAt;
+
   const dates: Date[] = [];
   const seenDays = new Set<string>();
   const seenInstants = new Set<number>();
@@ -92,7 +100,10 @@ export function calendarOccurrences(
     // Start 1ms before `effectiveFrom` so an occurrence landing exactly on it is included.
     let cursor = new Date(effectiveFromMs - 1);
     while (dates.length < cap) {
-      const next = job.nextRun(cursor);
+      const next =
+        interval && anchor
+          ? nextDayIntervalDate(interval.n, anchor, cursor, timezone)
+          : job.nextRun(cursor);
       if (!next) break;
       const ms = next.getTime();
       if (ms >= limitMs) break;

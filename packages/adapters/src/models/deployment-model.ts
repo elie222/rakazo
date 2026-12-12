@@ -5,6 +5,7 @@ import { modelCreditOfferings } from "../model-credits/offerings.js";
 import { LOCAL_PROVIDER_ID, localModelIds } from "../runtime/pi/models/pi-local-provider-id.js";
 import type { PiCatalogEntry } from "../runtime/pi/models/pi-models.js";
 import { hiddenCatalogModel, listPiCatalog } from "../runtime/pi/models/pi-models.js";
+import { readModelCredential } from "./model-credential-read.js";
 
 import { modelProviderDefinition, modelProviders } from "./model-provider-registry.js";
 import { parseModelSecret } from "./model-secret.js";
@@ -127,7 +128,9 @@ export async function loadAdminDeploymentModelKey(
   secretStore: Pick<SecretStore, "load">,
   cipher: string,
 ): Promise<string> {
-  const secret = parseModelSecret(await secretStore.load(cipher, DEPLOYMENT_MODEL_RECORD));
+  const secret = parseModelSecret(
+    await readModelCredential(secretStore, cipher, DEPLOYMENT_MODEL_RECORD, "deployment"),
+  );
   if (secret.kind !== "api_key") throw new Error("Invalid deployment model credential");
   return secret.key;
 }

@@ -7,6 +7,7 @@ import { installAuditEventStore, PRIVATE_CHAT_COMPUTER_OFF } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
+import { InstalledConnectorProvider } from "../integrations/installed-connectors.js";
 import { McpEventRequestError } from "../mcp/events/event-protocol.js";
 import { protectedComputerLifecycleRefusal } from "../providers/computer/desktop/desktop-command-guard.js";
 import { accountVault, fakeAuditLog, fakeDatabase } from "../secrets/bot-secrets.test-support.js";
@@ -2157,6 +2158,65 @@ describe("watch tool guard", () => {
     ] as const) {
       const { deps, routine } = setupTool({ name, readOnly: true }, args);
       await expect(checkRoutineWatch(deps, routine)).resolves.toMatchObject({ changed: false });
+    }
+  });
+
+  it("validates and checks an installed tool sharing a built-in name in direct and catalog mode", async () => {
+    const makeInstall = (extraCount: number) => ({
+      id: "fastmail-1",
+      name: "Fastmail",
+      kind: "api",
+      source: "https://93.184.216.34",
+      secretId: null,
+      createdAt: new Date(0),
+      config: {
+        auth: { type: "none" },
+        operations: [
+          {
+            id: "read_email",
+            method: "GET",
+            path: "/messages",
+            inputSchema: { type: "object" },
+            readOnly: true,
+          },
+          ...Array.from({ length: extraCount }, (_, index) => ({
+            id: `extra_${index}`,
+            method: "GET",
+            path: `/extra/${index}`,
+            inputSchema: { type: "object" },
+            readOnly: true,
+          })),
+        ],
+      },
+    });
+    for (const extraCount of [0, 20]) {
+      const install = makeInstall(extraCount);
+      const fetch = vi.fn(async () => Response.json([{ id: "m1" }]));
+      const prisma = {
+        space: { findFirst: vi.fn(async () => null) },
+        connection: { findMany: vi.fn(async () => []) },
+        spacePolicy: { findUnique: async () => null },
+        spaceSettingOverride: { findUnique: vi.fn(async () => null) },
+        actionApprovalRule: { findMany: vi.fn(async () => []) },
+        userActionApprovalRule: { findMany: vi.fn(async () => []) },
+        capabilityInstall: {
+          findMany: vi.fn().mockResolvedValue([install]),
+          findFirst: vi.fn().mockResolvedValue(install),
+        },
+      };
+      const connector = new InstalledConnectorProvider(prisma as never, {} as never, { fetch });
+      const deps = { prisma, connector } as unknown as RoutineWatchTickDeps;
+      const routine = {
+        id: "r",
+        spaceId: "s",
+        userId: "u",
+        botId: "b",
+        watch: { kind: "tool", tool: "installed__fastmail-1__read_email", args: {} },
+        watchState: null,
+      };
+      await validateRoutineWatch(deps, RoutineWatchSchema.parse(routine.watch), routine);
+      await expect(checkRoutineWatch(deps, routine)).resolves.toMatchObject({ changed: false });
+      expect(fetch).toHaveBeenCalledOnce();
     }
   });
 });

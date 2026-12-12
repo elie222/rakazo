@@ -282,6 +282,13 @@ const SIGN_IN_PRESETS: PresetRow[] = [
     "Run web scrapers and automations",
   ],
   [
+    "dataforseo",
+    "DataForSEO",
+    "https://mcp.dataforseo.com/v3/mcp",
+    "https://dataforseo.com",
+    "Query SERP, keyword, backlink, and SEO data",
+  ],
+  [
     "inbox-zero",
     "Inbox Zero",
     "https://www.getinboxzero.com/mcp",
@@ -380,13 +387,19 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
   {
     id: "github",
     name: "GitHub",
-    description: "Read repositories, issues, and pull requests",
+    description: "Manage repositories, issues, and pull requests",
     logo: GITHUB_LOGO,
     site: "https://github.com",
-    url: "https://api.githubcopilot.com/mcp/readonly",
+    url: "https://api.githubcopilot.com/mcp/",
     featured: true,
     credentialHelpUrl:
-      "https://github.com/settings/personal-access-tokens/new?name=Rakazo&description=Read+repositories%2C+issues%2C+and+pull+requests&expires_in=90&contents=read&issues=read&pull_requests=read",
+      "https://github.com/settings/personal-access-tokens/new?name=Rakazo&description=Manage+repositories%2C+issues%2C+and+pull+requests&expires_in=90&contents=write&issues=write&pull_requests=write",
+    deviceFlow: {
+      authorizationEndpoint: "https://github.com/login/device/code",
+      tokenEndpoint: "https://github.com/login/oauth/access_token",
+      clientId: "Ov23li7QR4sqJttWagER",
+      scope: "repo read:org",
+    },
   },
   {
     id: "linear",
@@ -434,6 +447,15 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     replacedBy: "composio",
   },
   {
+    id: "treg",
+    name: "Treg",
+    description: "Search and call paid data APIs through one connection",
+    site: "https://treg.to",
+    url: "https://treg.to/mcp/",
+    signIn: true,
+    replacedBy: "treg",
+  },
+  {
     id: "postiz",
     name: "Postiz",
     description: "Schedule and publish social media posts",
@@ -451,4 +473,39 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     defaultUrl: "https://mcp.executor.sh/mcp",
     signIn: true,
   },
+  // Each user's T3 Code environment has its own /mcp URL (via T3 Connect or a private host).
+  {
+    id: "t3code",
+    name: "T3 Code",
+    description: "Run coding tasks in your T3 Code environment",
+    urlPlaceholder: "https://…/mcp",
+    connectHint:
+      "Copy the /mcp URL from T3 Code (Use T3 Code in another app) and choose Auto access when approving.",
+    signIn: true,
+  },
 ];
+
+function normalizedPresetUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+const presetSiteByEndpoint = new Map<string, string>();
+for (const preset of MCP_SOURCE_PRESETS) {
+  if (!preset.site) continue;
+  for (const candidate of [preset.url, preset.defaultUrl]) {
+    const key = candidate ? normalizedPresetUrl(candidate) : null;
+    if (key && !presetSiteByEndpoint.has(key)) presetSiteByEndpoint.set(key, preset.site);
+  }
+}
+
+/** Homepage URL for a known MCP preset endpoint, so icons fall back to the brand's favicon. */
+export function mcpPresetSite(endpoint?: string | null): string | undefined {
+  if (!endpoint) return undefined;
+  const key = normalizedPresetUrl(endpoint);
+  return key ? presetSiteByEndpoint.get(key) : undefined;
+}

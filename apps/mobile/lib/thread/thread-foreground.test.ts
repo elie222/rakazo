@@ -135,6 +135,50 @@ describe("thread foreground subscription", () => {
     act(() => root.unmount());
   });
 
+  it("falls back to -1 for an old saved snapshot that has no cursor (#8448)", async () => {
+    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+    });
+    // A file written before cursor persistence has no cursor field.
+    const snapRef = ref<MobileSnapshot | null>({
+      botId: "bot-1",
+      threadId: "thread-1",
+      messages: [],
+      run: null,
+    } as unknown as MobileSnapshot);
+    const options = {
+      botId: "bot-1",
+      foreground: true,
+      focused: true,
+      readOnly: false,
+      sessionEpoch: 1,
+      userId: "user-1",
+      historyEpoch: ref(0),
+      expandedHistoryThread: ref(null),
+      pinnedAroundRef: ref(null),
+      jumpScrollTarget: ref(null),
+      jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+      snapRef,
+      terminalRunIds: ref(new Set<string>()),
+      readVisibleTarget: ref(null),
+      showSavedThread: vi.fn(),
+      refresh: vi.fn(async () => undefined),
+      commitSnap: vi.fn(),
+      setError: vi.fn(),
+      refreshMentionBots: vi.fn(async () => {}),
+      markReadIfVisible: vi.fn(),
+    };
+    const root = createRoot(document.createElement("div"));
+    function Probe() {
+      useThreadLiveSubscription(options);
+      return null;
+    }
+    await act(async () => root.render(createElement(Probe, null)));
+    await vi.waitFor(() => expect(subscribeThread).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(subscribeThread).mock.calls[0]![1]).toBe(-1);
+    act(() => root.unmount());
+  });
+
   it("waits for a slow saved-scope load before choosing the resume cursor after a failed fetch (#8448)", async () => {
     vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
       await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));

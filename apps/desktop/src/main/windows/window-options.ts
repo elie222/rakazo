@@ -27,22 +27,33 @@ export function paintedBackground(color: string | null | undefined) {
   return color && HEX_COLOR.test(color) ? color : null;
 }
 
-/** The background the app's page last painted, and the system appearance at the time. */
-export type SavedBackground = { color: string; systemUsesDarkColors: boolean };
+/** The background the app's page last painted, and the system appearance and server at the time. */
+export type SavedBackground = { color: string; systemUsesDarkColors: boolean; origin?: string };
 
 /** A saved background read back from disk, or null when it is missing or not one. */
 export function parseSavedBackground(text: string | null): SavedBackground | null {
   try {
     const value: unknown = JSON.parse(text ?? "null");
     if (typeof value !== "object" || value === null) return null;
-    const { color, systemUsesDarkColors } = value as Record<string, unknown>;
+    const { color, systemUsesDarkColors, origin } = value as Record<string, unknown>;
     const background = paintedBackground(typeof color === "string" ? color : null);
-    return background !== null && typeof systemUsesDarkColors === "boolean"
-      ? { color: background, systemUsesDarkColors }
-      : null;
+    if (background === null || typeof systemUsesDarkColors !== "boolean") return null;
+    return typeof origin === "string" && origin !== ""
+      ? { color: background, systemUsesDarkColors, origin }
+      : { color: background, systemUsesDarkColors };
   } catch {
     return null;
   }
+}
+
+/** Keeps a saved background only when it came from the same server or predates origin tracking. */
+export function serverSavedBackground(
+  saved: SavedBackground | null,
+  origin: string | null,
+): SavedBackground | null {
+  if (saved === null) return null;
+  if (saved.origin !== undefined && saved.origin !== origin) return null;
+  return saved;
 }
 
 function isDark(color: string) {
