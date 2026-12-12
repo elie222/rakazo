@@ -134,7 +134,8 @@ function frames(bytes: Buffer, start: number, sample: ReturnType<typeof sampling
 /** Use the server's optional tools. Force the MP4 demuxer, disable external tracks and network protocols. */
 export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal) {
   const options = {
-    env: { PATH: process.env.PATH },
+    // Only search system install locations, never a workspace or an inherited PATH.
+    env: { PATH: "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin" },
     encoding: "buffer",
     timeout: 10000,
     killSignal: "SIGKILL",
@@ -198,7 +199,10 @@ export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal) {
           );
           return stdout;
         };
-        const result: Record<string, unknown> = {};
+        const result: {
+          frames?: ReturnType<typeof frames>;
+          audio?: { start_seconds: number; audio_url: string };
+        } = {};
         if (sample) {
           const bytes = await decode([
             "-map",

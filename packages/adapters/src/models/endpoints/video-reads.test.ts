@@ -110,3 +110,64 @@ describe("client video reads", () => {
     expect(reads.replay).toEqual([]);
   });
 });
+
+describe("local video on compatible Responses servers", () => {
+  const call = {
+    type: "function_call",
+    name: "read_attachment_segment",
+    call_id: "segment",
+    arguments: JSON.stringify({ start_seconds: 1, end_seconds: 3 }),
+  };
+  it("only handles its own calls and returns timestamped images and sound in one result", async () => {
+    const read = vi.fn(async () => ({
+      ...clip,
+      frames: [{ timestamp_seconds: 1, image_url: "data:image/jpeg;base64,AAAA" }],
+    }));
+    const reads = videoReads({ metadata, read }, "function");
+    expect(reads.tool).toMatchObject({ type: "function", name: call.name });
+    expect(reads.reference.type).toBe("input_text");
+    const other = { ...call, name: "another_tool" };
+    expect(await reads.respond([other])).toBe(false);
+    await expect(reads.respond([call, other])).rejects.toThrow();
+    expect(read).not.toHaveBeenCalled();
+    await reads.respond([call]);
+    expect(read).toHaveBeenCalledWith(
+      {
+        start_seconds: 1,
+        end_seconds: 3,
+        modalities: ["frames", "audio"],
+        frames: { fps: 2, size: { width: 320, height: 240 } },
+      },
+      undefined,
+    );
+    expect(reads.replay).toEqual([
+      call,
+      {
+        type: "function_call_output",
+        call_id: "segment",
+        output: [
+          { type: "input_text", text: "1 s" },
+          { type: "input_image", image_url: "data:image/jpeg;base64,AAAA" },
+          { type: "input_audio", audio_url: clip.audio.audio_url },
+        ],
+      },
+    ]);
+  });
+  it("does not accept a file selector or an unbounded segment, even without schema validation", async () => {
+    const read = vi.fn(async () => clip);
+    const reads = videoReads({ metadata, read }, "function");
+    for (const args of [
+      "{",
+      '{"start_seconds":0,"end_seconds":1,"path":"other"}',
+      '{"start_seconds":0,"end_seconds":61}',
+      '{"start_seconds":2,"end_seconds":1}',
+    ]) {
+      await reads.respond([{ ...call, arguments: args }]);
+      expect(reads.replay.at(-1)).toMatchObject({
+        type: "function_call_output",
+        output: expect.any(String),
+      });
+    }
+    expect(read).not.toHaveBeenCalled();
+  });
+});

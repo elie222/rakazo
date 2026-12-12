@@ -40,7 +40,10 @@ export function withTurnMedia(
         if (files.filter((file) => file.mimeType === "video/mp4").length !== 1) continue;
         if (!upload) {
           try {
-            local = videoReads(await openLocalVideo(data, signal));
+            local = videoReads(
+              await openLocalVideo(data, signal),
+              model.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? "function" : "native",
+            );
             parts.push(local.reference);
           } catch {
             signal?.throwIfAborted();
@@ -93,7 +96,15 @@ export function withTurnMedia(
         const parts = await encoded;
         options.signal?.throwIfAborted();
         if (!parts.length) return replacement;
-        const video = parts.some((part) => part.type === "input_video_reference");
+        const video =
+          local?.tool ??
+          (parts.some((part) => part.type === "input_video_reference")
+            ? { type: "video_read", execution: "server" }
+            : undefined);
+        const tools = Array.isArray(body.tools) ? body.tools : [];
+        // Never shadow a tool from the application or replay its results as attachment reads.
+        if (video && "name" in video && tools.some((t) => isRecord(t) && t.name === video.name))
+          return replacement;
         active = local;
         const input = messages.map((item) =>
           item === matches[0] ? { ...item, [key]: [...item[key], ...parts] } : item,
@@ -112,12 +123,7 @@ export function withTurnMedia(
               ]),
             ],
           }),
-          ...(video && {
-            tools: [
-              ...(Array.isArray(body.tools) ? body.tools : []),
-              { type: "video_read", execution: local ? "client" : "server" },
-            ],
-          }),
+          ...(video && { tools: [...tools, video] }),
           [responses ? "input" : "contents"]: input,
         };
       },
