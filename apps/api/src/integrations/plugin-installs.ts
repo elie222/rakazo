@@ -558,6 +558,8 @@ export async function setPluginParts(
         const locked = installedPluginParts(config);
         if (locked.length !== current.length || locked.some((part) => !current.includes(part)))
           throw new ORPCError("CONFLICT", { message: "Plugin changed. Reload and try again" });
+        const skillsToAdd = added.includes("skills") ? plugin : null;
+        if (skillsToAdd) await assertSkillNamesFree(tx, actor, skillsToAdd, install);
         if (removing.includes("connector")) {
           const rows = await tx.mcpServer.findMany({
             where: owned,
@@ -566,10 +568,7 @@ export async function setPluginParts(
           await deps.removeServers(tx, rows);
         }
         if (removing.includes("skills")) await tx.agentSkill.deleteMany({ where: owned });
-        if (plugin && added.includes("skills")) {
-          await assertSkillNamesFree(tx, actor, plugin, install);
-          await addSkills(tx, install, plugin);
-        }
+        if (skillsToAdd) await addSkills(tx, install, skillsToAdd);
         if (plugin) await addServers(tx, actor, install, plugin, prepared);
         const updated = await tx.capabilityInstall.update({
           where: { id: install.id },
@@ -592,11 +591,13 @@ export async function setPluginParts(
         });
         return { ...updated, availableIn: install.availableIn };
       };
-      // Additions must see policy and endpoint changes committed while waiting for advisory locks.
+      // Personal saves need fresh skill names after the advisory lock, even during a swap.
+      // Only organization connectors lack the personal server lock that excludes approval.
       const options = { timeout: 60_000 };
-      const row = removing.includes("connector")
-        ? await withMcpApprovalTransaction(deps.prisma, save, options)
-        : await deps.prisma.$transaction(save, options);
+      const row =
+        existing.organizationId && removing.includes("connector")
+          ? await withMcpApprovalTransaction(deps.prisma, save, options)
+          : await deps.prisma.$transaction(save, options);
       if (row.organizationId) await deps.onOrganizationChange?.(row.organizationId);
       return installDto(row);
     } catch (error) {

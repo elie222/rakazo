@@ -25,7 +25,10 @@ describe("removeMcpServersInTransaction", () => {
       },
     ];
     const tx = {
-      $queryRaw: vi.fn().mockResolvedValueOnce([{ id: "card-message", threadId: "group-thread" }]),
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: "card-message", threadId: "group-thread" }]),
       message: {
         findMany: vi.fn().mockResolvedValue(rows),
         update: vi.fn(),

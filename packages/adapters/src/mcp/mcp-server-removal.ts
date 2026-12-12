@@ -26,6 +26,11 @@ async function dismissMcpServerApprovals(
   serverIds: Set<string>,
   organizationId?: string,
 ): Promise<Array<{ threadId: string; seq: number }>> {
+  // Personal approvals take a shared server lock. Exclude reconnects before scanning,
+  // even when all cards are dismissed and the scan will acquire no chat locks.
+  if (!organizationId)
+    await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ANY(${[...serverIds]}::text[])
+      AND "userId" = ${scope.userId} ORDER BY id FOR NO KEY UPDATE`;
   const inScope = organizationId
     ? Prisma.sql`t."spaceId" IN (SELECT id FROM spaces WHERE "organizationId" = ${organizationId})`
     : Prisma.sql`t."spaceId" = ${scope.spaceId}`;
@@ -42,10 +47,6 @@ async function dismissMcpServerApprovals(
           AND block->>'status' IS DISTINCT FROM 'dismissed'
       )`;
   if (!cards.length) return [];
-  // Personal approvals take a shared server lock before the chat. Delete in the same order.
-  if (!organizationId)
-    await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ANY(${[...serverIds]}::text[])
-      AND "userId" = ${scope.userId} ORDER BY id FOR NO KEY UPDATE`;
   await lockApprovalMessages(tx, cards);
   const seqs: Array<{ threadId: string; seq: number }> = [];
   for (let offset = 0; offset < cards.length; offset += CARD_PAGE_SIZE) {

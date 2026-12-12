@@ -182,7 +182,7 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
     write: (tx: Prisma.TransactionClient) => Promise<void>,
     save: () => Promise<unknown>,
   ) {
-    const { result } = await runAsSystem("hold connector policy or endpoint lock", () =>
+    const { result } = await runAsSystem("hold a competing connector or skill lock", () =>
       prisma.$transaction(async (tx) => {
         await write(tx);
         const result = save();
@@ -201,6 +201,48 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
     );
     return result;
   }
+
+  it("keeps the connector when another Space claims a skill name during a parts swap", async () => {
+    const rpc = client();
+    const install = await runAsTenant(actor, async () =>
+      rpc.capabilities.install({ kind: "plugin", ...(await input()), pluginParts: ["connector"] }),
+    );
+    const skillId = randomUUID();
+    try {
+      await expect(
+        whileSaving(
+          async (tx) => {
+            await lockOwner(tx, actor.userId, "names:skill");
+            await tx.agentSkill.create({
+              data: {
+                id: skillId,
+                spaceId: teammateSpaceId,
+                userId: actor.userId,
+                allSpaces: true,
+                name: "plugin-test-skill",
+                description: "Shared",
+                content: "Example",
+              },
+            });
+          },
+          () =>
+            runAsTenant(actor, () =>
+              rpc.capabilities.pluginParts({ id: install.id, parts: ["skills"] }),
+            ),
+        ),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      await runAsTenant(actor, async () => {
+        const where = { installId: install.id };
+        expect(await prisma.mcpServer.count({ where })).toBe(1);
+        expect(await prisma.agentSkill.count({ where })).toBe(0);
+      });
+    } finally {
+      await runAsSystem("remove competing skill", () =>
+        prisma.agentSkill.deleteMany({ where: { id: skillId } }),
+      );
+      await runAsTenant(actor, () => rpc.capabilities.remove({ id: install.id }));
+    }
+  });
 
   it("checks a restriction committed while a member adds a plugin connector", async () => {
     const rpc = client(teammate);

@@ -396,6 +396,36 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     expect(ownerReads).toBe(1);
   });
 
+  it("prevents a personal reconnect during removal even when all cards are dismissed", async () => {
+    const { botId, serverId, threadId } = await reconnectCard("personal");
+    const actor = member(askerId);
+    await runAsTenant(actor, () =>
+      client(actor, { enqueue: vi.fn() }).mcp.assignments.dismiss({ botId, serverId }),
+    );
+    const writer = prisma.$extends({
+      query: {
+        mcpServer: {
+          async delete({ args, query }) {
+            const available = await runAsSystem(
+              "probe personal approval lock",
+              () =>
+                prisma.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${serverId} FOR SHARE SKIP LOCKED`,
+            );
+            expect(available).toEqual([]);
+            expect(await unlockedThreads([threadId])).toEqual([{ id: threadId }]);
+            return query(args);
+          },
+        },
+      },
+    }) as PrismaClient;
+    const events = await runAsTenant(actor, () =>
+      writer.$transaction((tx) =>
+        removeMcpServersInTransaction(tx, actor, [{ id: serverId, secretId: null }]),
+      ),
+    );
+    expect(events).toEqual([]);
+  });
+
   it("dismisses a previously closed card reconnected during server removal", async () => {
     const { botId, serverId, cardId } = await reconnectCard();
     const actor = member(askerId);
