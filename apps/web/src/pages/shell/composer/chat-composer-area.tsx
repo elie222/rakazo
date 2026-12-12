@@ -1,36 +1,33 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type {
-  AgentSkillCatalogEntry,
-  Bot,
-  Group,
-  ThreadMessage,
-  ThreadSnapshot,
-} from "@rakazo/contracts";
+import type { AgentSkillCatalogEntry, Bot, Group, ThreadMessage } from "@rakazo/contracts";
 import { chatThreadKey, messageAuthorName, shownBotThreadId } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import { useEffect } from "react";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import type { useTranscriptView } from "../chat/use-transcript-view";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import { Composer } from "./composer";
 import { ComposerModelPicker } from "./composer-model-picker";
+import { PendingAsks } from "./pending-asks";
 import type { useComposerActions } from "./use-composer-actions";
 
 type ComposerProps = ComponentProps<typeof Composer>;
 
-/** The open chat's composer, under the transcript, with the teaching notice above it. */
+/**
+ * The open chat's composer, under the transcript, with the teaching notice and any request
+ * waiting for this person's answer above it.
+ */
 export function ChatComposerArea({
   composer,
   inGroup,
   groupId,
   active,
   activeGroup,
-  activeSnapshot,
+  view,
   meId,
-  memberName,
   recordingSkill,
-  running,
   enterToSend,
   sendColors,
   modelPicker,
@@ -45,17 +42,17 @@ export function ChatComposerArea({
   openChatSettings,
   setPanel,
   setModelFocusRequest,
+  onOpenAsk,
 }: {
   composer: ReturnType<typeof useComposerActions>;
   inGroup: boolean;
   groupId: string | undefined;
   active: Bot | undefined;
   activeGroup: Group | undefined;
-  activeSnapshot: ThreadSnapshot | null;
+  /** What the open chat's transcript shows. */
+  view: ReturnType<typeof useTranscriptView>;
   meId: string | undefined;
-  memberName: (botId: string | undefined) => string | undefined;
   recordingSkill: boolean;
-  running: boolean;
   enterToSend: boolean;
   sendColors: ComposerProps["sendColors"];
   /** The model picker's keyboard state, or null when the composer shows no model. */
@@ -74,8 +71,11 @@ export function ChatComposerArea({
   openChatSettings: (kind: "bot" | "group", id: string) => void;
   setPanel: (panel: Panel) => void;
   setModelFocusRequest: (request: number) => void;
+  /** Scrolls to a request's card. */
+  onOpenAsk: (messageId: string) => void;
 }) {
   const { t } = useLingui();
+  const { activeSnapshot, resolveMemberName: memberName } = view;
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   // A bot that moves this person between its shared and private chats leaves each its own draft.
   const draftKey = inGroup
@@ -98,6 +98,7 @@ export function ChatComposerArea({
           <Trans>Teaching in progress. Stop teaching before sending a new message.</Trans>
         </div>
       ) : null}
+      <PendingAsks requests={view.pendingAsks} onOpen={onOpenAsk} />
       <Composer
         key={draftKey}
         draftKey={draftKey}
@@ -115,7 +116,7 @@ export function ChatComposerArea({
           ) : undefined
         }
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}
-        running={running}
+        running={view.composerRunning}
         disabled={recordingSkill}
         pendingAttachments={composer.activePendingAttachments}
         attachmentNotice={composer.attachmentNotice}

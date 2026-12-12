@@ -769,11 +769,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             groupId={groupId}
             active={active}
             activeGroup={activeGroup}
-            activeSnapshot={activeSnapshot}
+            view={view}
             meId={userId}
-            memberName={view.resolveMemberName}
             recordingSkill={Boolean(recordingSkill)}
-            running={composerRunning}
             enterToSend={enterToSend}
             sendColors={userBubble}
             modelPicker={chatPreferences.composerModelPicker ? modelShortcuts.pickerProps : null}
@@ -790,6 +788,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             openChatSettings={openChatSettings}
             setPanel={setPanel}
             setModelFocusRequest={setModelFocusRequest}
+            onOpenAsk={jumpToReplyMessage}
           />
         }
       >
