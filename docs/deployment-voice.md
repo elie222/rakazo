@@ -151,7 +151,9 @@ transcription. Configure each operation's price independently.
 
 Open **Settings → Voice**, turn on **Live calls on this device**, then call a bot from its chat
 in an HTTPS browser with microphone access. WebRTC carries continuous audio between that browser
-and OpenAI. Rakazo exchanges the SDP offer on the server and keeps the authenticated control
+and OpenAI. Live opens with a brief greeting using the account's first name, with a generic
+greeting when no display name is available.
+Rakazo exchanges the SDP offer on the server and keeps the authenticated control
 connection there. The browser receives an SDP answer and transcript events. OpenAI session
 storage is disabled. Rakazo saves the transcript in the chat and supplies delegated task results
 to the voice model. Operator accounting uses the final provider-reported seconds. A lost

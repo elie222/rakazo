@@ -29,9 +29,19 @@ import {
   voiceProviderFor,
   withVoiceConnection,
 } from "./voice.js";
-import { conversationFeedback, conversationInstructions } from "./voice-conversation.prompt.js";
+import {
+  conversationFeedback,
+  conversationGreeting,
+  conversationInstructions,
+} from "./voice-conversation.prompt.js";
 
-type CallInput = { botId: string; expectedThreadId: string; model: string; offerSdp: string };
+type CallInput = {
+  botId: string;
+  expectedThreadId: string;
+  model: string;
+  offerSdp: string;
+  greeting?: boolean;
+};
 type Send = (actor: Actor, input: Parameters<typeof sendAsUser>[2]) => Promise<{ runId: string }>;
 type Caller = { actor: Actor; signal?: AbortSignal; stillAuthorized?: () => Promise<boolean> };
 
@@ -78,6 +88,17 @@ export async function* converseWithBot(
     throw new ORPCError("UNAUTHORIZED");
   const provider = await voiceProviderFor(deps, voice.cred.provider);
   if (!provider.converse) throw new ORPCError("BAD_REQUEST");
+  const greeting =
+    input.greeting === false
+      ? undefined
+      : conversationGreeting(
+          (
+            await deps.prisma.user.findUnique({
+              where: { id: actor.userId },
+              select: { name: true },
+            })
+          )?.name,
+        );
   const price = voice.deployment ? deps.env.deploymentVoice?.pricing.conversation : undefined;
   if (voice.deployment && price?.model !== input.model) throw new ORPCError("FORBIDDEN");
   const callId = randomUUID();
@@ -105,6 +126,7 @@ export async function* converseWithBot(
           voiceId: target.bot.voiceId || voice.cred.voiceId,
           offerSdp: input.offerSdp,
           instructions: conversationInstructions,
+          greeting,
         },
         voiceContext(actor, signal),
       ).catch((error: unknown) => {

@@ -21,6 +21,7 @@ import { resolveThreadTarget, sendThreadMessage } from "../threads/thread-target
 import { deploymentVoiceFromEnv } from "../voice/deployment-config.js";
 import * as voice from "./voice.js";
 import { converseWithBot } from "./voice-conversation.js";
+import { conversationGreeting } from "./voice-conversation.prompt.js";
 
 describe.skipIf(!process.env.VERIFY_DATABASE || !process.env.DATABASE_URL)(
   "operator-funded live call",
@@ -108,6 +109,69 @@ describe.skipIf(!process.env.VERIFY_DATABASE || !process.env.DATABASE_URL)(
       });
       expect(open).not.toHaveBeenCalled();
     });
+
+    it.each([
+      { name: "Riley Example", greeting: undefined },
+      { name: "", greeting: true },
+      { name: "voice@example.test", greeting: true },
+      { name: "Riley Example", greeting: false },
+    ])(
+      "opens with the account greeting for $name (enabled: $greeting)",
+      async ({ name, greeting }) => {
+        await runAsTenant(actor, async () => {
+          await db.prisma.aiDataConsent.upsert({
+            where: {
+              userId_spaceId_recipientKey: {
+                userId: actor.userId,
+                spaceId: actor.spaceId,
+                recipientKey: recipient.key,
+              },
+            },
+            create: {
+              userId: actor.userId,
+              spaceId: actor.spaceId,
+              recipientKey: recipient.key,
+              version: AI_DISCLOSURE_VERSION,
+            },
+            update: { version: AI_DISCLOSURE_VERSION },
+          });
+          await db.prisma.user.update({ where: { id: actor.userId }, data: { name } });
+          const session: VoiceConversation = {
+            sessionId: "greeting",
+            answerSdp: "answer",
+            close: vi.fn(async () => {}),
+            finalSeconds: () => 1,
+            respond: vi.fn(),
+            events: (async function* () {
+              yield { type: "closed" } as const;
+            })(),
+          };
+          const converse = vi.fn(async () => session);
+          vi.spyOn(voice, "voiceProviderFor").mockResolvedValue(
+            Object.assign(createVoiceProvider("openai"), { converse }),
+          );
+          const send = vi.fn();
+          for await (const _event of converseWithBot(
+            deps,
+            { actor },
+            { ...input(), greeting },
+            send,
+          )) {
+          }
+          expect(converse).toHaveBeenCalledWith(
+            expect.objectContaining({
+              greeting: greeting === false ? undefined : conversationGreeting(name),
+            }),
+            expect.anything(),
+          );
+          expect(send).not.toHaveBeenCalled();
+          await db.prisma.aiDataConsent.deleteMany({ where: { userId: actor.userId } });
+          await asSystem(db.prisma).speechCost.deleteMany({
+            where: { userId: actor.userId, providerRequestId: session.sessionId },
+          });
+        });
+      },
+    );
 
     it("keeps media live during work, steers only the call's run, and persists the transcript and final usage", async () => {
       const onStop = deferred();
