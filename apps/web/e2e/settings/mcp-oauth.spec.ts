@@ -433,7 +433,7 @@ test("adds a custom MCP server and signs it in with OAuth", async ({ page }, tes
   await captureScreenshot(page, testInfo, "mcp-custom-oauth-connected");
 });
 
-test("sends a custom MCP server without client registration to its settings", async ({
+test("takes an OAuth client in the row of a custom MCP server that cannot register one", async ({
   page,
 }, testInfo) => {
   const stamp = Date.now();
@@ -482,6 +482,13 @@ test("sends a custom MCP server without client registration to its settings", as
       body: JSON.stringify({ json: created }),
     });
   });
+  await page.context().route("**/rpc/mcp/servers/update", async (route) => {
+    servers[0] = { ...servers[0], oauthClientId: "test-client" } as McpServer;
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ json: servers[0] }),
+    });
+  });
   await page.context().route("**/rpc/mcp/oauth/begin", async (route) => {
     servers[0] = {
       ...servers[0],
@@ -516,6 +523,17 @@ test("sends a custom MCP server without client registration to its settings", as
     page.getByRole("alert").filter({ hasText: "Add one in Manage MCP servers" }),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "mcp-custom-oauth-client-required");
+
+  await server.getByRole("button", { name: "Add client", exact: true }).click();
+  await expect(server.getByLabel("Redirect URI", { exact: true })).toHaveValue(
+    /\/mcp\/oauth\/callback$/,
+  );
+  await captureScreenshot(page, testInfo, "mcp-custom-oauth-add-client");
+  await server.getByLabel("Client ID", { exact: true }).fill("test-client");
+  await server.getByRole("button", { name: "Save and sign in", exact: true }).click();
+  // The client is saved by now, and the form stays to say that sign-in failed.
+  await expect(server.getByRole("alert")).toBeVisible();
+  await expect(server.getByLabel("Client ID", { exact: true })).toHaveValue("test-client");
 });
 
 test("asks for a client ID when the MCP server cannot register one", async ({ page }, testInfo) => {
