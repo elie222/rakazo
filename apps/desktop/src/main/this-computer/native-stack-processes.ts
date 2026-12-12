@@ -113,6 +113,7 @@ export class Service {
     timeoutMs: number,
     signal: AbortSignal,
   ): Promise<void> {
+    if (signal.aborted) return Promise.reject(new Error("aborted"));
     return new Promise((resolve, reject) => {
       const done = (error?: Error) => {
         clearTimeout(timer);

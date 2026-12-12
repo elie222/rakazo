@@ -22,7 +22,7 @@ import {
   postgresAnswers,
 } from "./native-stack.js";
 import type { SpawnProcess } from "./native-stack-processes.js";
-import { restartDelay } from "./native-stack-processes.js";
+import { restartDelay, Service } from "./native-stack-processes.js";
 
 const TEMPLATE = `POSTGRES_USER=rakazo
 POSTGRES_PASSWORD=
@@ -922,5 +922,41 @@ describe("postgresAnswers", () => {
     const { server, port } = await listen((socket) => socket.resetAndDestroy());
     await expect(postgresAnswers(port, new AbortController().signal)).rejects.toThrow();
     server.close();
+  });
+});
+
+describe("Service.waitForLine", () => {
+  it("rejects immediately when the abort signal is already aborted", async () => {
+    const logDir = path.join(stackDir, "logs");
+    const runDir = path.join(stackDir, "run");
+    await mkdir(logDir, { recursive: true });
+    await mkdir(runDir, { recursive: true });
+    const child = new FakeChild(1234, [], {});
+    const service = new Service(
+      {
+        name: "postgres",
+        command: "postgres",
+        args: [],
+        cwd: stackDir,
+        env: {},
+        stopSignal: "SIGINT",
+      },
+      {
+        spawn: () => child as unknown as ChildProcess,
+        logDir,
+        runDir,
+        onCrash: () => false,
+      },
+    );
+    service.start();
+    try {
+      const controller = new AbortController();
+      controller.abort();
+      await expect(service.waitForLine(() => true, 120_000, controller.signal)).rejects.toThrow(
+        "aborted",
+      );
+    } finally {
+      await service.stop();
+    }
   });
 });
