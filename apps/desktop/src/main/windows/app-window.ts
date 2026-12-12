@@ -43,6 +43,7 @@ import {
   isRendererAssetMiss,
 } from "./renderer-assets.js";
 import { installRendererRecovery } from "./renderer-recovery.js";
+import { SSO_BROWSER_ARGUMENT, ssoBrowserSupported } from "./sso-browser-support.js";
 import {
   mcpOAuthPartition,
   mcpOAuthPopupServerId,
@@ -371,6 +372,11 @@ export function createWindow(
   // A window being replaced may have moved within the save delay; record it so this one opens there.
   if (desktop.mainWindow && !desktop.mainWindow.isDestroyed()) saveWindowBounds(desktop.mainWindow);
   const saved = savedWindowBounds();
+  // What the preload offers depends on where the app runs, so main says so when it starts the window.
+  const additionalArguments = [
+    ...(pageAppsSupported() ? [PAGE_APPS_ARGUMENT] : []),
+    ...(ssoBrowserSupported() ? [SSO_BROWSER_ARGUMENT] : []),
+  ];
   const win = new BrowserWindow({
     ...browserWindowOptions(process.platform, screen.getPrimaryDisplay().workAreaSize),
     backgroundColor: appWindowBackground(lastPaintedBackground(), nativeTheme.shouldUseDarkColors),
@@ -394,7 +400,7 @@ export function createWindow(
       // seen them run a few times, so the launch right after an update is fast too.
       v8CacheOptions: "bypassHeatCheck",
       ...(partition === null ? {} : { partition }),
-      ...(pageAppsSupported() ? { additionalArguments: [PAGE_APPS_ARGUMENT] } : {}),
+      ...(additionalArguments.length > 0 ? { additionalArguments } : {}),
     },
   });
   if (saved?.maximized === true && !saved.fullScreen) win.maximize();
@@ -588,7 +594,7 @@ export async function probeDocument(url: string): Promise<ServerUnavailable | nu
  * failures, renderer crashes during load, HTTP 4xx/5xx main-frame responses, and
  * shells that never mount application content.
  */
-function loadAppUrl(
+export function loadAppUrl(
   win: BrowserWindow,
   url: string,
   waitForMount = true,
@@ -604,69 +610,77 @@ function loadAppUrl(
   });
 
   return new Promise<AppDocumentState>((resolve, reject) => {
-    let settled = false;
+    let loadSettled = false;
+    let done = false;
+    const finish = (outcome: { state: AppDocumentState } | { error: Error }) => {
+      if (done) return;
+      done = true;
+      loadSettled = true;
+      contents.removeListener("did-fail-load", onFail);
+      contents.removeListener("render-process-gone", onGone);
+      targetSession.webRequest.onCompleted(null);
+      if ("error" in outcome) reject(outcome.error);
+      else resolve(outcome.state);
+    };
     const settle = (error?: Error) => {
-      if (settled) return;
-      settled = true;
+      if (loadSettled || done) return;
+      loadSettled = true;
       contents.removeListener("did-fail-load", onFail);
       // Keep render-process-gone until document readiness finishes so a crash
       // during mount still fails the switch.
       targetSession.webRequest.onCompleted(null);
       if (error) {
-        contents.removeListener("render-process-gone", onGone);
-        reject(error);
+        finish({ error });
         return;
       }
       if (mainStatus !== undefined && mainStatus >= 400) {
-        contents.removeListener("render-process-gone", onGone);
-        reject(
-          withDetail(
+        finish({
+          error: withDetail(
             new ServerUnavailable(`The server answered with HTTP ${mainStatus}.`),
             t("The server answered with HTTP {status}.", { status: mainStatus }),
           ),
-        );
+        });
         return;
       }
       if (!waitForMount) {
-        contents.removeListener("render-process-gone", onGone);
         if (contents.isDestroyed()) {
-          reject(
-            withDetail(
+          finish({
+            error: withDetail(
               new Error("The window closed before the app loaded."),
               t("The window closed before the app loaded."),
             ),
-          );
+          });
           return;
         }
         if (contents.isCrashed()) {
-          reject(
-            withDetail(
+          finish({
+            error: withDetail(
               new Error("Renderer stopped after load."),
               t("Renderer stopped after load."),
             ),
-          );
+          });
           return;
         }
-        resolve("ready");
+        finish({ state: "ready" });
         return;
       }
       void waitForMountedAppDocument(contents, APP_MOUNT_TIMEOUT_MS)
         .then((state) => {
-          contents.removeListener("render-process-gone", onGone);
           if (contents.isCrashed()) {
-            reject(
-              withDetail(
+            finish({
+              error: withDetail(
                 new Error("Renderer stopped after load."),
                 t("Renderer stopped after load."),
               ),
-            );
+            });
             return;
           }
-          resolve(state);
+          finish({ state });
         })
         .catch((inspectError: unknown) => {
-          contents.removeListener("render-process-gone", onGone);
-          reject(inspectError instanceof Error ? inspectError : new Error(String(inspectError)));
+          finish({
+            error: inspectError instanceof Error ? inspectError : new Error(String(inspectError)),
+          });
         });
     };
 
@@ -685,12 +699,12 @@ function loadAppUrl(
       );
     };
     const onGone = (_event: Electron.Event, details: Electron.RenderProcessGoneDetails) => {
-      settle(
-        withDetail(
+      finish({
+        error: withDetail(
           new Error(`Renderer stopped (${details.reason}).`),
           t("Renderer stopped ({reason}).", { reason: details.reason }),
         ),
-      );
+      });
     };
 
     contents.on("did-fail-load", onFail);

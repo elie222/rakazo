@@ -1,7 +1,13 @@
 import type { App, BrowserWindow } from "electron";
 import { desktop } from "../desktop-state.js";
-import type { ParsedDeepLink } from "./deep-link.js";
-import { extractDeepLinkFromArgv, navigateWindowToDeepLink, parseDeepLink } from "./deep-link.js";
+import type { ParsedDeepLink, ParsedSsoLink } from "./deep-link.js";
+import {
+  extractDeepLinkFromArgv,
+  extractSsoLinkFromArgv,
+  navigateWindowToDeepLink,
+  parseDeepLink,
+  parseSsoLink,
+} from "./deep-link.js";
 
 /** The window a duplicate launch raises: setup while onboarding, main after. */
 export function secondInstanceWindow(
@@ -25,14 +31,24 @@ export function registerDeepLinkHandlers(
     initialArgv,
     isOpening,
     reopen,
+    onSsoLink,
   }: {
     initialArgv: readonly string[];
     isOpening: () => boolean;
     reopen: () => void;
+    /** A sign-in the browser finished. Only an attempt already waiting for it takes it. */
+    onSsoLink: (link: ParsedSsoLink) => void;
   },
 ) {
   let pending = extractDeepLinkFromArgv(initialArgv);
   let startupReady = false;
+
+  // The browser was in front; nothing of the link waits for a window, so the handover is immediate.
+  function returnSso(link: ParsedSsoLink) {
+    if (desktop.quitting) return;
+    revealWindow();
+    onSsoLink(link);
+  }
 
   function applyPending() {
     if (pending === null || !startupReady || desktop.quitting || isOpening()) return;
@@ -58,8 +74,18 @@ export function registerDeepLinkHandlers(
     applyPending();
   }
 
-  app.on("second-instance", (_event, argv) => receive(extractDeepLinkFromArgv(argv)));
+  app.on("second-instance", (_event, argv) => {
+    const sso = extractSsoLinkFromArgv(argv);
+    if (sso !== null) returnSso(sso);
+    else receive(extractDeepLinkFromArgv(argv));
+  });
   app.on("open-url", (event, url) => {
+    const sso = parseSsoLink(url);
+    if (sso !== null) {
+      event.preventDefault();
+      returnSso(sso);
+      return;
+    }
     const link = parseDeepLink(url);
     if (link === null) return;
     event.preventDefault();

@@ -712,6 +712,22 @@ describe("graphical computer spec", () => {
     for (const target of targets) expect(created).toContain(target);
   });
 
+  it("turns off browser sign-in only in Chromium's policy directory", () => {
+    const root = path.resolve(import.meta.dirname, "../../computer");
+    const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
+    // Google Chrome reads /etc/opt/chrome and keeps browser sign-in and sync.
+    const targets = [...dockerfile.matchAll(/COPY --chmod=644 chromium-policy\.json (\S+)/g)].map(
+      (match) => match[1],
+    );
+    expect(targets).toEqual(["/etc/chromium/policies/managed/rakazo-chromium.json"]);
+    expect(JSON.parse(readFileSync(path.join(root, "chromium-policy.json"), "utf8"))).toEqual({
+      BrowserSignin: 0,
+    });
+    expect(
+      JSON.parse(readFileSync(path.join(root, "browser-policy.json"), "utf8")),
+    ).not.toHaveProperty("BrowserSignin");
+  });
+
   it.skipIf(process.platform === "win32")(
     "fetches Google's signing key only for a Google Chrome build on amd64",
     () => {
@@ -780,16 +796,18 @@ describe("graphical computer spec", () => {
         const arm = build("chrome", "arm64");
         expect(arm).toMatchObject({ status: 1, calls: [] });
         expect(arm.stderr).toMatch(/amd64 only/);
-        expect(build("chrome", "amd64")).toMatchObject({
-          status: 7,
-          calls: [
-            "apt-security",
-            "apt-get update",
-            "apt-get upgrade -y --no-install-recommends",
-            "apt-get install -y --no-install-recommends ca-certificates curl gnupg",
-            "curl",
-          ],
-        });
+        const chromeCalls = [
+          "apt-security",
+          "apt-get update",
+          "apt-get upgrade -y --no-install-recommends",
+          "apt-get install -y --no-install-recommends ca-certificates curl gnupg",
+          "curl",
+        ];
+        expect(build("chrome", "amd64")).toMatchObject({ status: 7, calls: chromeCalls });
+        // The default picks Chrome on amd64 and falls back to Chromium where Google has no Chrome.
+        expect(build("auto", "amd64")).toMatchObject({ status: 7, calls: chromeCalls });
+        expect(build("auto", "arm64")).toMatchObject({ status: 0, calls: [] });
+        expect(readFileSync(keyring, "utf8")).toBe("");
       } finally {
         rmSync(temp, { recursive: true, force: true });
       }

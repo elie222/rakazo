@@ -16,6 +16,10 @@ const calls = vi.hoisted(() => ({
     sessionId: "session",
     authorizationUrl: "https://identity.example.test/authorize",
   })),
+  mcpConnect: vi.fn(async () => ({
+    server: { id: "server-1" },
+    signIn: { status: "already_connected" as const },
+  })),
   approve: vi.fn(async () => ({ ok: true })),
   choose: vi.fn(),
   dismissFocus: vi.fn(),
@@ -33,7 +37,11 @@ vi.mock("../../../lib/query/rpc", () => {
       choose: calls.choose,
       dismissFocus: calls.dismissFocus,
     },
-    mcp: { oauth: { begin: calls.oauthBegin }, assignments: { approve: calls.approve } },
+    mcp: {
+      oauth: { begin: calls.oauthBegin },
+      servers: { connect: calls.mcpConnect },
+      assignments: { approve: calls.approve },
+    },
   };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
 });
@@ -229,6 +237,63 @@ it.each([
       ),
     );
     expect(host.querySelector("span.grid")?.textContent).toBe(initial);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("lets the user enter a URL for an editable-URL MCP preset card such as T3 Code", async () => {
+  calls.mcpConnect.mockClear();
+  calls.mark.mockClear();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <AppConnectCard
+          botId="bot"
+          threadId="normal-chat"
+          block={{
+            kind: "app_connect",
+            connectorId: "mcp_preset",
+            provider: "t3code",
+            name: "T3 Code",
+            description: "Run coding tasks in your T3 Code environment",
+            logo: null,
+            status: "pending",
+          }}
+        />,
+      ),
+    );
+    const input = host.querySelector<HTMLInputElement>('input[type="url"]');
+    const button = host.querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(input).not.toBeNull();
+    expect(button?.disabled).toBe(true);
+    expect(host.textContent).toContain("Auto");
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(input, "https://env.t3.example/mcp");
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(button?.disabled).toBe(false);
+
+    await act(async () => button?.click());
+    expect(calls.mcpConnect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "T3 Code",
+        endpoint: "https://env.t3.example/mcp",
+        botId: "bot",
+      }),
+    );
+    expect(calls.mark).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connectorId: "mcp_preset",
+        provider: "t3code",
+      }),
+    );
   } finally {
     await act(async () => root.unmount());
     host.remove();

@@ -585,6 +585,7 @@ describe("approval card arguments", () => {
     ["web_fetch", "Web fetch"],
     ["createIssue", "Create issue"],
     ["mcp__tasklog__add_task", "Tasklog add task"],
+    ["installed__srv_fastmail__read_email", "Read email"],
   ])("reads the tool name %s as words", (name, words) => {
     expect(readableToolName(name)).toBe(words);
   });

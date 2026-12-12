@@ -173,6 +173,65 @@ describe("bot context cards", () => {
     expect(container.textContent).toBe("Request failed");
   });
 
+  it.each(["work", "memory"] as const)(
+    "stays quiet when a %s read cannot reach the server",
+    async (section) => {
+      rpc.mockRejectedValue(new TypeError("Network request failed"));
+      await render("bot-a", section);
+      expect(container.textContent).toBe("");
+    },
+  );
+
+  it("keeps cached work visible and quiet when a focus refresh fails", async () => {
+    rpc.mockResolvedValueOnce(work).mockRejectedValueOnce(new TypeError("Network request failed"));
+    await render();
+    expect(container.textContent).toContain("Review draft");
+    await act(async () => {
+      for (const effect of focus.effects) effect();
+    });
+    expect(container.textContent).toContain("Review draft");
+    expect(container.textContent).not.toContain("Network request failed");
+  });
+
+  it("still shows an unreachable error when completing work fails", async () => {
+    rpc.mockImplementation(async (method: string) => {
+      if (method === "scratchpad/update") throw new TypeError("Network request failed");
+      return work;
+    });
+    await render();
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Complete Review draft"]')!.click(),
+    );
+    expect(container.textContent).toContain("Network request failed");
+  });
+
+  it("still reports a non-connectivity memory error when private memory fails unreachable", async () => {
+    rpc.mockImplementation(async (_method: string, input?: { scope?: string }) => {
+      if (input?.scope === "member") throw new TypeError("Network request failed");
+      throw new Error("Permission denied");
+    });
+    await act(async () =>
+      root.render(
+        createElement(BotContextCards, {
+          botId: "bot-a",
+          section: "memory",
+          conversationMode: "private",
+        }),
+      ),
+    );
+    expect(container.textContent).toBe("Permission denied");
+  });
+
+  it("reports a non-connectivity refresh error when the cached work list was empty", async () => {
+    rpc.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("Server fault"));
+    await render();
+    expect(container.textContent).toBe("");
+    await act(async () => {
+      for (const effect of focus.effects) effect();
+    });
+    expect(container.textContent).toBe("Server fault");
+  });
+
   it("hides empty work and placeholder-only memory", async () => {
     rpc.mockImplementation(async (method: string) =>
       method === "scratchpad/list" ? [] : [{ id: "memory-a", path: "MEMORY.md", content: "" }],

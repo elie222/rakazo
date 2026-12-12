@@ -48,7 +48,9 @@ describe("desktop preload bridge", () => {
   );
 
   it("exposes the scoped desktop bridges", async () => {
-    const { invoke, exposeInMainWorld } = runPreload("preload.cjs");
+    const { invoke, exposeInMainWorld } = runPreload("preload.cjs", {}, "linux", [
+      "--rakazo-sso-browser",
+    ]);
 
     expect(exposeInMainWorld).toHaveBeenCalledTimes(1);
     const [globalName, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
@@ -72,6 +74,7 @@ describe("desktop preload bridge", () => {
       "platform",
       "server",
       "settings",
+      "sso",
       "update",
       "window",
     ]);
@@ -106,6 +109,9 @@ describe("desktop preload bridge", () => {
     expect(invoke).toHaveBeenCalledWith("desktop.locale.set", "es-CL");
     await bridge.oauth.open?.("https://provider.example.com/authorize");
     await bridge.oauth.cancel?.("https://provider.example.com/authorize");
+    await bridge.sso?.prepare();
+    await bridge.sso?.open("https://provider.example.com/authorize", "nonce_1");
+    await bridge.sso?.cancel("nonce_1");
     await bridge.monitoring?.enabled();
     await bridge.passkeys?.rpIds();
     await bridge.window.close();
@@ -128,6 +134,9 @@ describe("desktop preload bridge", () => {
       "desktop.locale.set",
       "desktop.oauth.open",
       "desktop.oauth.cancel",
+      "desktop.sso.prepare",
+      "desktop.sso.open",
+      "desktop.sso.cancel",
       "desktop.monitoring.enabled",
       "desktop.passkeys.rpIds",
       "desktop.window.close",
@@ -246,6 +255,23 @@ describe("desktop preload bridge", () => {
     const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
     await bridge.pageApps!.open("app-1");
     expect(invoke).toHaveBeenCalledWith("desktop.pageApps.open", "app-1");
+  });
+
+  it("offers browser single sign-on only to a window main started where rakazo:// returns reach it", async () => {
+    const plain = runPreload("preload.cjs");
+    expect((plain.exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop])[1].sso).toBe(
+      undefined,
+    );
+    const { invoke, exposeInMainWorld } = runPreload("preload.cjs", {}, "linux", [
+      "--rakazo-sso-browser",
+    ]);
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    await bridge.sso!.prepare();
+    await bridge.sso!.open("https://provider.example.com/authorize", "nonce_1");
+    expect(invoke.mock.calls).toEqual([
+      ["desktop.sso.prepare"],
+      ["desktop.sso.open", "https://provider.example.com/authorize", "nonce_1"],
+    ]);
   });
 
   it("bridges macOS system speech without leaking the IPC event", async () => {
