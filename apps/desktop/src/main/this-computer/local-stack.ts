@@ -46,6 +46,15 @@ export function desktopServerEnv(stackEnv: ReadonlyMap<string, string>) {
   };
 }
 
+export function hostConfigIdentity(
+  host: LocalStackDeps["hostComputer"],
+  env: ReadonlyMap<string, string>,
+) {
+  return createHash("sha256")
+    .update(JSON.stringify({ host, server: desktopServerEnv(env) }))
+    .digest("hex");
+}
+
 export async function readStackWebUrl(dir: string, fallback: string): Promise<string> {
   const raw = await readPrivateFile(path.join(dir, STACK_WEB_URL_FILE), 128);
   const match = raw?.match(/^http:\/\/127\.0\.0\.1:(\d{4,5})$/);
@@ -608,7 +617,7 @@ export class LocalStackController extends StackLifecycle {
     if (
       env === null ||
       (await readPrivateFile(path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE), 256)) !==
-        this.hostConfigIdentity(parseStackEnv(env))
+        hostConfigIdentity(this.deps.hostComputer, parseStackEnv(env))
     )
       return false;
     const phoneAccess = await readPhoneAccessConfig(this.deps.stackDir);
@@ -816,7 +825,7 @@ export class LocalStackController extends StackLifecycle {
       if ((await this.deps.probe(this.currentWebUrl, signal, stackToken)) === this.deps.imageTag) {
         await writePrivateFile(
           path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE),
-          this.hostConfigIdentity(this.currentStackEnv),
+          hostConfigIdentity(this.deps.hostComputer, this.currentStackEnv),
         );
         recordAppliedLanBind(
           this.deps.stackDir,
@@ -861,12 +870,6 @@ export class LocalStackController extends StackLifecycle {
       signal,
     );
     return !interrupted(signal, inspected) && inspected.code === 0;
-  }
-
-  private hostConfigIdentity(env: ReadonlyMap<string, string>) {
-    return createHash("sha256")
-      .update(JSON.stringify({ host: this.deps.hostComputer, server: desktopServerEnv(env) }))
-      .digest("hex");
   }
 
   private docker(binary: string, args: string[], timeoutMs: number, signal?: AbortSignal) {
