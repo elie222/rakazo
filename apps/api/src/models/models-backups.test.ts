@@ -12,6 +12,27 @@ import {
 } from "./model-settings.test-support.js";
 
 describe("model catalog offered to pickers", () => {
+  it("keeps the picker available but refuses a role save when the stored key is unavailable", async () => {
+    const { call, prisma, deps, roles } = setup();
+    const ciphertext = "v2:fixture";
+    vi.mocked(prisma.secret.findMany).mockResolvedValue([
+      {
+        id: "secret-one",
+        ciphertext,
+        modelDisplay: adapters.modelDisplay({ kind: "api_key", key: "fixture-key" }, ciphertext),
+      },
+    ] as never);
+    vi.mocked(deps.secrets.load).mockRejectedValue(new SecretStoreUnavailableError());
+    const primary = {
+      provider: availableModel.provider,
+      modelId: availableModel.id,
+      credentialId: "credential-one",
+    };
+    expect((await call("models/forRole", { role: "main" })).response.status).toBe(200);
+    expect((await call("models/setRole", { role: "main", primary })).response.status).toBe(503);
+    expect(roles()).toEqual([]);
+  });
+
   it("leaves out models agents cannot run but keeps one the account saved", async () => {
     const { call, prisma } = setup();
     const saved = "openai/gpt-5.5-pro:batch";

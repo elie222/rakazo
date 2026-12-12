@@ -13,6 +13,7 @@ export async function readModelCredential(
     | "probe"
     | "connection"
     | "run"
+    | "team_chat"
     | "refresh"
     | "deployment"
     | "media"

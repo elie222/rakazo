@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { credentialDigest } from "../secrets/credential-digest.js";
 import type { ModelChoice } from "./model-choice.js";
 import {
   connectedModelChoices,
@@ -241,7 +242,7 @@ const secret = JSON.stringify({
 });
 
 it("upgrades old API keys once, without trusting display settings for runs or after replacement", async () => {
-  const stored = { id: "secret-custom", ciphertext: "first", modelDisplay: null };
+  const stored = { id: "secret-custom", ciphertext: "v2:first", modelDisplay: null };
   const load = vi.fn(async () =>
     serializeModelSecret({ kind: "api_key", key: "fixture-private-key", maxTokens: 500 }),
   );
@@ -260,9 +261,31 @@ it("upgrades old API keys once, without trusting display settings for runs or af
   expect(load).toHaveBeenCalledTimes(1);
   load.mockRejectedValue(new Error("unreadable"));
   expect(await listModelCredentials(deps, scope, { runnable: true })).toEqual([]);
-  stored.ciphertext = "changed";
+  stored.ciphertext = "v2:changed";
   expect(await listModelCredentials(deps, scope)).toMatchObject([{ hasKey: false }]);
   expect(load).toHaveBeenCalledTimes(3);
+  load.mockResolvedValue(
+    serializeModelSecret({ kind: "api_key", key: "replacement", maxTokens: 900 }),
+  );
+  for (let i = 0; i < 2; i++)
+    expect(await listModelCredentials(deps, scope)).toMatchObject([{ maxTokens: 900 }]);
+  expect(load).toHaveBeenCalledTimes(4);
+});
+
+it("reads rotated remote credentials even when their reference has not changed", async () => {
+  const ref = "infisical:v1:example";
+  const key = { kind: "api_key" as const, key: "fixture", maxTokens: 500 };
+  expect(modelDisplay(key, ref)).toBeUndefined();
+  const stored = {
+    id: "secret-custom",
+    ciphertext: ref,
+    modelDisplay: { kind: "api_key", hasKey: true, maxTokens: 500, version: credentialDigest(ref) },
+  };
+  const load = vi.fn(async () => serializeModelSecret({ ...key, maxTokens: 900 }));
+  const deps = customServer(load, "anthropic", stored);
+  expect(await listModelCredentials(deps, scope)).toMatchObject([{ maxTokens: 900 }]);
+  load.mockRejectedValue(new Error("removed"));
+  expect(await listModelCredentials(deps, scope)).toMatchObject([{ hasKey: false }]);
 });
 
 it("retains hosted endpoint header names without keys, header values or arbitrary URLs", async () => {
@@ -273,16 +296,16 @@ it("retains hosted endpoint header names without keys, header values or arbitrar
     headers: { "X-Account": "fixture-private-value" },
     enabledModelIds: ["local-llama"],
   };
-  const display = modelDisplay(hosted, "fake");
+  const display = modelDisplay(hosted, "v2:fake");
   expect(display).toMatchObject({ hasKey: true, headerNames: ["X-Account"] });
   expect(JSON.stringify(display)).not.toContain("fixture-private");
   expect(
-    modelDisplay({ ...hosted, baseUrl: "https://example.test/private" }, "fake"),
+    modelDisplay({ ...hosted, baseUrl: "https://example.test/private" }, "v2:fake"),
   ).toBeUndefined();
   const load = vi.fn(async () => serializeModelSecret(hosted));
   const deps = customServer(load, "openai-compatible", {
     id: "secret-custom",
-    ciphertext: "fake",
+    ciphertext: "v2:fake",
     modelDisplay: display,
   });
   expect(await listModelCredentials(deps, scope)).toEqual(

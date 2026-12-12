@@ -2,6 +2,7 @@ import { ModelCredentialSchema, ModelSettingsSchema } from "@rakazo/contracts";
 import { readJsonColumn } from "@rakazo/db";
 import * as z from "zod";
 import { credentialDigest } from "../secrets/credential-digest.js";
+import { isSealedSecret } from "../secrets/secrets.js";
 import { compatibleEndpointPreset } from "./endpoints/openai-compatible-url.js";
 import type { StoredModelSecret } from "./model-secret.js";
 
@@ -44,6 +45,8 @@ export function modelDisplay(
   secret: StoredModelSecret,
   ciphertext: string,
 ): ModelDisplay | undefined {
+  // A remote reference can keep its identity when the value rotates.
+  if (!isSealedSecret(ciphertext)) return undefined;
   if (secret.kind === "api_key")
     return displaySchema.parse({
       ...secret,
@@ -65,7 +68,7 @@ export function modelDisplay(
 }
 
 export function readModelDisplay(row: { id: string; ciphertext: string; modelDisplay: unknown }) {
-  if (!row.modelDisplay) return null;
+  if (!row.modelDisplay || !isSealedSecret(row.ciphertext)) return null;
   const display = readJsonColumn(
     displaySchema.nullable(),
     row.modelDisplay,

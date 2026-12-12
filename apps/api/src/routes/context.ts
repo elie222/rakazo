@@ -193,13 +193,20 @@ export function createRouterContext(deps: RouterDeps) {
   });
   // The scripted fixture only exists to drive the scripted runtime; a real runtime
   // cannot execute it, so it stays out of the user-facing catalog otherwise.
-  const chatCatalog = async (actor: Actor, role: ModelRole = "main", reads?: CatalogReads) => {
-    const catalog = await catalogForSpace(actor, role, reads);
+  type CatalogMode = "display" | "runnable";
+  const chatCatalog = async (
+    actor: Actor,
+    mode: CatalogMode = "runnable",
+    role: ModelRole = "main",
+    reads?: CatalogReads,
+  ) => {
+    const catalog = await catalogForSpace(actor, mode, role, reads);
     return deps.env.agentRuntime === "scripted" ? [...catalog, scriptedCatalogEntry] : catalog;
   };
   const catalogForSpace = async (
     actor: Actor,
-    role: ModelRole = "main",
+    mode: CatalogMode,
+    role: ModelRole,
     reads: CatalogReads = new Map(),
   ) => {
     const auth = await modelCredentialAuthKindsForSpace(
@@ -207,7 +214,7 @@ export function createRouterContext(deps: RouterDeps) {
       deps.secrets,
       actor,
       deps.billing?.modelCreditsEnabled ? deps.env.defaultProvider : undefined,
-      "display",
+      mode,
     );
     const configured = deps.billing?.modelCreditsEnabled
       ? (modelCreditOfferings()?.offerings ?? [])
@@ -499,9 +506,10 @@ export function createRouterContext(deps: RouterDeps) {
   const modelRoleCatalog = async (
     actor: Actor,
     role: ModelRole,
+    mode: CatalogMode,
     reads?: CatalogReads,
   ): Promise<ModelCatalogEntry[]> => {
-    const catalog = await chatCatalog(actor, role, reads);
+    const catalog = await chatCatalog(actor, mode, role, reads);
     return withServingConnections(
       actor,
       catalog.filter((entry) => modelSupportsRole(entry, role)),
@@ -565,7 +573,7 @@ export function createRouterContext(deps: RouterDeps) {
     options: { allowCli?: boolean } = {},
   ): Promise<void> => {
     if (choices.length === 0) return;
-    const catalog = await modelRoleCatalog(actor, role, reads);
+    const catalog = await modelRoleCatalog(actor, role, "runnable", reads);
     for (const choice of choices) {
       assertModelProviderAllowed(choice.provider);
       const isPersonalCli = connectablePersonalCli(choice.provider) !== undefined;

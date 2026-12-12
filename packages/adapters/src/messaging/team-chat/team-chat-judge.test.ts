@@ -390,8 +390,14 @@ describe("team chat engagement judge", () => {
           thinkingLevel: "high",
         },
       });
-      expect(sink.events).toHaveLength(1);
+      expect(sink.events).toHaveLength(2);
       expect(sink.events[0]).toMatchObject({
+        message: "model.credential.read",
+        "model.record_id": "secret-fixture",
+        "model.read_purpose": "team_chat",
+        "model.read_success": true,
+      });
+      expect(sink.events[1]).toMatchObject({
         level: "error",
         message: "team chat engagement judge failed",
         error: { message: "upstream echoed [redacted] [redacted] us" },

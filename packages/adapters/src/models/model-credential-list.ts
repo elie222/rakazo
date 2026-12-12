@@ -109,8 +109,8 @@ export async function listModelCredentials(
         if (error instanceof SecretStoreUnavailableError) throw error;
         return unreadable;
       }
-      // Upgrade existing connections on their first settings read. A concurrent save wins.
-      if (!runnable && secret.modelDisplay === null) {
+      // Repair missing or stale settings after a successful read. A concurrent save wins.
+      if (!runnable) {
         const metadata = modelDisplay(parsed, secret.ciphertext);
         if (metadata)
           await bestEffort(

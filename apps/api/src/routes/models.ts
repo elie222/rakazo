@@ -118,9 +118,15 @@ export function modelsRoutes(ctx: RouterContext) {
     deploymentDefault,
     withImageInput,
     modelRoleCatalog,
-    validateRoleChoices,
     authed,
   } = ctx;
+  const validateRoleChoices: RouterContext["validateRoleChoices"] = async (...args) => {
+    try {
+      await ctx.validateRoleChoices(...args);
+    } catch (error) {
+      throw secretStoreOutage(error);
+    }
+  };
   const saveSignIn =
     (actor: Actor): PiOAuthPersist<ModelCredential> =>
     async (login) => {
@@ -180,7 +186,7 @@ export function modelsRoutes(ctx: RouterContext) {
     models: {
       organizationConnections: organizationModelConnectionRoutes(ctx),
       list: authed.models.list.handler(async ({ context }) =>
-        withServingConnections(context.actor, await chatCatalog(context.actor)),
+        withServingConnections(context.actor, await chatCatalog(context.actor, "display")),
       ),
       credentials: authed.models.credentials.handler(async ({ context }) => {
         try {
@@ -194,7 +200,7 @@ export function modelsRoutes(ctx: RouterContext) {
         }
       }),
       forRole: authed.models.forRole.handler(async ({ context, input }) =>
-        modelRoleCatalog(context.actor, input.role),
+        modelRoleCatalog(context.actor, input.role, "display"),
       ),
       role: authed.models.role.handler(async ({ context, input }) => {
         if (input.expectedUserId && input.expectedUserId !== context.actor.userId)
