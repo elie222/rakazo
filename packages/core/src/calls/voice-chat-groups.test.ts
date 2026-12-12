@@ -367,3 +367,107 @@ describe("voiceChatDuration", () => {
     expect(group?.kind === "voiceChat" && voiceChatDuration(group)).toBe(83);
   });
 });
+
+describe("groupVoiceChats with input cards", () => {
+  const call = () => {
+    const asked = message({ role: "user", callId: "call-1", runId: "run-1" });
+    const reply = message({
+      role: "bot",
+      runId: "run-1",
+      blocks: [{ kind: "text", text: "Alright, here's something longer." }],
+    });
+    const marker = message({
+      role: "bot",
+      callId: "call-1",
+      blocks: [{ kind: "voice_call", callId: "call-1", title: "Testing", farewell: "" }],
+    });
+    return { asked, reply, marker };
+  };
+  const shape = (items: ReturnType<typeof groupVoiceChats>) =>
+    items.map((item) =>
+      item.kind === "voiceChat"
+        ? ["voiceChat", item.messages.map((m) => m.id)]
+        : ["message", item.message.id],
+    );
+
+  it("shows a pending approval on the call's run as its own message", () => {
+    const { asked, reply, marker } = call();
+    const approval = message({
+      role: "bot",
+      runId: "run-1",
+      blocks: [
+        {
+          kind: "ask",
+          text: "Allow Remember?",
+          status: "pending",
+          actions: [
+            { id: "allow", label: "Allow once" },
+            { id: "always", label: "Always allow this tool" },
+            { id: "deny", label: "Deny" },
+          ],
+          approvalEffectId: "effect-1",
+        },
+      ],
+    });
+    expect(shape(groupVoiceChats([asked, reply, approval, marker]))).toEqual([
+      ["voiceChat", [asked.id, reply.id]],
+      ["message", approval.id],
+      ["voiceChat", [marker.id]],
+    ]);
+  });
+
+  it("shows a pending MCP approval and a pending tool question as their own messages", () => {
+    const { asked, reply, marker } = call();
+    const mcp = message({
+      role: "bot",
+      runId: "run-1",
+      blocks: [
+        { kind: "mcp_approval", serverName: "s", toolName: "t", status: "pending" } as never,
+      ],
+    });
+    const question = message({
+      role: "bot",
+      runId: "run-1",
+      blocks: [{ kind: "tool_question", status: "pending" } as never],
+    });
+    const items = shape(groupVoiceChats([asked, reply, mcp, question, marker]));
+    expect(items.slice(1, 3)).toEqual([
+      ["message", mcp.id],
+      ["message", question.id],
+    ]);
+  });
+
+  it("keeps an answered ask inside the call", () => {
+    const { asked, reply, marker } = call();
+    const answered = message({
+      role: "bot",
+      runId: "run-1",
+      blocks: [{ kind: "ask", text: "Allow Remember?", status: "answered", answer: "allow" }],
+    });
+    expect(shape(groupVoiceChats([asked, reply, answered, marker]))).toEqual([
+      ["voiceChat", [asked.id, reply.id, answered.id, marker.id]],
+    ]);
+  });
+
+  it("leaves ordinary call messages grouped as before", () => {
+    const { asked, reply, marker } = call();
+    expect(shape(groupVoiceChats([asked, reply, marker]))).toEqual([
+      ["voiceChat", [asked.id, reply.id, marker.id]],
+    ]);
+  });
+
+  it("keeps a plain question ask inside the call, where it is spoken and answered by voice", () => {
+    const { asked, reply, marker } = call();
+    const question = message({
+      role: "bot",
+      runId: "run-1",
+      blocks: [
+        { kind: "text", text: "The build is green." },
+        { kind: "ask", text: "Should I deploy it?", status: "pending" },
+      ],
+    });
+    expect(shape(groupVoiceChats([asked, reply, question, marker]))).toEqual([
+      ["voiceChat", [asked.id, reply.id, question.id, marker.id]],
+    ]);
+  });
+});

@@ -1,5 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { sliceWellFormed } from "../primitives/utf8.js";
+import { isApprovalAskBlock } from "../runs/action-approval.js";
 import { speechFromBlocks } from "./speech-text.js";
 
 /** The fields grouping reads; web `ThreadMessage` and mobile `MobileMessage` both satisfy it. */
@@ -44,6 +45,13 @@ export function groupVoiceChats<T extends VoiceChatMessage>(messages: T[]): Thre
   let openRunIds = new Set<string>();
   const segments = new Map<string, number>();
   for (const message of messages) {
+    // A card the person must answer is rendered only as its own message, never as a line
+    // of a call card, so it ends the open group and stands alone.
+    if (holdsPendingInputCard(message)) {
+      open = undefined;
+      items.push({ kind: "message", message });
+      continue;
+    }
     if (open) {
       const joinsByRun = Boolean(
         message.role === "bot" && message.runId && openRunIds.has(message.runId),
@@ -105,6 +113,20 @@ export function latestSpokenCallReply<T extends VoiceChatMessage>(
     if (message?.role === "bot") return message;
   }
   return undefined;
+}
+
+/**
+ * A bot message carrying an approval ask, MCP approval or tool question still waiting on
+ * the person. A plain question ask stays in the call: it is spoken and answered by voice.
+ */
+function holdsPendingInputCard(message: VoiceChatMessage): boolean {
+  if (message.role !== "bot") return false;
+  return message.blocks.some(
+    (block) =>
+      (block.kind === "ask" && block.status !== "answered" && isApprovalAskBlock(block)) ||
+      (block.kind === "mcp_approval" && (block.status ?? "pending") === "pending") ||
+      (block.kind === "tool_question" && block.status === "pending"),
+  );
 }
 
 function isCallMarker(message: VoiceChatMessage): boolean {
