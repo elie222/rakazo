@@ -52,6 +52,7 @@ export function ComputerCard({
   block,
   botId,
   runId,
+  canRelease = false,
   onOpen,
   accessibilityActions,
   onAccessibilityAction,
@@ -59,6 +60,8 @@ export function ComputerCard({
   block: ComputerBlock;
   botId?: string;
   runId?: string;
+  /** Only the person the bot asked may answer the request. */
+  canRelease?: boolean;
   onOpen?: () => void;
   accessibilityActions?: ViewProps["accessibilityActions"];
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
@@ -72,7 +75,9 @@ export function ComputerCard({
   const image = useComputerPreview(pending && !readOnly && runId ? botId : undefined, runId);
   const label =
     block.state === TAKEOVER_COMPUTER_PENDING_STATE
-      ? t`Needs you`
+      ? canRelease
+        ? t`Needs you`
+        : t`Waiting`
       : block.state === TAKEOVER_COMPUTER_SKIPPED_STATE
         ? t`Skipped`
         : block.state === TAKEOVER_COMPUTER_DONE_STATE
@@ -161,7 +166,7 @@ export function ComputerCard({
           ) : null}
           {canAct && onOpen ? (
             <View style={styles.actions}>
-              {pending && botId && runId ? (
+              {pending && botId && runId && canRelease ? (
                 <>
                   <NativeActionButton
                     label={t`Skip`}
