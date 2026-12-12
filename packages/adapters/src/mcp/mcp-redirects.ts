@@ -73,7 +73,7 @@ function resolveSafeRedirect(
     nextUrl.origin === currentUrl.origin || isSameCanonicalHttpsHost(currentUrl, nextUrl);
   if (!sameSite) {
     throw new ConnectorRedirectError(
-      `Connector redirect to ${nextUrl.origin} is not allowed; configure ${nextUrl.origin}${nextUrl.pathname} explicitly`,
+      `Connector redirect to ${nextUrl.origin} is not allowed; configure the final HTTPS URL explicitly`,
     );
   }
   const nextHeaders = new Headers(request.headers);

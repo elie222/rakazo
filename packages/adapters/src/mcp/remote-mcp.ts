@@ -75,6 +75,9 @@ export { ConnectorRedirectError, limitRemoteMcpPayload };
 export interface RemoteUrlPolicy {
   /** Deployment-owner escape for loopback / LAN / Docker-network endpoints. Default off. */
   allowPrivateEndpoint?: boolean;
+}
+
+interface SafeRemoteFetchPolicy extends RemoteUrlPolicy {
   /** Follow safe redirects (same-origin and HTTPS apex <-> www). Default off. */
   allowSafeRedirects?: boolean | SafeRedirectOptions;
 }
@@ -298,7 +301,7 @@ async function withRemoteMcpClient<T>(
 }
 
 async function remoteMcpConnection(options: RemoteMcpOptions, reusable = false) {
-  const policy: RemoteUrlPolicy = {
+  const policy: SafeRemoteFetchPolicy = {
     allowPrivateEndpoint: options.allowPrivateEndpoint,
     allowSafeRedirects: true,
   };
@@ -672,7 +675,7 @@ function literalAddresses(hostname: string): ResolvedAddress[] | undefined {
 export function createSafeRemoteFetch(
   baseFetch?: typeof globalThis.fetch,
   resolve: ResolveHostname = resolveHostname,
-  policy: RemoteUrlPolicy = {},
+  policy: SafeRemoteFetchPolicy = {},
   /** Called once the destination is checked, just before the request is sent; a throw stops it. */
   beforeSend?: () => void,
   /** The HTTP client's waits for headers and between body chunks; its defaults otherwise. */
