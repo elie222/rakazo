@@ -19,6 +19,7 @@ import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
 import { CompatibleKeyField } from "../model-settings/compatible-key-field";
+import { ModelApiKeyAdvice } from "../model-settings/ModelApiKeyAdvice";
 import type { OnboardingModel } from "./use-onboarding-model";
 
 const CUSTOM_MODEL_OPTION = "__rakazo_custom_model__";
@@ -231,6 +232,10 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
                 />
               </label>
             )
+          ) : null}
+          {acceptsKey &&
+          (apiKey.trim() || (isOpenAiCompatible ? compatibleKeyRequired : !subscriptionSignIn)) ? (
+            <ModelApiKeyAdvice />
           ) : null}
           {isOpenAiCompatible ? <CompatibleModelSelection model={model} /> : null}
           {!isOpenAiCompatible && acceptsKey && modelItems.length ? (

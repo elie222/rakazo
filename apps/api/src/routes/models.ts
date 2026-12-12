@@ -20,6 +20,7 @@ import {
   probeOpenAiCompatibleModels,
   probePersonalCliModels,
   providerCatalogCache,
+  readModelCredential,
   selectDefaultCredentialId,
   serializeModelSecret,
   setMediaModel,
@@ -382,7 +383,12 @@ export function modelsRoutes(ctx: RouterContext) {
                 const ciphertext = ciphertexts.get(credential.secretId);
                 if (!ciphertext) continue;
                 try {
-                  const plaintext = await deps.secrets.load(ciphertext, credential.secretId);
+                  const plaintext = await readModelCredential(
+                    deps.secrets,
+                    ciphertext,
+                    credential.secretId,
+                    "probe",
+                  );
                   const savedKey = storedOpenAiCompatibleProbeKey(input.baseUrl, plaintext);
                   const savedHeaders = storedOpenAiCompatibleProbeHeaders(input.baseUrl, plaintext);
                   if (!savedKey && savedHeaders === undefined) continue;

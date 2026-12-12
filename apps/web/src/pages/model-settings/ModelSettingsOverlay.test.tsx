@@ -2,6 +2,7 @@
 
 import { i18n } from "@lingui/core";
 import { deferred, flush } from "@rakazo/core/test-async";
+import { modelApiKeyAdvice } from "@rakazo/i18n/model-provider";
 import type * as UiWeb from "@rakazo/ui-web";
 import { toast } from "@rakazo/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -1682,9 +1683,14 @@ it("folds the key form behind Or paste an API key once a subscription is signed 
   try {
     await manage();
     expect(view.container.querySelector("#model-api-key")).toBeNull();
+    expect(view.container.textContent).not.toContain(modelApiKeyAdvice());
     await click(buttons(view.container, "Or paste an API key")[0]);
     expect(keyField(view.container)).toBeTruthy();
     expect(buttons(view.container, "Connect API key")).toHaveLength(1);
+    await typeInto(keyField(view.container), "fixture-key");
+    expect(view.container.textContent).toContain(modelApiKeyAdvice());
+    await typeInto(keyField(view.container), "");
+    expect(view.container.textContent).not.toContain(modelApiKeyAdvice());
     expect(view.container.textContent).not.toContain("Replace API key");
   } finally {
     await view.unmount();

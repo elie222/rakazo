@@ -3,7 +3,11 @@ import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { Actor, ModelCredential } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { comparePreferenceOrder, newestModelCredentialOrder } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { modelCredentialDto } from "./model-connect.js";
+import { readModelCredential } from "./model-credential-read.js";
+import type { ModelDisplay } from "./model-display.js";
+import { modelDisplay, readModelDisplay } from "./model-display.js";
 import { modelProviderAllowed, modelProviderAllowlist } from "./model-provider-allowlist.js";
 import { resolveMemberMainModel } from "./model-roles.js";
 import { parseModelSecret } from "./model-secret.js";
@@ -12,8 +16,8 @@ import { parseModelSecret } from "./model-secret.js";
  * The member's model connections, newest first, as every model picker reads them. With
  * `showMainModel`, the connection running the member's main model shows that model, as apps
  * display it. With `runnable`, only connections a run could use are listed: an allowed provider
- * whose secret loads. A secret store outage propagates; otherwise an unreadable secret lists its
- * connection without its secret details.
+ * whose secret loads. Display reads prefer saved settings and only open the credential when
+ * those settings are unavailable.
  */
 export async function listModelCredentials(
   deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
@@ -39,10 +43,10 @@ export async function listModelCredentials(
           userId: actor.userId,
           spaceId: null,
         },
-        select: { id: true, ciphertext: true },
+        select: { id: true, ciphertext: true, modelDisplay: true },
       })
     : [];
-  const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
+  const byId = new Map(secrets.map((secret) => [secret.id, secret]));
   const preferenceRanks = new Map(
     rows
       .flatMap((row) => row.userPreferences)
@@ -58,8 +62,8 @@ export async function listModelCredentials(
         thinkingLevel: preference?.thinkingLevel ?? null,
       };
       const runsMain = main?.credential && main.credential.id === row.id;
-      const dto = (plaintext?: string) => {
-        const listed = modelCredentialDto(own, plaintext);
+      const dto = (source?: string | ModelDisplay) => {
+        const listed = modelCredentialDto(own, source);
         // The connection running the main model shows that model, as apps read it,
         // while its own model stays enabled.
         const shown = runsMain
@@ -70,7 +74,7 @@ export async function listModelCredentials(
                 defaultModel: main.modelId,
                 thinkingLevel: main.thinkingLevel ?? null,
               },
-              plaintext,
+              source,
             )
           : listed;
         return {
@@ -86,16 +90,41 @@ export async function listModelCredentials(
         };
       };
       const unreadable = runnable ? null : dto();
-      const ciphertext = ciphertextById.get(row.secretId);
-      if (!ciphertext) return unreadable;
+      const secret = byId.get(row.secretId);
+      if (!secret?.ciphertext) return unreadable;
+      const display = !runnable && readModelDisplay(secret);
+      if (display) return dto(display);
       let plaintext: string;
+      let parsed: ReturnType<typeof parseModelSecret>;
       try {
-        plaintext = await deps.secretStore.load(ciphertext, row.secretId);
+        plaintext = await readModelCredential(
+          deps.secretStore,
+          secret.ciphertext,
+          row.secretId,
+          runnable ? "selection" : "settings",
+        );
         // A damaged secret leaves only its own connection out.
-        parseModelSecret(plaintext);
+        parsed = parseModelSecret(plaintext);
       } catch (error) {
         if (error instanceof SecretStoreUnavailableError) throw error;
         return unreadable;
+      }
+      // Upgrade existing connections on their first settings read. A concurrent save wins.
+      if (!runnable && secret.modelDisplay === null) {
+        const metadata = modelDisplay(parsed, secret.ciphertext);
+        if (metadata)
+          await bestEffort(
+            "Save model display settings",
+            deps.prisma.secret.updateMany({
+              where: {
+                id: secret.id,
+                userId: actor.userId,
+                spaceId: null,
+                ciphertext: secret.ciphertext,
+              },
+              data: { modelDisplay: metadata },
+            }),
+          );
       }
       return dto(plaintext);
     }),

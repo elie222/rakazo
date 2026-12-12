@@ -16,6 +16,7 @@ import { useId, useState } from "react";
 import { Notice } from "../../components/Notice";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
+import { ModelApiKeyAdvice } from "./ModelApiKeyAdvice";
 
 type Draft = { provider: string; modelId: string; apiKey: string };
 
@@ -129,6 +130,7 @@ export function DeploymentModelSettings() {
                     required={!keySaved}
                     onChange={(event) => set({ apiKey: event.target.value })}
                   />
+                  {!keySaved || draft.apiKey.trim() ? <ModelApiKeyAdvice /> : null}
                 </Field>
                 <Field>
                   <FieldLabel htmlFor={modelId}>

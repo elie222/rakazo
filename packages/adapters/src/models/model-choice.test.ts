@@ -8,7 +8,9 @@ import {
   words,
 } from "./model-choice.js";
 import { listModelCredentials } from "./model-credential-list.js";
+import { modelDisplay } from "./model-display.js";
 import { serializeModelSecret } from "./model-secret.js";
+import { modelCredentialAuthKindsForSpace } from "./model-selection.js";
 
 const choice = (provider: string, providerName: string, id: string, label: string) => ({
   provider,
@@ -196,6 +198,11 @@ describe("resolveModelChoice", () => {
 function customServer(
   load: () => Promise<string> = async () => secret,
   provider = "openai-compatible",
+  stored: { id: string; ciphertext: string; modelDisplay: unknown } = {
+    id: "secret-custom",
+    ciphertext: "fake",
+    modelDisplay: null,
+  },
 ) {
   const credential = {
     id: "cred-custom",
@@ -215,7 +222,11 @@ function customServer(
   };
   const prisma = {
     userModelCredential: { findMany: vi.fn(async () => [credential]) },
-    secret: { findMany: vi.fn(async () => [{ id: "secret-custom", ciphertext: "fake" }]) },
+    secret: {
+      findMany: vi.fn(async () => [stored]),
+      updateMany: async ({ data }: { data: { modelDisplay: unknown } }) =>
+        Object.assign(stored, data),
+    },
   };
   return {
     prisma: prisma as unknown as PrismaClient,
@@ -227,6 +238,57 @@ const secret = JSON.stringify({
   kind: "openai_compatible",
   baseUrl: "http://models.example.test/v1",
   enabledModelIds: ["local-llama", "local-qwen"],
+});
+
+it("upgrades old API keys once, without trusting display settings for runs or after replacement", async () => {
+  const stored = { id: "secret-custom", ciphertext: "first", modelDisplay: null };
+  const load = vi.fn(async () =>
+    serializeModelSecret({ kind: "api_key", key: "fixture-private-key", maxTokens: 500 }),
+  );
+  const deps = customServer(load, "anthropic", stored);
+  const before = await listModelCredentials(deps, scope);
+  expect(stored.modelDisplay).toMatchObject({ hasKey: true, maxTokens: 500 });
+  expect(JSON.stringify(stored)).not.toContain("fixture-private-key");
+  expect(await listModelCredentials(deps, scope)).toEqual(before);
+  await modelCredentialAuthKindsForSpace(
+    deps.prisma,
+    deps.secretStore,
+    scope,
+    undefined,
+    "display",
+  );
+  expect(load).toHaveBeenCalledTimes(1);
+  load.mockRejectedValue(new Error("unreadable"));
+  expect(await listModelCredentials(deps, scope, { runnable: true })).toEqual([]);
+  stored.ciphertext = "changed";
+  expect(await listModelCredentials(deps, scope)).toMatchObject([{ hasKey: false }]);
+  expect(load).toHaveBeenCalledTimes(3);
+});
+
+it("retains hosted endpoint header names without keys, header values or arbitrary URLs", async () => {
+  const hosted = {
+    kind: "openai_compatible" as const,
+    baseUrl: "https://ollama.com/v1",
+    apiKey: "fixture-private-key",
+    headers: { "X-Account": "fixture-private-value" },
+    enabledModelIds: ["local-llama"],
+  };
+  const display = modelDisplay(hosted, "fake");
+  expect(display).toMatchObject({ hasKey: true, headerNames: ["X-Account"] });
+  expect(JSON.stringify(display)).not.toContain("fixture-private");
+  expect(
+    modelDisplay({ ...hosted, baseUrl: "https://example.test/private" }, "fake"),
+  ).toBeUndefined();
+  const load = vi.fn(async () => serializeModelSecret(hosted));
+  const deps = customServer(load, "openai-compatible", {
+    id: "secret-custom",
+    ciphertext: "fake",
+    modelDisplay: display,
+  });
+  expect(await listModelCredentials(deps, scope)).toEqual(
+    await listModelCredentials(deps, scope, { runnable: true }),
+  );
+  expect(load).toHaveBeenCalledTimes(1);
 });
 
 describe("custom server models", () => {

@@ -238,6 +238,38 @@ names are the literal keys in each line: `message`, `security.event.type`, `clie
 `user_agent.original`, `user.id`, and the `security.event.metadata` object. Tune the thresholds to
 your traffic.
 
+### Model credential reads
+
+The API and worker emit `model.credential.read` when they load stored model credentials.
+Successful reads use info, failed reads use warn. These lines go to the log sink only.
+Restrict access to the sink and keep the record identifiers private. The read purpose and
+outcome describe secret storage access. A successful read says nothing about provider
+acceptance or charges. A connection can serve many requests, and some reads only check
+settings.
+
+Configure alerts in your sink for an unusual number of distinct records per account or
+a burst of failed reads. Start with your deployment's normal volume. Existing connections
+can cause a one-time increase when their owners first open settings after the upgrade.
+Worker events without a user context should be monitored separately by service.
+
+```sql
+SELECT "user.id", "model.read_purpose", count(DISTINCT "model.record_id")
+FROM logs WHERE message = 'model.credential.read' AND "user.id" IS NOT NULL
+GROUP BY 1, 2, bucket(5 minutes) HAVING count(DISTINCT "model.record_id") > 20;
+
+SELECT "service.name", "model.read_purpose", count(*)
+FROM logs WHERE message = 'model.credential.read' AND "model.read_success" = false
+GROUP BY 1, 2, bucket(5 minutes) HAVING count(*) > 10;
+```
+
+If a key may have been exposed, preserve the relevant events, isolate the affected workload
+and have the key owner revoke the key at the provider. Disconnecting it in Rakazo only stops
+future use through that connection. Check provider usage, notify affected owners, and replace
+the key after securing the workload. Verify the new connection and review any further alerts.
+For a subscription, revoke the provider authorization and sign in again.
+
+### Other alerts
+
 Sign-up bursts from one address:
 
 ```sql

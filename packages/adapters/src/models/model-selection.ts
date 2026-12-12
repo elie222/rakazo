@@ -57,6 +57,8 @@ import {
 } from "./endpoints/openai-compatible-url.js";
 import type { modelCredentialDto } from "./model-connect.js";
 import { compatibleModelThinkingLevels } from "./model-connect.js";
+import { readModelCredential } from "./model-credential-read.js";
+import { readModelDisplay } from "./model-display.js";
 import {
   MODEL_PROVIDER_NOT_ALLOWED_ERROR,
   modelProviderAllowed,
@@ -241,14 +243,15 @@ export function spaceCanRunCatalogModel(
 /**
  * Auth kinds for the credentials `chooseModelCredential` would select in this space.
  * Each catalog model uses the preference that owns that model id, then the provider
- * preference, then the newest account credential. An unreadable selected secret stays
- * disconnected instead of falling through to an older key.
+ * preference, then the newest account credential. Only the display catalog may use saved
+ * settings without verifying that the selected credential still loads.
  */
 export async function modelCredentialAuthKindsForSpace(
   prisma: PrismaClient,
   secretStore: Pick<SecretStore, "load">,
   scope: Pick<Actor, "userId" | "spaceId">,
   hostedProvider?: string,
+  mode: "display" | "runnable" = "runnable",
 ): Promise<SpaceCatalogAuth> {
   const allowlist = modelProviderAllowlist();
   const providers =
@@ -354,16 +357,21 @@ export async function modelCredentialAuthKindsForSpace(
       userId: scope.userId,
       spaceId: null,
     },
-    select: { id: true, ciphertext: true },
+    select: { id: true, ciphertext: true, modelDisplay: true },
   });
-  const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
+  const byId = new Map(secrets.map((secret) => [secret.id, secret]));
   // Every catalog model of a provider shares one secret; load each once per operation.
   const kindBySecretId = new Map<string, Promise<ModelCredentialAuthKind | undefined>>();
-  const decryptKind = async (secretId: string): Promise<ModelCredentialAuthKind | undefined> => {
-    const ciphertext = ciphertextById.get(secretId);
-    if (!ciphertext) return undefined;
+  const lookupKind = async (secretId: string): Promise<ModelCredentialAuthKind | undefined> => {
+    const row = byId.get(secretId);
+    if (!row?.ciphertext) return undefined;
+    const display = mode === "display" && readModelDisplay(row);
+    if (display) {
+      if (display.models) empty.modelSettingsBySecretId![secretId] = display.models;
+      return display.kind;
+    }
     try {
-      const plaintext = await secretStore.load(ciphertext, secretId);
+      const plaintext = await readModelCredential(secretStore, row.ciphertext, secretId, "catalog");
       const kind = modelCredentialAuthKindFromPlaintext(plaintext);
       const models = modelSettingsOf(plaintext);
       if (models) empty.modelSettingsBySecretId![secretId] = models;
@@ -374,7 +382,7 @@ export async function modelCredentialAuthKindsForSpace(
     }
   };
   const readKind = (secretId: string): Promise<ModelCredentialAuthKind | undefined> => {
-    if (!kindBySecretId.has(secretId)) kindBySecretId.set(secretId, decryptKind(secretId));
+    if (!kindBySecretId.has(secretId)) kindBySecretId.set(secretId, lookupKind(secretId));
     return kindBySecretId.get(secretId)!;
   };
 
@@ -505,7 +513,12 @@ export function loadStoredModelSecret(
     );
     if (!secret) return { status: "missing" };
     try {
-      const plaintext = await secretStore.load(secret.ciphertext, secret.id);
+      const plaintext = await readModelCredential(
+        secretStore,
+        secret.ciphertext,
+        secret.id,
+        "selection",
+      );
       return { status: "loaded", ciphertext: secret.ciphertext, plaintext };
     } catch (error) {
       if (error instanceof SecretStoreUnavailableError) throw error;

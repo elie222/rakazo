@@ -17,6 +17,7 @@ import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSig
 import { Notice } from "../../components/Notice";
 import { useCopyText } from "../../lib/copy-text";
 import { CompatibleKeyField } from "./compatible-key-field";
+import { ModelApiKeyAdvice } from "./ModelApiKeyAdvice";
 
 import type { ModelSettingsState } from "./use-model-settings";
 
@@ -230,6 +231,7 @@ export function ConnectionControls({
                 autoComplete="new-password"
                 size="lg"
               />
+              {!subscriptionSignIn || apiKey.trim() ? <ModelApiKeyAdvice /> : null}
             </Field>
           ) : null}
           {!credential && acceptsKey && modelsForProvider.length ? (
@@ -422,6 +424,7 @@ export function CompatibleKeyInput({
           className="mt-2 text-foreground"
         />
       </CompatibleKeyField>
+      {compatibleKeyRequired || apiKey.trim() ? <ModelApiKeyAdvice /> : null}
     </div>
   );
 }
