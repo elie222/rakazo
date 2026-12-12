@@ -47,8 +47,15 @@ function clipRoutineReplay(text: string): string {
 
 export async function readThreadHistory(hold: RunHold, parts: { records: RunRecords }) {
   const { deps, run } = hold;
-  const { bot, historyReach, messages, nonOwnerChatRun, replaysToolHistory, thread } =
-    parts.records;
+  const {
+    bot,
+    conversationRun,
+    historyReach,
+    messages,
+    nonOwnerChatRun,
+    replaysToolHistory,
+    thread,
+  } = parts.records;
   // Compaction can advance while the routine's history and thread records are loading.
   const cursor =
     run.trigger === "routine" && messages.length > 0
@@ -61,6 +68,16 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
       : null;
   const readable = cursor == null ? messages : messages.filter((message) => message.seq > cursor);
   const boundedReplay = historyReach === "recent";
+  const request = await teamChatRequest(deps.prisma, run, conversationRun, thread, messages);
+  // In a team-chat conversation every request gets a run of its own, so a run reads the
+  // conversation as it stood at its request, plus what that request's runs wrote. What came later
+  // is another run's to answer, even when this one resumes after a wait.
+  const laterTurn = (message: { seq: number; runId: string | null }) =>
+    request !== null &&
+    message.seq > request.seq &&
+    (message.runId === null || !request.runIds.includes(message.runId));
+  // A summary written past the request would bring those later turns back in.
+  const summaryReadable = request === null || (thread.historyCompactedUpToSeq ?? 0) <= request.seq;
   // Group threads and spaces several people share: who wrote each message, so the model can
   // tell the bots and the people apart. A personal space's direct chat stays plain turns.
   const people = await loadSpacePeople(
@@ -128,7 +145,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
             | "assistant"
             | "system",
           ...(speaker ? { speaker } : {}),
-          waiting: m.steeringMessages.length > 0,
+          waiting: m.steeringMessages.length > 0 || laterTurn(m),
           content: boundedReplay ? clipRoutineReplay(content) : content,
           ...(segments
             ? { segments: partial ? [...segments, { text: PARTIAL_REPLY_NOTE }] : segments }
@@ -136,8 +153,8 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
           ...(transcript ? { transcript } : {}),
         };
       }),
-      summary: thread.historyCompactionSummary,
-      historyCompactedUpToSeq: thread.historyCompactedUpToSeq,
+      summary: summaryReadable ? thread.historyCompactionSummary : null,
+      historyCompactedUpToSeq: summaryReadable ? thread.historyCompactedUpToSeq : null,
     },
     nonOwnerChatRun,
     run.sourceMessageId,
@@ -169,6 +186,41 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
 }
 
 export type ThreadHistory = Awaited<ReturnType<typeof readThreadHistory>>;
+
+/**
+ * Where a request in a team-chat conversation's thread was asked, and the runs that answer it:
+ * this run, the run it continues for that request, and a helper whose result woke it. The
+ * position is the transcript copy of the chat message the request's run answers, which is written
+ * before routing and the run's own prompt, else that run's source message.
+ */
+async function teamChatRequest(
+  prisma: RunHold["deps"]["prisma"],
+  run: { id: string; delegatedFromRunId: string | null },
+  conversationRun: { id: string; sourceMessageId: string | null },
+  thread: { id: string; externalConversationId: string | null },
+  messages: ReadonlyArray<{ id: string; seq: number }>,
+): Promise<{ seq: number; runIds: string[] } | null> {
+  if (!thread.externalConversationId || !conversationRun.sourceMessageId) return null;
+  const runIds = [run.id, conversationRun.id, run.delegatedFromRunId].filter(
+    (id): id is string => id !== null,
+  );
+  const answered = await prisma.externalMessage.findUnique({
+    where: { runId: conversationRun.id },
+    select: { threadMessage: { select: { seq: true, threadId: true } } },
+  });
+  if (answered?.threadMessage?.threadId === thread.id)
+    return { seq: answered.threadMessage.seq, runIds };
+  const sourceMessageId = conversationRun.sourceMessageId;
+  const seq =
+    messages.find((message) => message.id === sourceMessageId)?.seq ??
+    (
+      await prisma.message.findUnique({
+        where: { id: sourceMessageId, threadId: thread.id },
+        select: { seq: true },
+      })
+    )?.seq;
+  return seq === undefined ? null : { seq, runIds };
+}
 
 export async function loadTurnContext(
   hold: RunHold,
