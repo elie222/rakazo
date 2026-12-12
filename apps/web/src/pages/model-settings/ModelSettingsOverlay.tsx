@@ -32,6 +32,7 @@ import type { ModelRoleConnectIntent } from "./ModelRoleSettings";
 import { ModelRoleSettings, useModelRole } from "./ModelRoleSettings";
 import { MediaModelSettings } from "./media-model-settings";
 import { ModelSettingsPanel } from "./model-settings-panel";
+import { ModelsInUse } from "./models-in-use";
 import { ProviderPage } from "./provider-page";
 import { ConnectionNameField, ProvidersSection } from "./providers-section";
 import type { ConnectableProvider } from "./role-model-picker";
@@ -460,6 +461,14 @@ export function ModelSettingsOverlay({
               onAdd={(next) => openConnection(next, null, null, "providers:add")}
               onOpen={(entry) => openProvider(entry.id)}
               panel={connectionAt === "providers:add" ? panelFor(true) : null}
+            />
+          )}
+          {firstConnection ? null : (
+            <ModelsInUse
+              userId={me.userId}
+              spaceId={me.spaceId}
+              scope={scope}
+              providerLabel={providerLabel}
             />
           )}
         </>
