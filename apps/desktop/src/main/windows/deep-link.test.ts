@@ -4,9 +4,11 @@ import type { BrowserWindow } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   extractDeepLinkFromArgv,
+  extractMcpOAuthLinkFromArgv,
   extractSsoLinkFromArgv,
   navigateWindowToDeepLink,
   parseDeepLink,
+  parseMcpOAuthLink,
   parseSsoLink,
   resolveDeepLinkTarget,
 } from "./deep-link.js";
@@ -266,5 +268,32 @@ describe("navigateWindowToDeepLink", () => {
         error: failure,
       });
     });
+  });
+});
+
+describe("parseMcpOAuthLink", () => {
+  it("parses desktop MCP OAuth codes and refusals", () => {
+    expect(parseMcpOAuthLink("rakazo://mcp-oauth?state=desktop-1&code=abc")).toEqual({
+      state: "desktop-1",
+      code: "abc",
+    });
+    expect(parseMcpOAuthLink("RAKAZO://MCP-OAUTH?state=desktop-1&error=access_denied")).toEqual({
+      state: "desktop-1",
+      code: null,
+    });
+    expect(
+      extractMcpOAuthLinkFromArgv(["Rakazo", "rakazo://mcp-oauth?state=desktop-2&code=xyz"]),
+    ).toEqual({
+      state: "desktop-2",
+      code: "xyz",
+    });
+  });
+
+  it("rejects non-desktop states, duplicate parameters, and malformed links", () => {
+    expect(parseMcpOAuthLink("rakazo://mcp-oauth?state=mobile-1&code=abc")).toBeNull();
+    expect(parseMcpOAuthLink("rakazo://mcp-oauth?state=desktop-1&code=a&code=b")).toBeNull();
+    expect(parseMcpOAuthLink("rakazo://mcp-oauth?state=desktop-1&code=a&error=denied")).toBeNull();
+    expect(parseMcpOAuthLink("rakazo://mcp-oauth?state=desktop-1")).toBeNull();
+    expect(parseMcpOAuthLink("rakazo://mcp-oauth?state=desktop-1&code=abc\n")).toBeNull();
   });
 });

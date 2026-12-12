@@ -793,6 +793,48 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
     });
   });
 
+  it("locks both connectors before moving an account while a replacement selects both", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const config = {
+        slug: "move-lock",
+        name: "Move",
+        transport: "streamable_http" as const,
+        endpoint: "https://before.example.test/mcp",
+        headers: {},
+      };
+      const parent = await rpc.mcp.servers.create(config);
+      const account = await rpc.mcp.servers.addAccount({ id: parent.id, name: "Team" });
+      const ids = [parent.id, account.id];
+      let replacement: Promise<unknown> | undefined;
+      const moving = prisma.$extends({
+        query: {
+          mcpServer: {
+            async update({ args, query }) {
+              if (args.where.id === account.id && args.data.endpoint) {
+                const unlocked =
+                  await prisma.$queryRaw`SELECT id FROM mcp_servers WHERE id = ANY(${ids}::text[]) FOR SHARE SKIP LOCKED`;
+                expect(unlocked).toEqual([]);
+                replacement = rpc.mcp.assignments.replace({
+                  botId: botIds[1]!,
+                  assignments: ids.map((serverId) => ({ serverId })),
+                });
+                replacement.catch(() => undefined);
+              }
+              return query(args);
+            },
+          },
+        },
+      }) as PrismaClient;
+      const endpoint = "https://after.example.test/mcp";
+      await client(actor, secrets, { prisma: moving }).mcp.servers.update({
+        id: parent.id,
+        config: { ...config, endpoint },
+      });
+      expect(await replacement).toHaveLength(2);
+      expect(await prisma.mcpServer.count({ where: { id: { in: ids }, endpoint } })).toBe(2);
+    }));
+
   it("moves the accounts with their server's address, leaving their sign-ins behind", () =>
     runAsTenant(actor, async () => {
       const rpc = client();

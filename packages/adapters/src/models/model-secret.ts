@@ -20,6 +20,7 @@ import {
 import { z } from "zod";
 import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
 import { listedDetails } from "./endpoints/listed-model-details.js";
+import { readModelCredential } from "./model-credential-read.js";
 
 const CORRUPT_MODEL_SECRET_MESSAGE =
   "Stored model credential is corrupt. Connect the provider again.";
@@ -163,7 +164,14 @@ export async function savedCliProfileId(
 ) {
   if (!secrets?.load) throw new SecretStoreUnavailableError();
   try {
-    const secret = parseModelSecret(await secrets.load(ciphertext, secretId));
+    const secret = parseModelSecret(
+      await readModelCredential(
+        { load: secrets.load.bind(secrets) },
+        ciphertext,
+        secretId,
+        "connection",
+      ),
+    );
     // The cleanup job accepts only the UUID generated for an owner sign-in.
     if (secret.kind === "cli")
       return secret.profileId ? z.uuid().safeParse(secret.profileId).data : null;

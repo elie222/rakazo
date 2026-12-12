@@ -447,6 +447,15 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     replacedBy: "composio",
   },
   {
+    id: "treg",
+    name: "Treg",
+    description: "Search and call paid data APIs through one connection",
+    site: "https://treg.to",
+    url: "https://treg.to/mcp/",
+    signIn: true,
+    replacedBy: "treg",
+  },
+  {
     id: "postiz",
     name: "Postiz",
     description: "Schedule and publish social media posts",
@@ -475,3 +484,28 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     signIn: true,
   },
 ];
+
+function normalizedPresetUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+const presetSiteByEndpoint = new Map<string, string>();
+for (const preset of MCP_SOURCE_PRESETS) {
+  if (!preset.site) continue;
+  for (const candidate of [preset.url, preset.defaultUrl]) {
+    const key = candidate ? normalizedPresetUrl(candidate) : null;
+    if (key && !presetSiteByEndpoint.has(key)) presetSiteByEndpoint.set(key, preset.site);
+  }
+}
+
+/** Homepage URL for a known MCP preset endpoint, so icons fall back to the brand's favicon. */
+export function mcpPresetSite(endpoint?: string | null): string | undefined {
+  if (!endpoint) return undefined;
+  const key = normalizedPresetUrl(endpoint);
+  return key ? presetSiteByEndpoint.get(key) : undefined;
+}

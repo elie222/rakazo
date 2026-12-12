@@ -34,7 +34,7 @@ import {
   switchAccount,
 } from "../../../lib/auth/account-switching";
 import { useSignOut } from "../../../lib/auth/sign-out";
-import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { useQueryUserId } from "../../../lib/query/query";
@@ -43,7 +43,7 @@ import { switchOrganization, useOrganizations } from "../../../lib/spaces/organi
 import { useWorkspaceApps } from "../../../lib/use-lab";
 import { ActivityList } from "../../space/ActivityList";
 import { SpaceSearchResults } from "../../space/SpaceSearch";
-import { SIDEBAR_TOOLTIP_DELAY_MS, useAppRail } from "../app-rail";
+import { isWideAppRail, SIDEBAR_TOOLTIP_DELAY_MS, useAppRail } from "../app-rail";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
@@ -153,7 +153,7 @@ export function ShellSidebar({
 }) {
   const { t } = useLingui();
   const rail = useAppRail();
-  const hasWindowChrome = windowChromeKind(desktopBridge()) !== "none";
+  const wideRail = isWideAppRail();
   const workspaceApps = useWorkspaceApps();
   const {
     query,
@@ -204,7 +204,7 @@ export function ShellSidebar({
               : // The sidebar is fixed to the window edge, so it steps aside for the rail there.
                 `h-full overflow-hidden border-sidebar-border ${
                   rail
-                    ? hasWindowChrome
+                    ? wideRail
                       ? "data-[side=left]:left-18 data-[side=right]:right-18"
                       : "data-[side=left]:left-13 data-[side=right]:right-13"
                     : ""

@@ -3,6 +3,7 @@ import {
   parseModelSecret,
   probeOwnerCliModels,
   providerCatalogCache,
+  readModelCredential,
   updateStoredModelSecret,
   withoutModelLock,
 } from "@rakazo/adapters";
@@ -35,7 +36,9 @@ export async function refreshCliModels(
     where: { id: credential.secretId, userId: actor.userId, spaceId: null },
     select: { ciphertext: true },
   });
-  const secret = parseModelSecret(await deps.secrets.load(row.ciphertext, credential.secretId));
+  const secret = parseModelSecret(
+    await readModelCredential(deps.secrets, row.ciphertext, credential.secretId, "refresh"),
+  );
   if (secret.kind !== "cli" || !secret.profileId)
     throw new ClientError("BAD_REQUEST", "This connection has no personal CLI profile.");
   const previousIds = new Set(secret.enabledModelIds);

@@ -30,6 +30,9 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     get: () => ipcRenderer.invoke("desktop.appIcon.get"),
     set: (icon) => ipcRenderer.invoke("desktop.appIcon.set", icon),
   },
+  appearance: {
+    set: (preference) => ipcRenderer.invoke("desktop.appearance.set", preference),
+  },
   badge: {
     set: (count) => ipcRenderer.invoke("desktop.badge.set", count),
   },
@@ -166,6 +169,13 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     : {}),
   mcpBrowser: {
     clear: (serverId) => ipcRenderer.invoke("desktop.mcpBrowser.clear", serverId),
+    ...(process.argv.includes("--rakazo-sso-browser")
+      ? {
+          open: (serverId, authorizationUrl, sessionId) =>
+            ipcRenderer.invoke("desktop.mcpBrowser.open", serverId, authorizationUrl, sessionId),
+          cancel: (sessionId) => ipcRenderer.invoke("desktop.mcpBrowser.cancel", sessionId),
+        }
+      : {}),
     onOAuthCallback: (listener) => {
       // The IpcRendererEvent stays in the preload: the renderer only sees the code.
       const handler = (_event, callback) => listener(callback);

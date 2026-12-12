@@ -1,4 +1,5 @@
 import { PAGE_RUNTIME_PATH } from "@rakazo/core";
+import { fetchServer } from "../api/server-headers";
 
 type Runtime = { text: string; etag: string | null };
 
@@ -16,7 +17,12 @@ export function loadPageRuntime(apiBase: string, fetcher: typeof fetch = fetch):
   let runtime = pending.get(url);
   if (!runtime) {
     const cached = runtimes.get(url);
-    runtime = fetcher(url, cached?.etag ? { headers: { "if-none-match": cached.etag } } : {})
+    runtime = fetchServer(
+      url,
+      cached?.etag ? { headers: { "if-none-match": cached.etag } } : {},
+      apiBase,
+      fetcher,
+    )
       .then(async (response) => {
         if (response.status === 304 && cached) return cached.text;
         if (!response.ok) throw new Error(`Page runtime returned ${response.status}`);

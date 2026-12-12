@@ -18,12 +18,14 @@ import {
   listPiCatalog,
   liveCatalogEntry,
   modelCredentialDto,
+  modelDisplay,
   ownerCliCleanupJob,
   parseModelSecret,
   prepareAllowedThinkingLevels as prepareModelThinkingLevels,
   probeOpenAiCompatibleModelDetails,
   probePersonalCliModels,
   providerCatalogCache,
+  readModelCredential,
   releaseRoutineBackoffs,
   resolveCodexOAuthDefaultModel,
   savedCliProfileId,
@@ -334,6 +336,7 @@ async function writeModelCredential(
   if (existing && input.claimCliProfileId && !input.retireCliProfileId)
     await assertInboundCliReplacement(tx, actor.userId, existing.id, input.provider);
   throwIfAborted(input.signal);
+  const savedSecret = parseModelSecret(input.plaintext);
   const secret =
     "reuse" in stored
       ? stored
@@ -343,6 +346,7 @@ async function writeModelCredential(
             userId: actor.userId,
             spaceId: null,
             kind: "model",
+            modelDisplay: modelDisplay(savedSecret, stored.ciphertext),
             ciphertext: stored.ciphertext,
           },
         });
@@ -385,7 +389,6 @@ async function writeModelCredential(
   const target = await modelRoleTarget(tx, actor, input.scope);
   const mainRole = await getModelRole(tx, target, "main");
   const runsMain = mainRole.primary?.credentialId === credential.id;
-  const savedSecret = parseModelSecret(input.plaintext);
   const repairingDroppedCliMain = isRepairingDroppedCliMain(
     mainRole.primary,
     credential.id,
@@ -582,7 +585,7 @@ export async function prepareModelReconnectSettings(
   if (row) {
     try {
       const previous = parseModelSecret(
-        await deps.secrets.load(row.ciphertext, credential.secretId),
+        await readModelCredential(deps.secrets, row.ciphertext, credential.secretId, "connection"),
       );
       settings = keptModelSettings(previous);
       if (previous.kind === "cli") {
@@ -680,7 +683,12 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         expectedSecret = { id: credential.secretId, ciphertext: secret?.ciphertext ?? null };
         if (secret) {
           try {
-            previousPlaintext = await deps.secrets.load(secret.ciphertext, credential.secretId);
+            previousPlaintext = await readModelCredential(
+              deps.secrets,
+              secret.ciphertext,
+              credential.secretId,
+              "connection",
+            );
             attempted.push(savedConnectionCredentials(previousPlaintext));
           } catch (error) {
             // Explicit key replacement must still succeed when the prior ciphertext is

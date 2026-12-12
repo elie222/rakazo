@@ -9,6 +9,7 @@ import {
   parseSavedBackground,
   parseSavedWindowBounds,
   restorableWindowBounds,
+  serverSavedBackground,
   setupWindowOptions,
   warmWindowTtlMs,
 } from "./window-options.js";
@@ -148,6 +149,18 @@ describe("window background", () => {
       JSON.stringify({ color: "#0A0A0A", systemUsesDarkColors: false }),
     );
     expect(appWindowBackground(saved, true)).toBe("#0A0A0A");
+  });
+
+  it("ignores a saved background when switching to a different server origin", () => {
+    const saved = parseSavedBackground(
+      JSON.stringify({
+        color: "#0A0A0A",
+        systemUsesDarkColors: false,
+        origin: "https://dark.example.com",
+      }),
+    );
+    expect(serverSavedBackground(saved, "https://dark.example.com")).toEqual(saved);
+    expect(serverSavedBackground(saved, "https://other.example.com")).toBeNull();
   });
 
   it("ignores a saved background that is not a color", () => {
