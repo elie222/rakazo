@@ -10,9 +10,11 @@ import type {
 import {
   CHANGELOG_URL,
   enabledWorkspaceApps,
+  FEEDBACK_ISSUE_URL,
   modelCreditsUsd,
   parseLabs,
   planWindowRemainingPercent,
+  SUPPORT_EMAIL,
 } from "@rakazo/contracts";
 import { accountDisplay, formatCompactCount } from "@rakazo/core";
 import { formatResetWait } from "@rakazo/i18n/billing";
@@ -20,7 +22,7 @@ import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BOT_TEMPLATES_SYMBOL } from "../../components/bots/bot-template-icon";
 import { useAccountSwitching } from "../../components/inbox/account-switching";
@@ -66,7 +68,7 @@ import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { WORKSPACE_APP_META } from "../../lib/navigation/workspace-apps";
 import { formatUpdateLabel, getAppVersionInfo } from "../../lib/platform/app-version";
-import { openExternalUrl } from "../../lib/platform/open-url";
+import { openExternalUrl, openMailto } from "../../lib/platform/open-url";
 import { openWriteReview, writeReviewUrl } from "../../lib/platform/store-review";
 import { openStoreListing, useStoreUpdateAvailable } from "../../lib/platform/store-update";
 import { useSave } from "../../lib/query/query";
@@ -603,6 +605,29 @@ export default function Account() {
             leading={icon({ ios: "clock.arrow.circlepath", android: "time-outline" })}
             title={t`Changelog`}
             onPress={() => void openExternalUrl(CHANGELOG_URL)}
+          />
+          <SettingsRow
+            accessibilityRole="button"
+            chevron={me?.billingEnabled ? "right" : undefined}
+            leading={icon({ ios: "bubble.left", android: "chatbubble-ellipses-outline" })}
+            title={t`Send feedback`}
+            onPress={() => {
+              if (me?.billingEnabled) {
+                router.push("/feedback");
+                return;
+              }
+              Alert.alert(t`Send feedback`, undefined, [
+                {
+                  text: t`Open a GitHub issue`,
+                  onPress: () => void openExternalUrl(FEEDBACK_ISSUE_URL),
+                },
+                {
+                  text: t`Email us`,
+                  onPress: () => void openMailto(SUPPORT_EMAIL),
+                },
+                { text: t`Cancel`, style: "cancel" },
+              ]);
+            }}
           />
           {selfHosted() ? (
             <SettingsRow

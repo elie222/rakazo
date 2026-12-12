@@ -19,3 +19,12 @@ export async function openExternalUrl(url: string): Promise<void> {
     import("expo-web-browser").then((browser) => browser.openBrowserAsync(url)),
   );
 }
+
+/** Opens the system mail composer for a fixed support address. */
+export async function openMailto(address: string): Promise<void> {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return;
+  await bestEffort(
+    "open mail composer",
+    new Promise((resolve) => resolve(Linking.openURL(`mailto:${address}`))),
+  );
+}

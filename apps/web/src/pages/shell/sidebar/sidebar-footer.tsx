@@ -29,6 +29,7 @@ import {
   Link2,
   LogOut,
   Mail,
+  MessageSquare,
   Plug,
   Plus,
   Power,
@@ -69,6 +70,7 @@ type Props = {
   usage?: string | null;
   onUsage?: () => void;
   onInvite?: () => void;
+  onFeedback?: () => void;
   onLogOut: () => void;
   signingOut: boolean;
   logOutError: string | null;
@@ -114,6 +116,7 @@ export function SidebarFooter({
   usage,
   onUsage,
   onInvite,
+  onFeedback,
   onLogOut,
   signingOut,
   logOutError,
@@ -354,6 +357,17 @@ export function SidebarFooter({
               <History className="text-muted-foreground" strokeWidth={1.75} />
               <Trans>Changelog</Trans>
             </a>
+            {onFeedback ? (
+              <Button
+                variant="ghost"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onFeedback}
+              >
+                <MessageSquare className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Send feedback</Trans>
+              </Button>
+            ) : null}
             <div className="my-1 border-t border-border" />
             <Button
               variant="ghost"
