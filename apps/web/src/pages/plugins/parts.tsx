@@ -182,13 +182,14 @@ function CatalogActions({
   const key = catalogItemKey(item);
   const connected = connections.itemConnected(item);
   const connecting = connections.pending === key;
+  const name = label;
   if (connected) {
     return (
       <Button
         type="button"
         variant="secondary"
         size="sm"
-        aria-label={connecting ? undefined : t`Added: ${label}`}
+        aria-label={connecting ? undefined : t`Added: ${name}`}
         disabled={connecting}
         onClick={(event) => {
           event.stopPropagation();
