@@ -3,7 +3,7 @@ import { modelImageLimitError } from "@rakazo/core";
 import {
   SCREENSHOT_REMOVED_NOTE,
   STALE_PAGE_STATE_NOTE,
-  TOOL_IMAGE_REMOVED_NOTE,
+  toolImageRemovedNote,
 } from "./runtime-context.prompt.js";
 
 type ToolResultMessage = Extract<Message, { role: "toolResult" }>;
@@ -116,7 +116,9 @@ export function pruneComputerScreenshotContext(
         }),
         {
           type: "text",
-          text: isComputerScreenshot(message) ? SCREENSHOT_REMOVED_NOTE : TOOL_IMAGE_REMOVED_NOTE,
+          text: isComputerScreenshot(message)
+            ? SCREENSHOT_REMOVED_NOTE
+            : toolImageRemovedNote(message.toolName),
         },
       ],
     };
