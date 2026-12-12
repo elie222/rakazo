@@ -7,6 +7,7 @@ import {
   HOLDS_CHAT,
   IsolationError,
   otherMembersRuns,
+  otherMembersRunsInThreads,
   personalOrOrganizationItemIn,
   readMessageBlocks,
   storedMessageBlocks,
@@ -124,6 +125,41 @@ async function threadsForBot(
   });
 }
 
+const APPROVAL_THREAD_BATCH_SIZE = 100;
+
+async function* approvalMessages(
+  tx: Prisma.TransactionClient,
+  threads: ApprovalThread[],
+  userId: string,
+) {
+  for (let offset = 0; offset < threads.length; offset += APPROVAL_THREAD_BATCH_SIZE) {
+    const batch = threads.slice(offset, offset + APPROVAL_THREAD_BATCH_SIZE);
+    const threadIds = batch.map(({ id }) => id);
+    const messages = await tx.message.findMany({
+      where: {
+        threadId: { in: threadIds },
+        blocks: { array_contains: [{ kind: "mcp_approval" }] },
+      },
+      select: { id: true, threadId: true, botId: true, runId: true, blocks: true },
+      orderBy: { createdAt: "desc" },
+    });
+    const byThread = new Map<string, typeof messages>();
+    for (const message of messages) {
+      const group = byThread.get(message.threadId);
+      if (group) group.push(message);
+      else byThread.set(message.threadId, [message]);
+    }
+    const runs = await otherMembersRunsInThreads(tx, threadIds, userId, messages);
+    const otherRunThreads = new Map(runs.map((run) => [run.id, run.threadId]));
+    for (const thread of batch) {
+      for (const message of byThread.get(thread.id) ?? []) {
+        const otherMember = message.runId && otherRunThreads.get(message.runId) === thread.id;
+        yield { thread, message, otherMember };
+      }
+    }
+  }
+}
+
 async function rewriteCards(
   tx: Prisma.TransactionClient,
   actor: Actor,
@@ -142,52 +178,45 @@ async function rewriteCards(
   let othersOpenCards = false;
   let dismissed = false;
   let connected = false;
-  for (const thread of threads) {
-    const messages = await tx.message.findMany({
-      where: { threadId: thread.id, blocks: { array_contains: [{ kind: "mcp_approval" }] } },
-      select: { id: true, threadId: true, botId: true, runId: true, blocks: true },
-      orderBy: { createdAt: "desc" },
-    });
-    const others = await otherMembersRuns(tx, thread.id, actor.userId, messages);
-    for (const message of messages) {
-      if (message.botId && message.botId !== input.botId) continue;
-      const { blocks, intact } = readMessageBlocks(message);
-      if (message.runId && others.has(message.runId)) {
-        if (
-          !intact ||
-          blocks.some((block) => isApproval(block, input.serverId) && selectable(block))
-        )
-          othersOpenCards = true;
-        continue;
-      }
-      const matching = blocks.filter((block): block is ApprovalBlock =>
-        isApproval(block, input.serverId),
-      );
-      if (matching.length === 0) continue;
-      for (const block of matching) {
-        if (block.status === "dismissed") dismissed = true;
-        else if (block.status === "connected") connected = true;
-      }
-      if (!matching.some(selectable)) continue;
-      const next = changeMessageBlocks(message, (block) =>
-        isApproval(block, input.serverId) && selectable(block)
-          ? { ...block, status: input.status }
-          : block,
-      );
-      if (!next) continue;
-      await tx.message.update({ where: { id: message.id }, data: { blocks: next.stored } });
-      flipped += 1;
-      const eventBotId = message.botId ?? thread.botId ?? input.botId;
-      if (!eventBotId) continue;
-      const event = await appendEventInTransaction(tx, {
-        spaceId: actor.spaceId,
-        threadId: thread.id,
-        botId: eventBotId,
-        type: "thread.message.updated",
-        payload: { messageId: message.id, role: "bot", blocks: next.blocks },
-      });
-      seqs.push({ threadId: thread.id, seq: event.seq });
+  for await (const { thread, message, otherMember } of approvalMessages(
+    tx,
+    threads,
+    actor.userId,
+  )) {
+    if (message.botId && message.botId !== input.botId) continue;
+    const { blocks, intact } = readMessageBlocks(message);
+    if (otherMember) {
+      if (!intact || blocks.some((block) => isApproval(block, input.serverId) && selectable(block)))
+        othersOpenCards = true;
+      continue;
     }
+    const matching = blocks.filter((block): block is ApprovalBlock =>
+      isApproval(block, input.serverId),
+    );
+    if (matching.length === 0) continue;
+    for (const block of matching) {
+      if (block.status === "dismissed") dismissed = true;
+      else if (block.status === "connected") connected = true;
+    }
+    if (!matching.some(selectable)) continue;
+    const next = changeMessageBlocks(message, (block) =>
+      isApproval(block, input.serverId) && selectable(block)
+        ? { ...block, status: input.status }
+        : block,
+    );
+    if (!next) continue;
+    await tx.message.update({ where: { id: message.id }, data: { blocks: next.stored } });
+    flipped += 1;
+    const eventBotId = message.botId ?? thread.botId ?? input.botId;
+    if (!eventBotId) continue;
+    const event = await appendEventInTransaction(tx, {
+      spaceId: actor.spaceId,
+      threadId: thread.id,
+      botId: eventBotId,
+      type: "thread.message.updated",
+      payload: { messageId: message.id, role: "bot", blocks: next.blocks },
+    });
+    seqs.push({ threadId: thread.id, seq: event.seq });
   }
   return { seqs, flipped, dismissed, connected, othersOpenCards };
 }
