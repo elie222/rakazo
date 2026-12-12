@@ -221,6 +221,32 @@ describe("reduceLiveMessageBlocks", () => {
       { kind: "progress", text: "Checking the totals", activity: true },
     ]);
   });
+
+  it("accumulates live thinking deltas and splits them around tool steps", () => {
+    let blocks = reduceLiveMessageBlocks([], {
+      type: "progress",
+      payload: { thinkingDelta: "First " },
+    });
+    blocks = reduceLiveMessageBlocks(blocks, {
+      type: "progress",
+      payload: { thinkingDelta: "thought." },
+    });
+    blocks = reduceLiveMessageBlocks(blocks, { type: "tool", name: "web_fetch" });
+    blocks = reduceLiveMessageBlocks(blocks, {
+      type: "progress",
+      payload: { text: "Fetching docs", activity: true },
+    });
+    blocks = reduceLiveMessageBlocks(blocks, {
+      type: "progress",
+      payload: { thinkingDelta: "Second thought." },
+    });
+    expect(blocks).toEqual([
+      { kind: "thinking", text: "First thought." },
+      { kind: "steps", steps: [{ label: "Web fetch", count: 1 }] },
+      { kind: "thinking", text: "Second thought." },
+      { kind: "progress", text: "Fetching docs", activity: true },
+    ]);
+  });
 });
 
 describe("runFailureError", () => {

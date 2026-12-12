@@ -6,6 +6,7 @@ import {
   helperCardState,
   isQuestionAskBlock,
   isTaskOutput,
+  newClientId,
   otherAuthor,
   taskDisplayState,
   taskMessageText,
@@ -18,18 +19,19 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   SectionHeading,
-  toast,
 } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
-import { ChevronLeft, Ellipsis, FileText, ImageIcon, NotebookText, X } from "lucide-react";
+import { ChevronLeft, Ellipsis, X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { ArtifactFileCard } from "../../../../components/messages/ArtifactFileCard";
+import { AskCard } from "../../../../components/messages/AskCard";
+import { McpAppCard } from "../../../../components/messages/McpAppCard";
+import { PageBlockCard } from "../../../../components/pages/PageBlockCard";
 import type { ArtifactTarget } from "../../../../lib/pages/artifact-open";
-import { downloadArtifact } from "../../../../lib/pages/artifact-open";
 import { useOpenPage } from "../../../../lib/pages/pages";
-import { useArtifactImage } from "../../../../lib/pages/use-artifact-image";
 import { useSave } from "../../../../lib/query/query";
-import { errorText } from "../../../../lib/query/user-error";
-import { useNearViewport } from "../../../../lib/use-near-viewport";
+import { ArtifactImage, ChartBlockView } from "../message-cards";
+import { ProductsBlockView } from "../products-block";
 import { Checklist, TypingDots } from "./task-checklist";
 import { useTaskThreads } from "./task-model";
 import {
@@ -45,29 +47,6 @@ import type { TaskVoice } from "./task-reply-box";
 import { ReplyBox } from "./task-reply-box";
 import type { PanelProps } from "./task-threads-panel";
 
-/** A picture's own thumbnail, loaded once it scrolls near. */
-function ImageThumb({
-  target,
-  output,
-}: {
-  target: ArtifactTarget;
-  output: Extract<TaskOutput, { kind: "image" }>;
-}) {
-  const box = useRef<HTMLSpanElement>(null);
-  const visible = useNearViewport(box);
-  const src = useArtifactImage(target, output.artifactId, visible);
-  return (
-    <span ref={box} className="flex size-full items-center justify-center">
-      {src ? (
-        <img src={src} alt="" className="size-full object-cover" />
-      ) : (
-        <ImageIcon aria-hidden size={16} strokeWidth={1.6} />
-      )}
-    </span>
-  );
-}
-
-/** What a task made, one quiet row each: a picture's own thumbnail, or the kind of file or page. */
 function OutputTiles({
   outputs,
   target,
@@ -77,45 +56,27 @@ function OutputTiles({
   target?: ArtifactTarget;
   className?: string;
 }) {
-  const openPage = useOpenPage();
-  const { t } = useLingui();
-  const open = (output: TaskOutput) => {
-    if (output.kind === "page") return openPage(output.pageId);
-    if (!target) return;
-    downloadArtifact(target, output.artifactId, output.name).catch((error: unknown) =>
-      toast.error(errorText(error, t`Couldn't open the file`)),
-    );
-  };
   return (
-    <ul data-testid="task-thread-outputs" className={cn("flex flex-col gap-1", className)}>
-      {outputs.map((output, index) => {
-        const label = output.kind === "page" ? output.title : output.name;
-        return (
-          <li key={`${index}:${label}`} className="flex">
-            <button
-              type="button"
-              onClick={() => open(output)}
-              className="flex w-fit max-w-full cursor-pointer items-center gap-2.5 rounded-xl bg-muted/50 py-2 ps-2.5 pe-3.5 text-start outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-            >
-              <span className="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-sm text-muted-foreground">
-                {output.kind === "image" && target ? (
-                  <ImageThumb target={target} output={output} />
-                ) : output.kind === "image" ? (
-                  <ImageIcon aria-hidden size={16} strokeWidth={1.6} />
-                ) : output.kind === "page" ? (
-                  <NotebookText aria-hidden size={16} strokeWidth={1.6} />
-                ) : (
-                  <FileText aria-hidden size={16} strokeWidth={1.6} />
-                )}
-              </span>
-              <span className="min-w-0 truncate text-body text-foreground" dir="auto">
-                {label}
-              </span>
-            </button>
-          </li>
-        );
+    <div data-testid="task-thread-outputs" className={cn("flex min-w-0 flex-col gap-2", className)}>
+      {outputs.map((block, index) => {
+        switch (block.kind) {
+          case "chart":
+            return <ChartBlockView key={index} {...block} />;
+          case "products":
+            return <ProductsBlockView key={index} items={block.items} />;
+          case "app":
+            return target && <McpAppCard key={index} block={block} target={target} />;
+          case "page":
+            return <PageBlockCard key={index} block={block} updated={false} />;
+          case "image":
+            return target && <ArtifactImage key={index} target={target} {...block} />;
+          case "file":
+            return target && <ArtifactFileCard key={index} target={target} {...block} />;
+          default:
+            return null;
+        }
       })}
-    </ul>
+    </div>
   );
 }
 
@@ -163,33 +124,43 @@ export function TaskThreadView({
       if (scroller) scroller.scrollTop = scroller.scrollHeight;
     });
     return () => cancelAnimationFrame(frame);
-  }, [replyCount]);
+  }, [replyCount, task.settledAt, task.ask?.id]);
   const time = (at: string) =>
     new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(new Date(at));
   const checklist = steps.length ? <Checklist steps={steps} defaultOpen={working} /> : null;
   const askBlock = task.ask?.blocks.find((block) => block.kind === "ask");
-  const question = askBlock?.text;
-  // A question takes its answer in the reply box, which resumes the helper; a request for approval
-  // or for protected input is answered only on its own card in the chat.
-  const answersHere = Boolean(askBlock && isQuestionAskBlock(askBlock));
+  const canReply = Boolean(onReply && task.messageId && !owner?.removed);
+  const answersHere = askBlock && isQuestionAskBlock(askBlock);
   const ask =
-    state === "input" && task.ask ? (
+    state === "input" && task.ask && askBlock ? (
       <div data-testid="task-thread-ask" className="flex flex-col items-start gap-2">
-        {question ? (
-          <BotBubble>
-            <ChatMarkdown onOpenPage={openPage}>{question}</ChatMarkdown>
-          </BotBubble>
-        ) : null}
-        {onShowInChat ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            className="shrink-0"
-            onClick={() => task.ask && onShowInChat(task.ask.id)}
-          >
-            <Trans>Answer</Trans>
-          </Button>
-        ) : null}
+        {answersHere && canReply && onReply ? (
+          <AskCard
+            key={task.ask.id}
+            block={askBlock}
+            canAnswer
+            canDismiss={false}
+            onDismiss={async () => {}}
+            onAnswer={async (answer) => {
+              await onReply(task, answer, [], newClientId());
+            }}
+          />
+        ) : (
+          <>
+            <BotBubble>
+              <ChatMarkdown onOpenPage={openPage}>{askBlock.text}</ChatMarkdown>
+            </BotBubble>
+            {onShowInChat ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => task.ask && onShowInChat(task.ask.id)}
+              >
+                <Trans>Answer</Trans>
+              </Button>
+            ) : null}
+          </>
+        )}
       </div>
     ) : null;
   const result =
@@ -210,6 +181,12 @@ export function TaskThreadView({
         ) : null}
       </div>
     ) : null;
+  const settledAt = task.settledAt ? Date.parse(task.settledAt) : null;
+  const firstFollowUp =
+    settledAt === null
+      ? 0
+      : task.replies.findIndex((reply) => Date.parse(reply.createdAt) >= settledAt);
+  const split = firstFollowUp < 0 ? replyCount : firstFollowUp;
   const replies = task.replies.map((reply, i) => {
     const previous = task.replies[i - 1];
     const gap =
@@ -248,7 +225,6 @@ export function TaskThreadView({
       </div>
     );
   });
-  const canReply = Boolean(onReply && task.messageId && !owner?.removed);
   return (
     <section
       data-testid="task-thread-detail"
@@ -294,33 +270,35 @@ export function TaskThreadView({
             {state === "done" ? <Trans>Reopen</Trans> : <Trans>Mark done</Trans>}
           </Button>
         ) : null}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            aria-label={t`More`}
-            render={<button type="button" className={iconButton} />}
-          >
-            <Ellipsis aria-hidden size={18} strokeWidth={1.75} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-auto min-w-44">
-            {onShowInChat && inChat ? (
-              <DropdownMenuItem
-                data-testid="task-thread-show-in-chat"
-                onClick={() => onShowInChat(inChat)}
-              >
-                <Trans>Show in chat</Trans>
-              </DropdownMenuItem>
-            ) : null}
-            {working && onStop && task.messageId ? (
-              <DropdownMenuItem
-                data-testid="task-thread-stop"
-                disabled={stop.pending}
-                onClick={() => stop.run()}
-              >
-                <Trans>Stop task</Trans>
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {(onShowInChat && inChat) || (working && onStop && task.messageId) ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={t`More`}
+              render={<button type="button" className={iconButton} />}
+            >
+              <Ellipsis aria-hidden size={18} strokeWidth={1.75} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto min-w-44">
+              {onShowInChat && inChat ? (
+                <DropdownMenuItem
+                  data-testid="task-thread-show-in-chat"
+                  onClick={() => onShowInChat(inChat)}
+                >
+                  <Trans>Show in chat</Trans>
+                </DropdownMenuItem>
+              ) : null}
+              {working && onStop && task.messageId ? (
+                <DropdownMenuItem
+                  data-testid="task-thread-stop"
+                  disabled={stop.pending}
+                  onClick={() => stop.run()}
+                >
+                  <Trans>Stop task</Trans>
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
         <button type="button" aria-label={t`Close panel`} onClick={onClose} className={iconButton}>
           <X aria-hidden size={19} strokeWidth={1.75} />
         </button>
@@ -348,20 +326,19 @@ export function TaskThreadView({
         ) : (
           <>
             {checklist}
+            {replies.slice(0, split)}
             {result}
-            {replies}
+            {replies.slice(split)}
           </>
         )}
         <div ref={endRef} />
       </div>
-      {ask && !answersHere ? null : (
+      {ask && (!answersHere || askBlock?.actions?.length) ? null : (
         <div className="sticky bottom-0 -mx-5 bg-background px-4 pt-2 pb-4">
           <ReplyBox
             draftKey={draftKey}
-            testId="task-thread-reply"
             placeholder={owner?.removed ? t`This bot isn't in this chat anymore` : t`Add a reply`}
             voice={voice}
-            attachFiles
             onSend={
               canReply && onReply
                 ? (text, files, clientNonce, imageHandling) =>

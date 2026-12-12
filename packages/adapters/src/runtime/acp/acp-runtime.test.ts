@@ -147,6 +147,7 @@ describe("acpAgentRuntime", () => {
     );
     expect(events.map((event) => event.type)).toEqual([
       "thinking",
+      "thinking_delta",
       "text",
       "tool",
       "turn",

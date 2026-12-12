@@ -56,6 +56,8 @@ export const ThreadSnapshotSchema = z.object({
   threadId: Id,
   spaceId: Id.optional(),
   cursor: z.number().int().min(-1),
+  /** Background helper cards outside the transcript window, newest outcomes first. */
+  taskCards: z.array(ThreadMessageSchema).optional(),
   messages: z.array(ThreadMessageSchema),
   olderCursor: z.number().int().nonnegative().nullable(),
   botId: Id.optional(),

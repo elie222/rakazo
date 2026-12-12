@@ -2639,20 +2639,46 @@ describe("delegated team-chat replies", () => {
       row.status,
     ]);
 
-  it("answers once in the thread the chain started in, and in its owner's chat", async () => {
+  it("answers once in the thread the chain started in, and not again in its owner's chat", async () => {
     const t = setup();
     delegationChain(t.world);
     await t.delivery.deliverRun("run-c");
     await t.delivery.deliverRun("run-c");
 
     expect(summary(t)).toEqual([
-      ["msg:c-msg", "mi-1", "Helper found three flights.", "sent"],
       ["team-chat-run:run-c", "slack:C1:1700.1", "Helper found three flights.", "sent"],
     ]);
-    expect(t.world.outbound[1]).toEqual(
+    expect(t.world.outbound[0]).toEqual(
       expect.objectContaining({ kind: "team", sourceMessageId: "c-msg" }),
     );
-    expect(t.sendToThread).toHaveBeenCalledTimes(2);
+    expect(t.sendToThread).toHaveBeenCalledTimes(1);
+  });
+
+  it("still asks its owner's chat what a delegated run in the thread waits on", async () => {
+    const t = setup();
+    delegationChain(t.world, {
+      status: "waiting_input",
+      replies: [
+        text("c-msg", "Checking prices."),
+        {
+          id: "c-ask",
+          blocks: [
+            {
+              kind: "ask",
+              text: "Book the cheapest?",
+              status: "pending",
+              actions: [{ id: "a", label: "Yes" }],
+            },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-c");
+
+    expect(t.world.outbound.map((row) => [row.idempotencyKey, row.kind])).toEqual([
+      ["msg:c-ask", "dm"],
+    ]);
+    expect(t.world.outbound[0]!.body).toContain("Book the cheapest?");
   });
 
   it("relays earlier product cards before the answer, once", async () => {

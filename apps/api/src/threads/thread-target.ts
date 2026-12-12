@@ -21,6 +21,7 @@ import {
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
+  ClientError,
   callIdFromClientNonce,
   isConversationalRun,
   isQuestionAskBlock,
@@ -694,26 +695,15 @@ export async function sendThreadMessage(
             run.userId === actor.userId,
         )?.id;
 
-      const repliedHelperCard = Boolean(input.taskReply);
+      const isTaskReply = Boolean(input.taskReply);
 
-      // Validate the task card under the thread lock so a concurrent chat clear returns a clean
-      // ClientError refusal instead of failing on a deleted replyToMessageId foreign key.
-      const loadLockedTaskCard = async (): Promise<TaskCard | undefined> => {
-        if (!repliedHelperCard) return undefined;
-        if (!replyToMessageIdInput) return taskReplyCard(null, undefined);
-        const current = await tx.message.findFirst({
-          where: { id: replyToMessageIdInput, threadId: target.threadId },
-          select: { id: true, blocks: true, role: true, botId: true },
-        });
-        const parsed = current ? MessageBlockSchema.array().safeParse(current.blocks) : null;
-        return taskReplyCard(current, parsed?.success ? parsed.data : undefined);
-      };
+      const loadLockedTaskCard = () =>
+        input.taskReply ? taskReplyCard(tx, target.threadId, replyToMessageIdInput) : undefined;
 
       const sendToActiveHelper = async (
         taskCard: TaskCard,
         attachmentBlocks: Awaited<ReturnType<typeof resolveSendAttachments>>["blocks"],
         artifacts: Awaited<ReturnType<typeof resolveSendAttachments>>["artifacts"],
-        isGroup: boolean,
       ) => {
         const helperRun = await taskHelperRun(tx, actor, {
           threadId: target.threadId,
@@ -721,7 +711,7 @@ export async function sendThreadMessage(
         });
         if (!helperRun) return null;
         if (input.noModel && !(helperRun.modelProvider && helperRun.modelId)) {
-          throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
+          throw new ClientError("BAD_REQUEST", MODEL_REQUIRED_SEND_ERROR);
         }
         if (input.imageHandling === "confirm") {
           await assertThreadImageInput(
@@ -748,7 +738,7 @@ export async function sendThreadMessage(
           replyQuote,
           replyQuotes,
           clientNonce: input.clientNonce,
-          ...(isGroup
+          ...(target.kind === "group"
             ? {}
             : {
                 nativeCalendarSessionId: input.nativeCalendarSessionId,
@@ -762,7 +752,7 @@ export async function sendThreadMessage(
           blocks,
           attachments: sentAttachments,
         });
-        if (isGroup && target.kind === "group") await touchGroupUpdatedAt(tx, target.groupId);
+        if (target.kind === "group") await touchGroupUpdatedAt(tx, target.groupId);
         const event = await appendEventInTransaction(tx, {
           spaceId: actor.spaceId,
           threadId: target.threadId,
@@ -805,7 +795,7 @@ export async function sendThreadMessage(
         const taskCard = await loadLockedTaskCard();
         routineRuns = (await startRoutines?.(tx)) ?? [];
         if (taskCard) {
-          const delivered = await sendToActiveHelper(taskCard, attachmentBlocks, artifacts, false);
+          const delivered = await sendToActiveHelper(taskCard, attachmentBlocks, artifacts);
           if (delivered) return delivered;
         }
         const activeRuns = await tx.run.findMany({
@@ -830,7 +820,7 @@ export async function sendThreadMessage(
         if (input.imageHandling === "confirm") {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
-            runs: repliedHelperCard ? [] : activeRuns,
+            runs: isTaskReply ? [] : activeRuns,
             imageAdmission: deps.imageAdmission,
             replyToMessageId,
           });
@@ -856,10 +846,10 @@ export async function sendThreadMessage(
           activeRuns.length > 0 &&
           !routineRuns.length &&
           !input.replyQuotes &&
-          !repliedHelperCard &&
+          !isTaskReply &&
           isStopMessage(input);
         if (input.noModel && !stopping) {
-          throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
+          throw new ClientError("BAD_REQUEST", MODEL_REQUIRED_SEND_ERROR);
         }
         const answered: typeof activeRuns = [];
         const targetedRunId = targetedQuestionRun(activeRuns);
@@ -867,7 +857,7 @@ export async function sendThreadMessage(
         for (const run of activeRuns.filter(
           (run) =>
             !stopping &&
-            !repliedHelperCard &&
+            !isTaskReply &&
             run.status === "waiting_input" &&
             run.userId === actor.userId,
         )) {
@@ -930,7 +920,7 @@ export async function sendThreadMessage(
           : activeRuns.filter(
               (run) =>
                 QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
-                holdsThreadSend(run, repliedHelperCard),
+                holdsThreadSend(run, isTaskReply),
             );
         const active =
           holdingRuns.find((run) => steersMessageFrom(run, actor)) ??
@@ -939,14 +929,14 @@ export async function sendThreadMessage(
         if (active) {
           // Another person's message waits for a run of its own, which acts with their accounts,
           // and is never shown as part of theirs. A task reply never steers an unrelated chat run.
-          const ownRunId = !repliedHelperCard && active.userId === actor.userId ? active.id : null;
+          const ownRunId = !isTaskReply && active.userId === actor.userId ? active.id : null;
           await tx.steeringMessage.create({
             data: {
               messageId: message.id,
               botId: target.botId,
               userId: actor.userId,
-              runId: !repliedHelperCard && steersMessageFrom(active, actor) ? active.id : null,
-              ...(repliedHelperCard ? { originTrigger: TASK_REPLY_STEERING_ORIGIN } : {}),
+              runId: !isTaskReply && steersMessageFrom(active, actor) ? active.id : null,
+              ...(isTaskReply ? { originTrigger: TASK_REPLY_STEERING_ORIGIN } : {}),
             },
           });
           if (ownRunId) {
@@ -1059,7 +1049,7 @@ export async function sendThreadMessage(
       }
       routineRuns = (await startRoutines?.(tx)) ?? [];
       if (taskCard) {
-        const delivered = await sendToActiveHelper(taskCard, attachmentBlocks, artifacts, true);
+        const delivered = await sendToActiveHelper(taskCard, attachmentBlocks, artifacts);
         if (delivered) return delivered;
       }
       let activeRuns = await tx.run.findMany({
@@ -1104,7 +1094,7 @@ export async function sendThreadMessage(
         for (const botId of targetBotIds) {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId,
-            runs: repliedHelperCard ? [] : activeRuns.filter((run) => run.botId === botId),
+            runs: isTaskReply ? [] : activeRuns.filter((run) => run.botId === botId),
             imageAdmission: deps.imageAdmission,
             replyToMessageId,
           });
@@ -1127,7 +1117,7 @@ export async function sendThreadMessage(
       // A bare "stop" while any member, or a helper it started, works is the Stop button,
       // as in a bot's own chat.
       const working =
-        !routineRuns.length && !input.replyQuotes && !repliedHelperCard && isStopMessage(input)
+        !routineRuns.length && !input.replyQuotes && !isTaskReply && isStopMessage(input)
           ? await tx.run.findFirst({
               where: {
                 OR: [
@@ -1173,7 +1163,7 @@ export async function sendThreadMessage(
         return { message, runs: [working], routineRuns, eventSeq: event.seq, stop };
       }
       if (input.noModel) {
-        throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
+        throw new ClientError("BAD_REQUEST", MODEL_REQUIRED_SEND_ERROR);
       }
       const activeByBotId = new Map<string, (typeof activeRuns)[number]>();
       const rank = (candidate: (typeof activeRuns)[number]) =>
@@ -1184,7 +1174,7 @@ export async function sendThreadMessage(
         if (run.status === "waiting_input") {
           // Someone else's question stays on its card; this message starts the sender's own run.
           if (
-            repliedHelperCard ||
+            isTaskReply ||
             run.userId !== actor.userId ||
             (targetedRunId && run.id !== targetedRunId)
           )
@@ -1206,8 +1196,7 @@ export async function sendThreadMessage(
           }
           continue;
         }
-        if (!STEERABLE_RUN_STATUSES.has(run.status) || !holdsThreadSend(run, repliedHelperCard))
-          continue;
+        if (!STEERABLE_RUN_STATUSES.has(run.status) || !holdsThreadSend(run, isTaskReply)) continue;
         const current = activeByBotId.get(run.botId);
         if (!current || rank(run) > rank(current)) activeByBotId.set(run.botId, run);
       }
@@ -1241,7 +1230,7 @@ export async function sendThreadMessage(
         const active = activeByBotId.get(botId);
         if (active) {
           // Naming a member that is still working on an unnamed message makes its reply required.
-          if (!namesNobody && !repliedHelperCard && steersUserMessage(active)) {
+          if (!namesNobody && !isTaskReply && steersUserMessage(active)) {
             await tx.run.update({ where: { id: active.id }, data: { groupReplyOptional: false } });
           }
           await tx.steeringMessage.create({
@@ -1249,8 +1238,8 @@ export async function sendThreadMessage(
               messageId: message.id,
               botId,
               userId: actor.userId,
-              runId: !repliedHelperCard && steersMessageFrom(active, actor) ? active.id : null,
-              ...(repliedHelperCard ? { originTrigger: TASK_REPLY_STEERING_ORIGIN } : {}),
+              runId: !isTaskReply && steersMessageFrom(active, actor) ? active.id : null,
+              ...(isTaskReply ? { originTrigger: TASK_REPLY_STEERING_ORIGIN } : {}),
             },
           });
           runs.push(active);
@@ -1290,8 +1279,7 @@ export async function sendThreadMessage(
       // The message belongs to a run of the sender's, never to one another member started or an
       // unrelated active run holding the chat while a task reply waits.
       const ownRun = runs.find(
-        (run) =>
-          run.userId === actor.userId && !(repliedHelperCard && activeByBotId.has(run.botId)),
+        (run) => run.userId === actor.userId && !(isTaskReply && activeByBotId.has(run.botId)),
       );
       // The event names the bot of the run it carries, so clients pair them correctly.
       const eventBotId = ownRun?.botId ?? firstRun?.botId ?? targetBotIds[0];
@@ -1370,6 +1358,7 @@ export async function sendThreadMessage(
       spaceId: actor.spaceId,
       threadId: target.threadId,
       authorUserId: actor.userId,
+      messageId: committed.message.id,
       text: text?.trim() ?? "",
     }).catch((error) => getLogger().error("member message notification", error));
   }

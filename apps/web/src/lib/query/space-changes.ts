@@ -1,4 +1,4 @@
-import type { SpaceChangeKind } from "@rakazo/contracts";
+import type { OnboardingChecklist, SpaceChangeKind } from "@rakazo/contracts";
 import { CAPABILITY_READ_PATHS } from "@rakazo/contracts";
 import { refreshQueriesAfterInFlight, refreshQueriesAfterSignal } from "@rakazo/core";
 import type { QueryFilters } from "@tanstack/react-query";
@@ -39,6 +39,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["autoReview", "get"],
     ["spaceSettings", "overrides"],
     ["models", "credentials"],
+    ["models", "forRole"],
     ["models", "list"],
     ["voice", "catalog"],
     ["voice", "credentials"],
@@ -106,6 +107,36 @@ export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>
 
 export const preferencesChanges = new EventTarget();
 
+export function isOnboardingChecklistIncomplete(data: unknown): boolean {
+  if (!data || typeof data !== "object" || !("eligible" in data) || !("steps" in data)) {
+    return true;
+  }
+  const checklist = data as Pick<OnboardingChecklist, "eligible" | "steps">;
+  return checklist.eligible && checklist.steps.some((step) => !step.completed);
+}
+
+const ONBOARDING_CHECKLIST_CHANGE_KINDS = new Set<ReadChangeKind>([
+  "integrations",
+  "capabilities",
+  "runs",
+  "routines",
+]);
+
+/** Refreshes the onboarding checklist without aborting an in-flight read. */
+export async function refreshOnboardingChecklist(client = queryClient): Promise<void> {
+  const filters: QueryFilters = {
+    predicate: (query) => {
+      const [path] = query.queryKey;
+      return (
+        Array.isArray(path) &&
+        path.slice(-2).join(".") === "onboarding.checklist" &&
+        isOnboardingChecklistIncomplete(query.state.data)
+      );
+    },
+  };
+  await refreshQueriesAfterInFlight(client, filters);
+}
+
 /** Reads again what the server says may have changed; only screens showing it refetch. */
 export async function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
   const procedures = READS[kind].map((procedure) => procedure.join("."));
@@ -135,8 +166,12 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
       return procedures.includes(path.slice(-2).join("."));
     },
   };
+  const checklistRefresh = ONBOARDING_CHECKLIST_CHANGE_KINDS.has(kind)
+    ? refreshOnboardingChecklist(client)
+    : undefined;
   // Every open chat reads the Space's limits, so a capabilities change lets a read in flight finish.
   if (kind === "capabilities") await refreshQueriesAfterInFlight(client, filters);
   else await refreshQueriesAfterSignal(client, filters);
+  await checklistRefresh;
   if (kind === "preferences") preferencesChanges.dispatchEvent(new Event("change"));
 }

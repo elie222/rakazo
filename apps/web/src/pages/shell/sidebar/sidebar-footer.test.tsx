@@ -139,7 +139,7 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Artifacts",
     "Mail",
     "Calendar",
-    "Board",
+    "Tasks",
     "CRM",
     "Get the mobile app",
     "Docs",
@@ -157,7 +157,7 @@ it("opens integrations and keeps the existing account actions and links", async 
 it("omits Board when unavailable", async () => {
   await render();
   expect(document.querySelector('[data-slot="popover-content"]')?.textContent).not.toContain(
-    "Board",
+    "Tasks",
   );
 });
 

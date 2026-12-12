@@ -65,6 +65,8 @@ import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
+import { useTaskThreads } from "./tasks/task-model";
+import { TaskThreadRow } from "./tasks/task-rows";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 
 /** Bubbles stop at a readable line length instead of stretching with wide windows. */
@@ -331,6 +333,7 @@ export const Transcript = memo(function Transcript({
   const items = groupVoiceChats(reactionView.visibleMessages).filter(
     (item) => item.kind === "voiceChat" || shown(item.message),
   );
+  const taskRows = useTaskThreads()?.layout.byRequest;
   const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
   const workingLabel =
@@ -759,6 +762,7 @@ export const Transcript = memo(function Transcript({
               );
             }
             const message = item.message;
+            const tasks = taskRows?.get(message.id);
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
             const messageReactions = reactionView.reactions.get(message.id);
             return (
@@ -870,6 +874,7 @@ export const Transcript = memo(function Transcript({
                     />
                   ) : null}
                 </div>
+                {tasks ? <TaskThreadRow tasks={tasks} /> : null}
               </Fragment>
             );
           })}

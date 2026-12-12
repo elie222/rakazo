@@ -393,7 +393,7 @@ describe("returning a helper's outcome", () => {
   it("waits for the chat's lock with the thread-lock budget", async () => {
     const tx = {
       $queryRaw: vi.fn(async () => []),
-      run: { updateMany: vi.fn(async () => ({ count: 0 })) },
+      run: { updateManyAndReturn: vi.fn(async () => []) },
     };
     const prisma = {
       message: { findUnique: vi.fn(async () => ({ threadId: "chat" })) },
@@ -418,7 +418,11 @@ describe("passing a helper's result back in a shared space", () => {
     const createRun = vi.fn(async (_args: unknown) => ({ id: "wake" }));
     const tx = {
       $queryRaw: vi.fn(async () => []),
-      run: { updateMany: vi.fn(async () => ({ count: 1 })), create: createRun },
+      run: {
+        updateManyAndReturn: vi.fn(async () => [{ threadId: "helper-thread" }]),
+        create: createRun,
+      },
+      steeringMessage: { findMany: vi.fn(async () => []) },
       message: {
         findMany: vi.fn(async () =>
           overrides.attachments ? [{ id: "helper-file", blocks: overrides.attachments }] : [],

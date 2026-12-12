@@ -218,6 +218,8 @@ describe("collectTaskThreads", () => {
             mimeType: "application/pdf",
             size: 42,
           },
+          { kind: "chart", name: "Trend", data: [], spec: {} },
+          { kind: "products", items: [] },
         ],
         { botId: "bot-1", createdAt: "2026-12-10T10:15:00.000Z" },
       ),
@@ -241,7 +243,8 @@ describe("collectTaskThreads", () => {
     const [task] = collectTaskThreads(messages);
     expect(task?.settledAt).toBe("2026-12-10T10:15:00.000Z");
     expect(task?.updatedAt).toBe("2026-12-10T10:15:00.000Z");
-    expect(task?.outputs.map((o) => (o.kind === "file" ? o.artifactId : ""))).toEqual(["art-1"]);
+    expect(task?.outputs.map((o) => o.kind)).toEqual(["file", "chart", "products"]);
+    expect(task?.outputs[0]).toMatchObject({ artifactId: "art-1" });
   });
 
   it("clusters tasks by starting request, hides stopped and secondary cards, and keeps bot replies visible", () => {
@@ -287,8 +290,8 @@ describe("collectTaskThreads", () => {
 
     const tasks = collectTaskThreads(messages);
     const layout = chatTaskLayout(messages, tasks);
-    expect(layout.clusters.get(tasks[0]!.id)?.map((t) => t.block.agentId)).toEqual(["a1", "a2"]);
-    expect(layout.hidden.has("m2")).toBe(false);
+    expect(layout.byRequest.get("m1")?.map((t) => t.block.agentId)).toEqual(["a1", "a2"]);
+    expect(layout.hidden.has("m2")).toBe(true);
     expect(layout.hidden.has("m3")).toBe(true);
     expect(layout.hidden.has("m4")).toBe(true);
     expect(layout.hidden.has("m5")).toBe(false);
@@ -297,7 +300,7 @@ describe("collectTaskThreads", () => {
       ["m1", [messages[2]!, messages[4]!]],
     ]);
     const filtered = withoutTaskMessages({ messages, folded }, layout.hidden);
-    expect(filtered.messages.map((m) => m.id)).toEqual(["m1", "m2", "m5"]);
+    expect(filtered.messages.map((m) => m.id)).toEqual(["m1", "m5"]);
     expect(filtered.folded.get("m1")?.map((m) => m.id)).toEqual(["m5"]);
   });
 

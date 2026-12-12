@@ -6,6 +6,7 @@ import { OptionSelect, SectionHeading } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronDown, Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { formatRelativeTime } from "../../../../lib/locale/relative-time";
 import type { ArtifactTarget } from "../../../../lib/pages/artifact-open";
 import type { TaskBot } from "./task-model";
 import { BotMark, iconButton, StateLabel, stateTone, taskBot } from "./task-parts";
@@ -37,7 +38,6 @@ export type PanelProps = {
   members?: readonly TaskBot[];
   /** The reader, so a reply from another member is told apart from their own. */
   meId?: string;
-  now?: Date;
 };
 
 /** The side panel's task view: this chat's threads, or one thread as its own chat. */
@@ -57,25 +57,6 @@ export function TaskThreadsPanel(props: PanelProps) {
       </div>
     </>
   );
-}
-
-/** "now", or minutes, hours or days in the reader's language: "4m", "2h", "3d". */
-function relativeTime(at: string, now: Date, locale: string, justNow: string) {
-  const minutes = Math.floor((now.getTime() - new Date(at).getTime()) / 60_000);
-  if (minutes < 1) return justNow;
-  const [value, unit] =
-    minutes < 60
-      ? [minutes, "minute"]
-      : minutes < 1440
-        ? [Math.floor(minutes / 60), "hour"]
-        : [Math.floor(minutes / 1440), "day"];
-  try {
-    return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "narrow" }).format(
-      value,
-    );
-  } catch {
-    return `${value}${unit[0]}`;
-  }
 }
 
 const stateOrder: Record<TaskThreadState, number> = {
@@ -98,22 +79,15 @@ function NeedHint({ state }: { state: TaskThreadState }) {
   }
 }
 
-function TaskThreadList({
-  tasks,
-  onSelect,
-  onClose,
-  resolved,
-  members,
-  now: fixedNow,
-}: PanelProps) {
+function TaskThreadList({ tasks, onSelect, onClose, resolved, members }: PanelProps) {
   const { t, i18n } = useLingui();
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [botId, setBotId] = useState("");
   const [showFinished, setShowFinished] = useState(false);
   const [foldedSearch, setFoldedSearch] = useState<string | null>(null);
-  const clock = useNow(fixedNow ? null : 60_000);
-  const now = useMemo(() => fixedNow ?? new Date(clock), [fixedNow, clock]);
+  const clock = useNow(60_000);
+  const now = useMemo(() => new Date(clock), [clock]);
   const locale = i18n.locale || "en";
   const needle = query.trim().toLocaleLowerCase(locale);
   const taskBots = (members ?? []).filter((member) =>
@@ -188,9 +162,9 @@ function TaskThreadList({
           ) : (
             <time
               dateTime={task.updatedAt}
-              className="w-8 shrink-0 text-end text-body-sm text-faint-foreground tabular-nums"
+              className="shrink-0 text-end text-body-sm text-faint-foreground tabular-nums"
             >
-              {relativeTime(task.updatedAt, now, locale, t`now`)}
+              {formatRelativeTime(task.updatedAt, now)}
             </time>
           )}
         </button>

@@ -56,6 +56,7 @@ export type LiveThreadSnapshot = ThreadHistory<LiveThreadMessage> & {
   botId?: string;
   cursor?: number;
   messages: LiveThreadMessage[];
+  taskCards?: LiveThreadMessage[];
   run: LiveThreadRun | null;
   activeRuns?: LiveThreadRun[];
   members?: { botId: string; status?: string }[];
@@ -126,7 +127,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   }
 
   if (event.type === "thread.cleared") {
-    const { skippedImageIds: _skips, ...rest } = prev;
+    const { skippedImageIds: _skips, taskCards: _cards, ...rest } = prev;
     return { ...rest, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
   }
   if (event.type === "run.started") {
@@ -352,6 +353,17 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const blocks = (payload.blocks as ThreadMessage["blocks"] | undefined) ?? [];
     const id = String(payload.messageId ?? event.id ?? `msg:${cursor ?? 0}`);
     const known = prev.messages.find((message) => message.id === id);
+    if (
+      !known &&
+      event.type === "thread.message.updated" &&
+      prev.taskCards?.some((card) => card.id === id)
+    ) {
+      return {
+        ...prev,
+        cursor,
+        taskCards: prev.taskCards.map((card) => (card.id === id ? { ...card, blocks } : card)),
+      };
+    }
     // An attachment edit changes a saved user message in place. An unloaded older message
     // comes back with the edit when the reader pages to it.
     if (event.type === "thread.message.updated" && payload.role === "user") {

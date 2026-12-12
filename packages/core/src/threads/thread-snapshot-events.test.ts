@@ -20,6 +20,22 @@ import {
 } from "./thread-snapshot-events.js";
 
 describe("thread event reduction", () => {
+  it("updates off-page helper cards in place and forgets them on clear", () => {
+    const card = message(
+      "old-card",
+      [{ kind: "subagent", agentId: "call", name: "Scout", task: "Check", status: "running" }],
+      1,
+    );
+    const initial = { ...snapshot([]), taskCards: [card] };
+    const next = reduceThreadSnapshot(initial, {
+      type: "thread.message.updated",
+      payload: { messageId: card.id, blocks: [{ ...card.blocks[0], status: "completed" }] },
+    });
+    expect(next?.messages).toEqual([]);
+    expect(next?.taskCards[0]?.blocks[0]).toMatchObject({ status: "completed" });
+    expect(reduceThreadSnapshot(next, { type: "thread.cleared" })?.taskCards).toBeUndefined();
+  });
+
   it("keeps a helper approval answerable and clears its wait when answered", () => {
     const initial = snapshot([]);
     const created = reduceThreadSnapshot(initial, {

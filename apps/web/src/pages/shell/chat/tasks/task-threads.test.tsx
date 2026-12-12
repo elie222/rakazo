@@ -52,6 +52,95 @@ function msg(
 }
 
 describe("TaskThreadsPanel and TaskThreadRow", () => {
+  it("inserts a result between steering and a later reply", () => {
+    const tasks = collectTaskThreads([
+      msg("card", "bot", [
+        {
+          kind: "subagent",
+          agentId: "a",
+          name: "Scout",
+          task: "Research",
+          status: "completed",
+          result: "Finished research",
+          completedAt: "2026-12-10T10:02:00Z",
+        },
+      ]),
+      msg("before", "user", [{ kind: "text", text: "Steer first" }], { replyToMessageId: "card" }),
+      msg("after", "user", [{ kind: "text", text: "Follow up" }], {
+        replyToMessageId: "card",
+        createdAt: "2026-12-10T10:03:00Z",
+      }),
+    ]);
+    act(() =>
+      root.render(
+        <TaskThreadsPanel
+          tasks={tasks}
+          selectedId={tasks[0]!.id}
+          onSelect={vi.fn()}
+          onClose={vi.fn()}
+          resolved={new Set()}
+          onToggleResolved={vi.fn()}
+        />,
+      ),
+    );
+    expect(container.querySelector('[data-testid="task-thread-detail"]')?.textContent).toMatch(
+      /Steer first.*Finished research.*Follow up/s,
+    );
+  });
+
+  it("shows question detail and sends the chosen ID to the helper", async () => {
+    const tasks = collectTaskThreads([
+      msg("card", "bot", [
+        {
+          kind: "subagent",
+          runId: "helper",
+          agentId: "a",
+          name: "Scout",
+          task: "Research",
+          status: "running",
+        },
+      ]),
+      msg(
+        "ask",
+        "bot",
+        [
+          {
+            kind: "ask",
+            text: "Which venue?",
+            detail: "Only two are open",
+            status: "pending",
+            actions: [
+              { id: "p1", label: "The park" },
+              { id: "p2", label: "The theatre" },
+            ],
+          },
+        ],
+        { runId: "helper" },
+      ),
+    ]);
+    const onReply = vi.fn(async () => {});
+    act(() =>
+      root.render(
+        <TaskThreadsPanel
+          tasks={tasks}
+          selectedId={tasks[0]!.id}
+          onSelect={vi.fn()}
+          onClose={vi.fn()}
+          resolved={new Set()}
+          onToggleResolved={vi.fn()}
+          onReply={onReply}
+        />,
+      ),
+    );
+    const ask = container.querySelector('[data-testid="task-thread-ask"]')!;
+    expect(ask.textContent).toContain("Only two are open");
+    const option = [...ask.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("The theatre"),
+    );
+    await act(async () => option!.click());
+    expect(onReply).toHaveBeenCalledWith(tasks[0], "p2", [], expect.any(String));
+  });
+
   it("groups tasks, toggles Mark done / Reopen on failed tasks, and keeps filters across detail return", () => {
     const messages = [
       msg("m1", "user", [{ kind: "text", text: "Run tasks" }], { runId: "r1" }),
@@ -117,7 +206,6 @@ describe("TaskThreadsPanel and TaskThreadRow", () => {
               { id: "b1", name: "Scout", color: "#111" },
               { id: "b2", name: "Planner", color: "#222" },
             ]}
-            now={new Date("2026-12-10T10:10:00.000Z")}
           />,
         ),
       );
@@ -185,12 +273,12 @@ describe("TaskThreadsPanel and TaskThreadRow", () => {
     };
 
     expect(hiddenTaskFor(ctx, "m3")).toBe(tasks[1]);
-    expect(hiddenTaskFor(ctx, "m2")).toBeUndefined();
+    expect(hiddenTaskFor(ctx, "m2")).toBe(tasks[0]);
 
     act(() =>
       root.render(
         <TaskThreadsContext value={ctx}>
-          <TaskThreadRow task={tasks[0]!} />
+          <TaskThreadRow tasks={layout.byRequest.get("m1")!} />
         </TaskThreadsContext>,
       ),
     );
@@ -266,11 +354,7 @@ describe("ReplyBox draft store guarantees", () => {
     const onSend = vi.fn(() => sendDeferred.promise);
 
     const mountBox = (draftKey: string) =>
-      act(() =>
-        root.render(
-          <ReplyBox draftKey={draftKey} testId="reply" placeholder="Reply" onSend={onSend} />,
-        ),
-      );
+      act(() => root.render(<ReplyBox draftKey={draftKey} placeholder="Reply" onSend={onSend} />));
 
     mountBox(keyChatA);
     const inputA = container.querySelector<HTMLInputElement>("input[type='text']")!;
@@ -333,9 +417,7 @@ describe("ReplyBox draft store guarantees", () => {
       )
       .mockResolvedValueOnce(undefined);
 
-    act(() =>
-      root.render(<ReplyBox draftKey={key} testId="reply" placeholder="Reply" onSend={onSend} />),
-    );
+    act(() => root.render(<ReplyBox draftKey={key} placeholder="Reply" onSend={onSend} />));
     const input = container.querySelector<HTMLInputElement>("input[type='text']")!;
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(

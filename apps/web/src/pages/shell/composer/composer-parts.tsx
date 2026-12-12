@@ -5,6 +5,7 @@ import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
 import { ArrowUp, Box, Paperclip, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
+import { useState } from "react";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
@@ -33,15 +34,23 @@ export function composerGrid(expanded: boolean, docked: boolean, hasModelPicker:
   };
 }
 
-function AttachmentImageThumb({ url, file }: { url: string; file: File }) {
+function AttachmentImageThumb({
+  url,
+  file,
+  onError,
+}: {
+  url: string;
+  file: File;
+  onError: () => void;
+}) {
   const { t } = useLingui();
   return (
     <Dialog>
       <DialogTrigger
         aria-label={t`Preview ${file.name}`}
-        className="shrink-0 cursor-zoom-in rounded-md focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="block shrink-0 cursor-zoom-in overflow-hidden rounded-xl border border-border focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        <img src={url} alt="" className="size-8 rounded-md object-cover" />
+        <img src={url} alt="" onError={onError} className="size-14 object-cover" />
       </DialogTrigger>
       <DialogContent size="2xl" className="h-auto w-fit min-w-24 p-4 pt-14">
         <DialogTitle className="sr-only">{file.name}</DialogTitle>
@@ -55,6 +64,53 @@ function AttachmentImageThumb({ url, file }: { url: string; file: File }) {
   );
 }
 
+function PendingAttachmentChip({
+  attachment,
+  onRemove,
+}: {
+  attachment: PendingAttachment;
+  onRemove: (attachment: PendingAttachment) => void;
+}) {
+  const { t } = useLingui();
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const previewUrl = attachment.previewUrl;
+  if (previewUrl && failedUrl !== previewUrl) {
+    return (
+      <div className="relative">
+        <AttachmentImageThumb
+          url={previewUrl}
+          file={attachment.file}
+          onError={() => setFailedUrl(previewUrl)}
+        />
+        <button
+          type="button"
+          aria-label={t`Remove ${attachment.file.name}`}
+          onClick={() => onRemove(attachment)}
+          className="absolute -end-2 -top-2 grid size-6 place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-xs hover:text-foreground"
+        >
+          <X size={12} strokeWidth={2} />
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-body-sm text-foreground/75">
+      <Paperclip size={14} strokeWidth={1.8} />
+      <span className="max-w-[180px] truncate" dir="auto">
+        {attachment.file.name}
+      </span>
+      <button
+        type="button"
+        aria-label={t`Remove ${attachment.file.name}`}
+        onClick={() => onRemove(attachment)}
+        className="text-muted-foreground hover:text-foreground"
+      >
+        <X size={13} strokeWidth={2} />
+      </button>
+    </div>
+  );
+}
+
 /** The files waiting to go with the next message, each with its remove button. */
 export function PendingAttachmentChips({
   attachments,
@@ -63,32 +119,11 @@ export function PendingAttachmentChips({
   attachments: PendingAttachment[];
   onRemove: (attachment: PendingAttachment) => void;
 }) {
-  const { t } = useLingui();
   if (!attachments.length) return null;
   return (
-    <div className="mb-3 flex flex-wrap gap-2">
+    <div className="mb-3 flex flex-wrap items-center gap-2">
       {attachments.map((attachment) => (
-        <div
-          key={attachment.id}
-          className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-body-sm text-foreground/75"
-        >
-          {attachment.previewUrl ? (
-            <AttachmentImageThumb url={attachment.previewUrl} file={attachment.file} />
-          ) : (
-            <Paperclip size={14} strokeWidth={1.8} />
-          )}
-          <span className="max-w-[180px] truncate" dir="auto">
-            {attachment.file.name}
-          </span>
-          <button
-            type="button"
-            aria-label={t`Remove ${attachment.file.name}`}
-            onClick={() => onRemove(attachment)}
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <X size={13} strokeWidth={2} />
-          </button>
-        </div>
+        <PendingAttachmentChip key={attachment.id} attachment={attachment} onRemove={onRemove} />
       ))}
     </div>
   );

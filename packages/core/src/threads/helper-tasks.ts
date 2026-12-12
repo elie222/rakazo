@@ -12,10 +12,11 @@ type TaskRunState = "working" | "done" | "failed" | "stopped";
  */
 export type TaskThreadState = "working" | "input" | "review" | "done" | "failed" | "stopped";
 
-/** Something a task made that the reader can open: a picture, a file, or a page. */
+/** The same deliverables the server can forward from a helper to its parent chat. */
+const outputKinds = ["image", "file", "page", "chart", "products", "app"] as const;
 export type TaskOutput = Extract<
   ThreadMessage["blocks"][number],
-  { kind: "image" } | { kind: "file" } | { kind: "page" }
+  { kind: (typeof outputKinds)[number] }
 >;
 
 /** One background helper as a thread: its latest card, what started it, outputs, and replies. */
@@ -48,8 +49,7 @@ export type TaskThread = {
 
 export type ChatTaskLayout = {
   hidden: Set<string>;
-  lead: Map<string, string>;
-  clusters: Map<string, TaskThread[]>;
+  byRequest: Map<string, TaskThread[]>;
 };
 
 export function taskThreadState(block: HelperBlock): TaskRunState {
@@ -64,9 +64,9 @@ export function taskDisplayState(
   resolved: ReadonlySet<string>,
 ): TaskThreadState {
   if (task.run === "working" && task.ask) return "input";
-  if (task.run === "failed") return resolved.has(task.id) ? "done" : "failed";
-  if (task.run !== "done") return task.run;
-  return resolved.has(task.id) ? "done" : "review";
+  if (task.run === "working" || task.run === "stopped") return task.run;
+  if (resolved.has(task.id)) return "done";
+  return task.run === "failed" ? "failed" : "review";
 }
 
 export function liveHelperMessageId(agentId: string, runId: string | null | undefined): string {
@@ -90,25 +90,15 @@ function hasPendingAsk(message: ThreadMessage): boolean {
 }
 
 export function isTaskOutput(block: ThreadMessage["blocks"][number]): block is TaskOutput {
-  return block.kind === "image" || block.kind === "file" || block.kind === "page";
+  return outputKinds.some((kind) => kind === block.kind);
 }
 
-function isLiveCardId(messageId: string): boolean {
-  return messageId.startsWith("subagent:");
-}
-
-function latestIso(dates: ReadonlyArray<string | undefined>): string {
-  let best = "";
-  let bestMs = -Infinity;
-  for (const value of dates) {
-    if (!value) continue;
-    const ms = Date.parse(value);
-    if (!Number.isNaN(ms) ? ms >= bestMs : value > best) {
-      best = value;
-      bestMs = Number.isNaN(ms) ? bestMs : ms;
-    }
+function latestIso(base: string, ...dates: (string | undefined)[]): string {
+  let latest = base;
+  for (const date of dates) {
+    if (date && Date.parse(date) > Date.parse(latest)) latest = date;
   }
-  return best;
+  return latest;
 }
 
 /**
@@ -135,7 +125,7 @@ export function collectTaskThreads(
   for (const message of messages) {
     for (const block of message.blocks) {
       if (block.kind !== "subagent") continue;
-      const savedId = isLiveCardId(message.id) ? undefined : message.id;
+      const savedId = message.id.startsWith("subagent:") ? undefined : message.id;
       const id = taskThreadId(block, message);
       const existing = byTask.get(id);
       const merged: HelperBlock = existing
@@ -153,7 +143,7 @@ export function collectTaskThreads(
         (run !== "working" && existing && existing.run === "working"
           ? message.createdAt
           : existing?.settledAt);
-      const cardAt = latestIso([existing?.cardAt, settledAt, message.createdAt]);
+      const cardAt = latestIso(message.createdAt, existing?.cardAt, settledAt);
       const root =
         (merged.requestMessageId ? byId.get(merged.requestMessageId) : undefined) ??
         (message.runId ? userByRunId.get(message.runId) : undefined) ??
@@ -184,9 +174,9 @@ export function collectTaskThreads(
           replies: [],
           outputs: [],
           createdAt: message.createdAt,
-          cardAt: cardAt || message.createdAt,
+          cardAt,
           settledAt,
-          updatedAt: cardAt || message.createdAt,
+          updatedAt: cardAt,
         };
         byTask.set(id, task);
       }
@@ -231,23 +221,12 @@ export function collectTaskThreads(
   }
 
   for (const task of tasks) {
-    const outputs: TaskOutput[] = [];
-    const seenSources = new Set<string>();
-    const collectFrom = (sourceId: string | undefined) => {
-      if (!sourceId || seenSources.has(sourceId)) return;
-      seenSources.add(sourceId);
-      const source = byId.get(sourceId);
-      if (!source) return;
-      for (const block of source.blocks) {
-        if (isTaskOutput(block)) outputs.push(block);
-      }
-    };
-    collectFrom(task.messageId);
-    collectFrom(task.block.filesMessageId);
-    task.outputs = outputs;
-    task.updatedAt =
-      latestIso([task.cardAt, task.ask?.createdAt, task.replies.at(-1)?.createdAt]) ||
-      task.createdAt;
+    const sources = new Set([task.messageId, task.block.filesMessageId]);
+    for (const id of sources) {
+      const source = id && byId.get(id);
+      if (source) task.outputs.push(...source.blocks.filter(isTaskOutput));
+    }
+    task.updatedAt = latestIso(task.cardAt, task.ask?.createdAt, task.replies.at(-1)?.createdAt);
   }
 
   return tasks;
@@ -263,58 +242,36 @@ export function needsYouCount(tasks: readonly TaskThread[], resolved: ReadonlySe
   return count;
 }
 
-/**
- * Which helper cards stay visible in the chat transcript: stopped tasks leave the chat,
- * secondary cards of the same helper collapse into the first card, and helpers sharing one
- * starting request cluster onto the lead helper's line. Never hides bot replies or mixed cards.
- */
+/** Anchor rows to visible requests. Keep the first card in place when its request is off-page. */
 export function chatTaskLayout(
   messages: readonly ThreadMessage[],
   tasks: readonly TaskThread[],
 ): ChatTaskLayout {
-  const taskIds = new Set(tasks.map((task) => task.id));
-  const firstCard = new Map<string, string>();
-  for (const message of messages) {
-    for (const block of message.blocks) {
-      if (block.kind !== "subagent") continue;
-      const id = taskThreadId(block, message);
-      if (!firstCard.has(id)) firstCard.set(id, message.id);
-    }
-  }
-
-  const groups = new Map<string, TaskThread[]>();
+  const visible = new Set(messages.map((message) => message.id));
+  const byRequest = new Map<string, TaskThread[]>();
+  const unanchored = new Set<string>();
   for (const task of tasks) {
     if (task.run === "stopped") continue;
-    const key = task.root?.id ?? `solo:${task.id}`;
-    const group = groups.get(key);
+    if (!task.root || !visible.has(task.root.id)) {
+      unanchored.add(task.id);
+      continue;
+    }
+    const group = byRequest.get(task.root.id);
     if (group) group.push(task);
-    else groups.set(key, [task]);
-  }
-
-  const lead = new Map<string, string>();
-  const clusters = new Map<string, TaskThread[]>();
-  for (const group of groups.values()) {
-    const first = group[0];
-    if (!first) continue;
-    for (const task of group) lead.set(task.id, first.id);
-    if (group.length > 1) clusters.set(first.id, group);
+    else byRequest.set(task.root.id, [task]);
   }
 
   const hidden = new Set<string>();
   for (const message of messages) {
-    const helpers = message.blocks.filter((block) => block.kind === "subagent");
-    if (!helpers.length || helpers.length !== message.blocks.length) continue;
-    if (
-      helpers.every((block) => {
-        const id = taskThreadId(block, message);
-        return taskIds.has(id) && (lead.get(id) !== id || firstCard.get(id) !== message.id);
-      })
-    ) {
-      hidden.add(message.id);
+    if (!message.blocks.length) continue;
+    let hide = true;
+    for (const block of message.blocks) {
+      if (block.kind !== "subagent" || unanchored.delete(taskThreadId(block, message)))
+        hide = false;
     }
+    if (hide) hidden.add(message.id);
   }
-
-  return { hidden, lead, clusters };
+  return { hidden, byRequest };
 }
 
 /** The transcript without hidden helper card messages, in folded groups too. */

@@ -330,6 +330,11 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     pendingToolNames: z.array(z.string()).optional(),
   }),
   z.object({
+    /** Transient live reasoning text shown when tool activity is on; never persisted. */
+    kind: z.literal("thinking"),
+    text: z.string(),
+  }),
+  z.object({
     kind: z.literal("steps"),
     steps: z.array(
       z.object({

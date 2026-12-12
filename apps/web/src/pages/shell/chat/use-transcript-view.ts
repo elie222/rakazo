@@ -101,8 +101,15 @@ export function useTranscriptView({
   );
   const chatKey =
     activeSnapshot?.threadId ?? (inGroup ? `group:${groupId ?? ""}` : `bot:${active?.id ?? ""}`);
+  const taskMessages = useMemo(() => {
+    const messages = activeSnapshot?.messages;
+    const cards = activeSnapshot?.taskCards;
+    if (!messages || !cards?.length) return messages;
+    const loaded = new Set(messages.map((message) => message.id));
+    return [...cards.filter((card) => !loaded.has(card.id)), ...messages];
+  }, [activeSnapshot?.messages, activeSnapshot?.taskCards]);
   const tasks = useShellTasks({
-    messages: activeSnapshot?.messages,
+    messages: taskMessages,
     chatKey,
     group: inGroup ? activeGroup : undefined,
     bots,

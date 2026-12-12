@@ -100,7 +100,7 @@ function Harness({
           selectedId: null,
           resolved: new Set(),
           tasks: new Map(),
-          layout: { hidden: new Set(), lead: new Map(), clusters: new Map() },
+          layout: { hidden: new Set(), byRequest: new Map() },
         },
       },
     },
@@ -315,8 +315,7 @@ it("opens the hidden task instead of scheduling a scroll when jumping to a hidde
             ]),
             layout: {
               hidden: new Set(["msg-hidden-card"]),
-              lead: new Map(),
-              clusters: new Map(),
+              byRequest: new Map(),
             },
           },
         },

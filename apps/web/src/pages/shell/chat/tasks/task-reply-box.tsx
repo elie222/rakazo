@@ -27,16 +27,12 @@ export type TaskVoice = { transcribe?: boolean };
 export function ReplyBox({
   draftKey,
   placeholder,
-  testId,
   voice,
-  attachFiles,
   onSend,
 }: {
   draftKey: string;
   placeholder: string;
-  testId: string;
   voice?: TaskVoice | null;
-  attachFiles?: boolean;
   onSend?: (
     text: string,
     files: File[],
@@ -78,7 +74,7 @@ export function ReplyBox({
 
   return (
     <form
-      data-testid={testId}
+      data-testid="task-thread-reply"
       onSubmit={(event) => {
         event.preventDefault();
         void send();
@@ -116,32 +112,28 @@ export function ReplyBox({
       ) : null}
 
       <div className="flex items-center gap-1.5 rounded-3xl border border-border bg-card py-1.5 ps-2 pe-1.5">
-        {attachFiles ? (
-          <>
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(event) => {
-                const picked = Array.from(event.target.files ?? []);
-                event.target.value = "";
-                if (picked.length) addTaskDraftFiles(draftKey, picked);
-              }}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={t`Attach files`}
-              disabled={!onSend || sending || Boolean(talk.recording)}
-              onClick={() => fileInputRef.current?.click()}
-              className="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
-            >
-              <Plus size={16} strokeWidth={1.8} />
-            </Button>
-          </>
-        ) : null}
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(event) => {
+            const picked = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            if (picked.length) addTaskDraftFiles(draftKey, picked);
+          }}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={t`Attach files`}
+          disabled={!onSend || sending || Boolean(talk.recording)}
+          onClick={() => fileInputRef.current?.click()}
+          className="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+        >
+          <Plus size={16} strokeWidth={1.8} />
+        </Button>
 
         {talk.recording ? (
           <HoldToTalkStrip talk={talk} />

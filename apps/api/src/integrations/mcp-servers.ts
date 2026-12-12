@@ -40,6 +40,7 @@ import { isAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
 import { userAddedAvailability } from "../spaces/name-claims.js";
+import { signalSpaceCapabilities } from "../spaces/organization-capabilities.js";
 import type { McpSecretMaterial } from "./mcp-material.js";
 import { legacyMcpArgs } from "./mcp-material.js";
 
@@ -366,11 +367,15 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
           return required;
         }
       }
-      return await deps.mcp.probe(server, {
+      const result = await deps.mcp.probe(server, {
         spaceId: actor.spaceId,
         userId: actor.userId,
         recordHealth: options?.recordHealth,
       });
+      if (result.status === "ok" && options?.recordHealth !== false) {
+        signalSpaceCapabilities(deps.events, actor.spaceId);
+      }
+      return result;
     } catch {
       getLogger().error("mcp server probe failed", { "mcp.server.id": server.id });
       const failed: McpServerHealthUpdate = {

@@ -1,4 +1,5 @@
 import type { Actor, MessageBlock } from "@rakazo/contracts";
+import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -28,19 +29,21 @@ const TASK_GONE_ERROR = "This task is no longer in the chat.";
 const TASK_BOT_GONE_ERROR = "This task's bot is no longer in the chat.";
 const TASK_OWNER_ERROR = "Only the person who started this task can reply while it works.";
 
-/**
- * A task reply is refused as a ClientError when its card is gone (e.g. chat cleared) or is not a
- * helper card, so it never falls back to reaching unintended bots.
- */
-export function taskReplyCard(
-  reply: { id: string; role: string; botId: string | null } | null,
-  blocks: readonly MessageBlock[] | undefined,
-): TaskCard {
-  const helper = blocks?.find((block): block is HelperBlock => block.kind === "subagent");
-  if (reply?.role !== "bot" || !reply.botId || !helper) {
-    throw new ClientError("CONFLICT", TASK_GONE_ERROR);
-  }
-  return { id: reply.id, botId: reply.botId, helper };
+/** Re-read under the parent lock in case the chat was cleared while preparing attachments. */
+export async function taskReplyCard(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  id: string | undefined,
+): Promise<TaskCard> {
+  if (!id) throw new ClientError("CONFLICT", TASK_GONE_ERROR);
+  const card = await tx.message.findFirst({
+    where: { id, threadId, role: "bot" },
+    select: { blocks: true, botId: true },
+  });
+  const blocks = MessageBlockSchema.array().safeParse(card?.blocks);
+  const helper = blocks.data?.find((block) => block.kind === "subagent");
+  if (!card?.botId || !helper) throw new ClientError("CONFLICT", TASK_GONE_ERROR);
+  return { id, botId: card.botId, helper };
 }
 
 /** A group's task reply goes to its card's bot alone, and only while that bot is still a member. */
@@ -67,7 +70,8 @@ export async function taskHelperRun(
   const runId = input.card.helper.runId;
   // Cards saved before runId was recorded still link to their helper via sourceMessageId.
   const where = {
-    ...(runId ? { id: runId } : { sourceMessageId: input.card.id }),
+    id: runId,
+    sourceMessageId: input.card.id,
     spaceId: actor.spaceId,
     botId: input.card.botId,
     trigger: BACKGROUND_HELPER_TRIGGER,
@@ -152,7 +156,7 @@ export async function resumeHelperWithReply(
       resumed = true;
       run.status = "queued";
       // A helper reads only its own thread, so attachments that came with the answer follow it there.
-      if (!input.attachments.length) return run;
+      if (!input.attachments.length) return;
     }
   }
   const copy = await createThreadMessageInTransaction(tx, {
@@ -180,5 +184,4 @@ export async function resumeHelperWithReply(
         : {}),
     },
   });
-  return run;
 }

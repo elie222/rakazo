@@ -48,6 +48,7 @@ export type SendPayload = {
   replyQuotes?: ReplyQuoteInput[];
   /** A reply to a page's card, sent from the page: it quotes nothing. */
   fromPage?: true;
+  taskReply?: true;
   /** The chat on screen: a bot that has since switched between shared and private chats refuses it. */
   expectedThreadId?: string;
 };
@@ -124,6 +125,7 @@ export async function deliverSend(
     replyQuote: reroutedToGroup ? undefined : (payload.replyQuote ?? undefined),
     replyQuotes: reroutedToGroup ? undefined : payload.replyQuotes,
     fromPage: reroutedToGroup ? undefined : payload.fromPage,
+    taskReply: reroutedToGroup ? undefined : payload.taskReply,
     ...(deviceKey && { nativeCalendarDeviceKey: deviceKey }),
   } as const;
   // The routines run in the same server operation as the message: both or neither.

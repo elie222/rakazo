@@ -379,7 +379,9 @@ test("shows directly registered MCP servers in Integrations without catalog conn
   await mcpDialog.getByText("Available to", { exact: true }).waitFor();
   await mcpDialog.locator("#mcp-owner").click();
   await expect(page.getByRole("option", { name: "Just me", exact: true })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Example Team", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: "Everyone in Example Team Organization", exact: true }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "integrations-organization-mcp-availability");
   await page.unrouteAll({ behavior: "wait" });
 });

@@ -24,6 +24,27 @@ const replySelection = {
   blocks: true,
 } as const;
 
+/** Keep the transcript cursor independent of long-running tasks and recently settled results. */
+export async function loadSnapshotMessagePage(
+  prisma: MessageDb,
+  threadId: string,
+  pageSize: number,
+) {
+  const page = await loadMessagePage(prisma, threadId, undefined, pageSize);
+  if (page.olderCursor === null) return { ...page, taskCards: undefined };
+  const helpers = await prisma.run.findMany({
+    where: {
+      trigger: BACKGROUND_HELPER_TRIGGER,
+      sourceMessage: { threadId, role: "bot", seq: { lt: page.olderCursor } },
+    },
+    orderBy: [{ botOutcomeReturnedAt: { sort: "desc", nulls: "first" } }, { id: "desc" }],
+    take: pageSize,
+    select: { sourceMessage: true },
+  });
+  const cards = helpers.flatMap(({ sourceMessage }) => (sourceMessage ? [sourceMessage] : []));
+  return { ...page, taskCards: cards.length ? await toThreadMessages(prisma, cards) : undefined };
+}
+
 export async function loadMessagePage(
   prisma: MessageDb,
   threadId: string,

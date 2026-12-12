@@ -20,6 +20,7 @@ import {
   storedMessageBlocks,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadSnapshotMessagePage } from "./thread-message-pages.js";
 import type { ThreadTarget } from "./thread-target.js";
 import { sendThreadMessage } from "./thread-target.js";
 
@@ -1375,6 +1376,23 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       return { card, helperRun, helperThread, target };
     }
 
+    it("keeps old helper results available without extending the transcript window", async () => {
+      const fx = await createHelperFixture({ status: "completed" });
+      await system.run.update({
+        where: { id: fx.helperRun.id },
+        data: { botOutcomeReturnedAt: new Date() },
+      });
+      const latest = await createThreadMessage(system, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "New question" }],
+      });
+      const page = await runAsTenant(actor, () => loadSnapshotMessagePage(prisma, threadId, 1));
+      expect(page.messages.map((message) => message.id)).toEqual([latest.id]);
+      expect(page.olderCursor).toBe(latest.seq);
+      expect(page.taskCards?.map((card) => card.id)).toContain(fx.card.id);
+    });
+
     it("steers an active helper with task_reply origin, marks claimed steering externalSafe: false, and supports legacy cards without runId", async () => {
       const fx = await createHelperFixture({ recordRunId: false });
       const res = await runAsTenant(actor, () =>
@@ -1603,6 +1621,26 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
         ).toMatchObject({ payload: { replyToMessageId: message.id } });
       },
     );
+
+    it("refuses model-less helper replies before saving them", async () => {
+      const fx = await createHelperFixture();
+      await expect(
+        runAsTenant(actor, () =>
+          sendThreadMessage(
+            {
+              prisma,
+              sandbox: {} as never,
+              events: { notify } as never,
+              jobs: { enqueue } as never,
+            },
+            actor,
+            fx.target,
+            { text: "Continue", replyToMessageId: fx.card.id, taskReply: true, noModel: true },
+          ),
+        ),
+      ).rejects.toMatchObject({ name: "ClientError", kind: "BAD_REQUEST" });
+      expect(await system.message.count({ where: { replyToMessageId: fx.card.id } })).toBe(0);
+    });
 
     it("accepts a task reply to a pinned active helper even when noModel is true", async () => {
       const fx = await createHelperFixture({

@@ -1,11 +1,13 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { canonicalPiProviderId, MCP_APP_MIME_TYPE } from "@rakazo/contracts";
+import type { TaskOutput } from "@rakazo/core";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   HELPER_RESULT_TRIGGER,
   isApprovalAskBlock,
   isConversationalRun,
+  isTaskOutput,
   STOPPED_HELPER_RESULT,
   TASK_REPLY_STEERING_ORIGIN,
   taskReplySourceMessageId,
@@ -279,7 +281,6 @@ export async function returnHelperOutcome(
     spaceId: string;
     botId: string;
     userId: string;
-    threadId?: string;
     sourceMessageId?: string | null;
   },
   outcome: { status: "completed" | "failed" | "stopped"; text: string },
@@ -294,7 +295,7 @@ export async function returnHelperOutcome(
   const committed = await deps.prisma.$transaction(async (tx) => {
     // Same lock order as clearing chat and task replies: parent thread first, then helper thread.
     if (source) await tx.$queryRaw`SELECT id FROM threads WHERE id = ${source.threadId} FOR UPDATE`;
-    const claimed = await tx.run.updateMany({
+    const [claimed] = await tx.run.updateManyAndReturn({
       where: {
         id: run.id,
         trigger: BACKGROUND_HELPER_TRIGGER,
@@ -302,14 +303,11 @@ export async function returnHelperOutcome(
         botOutcomeReturnedAt: null,
       },
       data: { botOutcomeReturnedAt: new Date() },
+      select: { threadId: true },
     });
-    if (claimed.count !== 1 || !source || !run.sourceMessageId) return null;
-    const helperThreadId =
-      run.threadId ??
-      (await tx.run.findUnique?.({ where: { id: run.id }, select: { threadId: true } }))?.threadId;
-    if (helperThreadId && helperThreadId !== source.threadId) {
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${helperThreadId} FOR UPDATE`;
-    }
+    if (!claimed || !source || !run.sourceMessageId) return null;
+    const helperThreadId = claimed.threadId;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${helperThreadId} FOR UPDATE`;
     const card = await tx.message.findFirst({
       where: { id: run.sourceMessageId, threadId: source.threadId },
       select: {
@@ -330,49 +328,7 @@ export async function returnHelperOutcome(
         },
       },
     });
-    // Collect any unconsumed or unanswered task replies queued inside the helper's own thread.
-    // Completed helpers answered everything they claimed; failed or expired helpers forward every
-    // reply not already answered by a saved helper reply; stopped helpers clear their queue.
-    type PendingHelperReply = {
-      id: string;
-      userId: string;
-      modelProvider: string | null;
-      modelId: string | null;
-      thinkingLevel: string | null;
-      message: { clientNonce: string | null };
-    };
-    let forwardReplies: PendingHelperReply[] = [];
-    if (helperThreadId && tx.steeringMessage) {
-      if (outcome.status === "stopped") {
-        await tx.steeringMessage.deleteMany({
-          where: { message: { threadId: helperThreadId } },
-        });
-      } else {
-        if (outcome.status === "failed") {
-          await discardAnsweredSteering(tx, { threadId: helperThreadId, runId: run.id });
-        }
-        forwardReplies = await tx.steeringMessage.findMany({
-          where: {
-            message: { threadId: helperThreadId },
-            ...(outcome.status === "completed" ? { claimedAt: null } : {}),
-          },
-          select: {
-            id: true,
-            userId: true,
-            modelProvider: true,
-            modelId: true,
-            thinkingLevel: true,
-            message: { select: { clientNonce: true } },
-          },
-          orderBy: [{ message: { seq: "asc" } }, { id: "asc" }],
-        });
-        if (forwardReplies.length > 0) {
-          await tx.steeringMessage.deleteMany({
-            where: { id: { in: forwardReplies.map((row) => row.id) } },
-          });
-        }
-      }
-    }
+    const forwardReplies = await takeHelperReplies(tx, helperThreadId, run.id, outcome.status);
     const blocks = card ? storedMessageBlocks(card) : [];
     const helper = blocks.find((block): block is HelperBlock => block.kind === "subagent");
     // The chat was cleared since: nothing is left to settle or answer.
@@ -472,58 +428,19 @@ export async function returnHelperOutcome(
       },
       select: { id: true },
     });
-    // Forward unconsumed/unanswered task replies to the parent chat as detached task-reply
-    // steering (never attached to the helper-result wake, so external linked chats never receive
-    // private replies and the continuation scheduler runs them in their own task bucket right after).
-    if (forwardReplies.length > 0 && tx.steeringMessage) {
-      const sourceIds = [
-        ...new Set(
-          forwardReplies
-            .map((row) => taskReplySourceMessageId(row.message.clientNonce))
-            .filter((id): id is string => id !== null),
-        ),
-      ];
-      if (sourceIds.length > 0) {
-        const existing = new Set(
-          (
-            await tx.message.findMany({
-              where: { id: { in: sourceIds }, threadId: card.threadId },
-              select: { id: true },
-            })
-          ).map((message) => message.id),
-        );
-        const rows = forwardReplies
-          .map((row) => ({
-            messageId: taskReplySourceMessageId(row.message.clientNonce),
-            userId: row.userId,
-            modelProvider: row.modelProvider,
-            modelId: row.modelId,
-            thinkingLevel: row.thinkingLevel,
-          }))
-          .filter(
-            (row): row is typeof row & { messageId: string } =>
-              row.messageId !== null && existing.has(row.messageId),
-          );
-        if (rows.length > 0) {
-          await tx.steeringMessage.createMany({
-            data: rows.map((row) => ({
-              messageId: row.messageId,
-              botId: run.botId,
-              userId: row.userId,
-              runId: null,
-              originTrigger: TASK_REPLY_STEERING_ORIGIN,
-              ...(row.modelProvider && row.modelId
-                ? {
-                    modelProvider: row.modelProvider,
-                    modelId: row.modelId,
-                    thinkingLevel: row.thinkingLevel,
-                  }
-                : {}),
-            })),
-            skipDuplicates: true,
-          });
-        }
-      }
+    // Leave replies detached from the wake, which may deliver to an external chat.
+    if (forwardReplies.length) {
+      const parents = await tx.message.findMany({
+        where: {
+          threadId: card.threadId,
+          replyToMessageId: card.id,
+          id: { in: forwardReplies.map((reply) => reply.messageId) },
+        },
+        select: { id: true },
+      });
+      const existing = new Set(parents.map((parent) => parent.id));
+      const data = forwardReplies.filter((reply) => existing.has(reply.messageId));
+      if (data.length) await tx.steeringMessage.createMany({ data, skipDuplicates: true });
     }
     // Only the helper's own thread: whatever it already posted to this chat (an ask) is there.
     const replies = await tx.message.findMany({
@@ -569,18 +486,42 @@ export async function returnHelperOutcome(
   }
 }
 
-type ShownBlock = Extract<
-  MessageBlock,
-  { kind: "file" | "image" | "app" | "products" | "chart" | "page" }
->;
-const SHOWN_KINDS = new Set<MessageBlock["kind"]>([
-  "file",
-  "image",
-  "app",
-  "products",
-  "chart",
-  "page",
-]);
+/** A completed helper consumed its claims. A failed one may have stopped mid-answer. */
+async function takeHelperReplies(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  runId: string,
+  status: "completed" | "failed" | "stopped",
+) {
+  const message = { threadId };
+  if (status === "stopped") {
+    await tx.steeringMessage.deleteMany({ where: { message } });
+    return [];
+  }
+  if (status === "failed") await discardAnsweredSteering(tx, { threadId, runId });
+  const pending = await tx.steeringMessage.findMany({
+    where: {
+      message,
+      originTrigger: TASK_REPLY_STEERING_ORIGIN,
+      ...(status === "completed" ? { claimedAt: null } : {}),
+    },
+    select: {
+      id: true,
+      botId: true,
+      userId: true,
+      modelProvider: true,
+      modelId: true,
+      thinkingLevel: true,
+      message: { select: { clientNonce: true } },
+    },
+  });
+  if (!pending.length) return [];
+  await tx.steeringMessage.deleteMany({ where: { id: { in: pending.map((row) => row.id) } } });
+  return pending.flatMap(({ id: _id, message, ...reply }) => {
+    const messageId = taskReplySourceMessageId(message.clientNonce);
+    return messageId ? [{ ...reply, messageId, originTrigger: TASK_REPLY_STEERING_ORIGIN }] : [];
+  });
+}
 
 /**
  * What a helper showed that its parent chat shows too: files, images, widgets, product cards,
@@ -593,11 +534,11 @@ async function shownInParentChat(
   run: { spaceId: string; botId: string; userId: string },
   chat: { groupId: string | null; memberUserId: string | null },
   blocks: MessageBlock[],
-): Promise<ShownBlock[]> {
+): Promise<TaskOutput[]> {
   const { groupId, memberUserId } = chat;
-  const kept = blocks.filter((block): block is ShownBlock => SHOWN_KINDS.has(block.kind));
+  const kept = blocks.filter(isTaskOutput);
   // Each page keeps only its newest version's card, where that card came.
-  const latest = new Map<string, ShownBlock & { kind: "page" }>();
+  const latest = new Map<string, TaskOutput & { kind: "page" }>();
   for (const block of kept) {
     if (block.kind !== "page") continue;
     const shown = latest.get(block.pageId);

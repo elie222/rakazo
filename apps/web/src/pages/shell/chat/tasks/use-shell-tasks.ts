@@ -49,7 +49,10 @@ export function useShellTasks<
     [messages, answerableAskIds],
   );
   const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
-  const layout = useMemo(() => chatTaskLayout(messages ?? [], tasks), [messages, tasks]);
+  const layout = useMemo(
+    () => chatTaskLayout(transcript.messages, tasks),
+    [transcript.messages, tasks],
+  );
   const chatTranscript = useMemo(
     () => withoutTaskMessages(transcript, layout.hidden),
     [transcript, layout.hidden],

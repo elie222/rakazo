@@ -409,36 +409,29 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     );
     expect(firstContId).toBeTruthy();
     const firstCont = await system.run.findUniqueOrThrow({ where: { id: firstContId! } });
-    const firstBatch = await system.steeringMessage.findMany({ where: { runId: firstCont.id } });
-    // Never mixes the task reply and ordinary private message in one batch.
-    expect(firstBatch).toHaveLength(1);
-    if (firstBatch[0]?.messageId === parentReply.id) {
-      expect(firstCont).toMatchObject({
-        trigger: "follow_up",
-        modelProvider: "openai",
-        modelId: "gpt-4o",
-        modelPinned: true,
-      });
-    } else {
-      await system.run.update({
-        where: { id: firstCont.id },
-        data: { status: "completed", completedAt: new Date() },
-      });
-      const secondContId = await system.$transaction((tx) =>
-        createPendingSteeringRun(tx, {
-          spaceId: me.spaceId,
-          threadId: me.threadId,
-          botId: me.botId,
-        }),
-      );
-      const secondCont = await system.run.findUniqueOrThrow({ where: { id: secondContId! } });
-      expect(secondCont).toMatchObject({
-        trigger: "follow_up",
-        modelProvider: "openai",
-        modelId: "gpt-4o",
-        modelPinned: true,
-      });
-    }
+    expect(firstCont).toMatchObject({
+      trigger: "follow_up",
+      sourceMessageId: parentReply.id,
+      modelProvider: "openai",
+      modelId: "gpt-4o",
+      modelPinned: true,
+    });
+    await system.run.update({
+      where: { id: firstCont.id },
+      data: { status: "running", leaseOwner: "worker", leaseFence: 1 },
+    });
+    const claimed = await claimSteering(system, {
+      threadId: me.threadId,
+      botId: me.botId,
+      runId: firstCont.id,
+      leaseOwner: "worker",
+      leaseFence: 1,
+      seenIds: [],
+    });
+    expect(claimed.map((row) => row.messageId)).toEqual([parentReply.id]);
+    expect(
+      await system.steeringMessage.findFirst({ where: { messageId: ordinary.id } }),
+    ).toMatchObject({ runId: null, claimedAt: null });
   });
 
   it("recovers claimed-but-unanswered replies on failed helpers and detached replies on expired helpers", async () => {

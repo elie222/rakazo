@@ -58,18 +58,19 @@ describe("SubagentCard", () => {
       card.unmount();
     },
   );
-  it("starts folded to one line of the task, without the result", () => {
+  it("starts folded to a single quiet line, without the task or result", () => {
     const card = mountCard({ ...finished, agentId: "agent-folded" });
     expect(card.toggle()?.getAttribute("aria-expanded")).toBe("false");
-    expect(card.get("subagent-task")?.textContent).toBe("A long brief");
+    expect(card.get("subagent-task")).toBeNull();
     expect(card.get("subagent-body")).toBeNull();
     card.unmount();
   });
 
   it("opens to the full task and result, and folds again", async () => {
     const card = mountCard({ ...finished, agentId: "agent-toggle" });
-    flushSync(() => (card.get("subagent-task") as HTMLElement).click());
+    card.click();
     expect(card.toggle()?.getAttribute("aria-expanded")).toBe("true");
+    expect(card.get("subagent-task")?.textContent).toBe("A long brief");
     expect(card.get("subagent-body")?.textContent).toBe("A long report");
 
     card.click();
@@ -126,7 +127,9 @@ describe("SubagentCard", () => {
   it("offers Stop only while a background helper runs", () => {
     const onStop = vi.fn(async () => ({ ok: true }));
     const stopButton = () =>
-      [...document.querySelectorAll("button")].find((button) => button.textContent === "Stop");
+      [...document.querySelectorAll("button")].find(
+        (button) => button.getAttribute("aria-label") === "Stop",
+      );
     const running = mountCard({ ...finished, agentId: "bg-1", status: "running" }, onStop);
     flushSync(() => stopButton()?.click());
     expect(onStop).toHaveBeenCalledOnce();

@@ -76,10 +76,22 @@ async function claimSteeringOnce(
         userId: true,
         trigger: true,
         delegatedFromRunId: true,
-        sourceMessage: { select: { id: true, blocks: true } },
+        sourceMessage: {
+          select: {
+            id: true,
+            blocks: true,
+            steeringMessages: {
+              where: { runId: input.runId, originTrigger: TASK_REPLY_STEERING_ORIGIN },
+              select: { id: true },
+            },
+          },
+        },
       },
     });
     if (!run || run.trigger === "created") return [];
+    // A task continuation owns its assigned batch. Pending chat messages need a separate turn.
+    const taskContinuation =
+      run.trigger === "follow_up" && run.sourceMessage?.steeringMessages?.length;
     const delegatedResult = run.trigger === HELPER_RESULT_TRIGGER;
     // Result turns answer in the originating conversation. Their own source is the helper's
     // card, which says nothing about whether pending steering came from a private app chat.
@@ -140,7 +152,7 @@ async function claimSteeringOnce(
         // A routine or webhook turn only takes steering addressed to it; pending user messages
         // wait for the conversational continuation that starts once it finishes.
         OR:
-          isConversationalRun(run.trigger) && !unknownChat
+          isConversationalRun(run.trigger) && !unknownChat && !taskContinuation
             ? [pendingWhere, { runId: input.runId }]
             : [{ runId: input.runId }],
         message: {
