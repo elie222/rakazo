@@ -114,7 +114,7 @@ function deliveryRoot(id: string, nonce: string | null | undefined) {
  * `steeringMessages` is non-empty for a message still waiting for its own run, which the caller
  * leaves out of this run's history.
  */
-export async function loadRunHistoryMessages(
+export async function loadRunHistory(
   prisma: PrismaClient,
   run: { id: string; threadId: string; botId: string; userId: string },
   limit: number,
@@ -198,7 +198,9 @@ export async function loadRunHistoryMessages(
     : [];
   // Keep the sequence numbers of other groups for the summary coverage check. Their
   // prompts and attachments must not become inputs to this turn.
+  const recentIds = new Set(recent.map((message) => message.id));
   const siblingIds = new Set<string>();
+  let firstSiblingSeq: number | undefined;
   const inbound = options?.inboundSource;
   if (inbound) {
     // A continuation can cover multiple deliveries. Each has its own sibling groups.
@@ -222,13 +224,17 @@ export async function loadRunHistoryMessages(
       sources.set(inbound.messageId, source?.clientNonce ?? null);
     }
     const roots = new Set(Array.from(sources, ([id, nonce]) => deliveryRoot(id, nonce)));
-    for (const { id, clientNonce, authorUserId } of recent) {
+    // The root precedes every other group. If it has already left the window,
+    // we cannot rule out sibling instructions in a shared summary.
+    if (Array.from(roots).some((id) => !recentIds.has(id))) firstSiblingSeq = -1;
+    for (const { id, clientNonce, authorUserId, seq } of recent) {
       // Members can supply the same prefix. Webhook deliveries have no member author.
       if (authorUserId || sources.has(id)) continue;
-      if (roots.has(deliveryRoot(id, clientNonce))) siblingIds.add(id);
+      if (!roots.has(deliveryRoot(id, clientNonce))) continue;
+      siblingIds.add(id);
+      firstSiblingSeq = Math.min(firstSiblingSeq ?? seq, seq);
     }
   }
-  const recentIds = new Set(recent.map((message) => message.id));
   const messages = [...recent, ...earlier.filter((message) => !recentIds.has(message.id))]
     .sort((left, right) => right.seq - left.seq)
     // What a message replied to may be anyone's, so a routine reads no reply targets.
@@ -241,7 +247,14 @@ export async function loadRunHistoryMessages(
       // A result already in the recent window uses that window's replay budget.
       earlierRoutineResult: !recentIds.has(message.id),
     }));
-  return includeToolHistory ? withOwnToolHistory(prisma, run, messages) : messages;
+  return {
+    messages: includeToolHistory ? await withOwnToolHistory(prisma, run, messages) : messages,
+    firstSiblingSeq,
+  };
+}
+
+export async function loadRunHistoryMessages(...args: Parameters<typeof loadRunHistory>) {
+  return (await loadRunHistory(...args)).messages;
 }
 
 /**

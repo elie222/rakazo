@@ -3,6 +3,7 @@ import type * as Adapters from "@rakazo/adapters";
 import type { CodexLiveCatalog } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ModelConnectInputSchema, OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createModelConnector, prepareModelCredential } from "./model-credentials.js";
@@ -244,7 +245,7 @@ describe("model provider allowlist", () => {
   });
 });
 
-it.each(["unreadable", "missing", "wrong kind", "outage"])(
+it.each(["unreadable", "missing", "wrong kind", "empty catalog", "outage"])(
   "never probes the host login when a saved CLI connection is %s",
   async (failure) => {
     const saved = {
@@ -269,6 +270,8 @@ it.each(["unreadable", "missing", "wrong kind", "outage"])(
         load: async () => {
           if (failure === "outage") throw new SecretStoreUnavailableError();
           if (failure === "unreadable") throw new Error("cannot decrypt");
+          if (failure === "empty catalog")
+            return JSON.stringify({ kind: "cli", profileId: "profile" });
           return "fixture-key";
         },
       },
@@ -285,7 +288,10 @@ it.each(["unreadable", "missing", "wrong kind", "outage"])(
         }),
         undefined,
       ),
-    ).rejects.toMatchObject({ code: failure === "outage" ? "SERVICE_UNAVAILABLE" : "BAD_REQUEST" });
+    ).rejects.toMatchObject({
+      constructor: ClientError,
+      code: failure === "outage" ? "SERVICE_UNAVAILABLE" : "BAD_REQUEST",
+    });
     expect(probe).not.toHaveBeenCalled();
   },
 );
@@ -323,6 +329,10 @@ it.each([{ maxTokens: 4096 }, { contextWindow: 65536 }])(
         }),
         undefined,
       ),
-    ).rejects.toThrow("This connection manages its own model settings.");
+    ).rejects.toMatchObject({
+      constructor: ClientError,
+      kind: "BAD_REQUEST",
+      message: "This connection manages its own model settings.",
+    });
   },
 );

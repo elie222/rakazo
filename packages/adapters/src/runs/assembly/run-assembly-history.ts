@@ -76,6 +76,13 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
     readable,
     people,
   );
+  // A delayed group can run after compaction has summarized another group's
+  // instructions. Only use shared context from before that delivery.
+  const { firstSiblingSeq } = parts.records;
+  const summarizedSibling =
+    firstSiblingSeq != null &&
+    thread.historyCompactedUpToSeq != null &&
+    firstSiblingSeq <= thread.historyCompactedUpToSeq;
   const threadContext = threadContextForRun(
     run.trigger,
     {
@@ -139,7 +146,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
       summary: thread.historyCompactionSummary,
       historyCompactedUpToSeq: thread.historyCompactedUpToSeq,
     },
-    nonOwnerChatRun,
+    nonOwnerChatRun || summarizedSibling,
     run.sourceMessageId,
     historyReach,
   );

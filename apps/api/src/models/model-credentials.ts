@@ -668,7 +668,8 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         const signInAgain = "Sign in again to refresh the models on your CLI account.";
         const previous = previousPlaintext ? parseModelSecret(previousPlaintext) : undefined;
         // Only a new connection or a verified host login may probe the server account.
-        if (credential && previous?.kind !== "cli") throw new ConnectionSetupError(signInAgain);
+        if (credential && previous?.kind !== "cli")
+          throw new ClientError("BAD_REQUEST", signInAgain);
         const storedProfile = previous?.kind === "cli" && previous.profileId ? previous : undefined;
         if (
           storedProfile &&
@@ -676,7 +677,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
             input.contextWindow !== undefined ||
             input.cacheCapabilities !== undefined)
         )
-          throw new ConnectionSetupError("This connection manages its own model settings.");
+          throw new ClientError("BAD_REQUEST", "This connection manages its own model settings.");
         const probed = storedProfile
           ? undefined
           : await probePersonalCliModels(
@@ -690,7 +691,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
             );
         const offeredIds =
           probed?.models.map((model) => model.id) ?? storedProfile?.enabledModelIds ?? [];
-        if (!offeredIds.length) throw new ConnectionSetupError(signInAgain);
+        if (!offeredIds.length) throw new ClientError("BAD_REQUEST", signInAgain);
         const requested = usableModelId(input.modelId);
         if (requested && !offeredIds.includes(requested)) {
           throw new ConnectionSetupError(
@@ -774,6 +775,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         }
       }
     } catch (error) {
+      if (cliInfo && error instanceof ClientError) throw error;
       if (error instanceof SecretStoreUnavailableError)
         throw new ClientError("SERVICE_UNAVAILABLE", "Service Unavailable", undefined, {
           cause: error,

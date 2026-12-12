@@ -12,7 +12,7 @@ import {
   effectiveMemoryScope,
   expireRunToolQuestions,
   isPrivateBot,
-  loadRunHistoryMessages,
+  loadRunHistory,
   loadRunTurnState,
   ModelLockedError,
   privateMemberOfRun,
@@ -223,7 +223,7 @@ export async function loadRunRecords(
   const [
     { bot, ownerLabs },
     thread,
-    messages,
+    { messages, firstSiblingSeq },
     peerMessage,
     task,
     storedConnections,
@@ -257,7 +257,7 @@ export async function loadRunRecords(
       // Two members are enough to tell a shared Space from a personal one.
       include: { space: { select: { memberships: { select: { id: true }, take: 2 } } } },
     }),
-    loadRunHistoryMessages(
+    loadRunHistory(
       deps.prisma,
       run,
       ownerComputerRoutine
@@ -440,6 +440,7 @@ export async function loadRunRecords(
     bot: memberComputer ? { ...bot, computerId: memberComputer.id, computer: memberComputer } : bot,
     thread,
     messages,
+    firstSiblingSeq,
     peerMessage,
     task,
     storedConnections: storedConnections.filter((row) =>

@@ -4,6 +4,7 @@ import {
   createThreadMessage,
   createThreadMessageInTransaction,
   loadCurrentRunImageMessages,
+  loadRunHistory,
   loadRunHistoryMessages,
   loadRunSourceAttachmentMessages,
   RunHistoryWriteError,
@@ -283,7 +284,7 @@ describe("loadRunHistoryMessages", () => {
       message: { findMany: async () => recent },
       steeringMessage: { findMany: steering },
     } as unknown as PrismaClient;
-    const history = await loadRunHistoryMessages(
+    const { messages: history, firstSiblingSeq } = await loadRunHistory(
       prisma,
       { id: "run", threadId: "thread", botId: "bot", userId: "owner" },
       10,
@@ -296,6 +297,7 @@ describe("loadRunHistoryMessages", () => {
         where: { runId: "source-run", botId: "bot", userId: "owner", originTrigger: "webhook" },
       }),
     );
+    expect(firstSiblingSeq).toBe(1);
     expect(history.map((m) => m.seq)).toEqual([4, 3, 2, 1]);
     expect(history.filter((m) => !m.siblingDelivery).map((m) => m.id)).toEqual(["b2", "a2"]);
   });
