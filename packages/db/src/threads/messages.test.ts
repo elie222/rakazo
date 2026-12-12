@@ -284,7 +284,11 @@ describe("loadRunHistoryMessages", () => {
       message: { findMany: async () => recent },
       steeringMessage: { findMany: steering },
     } as unknown as PrismaClient;
-    const { messages: history, firstSiblingSeq } = await loadRunHistory(
+    const {
+      messages: history,
+      firstSiblingSeq,
+      inboundDelivery,
+    } = await loadRunHistory(
       prisma,
       { id: "run", threadId: "thread", botId: "bot", userId: "owner" },
       10,
@@ -298,6 +302,7 @@ describe("loadRunHistoryMessages", () => {
       }),
     );
     expect(firstSiblingSeq).toBe(1);
+    expect(inboundDelivery).toEqual({ roots: ["b1", "a1"], sources: ["b2", "a2"] });
     expect(history.map((m) => m.seq)).toEqual([4, 3, 2, 1]);
     expect(history.filter((m) => !m.siblingDelivery).map((m) => m.id)).toEqual(["b2", "a2"]);
   });

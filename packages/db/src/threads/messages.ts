@@ -101,6 +101,8 @@ function afterCompactionCursorSql(threadId: string): Prisma.Sql {
   ), -1)`;
 }
 
+export type InboundDeliveryScope = { roots: string[]; sources: string[] };
+
 /** Extra model groups are keyed to the first message, even for an event without a replay key. */
 const DELIVERY_GROUP = "delivery-group:";
 export const deliveryGroupPrefix = (firstId: string) => `${DELIVERY_GROUP}${firstId}:`;
@@ -201,6 +203,7 @@ export async function loadRunHistory(
   const recentIds = new Set(recent.map((message) => message.id));
   const siblingIds = new Set<string>();
   let firstSiblingSeq: number | undefined;
+  let inboundDelivery: InboundDeliveryScope | undefined;
   const inbound = options?.inboundSource;
   if (inbound) {
     // A continuation can cover multiple deliveries. Each has its own sibling groups.
@@ -224,6 +227,8 @@ export async function loadRunHistory(
       sources.set(inbound.messageId, source?.clientNonce ?? null);
     }
     const roots = new Set(Array.from(sources, ([id, nonce]) => deliveryRoot(id, nonce)));
+    // Searches can reach older siblings that are no longer in the replay window.
+    inboundDelivery = { roots: [...roots], sources: [...sources.keys()] };
     // The root precedes every other group. If it has already left the window,
     // we cannot rule out sibling instructions in a shared summary.
     if (Array.from(roots).some((id) => !recentIds.has(id))) firstSiblingSeq = -1;
@@ -250,6 +255,7 @@ export async function loadRunHistory(
   return {
     messages: includeToolHistory ? await withOwnToolHistory(prisma, run, messages) : messages,
     firstSiblingSeq,
+    inboundDelivery,
   };
 }
 

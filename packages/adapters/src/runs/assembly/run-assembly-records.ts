@@ -198,7 +198,7 @@ export async function loadRunRecords(
     conversationRun.trigger === "messaging" && conversationRun.sourceMessageId
       ? await deps.prisma.message.findUnique({
           where: { id: conversationRun.sourceMessageId },
-          select: { id: true, blocks: true, clientNonce: true },
+          select: { id: true, blocks: true, clientNonce: true, role: true, authorUserId: true },
         })
       : null;
   const source = messagingSource ? readMessageBlocks(messagingSource) : undefined;
@@ -223,7 +223,7 @@ export async function loadRunRecords(
   const [
     { bot, ownerLabs },
     thread,
-    { messages, firstSiblingSeq },
+    { messages, firstSiblingSeq, inboundDelivery },
     peerMessage,
     task,
     storedConnections,
@@ -433,6 +433,8 @@ export async function loadRunRecords(
     origin,
     conversationRun,
     conversationThread,
+    messagingAuthorId:
+      !nonOwnerChatRun && messagingSource?.role === "user" ? messagingSource.authorUserId : null,
     sourceBlocks,
     channelId,
     messagingChannelRun,
@@ -441,6 +443,7 @@ export async function loadRunRecords(
     thread,
     messages,
     firstSiblingSeq,
+    inboundDelivery,
     peerMessage,
     task,
     storedConnections: storedConnections.filter((row) =>

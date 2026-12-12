@@ -77,7 +77,7 @@ it("fails a removed organization selection before reading saved personal backups
 });
 
 it.skipIf(process.platform !== "linux")(
-  "skips personal CLI backups for webhook runs while keeping regular backups in order",
+  "skips personal CLI backups for external messages while keeping regular backups in order",
   async () => {
     vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
     try {
@@ -98,14 +98,24 @@ it.skipIf(process.platform !== "linux")(
         },
         billingEnabled: false,
       } as unknown as ExecutorDeps;
-      const backups = async (trigger: string) => {
-        const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false, trigger };
+      const backups = async (trigger: string, messagingAuthorId?: string) => {
+        const run = {
+          id: "run",
+          userId: "user",
+          spaceId: "space",
+          modelPinned: false,
+          trigger,
+          messagingAuthorId,
+        };
         return (await runModelBackups(deps, run, {}, false, vi.fn()).load()).map(
           (choice) => choice.modelId,
         );
       };
       expect(await backups("user")).toEqual(["personal", "regular", "last"]);
       expect(await backups("webhook")).toEqual(["regular", "last"]);
+      expect(await backups("messaging")).toEqual(["regular", "last"]);
+      expect(await backups("messaging", "other")).toEqual(["regular", "last"]);
+      expect(await backups("messaging", "user")).toEqual(["personal", "regular", "last"]);
     } finally {
       vi.unstubAllEnvs();
     }

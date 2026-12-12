@@ -505,6 +505,10 @@ it.skipIf(process.platform !== "linux")(
     const probe = vi.fn(async () => models);
     const deps = { prisma: fakePrisma(2), probe };
     try {
+      await expect(probeOwnerCliModels(provider, "member", "profile", deps)).rejects.toMatchObject({
+        kind: "SERVICE_UNAVAILABLE",
+      });
+      expect(probe).not.toHaveBeenCalled();
       await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
       await ownerCliHome(root, provider, "member", "profile");
       await expect(probeOwnerCliModels(provider, "member", "profile", deps)).resolves.toEqual(

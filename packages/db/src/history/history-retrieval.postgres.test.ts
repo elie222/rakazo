@@ -41,7 +41,7 @@ postgres("history retrieval (PostgreSQL)", () => {
       CREATE TEMP TABLE chat_groups (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz);
       CREATE TEMP TABLE chat_group_members ("groupId" text, "botId" text);
       CREATE TEMP TABLE messages (id text PRIMARY KEY, "threadId" text, seq integer, role text, "runId" text,
-        "replyToMessageId" text, "createdAt" timestamptz, blocks jsonb);
+        "replyToMessageId" text, "createdAt" timestamptz, blocks jsonb, "authorUserId" text, "clientNonce" text);
       CREATE TEMP TABLE steering_messages ("messageId" text, "botId" text, "runId" text,
         UNIQUE ("messageId", "botId"));
       CREATE TEMP TABLE runs (id text PRIMARY KEY, "spaceId" text, "userId" text, "threadId" text, "botId" text,
@@ -67,6 +67,31 @@ postgres("history retrieval (PostgreSQL)", () => {
     await prisma?.$disconnect();
     await pool?.end();
   });
+  it("hides sibling deliveries from search, direct reads and adjacent messages after assignment", async () => {
+    await pool.query(`
+      INSERT INTO threads VALUES ('split-chat','synthetic-space','synthetic-user','synthetic-bot');
+      INSERT INTO messages VALUES
+        ('root','split-chat',1,'user',NULL,NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]',NULL,NULL),
+        ('own','split-chat',2,'user',NULL,NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]',NULL,'delivery-group:root:0'),
+        ('sibling','split-chat',3,'user',NULL,NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]',NULL,'delivery-group:root:1'),
+        ('member','split-chat',4,'user',NULL,NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]','synthetic-user','delivery-group:root:2');
+      INSERT INTO steering_messages VALUES ('sibling','synthetic-bot','assigned');
+    `);
+    const target = {
+      ...scope,
+      threadId: "split-chat",
+      inboundDelivery: { roots: ["root"], sources: ["own"] },
+    };
+    const ids = (response: Awaited<ReturnType<typeof searchHistory | typeof readHistory>>) =>
+      response.messages.map((m) => m.messageId).sort();
+    expect(ids(await searchHistory(prisma, target, { query: "splitprobe" }))).toEqual([
+      "member",
+      "own",
+    ]);
+    expect(ids(await readHistory(prisma, target, { messageId: "sibling" }))).toEqual([]);
+    expect(ids(await readHistory(prisma, target, { messageId: "own" }))).toEqual(["member", "own"]);
+  });
+
   it("hides waiting messages per bot in searches, anchors and neighbors until assigned", async () => {
     await pool.query(`
       INSERT INTO bots (id, "spaceId", "userId") VALUES ('waiting-peer','synthetic-space','synthetic-user');

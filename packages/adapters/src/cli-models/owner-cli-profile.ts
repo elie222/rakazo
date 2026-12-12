@@ -173,6 +173,27 @@ export async function ownerCliHome(
   }
 }
 
+/** A missing directory proves the login is gone only on the mounted volume. */
+export async function existingOwnerCliHome(
+  root: string,
+  provider: string,
+  ownerId: string,
+  profileId: string,
+) {
+  try {
+    return await ownerCliHome(root, provider, ownerId, profileId, false);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+      const mounted = await checkOwnerSignInVolume(root).then(
+        () => true,
+        () => false,
+      );
+      if (mounted) return undefined;
+    }
+    throw new ClientError("SERVICE_UNAVAILABLE", "Your personal CLI connection is unavailable.");
+  }
+}
+
 /** Used for both login and ACP, so neither discovers the service account's desktop session. */
 export function ownerCliEnvironment(home: string, env: Record<string, string>) {
   return {

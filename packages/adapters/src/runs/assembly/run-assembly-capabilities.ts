@@ -211,6 +211,7 @@ export async function startTurnModel(
     {
       ...run,
       trigger: parts.records.conversationRun.trigger,
+      messagingAuthorId: parts.records.messagingAuthorId,
       modelPinned: run.modelPinned || modelLocked,
     },
     defaults,

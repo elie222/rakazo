@@ -240,6 +240,12 @@ it("rechecks the routine and its owner, and rejects delegation without an origin
   for (const trigger of ["messaging", "reaction"]) {
     findRun.mockResolvedValue({ ...run, trigger });
     expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+    findRun.mockResolvedValue({
+      ...run,
+      trigger,
+      sourceMessage: { role: "user", authorUserId: "other" },
+    });
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
     findRun.mockResolvedValue({ ...run, trigger, sourceMessage: null });
     expect(await ownerCliRun(db, request, run.userId)).toBe(false);
   }

@@ -224,6 +224,7 @@ export async function createRunContext(
       messagingChannelRun: nonOwnerChatRun,
       channelId,
       historySearchBeforeSeq,
+      inboundDelivery: parts.records.inboundDelivery,
       conversationThreadId: conversationThread.id,
       myChatsAllowed,
       voiceCall,

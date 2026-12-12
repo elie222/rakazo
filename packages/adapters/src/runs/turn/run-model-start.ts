@@ -33,7 +33,14 @@ import {
 /** The run's backup models, loaded once, and the first of them that starts. */
 export function runModelBackups(
   deps: ExecutorDeps,
-  run: { id: string; userId: string; spaceId: string; modelPinned: boolean; trigger: string },
+  run: {
+    id: string;
+    userId: string;
+    spaceId: string;
+    modelPinned: boolean;
+    trigger: string;
+    messagingAuthorId?: string | null;
+  },
   defaults: DeploymentModelDefaults,
   scripted: boolean,
   registerSecrets: (values: string[]) => void,
@@ -48,10 +55,12 @@ export function runModelBackups(
         : effectiveModelRole(deps.prisma, run, "main", defaults)
             .then(({ backups }) => {
               // Startup and mid-turn fallback must agree before resolving a login.
-              const eligible =
-                run.trigger === "webhook"
-                  ? backups.filter((choice) => !inboundModelRefusal(choice.provider))
-                  : backups;
+              const external =
+                run.trigger === "webhook" ||
+                (run.trigger === "messaging" && run.messagingAuthorId !== run.userId);
+              const eligible = external
+                ? backups.filter((choice) => !inboundModelRefusal(choice.provider))
+                : backups;
               return withoutDeclinedModels(deps, run, eligible);
             })
             .catch((error: unknown) => {

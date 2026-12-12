@@ -320,6 +320,26 @@ describe("acpAgentRuntime", () => {
     expect(promptText()).toContain("[You]: Reply from the other turn");
   });
 
+  it("keeps successive delivery groups out of each other's resumable session", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    for (const id of ["fake/large", "fake/default"]) {
+      const result = await collect(
+        runtime,
+        request({
+          threadId,
+          model: { provider: "fake-agent", connectionId: "shared", id },
+          isolateSession: true,
+        }),
+      );
+      expect(result.error).toBeUndefined();
+    }
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/resume")).toHaveLength(0);
+    expect(requests("session/load")).toHaveLength(0);
+    expect(requests("session/delete")).toHaveLength(2);
+  });
+
   it("runs a routine beside the chat in a session of its own", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;

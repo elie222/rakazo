@@ -225,7 +225,7 @@ async function runAcpTurn(
   const chatKey = sessionKey(accountScope, request.botId, request.threadId);
   // A routine beside the chat reads only its recent messages, so it neither needs nor grows the
   // chat's session. It keeps one of its own for its run only while it waits for approval.
-  const besideChat = request.recentRoutineHistory === true;
+  const besideChat = request.recentRoutineHistory === true || request.isolateSession === true;
   let routineSession: AgentSession | undefined;
   let waitsForApproval = () => false;
   const key = besideChat
