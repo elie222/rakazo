@@ -203,6 +203,7 @@ describe("another private bot", () => {
         update: vi.fn(async () => ({ id: "bot-child", name: "Renamed", description: null })),
       },
       spaceMember: { findUnique: vi.fn(async () => ({ role })) },
+      spacePolicy: { findUnique: vi.fn(async () => null) },
       thread: { update: vi.fn(async () => ({ nextEventSeq: 2 })) },
       event: { create: vi.fn(async ({ data }: { data: object }) => ({ ...data, id: "event-1" })) },
     };

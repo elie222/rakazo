@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { IsolationError } from "../database/scope.js";
 import { isSpaceOwner } from "../spaces/space-members.js";
+import { lockSpacePolicy, readSpacePolicy } from "../spaces/space-policy-store.js";
 import { ChatMovedError } from "../threads/messages.js";
 
 type ThreadClient = Pick<PrismaClient, "thread">;
@@ -191,17 +192,29 @@ async function assertCanChangeConversationMode(
 }
 
 /**
- * A private bot's instructions and settings shape every member's private chats, so only its
- * creator or a Space owner changes them; anyone in the Space still changes a shared bot.
+ * Who may change a bot's instructions and settings: its creator and a Space owner always. Anyone
+ * else in the Space changes a shared bot unless its policy keeps members to their own bots, and
+ * never a private one, whose setup shapes every member's private chats.
  */
+export async function canChangeBot(
+  prisma: Pick<PrismaClient, "spaceMember" | "spacePolicy">,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  bot: { userId: string; conversationMode?: string | null },
+): Promise<boolean> {
+  if (bot.userId === actor.userId) return true;
+  const open =
+    !isPrivateBot(bot) && (await readSpacePolicy(prisma, actor.spaceId)).membersChangeBots;
+  return open || isSpaceOwner(prisma, actor);
+}
+
 export async function assertCanChangeBot(
-  prisma: Pick<PrismaClient, "spaceMember">,
+  prisma: Pick<PrismaClient, "spaceMember" | "spacePolicy">,
   actor: Pick<Actor, "spaceId" | "userId">,
   bot: { userId: string; conversationMode?: string | null },
   { modeChange = false }: { modeChange?: boolean } = {},
 ): Promise<void> {
   if (modeChange) return assertCanChangeConversationMode(prisma, actor, bot);
-  if (isPrivateBot(bot) && !(await canManageBotConversationMode(prisma, actor, bot)))
+  if (!(await canChangeBot(prisma, actor, bot)))
     throw new ClientError(
       "FORBIDDEN",
       "Only this bot's creator or a Space owner can change this bot's settings.",
@@ -226,8 +239,38 @@ export async function assertCanChangeLockedBot(
   botId: string,
   modeChange = false,
 ) {
+  if (!modeChange) await lockSpacePolicy(tx, actor.spaceId);
   const bot = await lockBotForSettings(tx, actor, botId);
   await assertCanChangeBot(tx, actor, bot, { modeChange });
+}
+
+/** As assertCanChangeLockedBot, answering instead of refusing. */
+export async function canChangeLockedBot(
+  tx: Prisma.TransactionClient,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  botId: string,
+): Promise<boolean> {
+  await lockSpacePolicy(tx, actor.spaceId);
+  return canChangeBot(tx, actor, await lockBotForSettings(tx, actor, botId));
+}
+
+/**
+ * The check for a transaction that goes on to write the bot. When the answer rests on the Space's
+ * policy it holds that policy too, so the write lands wholly before a save of it or wholly after.
+ *
+ * Lock order: the policy's lock comes before any bot row. A save holds it exclusively and locks
+ * no bot, so a writer that took a bot row first could wait behind a queued save while another
+ * writer, holding the shared lock, waits for that row.
+ */
+export async function assertCanChangeBotInTransaction(
+  tx: Prisma.TransactionClient,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  bot: { userId: string; conversationMode?: string | null },
+  options: { modeChange?: boolean } = {},
+): Promise<void> {
+  if (!options.modeChange && bot.userId !== actor.userId && !isPrivateBot(bot))
+    await lockSpacePolicy(tx, actor.spaceId);
+  await assertCanChangeBot(tx, actor, bot, options);
 }
 
 /**

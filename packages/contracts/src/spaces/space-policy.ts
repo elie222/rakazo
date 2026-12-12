@@ -22,6 +22,8 @@ export const SpacePolicySchema = z.object({
     .nullable(),
   /** Whether members who don't own the Space may create bots in it. */
   membersCreateBots: z.boolean(),
+  /** Whether members may change a bot someone else made; its creator and owners always may. */
+  membersChangeBots: z.boolean(),
   /** Null allows every tool; otherwise runs use only these and members connect nothing else. */
   allowedTools: z.array(SpaceToolKeySchema).max(SPACE_ALLOWED_TOOLS_MAX).nullable(),
 });
@@ -43,6 +45,7 @@ export type SpacePolicyView = z.infer<typeof SpacePolicyViewSchema>;
 export const NO_SPACE_POLICY: SpacePolicy = {
   model: null,
   membersCreateBots: true,
+  membersChangeBots: true,
   allowedTools: null,
 };
 

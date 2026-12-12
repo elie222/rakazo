@@ -34,6 +34,7 @@ import {
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
   legacyTeamHomeKey,
+  lockSpacePolicy,
   pageImageStorageKeys,
   recordComputerRunEnd,
   retireMemberComputers,
@@ -361,6 +362,8 @@ export async function archiveBot(
   ]);
   const now = new Date();
   const cancelledRuns = await deps.prisma.$transaction(async (tx) => {
+    // The policy's lock before any bot or computer row: see assertCanChangeBotInTransaction.
+    if (options?.actor) await lockSpacePolicy(tx, options.actor.spaceId);
     const cancelled = await cancelRunsInTransaction(tx, activeRuns, now);
     await runAsSystemInTransaction(tx, "bot archive routines", async () => {
       // The routines that were on are marked, so restoring the bot turns the same ones back on.

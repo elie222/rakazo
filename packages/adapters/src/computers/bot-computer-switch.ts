@@ -10,6 +10,7 @@ import {
   hasActiveComputerControl,
   IsolationError,
   isRecordNotFound,
+  lockSpacePolicy,
   recordComputerRunEnd,
 } from "@rakazo/db";
 import { toComputerRef } from "./computer-lifecycle.js";
@@ -43,6 +44,8 @@ export async function switchBotComputer(
     return { bot: await deps.repos.setBotComputer(actor, bot.id, mode), switched: false };
   }
   const claimed = await deps.prisma.$transaction(async (tx) => {
+    // The policy's lock before any bot or computer row: see assertCanChangeBotInTransaction.
+    await lockSpacePolicy(tx, actor.spaceId);
     await tx.$queryRaw`SELECT id FROM computers WHERE id = ${bot.computerId} FOR UPDATE`;
     await assertCanChangeLockedBot(tx, actor, bot.id);
     return tx.bot.updateMany({

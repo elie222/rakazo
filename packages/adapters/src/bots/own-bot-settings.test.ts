@@ -156,6 +156,7 @@ describe("readOwnBotSettings", () => {
           modelProvider: "google",
           modelId: "gemini-3.8-flash",
           membersCreateBots: true,
+          membersChangeBots: true,
           restrictTools: false,
           allowedTools: [],
         }),
@@ -349,6 +350,7 @@ describe("prepareOwnBotSettings", () => {
           modelProvider: "hosted",
           modelId: "locked",
           membersCreateBots: true,
+          membersChangeBots: true,
           restrictTools: false,
           allowedTools: [],
         }),
@@ -477,7 +479,15 @@ it("update_bot persists a daily check-in opt-out and returns the saved value", a
   const append = vi.fn();
   const result = await updateOwnBotFromTool(
     {
-      prisma: { spacePolicy: { findUnique: async () => null }, bot: { update } },
+      prisma: {
+        spacePolicy: { findUnique: async () => null },
+        // The run's own member made this bot, so the locked check lets the write through.
+        $transaction: async (write: (tx: unknown) => unknown) =>
+          write({
+            $queryRaw: async () => [{ userId: "user-1", conversationMode: "shared" }],
+            bot: { update },
+          }),
+      },
       events: { append },
     } as never,
     { id: "run-1", userId: "user-1", spaceId: "space-1", sourceMessageId: null },
@@ -485,6 +495,7 @@ it("update_bot persists a daily check-in opt-out and returns the saved value", a
     { id: "bot-1", name: "Scout" },
     { dailyCheckIns: false },
     {} as never,
+    { spaceId: "space-1", userId: "user-1" },
   );
   expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { dailyCheckIns: false } }));
   expect(result).toMatchObject({ ok: true, dailyCheckIns: false });

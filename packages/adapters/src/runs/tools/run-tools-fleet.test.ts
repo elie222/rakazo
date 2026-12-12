@@ -49,7 +49,6 @@ vi.mock("../assembly/run-messages.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   publishMessage: vi.fn(async () => undefined),
 }));
-
 beforeEach(() => {
   vi.mocked(recordAuditEvent).mockClear();
 });
@@ -136,9 +135,28 @@ describe("archive_bot", () => {
 });
 
 describe("update_bot", () => {
-  function update(options: { userId: string; role: string; conversationMode: string }) {
+  function update(options: {
+    userId: string;
+    role: string;
+    conversationMode: string;
+    membersChangeBots?: boolean;
+    args?: Record<string, unknown>;
+  }) {
+    const policy = { membersChangeBots: options.membersChangeBots ?? true };
     const ctx = {
-      deps: { prisma: { spaceMember: { findUnique: async () => ({ role: options.role }) } } },
+      deps: {
+        prisma: {
+          spaceMember: { findUnique: async () => ({ role: options.role }) },
+          spacePolicy: { findUnique: async () => policy },
+          deploymentSettings: { findUnique: async () => null },
+          // Reading the bot is the first step past the permission check.
+          bot: {
+            findUniqueOrThrow: async () => {
+              throw new Error("read the bot");
+            },
+          },
+        },
+      },
       run: { id: "run-1", userId: options.userId, spaceId: "space-1", botId: "bot-1" },
       bot: {
         id: "bot-1",
@@ -156,7 +174,7 @@ describe("update_bot", () => {
       ctx as never,
       {
         name: "update_bot",
-        args: { bot_id: "peer-1", instructions: "Be brief." },
+        args: options.args ?? { bot_id: "peer-1", instructions: "Be brief." },
         executionId: "call-1",
         finish: async (value: unknown) => value,
       } as never,
@@ -166,6 +184,38 @@ describe("update_bot", () => {
   it("refuses a member who is neither creator nor Space owner of the private bot it runs as", async () => {
     await expect(
       update({ userId: "member-1", role: "member", conversationMode: "private" }),
+    ).resolves.toEqual({
+      error: "Only this bot's creator or a Space owner can change this bot's settings.",
+    });
+  });
+
+  it("holds a shared bot to the same rule once the Space keeps members to their own bots", async () => {
+    const shared = { userId: "member-1", conversationMode: "shared", membersChangeBots: false };
+    const own = { args: { previousInstructions: "Be brief." } };
+    await expect(update({ ...shared, ...own, role: "member" })).resolves.toEqual({
+      error: "Only this bot's creator or a Space owner can change this bot's settings.",
+    });
+    await expect(update({ ...shared, ...own, role: "owner" })).resolves.toEqual({
+      error: "This instruction change needs the owner's approval.",
+    });
+  });
+
+  it("leaves another bot named by bot_id to that bot's own check", async () => {
+    const shared = { userId: "member-1", conversationMode: "shared", membersChangeBots: false };
+    await expect(update({ ...shared, role: "member" })).resolves.toEqual({
+      error: "Change another bot's instructions with set_child_instructions.",
+    });
+  });
+
+  it("still lets that member read the shared bot's settings, a page at a time too", async () => {
+    const shared = { userId: "member-1", role: "member", conversationMode: "shared" };
+    const member = { ...shared, membersChangeBots: false };
+    await expect(update({ ...member, args: {} })).rejects.toThrow("read the bot");
+    await expect(update({ ...member, args: { instructions_offset: 3 } })).rejects.toThrow(
+      "read the bot",
+    );
+    await expect(
+      update({ ...member, args: { previousInstructions: "Be brief." } }),
     ).resolves.toEqual({
       error: "Only this bot's creator or a Space owner can change this bot's settings.",
     });

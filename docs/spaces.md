@@ -56,7 +56,9 @@ set the new bot up again there.
 ### What everyone shares
 
 - **Bots, chats, memory and routines.** Everyone sees and can change them, including chats that come
-  in through a chat app a member linked.
+  in through a chat app a member linked. The owner can turn off **Members can change each other's
+  bots** under **Policies** in the space's settings; then only the person who made a bot, or the
+  owner, changes or archives it.
 - **The computer and its browser.** A shared space has one Team Computer. A site someone signs in to
   there stays signed in for everyone, and the computer says so while you control it and on login
   requests. One person drives the screen at a time; everyone else watches until they're done.

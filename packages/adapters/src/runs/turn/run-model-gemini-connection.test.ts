@@ -117,6 +117,7 @@ it("fails rather than reach another provider when the Space's locked model can't
       modelProvider: "fixture-unconnected-provider",
       modelId: "fixture-locked-model",
       membersCreateBots: true,
+      membersChangeBots: true,
       allowedTools: null,
     }),
   };

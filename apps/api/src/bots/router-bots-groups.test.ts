@@ -208,7 +208,12 @@ describe("group restore with archived bots", () => {
       chatGroupMember: {
         findMany: vi.fn(async () =>
           archivedBots.map(({ id, computerId }) => ({
-            bot: { id, computer: computerId ? { id: computerId, userId: "user-1" } : null },
+            bot: {
+              id,
+              userId: "user-1",
+              conversationMode: "shared",
+              computer: computerId ? { id: computerId, userId: "user-1" } : null,
+            },
           })),
         ),
       },

@@ -107,6 +107,7 @@ describe("ComposerModelPicker", () => {
       canEdit: false,
       model: { provider: "acme", modelId: "smart" },
       membersCreateBots: true,
+      membersChangeBots: true,
       allowedTools: null,
     } as never);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

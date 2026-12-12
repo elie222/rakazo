@@ -6,6 +6,8 @@ import { isOneShotRoutineCrons, nextCronDateAcross } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeLockedBot,
+  canChangeLockedBot,
+  lockSpacePolicy,
   restoreBotUnderComputerQuota,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -24,6 +26,8 @@ export async function restoreBotAndRoutines(
   if (bot.archivedAt) {
     await withTransactionRetry(() =>
       deps.prisma.$transaction(async (tx) => {
+        // The policy's lock before any bot or computer row: see assertCanChangeBotInTransaction.
+        await lockSpacePolicy(tx, actor.spaceId);
         if (bot.computer) {
           await restoreBotUnderComputerQuota(tx, {
             userId: bot.computer.userId,
@@ -75,7 +79,8 @@ export async function resumeRoutinesAfterRestore(
         select: { botId: true, active: true, crons: true, timezone: true, watch: true },
       });
       if (!routine) return;
-      if (actor) await assertCanChangeLockedBot(tx, actor, routine.botId);
+      // One on a bot this person may not change stays off, as restoring that bot would be refused.
+      if (actor && !(await canChangeLockedBot(tx, actor, routine.botId))) return;
       if (routine.active || isOneShotRoutineCrons(routine.crons)) {
         await tx.routine.update({ where: { id }, data: { resumeOnRestore: false } });
         return;

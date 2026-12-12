@@ -525,10 +525,12 @@ export function spacePolicySettings(
   const policy: SpacePolicy = {
     model: view.model,
     membersCreateBots: view.membersCreateBots,
+    membersChangeBots: view.membersChangeBots,
     allowedTools: view.allowedTools,
   };
-  if (!policy.model && policy.membersCreateBots && !policy.allowedTools && memberCount < 2)
-    return null;
+  const limited =
+    policy.model || !policy.membersCreateBots || !policy.membersChangeBots || policy.allowedTools;
+  if (!limited && memberCount < 2) return null;
   const modelKey = policy.model ? modelOptionKey(policy.model.provider, policy.model.modelId) : "";
   const { choices, first } = spaceModelChoices(catalog, modelKey, preferred);
   const allowed = policy.allowedTools ?? [];

@@ -72,6 +72,12 @@ export function SpacePolicyGroup({ spaceId, target }: { spaceId: string; target:
         onChange={(on) => save.run(settings.change({ membersCreateBots: on }))}
       />
       <SettingsSwitch
+        label={t`Members can change each other's bots`}
+        value={policy.membersChangeBots}
+        disabled={disabled}
+        onChange={(on) => save.run(settings.change({ membersChangeBots: on }))}
+      />
+      <SettingsSwitch
         label={t`Limit tools`}
         value={policy.allowedTools !== null}
         disabled={disabled}
