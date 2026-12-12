@@ -122,6 +122,8 @@ export interface MessagingInboundMessage {
   installationId?: string;
   installationSpaceId?: string;
   installationBotId?: string;
+  /** The installation acknowledges each message at once rather than only a late one. */
+  instantReceipt?: boolean;
   /** Stable conversation key within the workspace (channel id, DM key, …). */
   conversationKey?: string;
   /** How this message should engage the team-chat bot. */
@@ -159,6 +161,8 @@ export interface TeamChatInboundMessage {
   senderIsBot?: boolean;
   content: string;
   attachments?: MessagingInboundAttachment[];
+  /** The installation acknowledges each message at once rather than only a late one. */
+  instantReceipt?: boolean;
 }
 
 export interface TeamChatSendRequest {

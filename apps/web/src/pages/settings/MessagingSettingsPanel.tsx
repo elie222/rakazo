@@ -22,6 +22,7 @@ import {
   Button,
   buttonVariants,
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -428,11 +429,10 @@ export function MessagingSettingsPanel() {
     );
   }
 
-  /** A workspace's actions: link the user's DMs, or move it to another bot in its Space. */
+  /** A workspace's actions: link the user's DMs, move it to another bot, or react at once. */
   function installationActions(installation: MessagingInstallationSummary) {
     const linkDms = status?.providers.includes(installation.provider);
     const choices = installation.bots ?? [];
-    if (!linkDms && choices.length < 2) return null;
     return (
       <>
         {linkDms ? (
@@ -450,8 +450,35 @@ export function MessagingSettingsPanel() {
           </DropdownMenuItem>
         ) : null}
         {choices.length > 1 ? changeBotMenu(installation, choices) : null}
+        <DropdownMenuCheckboxItem
+          checked={Boolean(installation.instantReceipt)}
+          onCheckedChange={(enabled) => void act(() => setInstantReceipt(installation.id, enabled))}
+        >
+          <Trans>React right away</Trans>
+        </DropdownMenuCheckboxItem>
       </>
     );
+  }
+
+  /** Shown at once, so a second click before the save lands reverses the first. */
+  async function setInstantReceipt(id: string, enabled: boolean) {
+    await writeSaved(
+      queryClient,
+      installationsOptions.queryKey,
+      (current) =>
+        current && {
+          ...current,
+          installations: current.installations.map((row) =>
+            row.id === id ? { ...row, instantReceipt: enabled } : row,
+          ),
+        },
+    );
+    try {
+      await rpc.messaging.installations.setInstantReceipt({ id, enabled });
+    } catch (error) {
+      await fetchFresh(queryClient, installationsOptions);
+      throw error;
+    }
   }
 
   function changeBotMenu(

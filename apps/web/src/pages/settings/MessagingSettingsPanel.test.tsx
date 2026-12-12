@@ -14,6 +14,7 @@ const messaging = vi.hoisted(() => ({
     start: vi.fn(),
     remove: vi.fn(),
     setBot: vi.fn(),
+    setInstantReceipt: vi.fn(),
   },
   channels: { list: vi.fn(async () => []), respond: vi.fn(), leave: vi.fn() },
   connections: { list: vi.fn(async () => []), respond: vi.fn(), revoke: vi.fn() },
@@ -91,6 +92,19 @@ vi.mock("@rakazo/ui-web", () => {
     ),
     DropdownMenuItem: ({ children, onClick, disabled }: ComponentProps<"button">) => (
       <button type="button" disabled={disabled} onClick={onClick}>
+        {children}
+      </button>
+    ),
+    DropdownMenuCheckboxItem: ({
+      children,
+      checked,
+      onCheckedChange,
+    }: {
+      children?: ReactNode;
+      checked?: boolean;
+      onCheckedChange?: (checked: boolean) => void;
+    }) => (
+      <button type="button" aria-pressed={checked} onClick={() => onCheckedChange?.(!checked)}>
         {children}
       </button>
     ),
@@ -759,6 +773,19 @@ it("moves a connected workspace to another of the user's bots in its space", asy
   expect(rowButton("Slack", "Change bot", "Acme")).toBeDefined();
   await act(async () => rowButton("Slack", "Team", "Acme").click());
   expect(messaging.installations.setBot).toHaveBeenCalledWith({ id: "install-1", botId: "bot-2" });
+  // A second click before the save lands turns it back off.
+  const save = deferred();
+  messaging.installations.setInstantReceipt.mockImplementationOnce(() => save.promise);
+
+  const instantReceipt = () => rowButton("Slack", "React right away", "Acme");
+  await act(async () => instantReceipt().click());
+  await vi.waitFor(() => expect(instantReceipt().getAttribute("aria-pressed")).toBe("true"));
+  await act(async () => instantReceipt().click());
+  expect(messaging.installations.setInstantReceipt.mock.calls).toEqual([
+    [{ id: "install-1", enabled: true }],
+    [{ id: "install-1", enabled: false }],
+  ]);
+  await act(async () => save.resolve());
 });
 
 it("shows bots already linked elsewhere as unavailable", async () => {

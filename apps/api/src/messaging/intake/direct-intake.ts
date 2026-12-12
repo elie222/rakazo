@@ -704,7 +704,7 @@ async function deliverDirectMessage(
   });
   if (sent.runId) {
     const runId = sent.runId;
-    deps.acknowledge?.(event.threadId, event.handle, async () => {
+    const handled = async () => {
       const run = await deps.prisma.run.findUnique({
         where: { id: runId },
         select: { status: true, messagingMirroredAt: true },
@@ -728,7 +728,8 @@ async function deliverDirectMessage(
         },
       });
       return unsent === 0;
-    });
+    };
+    deps.acknowledge?.(event.threadId, event.handle, handled, { instant: event.instantReceipt });
     await wakeRun(deps.jobs, sent.runId);
   }
   return stored.unavailable;
