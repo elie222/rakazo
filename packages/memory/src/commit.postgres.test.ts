@@ -1,4 +1,5 @@
 import type { AdapterContext, MemoryCommitRequest } from "@rakazo/adapter-kit";
+import { MemoryDocumentLimitError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, runAsSystem } from "@rakazo/db";
@@ -235,7 +236,60 @@ describePostgres("memory commits (PostgreSQL)", () => {
       expect(retried.revision).toBe(5);
       const afterRetry = await document(path);
       expect(afterRetry).toMatchObject({ revision: 5, content: "rejected" });
-      expect(afterRetry.revisions).toHaveLength(5);
-      expect(afterRetry.revisions.at(-1)).toMatchObject({ revision: 5, content: "rejected" });
+      expect(afterRetry.revisions.map(({ revision, content }) => ({ revision, content }))).toEqual([
+        { revision: 1, content: "initial" },
+        { revision: 2, content: "winner-1" },
+        { revision: 3, content: "winner-2" },
+        { revision: 4, content: "winner-3" },
+        { revision: 5, content: "rejected" },
+      ]);
+    }));
+
+  it("allows only one concurrent project-page creation when one shared slot remains", () =>
+    runAsSystem(MEMORY_SAVE, async () => {
+      const existingCount = await prisma.memoryDocument.count({
+        where: { spaceId: context.spaceId, scope: "user", botId: null },
+      });
+      const maxDocuments = existingCount + 1;
+      let counted = 0;
+      const bothCounted = deferred();
+      const concurrentStore = new MarkdownMemoryStore(
+        prisma.$extends({
+          query: {
+            memoryDocument: {
+              async count({ args, query }) {
+                const result = await query(args);
+                counted += 1;
+                if (counted === 2) bothCounted.resolve();
+                if (counted <= 2) await bothCounted.promise;
+                return result;
+              },
+            },
+          },
+        }) as PrismaClient,
+      );
+
+      const results = await Promise.allSettled([
+        concurrentStore.commit(
+          { ...request("projects/race-one.md", "one"), expectedRevision: 0, maxDocuments },
+          context,
+        ),
+        concurrentStore.commit(
+          { ...request("projects/race-two.md", "two"), expectedRevision: 0, maxDocuments },
+          context,
+        ),
+      ]);
+
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      const rejected = results.filter((r) => r.status === "rejected");
+      expect(rejected).toHaveLength(1);
+      expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(
+        MemoryDocumentLimitError,
+      );
+      expect(
+        await prisma.memoryDocument.count({
+          where: { spaceId: context.spaceId, scope: "user", botId: null },
+        }),
+      ).toBe(maxDocuments);
     }));
 });
