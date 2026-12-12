@@ -586,7 +586,7 @@ it("keeps following until Page preview input scrolls the transcript", () => {
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 1_860, behavior: "auto" });
 });
 
-it.each(["mouse", "touch", "fling"])(
+it.each(["mouse", "touch", "fling", "carousel"])(
   "follows near the end only after %s input settles",
   (input) => {
     const sent = history();
@@ -602,7 +602,12 @@ it.each(["mouse", "touch", "fling"])(
       transcript.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
       if (input !== "mouse") {
         transcript.dispatchEvent(new TouchEvent("touchstart", { bubbles: true }));
-        if (input === "fling") {
+        if (input === "carousel") {
+          const carousel = document.createElement("ul");
+          transcript.append(carousel);
+          carousel.scrollLeft = 100;
+          carousel.dispatchEvent(new Event("scroll"));
+        } else if (input === "fling") {
           transcript.scrollTop -= 20;
           transcript.dispatchEvent(new Event("scroll"));
         }
@@ -615,7 +620,7 @@ it.each(["mouse", "touch", "fling"])(
       ...baseProps([...sent, { ...reply, blocks: [{ kind: "text", text: "Long" }] }]),
       followRequest: 1,
     });
-    if (input === "fling") expect(scrollTo).not.toHaveBeenCalled();
+    if (input === "fling" || input === "carousel") expect(scrollTo).not.toHaveBeenCalled();
     else expect(scrollTo).toHaveBeenLastCalledWith({ top: 3_000, behavior: "auto" });
   },
 );

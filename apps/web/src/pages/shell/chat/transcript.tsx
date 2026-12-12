@@ -663,7 +663,7 @@ export const Transcript = memo(function Transcript({
             pauseFollowing(event.currentTarget.scrollTop);
           }}
           onTouchEnd={(event) => {
-            // Horizontal swipes have no scrollend. A vertical fling needs to settle first.
+            // Reply swipes have no scrollend. Leave scrolling to the element that consumed it.
             if (
               event.touches.length === 0 &&
               touchScrollTop.current === event.currentTarget.scrollTop
@@ -688,6 +688,7 @@ export const Transcript = memo(function Transcript({
             pauseFollowing(top);
           }}
           onScrollCapture={(event) => {
+            touchScrollTop.current = null;
             const wheelTop = previewWheelTop.current;
             if (
               wheelTop !== null &&
@@ -700,7 +701,6 @@ export const Transcript = memo(function Transcript({
             }
           }}
           onScroll={(event) => {
-            touchScrollTop.current = null;
             const top = event.currentTarget.scrollTop;
             const scrolledDown = transcriptMovedDown(lastScrollTop.current, top);
             const wheelTop = previewWheelTop.current;
