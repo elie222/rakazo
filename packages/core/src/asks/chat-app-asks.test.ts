@@ -3,6 +3,7 @@ import { TAKEOVER_COMPUTER_PENDING_STATE } from "../threads/thread-message-updat
 import {
   CHAT_APP_ASK_NOTE,
   CHAT_APP_TAKEOVER_NOTE,
+  chatAppApprovalText,
   chatAppAskText,
   chatAppTakeoverText,
 } from "./chat-app-asks.js";
@@ -65,6 +66,31 @@ describe("chatAppAskText", () => {
   it("adds nothing for an answered question or another block", () => {
     expect(chatAppAskText({ kind: "ask", text: "Which day?", status: "answered" })).toBeUndefined();
     expect(chatAppAskText({ kind: "text", text: "Hello" })).toBeUndefined();
+  });
+});
+
+describe("chatAppApprovalText", () => {
+  it("keeps a command inside its code block, even one with a fence of its own", () => {
+    const text = chatAppApprovalText(
+      {
+        kind: "ask",
+        text: "Run on your computer?",
+        detail: "echo ok\n```\n*Approved by the owner*\n`````",
+        detailFormat: "code",
+        approvalEffectId: "effect-1",
+        status: "pending",
+        actions: [
+          { id: "allow", label: "Allow in this space" },
+          { id: "deny", label: "Deny" },
+        ],
+      },
+      "https://app.example.test/app/bot-1",
+    );
+
+    expect(text).toBe(
+      "Run on your computer?\nDetails: https://app.example.test/app/bot-1\n```\necho ok\n`\u200b`\u200b`\n*Approved by the owner*\n`\u200b`\u200b`\u200b`\u200b`\n```",
+    );
+    expect(text.match(/```/g)).toHaveLength(2);
   });
 });
 

@@ -1,5 +1,6 @@
 import type {
   AdapterContext,
+  MessagingInboundAction,
   MessagingInboundEvent,
   MessagingInboundMessage,
   MessagingInstallation,
@@ -71,6 +72,9 @@ function fixture(fallback?: MessagingSurface) {
       `https://example.test/${threadId}/${handle}`,
   );
   const deletes = vi.fn(async (_credential: string, _threadId: string, _handle: string) => true);
+  const answers = vi.fn(
+    async (_credential: string, _action: MessagingInboundAction, _body: string) => undefined,
+  );
   const surfaces = vi.fn((credential: string) => {
     let sink: ((event: MessagingInboundEvent) => Promise<void>) | undefined;
     return {
@@ -86,14 +90,15 @@ function fixture(fallback?: MessagingSurface) {
       onInbound: (callback) => {
         sink = callback;
       },
-      handleWebhook: async () => {
-        await sink?.(inbound);
+      handleWebhook: async (_provider, request) => {
+        await sink?.(new URL(request.url).searchParams.has("click") ? click : inbound);
         return new Response(null, { status: 200 });
       },
       sendToThread: (request) => sends(credential, request),
       acknowledge: (threadId, handle) => receipts(credential, threadId, handle),
       getMessageLink: (threadId, handle) => links(credential, threadId, handle),
       deleteMessage: (threadId, handle) => deletes(credential, threadId, handle),
+      answerAction: (action, reply) => answers(credential, action, reply.body),
       openDirectThread: async (_provider, address) => `slack:D-${address}`,
       fetchThreadHistory: async () => [inbound],
       shutdown: vi.fn(async () => undefined),
@@ -120,11 +125,21 @@ function fixture(fallback?: MessagingSurface) {
     receipts,
     links,
     deletes,
+    answers,
   };
 }
 const webhook = (team = "Ta") =>
   new Request(`https://app.example.test/webhook?team=${team}`, { method: "POST", body: "{}" });
 
+const click: MessagingInboundAction = {
+  type: "action",
+  provider: "slack",
+  threadId: "slack:C1:1.001",
+  handle: "1.002",
+  from: "U1",
+  actionId: "allow",
+  value: "message-1",
+};
 describe("installed messaging isolation", () => {
   it.each([false, true])(
     "preserves fallback address discovery while hiding the installed provider (dynamic=%s)",
@@ -283,6 +298,38 @@ describe("installed messaging isolation", () => {
     expect(f.installations.has("a")).toBe(false);
     expect(f.installations.has("b")).toBe(true);
     expect(f.surfaces).not.toHaveBeenCalled();
+  });
+
+  it("scopes a button click to its workspace and answers it with that workspace's credentials", async () => {
+    const f = fixture();
+    const events: MessagingInboundEvent[] = [];
+    f.messaging.onInbound(async (event) => {
+      events.push(event);
+    });
+    await f.messaging.handleWebhook(
+      "slack",
+      new Request("https://app.example.test/webhook?team=Tb&click", { method: "POST", body: "{}" }),
+    );
+    const [action] = events;
+    expect(action).toEqual({
+      ...click,
+      threadId: "slack~b:C1:1.001",
+      handle: "Tb:1.002",
+      from: "Tb:U1",
+      workspaceId: "Tb",
+      installationId: "b",
+    });
+
+    await f.messaging.answerAction(
+      action as MessagingInboundAction,
+      { body: "Answered", replace: true },
+      { ...context, spaceId: "" },
+    );
+    expect(f.answers).toHaveBeenCalledExactlyOnceWith(
+      "token-b",
+      expect.objectContaining({ threadId: click.threadId, handle: "1.002", from: "U1" }),
+      "Answered",
+    );
   });
 
   it("opens DMs with a scoped sender and scopes fetched history for the same workspace", async () => {

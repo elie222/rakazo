@@ -23,6 +23,7 @@ import type { AppEnv } from "../env.js";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import { createDownloadBudget } from "./intake/download-budget.js";
 import { DOWNLOAD_BUDGET_FILES } from "./intake/limits.js";
+import { answerApprovalButton } from "./messaging-approval-buttons.js";
 import { createMessagingInboundHandler } from "./messaging-inbound.js";
 import { createMessagingReceipts } from "./messaging-receipts.js";
 import { mountMessagingWebhookRoutes } from "./messaging-webhook.js";
@@ -180,7 +181,19 @@ export async function startMessagingRuntime({
     }
     return bridge;
   };
+  // Clicks acknowledged before their work finished; Slack never sends them again.
+  const answering = new Set<Promise<void>>();
   const handleInbound = async (event: MessagingInboundEvent) => {
+    if (event.type === "action") {
+      const work = answerApprovalButton({ prisma, events, jobs, messaging }, event);
+      answering.add(work);
+      try {
+        await work;
+      } finally {
+        answering.delete(work);
+      }
+      return;
+    }
     if (event.type !== "message") {
       await applyMessagingOutboundStatus(prisma, event);
       return;
@@ -261,6 +274,7 @@ export async function startMessagingRuntime({
     stopReceiving,
     stop: async () => {
       await stopReceiving();
+      await Promise.allSettled([...answering]);
       // Downloads still running here get what is left of the grace; then their jobs take over.
       await inbound.handOffPending();
       receipts.stop();
