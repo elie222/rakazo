@@ -148,9 +148,10 @@ export function NativeInboxList<Item>({
       }),
     [leadingInset, trailingInset],
   );
+  const page = native.page;
   const baseRowModifiers = useMemo<ViewModifier[]>(
-    () => [rowInsets, listRowSeparator("hidden"), listRowBackground(native.page)],
-    [rowInsets],
+    () => [rowInsets, listRowSeparator("hidden"), listRowBackground(page)],
+    [rowInsets, page],
   );
   const rowContextCache = useMemo(
     () => new Map<string, { modifiers: ViewModifier[]; width: number | undefined }>(),

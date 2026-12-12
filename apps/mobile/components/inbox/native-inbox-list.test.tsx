@@ -17,6 +17,7 @@ const swift = vi.hoisted(() => ({
   safeArea: { bottom: 0, left: 0, right: 0 },
   openSwipe: null as { current: OpenSwipe | null } | null,
   scrolls: [] as Array<[number | null, number]>,
+  page: "page-dark",
   overlay: null as null | {
     pills: { above?: { index: number }; below?: { index: number } };
     onJump: (direction: "above" | "below", pill: { index: number }) => void;
@@ -32,6 +33,11 @@ vi.mock("@expo/ui/swift-ui", () => {
       <div
         data-ui={name}
         data-modifiers={(modifiers ?? []).map((modifier) => modifier.name).join(" ")}
+        data-background={
+          (modifiers ?? []).find((modifier) => modifier.name === "listRowBackground")?.value as
+            | string
+            | undefined
+        }
       >
         {children}
       </div>
@@ -100,7 +106,11 @@ vi.mock("../../lib/layout/floating-header", () => ({
 }));
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../../lib/native/native", () => ({
-  native: { page: "page" },
+  native: {
+    get page() {
+      return swift.page;
+    },
+  },
   useResolvedAppearance: () => "light",
 }));
 vi.mock("../../lib/native/native-controls", () => ({ iosAtLeast: () => true }));
@@ -144,12 +154,13 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   swift.geometry = [];
+  swift.page = "page-dark";
   swift.safeArea = { bottom: 0, left: 0, right: 0 };
   container = document.createElement("div");
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function render(
+function list(
   data: Item[],
   extra: {
     renderItem?: (args: { item: Item }) => ReactElement;
@@ -160,32 +171,34 @@ function render(
     width?: number;
   } = {},
 ) {
-  const root = createRoot(container);
-  act(() =>
-    root.render(
-      <NativeInboxList<Item>
-        data={data}
-        keyExtractor={(item) => item.key}
-        renderItem={extra.renderItem ?? (({ item }) => <Row item={item} />)}
-        isNativeRow={(item) => item.swipe}
-        header={extra.header}
-        empty={extra.empty}
-        footer={<span data-footer />}
-        sideInsets={{ left: 8, right: 8 }}
-        width={extra.width ?? 378}
-        avatarViewport={
-          (extra.viewport ?? {
-            update: vi.fn(),
-            subscribe: () => () => {},
-            has: () => false,
-          }) as never
-        }
-        onRefresh={async () => undefined}
-        signals={extra.signals ?? []}
-        showJumpPills={extra.signals !== undefined}
-      />,
-    ),
+  return (
+    <NativeInboxList<Item>
+      data={data}
+      keyExtractor={(item) => item.key}
+      renderItem={extra.renderItem ?? (({ item }) => <Row item={item} />)}
+      isNativeRow={(item) => item.swipe}
+      header={extra.header}
+      empty={extra.empty}
+      footer={<span data-footer />}
+      sideInsets={{ left: 8, right: 8 }}
+      width={extra.width ?? 378}
+      avatarViewport={
+        (extra.viewport ?? {
+          update: vi.fn(),
+          subscribe: () => () => {},
+          has: () => false,
+        }) as never
+      }
+      onRefresh={async () => undefined}
+      signals={extra.signals ?? []}
+      showJumpPills={extra.signals !== undefined}
+    />
   );
+}
+
+function render(data: Item[], extra: Parameters<typeof list>[1] = {}) {
+  const root = createRoot(container);
+  act(() => root.render(list(data, extra)));
   // The list draws rows once it has measured the width a row gets.
   act(() => swift.geometry.at(-1)?.({ width: 362 }));
   return root;
@@ -209,6 +222,24 @@ it("puts chat rows in the list as rows and hosts every other row's content", () 
     "listRowInsets listRowSeparator listRowBackground onAppear onDisappear",
   );
   expect(container.querySelector("[data-footer]")).not.toBeNull();
+  act(() => root.unmount());
+});
+
+it("repaints hosted rows with the page colour after an appearance change", () => {
+  const data = [
+    { key: "heading:work", swipe: false },
+    { key: "bot:1", swipe: true },
+  ];
+  const root = render(data, { empty: <span data-empty /> });
+  const background = () =>
+    container
+      .querySelector('[data-row="heading:work"]')
+      ?.closest('[data-ui="Group"]')
+      ?.getAttribute("data-background");
+  expect(background()).toBe("page-dark");
+  swift.page = "page-light";
+  act(() => root.render(list(data)));
+  expect(background()).toBe("page-light");
   act(() => root.unmount());
 });
 
