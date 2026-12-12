@@ -211,7 +211,7 @@ type SetupIpcDeps = {
     signal?: AbortSignal,
     headers?: Record<string, string>,
   ) => Promise<DesktopReachability>;
-  selectSetupOwner: (owner: BrowserWindow) => void;
+  reconcileServerWindows: (owner?: BrowserWindow) => void;
   syncHostComputerAccess: () => void;
   commitPendingAppSwitch: (alongside: boolean) => void;
   abandonPendingAppSwitch: (
@@ -234,7 +234,7 @@ export function registerSetupIpc({
   userDataDir,
   appOpener,
   probeServer,
-  selectSetupOwner,
+  reconcileServerWindows,
   syncHostComputerAccess,
   commitPendingAppSwitch,
   abandonPendingAppSwitch,
@@ -284,7 +284,7 @@ export function registerSetupIpc({
       return Promise.resolve({ ok: true });
     }
     // Editing setup belongs to the original window even after using another server.
-    if (owner && !owner.isDestroyed()) selectSetupOwner(owner);
+    if (owner && !owner.isDestroyed()) reconcileServerWindows(owner);
     const saving = saveSetup(setup, alongside || owner?.isDestroyed() === true);
     if (setup.mode === "existing") {
       trackLeftBehindWork(bestEffort("complete the server switch before quitting", saving));
@@ -416,7 +416,9 @@ export function registerSetupIpc({
         serverWindowClosed(pendingClose);
         pendingClose = undefined;
       }
+      // Focus events are deferred during the save, including when setup stays open on failure.
       if (desktop.setupWindow === null) onAppReadyCallback?.();
+      else reconcileServerWindows();
     }
   }
 

@@ -30,7 +30,8 @@ function refreshHeaders(value: Session, windows: Map<number, Owner>) {
     value.webRequest.onBeforeSendHeaders(null);
     return;
   }
-  const configs = [...windows.values()].map((owner) => owner.setup);
+  const active = [...windows.values()];
+  const configs = active.map((owner) => owner.setup);
   const names = new Set(
     configs.flatMap((config) =>
       Object.keys(config.headers ?? {}).map((name) => name.toLowerCase()),
@@ -53,12 +54,16 @@ function refreshHeaders(value: Session, windows: Map<number, Owner>) {
     }
     const initiator = details.frame?.url;
     const trustedInitiator = !initiator || !/^(devtools|chrome-extension):/i.test(initiator);
-    const signup = owner?.signup;
-    applyLocalSignup(
-      requestHeaders,
-      details.url,
-      signup && initiator && URL.parse(initiator)?.origin === signup.origin ? signup : undefined,
-    );
+    // The packaged renderer forwards app POSTs through Session.fetch, which keeps
+    // the app Origin set by forwardedRendererRequestInit but loses the frame.
+    const origin = requestHeaders.Origin ?? requestHeaders.origin;
+    const signup =
+      nativeRequest && details.method === "POST" && origin
+        ? active.find((entry) => entry.signup?.origin === origin)?.signup
+        : initiator && URL.parse(initiator)?.origin === owner?.signup?.origin
+          ? owner?.signup
+          : undefined;
+    applyLocalSignup(requestHeaders, details.url, signup);
     callback({
       requestHeaders: {
         ...requestHeaders,

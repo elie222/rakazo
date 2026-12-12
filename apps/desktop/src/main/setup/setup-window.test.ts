@@ -4,7 +4,7 @@ import { BrowserWindow } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appWindowTargets, desktop } from "../desktop-state.js";
 import type { IpcCaller } from "../ipc/ipc.js";
-import { commitServerWindow } from "../windows/server-windows.js";
+import { commitServerWindow, selectServerWindow } from "../windows/server-windows.js";
 import { readSavedSetup, writeSetup } from "./setup-store.js";
 import {
   isSetupSaveInProgress,
@@ -41,6 +41,7 @@ function fakeWindow() {
   const webContents = { mainFrame: frame };
   return {
     isDestroyed: () => false,
+    isFocused: () => false,
     reload: vi.fn(),
     show: vi.fn(),
     focus: vi.fn(),
@@ -73,7 +74,7 @@ beforeEach(() => {
     userDataDir: "unused",
     appOpener: { busy: () => false, open: () => opening.promise },
     probeServer: async () => ({ ok: true }),
-    selectSetupOwner: vi.fn(),
+    reconcileServerWindows: selectServerWindow,
     syncHostComputerAccess: vi.fn(),
     commitPendingAppSwitch: vi.fn(),
     abandonPendingAppSwitch: vi.fn(),
@@ -128,6 +129,34 @@ it("persists a regular switch to a running server but only focuses it for a new 
     expect(writeSetup).toHaveBeenLastCalledWith("unused", startup, [other, target]);
   } finally {
     events.emit("closed");
+    desktop.savedServers = [];
+  }
+});
+
+it("restores desktop actions to the focused server after a failed save with setup still open", async () => {
+  const focused = Object.assign(new EventEmitter(), fakeWindow());
+  const win = focused as unknown as BrowserWindow;
+  desktop.mainWindow = win;
+  desktop.currentSetup = { mode: "existing", serverUrl: SERVER };
+  appWindowTargets.set(win, SERVER);
+  commitServerWindow(
+    false,
+    () => {},
+    () => {},
+  );
+  try {
+    desktop.mainWindow = fakeWindow() as unknown as BrowserWindow;
+    desktop.currentSetup = { mode: "existing", serverUrl: "https://other.example" };
+    const save = switchToSavedServer({ mode: "existing", serverUrl: "https://third.example" });
+    focused.isFocused = () => true;
+    opening.resolve(false);
+    await expect(save).resolves.toMatchObject({ ok: false });
+    expect(desktop.setupWindow).toBe(page);
+    expect(desktop.mainWindow).toBe(win);
+    expect(desktop.currentSetup?.serverUrl).toBe(SERVER);
+    expect(onAppReady).not.toHaveBeenCalled();
+  } finally {
+    focused.emit("closed");
     desktop.savedServers = [];
   }
 });

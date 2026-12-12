@@ -2,6 +2,7 @@ import { LOCAL_SIGNUP_COOKIE, localSignupKey } from "@rakazo/core/node/local-sig
 import type { Session } from "electron";
 import { expect, it, vi } from "vitest";
 import { installServerHeaders } from "../setup/server-request-headers.js";
+import { forwardedRendererRequestInit } from "../windows/renderer-assets.js";
 import { prepareLocalSignup } from "./local-signup.js";
 
 it.each([true, false])(
@@ -50,3 +51,41 @@ it.each([true, false])(
     expect(send(2, `${other}/api/auth/sign-up`)).toBe("session=example");
   },
 );
+
+it("admits a packaged sign-up only for a forwarded app POST while its window is open", () => {
+  const register = vi.fn();
+  const session = { webRequest: { onBeforeSendHeaders: register } } as unknown as Session;
+  const origin = "http://127.0.0.1:5173";
+  const other = "http://127.0.0.1:5174";
+  const url = `${origin}/api/auth/sign-up/email`;
+  const close = installServerHeaders(session, { mode: "new", serverUrl: origin }, 1, {
+    origin,
+    key: "test-key",
+  });
+  installServerHeaders(
+    session,
+    { mode: "existing", serverUrl: other, headers: { "X-Gate": "example" } },
+    2,
+  );
+  function forward(from: string, destination = url, method = "POST") {
+    const request = new Request(url, { method, referrer: `${from}/app` });
+    const init = forwardedRendererRequestInit(request, origin);
+    const callback = vi.fn();
+    register.mock.calls.at(-1)![0](
+      {
+        url: destination,
+        method,
+        webContentsId: -1,
+        requestHeaders: Object.fromEntries(new Headers(init.headers)),
+      },
+      callback,
+    );
+    return callback.mock.calls[0]![0].requestHeaders.Cookie;
+  }
+  expect(forward(origin)).toBe(`${LOCAL_SIGNUP_COOKIE}=test-key`);
+  expect(forward(other)).toBeUndefined();
+  expect(forward(origin, url.replace(origin, other))).toBeUndefined();
+  expect(forward(origin, url, "GET")).toBeUndefined();
+  close?.();
+  expect(forward(origin)).toBeUndefined();
+});

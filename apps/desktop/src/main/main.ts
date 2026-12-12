@@ -879,7 +879,7 @@ app.whenReady().then(async () => {
     userDataDir,
     appOpener,
     probeServer,
-    selectSetupOwner: reconcileServerWindows,
+    reconcileServerWindows,
     syncHostComputerAccess,
     commitPendingAppSwitch,
     abandonPendingAppSwitch,
