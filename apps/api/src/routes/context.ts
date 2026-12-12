@@ -513,6 +513,7 @@ export function createRouterContext(deps: RouterDeps) {
     return withServingConnections(
       actor,
       catalog.filter((entry) => modelSupportsRole(entry, role)),
+      mode,
     );
   };
   /**
@@ -523,13 +524,14 @@ export function createRouterContext(deps: RouterDeps) {
   const withServingConnections = async (
     actor: Actor,
     catalog: ModelCatalogEntry[],
+    mode: CatalogMode,
   ): Promise<ModelCatalogEntry[]> => {
     const connections = await deps.prisma.userModelCredential.findMany({
       where: { userId: actor.userId },
       select: { id: true, provider: true, secretId: true },
     });
     // Every entry checks the same connections, so their rows are read once for the whole list.
-    const requestServingDeps = { ...servingDeps, reads: new Map() };
+    const requestServingDeps = { ...servingDeps, mode, reads: new Map() };
     const byProvider = new Map<string, typeof connections>();
     for (const connection of connections) {
       const provider = canonicalPiProviderId(connection.provider);

@@ -186,7 +186,11 @@ export function modelsRoutes(ctx: RouterContext) {
     models: {
       organizationConnections: organizationModelConnectionRoutes(ctx),
       list: authed.models.list.handler(async ({ context }) =>
-        withServingConnections(context.actor, await chatCatalog(context.actor, "display")),
+        withServingConnections(
+          context.actor,
+          await chatCatalog(context.actor, "display"),
+          "display",
+        ),
       ),
       credentials: authed.models.credentials.handler(async ({ context }) => {
         try {

@@ -4,8 +4,8 @@ import type {
   ModelCredentialRetireReason,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { retireModelCredential } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import { Prisma, retireModelCredential } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { advisoryLock } from "../locks/advisory-lock.js";
 import { REFRESH_REQUEST_TIMEOUT_MS, withRefreshLock } from "../locks/refresh-lock.js";
@@ -334,7 +334,7 @@ export function persistStoredModelSecret(
       where: { id: secretId },
       data: {
         ciphertext: stored.ciphertext,
-        modelDisplay: modelDisplay(parseModelSecret(next), stored.ciphertext),
+        modelDisplay: modelDisplay(parseModelSecret(next), stored.ciphertext) ?? Prisma.DbNull,
       },
     });
   };

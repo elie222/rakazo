@@ -116,14 +116,38 @@ export async function connectionServesModel(
     secretStore: Pick<SecretStore, "load">;
     codexCatalog?: CodexLiveCatalog;
     reads?: CatalogReads;
+    mode?: "display" | "runnable";
   },
   userId: string,
   credential: { secretId: string },
   provider: string,
   modelId: string,
 ): Promise<boolean> {
-  if (isCatalogModelChoice(provider, modelId)) {
-    if (!modelAuthIsRestricted(provider, modelId)) return true;
+  const bundled = isCatalogModelChoice(provider, modelId);
+  if (bundled && !modelAuthIsRestricted(provider, modelId)) return true;
+  // Models no live catalog lists, such as decision models, are not tied to an account.
+  if (!bundled && !liveCatalogEntry(provider, modelId)) return true;
+  if (deps.mode === "display" && provider === CHATGPT_OAUTH_PROVIDER) {
+    const { secretId } = credential;
+    const details = await readOnce(
+      deps.reads,
+      `catalog-details:${userId}:${secretId}`,
+      async () => {
+        const row = await deps.prisma.secret.findFirst({
+          where: { id: secretId, userId, spaceId: null },
+          select: { id: true, ciphertext: true, modelDisplay: true },
+        });
+        return row && loadModelDetails(deps.prisma, deps.secretStore, userId, row, "catalog");
+      },
+    );
+    if (bundled && (!details || catalogModelAvailableForAuth(provider, modelId, details.kind)))
+      return true;
+    // Only a subscription can add models from its live account catalog.
+    return (
+      details?.kind === "oauth" && codexLiveListsModel(deps.codexCatalog, userId, details, modelId)
+    );
+  }
+  if (bundled) {
     return !(await validateStoredModelAuth(
       deps.prisma,
       deps.secretStore,
@@ -136,8 +160,6 @@ export async function connectionServesModel(
       deps.reads,
     ));
   }
-  // Models no live catalog lists, such as decision models, are not tied to an account.
-  if (!liveCatalogEntry(provider, modelId)) return true;
   return credentialLiveListsModel(
     deps.prisma,
     deps.secretStore,

@@ -257,6 +257,11 @@ SELECT "user.id", "model.read_purpose", count(DISTINCT "model.record_id")
 FROM logs WHERE message = 'model.credential.read' AND "user.id" IS NOT NULL
 GROUP BY 1, 2, bucket(5 minutes) HAVING count(DISTINCT "model.record_id") > 20;
 
+SELECT "service.name", "model.read_purpose", count(DISTINCT "model.record_id")
+FROM logs WHERE message = 'model.credential.read' AND "user.id" IS NULL
+  AND "model.read_success" = true
+GROUP BY 1, 2, bucket(5 minutes) HAVING count(DISTINCT "model.record_id") > 20;
+
 SELECT "service.name", "model.read_purpose", count(*)
 FROM logs WHERE message = 'model.credential.read' AND "model.read_success" = false
 GROUP BY 1, 2, bucket(5 minutes) HAVING count(*) > 10;
