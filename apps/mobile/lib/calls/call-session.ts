@@ -47,6 +47,8 @@ export type CallState = {
   botAvatarSet?: BotAvatarSet;
   phase: CallPhase;
   muted: boolean;
+  /** Call audio plays through the earpiece instead of the loudspeaker. */
+  earpiece: boolean;
   transcriptOpen: boolean;
   caption: string;
   heard: string;
@@ -89,6 +91,8 @@ export type CallDeps = {
   /** The opening cue as the call starts, the closing one once the caller's turn is heard. */
   cue: (cue: CallCue) => Promise<void>;
   audio: (active: boolean) => Promise<void>;
+  /** Routes the call's audio to the earpiece, or back to the loudspeaker. */
+  earpiece: (earpiece: boolean) => Promise<void>;
   /** The soft sound while the bot works on a turn: loaded at call start, freed at hang-up. */
   waitSound: (action: "preload" | "start" | "stop" | "release") => void;
   watch: (
@@ -279,6 +283,7 @@ export function startCall(
     botAvatarSet: call.botAvatarSet,
     phase: "listening",
     muted: false,
+    earpiece: false,
     transcriptOpen: false,
     caption: "",
     heard: "",
@@ -405,6 +410,18 @@ export function toggleMute(): void {
   }
   if (mic.kind === "consent_blocked") mic = mic.opening ? { kind: "opening_call" } : CLOSED;
   if (state.phase === "listening" && mic.kind !== "opening_call") void listen();
+}
+
+export function toggleEarpiece(): void {
+  if (!state) return;
+  const earpiece = !state.earpiece;
+  const routedCallId = callId;
+  set({ earpiece });
+  deps.earpiece(earpiece).catch((error: unknown) => {
+    reportMobileError(error, "voice.microphone", { source: "call-earpiece" });
+    if (state && callId === routedCallId && state.earpiece === earpiece)
+      set({ earpiece: !earpiece });
+  });
 }
 
 export function toggleTranscript(): void {
