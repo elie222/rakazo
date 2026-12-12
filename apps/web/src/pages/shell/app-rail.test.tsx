@@ -164,13 +164,24 @@ it.each([
   expect(chats.classList).not.toContain("size-12");
 });
 
-it("clears the macOS window controls at the top of the rail", async () => {
+it("clears the macOS window controls at the top of the narrow rail", async () => {
   window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
+  await render("/app", WORKSPACE_APPS);
+  const rail = host.querySelector('[data-testid="app-rail"]')!;
+  expect(rail.classList).toContain("w-13");
+  expect(rail.classList).toContain("pt-5");
+  const spacer = rail.querySelector<HTMLDivElement>('div.app-drag[aria-hidden="true"]');
+  expect(spacer).not.toBeNull();
+  expect(spacer?.style.width).toBe("");
+});
+
+it("widens the rail to fit frameless desktop window controls", async () => {
+  window.rakazoDesktop = { platform: "linux" } as RakazoDesktop;
   await render("/app", WORKSPACE_APPS);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
   expect(rail.classList).toContain("w-18");
   expect(rail.classList).toContain("pt-5");
-  expect(rail.querySelector('div.app-drag[aria-hidden="true"]')).not.toBeNull();
+  expect(rail.querySelectorAll("button")).toHaveLength(3);
 });
 
 it("starts the collapsed bots sidebar level with the rail's first tile below the macOS window controls", async () => {

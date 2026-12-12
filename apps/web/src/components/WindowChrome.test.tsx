@@ -42,6 +42,17 @@ it("reserves 72px for the macOS traffic lights and forwards the class name", () 
   expect(spacer?.classList).toContain("md:hidden");
 });
 
+it("reserves only the macOS traffic light overflow beside the narrow rail from md up", () => {
+  window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
+  act(() => root.render(<WindowChrome besideRail />));
+  const spacers = [...host.querySelectorAll<HTMLDivElement>('div.app-drag[aria-hidden="true"]')];
+  expect(spacers).toHaveLength(2);
+  expect(spacers[0]?.style.width).toBe("72px");
+  expect(spacers[0]?.classList).toContain("md:hidden");
+  expect(spacers[1]?.style.width).toBe("12px");
+  expect(spacers[1]?.classList).toContain("md:block");
+});
+
 it.each(["win32", "linux"])("renders three controls on frameless %s", (platform) => {
   window.rakazoDesktop = { platform } as RakazoDesktop;
   act(() => root.render(<WindowChrome />));
