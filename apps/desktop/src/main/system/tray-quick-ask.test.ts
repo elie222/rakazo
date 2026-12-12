@@ -153,7 +153,10 @@ describe("desktop tray quick ask", () => {
   });
 
   it("shows the focused window's recent bots even after a background update", () => {
-    const tray = registerDesktopTrayQuickAsk(vi.fn(), { platform: "darwin" });
+    const tray = registerDesktopTrayQuickAsk(vi.fn(), {
+      platform: "darwin",
+      systemRelease: "25.0.0",
+    });
     tray.startTray();
     const first = testWindow();
     const second = testWindow();
