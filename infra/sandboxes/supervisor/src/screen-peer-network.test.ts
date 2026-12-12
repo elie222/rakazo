@@ -221,6 +221,46 @@ describe("isolated screen peer gateway priority through the supervisor route", (
   });
 });
 
+describe("supervisor self-inspection", () => {
+  const ownId = "c58500389dae".padEnd(64, "0");
+  const hostnameMount = (root: string) =>
+    `620 601 259:1 ${root} /etc/hostname rw,relatime - ext4 /dev/vda1 rw`;
+
+  it("finds a recreated supervisor whose HOSTNAME names its removed predecessor", async () => {
+    vi.stubEnv("HOSTNAME", "3a5588003cca");
+    const supervisor = { inspect: vi.fn().mockResolvedValue({ Id: ownId }) };
+    mocks.getContainer.mockImplementation((id: string) => ({
+      inspect:
+        id === ownId
+          ? supervisor.inspect
+          : vi.fn().mockRejectedValue(new Error("(HTTP code 404) no such container")),
+    }));
+    const { inspectSupervisorContainer } = await import("./context.js");
+
+    const info = await inspectSupervisorContainer(() =>
+      hostnameMount(`/var/lib/docker/containers/${ownId}/hostname`),
+    );
+
+    expect(info?.Id).toBe(ownId);
+  });
+
+  it("finds nothing when only other containers' mounts are visible", async () => {
+    mocks.getContainer.mockReturnValue({
+      inspect: vi.fn().mockRejectedValue(new Error("(HTTP code 404) no such container")),
+    });
+    const { inspectSupervisorContainer } = await import("./context.js");
+
+    const info = await inspectSupervisorContainer(
+      () =>
+        `88 25 0:50 / /var/lib/docker/containers/${ownId}/mounts/shm rw - tmpfs shm rw\n` +
+        hostnameMount("/etc/hostname").replace(" /etc/hostname rw", " /mnt/hostname rw"),
+    );
+
+    expect(info).toBeUndefined();
+    expect(mocks.getContainer).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("web container started on a computer network", () => {
   const webLabels = ["com.docker.compose.project=example", "com.docker.compose.service=web"];
   const startEvent = `${JSON.stringify({ Action: "start", Actor: { ID: "web-peer" } })}\n`;

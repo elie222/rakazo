@@ -67,7 +67,8 @@ export class RecallMeetingEmulator {
         return new Response(null, { status: 403 });
       return Response.json([
         {
-          participant: { name: "Alex Rivera" },
+          // Recall sends a null host flag when the platform does not say.
+          participant: { id: 100, name: "Alex Rivera", is_host: null },
           words: [{ text: "Friday.", start_timestamp: { relative: 2.6 } }],
         },
         {

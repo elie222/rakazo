@@ -7,10 +7,11 @@ import { app, BrowserWindow, screen, shell } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopDirection, desktopLocale, desktopMessages, t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
+import { setSetupAppearance } from "../system/appearance.js";
 import { dockerDownloadUrl, isDesktopSetupLink } from "../this-computer/docker-cli.js";
 import type { LeftBehindStop } from "../this-computer/stop-local-stack.js";
 import type { createAppOpener } from "../windows/app-opener.js";
-import { markOnce, windowIcon } from "../windows/app-window.js";
+import { markOnce, refreshAppWindowBackground, windowIcon } from "../windows/app-window.js";
 import { setupWindowOptions } from "../windows/window-options.js";
 import {
   managedLocalOpenUrl,
@@ -85,6 +86,7 @@ async function drainAll(stops: Set<Promise<unknown>>): Promise<void> {
 }
 
 function createSetupWindow() {
+  setSetupAppearance(true);
   const icon = windowIcon();
   const win = new BrowserWindow({
     ...setupWindowOptions(process.platform, screen.getPrimaryDisplay().workAreaSize),
@@ -101,7 +103,11 @@ function createSetupWindow() {
   desktop.setupWindow = win;
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.once("closed", () => {
-    if (desktop.setupWindow === win) desktop.setupWindow = null;
+    if (desktop.setupWindow === win) {
+      desktop.setupWindow = null;
+      setSetupAppearance(false);
+      refreshAppWindowBackground();
+    }
     // Closing setup without saving restores a connected session (Change Server cancel).
     restoreAppWindowAfterSetup();
   });
@@ -112,6 +118,7 @@ function createSetupWindow() {
 /** Hide the app while setup is open; do not clear the saved target until a new one opens. */
 export function showSetupWindow(error: string | null = null) {
   desktop.setupError = error;
+  setSetupAppearance(true);
 
   let win: BrowserWindow;
   if (desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed()) {
@@ -157,6 +164,8 @@ function watchRendererUntilCommitted(win: BrowserWindow) {
 export function destroySetupWindow() {
   const setup = desktop.setupWindow;
   desktop.setupWindow = null;
+  setSetupAppearance(false);
+  refreshAppWindowBackground();
   if (setup !== null && !setup.isDestroyed()) setup.destroy();
 }
 type SetupIpcDeps = {

@@ -158,6 +158,31 @@ describe("isAutoReviewCheckerConfigured", () => {
         env: { RAKAZO_AUTO_REVIEW_PROVIDER: "scripted" },
       }),
     ).toBe(false);
+    // A decision model without a deployment key is not operator-configured even when a credit offering shares its provider.
+    const openCodeOfferings = JSON.stringify({
+      defaultOfferingId: "go-default",
+      offerings: [
+        {
+          id: "go-default",
+          provider: "opencode-go",
+          modelId: "claude-haiku-5-5",
+          connectionId: "operator-go",
+        },
+      ],
+    });
+    expect(
+      isAutoReviewCheckerConfigured({
+        env: { MODEL_CREDIT_OFFERINGS: openCodeOfferings },
+        checker: { provider: "opencode-go", model: "jev-1.14" },
+      }),
+    ).toBe(false);
+    expect(
+      isAutoReviewCheckerConfigured({
+        env: { MODEL_CREDIT_OFFERINGS: openCodeOfferings },
+        checker: { provider: "opencode-go", model: "jev-1.14" },
+        hasUserCredentialForProvider: (provider) => provider === "opencode-go",
+      }),
+    ).toBe(true);
   });
 });
 

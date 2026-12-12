@@ -98,7 +98,7 @@ function mapBot(
     userId?: string;
     name: string;
     description: string;
-    instructions: string;
+    instructions?: string;
     color: string;
     avatarSet?: string;
     notifyOnFinish: boolean;
@@ -144,7 +144,7 @@ function mapBot(
     name: bot.name,
     title: "",
     description: bot.description,
-    instructions: bot.instructions,
+    instructions: bot.instructions ?? "",
     color: bot.color,
     avatarSet: resolveBotAvatarSet(bot.avatarSet),
     notifyOnFinish: bot.notifyOnFinish,
@@ -331,7 +331,7 @@ export function createRepos(
 
   async function readBotViews(
     actor: Actor,
-    options: { archived?: boolean; botId?: string },
+    options: { archived?: boolean; botId?: string; detail?: boolean },
   ): Promise<Bot[]> {
     const where = {
       id: options.botId,
@@ -341,7 +341,10 @@ export function createRepos(
     const read = () =>
       prisma.bot.findMany({
         where,
-        omit: { instructionHistory: options.botId === undefined },
+        omit: {
+          instructionHistory: !options.detail,
+          instructions: !options.detail,
+        },
         include: {
           thread: { include: { reads: readStateFor(actor.userId) } },
           memberThreads: {
@@ -357,7 +360,7 @@ export function createRepos(
       withViewerThread,
     );
     const threadIds = rows.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
-    const profile = options.botId && rows[0]?.avatarSetPinned ? rows[0] : undefined;
+    const profile = options.detail && rows[0]?.avatarSetPinned ? rows[0] : undefined;
     const [bots, spaceOwner, callMessages, { previews, newestAt }, avatarOwner] = await Promise.all(
       [
         withLatestBotRuns(prisma, rows),
@@ -409,7 +412,7 @@ export function createRepos(
         ...mapped,
         threadStatus: threadRunStatus(bot.runs, mapped.threadId),
         canChangeConversationMode: bot.userId === actor.userId || spaceOwner,
-        ...(options.botId !== undefined && {
+        ...(options.detail && {
           ...botHistory(bot),
           avatarSetPinned: bot.avatarSetPinned,
           defaultAvatarSet: avatarOwner ? resolveBotAvatarSet(avatarOwner.botAvatarSet) : undefined,
@@ -419,7 +422,7 @@ export function createRepos(
   }
 
   async function viewerBot(actor: Actor, botId: string): Promise<Bot> {
-    const [bot] = await readBotViews(actor, { botId });
+    const [bot] = await readBotViews(actor, { botId, detail: true });
     if (!bot) throw new IsolationError();
     return bot;
   }
@@ -553,15 +556,14 @@ export function createRepos(
       });
     },
 
-    async listBots(actor: Actor, options: { archived?: boolean } = {}): Promise<ListedBot[]> {
-      return readBotViews(actor, options);
+    async listBots(
+      actor: Actor,
+      { archived, botId }: { archived?: boolean; botId?: string } = {},
+    ): Promise<ListedBot[]> {
+      return readBotViews(actor, { archived, botId });
     },
 
-    async getBotView(actor: Actor, botId: string): Promise<Bot> {
-      const [bot] = await readBotViews(actor, { botId });
-      if (!bot) throw new IsolationError();
-      return bot;
-    },
+    getBotView: viewerBot,
 
     listSpaceBotsForSpaces,
 
@@ -572,6 +574,7 @@ export function createRepos(
           spaceId: actor.spaceId,
           ...(options.includeArchived ? {} : { archivedAt: null }),
         },
+        omit: { instructionHistory: true },
         include: { thread: true, computer: true },
       });
       if (!bot) throw new IsolationError();
