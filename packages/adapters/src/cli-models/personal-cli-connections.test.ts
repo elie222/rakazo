@@ -370,6 +370,49 @@ describe("cliModelRuntime", () => {
     expect(hosted).toBe(fallback);
   });
 
+  it.skipIf(process.platform !== "linux")(
+    "distinguishes an unavailable volume from a lost profile without exposing paths or spending a backup",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "missing-cli-"));
+      try {
+        vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+        const prisma = fakePrisma(1);
+        Object.assign(prisma, {
+          userModelCredential: { findFirst: async () => ({ id: "connection" }) },
+          run: { findFirst: async () => ({ id: "run-1", userId: "member", trigger: "user" }) },
+        });
+        const runtime = cliModelRuntime(
+          { defaultProvider: "fixture", defaultModel: "default", deploymentModelConfigured: false },
+          fallback,
+          { prisma, billingEnabled: false },
+        );
+        const request = sampleRequest(ANTIGRAVITY_CLI_PROVIDER_ID);
+        request.model.connectionId = "connection";
+        request.model.cliProfile = { ownerId: "member", profileId: "lost", secretId: "sealed" };
+        const resolve = vi.fn();
+        request.fallbackModels = [{ provider: "fixture", id: "other" }];
+        request.resolveFallbackModel = resolve;
+        const start = async () => {
+          for await (const event of runtime.run(request, {})) return event;
+        };
+        await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
+        await expect(start()).rejects.toMatchObject({
+          kind: "FORBIDDEN",
+          message: expect.not.stringContaining(root),
+        });
+        vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", join(root, "unmounted"));
+        await expect(start()).rejects.toMatchObject({
+          kind: "SERVICE_UNAVAILABLE",
+          message: expect.not.stringContaining(root),
+        });
+        expect(resolve).not.toHaveBeenCalled();
+        expect(await readdir(root)).toEqual([".rakazo-cli-volume"]);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("rejects CLI models absent from the stored enabledModelIds snapshot", () => {
     const plaintext = serializeModelSecret({
       kind: "cli",

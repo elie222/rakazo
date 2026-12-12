@@ -7,7 +7,12 @@ import type { RunRuntimeEnv } from "../runs/assembly/run-runtime.js";
 import type { AcpConnection } from "../runtime/acp/acp-connection.js";
 import { acpAgentRuntime } from "../runtime/acp/acp-runtime.js";
 import { connectableAgentClis } from "./agent-clis.js";
-import { ownerCliHome, ownerCliProfileRoot, watchOwnerProfile } from "./owner-cli-profile.js";
+import {
+  checkOwnerSignInVolume,
+  ownerCliHome,
+  ownerCliProfileRoot,
+  watchOwnerProfile,
+} from "./owner-cli-profile.js";
 import { ownerCliRun } from "./owner-cli-run.js";
 import { personalCliAccessCheck } from "./personal-access.js";
 import type { PersonalCliHostCheck } from "./personal-cli-connections.js";
@@ -78,7 +83,20 @@ export function cliModelRuntime(
           profile.ownerId,
           profile.profileId,
           false,
-        );
+        ).catch(async (error: unknown) => {
+          // Only a verified volume can tell us that the login itself is gone.
+          if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+            const mounted = await checkOwnerSignInVolume(root).then(
+              () => true,
+              () => false,
+            );
+            if (mounted) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+          }
+          throw new ClientError(
+            "SERVICE_UNAVAILABLE",
+            "Your personal CLI connection is unavailable.",
+          );
+        });
         await watchOwnerProfile(home, controller, () =>
           asOwner(async () => Boolean(await currentCredential())),
         );
