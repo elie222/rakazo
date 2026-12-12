@@ -486,10 +486,12 @@ function formatApprovalDetail(
 }
 
 /**
- * Only the arguments a skill save reads, so text it ignores cannot push what it persists past the
- * card's length limit: a full SKILL.md replaces the separate name, description and body.
+ * Only the arguments a skill or memory save reads, so text it ignores cannot push what it persists
+ * past the card's length limit: a full SKILL.md replaces the separate name, description and body.
  */
 function skillSaveKeys(toolName: string, args: Record<string, unknown>): string[] | undefined {
+  // A semantic memory save keeps only its content.
+  if (toolName === "save_memory") return ["content"];
   const full = typeof args.content === "string" && args.content.trim() !== "";
   if (toolName === "skill_create")
     return full ? [SAVED_AS, "content"] : ["name", "description", "body"];
@@ -507,7 +509,12 @@ const SAVED_AS = "saved as";
  */
 function skillSaveValues(toolName: string, args: Record<string, unknown>) {
   if (toolName !== "skill_create" && toolName !== "skill_update") return undefined;
-  if (typeof args.content === "string" && args.content.trim()) {
+  // A document over the limit is refused by the save, so the card does not parse it.
+  if (
+    typeof args.content === "string" &&
+    args.content.trim() &&
+    args.content.length <= MAX_SKILL_CONTENT_CHARS
+  ) {
     const parsed = parseSkillMd(args.content);
     return "error" in parsed
       ? args
