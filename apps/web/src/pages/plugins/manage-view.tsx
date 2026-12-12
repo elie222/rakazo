@@ -3,7 +3,7 @@ import type { CapabilityInstall, ConnectionCatalogItem, McpServer } from "@rakaz
 import { mcpServerNeedsSignIn } from "@rakazo/contracts";
 import { catalogItemAccounts, catalogItemKey } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import { Trash2 } from "lucide-react";
+import { ChevronRight, Trash2 } from "lucide-react";
 import { useId } from "react";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
 import {
@@ -261,19 +261,27 @@ function ConnectedAppRow({ item, context }: { item: ConnectionCatalogItem; conte
         <span className="shrink-0 text-body-sm text-muted-foreground">
           <Trans>Removing…</Trans>
         </span>
-      ) : !shared ? (
-        <Button
-          type="button"
-          variant="destructive-ghost"
-          size="icon-sm"
-          className="shrink-0 pointer-fine:opacity-0 pointer-fine:group-focus-within/app:opacity-100 pointer-fine:group-hover/app:opacity-100"
-          aria-label={t`Remove ${item.name}`}
-          disabled={Boolean(connections.pending)}
-          onClick={() => void connections.uninstall(item)}
-        >
-          <Trash2 />
-        </Button>
-      ) : null}
+      ) : (
+        <>
+          {!shared ? (
+            <Button
+              type="button"
+              variant="destructive-ghost"
+              size="icon-sm"
+              className="shrink-0 pointer-fine:opacity-0 pointer-fine:group-focus-within/app:opacity-100 pointer-fine:group-hover/app:opacity-100"
+              aria-label={t`Remove ${item.name}`}
+              disabled={Boolean(connections.pending)}
+              onClick={() => void connections.uninstall(item)}
+            >
+              <Trash2 />
+            </Button>
+          ) : null}
+          <ChevronRight
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground/60 rtl:rotate-180"
+          />
+        </>
+      )}
     </div>
   );
 }
