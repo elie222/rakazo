@@ -271,6 +271,35 @@ describe("loadRunSourceAttachmentMessages", () => {
 });
 
 describe("loadRunHistoryMessages", () => {
+  it("excludes siblings of every queued webhook in the turn while keeping summary coverage", async () => {
+    const recent = [
+      { id: "b2", seq: 4, clientNonce: "delivery-group:b1:0" },
+      { id: "b1", seq: 3, clientNonce: "webhook:b" },
+      { id: "a2", seq: 2, clientNonce: "delivery-group:a1:0" },
+      { id: "a1", seq: 1, clientNonce: "webhook:a" },
+    ];
+    const steering = vi.fn().mockResolvedValue([{ message: recent[0] }, { message: recent[2] }]);
+    const prisma = {
+      message: { findMany: async () => recent },
+      steeringMessage: { findMany: steering },
+    } as unknown as PrismaClient;
+    const history = await loadRunHistoryMessages(
+      prisma,
+      { id: "run", threadId: "thread", botId: "bot", userId: "owner" },
+      10,
+      undefined,
+      undefined,
+      { includeToolHistory: false, inboundSource: { runId: "source-run", messageId: "b2" } },
+    );
+    expect(steering).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { runId: "source-run", botId: "bot", userId: "owner", originTrigger: "webhook" },
+      }),
+    );
+    expect(history.map((m) => m.seq)).toEqual([4, 3, 2, 1]);
+    expect(history.filter((m) => !m.siblingDelivery).map((m) => m.id)).toEqual(["b2", "a2"]);
+  });
+
   it.each(["first", "second", "third"])(
     "isolates %s from sibling delivery prompts",
     async (source) => {
@@ -283,6 +312,7 @@ describe("loadRunHistoryMessages", () => {
       ];
       const prisma = {
         message: { findMany: async () => recent },
+        steeringMessage: { findMany: async () => [] },
       } as unknown as PrismaClient;
       const history = await loadRunHistoryMessages(
         prisma,
@@ -290,7 +320,7 @@ describe("loadRunHistoryMessages", () => {
         10,
         undefined,
         undefined,
-        { includeToolHistory: false, inboundSourceMessageId: source },
+        { includeToolHistory: false, inboundSource: { runId: "run", messageId: source } },
       );
       expect(history.map((message) => message.seq)).toEqual([4, 3, 2, 1, 0]);
       expect(

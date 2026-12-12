@@ -56,10 +56,13 @@ it("keeps the chat summary while excluding another delivery group's prompt", asy
     userId: "owner",
     sourceMessageId: "message-3",
   };
-  const prisma = { message: { findMany: async () => rows } } as unknown as PrismaClient;
+  const prisma = {
+    message: { findMany: async () => rows },
+    steeringMessage: { findMany: async () => [] },
+  } as unknown as PrismaClient;
   const messages = await loadRunHistoryMessages(prisma, run, 10, undefined, undefined, {
     includeToolHistory: false,
-    inboundSourceMessageId: run.sourceMessageId,
+    inboundSource: { runId: run.id, messageId: run.sourceMessageId },
   });
   const { compactedHistory } = await readThreadHistory(
     { deps: { prisma }, run } as unknown as ReadHistoryInput[0],

@@ -81,7 +81,7 @@ describe("model credential persistence", () => {
         deploymentModelConfigured: options?.deploymentModelConfigured ?? false,
       },
     } as unknown as RouterDeps;
-    return { upsert, finish, publishSpaceChange, deps, handler: appHandler(deps) };
+    return { tx, upsert, finish, publishSpaceChange, deps, handler: appHandler(deps) };
   }
 
   /** A sign-in whose provider exchange returned `login`: begin hands over the save, and
@@ -127,6 +127,71 @@ describe("model credential persistence", () => {
     );
     return response;
   }
+
+  it("keeps the current login identity when selecting another offered CLI model", async () => {
+    const { deps, upsert, tx } = persistDeps();
+    const existing = {
+      id: "connection",
+      provider: profileProvider,
+      userId: actor.userId,
+      label: "fixture",
+      secretId: "original",
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    };
+    vi.mocked(deps.prisma.userModelCredential.findFirst).mockResolvedValue(existing as never);
+    const update = vi.fn().mockResolvedValue(existing);
+    Object.assign(deps.prisma.userModelCredential, { update });
+    const findFirst = vi.fn().mockResolvedValue({ ciphertext: "same" });
+    Object.assign(tx.secret, { findFirst });
+    await credentials.persistModelCredential(
+      deps,
+      actor,
+      {
+        provider: profileProvider,
+        credentialId: existing.id,
+        expectedSecret: { id: existing.secretId, ciphertext: "same" },
+        plaintext: JSON.stringify({
+          kind: "cli",
+          profileId: retiredProfile,
+          enabledModelIds: ["one", "two"],
+        }),
+        modelId: "two",
+        makeDefault: false,
+      },
+      {} as never,
+    );
+    expect(deps.secrets.put).not.toHaveBeenCalled();
+    expect(tx.secret.create).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledWith({
+      where: { id: existing.id },
+      data: { secretId: existing.secretId },
+    });
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ update: expect.objectContaining({ modelId: "two" }) }),
+    );
+    expect(findFirst).toHaveBeenCalled();
+
+    const replacement = "00000000-0000-4000-8000-000000000003";
+    await credentials.prepareModelCredential(
+      deps,
+      actor,
+      {
+        provider: profileProvider,
+        credentialId: existing.id,
+        expectedSecret: { id: existing.secretId, ciphertext: "same" },
+        plaintext: JSON.stringify({
+          kind: "cli",
+          profileId: replacement,
+          enabledModelIds: ["two"],
+        }),
+        claimCliProfileId: replacement,
+        modelId: "two",
+      },
+      {} as never,
+    );
+    expect(deps.secrets.put).toHaveBeenCalledOnce();
+  });
 
   it.skipIf(process.platform !== "linux")(
     "preserves the reason a personal sign-in cannot become the main model",

@@ -197,13 +197,23 @@ export async function prepareModelCredential(
           defaultModel,
         ).allowed
       : await allowedThinkingLevels(deps, actor, input.provider, defaultModel);
-  const stored = await deps.secrets.put(input.plaintext, {
-    operationId: "cred",
-    traceId: "cred",
-    spaceId: actor.spaceId,
-    userId: actor.userId,
-    signal: input.signal ?? new AbortController().signal,
-  });
+  // Selecting another model on a saved login does not issue a new sign-in.
+  // The write still compares the source snapshot before reusing its secret.
+  const previous = input.expectedSecret;
+  const stored =
+    input.credentialId &&
+    previous?.ciphertext &&
+    parsedSecret.kind === "cli" &&
+    parsedSecret.profileId &&
+    !input.claimCliProfileId
+      ? { id: previous.id, ciphertext: previous.ciphertext, reuse: true }
+      : await deps.secrets.put(input.plaintext, {
+          operationId: "cred",
+          traceId: "cred",
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          signal: input.signal ?? new AbortController().signal,
+        });
   return { stored, defaultModel, allowedThinking };
 }
 
@@ -293,15 +303,18 @@ async function writeModelCredential(
       throw new ORPCError("CONFLICT", { message: "Model credentials changed; retry." });
   }
   throwIfAborted(input.signal);
-  const secret = await tx.secret.create({
-    data: {
-      id: stored.id,
-      userId: actor.userId,
-      spaceId: null,
-      kind: "model",
-      ciphertext: stored.ciphertext,
-    },
-  });
+  const secret =
+    "reuse" in stored
+      ? stored
+      : await tx.secret.create({
+          data: {
+            id: stored.id,
+            userId: actor.userId,
+            spaceId: null,
+            kind: "model",
+            ciphertext: stored.ciphertext,
+          },
+        });
   throwIfAborted(input.signal);
   const credential = !existing
     ? await tx.userModelCredential.create({
@@ -381,7 +394,7 @@ async function writeModelCredential(
     );
   }
   throwIfAborted(input.signal);
-  if (existing) {
+  if (existing && existing.secretId !== secret.id) {
     await deleteUnreferencedCredentialSecret(tx, {
       credentialKind: "model",
       credentialId: existing.id,

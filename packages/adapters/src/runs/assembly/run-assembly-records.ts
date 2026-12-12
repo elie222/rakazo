@@ -282,8 +282,10 @@ export async function loadRunRecords(
         : undefined,
       {
         includeToolHistory: mayReplayToolHistory,
-        inboundSourceMessageId:
-          conversationRun.trigger === "webhook" ? conversationRun.sourceMessageId : undefined,
+        inboundSource:
+          conversationRun.trigger === "webhook" && conversationRun.sourceMessageId
+            ? { runId: conversationRun.id, messageId: conversationRun.sourceMessageId }
+            : undefined,
       },
     ),
     run.trigger === "bot_message"
