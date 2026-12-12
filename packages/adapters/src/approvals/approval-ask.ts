@@ -631,7 +631,13 @@ function skillManageCardLines(
   const actions: string[] = [];
   const previews: string[] = [];
   // Quoted, so a name or path with spaces, quotes or line breaks cannot read as another target.
-  const quoted = (text: string) => JSON.stringify(redactSecrets(text, secrets));
+  // Invisible format characters (bidi overrides and the like) are spelled out, so they cannot
+  // make one target look like another.
+  const quoted = (text: string) =>
+    JSON.stringify(redactSecrets(text, secrets)).replace(
+      /\p{Cf}/gu,
+      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
   for (const operation of operations) {
     if (!operation || typeof operation !== "object") continue;
     const op = operation as Record<string, unknown>;
