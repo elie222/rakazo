@@ -15,8 +15,11 @@ import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hapticImpact, hapticSuccess } from "../native/haptics";
 
+vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => null }));
+
 vi.mock("../native/haptics", () => ({ hapticImpact: vi.fn(), hapticSuccess: vi.fn() }));
 
+import { createVoiceMedia } from "@rakazo/core";
 import { rpc } from "../api/api";
 import { subscribeThread } from "../api/api-live";
 import type { MobileMessage, MobileSnapshot } from "../api/mobile-types";
@@ -58,12 +61,14 @@ import {
   subscribe,
   toggleMute,
 } from "./call-session";
+import { saveLiveCallChoice } from "./live-call-preference";
 
 const device = vi.hoisted(() => ({ languageTag: "en-US", os: "ios" }));
 
 vi.mock("../platform/monitoring", () => ({ reportMobileError: vi.fn() }));
 vi.mock("expo-localization", () => ({ getLocales: () => [{ languageTag: device.languageTag }] }));
 vi.mock("react-native", () => ({
+  Alert: { alert: vi.fn() },
   Platform: {
     get OS() {
       return device.os;
@@ -3387,4 +3392,143 @@ describe("mobile call on a session change", () => {
       ["threads/endCall", "space-a"],
     ]);
   });
+});
+
+describe("mobile Live call lifecycle", () => {
+  function liveCall(greeting = true) {
+    const fake = fakes();
+    const track = { enabled: true, stop: vi.fn() };
+    const release = vi.fn();
+    const ready = deferred();
+    let requestedGreeting: boolean | undefined;
+    let running: Promise<void> | undefined;
+    startCall(
+      {
+        botId: "bot-1",
+        botName: "Ada",
+        threadId: "thread-1",
+        model: "fixture-live",
+        greeting: greeting ? "Classic greeting" : undefined,
+      },
+      {
+        ...fake.deps,
+        conversation: (input, event, error) => {
+          requestedGreeting = input.greeting;
+          const media = createVoiceMedia({
+            microphone: async () => ({ getTracks: () => [track], release }),
+            peer: () => ({
+              offer: async () => "offer",
+              answer: async () => {
+                event({ type: "ready" });
+              },
+              close: vi.fn(),
+            }),
+            connect: async function* (_offer, signal) {
+              yield { type: "connected", answerSdp: "answer" } as const;
+              yield {
+                type: "transcript",
+                id: "out",
+                role: "bot",
+                text: "Working.",
+                startMs: 10,
+                endMs: 40,
+              } as const;
+              yield {
+                type: "transcript",
+                id: "in",
+                role: "user",
+                text: "Actually",
+                startMs: 20,
+                endMs: 50,
+              } as const;
+              ready.resolve();
+              if (!signal.aborted)
+                await new Promise<void>((resolve) =>
+                  signal.addEventListener("abort", () => resolve(), { once: true }),
+                );
+            },
+            event,
+            error,
+          });
+          return {
+            ...media,
+            start: () => {
+              running = media.start();
+              return running;
+            },
+          };
+        },
+      },
+    );
+    return {
+      fake,
+      track,
+      release,
+      ready,
+      greeting: () => requestedGreeting,
+      finish: async () => {
+        endCall();
+        await running;
+      },
+    };
+  }
+
+  it.each([true, false])(
+    "keeps simultaneous speech independent of classic playback with greeting %s",
+    async (greeting) => {
+      const call = liveCall(greeting);
+      try {
+        expect(getSnapshot()?.phase).toBe("connecting");
+        await call.ready.promise;
+        expect(call.greeting()).toBe(greeting);
+        expect(getSnapshot()?.exchanges.map((row) => row.role)).toEqual(["bot", "user"]);
+        expect(call.track.enabled).toBe(true);
+        call.fake.replyWith("task-result", "A background result", "run");
+        expect(call.fake.spoken).toEqual([]);
+        expect(call.fake.recordings).toEqual([]);
+        expect(call.fake.send).not.toHaveBeenCalled();
+        toggleMute();
+        expect(call.track.enabled).toBe(false);
+        toggleMute();
+        expect(call.track.enabled).toBe(true);
+      } finally {
+        await call.finish();
+      }
+      expect(call.track.stop).toHaveBeenCalledOnce();
+      expect(call.release).toHaveBeenCalledOnce();
+      expect(call.fake.closeCall).not.toHaveBeenCalled();
+      expect(call.fake.unwatch).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(["opt-out", "session-change", "secret-entry"] as const)(
+    "ends native capture on %s",
+    async (reason) => {
+      const call = liveCall();
+      try {
+        await call.ready.promise;
+        if (reason === "opt-out") await saveLiveCallChoice("https://example.test", null);
+        if (reason === "session-change") await saveSessionToken("different-fixture-session");
+        if (reason === "secret-entry")
+          call.fake.thread({
+            ...idleThread("bot-1"),
+            run: { id: "run", status: "waiting_input" },
+            messages: [
+              {
+                id: "secret",
+                runId: "run",
+                role: "bot",
+                blocks: [{ kind: "ask", text: "Enter code", status: "pending", input: "secret" }],
+              },
+            ],
+          });
+        expect(getSnapshot()).toBeNull();
+        expect(call.track.stop).toHaveBeenCalledOnce();
+        expect(call.fake.answer).not.toHaveBeenCalled();
+        expect(call.fake.closeCall).not.toHaveBeenCalled();
+      } finally {
+        await call.finish();
+      }
+    },
+  );
 });

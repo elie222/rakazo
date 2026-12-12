@@ -8,6 +8,7 @@ import {
   isAppConnectionFollowUp,
   isCallClientNonce,
   isOwnerStartedRun,
+  isRealtimeHandoffClientNonce,
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
@@ -596,7 +597,9 @@ export async function resolveRunCapabilities(
   // A hang-up run has no source message: its own nonce carries the call it closes.
   const callEndRun = run.trigger === "call_end";
   const callClientNonceForRun = callEndRun ? run.clientNonce : sourceClientNonce;
-  const voiceCall = callEndRun || isCallClientNonce(sourceClientNonce);
+  const voiceCall =
+    callEndRun ||
+    (isCallClientNonce(sourceClientNonce) && !isRealtimeHandoffClientNonce(sourceClientNonce));
   const acceptsImages =
     deps.runtime.describe().capabilities.scripted ||
     modelSeesImages ||

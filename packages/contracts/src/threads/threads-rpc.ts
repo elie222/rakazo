@@ -7,6 +7,7 @@ import {
   TOOL_QUESTION_FIELDS_MAX,
   ToolQuestionValueSchema,
 } from "../integrations/tool-question.js";
+import { VoiceConversationEventSchema } from "../models/voice-conversation.js";
 import {
   CalendarResponse,
   NativeCalendarDeviceKey,
@@ -159,6 +160,16 @@ export const threadsRpc = {
       )
       .output(z.object({ ok: z.literal(true) })),
     /** The client hung up: close the call card and let the bot finish what was asked on it. */
+    converse: oc
+      .input(
+        botId.safeExtend({
+          expectedThreadId: Id,
+          model: z.string().min(1).max(100),
+          offerSdp: z.string().min(1).max(65536),
+          greeting: z.boolean().optional(),
+        }),
+      )
+      .output(eventIterator(VoiceConversationEventSchema)),
     endCall: oc
       // ":" separates the call id from the nonce suffix, so it can never appear inside one.
       .input(

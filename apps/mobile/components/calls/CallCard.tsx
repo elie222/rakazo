@@ -147,7 +147,9 @@ export function CallCard() {
         </View>
       </View>
       <View style={styles.actions}>
-        <SpeechRateButton color={tokens.foreground} borderColor={tokens.border} />
+        {!call.live ? (
+          <SpeechRateButton color={tokens.foreground} borderColor={tokens.border} />
+        ) : null}
         <RoundButton
           label={t`Settings`}
           ios="gearshape"
@@ -205,7 +207,7 @@ export function CallCard() {
             {call.caption || call.heard || " "}
           </Text>
         </View>
-      ) : call.phase === "listening" && call.caption ? (
+      ) : (call.phase === "listening" || call.phase === "connecting") && call.caption ? (
         <Text style={[styles.line, { color: tokens.mutedForeground, marginTop: 12 }]}>
           {call.caption}
         </Text>
@@ -255,7 +257,7 @@ function Waveform({ phase }: { phase: CallPhase }) {
   const tokens = useMobileTokens();
   const reduceMotion = useReducedMotion();
   const values = useRef(BARS.map(() => new Animated.Value(0.35))).current;
-  const still = phase === "thinking" || reduceMotion;
+  const still = phase === "thinking" || phase === "connecting" || reduceMotion;
 
   useEffect(() => {
     if (still) {

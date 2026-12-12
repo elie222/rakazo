@@ -258,3 +258,43 @@ describe("VoiceChatCard", () => {
     await act(async () => root.unmount());
   });
 });
+
+it("shows a web Live transcript stored on the call marker", async () => {
+  const marker = {
+    id: "live-marker",
+    role: "bot",
+    blocks: [
+      {
+        kind: "voice_call",
+        title: "",
+        callId: "live",
+        farewell: "",
+        transcript: [
+          { role: "user", text: "Find a train", startMs: 0, endMs: 10 },
+          { role: "bot", text: "What day?", startMs: 11, endMs: 30 },
+        ],
+      },
+    ],
+  } as unknown as MobileMessage;
+  const group = {
+    kind: "voiceChat",
+    key: "call:live",
+    callId: "live",
+    marker,
+    messages: [marker],
+  } as VoiceChatGroup<MobileMessage>;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(<VoiceChatCard group={group} />);
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("button")?.click();
+    });
+    expect(container.textContent).toContain("Find a train");
+    expect(container.textContent).toContain("What day?");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

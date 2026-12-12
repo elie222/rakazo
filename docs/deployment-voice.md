@@ -117,3 +117,97 @@ pending/unresolved rows; they intentionally reduce available allowance until res
 A completed request whose settlement write fails still returns its audio or transcript. The error
 log identifies `speechCostId`, provider, operation and provider request ID (when available), so an
 operator can locate its pending row without transcript, audio or credentials in the log.
+
+## Full-duplex web calls
+
+For outgoing one-to-one calls, the OpenAI voice connection also offers GPT-Live 1.1.
+The caller and the voice model can speak at the same time. When a request needs memory,
+tools or an action, the voice model delegates to the bot in the current thread. The bot uses
+its configured reasoning model. The caller can continue speaking, revise the request, or say
+“Stop” to cancel its active task. Review approvals in chat. Hanging up ends audio and leaves
+ongoing work accessible in chat.
+
+To offer this to members with deployment credentials, enable calls as described in
+[Self-hosted models](self-host-models.md), configure the OpenAI voice connection on the server,
+and add the following entry to its existing `pricing` object. The numbers illustrate the
+format. Supply your reviewed rate in USD micros per second and a reservation covering the
+maximum 30-minute call. Personal and Space voice settings follow the precedence above.
+
+```json
+"conversation": {
+  "model": "gpt-live-1.1",
+  "unit": "seconds",
+  "microsPerUnit": 100,
+  "maxRequestMicros": 180000,
+  "source": "https://openai.com/api/pricing/",
+  "version": "example-rate"
+}
+```
+
+Use `provider: "openai"`, a server-side API key with access to the model, and a voice such as
+`marin`. Live uses Marin for the classic-only Fable, Onyx and Nova voices. For a new connection,
+one compatible pair of speech models is `gpt-4o-mini-tts` for synthesis and `whisper-1` for
+transcription. Configure each operation's price independently.
+
+Open **Settings → Voice**, turn on **Live calls on this device**, then call a bot from its chat
+in an HTTPS browser with microphone access. WebRTC carries continuous audio between that browser
+and OpenAI. Live opens with a brief greeting using the account's first name, with a generic
+greeting when no display name is available. The iOS call greeting preference can disable it.
+Rakazo exchanges the SDP offer on the server and keeps the authenticated control
+connection there. The browser receives an SDP answer and transcript events. OpenAI session
+storage is disabled. Rakazo saves the transcript in the chat and supplies delegated task results
+to the voice model. Operator accounting uses the final provider-reported seconds. A lost
+connection may leave a reservation for reconciliation. Start another call to reconnect.
+
+To check a staging installation, speak over a reply, ask for a task using a configured tool,
+and revise it before it finishes. Try a tool that asks for approval, verify its card in chat,
+then say “Stop”. Hang up and reopen the chat to check the saved transcript. Incoming calls and Android clients use the existing call path.
+
+The implementation builds on the [community web prototype](https://github.com/hrudek/rakazo/pull/1)
+and [the earlier GPT-Live integration](https://github.com/elie222/rakazo/pull/3392).
+
+## iOS Live calls
+
+An iOS build containing the native WebRTC dependency offers the same **Live calls on this device**
+switch in Voice settings. It uses the server's effective voice connection, including deployment
+credentials, and asks for microphone access and data-sharing consent before opening audio.
+Deployment credentials work without adding a personal provider. The **This device** choice
+uses local speech and hides the Live switch. The server must also run the current Live
+integration; an older prototype may support web calls without the connection identifier
+needed for the iOS opt-in.
+
+The iOS client exchanges its SDP through the authenticated server stream. Delegated work,
+approvals, transcript persistence and accounting run through the server integration described
+above. Speech-rate controls apply to synthesized replies. Live audio keeps the microphone active
+during model speech and backend work. Mute controls the native microphone track.
+
+The opt-in is saved on this device for the selected server, account, Space and voice connection.
+Turning it off, changing the signed-in session or entering a private code ends the Live call.
+A system audio interruption disables native capture and ends the session. Start another call to
+reconnect. Audio uses voice processing and the system's speaker or connected headset route.
+
+A fresh native build is required to include `react-native-webrtc` and the updated
+`RakazoVoiceChat` module. Expo Go and older native builds hide the switch. Follow
+[Mobile release](mobile-release.md#configure-a-build) to configure your own signing identity.
+On macOS, build locally from this branch with:
+
+```bash
+pnpm install --frozen-lockfile
+EXPO_PUBLIC_API_URL=https://app.example.com pnpm --filter @rakazo/mobile ios
+```
+
+With your own Expo project and Apple signing configured, an internal device build can use:
+
+```bash
+pnpm --filter @rakazo/mobile exec eas build --platform ios --profile preview
+```
+
+Verify on an iPhone with speaker, wired and Bluetooth audio. Speak over replies, revise a task,
+handle an approval in chat, mute and unmute, lock the screen, and interrupt the call with a
+system phone call. Test hang-up while microphone permission is pending and turn Live calls off
+during an active call. Reopen the chat to check the transcript.
+
+The Linux development environment can run TypeScript, component and lifecycle tests. Xcode
+compilation, native settings screenshots, audio routing and device interruption behavior require
+a macOS build and device validation. The iOS transport and routing approach draws on the
+[community iPhone prototype](https://github.com/hrudek/rakazo/pull/2).

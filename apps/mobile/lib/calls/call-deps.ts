@@ -36,6 +36,7 @@ import {
   startWaitSound,
   stopWaitSound,
 } from "./call-sounds";
+import { conversationalCall } from "./conversational-call";
 
 /** A call that cannot reach the microphone or the server this many turns in a row hangs up. */
 export const MAX_TURN_FAILURES = 3;
@@ -90,6 +91,7 @@ export function productionDeps({
   };
   const threadGuard = createCallThreadGuard({ threadId, onFeedLost });
   const own: CallDeps = {
+    conversation: (input, event, error) => conversationalCall(input, callContext, event, error),
     dictate: dictateTurn,
     record: async (signal) => {
       await ensureVoiceConsent(await callContext());

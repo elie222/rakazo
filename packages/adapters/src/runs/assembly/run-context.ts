@@ -272,6 +272,7 @@ export interface RunState {
    * changed: Auto Review treats what a page action types as going to a site the run was not given.
    */
   pageUrlUncertain?: boolean;
+  realtimeHandoff?: boolean;
   vaultUses: Set<string>;
   /** The run shared its answer to a team chat channel, so it may end without another reply. */
   teamChatBroadcastSent?: boolean;

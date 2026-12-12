@@ -9,6 +9,7 @@ export const VoiceCatalogEntrySchema = z.object({
   name: z.string(),
   description: z.string(),
   transcribe: z.boolean(),
+  conversationModel: z.string().optional(),
   /** The connection accepts vocabulary hints for transcription. */
   transcriptionVocabulary: z.boolean().optional(),
   keyless: z.boolean().optional(),
@@ -74,6 +75,8 @@ export const VoiceCredentialSchema = z.object({
 export type VoiceCredential = z.infer<typeof VoiceCredentialSchema>;
 
 export const VoiceStatusSchema = z.object({
+  conversationKey: z.string().optional(),
+  conversationModel: z.string().optional(),
   configured: z.boolean(),
   ready: z.boolean(),
   transcribe: z.boolean(),

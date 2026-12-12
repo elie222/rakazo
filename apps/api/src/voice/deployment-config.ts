@@ -1,5 +1,6 @@
 import {
   isVoiceProviderId,
+  voiceCatalogEntry,
   voiceDeploymentConnectionSupported,
   voiceDeploymentModelSupported,
   voiceTranscriptionUsageUnit,
@@ -35,7 +36,13 @@ const deploymentVoiceSchema = z
       .strict(),
     voiceId: z.string().min(1),
     allowUnmeteredUsage: z.boolean().optional(),
-    pricing: z.object({ synthesize: price, transcribe: price }).strict(),
+    pricing: z
+      .object({
+        synthesize: price,
+        transcribe: price,
+        conversation: price.extend({ unit: z.literal("seconds") }).optional(),
+      })
+      .strict(),
   })
   .strict();
 
@@ -56,6 +63,9 @@ export function deploymentVoiceFromEnv(
     };
     if (
       !isVoiceProviderId(config.provider) ||
+      (config.pricing.conversation !== undefined &&
+        config.pricing.conversation.model !==
+          voiceCatalogEntry(config.provider)?.conversationModel) ||
       !voiceDeploymentConnectionSupported(config.provider, connection, { allowPrivateEndpoint }) ||
       !voiceDeploymentModelSupported(config.provider, config.pricing.synthesize.model) ||
       !voiceDeploymentModelSupported(

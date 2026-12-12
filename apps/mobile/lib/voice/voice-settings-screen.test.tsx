@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import VoiceSettings from "../../app/(settings)/voice";
+import { loadLiveCallChoice, saveLiveCallChoice } from "../calls/live-call-preference";
 import { queryClient } from "../query/query";
 import { saveDeviceVoiceEnabled } from "./device-voice";
 
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   saveCalls: vi.fn(),
   saveWaiting: vi.fn(),
   cue: vi.fn(),
+  liveAvailable: false,
   focused: true,
   failStatus: false,
   loadDevice: vi.fn(),
@@ -25,6 +27,17 @@ const mocks = vi.hoisted(() => ({
   typed: {} as Record<string, (value: string) => void>,
   t: (text: string) => text,
 }));
+vi.mock("expo-modules-core", () => ({
+  requireOptionalNativeModule: () =>
+    mocks.liveAvailable
+      ? {
+          startLiveCallAudio: vi.fn(),
+          stopLiveCallAudio: vi.fn(),
+          routeLiveCallAudio: vi.fn(),
+        }
+      : null,
+}));
+
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (callback: () => void) => {
@@ -170,6 +183,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   queryClient.clear();
   mocks.focused = true;
+  mocks.liveAvailable = false;
   mocks.failStatus = false;
   mocks.loadDevice.mockReset().mockResolvedValue(false);
   mocks.reads.length = 0;
@@ -470,4 +484,72 @@ it("lists This device after voice providers and warns about quality only when se
   mocks.focused = true;
   await render();
   expect(container.textContent).toContain("System voice quality varies by device");
+});
+
+it("offers deployment-funded Live calls without adding a personal voice credential", async () => {
+  mocks.liveAvailable = true;
+  await saveLiveCallChoice("https://app.example.test", null);
+  mocks.rpc = async (method) => {
+    if (method === "voice/catalog")
+      return [
+        { id: "openai", name: "OpenAI", transcribe: true, conversationModel: "fixture-live" },
+      ];
+    if (method === "voice/status")
+      return {
+        configured: true,
+        ready: true,
+        provider: "openai",
+        voiceId: "marin",
+        transcribe: true,
+        conversationModel: "fixture-live",
+        conversationKey: "effective-account-space-connection",
+      };
+    return [];
+  };
+  await render();
+  const live = toggle("Live calls on this device");
+  expect(live).not.toBeNull();
+  expect(live.checked).toBe(false);
+  expect(live.disabled).toBe(false);
+  expect(container.textContent).toContain("continuous microphone audio");
+  await act(async () => live.click());
+  expect(await loadLiveCallChoice("https://app.example.test")).toBe(
+    "effective-account-space-connection",
+  );
+  expect(live.checked).toBe(true);
+  await act(async () => live.click());
+  expect(await loadLiveCallChoice("https://app.example.test")).toBeNull();
+});
+
+it("explains why an older Live server cannot enable calls without asking for personal credentials", async () => {
+  mocks.liveAvailable = true;
+  mocks.rpc = async (method) => {
+    if (method === "voice/status")
+      return {
+        configured: true,
+        ready: true,
+        provider: "openai",
+        conversationModel: "fixture-live",
+      };
+    return [];
+  };
+  await render();
+  expect(toggle("Live calls on this device")).toBeNull();
+  expect(container.textContent).toContain("Update your server to use Live calls in this app.");
+});
+
+it("hides Live calls when the native build lacks WebRTC audio support", async () => {
+  mocks.rpc = async (method) => {
+    if (method === "voice/status")
+      return {
+        configured: true,
+        ready: true,
+        provider: "openai",
+        conversationModel: "fixture-live",
+        conversationKey: "connection",
+      };
+    return [];
+  };
+  await render();
+  expect(toggle("Live calls on this device")).toBeNull();
 });

@@ -17,7 +17,7 @@ import {
   VoiceProviderUnavailableError,
   voiceCatalogEntry,
 } from "@rakazo/adapters";
-import type { Actor, SettingsScope, VoiceCredential, VoiceStatus } from "@rakazo/contracts";
+import type { Actor, SettingsScope, VoiceCredential } from "@rakazo/contracts";
 import {
   AI_CONSENT_REQUIRED,
   ConnectionSetupError,
@@ -36,7 +36,6 @@ import {
   lockSpaceSettings,
   newestVoiceCredentialOrder,
   Prisma,
-  remainingSpeechAllowance,
   runAsSystemInTransaction,
   runAsTenant,
   saveVoicePreference,
@@ -62,6 +61,7 @@ import { voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
+import { includedVoice } from "./voice-status.js";
 
 export interface VoiceDeps {
   prisma: PrismaClient;
@@ -103,20 +103,7 @@ export function voiceContext(
   };
 }
 
-export function catalogEntry(provider: string) {
-  return voiceCatalogEntry(provider);
-}
-
-export function toVoiceStatus(cred: { provider: string; voiceId: string } | null): VoiceStatus {
-  const entry = cred ? catalogEntry(cred.provider) : undefined;
-  return {
-    configured: Boolean(cred),
-    ready: Boolean(cred?.voiceId),
-    transcribe: Boolean(entry?.transcribe && cred),
-    provider: cred?.provider ?? null,
-    voiceId: cred?.voiceId ?? "",
-  };
-}
+export const catalogEntry = voiceCatalogEntry;
 
 export function toVoiceCredential(row: {
   id: string;
@@ -247,50 +234,14 @@ export function speechModelValue(speechModel: string): string | null {
   return trimmed;
 }
 
-/** A configured service is available while the organization's plan has speech allowance left. */
-export async function includedVoice(
-  deps: VoiceDeps,
-  actor: Pick<Actor, "userId" | "spaceId">,
-  scope?: SettingsScope,
-) {
-  const deployment = deps.env?.deploymentVoice;
-  if (!deployment) return undefined;
-  const target = await voicePreferenceTarget(deps.prisma, actor, scope);
-  if (target.scope !== "account") return undefined;
-  const remaining = await remainingSpeechAllowance(deps.prisma, actor.spaceId);
-  const affords = (micros: number) => remaining === null || remaining >= BigInt(micros);
-  return {
-    deployment,
-    synthesize: affords(deployment.pricing.synthesize.maxRequestMicros),
-    transcribe:
-      Boolean(catalogEntry(deployment.provider)?.transcribe) &&
-      affords(deployment.pricing.transcribe.maxRequestMicros),
-  };
-}
-
-/** Status must not decrypt a user's saved connection just to advertise capabilities. */
-export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?: SettingsScope) {
-  const cred = await findDefaultVoiceCredential(deps.prisma, actor, scope);
-  if (cred) return toVoiceStatus(cred);
-  const included = await includedVoice(deps, actor, scope);
-  if (!included || (!included.synthesize && !included.transcribe)) return toVoiceStatus(null);
-  const status = toVoiceStatus({
-    provider: included.deployment.provider,
-    voiceId: included.deployment.voiceId,
-  });
-  return {
-    ...status,
-    ready: status.ready && included.synthesize,
-    transcribe: status.transcribe && included.transcribe,
-  };
-}
+export { effectiveVoiceStatus, includedVoice, toVoiceStatus } from "./voice-status.js";
 
 export async function loadDefaultVoiceCredential(
   deps: VoiceDeps,
   actor: Pick<Actor, "userId" | "spaceId">,
   scope?: SettingsScope,
   signal?: AbortSignal,
-  operation: "synthesize" | "transcribe" = "synthesize",
+  operation: "synthesize" | "transcribe" | "conversation" = "synthesize",
 ) {
   return loadVoiceCredential(deps, actor, undefined, scope, signal, operation);
 }
@@ -349,7 +300,7 @@ export async function loadVoiceCredential(
   provider?: string,
   scope?: SettingsScope,
   signal?: AbortSignal,
-  operation: "synthesize" | "transcribe" = "synthesize",
+  operation: "synthesize" | "transcribe" | "conversation" = "synthesize",
 ) {
   const cred = provider
     ? await findVoiceCredential(deps.prisma, actor, provider, scope)

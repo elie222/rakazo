@@ -19,6 +19,7 @@
       "development": "./src/console-logger.ts",
       "default": "./src/console-logger.ts"
     },
+    "./logger": "./src/logger.ts",
     "./hono": {
       "types": "./src/hono.ts",
       "development": "./src/hono.ts",

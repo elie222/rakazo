@@ -95,6 +95,7 @@ import type {
 } from "./stores.js";
 import type { AdapterContext, AdapterDescriptor } from "./types.js";
 import type {
+  OpenVoiceConversation,
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
   SpeechClip,
@@ -805,6 +806,7 @@ export interface BillingProvider {
 }
 
 export interface VoiceProvider {
+  converse?: OpenVoiceConversation;
   describe(): AdapterDescriptor<VoiceCapabilities>;
   verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult>;
   /**

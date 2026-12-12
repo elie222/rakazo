@@ -28,6 +28,9 @@ import { installPluralRules } from "./plural-rules";
 import type { UiLocale } from "./ui-locale";
 import { htmlLangForLocale, resolveUiLocale, UI_LOCALE_STORAGE_KEY } from "./ui-locale";
 
+// Consumers rendering I18nProvider must load this module even with Metro's inlineRequires.
+export { i18n };
+
 const loadedCatalogs = new Set<UiLocale>(["en"]);
 
 /**

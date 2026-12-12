@@ -281,7 +281,9 @@ export async function aiConsentStatus(
     const included = await includedVoice(deps, actor, query.settingsScope);
     if (included)
       for (const recipient of deploymentVoiceRecipients(included.deployment, {
-        synthesize: included.synthesize && !transcribeOnly,
+        synthesize:
+          (included.synthesize || (included.conversation && !query.voiceOperation)) &&
+          !transcribeOnly,
         transcribe: included.transcribe && !synthesizeOnly,
       }))
         add(recipient);

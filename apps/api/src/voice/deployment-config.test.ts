@@ -512,3 +512,32 @@ describe("interactive included speech consent", () => {
     },
   );
 });
+
+it("scopes live opt-in to the account, Space and effective connection", async () => {
+  const d = deps();
+  d.env!.deploymentVoice = deploymentVoiceFromEnv(
+    JSON.stringify({
+      provider: "openai",
+      connection: { plaintext: "fake-server-key" },
+      voiceId: "marin",
+      pricing: {
+        synthesize: { ...price, model: "tts-1" },
+        transcribe: { ...price, model: "whisper-1", unit: "seconds" },
+        conversation: { ...price, model: "gpt-live-1.1", unit: "seconds" },
+      },
+    }),
+  );
+  const account = await effectiveVoiceStatus(d, actor, "account");
+  const effective = await effectiveVoiceStatus(d, actor);
+  expect(account.conversationKey).toBeTruthy();
+  expect(effective.conversationKey).toBe(account.conversationKey);
+  expect(
+    (await effectiveVoiceStatus(d, { ...actor, userId: "another-user" })).conversationKey,
+  ).not.toBe(account.conversationKey);
+  expect(
+    (await effectiveVoiceStatus(d, { ...actor, spaceId: "another-space" })).conversationKey,
+  ).not.toBe(account.conversationKey);
+  d.env!.deploymentVoice!.connection.plaintext = "a-different-fake-key";
+  expect((await effectiveVoiceStatus(d, actor)).conversationKey).not.toBe(account.conversationKey);
+  expect(JSON.stringify(account)).not.toContain("fake-server-key");
+});

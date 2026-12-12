@@ -1,9 +1,15 @@
-import type { IncomingBotCall, PageAskEvent, PageSourceTick } from "@rakazo/contracts";
+import type {
+  IncomingBotCall,
+  PageAskEvent,
+  PageSourceTick,
+  VoiceConversationEvent,
+} from "@rakazo/contracts";
 import {
   IncomingBotCallSchema,
   PageAskEventSchema,
   PageSourceTickSchema,
   SpaceChangeKind,
+  VoiceConversationEventSchema,
 } from "@rakazo/contracts";
 import {
   cancelResponseBody,
@@ -173,6 +179,67 @@ export async function* pageSourceTicks(
   }
   if (failure !== undefined) throw failure;
 }
+/** The authenticated server owns Live delegation. Only SDP and normalized events reach this client. */
+export async function* voiceConversationEvents(
+  input: {
+    botId: string;
+    expectedThreadId: string;
+    model: string;
+    offerSdp: string;
+    greeting?: boolean;
+  },
+  signal: AbortSignal,
+  context: ApiRequestContext,
+): AsyncGenerator<VoiceConversationEvent> {
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  if (signal.aborted) abort();
+  const queue: VoiceConversationEvent[] = [];
+  let ended = false;
+  let failure: unknown;
+  let wake: (() => void) | undefined;
+  const following = subscribeRpcEvents<VoiceConversationEvent>(
+    "threads/converse",
+    input,
+    (event) => {
+      if (queue.length >= 512) {
+        failure = new Error("The voice connection could not keep up. Please reconnect.");
+        controller.abort();
+        return;
+      }
+      queue.push(event);
+      wake?.();
+    },
+    controller.signal,
+    context,
+    undefined,
+    (json) => VoiceConversationEventSchema.safeParse(json).data ?? null,
+  )
+    .catch((error: unknown) => {
+      failure ??= error;
+    })
+    .finally(() => {
+      ended = true;
+      wake?.();
+    });
+  try {
+    while (!ended || queue.length) {
+      const event = queue.shift();
+      if (event) yield event;
+      else
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+    }
+    if (failure !== undefined) throw failure;
+  } finally {
+    controller.abort();
+    signal.removeEventListener("abort", abort);
+    await following;
+  }
+}
+
 // Heartbeats prove liveness only; forwarding one would advance the caller's cursor.
 const threadEventFrame = (json: ThreadEvent) =>
   json.type && json.type !== "heartbeat" ? json : null;
@@ -242,16 +309,33 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
       used = required;
     };
     const emitFrame = (bytes: Uint8Array) => {
-      const data = decoder
-        .decode(bytes)
-        .split("\n")
+      const lines = decoder.decode(bytes).split("\n");
+      const data = lines
         .filter((line) => line.startsWith("data:"))
         .map((line) => line.slice(5).trim())
         .join("");
       if (!data || data === "[DONE]") return;
+      let streamFailure: Error | undefined;
       try {
-        const parsed = JSON.parse(data) as { json?: ThreadEvent; error?: { message?: string } };
-        const event = parsed.json ? read(parsed.json) : null;
+        const parsed = JSON.parse(data) as {
+          json?: ThreadEvent & { message?: string; code?: string; status?: number };
+        };
+        const failed = lines.some(
+          (line) => line.startsWith("event:") && line.slice(6).trim() === "error",
+        );
+        if (failed)
+          streamFailure = Object.assign(
+            new Error(
+              typeof parsed.json?.message === "string"
+                ? parsed.json.message
+                : "The server ended the event stream.",
+            ),
+            {
+              code: typeof parsed.json?.code === "string" ? parsed.json.code : undefined,
+              status: typeof parsed.json?.status === "number" ? parsed.json.status : undefined,
+            },
+          );
+        const event = !failed && parsed.json ? read(parsed.json) : null;
         if (event) {
           if (!current()) {
             onClose();
@@ -262,6 +346,7 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
       } catch {
         // Malformed frames and callback errors do not interrupt the subscription.
       }
+      if (streamFailure) throw streamFailure;
     };
     while (!signal.aborted) {
       // A half-open socket never reports done, so let the caller reconnect after silence.

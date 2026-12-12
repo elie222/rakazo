@@ -18,6 +18,8 @@ import { speakQueue, speakText } from "../voice/voice";
 import { useAutoSpeakReply, useSpeakMessages, useThreadVoiceCall } from "./thread-voice";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => null }));
+
 vi.mock("expo-router", () => ({
   useNavigation: () => ({ isFocused: () => true }),
   useRouter: () => router,

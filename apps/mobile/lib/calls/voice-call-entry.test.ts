@@ -240,3 +240,44 @@ describe("loadCallCallerName", () => {
 it("does not speak an opaque profile name in a call greeting", async () => {
   await expect(loadCallCallerName(async () => ({ name: "__TestTok1__" }))).resolves.toBeUndefined();
 });
+
+it("uses an explicitly selected Live connection without requiring turn transcription", async () => {
+  const fakes = deps({
+    deviceVoice: false,
+    dictation: false,
+    status: {
+      ready: true,
+      transcribe: false,
+      conversationModel: "fixture-live",
+      conversationKey: "connection-1",
+    },
+  });
+  expect(
+    await resolveVoiceCallPlan({
+      ...fakes,
+      autoLanguage: true,
+      loadConversationChoice: async () => "connection-1",
+    }),
+  ).toEqual({ kind: "conversation", model: "fixture-live", transcribe: false });
+});
+
+it("preserves local-only device voice and rejects a different Live connection choice", async () => {
+  const status = {
+    ready: true,
+    transcribe: true,
+    conversationModel: "fixture-live",
+    conversationKey: "connection-2",
+  };
+  expect(
+    await resolveVoiceCallPlan({
+      ...deps({ deviceVoice: true, dictation: true, status }),
+      loadConversationChoice: async () => "connection-2",
+    }),
+  ).toEqual({ kind: "device", transcribe: false });
+  expect(
+    await resolveVoiceCallPlan({
+      ...deps({ deviceVoice: false, dictation: true, status }),
+      loadConversationChoice: async () => "connection-1",
+    }),
+  ).toEqual({ kind: "provider", transcribe: true });
+});
