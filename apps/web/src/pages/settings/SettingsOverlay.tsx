@@ -144,7 +144,7 @@ export function SettingsOverlay({
   const cloud = useCloudComputers();
   const devices = useQuery(userDevicesQuery(useQueryUserId()));
   const { thisComputer, plainHttp } = useThisComputer();
-  const { phoneAccess } = useDesktopPhoneAccess();
+  const hasPhoneAccess = useDesktopPhoneAccess().phoneAccess !== null;
   // With computer settings on, the tab always shows, so someone with none can see how to add one.
   const showComputer =
     computerSettingsEnabled ||
@@ -155,7 +155,7 @@ export function SettingsOverlay({
     (devices.data?.phones.length ?? 0) > 0 ||
     devices.isError ||
     thisComputer !== null ||
-    phoneAccess !== null ||
+    hasPhoneAccess ||
     plainHttp;
   const showUpdates = Boolean(desktopBridge()?.update);
   // A section that isn't available yet (billing before its flag loads) shows General until it is.
@@ -197,7 +197,7 @@ export function SettingsOverlay({
     messaging: messagingEnabled,
     wallet: Boolean(paymentWalletProvider),
     computer: showComputer,
-    phoneAccess: Boolean(phoneAccess),
+    phoneAccess: hasPhoneAccess,
     billing: billingEnabled,
     updates: showUpdates,
     labs: labsAvailable.length > 0,
@@ -232,6 +232,7 @@ export function SettingsOverlay({
     nav,
     section,
     showComputer,
+    hasPhoneAccess,
     billingEnabled,
     messagingEnabled,
     paymentWalletProvider,
@@ -478,7 +479,7 @@ export function SettingsOverlay({
                   ) : null}
                   {section === "computer" && showComputer ? (
                     <div className="space-y-8">
-                      {phoneAccess ? <PhonePairingSettings /> : null}
+                      {hasPhoneAccess ? <PhonePairingSettings /> : null}
                       <ComputerSettingsPanel
                         setup={showComputerSetup}
                         sandboxProvider={sandboxProvider}
