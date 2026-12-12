@@ -410,10 +410,62 @@ describe("groupVoiceChats with input cards", () => {
       ],
     });
     expect(shape(groupVoiceChats([asked, reply, approval, marker]))).toEqual([
-      ["voiceChat", [asked.id, reply.id]],
+      ["voiceChat", [asked.id, reply.id, marker.id]],
       ["message", approval.id],
-      ["voiceChat", [marker.id]],
     ]);
+  });
+
+  it("does not leave the hang-up marker alone in a second call card", () => {
+    const { asked, reply, marker } = call();
+    const mcp = message({
+      role: "bot",
+      runId: "run-1",
+      blocks: [
+        { kind: "mcp_approval", serverName: "s", toolName: "t", status: "pending" } as never,
+      ],
+    });
+    const items = groupVoiceChats([asked, reply, mcp, marker]);
+    const cards = items.filter((item) => item.kind === "voiceChat");
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.marker?.id).toBe(marker.id);
+  });
+
+  it("speaks the reply that follows a pending approval on the call's run", () => {
+    const { asked, reply } = call();
+    const mcp = message({
+      role: "bot",
+      runId: "run-1",
+      blocks: [
+        { kind: "mcp_approval", serverName: "s", toolName: "t", status: "pending" } as never,
+      ],
+    });
+    const followUp = message({
+      role: "bot",
+      runId: "run-1",
+      blocks: [{ kind: "text", text: "Go ahead and approve it." }],
+    });
+    expect(latestSpokenCallReply([asked, reply, mcp, followUp], "call-1")?.id).toBe(followUp.id);
+  });
+
+  it("speaks a pending approval's question when it is the newest bot turn", () => {
+    const { asked, reply } = call();
+    const approval = message({
+      role: "bot",
+      runId: "run-1",
+      blocks: [
+        {
+          kind: "ask",
+          text: "Allow Remember?",
+          status: "pending",
+          actions: [
+            { id: "allow", label: "Allow once" },
+            { id: "deny", label: "Deny" },
+          ],
+          approvalEffectId: "effect-1",
+        },
+      ],
+    });
+    expect(latestSpokenCallReply([asked, reply, approval], "call-1")?.id).toBe(approval.id);
   });
 
   it("shows a pending MCP approval and a pending tool question as their own messages", () => {

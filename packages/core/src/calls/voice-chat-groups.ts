@@ -40,15 +40,22 @@ const SUMMARY_MAX = 120;
  * closes the group, so the work it does after hanging up renders as chat.
  */
 export function groupVoiceChats<T extends VoiceChatMessage>(messages: T[]): ThreadItem<T>[] {
+  return groupMessages(messages, true);
+}
+
+/** `liftCards` pulls a pending input card out of the group to stand alone; the group stays open. */
+function groupMessages<T extends VoiceChatMessage>(
+  messages: T[],
+  liftCards: boolean,
+): ThreadItem<T>[] {
   const items: ThreadItem<T>[] = [];
   let open: VoiceChatGroup<T> | undefined;
   let openRunIds = new Set<string>();
   const segments = new Map<string, number>();
   for (const message of messages) {
     // A card the person must answer is rendered only as its own message, never as a line
-    // of a call card, so it ends the open group and stands alone.
-    if (holdsPendingInputCard(message)) {
-      open = undefined;
+    // of a call card. The group stays open, so the reply and the hang-up marker still join it.
+    if (liftCards && holdsPendingInputCard(message)) {
       items.push({ kind: "message", message });
       continue;
     }
@@ -98,12 +105,15 @@ export function groupVoiceChats<T extends VoiceChatMessage>(messages: T[]): Thre
   return items;
 }
 
-/** Newest bot turn still inside this call's open card. Typed turns and wrap-up sit outside. */
+/**
+ * Newest bot turn still inside this call's open card. Typed turns and wrap-up sit outside.
+ * A pending approval counts: its question is spoken, so it is not lifted out here.
+ */
 export function latestSpokenCallReply<T extends VoiceChatMessage>(
   messages: T[],
   callId: string,
 ): T | undefined {
-  const groups = groupVoiceChats(messages).filter(
+  const groups = groupMessages(messages, false).filter(
     (item): item is VoiceChatGroup<T> => item.kind === "voiceChat" && item.callId === callId,
   );
   const group = groups.at(-1);
