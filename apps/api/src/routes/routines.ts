@@ -26,7 +26,7 @@ import {
   validateRoutineWatch,
   wakeRun,
 } from "@rakazo/adapters";
-import type { Actor, RoutineWatch } from "@rakazo/contracts";
+import type { Actor, PageRoutineAction, RoutineWatch } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
   ROUTINE_TRIGGER_REQUIRED,
@@ -48,8 +48,15 @@ import {
   memberVisibleWhere,
   Prisma,
   routineActorVisibleWhere,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
 } from "@rakazo/db";
 import { assertRoutineModel } from "../bots/model-pins.js";
+import {
+  lockPageRoutineAction,
+  pageRoutineRevision,
+  pageRoutineTarget,
+} from "../content/page-routine-action.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
 import { listRoutineRuns } from "../routines/routine-runs.js";
 import {
@@ -160,6 +167,73 @@ export function routinesRoutes(ctx: RouterContext) {
       throw new ClientError("BAD_REQUEST", "This routine can't use your computer.");
     }
     return fingerprint;
+  }
+
+  async function runNow(
+    actor: Actor,
+    routineId: string,
+    clientNonce: string | undefined,
+    pageAction?: PageRoutineAction & { revision: string },
+  ) {
+    const nonce = clientNonce ? routineTestRunNonce(actor, clientNonce) : undefined;
+    // Access is checked first, so a retry can't return a run for a bot the caller lost.
+    // A Page that was published again since the first try must not hide the run it started.
+    const target = pageAction
+      ? await pageRoutineTarget(
+          deps.prisma,
+          repos,
+          actor,
+          { ...pageAction, routineId },
+          { replay: true },
+        )
+      : await routineRunNowTarget(deps.prisma, repos, actor, routineId);
+    const findExisting = (db: Pick<PrismaClient, "run"> = deps.prisma) =>
+      findRoutineTestRun(db, actor, target.routine.id, nonce);
+    // The group chat a run went to, so the client can follow it there.
+    const runResult = (run: { id: string; thread: { groupId: string | null } }) => ({
+      runId: run.id,
+      groupId: run.thread.groupId,
+    });
+    const existing = await findExisting();
+    if (existing) return runResult(existing);
+    const skillRecords = await agentSkills.listWithContent(actor);
+    const prompt = expandSkillReferencesInPrompt(target.routine.prompt, skillRecords);
+    let run: { id: string; thread: { groupId: string | null } };
+    try {
+      // Task + run must commit together so a nonce collision cannot leave an orphan queued Task.
+      run = await withTransactionRetry(() =>
+        deps.prisma.$transaction(
+          async (tx) => {
+            const existing = await findExisting(tx);
+            if (existing) return existing;
+            if (pageAction) {
+              // The prompt queued for this run must be the one the viewer confirmed, skills included.
+              if (
+                pageRoutineRevision(target.routine, target.threadId, prompt) !== pageAction.revision
+              )
+                throw new ClientError(
+                  "CONFLICT",
+                  "The routine changed. Review it again before running.",
+                );
+              await lockPageRoutineAction(
+                tx,
+                actor,
+                { ...pageAction, routineId: target.routine.id },
+                { ...target, prompt },
+              );
+            }
+            return createRoutineTestRun(tx, actor, target, prompt, nonce);
+          },
+          pageAction ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
+        ),
+      );
+    } catch (error) {
+      const existing = await findExisting();
+      if (existing) return runResult(existing);
+      throw error;
+    }
+    await wakeRun(deps.jobs, run.id);
+    return runResult(run);
   }
 
   return {
@@ -672,43 +746,12 @@ export function routinesRoutes(ctx: RouterContext) {
         });
         return { ok: true as const };
       }),
-      testRun: authed.routines.testRun.handler(async ({ context, input }) => {
-        const nonce = input.clientNonce
-          ? routineTestRunNonce(context.actor, input.clientNonce)
-          : undefined;
-        const findExisting = (db: Pick<PrismaClient, "run"> = deps.prisma) =>
-          findRoutineTestRun(db, context.actor, input.routineId, nonce);
-        // Access is checked first, so a retry can't return a run for a bot the caller lost.
-        const target = await routineRunNowTarget(
-          deps.prisma,
-          repos,
-          context.actor,
-          input.routineId,
-        );
-        // The group chat a run went to, so the client can follow it there.
-        const runResult = (run: { id: string; thread: { groupId: string | null } }) => ({
-          runId: run.id,
-          groupId: run.thread.groupId,
-        });
-        const existing = await findExisting();
-        if (existing) return runResult(existing);
-        const skillRecords = await agentSkills.listWithContent(context.actor);
-        const prompt = expandSkillReferencesInPrompt(target.routine.prompt, skillRecords);
-        let run: { id: string; thread: { groupId: string | null } };
-        try {
-          // Task + run must commit together so a nonce collision cannot leave an orphan queued Task.
-          run = await deps.prisma.$transaction(async (tx) => {
-            const existing = await findExisting(tx);
-            return existing ?? createRoutineTestRun(tx, context.actor, target, prompt, nonce);
-          });
-        } catch (error) {
-          const existing = await findExisting();
-          if (existing) return runResult(existing);
-          throw error;
-        }
-        await wakeRun(deps.jobs, run.id);
-        return runResult(run);
-      }),
+      testRun: authed.routines.testRun.handler(({ context, input }) =>
+        runNow(context.actor, input.routineId, input.clientNonce),
+      ),
+      runFromPage: authed.routines.runFromPage.handler(({ context, input }) =>
+        runNow(context.actor, input.routineId, `page-action:${input.clientNonce}`, input),
+      ),
     },
   };
 }
