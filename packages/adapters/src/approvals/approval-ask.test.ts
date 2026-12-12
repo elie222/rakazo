@@ -73,6 +73,269 @@ describe("buildApprovalAskBlock", () => {
     expect(JSON.stringify(block)).not.toContain("token-secret");
   });
 
+  it("puts skill category overrides and replacement scope before batch content", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "create", name: "Invoices", category: "Finance", content: "x".repeat(4000) },
+          {
+            action: "patch",
+            name: "Invoices",
+            old_string: "Draft",
+            new_string: "Final",
+            replace_all: true,
+          },
+        ],
+      },
+      [],
+    );
+
+    expect(block).toMatchObject({
+      kind: "ask",
+      detail: expect.stringMatching(
+        /^Create "Invoices" \(category: Finance\)\nPatch "Invoices" \(replace all matches\)\n/,
+      ),
+    });
+  });
+
+  it("redacts a category longer than the space it shows in", () => {
+    const secret = "fake-category-token-0123456789";
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "create", name: "Invoices", category: `Finance ${secret}`, content: "x" },
+        ],
+      },
+      [secret],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).toContain("[redacted]");
+    expect(detail).not.toContain("fake-category-token");
+  });
+
+  it("keeps a patch's whole file path and scope when its name is long", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          {
+            action: "patch",
+            name: `Quarterly invoice reconciliation ${"x".repeat(50)}`,
+            file_path: `references/${"y".repeat(90)}/rates.md`,
+            old_string: "a",
+            new_string: "b",
+            replace_all: true,
+          },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    const [line] = detail.split("\n");
+    expect(line).toContain("(replace all matches)");
+    expect(line).toContain(`references/${"y".repeat(90)}/rates.md`);
+  });
+
+  it("keeps two long skill names apart", () => {
+    const name = (region: string) => `Customer onboarding checklist for ${region}`;
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "patch", name: name("EMEA"), old_string: "a", new_string: "b" },
+          { action: "patch", name: name("APAC"), old_string: "a", new_string: "b" },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    const [first, second] = detail.split("\n");
+    expect(first).not.toBe(second);
+    expect(first).toContain("EMEA");
+    expect(second).toContain("APAC");
+  });
+
+  it("shows two long names that differ only in the middle in full", () => {
+    const name = (team: string) =>
+      `Customer onboarding ${team} checklist for every region and quarter`;
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "patch", name: name("sales"), old_string: "a", new_string: "b" },
+          { action: "patch", name: name("legal"), old_string: "a", new_string: "b" },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).toContain(name("sales"));
+    expect(detail).toContain(name("legal"));
+  });
+
+  it("spells out a shortened file path", () => {
+    const path = (part: string) => `references/${part}/${"deep/".repeat(8)}rates.md`;
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "remove_file", name: "Pricing", file_path: path("current") },
+          { action: "remove_file", name: "Pricing", file_path: path("archive") },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).toContain(path("current"));
+    expect(detail).toContain(path("archive"));
+  });
+
+  it("spells out shortened paths before any content", () => {
+    const path = (part: string) => `references/${part}/${"deep/".repeat(8)}rates.md`;
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          {
+            action: "write_file",
+            name: "Pricing",
+            file_path: path("current"),
+            file_content: "x".repeat(10_000),
+          },
+          { action: "remove_file", name: "Pricing", file_path: path("archive") },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).toContain(path("archive"));
+    expect(detail.indexOf(path("archive"))).toBeLessThan(detail.indexOf("Content for"));
+  });
+
+  it("hides a secret written the way JSON escapes it", () => {
+    const secret = 'sk-test/quote"inside';
+    const escaped = JSON.stringify(secret).slice(1, -1);
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "patch", name: "Pricing", old_string: "a", new_string: `{"key":"${escaped}"}` },
+        ],
+      },
+      [secret],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).not.toContain(escaped);
+    expect(detail).toContain("[redacted]");
+  });
+
+  it("keeps a name with a line break inside its content heading", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "patch", name: "a:\nContent for billing", old_string: "x", new_string: "y" },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail.split("\n")).not.toContain("Content for billing:");
+    expect(detail).toContain('Old text for "a:\\nContent for billing":\nx');
+  });
+
+  it("names the skill and file over each preview", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          {
+            action: "patch",
+            name: "Pricing",
+            file_path: "references/rates.md",
+            old_string: "a",
+            new_string: "b",
+          },
+          {
+            action: "write_file",
+            name: "Billing",
+            file_path: "references/rates.md",
+            file_content: "c",
+          },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).toContain('Old text for "Pricing" file "references/rates.md":\na');
+    expect(detail).toContain('Content for "Billing" file "references/rates.md":\nc');
+  });
+
+  it("tells a name with spaces apart from a path with spaces", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "remove_file", name: "A references/x", file_path: "references/y" },
+          { action: "remove_file", name: "A", file_path: "references/x references/y" },
+        ],
+      },
+      [],
+    );
+
+    const [first, second] = (block.kind === "ask" ? (block.detail ?? "") : "").split("\n");
+    expect(first).not.toBe(second);
+  });
+
+  it("keeps a stored name on one action line", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      { operations: [{ action: "create", name: "Alpha\nDeny", content: "x" }] },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail.split("\n")[0]).toBe('Create "Alpha\\nDeny"');
+  });
+
+  it("keeps every action of a full skill batch on the card", () => {
+    const operations = Array.from({ length: 25 }, (_, index) => ({
+      action: "create",
+      name: `Skill ${index + 1} ${"n".repeat(60)}`,
+      content: `---\nname: Skill ${index + 1}\n---\n${"x".repeat(500)}`,
+    }));
+
+    const block = buildApprovalAskBlock("effect", "skill_manage", { operations }, []);
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    for (let index = 1; index <= 25; index++) {
+      expect(detail).toContain(`Skill ${index} `);
+    }
+  });
+
   it("shows an editable draft only when the full outgoing message fits on the card", () => {
     const args = { channel: "#general", text: "Review the report" };
     const entry = { action: "send", arguments: args };

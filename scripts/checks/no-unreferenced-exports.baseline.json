@@ -823,7 +823,6 @@
   "packages/core/src/runs/activity-filters.ts:ActivityDateRange",
   "packages/core/src/runs/stuck-work.ts:StuckAttentionKind",
   "packages/core/src/runs/stuck-work.ts:StuckWorkAction",
-  "packages/core/src/skills/agent-skill.prompt.ts:skillCatalogLine",
   "packages/core/src/skills/agent-skill.ts:ParsedSkillMd",
   "packages/core/src/skills/teach-recording.ts:DEFAULT_TEACH_RECORDING_TTL_MS",
   "packages/core/src/threads/thread-message-updates.ts:TakeoverComputerSettledState",

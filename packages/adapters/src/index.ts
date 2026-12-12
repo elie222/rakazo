@@ -391,6 +391,7 @@ export * from "./tasks/ticket-changes.js";
 export * from "./tasks/ticket-tools.js";
 export * from "./threads/linked-chat-thread.js";
 export * from "./tools/builtin.tool-definition.js";
+export * from "./tools/builtin-skill-records.js";
 export * from "./tools/builtin-skills.prompt.js";
 export * from "./tools/builtin-tool-bridge.js";
 export * from "./tools/fleet-tools.js";

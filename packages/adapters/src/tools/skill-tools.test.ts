@@ -2,10 +2,14 @@ import { buildSkillMd, formatSkillsCatalogInstruction, parseSkillMd } from "@rak
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinAgentTools } from "./builtin.tool-definition.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
+import { skillsListFromTool } from "./skill-catalog.js";
+import { replaceInText, skillFilesForWrite, updateSkillFiles } from "./skill-file-operations.js";
 import {
+  findOwnedSkillRow,
   listAgentSkillRecords,
   skillCreateFromTool,
   skillDeleteFromTool,
+  skillManageFromTool,
   skillReadFromTool,
   skillUpdateFromTool,
 } from "./skill-tools.js";
@@ -48,11 +52,34 @@ function makePrisma(
   const client = {
     space: { findFirst: vi.fn(async () => ({ organizationId: "org-1" })) },
     agentSkill: {
+      // Personal rows first, as VISIBLE_SKILL_ORDER sorts them.
       findMany: vi.fn(async ({ where }: { where?: Scope } = {}) =>
-        store.filter((row) => !where || inScope(row, where)).map((row) => ({ ...row })),
+        store
+          .filter((row) => !where || inScope(row, where))
+          .sort(
+            (a, b) =>
+              Number(Boolean(a.organizationId)) - Number(Boolean(b.organizationId)) ||
+              String(a.name).localeCompare(String(b.name)) ||
+              String(a.id).localeCompare(String(b.id)),
+          )
+          .map((row) => ({ ...row })),
       ),
-      findFirst: vi.fn(async ({ where }: { where: Scope & { id: string } }) => {
-        const row = store.find((item) => item.id === where.id && inScope(item, where));
+      findFirst: vi.fn(async ({ where }: { where: Scope & { id?: string } }) => {
+        const row = store
+          .filter(
+            (item) =>
+              (where.id === undefined || item.id === where.id) &&
+              (where.name === undefined ||
+                (typeof where.name === "object"
+                  ? String(item.name).toLowerCase() === where.name.equals.toLowerCase()
+                  : item.name === where.name)) &&
+              inScope(item, where),
+          )
+          .sort(
+            (a, b) =>
+              Number(Boolean(a.organizationId)) - Number(Boolean(b.organizationId)) ||
+              String(a.id).localeCompare(String(b.id)),
+          )[0];
         return row
           ? {
               ...row,
@@ -94,7 +121,7 @@ function makePrisma(
             (row) =>
               row.id === where.id &&
               inScope(row, where) &&
-              row.source === where.source &&
+              (where.source === undefined || row.source === where.source) &&
               (where.name === undefined || row.name === where.name),
           );
           if (index < 0) return { count: 0 };
@@ -142,7 +169,18 @@ function makePrisma(
     _routines: routines,
   };
   return Object.assign(client, {
-    $transaction: vi.fn(async (run: (tx: typeof client) => unknown) => run(client)),
+    $transaction: vi.fn(async (run: (tx: typeof client) => unknown) => {
+      const snapshot = store.map((row) => ({ ...row }));
+      const tx = { ...client } as typeof client & { $transaction?: unknown };
+      delete tx.$transaction;
+      try {
+        return await run(tx as typeof client);
+      } catch (error) {
+        store.length = 0;
+        store.push(...snapshot);
+        throw error;
+      }
+    }),
   });
 }
 
@@ -200,17 +238,15 @@ describe("skill tools", () => {
   });
 
   it("describes the skill tools without naming a vendor, runtime or how skills are stored", () => {
-    const skillTools = builtinAgentTools.filter((tool) => tool.name.startsWith("skill_"));
+    const skillTools = builtinAgentTools.filter((tool) => tool.name.startsWith("skill"));
     expect(skillTools.map((tool) => tool.name).sort()).toEqual([
-      "skill_create",
       "skill_delete",
+      "skill_manage",
       "skill_read",
-      "skill_update",
+      "skills_list",
     ]);
     for (const tool of skillTools) {
-      expect(tool.description).not.toMatch(
-        /claude|anthropic|\bpi\b|runtime|SKILL\.md|persist|inject/i,
-      );
+      expect(tool.description).not.toMatch(/claude|anthropic|\bpi\b|runtime|persist|inject/i);
     }
   });
 
@@ -259,6 +295,432 @@ describe("skill tools", () => {
     });
   });
 
+  it("creates a categorized skill and lists it by category", async () => {
+    const created = await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content:
+          "---\nname: Invoices\ndescription: Handle invoices\ncategory: finance\n---\n\n1. Collect.",
+      },
+    ]);
+    expect(created).toMatchObject({ ok: true, results: [{ category: "finance" }] });
+
+    const listed = await skillsListFromTool(prisma as never, owner, "FINANCE");
+    expect(listed.skills).toEqual([
+      {
+        name: "Invoices",
+        description: "Handle invoices",
+        category: "finance",
+        source: "user",
+        readOnly: false,
+      },
+    ]);
+    expect((await skillsListFromTool(prisma as never, owner, "legal")).skills).toEqual([]);
+  });
+
+  it("filters a category the way the saved label is normalized", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Spaced",
+        content: '---\nname: Spaced\ndescription: Reports\ncategory: "finance  ops"\n---\n\nBody.',
+      },
+    ]);
+    const listed = await skillsListFromTool(prisma as never, owner, "finance ops");
+    expect(listed.skills.map((skill) => skill.name)).toContain("Spaced");
+  });
+
+  it("bounds a SKILL.md patch by characters, not file bytes", () => {
+    const text = "é".repeat(60_000);
+    // 120k UTF-8 bytes but 60k characters: a document patch must still fit.
+    expect(replaceInText(text, "é", "é", true)).toHaveLength(100_001);
+    expect(replaceInText(text, "é", "é", true, { unit: "chars", value: 100_000 })).toBe(text);
+  });
+
+  it("writes, patches, reads and removes a reference file", async () => {
+    const setup = await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: Handle invoices\n---\n\n1. Collect.",
+      },
+      {
+        action: "write_file",
+        name: "Invoices",
+        file_path: "references/rates.md",
+        file_content: "old rate",
+      },
+    ]);
+    expect(setup).toMatchObject({ ok: true });
+
+    expect(
+      await skillReadFromTool(prisma as never, owner, {
+        name: "Invoices",
+        file: "references/rates.md",
+      }),
+    ).toMatchObject({ content: "old rate" });
+
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "patch",
+        name: "Invoices",
+        file_path: "references/rates.md",
+        old_string: "old rate",
+        new_string: "new rate",
+      },
+    ]);
+    expect(
+      await skillReadFromTool(prisma as never, owner, {
+        name: "Invoices",
+        file: "references/rates.md",
+      }),
+    ).toMatchObject({ content: "new rate" });
+
+    await skillManageFromTool(prisma as never, owner, [
+      { action: "remove_file", name: "Invoices", file_path: "references/rates.md" },
+    ]);
+    expect(
+      await skillReadFromTool(prisma as never, owner, {
+        name: "Invoices",
+        file: "references/rates.md",
+      }),
+    ).toMatchObject({ error: expect.stringContaining("No file") });
+  });
+
+  it("requires a skill's content name to match the requested create name", async () => {
+    const created = await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "asked",
+        content: "---\nname: other\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    expect(created).toMatchObject({ error: expect.stringContaining("does not match") });
+  });
+
+  it("does not treat inherited property names as skill files", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    expect(
+      await skillManageFromTool(prisma as never, owner, [
+        {
+          action: "patch",
+          name: "Invoices",
+          file_path: "toString",
+          old_string: "x",
+          new_string: "y",
+        },
+      ]),
+    ).toMatchObject({ error: expect.stringContaining("No file") });
+  });
+
+  it("signals renamed routines after a document patch", async () => {
+    prisma = makePrisma(
+      [],
+      [{ id: "r1", userId: "user-1", spaceId: "ws-1", prompt: "Run @Original." }],
+    );
+    const publishSpaceChange = vi.fn(async () => undefined);
+    await skillManageFromTool(
+      prisma as never,
+      owner,
+      [
+        {
+          action: "create",
+          name: "Original",
+          content: "---\nname: Original\ndescription: d\n---\n\nbody",
+        },
+      ],
+      { publishSpaceChange },
+    );
+    await skillManageFromTool(
+      prisma as never,
+      owner,
+      [
+        {
+          action: "patch",
+          name: "Original",
+          content: "---\nname: Renamed\ndescription: d\n---\n\nbody",
+        },
+      ],
+      { publishSpaceChange },
+    );
+    expect(prisma._routines.map((row) => row.prompt)).toEqual(["Run @Renamed."]);
+    expect(publishSpaceChange.mock.calls).toEqual([["ws-1", "routines"]]);
+  });
+
+  it("edits the personal copy when an organization skill shares its name", async () => {
+    const content = (name: string) => `---\nname: ${name}\ndescription: d\n---\n\nold`;
+    prisma = makePrisma([
+      {
+        id: "org",
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        organizationId: "org-1",
+        name: "Shared",
+        description: "d",
+        content: content("Shared"),
+        source: "user",
+      },
+      {
+        id: "personal",
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        name: "Shared",
+        description: "d",
+        content: content("Shared"),
+        source: "user",
+      },
+    ]);
+    const patched = await skillManageFromTool(prisma as never, owner, [
+      { action: "patch", name: "Shared", old_string: "old", new_string: "new" },
+    ]);
+    expect(patched).toMatchObject({ ok: true });
+    expect(prisma._store.find((row) => row.id === "personal")?.content).toContain("new");
+    expect(prisma._store.find((row) => row.id === "org")?.content).toContain("old");
+  });
+
+  it("refuses full content for a supporting-file path", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    expect(
+      await skillManageFromTool(prisma as never, owner, [
+        {
+          action: "patch",
+          name: "Invoices",
+          file_path: "references/rates.md",
+          content: "---\nname: Invoices\ndescription: d\n---\n\nother",
+        },
+      ]),
+    ).toMatchObject({ error: expect.stringContaining("rewrites SKILL.md") });
+  });
+
+  it("refuses an ambiguous patch instead of editing the first match", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nstep\nstep",
+      },
+    ]);
+    expect(
+      await skillManageFromTool(prisma as never, owner, [
+        { action: "patch", name: "Invoices", old_string: "step", new_string: "changed" },
+      ]),
+    ).toMatchObject({ error: expect.stringContaining("more than once") });
+  });
+
+  it("refuses to rewrite malformed file data", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    prisma._store[0]!.files = { broken: 1 };
+    expect(
+      await skillManageFromTool(prisma as never, owner, [
+        {
+          action: "write_file",
+          name: "Invoices",
+          file_path: "references/rates.md",
+          file_content: "rate",
+        },
+      ]),
+    ).toMatchObject({ error: expect.stringContaining("malformed") });
+  });
+
+  it("refuses a file write when the skill stopped being personal", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    // A concurrent change moved the skill into an organization after it was read.
+    prisma._store[0]!.organizationId = "org-1";
+    expect(
+      await updateSkillFiles(
+        prisma as never,
+        owner,
+        { id: "skill-1", files: { "references/rates.md": "rate" } },
+        { "references/rates.md": "new rate" },
+      ),
+    ).toMatchObject({ error: expect.stringContaining("changed") });
+  });
+
+  it("surfaces an unexpected failure instead of reporting a rejected save", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    vi.mocked(prisma.agentSkill.updateMany).mockRejectedValueOnce(new Error("database is down"));
+    await expect(
+      skillManageFromTool(prisma as never, owner, [
+        { action: "patch", name: "Invoices", old_string: "body", new_string: "changed" },
+      ]),
+    ).rejects.toThrow("database is down");
+  });
+
+  it("treats null optional fields as absent", async () => {
+    const created = await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+        category: null,
+      },
+    ]);
+    expect(created).toMatchObject({ ok: true });
+    expect(prisma._store[0]?.content).not.toContain("category: null");
+  });
+
+  it("rejects blank patch content", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    expect(
+      await skillManageFromTool(prisma as never, owner, [
+        { action: "patch", name: "Invoices", content: "   " },
+      ]),
+    ).toMatchObject({ error: expect.stringContaining("blank") });
+  });
+
+  it("rejects write_file without file content", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    expect(
+      await skillManageFromTool(prisma as never, owner, [
+        { action: "write_file", name: "Invoices", file_path: "references/rates.md" },
+      ]),
+    ).toMatchObject({ error: expect.stringContaining("file_content") });
+  });
+
+  it("rejects a file path that is not text, which the approval card would not show", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    for (const op of [
+      {
+        action: "write_file",
+        name: "Invoices",
+        file_path: ["references/rates.md"],
+        file_content: "x",
+      },
+      { action: "remove_file", name: "Invoices", file_path: ["references/rates.md"] },
+    ])
+      expect(await skillManageFromTool(prisma as never, owner, [op])).toMatchObject({
+        error: expect.stringContaining("needs file_path"),
+      });
+  });
+
+  it("rejects a long category from SKILL.md frontmatter", async () => {
+    const category = "c".repeat(81);
+    expect(
+      await skillManageFromTool(prisma as never, owner, [
+        {
+          action: "create",
+          name: "Invoices",
+          content: `---\nname: Invoices\ndescription: d\ncategory: ${category}\n---\n\nbody`,
+        },
+      ]),
+    ).toMatchObject({ error: expect.stringContaining("Category") });
+  });
+
+  it("patches the body of a skill with an unchanged legacy category", async () => {
+    await skillCreateFromTool(prisma as never, owner, {
+      name: "Invoices",
+      description: "Track invoices",
+      body: "Collect receipts.",
+    });
+    const row = prisma._store[0]!;
+    row.content = String(row.content).replace(
+      "description: Track invoices",
+      "description: Track invoices\ncategory: [finance]",
+    );
+    const result = await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "patch",
+        name: "Invoices",
+        old_string: "Collect receipts.",
+        new_string: "File receipts.",
+      },
+    ]);
+
+    expect(result).toMatchObject({ ok: true });
+    expect(parseSkillMd(String(prisma._store[0]?.content))).toMatchObject({
+      body: "File receipts.",
+      frontmatter: { category: ["finance"] },
+    });
+  });
+
+  it("rejects a new file outside the skill's supporting folders", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: Handle invoices\n---\n\n1. Collect.",
+      },
+    ]);
+    expect(
+      await skillManageFromTool(prisma as never, owner, [
+        {
+          action: "write_file",
+          name: "Invoices",
+          file_path: "docs/rates.md",
+          file_content: "rate",
+        },
+      ]),
+    ).toMatchObject({ error: expect.stringContaining("references/") });
+  });
+
+  it("rolls back a batch when a later operation fails", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: Handle invoices\n---\n\n1. Collect.",
+      },
+    ]);
+
+    const failed = await skillManageFromTool(prisma as never, owner, [
+      { action: "patch", name: "Invoices", old_string: "1. Collect.", new_string: "2. Collect." },
+      { action: "patch", name: "Missing", old_string: "x", new_string: "y" },
+    ]);
+
+    expect(failed).toMatchObject({ error: expect.stringContaining("Operation 2") });
+    const read = await skillReadFromTool(prisma as never, owner, { name: "Invoices" });
+    expect(String(read.content)).toContain("1. Collect.");
+  });
+
   it("lists a skill's reference files and reads one by exact path only", async () => {
     const prisma = makePrisma([
       {
@@ -301,7 +763,12 @@ describe("skill tools", () => {
         name: "billing",
         file: "./references/rates.md",
       }),
-    ).toEqual({ name: "billing", file: "references/rates.md", content: "Rates table" });
+    ).toEqual({
+      name: "billing",
+      source: "plugin",
+      file: "references/rates.md",
+      content: "Rates table",
+    });
     expect(
       await skillReadFromTool(prisma as never, owner, { name: "billing", file: "../secrets.md" }),
     ).toMatchObject({ error: expect.stringContaining("No file") });
@@ -513,7 +980,7 @@ describe("skill tools", () => {
     // The skill was renamed between this tool's read and its write.
     const [stored] = (await prisma.agentSkill.findMany()) as Array<{ id: string }>;
     await prisma.agentSkill.update({ where: { id: String(stored?.id) }, data: { name: "Other" } });
-    prisma.agentSkill.findMany.mockResolvedValueOnce([{ ...stored, name: "Old" }]);
+    prisma.agentSkill.findFirst.mockResolvedValueOnce({ ...stored, name: "Old" } as never);
     const result = await skillUpdateFromTool(
       prisma as never,
       owner,
@@ -566,6 +1033,73 @@ describe("skill tools", () => {
     const catalog = formatSkillsCatalogInstruction(records);
     expect(catalog).toContain("- Daily standup: Prepare standup notes");
     expect(catalog).toContain("skill_read");
+  });
+
+  it("bounds a long skill list and says how to narrow it", async () => {
+    prisma = makePrisma(
+      Array.from({ length: 51 }, (_, index) => {
+        const name = `Skill ${String(index + 1).padStart(2, "0")}`;
+        return {
+          id: `listed-${index + 1}`,
+          spaceId: owner.spaceId,
+          userId: owner.userId,
+          name,
+          description: "listed",
+          content: buildSkillMd({
+            name,
+            description: "listed",
+            body: "x",
+            frontmatter: { category: "Ops" },
+          }),
+          source: "user",
+        };
+      }),
+    );
+
+    const listed = await skillsListFromTool(prisma as never, owner);
+    expect(listed.skills).toHaveLength(50);
+    expect(listed.hint).toContain("offset 50");
+    expect(listed.hint).not.toContain("category");
+    expect((await skillsListFromTool(prisma as never, owner, " Ops ")).hint).toContain(
+      'offset 50 and category "Ops"',
+    );
+
+    const rest = await skillsListFromTool(prisma as never, owner, undefined, 50);
+    expect(rest.skills.length).toBeGreaterThan(0);
+    expect(rest.skills.map(({ name }) => name)).toContain("Skill 51");
+    expect(rest.hint).toBeUndefined();
+  });
+
+  it("refuses a skill name that would read as another line", async () => {
+    const created = await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Bad\nName",
+        content: "---\nname: |-\n  Bad\n  Name\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    expect(created).toMatchObject({ error: expect.stringContaining("one line") });
+  });
+
+  it("refuses a category on an operation that cannot apply it", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    expect(
+      await skillManageFromTool(prisma as never, owner, [
+        {
+          action: "patch",
+          name: "Invoices",
+          category: "Finance",
+          old_string: "body",
+          new_string: "new body",
+        },
+      ]),
+    ).toMatchObject({ error: expect.stringContaining("category applies to create") });
   });
 
   it("advertises the personal recipe when a shared name overlaps", async () => {
@@ -730,5 +1264,89 @@ describe("skill tools", () => {
         newName: longName,
       }),
     ).toEqual({ error: "Skill name must be at most 80 characters." });
+  });
+});
+
+describe("skillFilesForWrite", () => {
+  it("refuses stored files with an own __proto__ key instead of dropping it", () => {
+    const files = JSON.parse('{"__proto__":"kept","references/a.md":"a"}');
+    expect(skillFilesForWrite(files, "skill-1")).toMatchObject({ error: expect.any(String) });
+  });
+});
+
+describe("findOwnedSkillRow", () => {
+  it("does not take a name with a wildcard for the skill it names", async () => {
+    const right = {
+      id: "right",
+      name: "100%",
+      description: "",
+      content: "---\nname: 100%\n---\nBody",
+      files: {},
+      source: "user",
+      organizationId: null,
+    };
+    const wrong = { ...right, id: "wrong", name: "100% archived" };
+    const prisma = {
+      agentSkill: {
+        findFirst: async ({ where }: { where: { id?: string } }) =>
+          where.id === right.id ? right : wrong,
+        findMany: async () => [
+          { id: right.id, name: right.name },
+          { id: wrong.id, name: wrong.name },
+        ],
+      },
+    } as never;
+
+    await expect(
+      findOwnedSkillRow(prisma, { spaceId: "space-1", userId: "user-1" }, { name: "100%" }),
+    ).resolves.toMatchObject({ id: "right", name: "100%" });
+  });
+
+  it("finds nothing when the skill is renamed between its two reads", async () => {
+    const renamed = {
+      id: "skill-1",
+      name: "Billing",
+      description: "",
+      content: "---\nname: Billing\n---\nBody",
+      files: {},
+      source: "user",
+      organizationId: null,
+    };
+    const prisma = {
+      agentSkill: {
+        findFirst: async () => renamed,
+        findMany: async () => [{ id: "skill-1", name: "Invoices" }],
+      },
+    } as never;
+
+    await expect(
+      findOwnedSkillRow(prisma, { spaceId: "space-1", userId: "user-1" }, { name: "Invoices" }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("picks the skill a read of that name returns", async () => {
+    const row = (id: string, name: string, organizationId: string | null) => ({
+      id,
+      name,
+      description: "",
+      content: `---\nname: ${name.trim()}\n---\nBody`,
+      files: {},
+      source: "user",
+      organizationId,
+    });
+    // In visible order: the personal legacy row with stray spaces before the organization's.
+    const legacy = row("legacy", " Notes ", null);
+    const shared = row("shared", "Notes", "org-1");
+    const prisma = {
+      agentSkill: {
+        findFirst: async ({ where }: { where: { id?: string } }) =>
+          where.id === legacy.id ? legacy : shared,
+        findMany: async () => [legacy, shared].map(({ id, name }) => ({ id, name })),
+      },
+    } as never;
+
+    await expect(
+      findOwnedSkillRow(prisma, { spaceId: "space-1", userId: "user-1" }, { name: "Notes" }),
+    ).resolves.toMatchObject({ id: "legacy" });
   });
 });

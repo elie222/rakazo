@@ -11,6 +11,7 @@ import {
   TEAM_CHAT_RULES_MAX_LENGTH,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
+import { SKILL_MANAGE_ACTIONS } from "@rakazo/core";
 import { scheduleCreateBranch } from "./builtin-work.tool-definition.js";
 
 const childRoutineTargetProperties = {
@@ -44,7 +45,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "skill_read",
     description:
-      "Load a skill (a reusable how-to recipe) by exact name. Call this when a catalog skill matches the user's request, then follow it immediately. When the result lists files, read one by calling again with its path in file.",
+      "Load a skill (a reusable how-to recipe) by exact name. Call it when a catalog skill matches the request and follow it. To read one of its files, call again with file.",
     inputSchema: {
       type: "object",
       properties: {
@@ -58,54 +59,76 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
-    name: "skill_create",
-    description:
-      "Create a skill: a reusable, generic how-to recipe. Use when a multi-step task is worth repeating or the user asks to save a skill. Do not include account names, channels, or inboxes — those belong in a routine.",
+    name: "skills_list",
+    description: "List skill names, descriptions and categories.",
     inputSchema: {
       type: "object",
       properties: {
-        name: { type: "string", description: "Short skill name." },
-        description: {
+        category: {
           type: "string",
-          description: "When to use this skill (shown in the / picker and used for auto-use).",
+          description: "Exact category, case-insensitive.",
         },
-        body: {
-          type: "string",
-          description: "Markdown steps and guidance after the frontmatter.",
-        },
-        content: {
-          type: "string",
-          description:
-            "Optional full SKILL.md (frontmatter + body) instead of name/description/body.",
+        offset: {
+          type: "number",
+          description: "Skip this many; the hint names the next.",
         },
       },
     },
   },
   {
-    name: "skill_update",
+    name: "skill_manage",
     description:
-      "Update a user-created skill by name or id. Builtin and plugin skills are read-only.",
+      "Edit user-created skills in one ordered batch. A failed action rolls back the batch. Account details belong in routines.",
     inputSchema: {
       type: "object",
       properties: {
-        name: { type: "string", description: "Current exact skill name." },
-        skillId: { type: "string" },
-        newName: { type: "string" },
-        description: { type: "string" },
-        body: { type: "string" },
-        content: { type: "string", description: "Optional full replacement SKILL.md." },
+        operations: {
+          type: "array",
+          minItems: 1,
+          description:
+            "create: content, optional category. patch: content or old_string and new_string. write_file: file_path and file_content. remove_file: file_path.",
+          items: {
+            type: "object",
+            properties: {
+              action: {
+                type: "string",
+                enum: [...SKILL_MANAGE_ACTIONS],
+              },
+              name: { type: "string", description: "Exact skill name." },
+              content: {
+                type: "string",
+                description: "Full SKILL.md.",
+              },
+              category: {
+                type: "string",
+                description: "Overrides the category in SKILL.md.",
+              },
+              old_string: { type: "string", description: "Exact text to replace." },
+              new_string: { type: "string", description: "Replacement text." },
+              replace_all: { type: "boolean", description: "Replace every match." },
+              file_path: {
+                type: "string",
+                description:
+                  "Under references/, templates/, scripts/ or assets/. Patch defaults to SKILL.md.",
+              },
+              file_content: { type: "string", description: "Full text of the file." },
+            },
+            required: ["action", "name"],
+            additionalProperties: false,
+          },
+        },
       },
+      required: ["operations"],
     },
   },
   {
     name: "skill_delete",
-    description:
-      "Delete a user-created skill by name or id. Builtin and plugin skills cannot be deleted.",
+    description: "Ask the owner to approve deleting a user-created skill.",
     inputSchema: {
       type: "object",
       properties: {
-        name: { type: "string" },
-        skillId: { type: "string" },
+        name: { type: "string", description: "Exact skill name." },
+        skillId: { type: "string", description: "Optional skill id instead of the name." },
       },
     },
   },

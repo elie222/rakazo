@@ -73,6 +73,34 @@ describe("toolRequiresApproval", () => {
     ).toBe("deny");
   });
 
+  it("keeps a rule saved for a tool the skill merge retired", () => {
+    for (const retired of ["skill_create", "skill_update"]) {
+      expect(
+        resolveActionApprovalForTools({
+          tools: [{ name: "skill_manage" }],
+          rules: [{ effect: "deny", matchKind: "tool", matchValue: retired }],
+        }).decision,
+      ).toBe("deny");
+    }
+    expect(
+      resolveActionApprovalForTools({
+        tools: [{ name: "skill_manage" }],
+        rules: [{ effect: "deny", matchKind: "tool", matchValue: "skill_delete" }],
+      }).decision,
+    ).toBe("allow");
+  });
+
+  it("does not let an allow rule for a retired skill tool allow the tool that replaced it", () => {
+    for (const retired of ["skill_create", "skill_update"]) {
+      expect(
+        resolveActionApprovalForTools({
+          tools: [{ name: "skill_manage" }],
+          rules: [{ effect: "always_allow", matchKind: "tool", matchValue: retired }],
+        }).source,
+      ).toBe("default");
+    }
+  });
+
   it("requires approval for consequential builtins and connector writes", () => {
     expect(toolRequiresApproval("destination.write", true)).toBe(true);
     expect(toolRequiresApproval("secret_request", false)).toBe(true);
@@ -1115,7 +1143,7 @@ describe("savedContextWriteNeedsReview", () => {
   const readOutside = async () => true;
   const readNothing = async () => false;
 
-  it.each(["remember", "save_memory", "suggest_team_learning", "skill_create", "skill_update"])(
+  it.each(["remember", "save_memory", "suggest_team_learning", "skill_manage"])(
     "reviews %s only once outside content entered the run",
     async (name) => {
       await expect(savedContextWriteNeedsReview(name, readOutside)).resolves.toBe(true);
@@ -1133,7 +1161,7 @@ describe("savedContextWriteNeedsReview", () => {
       "recall_memory",
       "forget_memory",
       "skill_read",
-      "skill_delete",
+      "skills_list",
       "write_file",
       "send_email",
     ]) {
@@ -1288,10 +1316,9 @@ describe("toolResultTaintsRun", () => {
       "ask_user",
       "remember",
       "recall_memory",
-      "skill_create",
       "skill_read",
-      "skill_update",
-      "skill_delete",
+      "skill_manage",
+      "skills_list",
       "write_file",
       "show_products",
     ]) {

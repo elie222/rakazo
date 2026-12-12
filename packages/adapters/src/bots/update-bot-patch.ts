@@ -4,6 +4,7 @@ import {
   ComputerModeSchema,
   DisabledBuiltinToolsSchema,
   UpdateBotInput,
+  withRetiredBuiltinToolNames,
 } from "@rakazo/contracts";
 import { argumentGiven } from "@rakazo/core";
 import * as z from "zod";
@@ -148,7 +149,9 @@ export function botSettingsData({
 }: Omit<ChildBotSettings, "computerMode">) {
   return {
     ...settings,
-    ...(disableTools?.length ? { disabledBuiltinTools: { push: disableTools } } : {}),
+    ...(disableTools?.length
+      ? { disabledBuiltinTools: { push: withRetiredBuiltinToolNames(disableTools) } }
+      : {}),
   };
 }
 

@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import { bindSkillManageRequest } from "./skill-bind.js";
+
+const owner = { spaceId: "space-1", userId: "user-1" };
+const row = {
+  id: "skill-1",
+  name: "Invoices",
+  description: "",
+  content: "---\nname: Invoices\n---\nBody",
+  files: {},
+  source: "user",
+  organizationId: null,
+};
+const prisma = {
+  agentSkill: {
+    findFirst: async () => row,
+    findMany: async () => [{ id: row.id, name: row.name }],
+  },
+};
+
+describe("bindSkillManageRequest", () => {
+  it("pins a name-only delete to the skill it names now", async () => {
+    const request = {
+      name: "skill_delete",
+      args: { name: "Invoices" } as Record<string, unknown>,
+      effectRequest: { name: "Invoices" } as unknown,
+    };
+
+    await bindSkillManageRequest(prisma as never, owner, request);
+
+    expect(request.args).toEqual({ name: "Invoices", skillId: "skill-1" });
+    // An approved replay runs the stored request, so it must not fall back to the name.
+    expect(request.effectRequest).toEqual(request.args);
+  });
+
+  it("refuses a batch the save would refuse before it reaches approval", async () => {
+    const request = {
+      name: "skill_manage",
+      args: {
+        operations: [{ action: "write_file", name: "Invoices", file_path: "references/a.md" }],
+      } as Record<string, unknown>,
+    };
+
+    expect(await bindSkillManageRequest(prisma as never, owner, request)).toMatchObject({
+      error: expect.stringContaining("Operation 1:"),
+    });
+  });
+
+  it("refuses an edit to a plugin skill before it reaches approval", async () => {
+    const plugin = { ...row, source: "plugin" };
+    const request = {
+      name: "skill_manage",
+      args: {
+        operations: [{ action: "patch", name: "Invoices", old_string: "a", new_string: "b" }],
+      } as Record<string, unknown>,
+    };
+
+    expect(
+      await bindSkillManageRequest(
+        { agentSkill: { ...prisma.agentSkill, findFirst: async () => plugin } } as never,
+        owner,
+        request,
+      ),
+    ).toMatchObject({ error: expect.stringContaining("read-only") });
+  });
+
+  it("pins a delete whose id is blank by its name", async () => {
+    const request = { name: "skill_delete", args: { name: "Invoices", skillId: "" } };
+
+    await bindSkillManageRequest(prisma as never, owner, request);
+
+    expect(request.args).toEqual({ name: "Invoices", skillId: "skill-1" });
+  });
+
+  it("refuses a batch whose targets do not fit on one approval card", async () => {
+    const operations = Array.from({ length: 25 }, (_, index) => ({
+      action: "remove_file",
+      name: "Invoices",
+      file_path: `references/${index}/${"deep/".repeat(43)}rates.md`,
+    }));
+    const request = { name: "skill_manage", args: { operations } as Record<string, unknown> };
+
+    expect(await bindSkillManageRequest(prisma as never, owner, request)).toMatchObject({
+      error: expect.stringContaining("split them"),
+    });
+  });
+
+  it("measures the card with the run's secrets shown as markers", async () => {
+    const operations = Array.from({ length: 25 }, (_, index) => ({
+      action: "remove_file",
+      name: "Invoices",
+      file_path: `references/${index}/${"ab/".repeat(20)}x.md`,
+    }));
+    const request = () => ({
+      name: "skill_manage",
+      args: { operations } as Record<string, unknown>,
+    });
+
+    expect(await bindSkillManageRequest(prisma as never, owner, request())).toBeUndefined();
+    expect(await bindSkillManageRequest(prisma as never, owner, request(), ["ab"])).toMatchObject({
+      error: expect.stringContaining("split them"),
+    });
+  });
+
+  it("refuses a delete whose name no longer exists", async () => {
+    const missing = {
+      agentSkill: { findFirst: async () => null, findMany: async () => [] },
+    };
+    const request = { name: "skill_delete", args: { name: "Gone" } };
+
+    await expect(bindSkillManageRequest(missing as never, owner, request)).resolves.toEqual({
+      error: 'No skill named "Gone".',
+    });
+    expect(request.args).toEqual({ name: "Gone" });
+  });
+
+  it("pins each operation to the skill it names now", async () => {
+    const request = {
+      name: "skill_manage",
+      args: { operations: [{ action: "patch", name: "Invoices", content: "New body" }] },
+      effectRequest: undefined as unknown,
+    };
+
+    await bindSkillManageRequest(prisma as never, owner, request);
+
+    expect(request.args.operations).toEqual([
+      { action: "patch", name: "Invoices", content: "New body", skillId: "skill-1" },
+    ]);
+    expect(request.effectRequest).toEqual(request.args);
+  });
+});

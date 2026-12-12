@@ -58,6 +58,7 @@ import { attachFileWithScreenshot } from "../../tools/builtin-computer.tool-defi
 import { isFleetApprovalTool, prepareFleetRequest, resolveBot } from "../../tools/fleet-tools.js";
 import { assertConnectorToolArgs, CATALOG_EXECUTE } from "../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
+import { bindSkillManageRequest } from "../../tools/skill-bind.js";
 import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
@@ -244,9 +245,7 @@ export async function resolveToolRequest(
       CATALOG_APPROVAL_TOOL,
     );
   }
-  // Approval applies to the exact persisted request, never to a payload the model
-  // reconstructs after the worker resumes. This also makes a changed reconstruction
-  // hit the already-approved effect instead of creating a second approval card.
+  // Approval applies to the exact persisted request, so a resume cannot make a second card.
   const nextApprovedTool = approvedReplays.nextToolName();
   let approvedEffectKey: string | undefined;
   const nextApprovedRequest = approvedReplays.nextRequest();
@@ -556,11 +555,9 @@ export async function prepareToolRequest(
     const unattended = !ctx.source.ownerStartedRun && approvalCardExpires(run.trigger);
     if (!ctx.source.ownerStartedRun && !unattended)
       return refusal("run_not_owner_started", "Bot management tools need a run you started.");
-    // Text from a channel or webhook, or whatever started a run nobody is watching, may have asked
-    // for it, so it goes through the approval mode, and an Always allow rule saved for calls the
-    // owner asked for does not skip it.
-    // Reading another bot's instructions or routine prompts waits too: a run nobody is watching
-    // may answer a bot from another Space.
+    // Text from a channel or webhook may have asked for it, so it goes through the approval
+    // mode: an Always allow rule saved for the owner's own calls does not skip it, and reading
+    // another bot's instructions waits even when its Space differs.
     const readsPrivateText =
       unattended &&
       ((name === "list_fleet" && argumentGiven(args.bot_id)) || name === "schedule_list");
@@ -641,6 +638,9 @@ export async function prepareToolRequest(
     if (refused) return refused;
     args = request.args;
   }
+  const skillRefusal = await bindSkillManageRequest(deps.prisma, run, request, ctx.secrets);
+  if (skillRefusal) return skillRefusal;
+  if (name === "skill_manage" || name === "skill_delete") args = request.args;
   if (isFleetApprovalTool(name) && nextApprovedTool !== name) {
     // Resolve names, members, model and schedule now; an approved replay runs the stored
     // request above and never resolves them again.

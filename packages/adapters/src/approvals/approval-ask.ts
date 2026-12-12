@@ -27,6 +27,14 @@ import {
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
+/**
+ * A skill batch names every action before any long text, so these widths keep 25 of them plus the
+ * review reason inside the detail the card shows. Each part is cut on its own: a long name cannot
+ * push the file a call edits, or its replace-all or category scope, off the card.
+ */
+/** Room the action lines of a skill batch may take, leaving the rest of the card for the reason. */
+const SKILL_ACTIONS_CARD_CHARS = 3_000;
+const SKILL_CATEGORY_REF_LIMIT = 24;
 /** Longer fetch URLs are refused, so an approval card always shows the whole URL it sends. */
 export const MAX_FETCH_URL_LENGTH = 2_048;
 
@@ -378,6 +386,12 @@ function formatApprovalDetail(
   if (reviewReason?.trim()) {
     lines.push(reviewReason.trim().replace(/\u2014|\u2013/g, "-"));
   }
+  if (toolName === "skill_manage" && Array.isArray(args.operations)) {
+    // Every action is named before any long content, so a truncated card cannot hide one.
+    const { actions, previews } = skillManageCardLines(args.operations, secrets);
+    lines.push(...actions, ...previews);
+    return lines.join("\n");
+  }
   if (toolName === "create_space") {
     lines.push(
       "Bots, groups, chats, files, memory, and integrations in this space stay separate from other spaces.",
@@ -580,6 +594,62 @@ function redactWritten(value: unknown, secrets: string[]): string {
   });
   const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
   return redactSecrets(text, [...new Set(forms)]);
+}
+
+/** A skill batch whose action lines all fit on one card, so the owner sees every target. */
+export function skillBatchFitsOnCard(operations: unknown[], secrets: string[]): boolean {
+  return (
+    skillManageCardLines(operations, secrets).actions.join("\n").length <= SKILL_ACTIONS_CARD_CHARS
+  );
+}
+
+/** One line per action naming its skill and exact file, then the content each one writes. */
+function skillManageCardLines(
+  operations: unknown[],
+  secrets: string[],
+): { actions: string[]; previews: string[] } {
+  const actions: string[] = [];
+  const previews: string[] = [];
+  // Quoted, so a name or path with spaces, quotes or line breaks cannot read as another target.
+  const quoted = (text: string) => JSON.stringify(redactSecrets(text, secrets));
+  for (const operation of operations) {
+    if (!operation || typeof operation !== "object") continue;
+    const op = operation as Record<string, unknown>;
+    const action = typeof op.action === "string" ? op.action : "unknown";
+    // Whole names and paths: two shortened ones could look the same. A name is at most 80
+    // characters, and the batch is refused before a card if its actions do not fit.
+    const name = quoted(typeof op.name === "string" ? op.name : "unnamed skill");
+    const filePath = typeof op.file_path === "string" ? op.file_path.trim() : "";
+    const target = filePath ? `${name} file ${quoted(filePath)}` : name;
+    // Redacted before it is shortened: a secret cut below its own length would not match.
+    const category =
+      typeof op.category === "string"
+        ? truncate(redactSecrets(op.category.trim(), secrets), SKILL_CATEGORY_REF_LIMIT).replace(
+            /[\r\n]+/g,
+            " ",
+          )
+        : "";
+    const scope =
+      action === "create" && category
+        ? ` (category: ${category})`
+        : action === "patch" && op.replace_all === true && typeof op.old_string === "string"
+          ? " (replace all matches)"
+          : "";
+    actions.push(`${readableToolName(action)} ${target}${scope}`.replace(/[\r\n]+/g, " "));
+    if (typeof op.content === "string" && op.content.trim()) {
+      previews.push(`Content for ${target}:\n${redactWritten(op.content, secrets)}`);
+    }
+    if (typeof op.file_content === "string" && op.file_content.trim()) {
+      previews.push(`Content for ${target}:\n${redactWritten(op.file_content, secrets)}`);
+    }
+    if (typeof op.old_string === "string") {
+      previews.push(`Old text for ${target}:\n${redactWritten(op.old_string, secrets)}`);
+    }
+    if (typeof op.new_string === "string") {
+      previews.push(`New text for ${target}:\n${redactWritten(op.new_string, secrets)}`);
+    }
+  }
+  return { actions, previews };
 }
 
 function pickScopeLabel(args: Record<string, unknown>): string | undefined {

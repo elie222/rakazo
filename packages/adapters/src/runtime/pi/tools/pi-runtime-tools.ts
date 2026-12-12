@@ -10,7 +10,7 @@ import type {
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
-import { batchActions, humanizeToolName, redactSecrets } from "@rakazo/core";
+import { batchActions, humanizeToolName, redactSecrets, SKILL_MANAGE_ACTIONS } from "@rakazo/core";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../../approvals/approval-ask.js";
 import {
   isInternalAgentToolResult,
@@ -217,6 +217,8 @@ function batchStepActions(tool: ConnectorTool | undefined, args: unknown): strin
   return actions.map(humanizeToolName);
 }
 
+const skillManageActions: ReadonlySet<string> = new Set(SKILL_MANAGE_ACTIONS);
+
 /** One human-readable line describing a tool call, shown live in the thread. */
 export function describeToolActivity(
   toolName: string,
@@ -286,11 +288,37 @@ export function describeToolActivity(
     return record.file
       ? `Reading ${detail(record.file)} from ${detail(record.name)}`
       : `Reading skill: ${detail(record.name)}`;
-  if (toolName === "skill_create") return `Creating skill: ${detail(record.name ?? "skill")}`;
-  if (toolName === "skill_update")
-    return `Updating skill: ${detail(record.name ?? record.skillId)}`;
+  if (toolName === "skills_list") return "Listing skills";
   if (toolName === "skill_delete")
     return `Deleting skill: ${detail(record.name ?? record.skillId)}`;
+  if (toolName === "skill_manage") {
+    const operations = Array.isArray(record.operations) ? record.operations : [];
+    const first = operations[0];
+    const name =
+      first && typeof first === "object" ? (first as { name?: unknown }).name : undefined;
+    const actions = [
+      ...new Set(
+        operations
+          .map((operation) =>
+            operation && typeof operation === "object"
+              ? (operation as { action?: unknown }).action
+              : undefined,
+          )
+          // Only known actions: the activity is recorded before the call is validated.
+          .filter(
+            (action): action is string =>
+              typeof action === "string" && skillManageActions.has(action),
+          ),
+      ),
+    ];
+    // One name describes the batch only when it holds one action on one skill.
+    if (operations.length > 1) {
+      const kinds = actions.length ? ` (${actions.join(", ")})` : "";
+      return `Updating skills: ${operations.length} operations${kinds}`;
+    }
+    if (actions[0] === "create") return `Creating skill: ${detail(name ?? "skill")}`;
+    return `Updating skill: ${detail(name ?? "skill")}`;
+  }
   const mcp = toolName.match(/^mcp__(.+?)__(.+)$/);
   if (mcp) return `Using ${mcp[1]}: ${mcp[2]}`;
   return `Using ${toolName}`;

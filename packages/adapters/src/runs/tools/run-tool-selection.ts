@@ -80,6 +80,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "ticket_get",
   "collections",
   "skill_read",
+  "skills_list",
   "web_search",
   "web_fetch",
   "browser_snapshot",
