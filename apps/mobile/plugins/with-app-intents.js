@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { IOSConfig, withInfoPlist, withXcodeProject } = require("expo/config-plugins");
+const { appGroup } = require("./app-group");
 const { addPbxGroupWithOwnFiles } = require("./pbx-group");
 
 const INTENTS = path.join(__dirname, "..", "ios-intents");
@@ -9,20 +10,35 @@ const APP_FILES = [
   "RakazoIntents.swift",
   "VoiceMessageRecorder.swift",
   "VoiceMessageActivity.swift",
+  "RakazoControlIntents.swift",
+  "BotsSnapshot.swift",
 ];
 const WIDGET_TARGET = "RakazoWidgets";
 const NOTIFICATIONS = path.join(__dirname, "..", "modules", "rakazo-notifications", "ios");
+const VOICE_CHAT = path.join(__dirname, "..", "modules", "rakazo-voice-chat", "ios");
+const VOICE_CHAT_CONSTANTS = "VoiceChatControlConstants.swift";
 const WIDGET_FILES = [
   "RakazoWidgets.swift",
   "WorkLiveActivity.swift",
   "VoiceMessageActivity.swift",
   "WorkActivityAttributes.swift",
+  VOICE_CHAT_CONSTANTS,
+  "BotsSnapshot.swift",
+  "BotAvatar.swift",
+  "BotsWidget.swift",
+  "RakazoControls.swift",
+  "RakazoControlIntents.swift",
 ];
 
 /**
  * Adds the Shortcuts and Siri actions. App Intents must be compiled into the app target for
  * Shortcuts to find them, so the Swift files go there rather than into a local module's pod.
  * The app's default server is copied into Info.plist for a session that never chose one.
+ *
+ * The widget extension also draws the Bots widget and the Talk to Bot control. It reads the
+ * bots the app saves in the App Group, which it shares with the share extension; both targets
+ * read the group's name from the `RakazoAppGroup` Info.plist key written here. The control's
+ * intent is compiled into the app too, since iOS may run it in either.
  *
  * Record Message shows a Live Activity while it listens, and the user's bots at work show
  * one. Both need a widget extension: each activity's attributes are compiled into the code
@@ -32,6 +48,7 @@ function withAppIntents(config) {
   config = withInfoPlist(config, (config) => {
     const plist = config.modResults;
     plist.RakazoDefaultApiBase = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:3100";
+    plist.RakazoAppGroup = appGroup(config);
     plist.NSSupportsLiveActivities = true;
     // Keeps the microphone, and so the app, running while a recorded message sends.
     plist.UIBackgroundModes = [...new Set([...(plist.UIBackgroundModes ?? []), "audio"])];
@@ -50,17 +67,37 @@ function withAppIntents(config) {
         IOSConfig.XcodeUtils.addBuildSourceFileToGroup({ filepath, groupName: name, project });
       }
     }
+    // Shared Talk to Bot control kind and App Group / Darwin handoff keys.
+    fs.copyFileSync(
+      path.join(VOICE_CHAT, VOICE_CHAT_CONSTANTS),
+      path.join(root, name, VOICE_CHAT_CONSTANTS),
+    );
+    const voiceChatConstantsPath = `${name}/${VOICE_CHAT_CONSTANTS}`;
+    if (!project.hasFile(voiceChatConstantsPath)) {
+      IOSConfig.XcodeUtils.addBuildSourceFileToGroup({
+        filepath: voiceChatConstantsPath,
+        groupName: name,
+        project,
+      });
+    }
 
     const widgetDir = path.join(root, WIDGET_TARGET);
     fs.cpSync(WIDGETS, widgetDir, { recursive: true });
-    fs.copyFileSync(
-      path.join(INTENTS, "VoiceMessageActivity.swift"),
-      path.join(widgetDir, "VoiceMessageActivity.swift"),
-    );
+    for (const file of [
+      "VoiceMessageActivity.swift",
+      "RakazoControlIntents.swift",
+      "BotsSnapshot.swift",
+    ]) {
+      fs.copyFileSync(path.join(INTENTS, file), path.join(widgetDir, file));
+    }
     // The notifications module starts the bots-at-work card; the widget draws it.
     fs.copyFileSync(
       path.join(NOTIFICATIONS, "WorkActivityAttributes.swift"),
       path.join(widgetDir, "WorkActivityAttributes.swift"),
+    );
+    fs.copyFileSync(
+      path.join(VOICE_CHAT, VOICE_CHAT_CONSTANTS),
+      path.join(widgetDir, VOICE_CHAT_CONSTANTS),
     );
     if (!project.pbxTargetByName(WIDGET_TARGET)) addWidgetTarget(config, project);
     // Also on an existing project, so a source added since its prebuild joins the widget.
@@ -73,6 +110,10 @@ function withAppIntents(config) {
         targetUuid: widget,
       });
     }
+    fs.writeFileSync(
+      path.join(widgetDir, `${WIDGET_TARGET}.entitlements`),
+      widgetEntitlements(appGroup(config)),
+    );
     setWidgetBuildSettings(config, project);
     return config;
   });
@@ -115,6 +156,7 @@ function setWidgetBuildSettings(config, project) {
     if (entry.buildSettings?.PRODUCT_NAME?.replaceAll('"', "") !== WIDGET_TARGET) continue;
     Object.assign(entry.buildSettings, {
       APPLICATION_EXTENSION_API_ONLY: "YES",
+      CODE_SIGN_ENTITLEMENTS: `${WIDGET_TARGET}/${WIDGET_TARGET}.entitlements`,
       CODE_SIGN_STYLE: "Automatic",
       CURRENT_PROJECT_VERSION: config.ios?.buildNumber ?? "1",
       GENERATE_INFOPLIST_FILE: "NO",
@@ -122,10 +164,27 @@ function setWidgetBuildSettings(config, project) {
       // Record Message needs iOS 18, as does the bots-at-work card, and the widget only draws activities.
       IPHONEOS_DEPLOYMENT_TARGET: "18.0",
       MARKETING_VERSION: config.version ?? "1.0",
+      // ios-widgets/Info.plist hands it to the extension as RakazoAppGroup.
+      RAKAZO_APP_GROUP: appGroup(config),
       SWIFT_VERSION: "5.0",
       TARGETED_DEVICE_FAMILY: '"1,2"',
     });
   }
+}
+
+/** The App Group the app saves the widgets' bots in, as the share extension and watch use. */
+function widgetEntitlements(group) {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>${group}</string>
+  </array>
+</dict>
+</plist>
+`;
 }
 
 module.exports = withAppIntents;

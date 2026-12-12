@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { spaceInvitationEmail } from "@rakazo/auth";
 import type { Actor, SpaceNavigation } from "@rakazo/contracts";
+import { toSpaceBot } from "@rakazo/contracts";
 import type { createGroupRepos, createRepos, PrismaClient } from "@rakazo/db";
 import {
   acceptSpaceInvite,
@@ -601,26 +602,7 @@ async function memberSpaceNavigation(
           !membership.space.isDefault &&
           memberships.length > 1 &&
           (membership.space.deletingAt === null || membership.space.deletingAt < staleClaimBefore),
-        bots: spaceBots.map((bot) => ({
-          id: bot.id,
-          parentBotId: bot.parentBotId,
-          spaceId: bot.spaceId,
-          name: bot.name,
-          title: "",
-          color: bot.color,
-          avatarSet: bot.avatarSet,
-          notifyOnFinish: bot.notifyOnFinish,
-          pinned: bot.pinned,
-          sectionId: bot.sectionId,
-          unread: bot.unread,
-          snoozedUntil: bot.snoozedUntil,
-          preview: bot.preview,
-          status: bot.status,
-          threadStatus: bot.threadStatus,
-          runErrorId: bot.runErrorId,
-          updatedAt: bot.updatedAt,
-          conversationMode: bot.conversationMode,
-        })),
+        bots: spaceBots.map(toSpaceBot),
         groups: spaceGroups.map((group) => ({
           id: group.id,
           spaceId: group.spaceId,

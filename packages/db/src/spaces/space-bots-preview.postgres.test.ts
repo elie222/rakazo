@@ -64,6 +64,7 @@ interface Actor {
 interface SeededBot {
   name: string;
   preview: string;
+  previewFromBot: boolean;
   unread: boolean;
   updatedAt: string;
   status: "idle";
@@ -180,7 +181,8 @@ describePostgres("cross-space bot sidebar previews (PostgreSQL)", () => {
           id: `${created.threadId}-${seq}`,
           threadId: created.threadId,
           seq,
-          role: "user",
+          // Odd messages are the bot's replies.
+          role: seq % 2 === 1 ? "bot" : "user",
           blocks: [{ kind: "text", text: `${spec.name} ${seq}` }],
           createdAt: new Date(Date.UTC(2026, 3, spec.day, 0, 0, seq)),
         })),
@@ -198,6 +200,7 @@ describePostgres("cross-space bot sidebar previews (PostgreSQL)", () => {
     return {
       name: spec.name,
       preview: `${spec.name} ${newestSeq}`,
+      previewFromBot: newestSeq % 2 === 1,
       unread: spec.unread,
       updatedAt: newestAt.toISOString(),
       status: "idle",
@@ -215,6 +218,7 @@ describePostgres("cross-space bot sidebar previews (PostgreSQL)", () => {
     return {
       name: EMPTY_BOT.name,
       preview: "",
+      previewFromBot: false,
       unread: false,
       updatedAt: EMPTY_BOT.updatedAt.toISOString(),
       status: "idle",
@@ -250,6 +254,7 @@ describePostgres("cross-space bot sidebar previews (PostgreSQL)", () => {
       listed.map((bot) => ({
         name: bot.name,
         preview: bot.preview,
+        previewFromBot: bot.previewFromBot,
         unread: bot.unread,
         updatedAt: bot.updatedAt,
         status: bot.status,
@@ -257,6 +262,71 @@ describePostgres("cross-space bot sidebar previews (PostgreSQL)", () => {
       })),
     ).toEqual(expected);
     expect(rowCount).toBe(MESSAGE_BOTS.length);
+  });
+
+  it("previews the older reply when chat hides the newest messages", async () => {
+    const other = await runAsSystem("test fixture", () =>
+      createSpaceForMember(prisma, {
+        currentSpaceId: owner.spaceId,
+        userId: owner.userId,
+        name: "Third space",
+      }),
+    );
+    const who = { ...actor, spaceId: other.id };
+    const created = await bot(who, "Eve");
+    await runAsTenant(who, async () => {
+      const task = await prisma.task.create({
+        data: {
+          spaceId: who.spaceId,
+          botId: created.id,
+          threadId: created.threadId,
+          userId: who.userId,
+          prompt: "peer",
+          status: "completed",
+        },
+      });
+      const peerRun = await prisma.run.create({
+        data: {
+          spaceId: who.spaceId,
+          botId: created.id,
+          threadId: created.threadId,
+          taskId: task.id,
+          userId: who.userId,
+          status: "completed",
+          trigger: "bot_message",
+        },
+      });
+      const messages = [
+        { role: "user", blocks: [{ kind: "text", text: "Eve question" }] },
+        { role: "bot", blocks: [{ kind: "text", text: "Eve answer" }] },
+        // A delivery's text is the bot's prompt, and a peer run's reply is for the other bot.
+        { role: "user", blocks: [{ kind: "delivery" }, { kind: "text", text: "Eve prompt" }] },
+        { role: "bot", blocks: [{ kind: "text", text: "Eve to peer" }], runId: peerRun.id },
+      ];
+      await prisma.message.createMany({
+        data: messages.map((message, seq) => ({
+          ...message,
+          id: `${created.threadId}-${seq}`,
+          threadId: created.threadId,
+          seq,
+          createdAt: new Date(Date.UTC(2026, 3, 4, 0, 0, seq)),
+        })),
+      });
+      await prisma.thread.update({
+        where: { id: created.threadId },
+        data: { nextMessageSeq: messages.length },
+      });
+    });
+
+    const [listed] = await runAsSystem("space navigation across the member's Spaces", () =>
+      createRepos(prisma).listSpaceBotsForSpaces([other.id], owner.userId),
+    );
+    expect(listed).toMatchObject({
+      name: "Eve",
+      preview: "Eve answer",
+      previewFromBot: true,
+      updatedAt: new Date(Date.UTC(2026, 3, 4, 0, 0, 3)).toISOString(),
+    });
   });
 
   it("reads no messages when the member has no other spaces", async () => {

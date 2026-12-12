@@ -72,8 +72,14 @@ import { replaceWithSignIn } from "../lib/auth/auth-routing";
 import { useReferral } from "../lib/billing/referral";
 import { AvatarScreenFocus } from "../lib/bots/avatar-life";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
-import { useCallActive } from "../lib/calls/call-session";
+import {
+  getSnapshot as callSnapshot,
+  hangUp,
+  subscribe as subscribeCall,
+  useCallActive,
+} from "../lib/calls/call-session";
 import { startIncomingCalls } from "../lib/calls/incoming-calls";
+import { startVoiceChatControl } from "../lib/calls/voice-chat-intent";
 import { loadComposerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-preference";
 import { loadComposerModelPickerPreference } from "../lib/composer/composer-model-picker-preference";
 import { useDeviceRuntime } from "../lib/devices/device-runtime";
@@ -128,6 +134,7 @@ import {
   useTrustedLinkSites,
 } from "../lib/settings/trusted-link-sites";
 import { startUnsentSends } from "../lib/thread/send/unsent-sends";
+import { startWidgetSync } from "../lib/widgets/widget-sync";
 import { InboxPane } from "./index";
 
 // Before anything renders: text grows with the iOS text size only up to a fixed maximum.
@@ -419,6 +426,20 @@ function LayoutContent() {
   useEffect(() => {
     if (!ready) return;
     return startWorkActivities();
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const stopWidgets = startWidgetSync();
+    const stopControl = startVoiceChatControl({
+      active: () => callSnapshot() !== null,
+      subscribe: subscribeCall,
+      hangUp,
+    });
+    return () => {
+      stopWidgets();
+      stopControl();
+    };
   }, [ready]);
 
   useEffect(() => watchForegroundUpdates(), []);

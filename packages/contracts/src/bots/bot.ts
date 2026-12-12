@@ -62,6 +62,10 @@ export const BotSchema = z.object({
   memoryScope: MemoryScopeSchema.nullable(),
   threadId: Id,
   preview: z.string(),
+  /** True when the bot wrote the message `preview` is taken from, not the user. */
+  // compat-shim(after v0.24.0): make required once servers before this field are gone; until then
+  // a missing value shows no message in the widgets.
+  previewFromBot: z.boolean().optional(),
   status: z.string(),
   threadStatus: z.string().optional(),
   runErrorId: Id.nullable().default(null),

@@ -41,7 +41,9 @@ export type MobileBot = Pick<
   | "dailyCheckIns"
   | "meetingsEnabled"
 > &
-  Partial<Pick<Bot, "parentBotId" | "spaceId" | "instructions" | "snoozedUntil">>;
+  Partial<
+    Pick<Bot, "parentBotId" | "spaceId" | "instructions" | "snoozedUntil" | "previewFromBot">
+  >;
 export type MobileBotSection = BotSection;
 export type MobileMe = Pick<
   Me,

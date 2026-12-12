@@ -4,6 +4,7 @@ import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import { storedMessageBlocks } from "../threads/message-blocks.js";
+import type { SidebarPreviewMessage } from "../threads/preview-messages.js";
 import { previewFromBlocks } from "../threads/thread-listing.js";
 
 /** Messages scanned per page; enough to skip a short peer-run tail. */
@@ -91,28 +92,41 @@ async function messageOutlines(
   return byThread;
 }
 
+/** Sorts runs into peer and background runs, whose messages chat hides; each id is read once. */
+function hiddenRuns(prisma: PrismaClient) {
+  const knownPeerRunIds = new Set<string>();
+  const backgroundRunIds = new Set<string>();
+  const checked = new Set<string>();
+  return {
+    visibility: { knownPeerRunIds, backgroundRunIds, includeDelegatedReplyText: false },
+    async classify(ids: string[]) {
+      const missing = [...new Set(ids)].filter((id) => !checked.has(id));
+      if (missing.length === 0) return;
+      const rows = await prisma.run.findMany({
+        where: {
+          id: { in: missing },
+          trigger: { in: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] },
+        },
+        select: { id: true, trigger: true },
+      });
+      for (const row of rows) {
+        if (isBackgroundRunTrigger(row.trigger)) backgroundRunIds.add(row.id);
+        else knownPeerRunIds.add(row.id);
+      }
+      for (const id of missing) checked.add(id);
+    },
+  };
+}
+
 /**
  * Sidebar preview text per bot thread: the newest user-visible message with text, read page by
  * page. Only the messages the preview is taken from are loaded in full.
  */
-export async function botThreadPreviews(prisma: PrismaClient, threadIds: string[]) {
-  const peerRunIds = new Set<string>();
-  const backgroundRunIds = new Set<string>();
-  const checkedRunIds = new Set<string>();
-  const classifyRunIds = async (ids: string[]) => {
-    const missing = [...new Set(ids)].filter((id) => !checkedRunIds.has(id));
-    if (missing.length === 0) return;
-    const rows = await prisma.run.findMany({
-      where: { id: { in: missing }, trigger: { in: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] } },
-      select: { id: true, trigger: true },
-    });
-    for (const row of rows) {
-      if (isBackgroundRunTrigger(row.trigger)) backgroundRunIds.add(row.id);
-      else peerRunIds.add(row.id);
-    }
-    for (const id of missing) checkedRunIds.add(id);
-  };
-
+export async function botThreadPreviews(
+  prisma: PrismaClient,
+  threadIds: string[],
+  runs = hiddenRuns(prisma),
+) {
   let pages = await messageOutlines(
     prisma,
     threadIds.map((threadId) => ({ threadId, beforeSeq: null })),
@@ -123,18 +137,16 @@ export async function botThreadPreviews(prisma: PrismaClient, threadIds: string[
     ),
   );
   const previews = new Map<string, string>();
+  // Threads whose preview is the bot's own message rather than the user's.
+  const fromBot = new Set<string>();
   for (let page = 1; pages.size > 0; page++) {
-    await classifyRunIds(
+    await runs.classify(
       [...pages.values()].flat().flatMap((message) => (message.runId ? [message.runId] : [])),
     );
     const visibleByThread = new Map(
       [...pages].map(([threadId, messages]) => [
         threadId,
-        userVisibleMessages(messages, {
-          knownPeerRunIds: peerRunIds,
-          backgroundRunIds,
-          includeDelegatedReplyText: false,
-        }),
+        userVisibleMessages(messages, runs.visibility),
       ]),
     );
     const exhausted: string[] = [];
@@ -154,6 +166,7 @@ export async function botThreadPreviews(prisma: PrismaClient, threadIds: string[
           const preview = previewFromBlocks(message.blocks);
           if (preview) {
             previews.set(threadId, preview);
+            if (message.role === "bot") fromBot.add(threadId);
             break;
           }
         }
@@ -182,5 +195,48 @@ export async function botThreadPreviews(prisma: PrismaClient, threadIds: string[
       }),
     );
   }
-  return { previews, newestAt };
+  return { previews, fromBot, newestAt };
+}
+
+/**
+ * Preview text from each thread's newest message, already read: one message per thread when it
+ * shows text. Only a thread whose newest message is hidden or has none is read page by page, like
+ * the active Space's, so its row shows the same text there.
+ */
+export async function newestBotThreadPreviews(
+  prisma: PrismaClient,
+  newest: readonly SidebarPreviewMessage[],
+) {
+  const runs = hiddenRuns(prisma);
+  await runs.classify(newest.flatMap((message) => (message.runId ? [message.runId] : [])));
+  const previews = new Map<string, string>();
+  const fromBot = new Set<string>();
+  const scan: string[] = [];
+  for (const message of newest) {
+    const [visible] = userVisibleMessages(
+      [
+        {
+          id: message.id,
+          role: message.role,
+          runId: message.runId ?? undefined,
+          replyToMessageId: message.replyToMessageId,
+          blocks: storedMessageBlocks(message),
+        },
+      ],
+      runs.visibility,
+    );
+    const preview = visible ? previewFromBlocks(visible.blocks) : "";
+    if (!visible || !preview) {
+      scan.push(message.threadId);
+      continue;
+    }
+    previews.set(message.threadId, preview);
+    if (visible.role === "bot") fromBot.add(message.threadId);
+  }
+  if (scan.length > 0) {
+    const older = await botThreadPreviews(prisma, scan, runs);
+    for (const [threadId, preview] of older.previews) previews.set(threadId, preview);
+    for (const threadId of older.fromBot) fromBot.add(threadId);
+  }
+  return { previews, fromBot };
 }

@@ -25,13 +25,26 @@ const SpaceBotSchema = ListedBotSchema.pick({
   snoozedUntil: true,
   parentBotId: true,
   preview: true,
+  previewFromBot: true,
   status: true,
   threadStatus: true,
   runErrorId: true,
   updatedAt: true,
   conversationMode: true,
+}).extend({
+  // compat-shim(after v0.24.0): pick from ListedBotSchema once servers before this field are gone.
+  threadId: Id.optional(),
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
+
+/** A bot as another Space lists it: every field the contract names, and nothing else. */
+export function toSpaceBot(bot: SpaceBot): SpaceBot {
+  return Object.fromEntries(
+    Object.keys(SpaceBotSchema.shape).flatMap((key) =>
+      key in bot ? [[key, bot[key as keyof SpaceBot]]] : [],
+    ),
+  ) as SpaceBot;
+}
 
 export const SpaceGroupSchema = GroupSchema.pick({
   id: true,

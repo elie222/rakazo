@@ -41,14 +41,13 @@ import { createThreadMessageInTransaction } from "../threads/messages.js";
 import { withNewestThreadMessages } from "../threads/preview-messages.js";
 import {
   activeRunSelection,
-  previewFromBlocks,
   primaryActiveRun,
   threadRunStatus,
   withLatestBotRuns,
 } from "../threads/thread-listing.js";
 import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
-import { botThreadPreviews } from "./bot-previews.js";
+import { botThreadPreviews, newestBotThreadPreviews } from "./bot-previews.js";
 import {
   assertCanChangeLockedBot,
   conversationModeOf,
@@ -302,12 +301,17 @@ export function createRepos(
       });
     const rows = (await readWithViewerThreads(prisma, where, userId, read)).map(withViewerThread);
     const bots = await withNewestThreadMessages(prisma, await withLatestBotRuns(prisma, rows), 1);
+    const { previews, fromBot } = await newestBotThreadPreviews(
+      prisma,
+      bots.flatMap((bot) => bot.thread?.messages.slice(0, 1) ?? []),
+    );
     return bots.map((bot) => {
       if (!bot.thread) throw new IsolationError("Bot is missing its thread");
       const activeRun = primaryActiveRun(bot.runs);
       return {
         id: bot.id,
         spaceId: bot.spaceId,
+        threadId: bot.thread.id,
         name: bot.name,
         title: "",
         color: bot.color,
@@ -318,7 +322,8 @@ export function createRepos(
         unread: unreadFor(bot.thread),
         snoozedUntil: snoozedUntilFor(bot.thread),
         parentBotId: bot.parentBotId,
-        preview: previewFromBlocks(bot.thread.messages[0]?.blocks),
+        preview: previews.get(bot.thread.id) ?? "",
+        previewFromBot: fromBot.has(bot.thread.id),
         status: activeRun?.status ?? "idle",
         threadStatus: threadRunStatus(bot.runs, bot.thread.id),
         runErrorId: rosterRunErrorId(bot.thread.runs[0], activeRun),
@@ -360,8 +365,8 @@ export function createRepos(
     );
     const threadIds = rows.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
     const profile = options.botId && rows[0]?.avatarSetPinned ? rows[0] : undefined;
-    const [bots, spaceOwner, callMessages, { previews, newestAt }, avatarOwner] = await Promise.all(
-      [
+    const [bots, spaceOwner, callMessages, { previews, fromBot, newestAt }, avatarOwner] =
+      await Promise.all([
         withLatestBotRuns(prisma, rows),
         rows.some((bot) => bot.userId !== actor.userId)
           ? isSpaceOwner(prisma, actor)
@@ -393,8 +398,7 @@ export function createRepos(
               select: { botAvatarSet: true },
             })
           : Promise.resolve(undefined),
-      ],
-    );
+      ]);
     const callsByThread = new Map(callMessages.map((message) => [message.threadId, message]));
     return bots.map((bot) => {
       const threadId = bot.thread?.id;
@@ -409,6 +413,7 @@ export function createRepos(
       );
       return {
         ...mapped,
+        previewFromBot: Boolean(threadId && fromBot.has(threadId)),
         threadStatus: threadRunStatus(bot.runs, mapped.threadId),
         canChangeConversationMode: bot.userId === actor.userId || spaceOwner,
         ...(options.botId !== undefined && {

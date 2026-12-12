@@ -8,6 +8,10 @@ struct RakazoWidgets: WidgetBundle {
   var body: some Widget {
     VoiceMessageLiveActivity()
     WorkLiveActivity()
+    BotsSummaryWidget()
+    BotWidget()
+    // Opening the app from the control's intent needs iOS 18.2.
+    if #available(iOS 18.2, *) { TalkToBotControl() }
   }
 }
 

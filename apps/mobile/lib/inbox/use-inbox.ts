@@ -23,6 +23,7 @@ import { getActiveUiLocale } from "../i18n/i18n";
 import { appBadgeGeneration } from "../notifications/app-badge";
 import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
 import { ensureOrganizations } from "../spaces/organizations";
+import type { InboxRead } from "../widgets/widget-writer";
 import { askFirstBot } from "./first-bot";
 import { retainInboxValue } from "./inbox-retention";
 import { saveInbox } from "./saved-chats";
@@ -55,6 +56,8 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
   // While the server makes a new account's first bot, the empty inbox offers no New bot.
   const [creatingFirstBot, setCreatingFirstBot] = useState(false);
   const [badgeLoad, setBadgeLoad] = useState<{ generation: number } | null>(null);
+  // The last read the server answered, for the widgets: a saved inbox is not news to them.
+  const [inboxRead, setInboxRead] = useState<InboxRead | null>(null);
   const inboxRequestId = useRef(0);
   const inboxLoaded = useRef(false);
   const lastLoadResult = useRef<boolean | undefined>(undefined);
@@ -63,6 +66,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
 
   const fetchBots = useCallback(async () => {
     const badgeGeneration = appBadgeGeneration();
+    const startedAt = Date.now();
     if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
     const requestId = ++inboxRequestId.current;
     const apiBase = currentApiBase();
@@ -138,6 +142,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
       inboxLoaded.current = true;
       void ensureOrganizations();
       setBadgeLoad({ generation: badgeGeneration });
+      setInboxRead({ generation, startedAt });
       setLoadFailure(null);
       if (needsFirstBot(navigation)) {
         setCreatingFirstBot(true);
@@ -227,6 +232,8 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     billingReady,
     creatingFirstBot,
     badgeLoad,
+    inboxRead,
+    setInboxRead,
     inboxRequestId,
     inboxLoaded,
     loadBots,

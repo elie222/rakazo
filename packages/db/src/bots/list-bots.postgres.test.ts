@@ -232,6 +232,9 @@ describePostgres("listBots sidebar previews (PostgreSQL)", () => {
     const byName = new Map(listed.map((bot) => [bot.name, bot]));
     expect(listed.map((bot) => bot.name)).toEqual(["Long", "Peer", "Short", "Relay"]);
     expect(byName.get("Long")).toMatchObject({ preview: "Message 39", updatedAt: longUpdatedAt });
+    // Odd messages are the bot's; the Home Screen widget shows only the bot's own words.
+    expect(byName.get("Long")?.previewFromBot).toBe(true);
+    expect(byName.get("Short")?.previewFromBot).toBe(false);
     // The newest 16 rows are a peer-run tail, so the preview is the message just before it.
     expect(byName.get("Peer")).toMatchObject({
       preview: "Message 23",

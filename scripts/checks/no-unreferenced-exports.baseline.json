@@ -892,7 +892,6 @@
   "packages/db/src/threads/message-blocks.ts:StoredMessageBlocks",
   "packages/db/src/threads/messages.ts:CreateThreadMessageInput",
   "packages/db/src/threads/messages.ts:GroupTurnHistory",
-  "packages/db/src/threads/preview-messages.ts:SidebarPreviewMessage",
   "packages/db/src/threads/thread-takeover.ts:TakeoverAnswer",
   "packages/db/src/threads/tool-questions.ts:TakenToolQuestionAnswer",
   "packages/i18n/src/computer-usage.ts:computerName",

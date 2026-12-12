@@ -114,15 +114,45 @@ struct StartVoiceChatIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult {
-    guard let target = try await target(bot) else { throw MessageBotError.noBot }
-    let botId = target.botId
-    UserDefaults.standard.set(
-      ["botId": botId, "at": String(Date().timeIntervalSince1970)],
-      forKey: "rakazo.pending_voice_chat")
-    NotificationCenter.default.post(name: Notification.Name("RakazoPendingVoiceChat"), object: nil)
-    await openChat(botId: botId, spaceId: target.spaceId)
+    try await startVoiceChat(bot)
     return .result()
   }
+}
+
+/// Starts a voice chat from the Talk to Bot control inside the app process: verifies that a
+/// configured bot belongs to the signed-in account and server, or resolves the last-opened chat.
+@MainActor
+func openControlVoiceChat(_ bot: WidgetBotEntity?) async throws {
+  let resolved: (botId: String, spaceId: String?)
+  if let bot {
+    let session = try RakazoSession.load()
+    guard !bot.userId.isEmpty, bot.apiBase == session.apiBase else {
+      throw ControlVoiceChatError.chooseBot
+    }
+    let userId = try await session.currentUserId()
+    guard userId == bot.userId else { throw ControlVoiceChatError.chooseBot }
+    let current = try RakazoSession.load()
+    guard current.token == session.token, current.apiBase == session.apiBase else {
+      throw ControlVoiceChatError.chooseBot
+    }
+    resolved = (bot.botId, bot.spaceId)
+  } else {
+    guard let last = try await target(nil) else { throw MessageBotError.noBot }
+    resolved = last
+  }
+  guard let link = VoiceChatRequest.call(botId: resolved.botId, spaceId: resolved.spaceId) else {
+    throw ControlVoiceChatError.unavailable
+  }
+  await UIApplication.shared.open(link)
+}
+
+@MainActor
+private func startVoiceChat(_ bot: BotEntity?) async throws {
+  guard let target = try await target(bot) else { throw MessageBotError.noBot }
+  guard let link = VoiceChatRequest.call(botId: target.botId, spaceId: target.spaceId) else {
+    throw ControlVoiceChatError.unavailable
+  }
+  await UIApplication.shared.open(link)
 }
 
 /// The single record written by lib/inbox/last-bot.ts; legacy ids have no verified owner.
@@ -157,10 +187,9 @@ private func target(
 
 @MainActor
 private func openChat(botId: String, spaceId: String?) async {
-  var link = URLComponents(string: "rakazo://thread")
-  link?.queryItems = [URLQueryItem(name: "botId", value: botId)]
-  if let spaceId { link?.queryItems?.append(URLQueryItem(name: "spaceId", value: spaceId)) }
-  if let url = link?.url { await UIApplication.shared.open(url) }
+  if let url = BotsSnapshot.chatLink(botId: botId, spaceId: spaceId) {
+    await UIApplication.shared.open(url)
+  }
 }
 
 private struct Delivery {
