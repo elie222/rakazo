@@ -915,10 +915,7 @@ app.whenReady().then(async () => {
         rebuildMenu: () => installApplicationMenu(),
       }),
     settleLocalStack,
-    onAppReady: () => {
-      reconcileServerWindows();
-      deepLinks?.applyPending();
-    },
+    applyPendingLinks: () => deepLinks?.applyPending(),
   });
   const openInitialServer = async (url: string) => {
     if (!(await appOpener.open(url))) return;

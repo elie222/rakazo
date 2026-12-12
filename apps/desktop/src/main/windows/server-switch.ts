@@ -10,13 +10,11 @@ import { navigateWindowToDeepLink } from "./deep-link.js";
 import { revealSecondInstanceWindow } from "./second-instance.js";
 import { windowForServer } from "./server-windows.js";
 
-/** External links may request a saved destination, but cannot silently switch the startup server. */
+/** External links may only reopen a known destination after confirmation. */
 export async function openClosedPageServer(link: ParsedDeepLink, rebuildMenu: () => void) {
   const saved = () =>
     [desktop.currentSetup, ...desktop.savedServers].find(
-      (server) =>
-        server?.mode === "existing" &&
-        sessionPartitionForServerUrl(server.serverUrl) === link.pageServer,
+      (server) => server && sessionPartitionForServerUrl(server.serverUrl) === link.pageServer,
     );
   const server = saved();
   if (!server) {

@@ -236,8 +236,7 @@ type SetupIpcDeps = {
   stopStackLeftBehind: StopLeftBehind;
   /** Picks the stack This computer runs on, if launch left that open. */
   settleLocalStack: () => Promise<void>;
-  /** Runs once the app window is committed and setup is closed (e.g. pending deep link). */
-  onAppReady?: () => void;
+  applyPendingLinks: () => void;
 };
 
 /** The setup window's IPC. The channel map keeps a connected Rakazo server from calling any of it. */
@@ -253,9 +252,12 @@ export function registerSetupIpc({
   recoverFromCrashedSave,
   stopStackLeftBehind,
   settleLocalStack,
-  onAppReady,
+  applyPendingLinks,
 }: SetupIpcDeps) {
-  onAppReadyCallback = onAppReady;
+  onAppReadyCallback = () => {
+    reconcileServerWindows();
+    applyPendingLinks();
+  };
   checkAfterClose = stopStackLeftBehind;
   // Synchronous so the setup page has its language before it first paints.
   handleIpc("desktop.setup.locale", () => ({
@@ -346,9 +348,11 @@ export function registerSetupIpc({
         openSetup = { mode: "new", serverUrl: managedUrl };
       }
 
-      // Focus changes do not change the startup server. Roll back the exact disk selection.
-      const saved = await readSavedSetup(userDataDir);
+      // Opening a saved server alongside the current one is temporary. An explicit setup
+      // submission still changes startup even if its original window closed during editing.
+      const saved = alongside && !submitted ? null : await readSavedSetup(userDataDir);
       const restoreStartup = async () => {
+        if (!saved) return;
         if (saved.setup) await writeSetup(userDataDir, saved.setup, saved.servers);
         else await clearSetup(userDataDir);
       };
@@ -357,11 +361,12 @@ export function registerSetupIpc({
       if (background && matchingServerWindow(openSetup) && !existing.webContents.isCrashed()) {
         const watch = watchRendererUntilCommitted(existing);
         try {
-          await writeSetup(
-            userDataDir,
-            openSetup,
-            serversAfterSwitch(previousSetup, desktop.savedServers, openSetup),
-          );
+          if (saved)
+            await writeSetup(
+              userDataDir,
+              openSetup,
+              serversAfterSwitch(previousSetup, desktop.savedServers, openSetup),
+            );
           if (!watch.failed()) {
             finishSetup();
             revealSecondInstanceWindow(existing);
@@ -408,11 +413,8 @@ export function registerSetupIpc({
         return { ok: false, error: message };
       };
       try {
-        desktop.savedServers = await writeSetup(
-          userDataDir,
-          openSetup,
-          serversAfterSwitch(previousSetup, previousServers, openSetup),
-        );
+        const servers = serversAfterSwitch(previousSetup, previousServers, openSetup);
+        desktop.savedServers = saved ? await writeSetup(userDataDir, openSetup, servers) : servers;
         if (!rendererWatch || rendererWatch.failed()) return await rollBack();
         // Commit while the crash listener is still armed.
         commitPendingAppSwitch(alongside || Boolean(background));
@@ -448,9 +450,10 @@ export function registerSetupIpc({
         pendingClose = undefined;
       }
       // Focus events are deferred during the save, including when setup stays open on failure.
-      if (desktop.setupWindow === null) onAppReadyCallback?.();
-      else reconcileServerWindows();
+      reconcileServerWindows();
       syncHostComputerAccess();
+      // Page links can target another committed window while an unrelated draft stays open.
+      applyPendingLinks();
     }
   }
 

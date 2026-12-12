@@ -58,7 +58,7 @@ function fakeWindow() {
 let page: ReturnType<typeof fakeWindow>;
 let opening: ReturnType<typeof deferred<boolean>>;
 const settleLocalStack = vi.fn<() => Promise<void>>();
-const onAppReady = vi.fn();
+const applyPendingLinks = vi.fn();
 const commitServerSession = vi.fn();
 const stopStackLeftBehind = vi.fn();
 const recoverFromCrashedSave = vi.fn<() => Promise<string>>();
@@ -67,7 +67,7 @@ beforeEach(() => {
   page = fakeWindow();
   opening = deferred<boolean>();
   settleLocalStack.mockReset().mockResolvedValue(undefined);
-  onAppReady.mockReset();
+  applyPendingLinks.mockReset();
   stopStackLeftBehind.mockReset();
   commitServerSession.mockReset();
   recoverFromCrashedSave.mockReset();
@@ -88,7 +88,7 @@ beforeEach(() => {
     recoverFromCrashedSave,
     stopStackLeftBehind,
     settleLocalStack,
-    onAppReady,
+    applyPendingLinks,
   } as unknown as Parameters<typeof registerSetupIpc>[0]);
 });
 afterEach(() => {
@@ -167,7 +167,7 @@ it("restores desktop actions to the focused server after a failed save with setu
     expect(desktop.setupWindow).toBe(page);
     expect(desktop.mainWindow).toBe(win);
     expect(desktop.currentSetup?.serverUrl).toBe(SERVER);
-    expect(onAppReady).not.toHaveBeenCalled();
+    expect(applyPendingLinks).toHaveBeenCalledOnce();
   } finally {
     focused.emit("closed");
     desktop.savedServers = [];
@@ -248,7 +248,7 @@ describe("showSetupWindow", () => {
     });
     opening.resolve(false);
     await save;
-    expect(onAppReady).not.toHaveBeenCalled();
+    expect(applyPendingLinks).toHaveBeenCalledOnce();
     showSetupWindow("Could not reach the server.");
     expect(page.reload).toHaveBeenCalledOnce();
   });
@@ -309,6 +309,7 @@ describe("app readiness after setup", () => {
     "keeps an unrelated setup draft and local start when switching saved servers (alongside %s)",
     async (alongside) => {
       const { setup } = openSetup();
+      vi.mocked(writeSetup).mockClear();
       const result = switchToSavedServer(
         { mode: "existing", serverUrl: "https://other.example" },
         alongside,
@@ -316,6 +317,8 @@ describe("app readiness after setup", () => {
       opening.resolve(true);
       await expect(result).resolves.toEqual({ ok: true });
       expect(desktop.setupWindow).toBe(setup);
+      expect(writeSetup).toHaveBeenCalledTimes(alongside ? 0 : 1);
+      expect(applyPendingLinks).toHaveBeenCalledOnce();
       expect(stopStackLeftBehind).not.toHaveBeenCalled();
     },
   );
@@ -345,7 +348,7 @@ describe("app readiness after setup", () => {
     expect(isSetupSaveInProgress()).toBe(true);
     opening.resolve(true);
     await expect(result).resolves.toEqual({ ok: true });
-    expect(onAppReady).toHaveBeenCalledOnce();
+    expect(applyPendingLinks).toHaveBeenCalledOnce();
     expect(commitServerSession).toHaveBeenCalledWith(desktop.mainWindow);
     expect(desktop.setupWindow).toBeNull();
     expect(isSetupSaveInProgress()).toBe(false);
@@ -401,11 +404,11 @@ describe("app readiness after setup", () => {
     const { save, close } = openSetup();
     const result = save();
     close();
-    expect(onAppReady).not.toHaveBeenCalled();
+    expect(applyPendingLinks).not.toHaveBeenCalled();
 
     opening.resolve(false);
     await expect(result).resolves.toMatchObject({ ok: false });
-    expect(onAppReady).toHaveBeenCalledOnce();
+    expect(applyPendingLinks).toHaveBeenCalledOnce();
   });
 
   it("restores the disk selection when the pending window closes during the write", async () => {
@@ -426,7 +429,7 @@ describe("app readiness after setup", () => {
     expect(writeSetup).toHaveBeenLastCalledWith("unused", startup, [focused]);
   });
 
-  it("does not notify when a renderer crash after setup closes reopens setup", async () => {
+  it("keeps the session uncommitted when a renderer crash reopens setup", async () => {
     const { setup, save } = openSetup({ crashOnClose: true });
     recoverFromCrashedSave.mockImplementation(async () => {
       desktop.setupWindow = setup as unknown as BrowserWindow;
@@ -436,6 +439,6 @@ describe("app readiness after setup", () => {
     opening.resolve(true);
     await expect(result).resolves.toMatchObject({ ok: false });
     expect(commitServerSession).not.toHaveBeenCalled();
-    expect(onAppReady).not.toHaveBeenCalled();
+    expect(applyPendingLinks).toHaveBeenCalledOnce();
   });
 });

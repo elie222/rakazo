@@ -140,6 +140,16 @@ describe("the server menu", () => {
     expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(selfHosted, true);
   });
 
+  it("reopens a closed managed page through the local stack checks", async () => {
+    const local = { mode: "new", serverUrl: "http://127.0.0.1:45173" } as const;
+    desktop.currentSetup = local;
+    const link = parseDeepLink(pageAppDeepLink(local.serverUrl, "bot-1", "page-1"))!;
+    mocks.showMessageBox.mockResolvedValueOnce({ response: 1 });
+    mocks.switchToSavedServer.mockResolvedValueOnce({ ok: true });
+    await openClosedPageServer(link, vi.fn());
+    expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(local, true);
+  });
+
   it("refuses a page's switch to a server that is not saved", async () => {
     desktop.savedServers = [selfHosted];
     const rebuildMenu = vi.fn();
