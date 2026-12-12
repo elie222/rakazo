@@ -77,6 +77,20 @@ describe("LocalArtifactStore", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  it("refuses an artifact id that would leave the space directory", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "rakazo-artifacts-"));
+    dirs.push(root);
+    const store = new LocalArtifactStore(root);
+    const outside = path.join("..", "..", "outside");
+    const drain = async () => {
+      for await (const chunk of store.getStream(outside, context)) void chunk;
+    };
+
+    await expect(store.get(outside, context)).rejects.toThrow("Invalid local artifact location");
+    await expect(store.remove(outside, context)).rejects.toThrow("Invalid local artifact location");
+    await expect(drain()).rejects.toThrow("Invalid local artifact location");
+  });
+
   it.each([
     [1, "truncated"],
     [3, "grew"],
