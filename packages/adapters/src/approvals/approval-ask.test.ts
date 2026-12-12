@@ -87,6 +87,7 @@ describe("buildApprovalAskBlock", () => {
             new_string: "Final",
             replace_all: true,
           },
+          { action: "patch", name: "Invoices", content: "# Invoices" },
         ],
       },
       [],
@@ -95,7 +96,7 @@ describe("buildApprovalAskBlock", () => {
     expect(block).toMatchObject({
       kind: "ask",
       detail: expect.stringMatching(
-        /^Create "Invoices" \(category: "Finance"\)\nPatch "Invoices" \(replace all matches\)\n/,
+        /^Create "Invoices" \(category: "Finance"\)\nPatch "Invoices" \(replace all matches\)\nPatch "Invoices" \(replace the whole SKILL\.md\)\n/,
       ),
     });
   });

@@ -1,3 +1,4 @@
+import { sliceWellFormed } from "../primitives/slice-well-formed.js";
 import type { SkillCatalogEntry } from "./agent-skill.js";
 
 /** Upper bound for a category label, which lands in the prompt as data. */
@@ -5,7 +6,7 @@ const MAX_SKILL_CATEGORY_CHARS = 80;
 
 /** A category label as one bounded line, wherever it comes from. */
 export function boundedSkillCategory(category: string): string {
-  return category.replace(/\s+/g, " ").trim().slice(0, MAX_SKILL_CATEGORY_CHARS);
+  return sliceWellFormed(category.replace(/\s+/g, " ").trim(), MAX_SKILL_CATEGORY_CHARS);
 }
 
 /** The prompt carries a short index; skills_list is the full list. */

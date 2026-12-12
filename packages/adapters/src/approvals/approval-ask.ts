@@ -660,9 +660,11 @@ function skillManageCardLines(
     const scope =
       action === "create" && category
         ? ` (category: ${category})`
-        : action === "patch" && op.replace_all === true && typeof op.old_string === "string"
-          ? " (replace all matches)"
-          : "";
+        : action === "patch" && typeof op.content === "string"
+          ? " (replace the whole SKILL.md)"
+          : action === "patch" && op.replace_all === true && typeof op.old_string === "string"
+            ? " (replace all matches)"
+            : "";
     actions.push(`${readableToolName(action)} ${target}${scope}`.replace(/[\r\n]+/g, " "));
     if (typeof op.content === "string" && op.content.trim()) {
       previews.push(`Content for ${target}:\n${preview(op.content)}`);
