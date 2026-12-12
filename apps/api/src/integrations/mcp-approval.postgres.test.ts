@@ -228,13 +228,14 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     const pending = await reconnectCard();
     const chats = [await reconnectCard(), await reconnectCard()];
     const teammate = await reconnectCard();
-    await cardFrom(teammate, otherId, "connected");
+    const theirs = await cardFrom(teammate, otherId, "connected");
     const ids = [pending.threadId, teammate.threadId, ...chats.map((chat) => chat.threadId)];
     await runAsSystem("mcp approval fixture", async () => {
-      for (const { cardId, serverId } of chats) {
+      for (const { cardId, serverId, cardRunId } of chats) {
         await prisma.message.update({
           where: { id: cardId },
           data: {
+            runId: cardId === chats[0]?.cardId ? null : cardRunId,
             blocks: [{ kind: "mcp_approval", name: "Tracker", serverId, status: "connected" }],
           },
         });
@@ -260,6 +261,7 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     );
     expect(events).toHaveLength(2);
     expect(await statuses(chats.map((chat) => chat.cardId))).toEqual(["pending", "pending"]);
+    expect(await statuses([theirs.id])).toEqual(["connected"]);
   });
 
   it("reads only the surviving legacy card body across pages of dismissed history", async () => {
@@ -305,6 +307,7 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
 
   it("locks all plugin chats before the first dismissal and skips dismissed chats", async () => {
     const chats = [await reconnectCard(), await reconnectCard()];
+    const theirs = await cardFrom(chats[0]!, otherId, "pending");
     const closed = await reconnectCard();
     await runAsSystem("mcp approval fixture", () =>
       prisma.message.update({
@@ -341,6 +344,7 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
       ),
     );
     expect(await statuses(chats.map((chat) => chat.cardId))).toEqual(["dismissed", "dismissed"]);
+    expect(await statuses([theirs.id])).toEqual(["dismissed"]);
   });
 
   it("commits assignment removal and repaints surviving cards when retention deletes the first page", async () => {

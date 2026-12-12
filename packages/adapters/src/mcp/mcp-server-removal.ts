@@ -48,7 +48,8 @@ async function dismissMcpServerApprovals(
     ? Prisma.sql`t."spaceId" IN (SELECT id FROM spaces WHERE "organizationId" = ${organizationId})`
     : Prisma.sql`t."spaceId" = ${scope.spaceId}`;
   // Match the partial approval index, then check all three fields on the same block.
-  // A missing status is a legacy open card. Only IDs are needed for the ordered lock pass.
+  // Deletion affects every member. Keep legacy cards without a status and recheck
+  // needsDismissal after locking because another writer may have changed the blocks.
   const cards = await tx.$queryRaw<{ id: string; threadId: string }[]>`
     SELECT m.id, m."threadId" FROM messages m JOIN threads t ON t.id = m."threadId"
     WHERE ${inScope} AND m.blocks @> '[{"kind":"mcp_approval"}]'::jsonb
