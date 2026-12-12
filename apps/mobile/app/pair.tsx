@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { parsePhonePairingParams, parsePhonePairingUrl } from "@rakazo/contracts";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { CommonActions } from "expo-router/react-navigation";
 import { useContext, useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -8,6 +9,7 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
 import { displaySavedServer } from "../lib/api/endpoint";
 import { errorText } from "../lib/api/user-error";
+import { pairedSessionStack } from "../lib/auth/auth-routing";
 import { pairWithDesktopServer } from "../lib/auth/phone-pairing";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { hasIncomingShare } from "../lib/composer/incoming-share";
@@ -33,6 +35,7 @@ export default function PairScreen() {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const router = useRouter();
+  const navigation = useNavigation();
   const params = useLocalSearchParams<{ server?: string | string[]; code?: string | string[] }>();
   const linkServer = singleParam(params.server);
   const linkCode = singleParam(params.code);
@@ -101,7 +104,7 @@ export default function PairScreen() {
       }
       if (!active.current) return;
       active.current = false;
-      router.replace(hasIncomingShare() ? "/share" : "/");
+      navigation.dispatch(CommonActions.reset(pairedSessionStack(hasIncomingShare())));
     },
   });
   const busy = connect.pending;

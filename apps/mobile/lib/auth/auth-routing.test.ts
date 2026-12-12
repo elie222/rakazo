@@ -1,12 +1,25 @@
 import { router } from "expo-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { explicitSignInRoute, initialAuthMode, replaceWithSignIn } from "./auth-routing.js";
+import {
+  explicitSignInRoute,
+  initialAuthMode,
+  pairedSessionStack,
+  replaceWithSignIn,
+} from "./auth-routing.js";
 
 beforeEach(() => {
   vi.clearAllMocks();
 });
 
 describe("mobile authentication routing", () => {
+  it("leaves only the inbox and any pending share after pairing", () => {
+    expect(pairedSessionStack(false)).toEqual({ index: 0, routes: [{ name: "index" }] });
+    expect(pairedSessionStack(true)).toEqual({
+      index: 1,
+      routes: [{ name: "index" }, { name: "share" }],
+    });
+  });
+
   it("defaults ordinary logged-out visitors to sign-up", () => {
     expect(initialAuthMode()).toBe("up");
   });

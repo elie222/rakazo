@@ -18,3 +18,10 @@ export function replaceWithSignIn(
   router.dismissTo("/");
   router.replace(route);
 }
+
+/** Pairing changes the session. Back from a resumed share must land in the new inbox. */
+export function pairedSessionStack(resumeShare: boolean) {
+  const routes = [{ name: "index" }];
+  if (resumeShare) routes.push({ name: "share" });
+  return { index: routes.length - 1, routes };
+}
