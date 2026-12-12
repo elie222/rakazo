@@ -623,6 +623,15 @@ export function skillBatchFitsOnCard(operations: unknown[], secrets: string[]): 
   );
 }
 
+const BIDI_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+
+function spellOut(text: string, pattern: RegExp): string {
+  return text.replace(pattern, (char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code > 0xffff ? `\\u{${code.toString(16)}}` : `\\u${code.toString(16).padStart(4, "0")}`;
+  });
+}
+
 /** One line per action naming its skill and exact file, then the content each one writes. */
 function skillManageCardLines(
   operations: unknown[],
@@ -634,10 +643,9 @@ function skillManageCardLines(
   // Invisible format characters (bidi overrides and the like) are spelled out, so they cannot
   // make one target look like another.
   const quoted = (text: string) =>
-    JSON.stringify(redactSecrets(text, secrets)).replace(
-      /\p{Cf}/gu,
-      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
-    );
+    spellOut(JSON.stringify(redactSecrets(text, secrets)), /\p{Cf}/gu);
+  // Content keeps emoji joiners; only direction controls, which can reorder what the card shows.
+  const preview = (text: string) => spellOut(redactWritten(text, secrets), BIDI_CONTROLS);
   for (const operation of operations) {
     if (!operation || typeof operation !== "object") continue;
     const op = operation as Record<string, unknown>;
@@ -657,16 +665,16 @@ function skillManageCardLines(
           : "";
     actions.push(`${readableToolName(action)} ${target}${scope}`.replace(/[\r\n]+/g, " "));
     if (typeof op.content === "string" && op.content.trim()) {
-      previews.push(`Content for ${target}:\n${redactWritten(op.content, secrets)}`);
+      previews.push(`Content for ${target}:\n${preview(op.content)}`);
     }
     if (typeof op.file_content === "string" && op.file_content.trim()) {
-      previews.push(`Content for ${target}:\n${redactWritten(op.file_content, secrets)}`);
+      previews.push(`Content for ${target}:\n${preview(op.file_content)}`);
     }
     if (typeof op.old_string === "string") {
-      previews.push(`Old text for ${target}:\n${redactWritten(op.old_string, secrets)}`);
+      previews.push(`Old text for ${target}:\n${preview(op.old_string)}`);
     }
     if (typeof op.new_string === "string") {
-      previews.push(`New text for ${target}:\n${redactWritten(op.new_string, secrets)}`);
+      previews.push(`New text for ${target}:\n${preview(op.new_string)}`);
     }
   }
   return { actions, previews };

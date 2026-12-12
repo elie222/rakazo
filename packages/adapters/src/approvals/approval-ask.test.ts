@@ -292,21 +292,27 @@ describe("buildApprovalAskBlock", () => {
     expect(detail).toContain('Content for "Billing" file "references/rates.md":\nc');
   });
 
-  it("spells out bidi controls in a skill name", () => {
+  it("spells out bidi controls in a skill name and its content", () => {
     const block = buildApprovalAskBlock(
       "effect",
       "skill_manage",
       {
         operations: [
-          { action: "patch", name: "Invoices\u202Etxt.", old_string: "a", new_string: "b" },
+          {
+            action: "patch",
+            name: "Invoices\u202Etxt.\u{E0041}",
+            old_string: "a",
+            new_string: "pay \u2067now\u2069 \u{1F469}\u200D\u{1F4BB}",
+          },
         ],
       },
       [],
     );
 
     const detail = block.kind === "ask" ? (block.detail ?? "") : "";
-    expect(detail).not.toContain("\u202E");
-    expect(detail).toContain('"Invoices\\u202etxt."');
+    expect(detail).not.toMatch(/[\u202E\u2067\u2069\u{E0041}]/u);
+    expect(detail).toContain('"Invoices\\u202etxt.\\u{e0041}"');
+    expect(detail).toContain("pay \\u2067now\\u2069 \u{1F469}\u200D\u{1F4BB}");
   });
 
   it("shows a whole category override", () => {
