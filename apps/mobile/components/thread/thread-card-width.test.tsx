@@ -918,7 +918,7 @@ describe("thread cards", () => {
 
   it.each([false, true])(
     "keeps text passive when surface gestures are enabled: %s",
-    (doubleTapSurface) => {
+    (surfaceGestures) => {
       act(() =>
         root.render(
           <Bubble
@@ -928,12 +928,12 @@ describe("thread cards", () => {
             canAnswer={false}
             onAnswer={async () => undefined}
             actionProps={{}}
-            doubleTapSurface={doubleTapSurface}
+            surfaceGestures={surfaceGestures}
           />,
         ),
       );
       expect(container.textContent).toBe("Hello");
-      expect(container.querySelectorAll("button").length).toBe(doubleTapSurface ? 0 : 1);
+      expect(container.querySelectorAll("button").length).toBe(surfaceGestures ? 0 : 1);
     },
   );
 

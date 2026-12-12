@@ -208,7 +208,10 @@ export function PluginsOverlay({
   /** A managed app whose brand also has a plugin opens one page with its skills. */
   function openApp(item: ConnectionCatalogItem) {
     const entry = pluginForApp.get(catalogItemKey(item));
-    if (entry) openPlugin(pluginSelection(entry));
+    // If the plugin's own connector is installed, PluginDetail hides the managed app's Manage link.
+    const hasPluginConnector =
+      entry && connectorInstalls.some((install) => install.source === entry.installedSource);
+    if (entry && !hasPluginConnector) openPlugin(pluginSelection(entry));
     else openDetail(item);
   }
 
@@ -247,8 +250,10 @@ export function PluginsOverlay({
     setDetailKey({ connectorId: item.connectorId, slug: item.slug });
   }
 
-  function closeDetail() {
-    setDetailKey(null);
+  function closeDetail(item?: ConnectionCatalogItem) {
+    setDetailKey((open) =>
+      !item || (open?.connectorId === item.connectorId && open.slug === item.slug) ? null : open,
+    );
   }
 
   const tileContext: TileContext = {
@@ -625,7 +630,7 @@ export function PluginsOverlay({
               item={detailItem}
               organizationName={organizationName}
               state={state}
-              onBack={closeDetail}
+              onBack={() => closeDetail()}
               onOpenChatApp={onOpenMessaging}
             />
           ) : view === "manage" ? (

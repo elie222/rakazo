@@ -1,3 +1,4 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -12,6 +13,7 @@ import type { ToolQuestion, ToolQuestionAnswer } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  callMcpToolAsking,
   MCP_CALL_ROUNDS_MAX,
   McpCallClock,
   McpElicitationRouter,
@@ -86,6 +88,22 @@ function call(
 }
 
 const answerOf = (result: { content: Array<{ text: string }> }) => result.content[0]!.text;
+
+it("stops forwarding cancellation to the SDK when a tool call settles", async () => {
+  const client = new Client({ name: "test", version: "1" });
+  const run = new AbortController();
+  const cancel = vi.fn();
+  vi.spyOn(client, "callTool").mockImplementation(async (_params, _schema, options) => {
+    options?.signal?.addEventListener("abort", cancel);
+    return { content: [] };
+  });
+  const options = { signal: run.signal, idleMs: 1000, totalMs: 2000 };
+  await callMcpToolAsking(client, undefined, "test", {}, options);
+  const active = callMcpToolAsking(client, undefined, "test", {}, options);
+  run.abort();
+  await active;
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
 
 describe("MCP elicitation", () => {
   const servers: Array<ReturnType<typeof gateway>> = [];

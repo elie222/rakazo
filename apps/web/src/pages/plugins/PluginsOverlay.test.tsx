@@ -195,7 +195,7 @@ function publicSearches() {
     .filter((input) => input.usePublicCatalog);
 }
 
-it("shows public catalog results inline and sends nothing there until asked", async () => {
+it("auto-searches the public catalog when local catalogs have no match, and waits for a click when they do", async () => {
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
@@ -213,11 +213,6 @@ it("shows public catalog results inline and sends nothing there until asked", as
   expect(publicCatalogRow()).toBeUndefined();
 
   await type(searchBox(), " canva ");
-  expect(host.textContent).toContain("No matches in your current catalogs.");
-  expect(publicCatalogRow()?.textContent).toBe("Search public MCP directory for “canva”");
-  expect(publicSearches()).toHaveLength(0);
-
-  await act(async () => publicCatalogRow()?.click());
   await vi.waitFor(() => expect(host.textContent).toContain("Canva"));
   expect(host.textContent).not.toContain("No matches in your current catalogs.");
   expect(searchBox().value).toBe(" canva ");
@@ -366,13 +361,18 @@ it("opens both Unicode fallback screenshot targets through browse and manage", a
   expect(
     [...apps.querySelectorAll(".place-items-center")].some((el) => el.textContent === "𠮷"),
   ).toBe(true);
-  const added = [...apps.querySelectorAll("button")].find(
-    (button) => button.textContent === "Added",
+  const appRow = [...apps.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("𠮷野"),
   )!;
-  await act(async () => added.click());
+  await act(async () => appRow.click());
   expect(
     host.querySelector('[data-testid="connection-detail"] .place-items-center')?.textContent,
   ).toBe("𠮷");
+  const back = host.querySelector<HTMLButtonElement>(
+    '[data-testid="connection-detail"] button[aria-label="Back"]',
+  )!;
+  await act(async () => back.click());
+  expect(host.querySelector('[data-testid="connection-detail"]')).toBeNull();
 });
 
 it("opens a sign-in preset with its address filled in and no token to paste", async () => {

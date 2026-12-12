@@ -34,9 +34,13 @@ import {
   OrganizationAdminRequiredError,
   personalOrOrganizationItemIn,
   spaceAvailability,
+  withMcpApprovalTransaction,
 } from "@rakazo/db";
 import { requireAdmin } from "../auth/admins.js";
-import { searchIntegrationCatalog } from "../integrations/integration-catalog.js";
+import {
+  PUBLIC_INTEGRATION_CATALOG_URL,
+  searchIntegrationCatalog,
+} from "../integrations/integration-catalog.js";
 import type { DeviceFlowPreset } from "../integrations/mcp-device-flow.js";
 import { beginMcpDeviceFlow, pollMcpDeviceFlow } from "../integrations/mcp-device-flow.js";
 import { assertMcpRemoteEndpoint, mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
@@ -61,7 +65,7 @@ import {
 import type { RouterContext } from "./context.js";
 
 export function capabilitiesRoutes(ctx: RouterContext) {
-  const { deps, mcpOAuth, removeMcpServerInTransaction, authed } = ctx;
+  const { deps, mcpOAuth, removeMcpServersInTransaction, authed } = ctx;
   const inspectOAuth = (endpoint: string, signal?: AbortSignal) =>
     mcpOAuth.inspectOAuthRequirements(endpoint, signal);
   const onOrganizationChange = (id: string) =>
@@ -70,8 +74,8 @@ export function capabilitiesRoutes(ctx: RouterContext) {
     deps.pluginMarketplace ?? createPluginMarketplace(deps.pluginMarketplaceRead);
   /** Removes an install and, for a plugin, the servers, secrets and skills it added. */
   const removeInstall = async (actor: Actor, id: string) => {
-    const notify: Array<{ threadId: string; seq: number }> = [];
-    const organizationId = await deps.prisma.$transaction(async (tx) => {
+    const removed = await withMcpApprovalTransaction(deps.prisma, async (tx) => {
+      let notify: Array<{ threadId: string; seq: number }> = [];
       // Parts changes hold this lock while adding children; reading them without it could
       // miss a connector committed meanwhile and leave its secret behind.
       const managedId = await managedOrganizationId(tx, actor);
@@ -89,9 +93,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           where: { installId: existing.id },
           select: { id: true, secretId: true, organizationId: true },
         });
-        for (const server of servers) {
-          notify.push(...(await removeMcpServerInTransaction(tx, actor, server)));
-        }
+        notify = await removeMcpServersInTransaction(tx, actor, servers);
         await tx.agentSkill.deleteMany({ where: { installId: existing.id } });
       }
       await tx.capabilityInstall.delete({ where: { id: existing.id } });
@@ -105,10 +107,11 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           });
         }
       }
-      return existing.organizationId;
+      return { organizationId: existing.organizationId, notify };
     });
-    if (organizationId) await onOrganizationChange(organizationId);
-    for (const event of notify) await deps.events.notify(event.threadId, event.seq);
+    if (!removed) return;
+    if (removed.organizationId) await onOrganizationChange(removed.organizationId);
+    for (const event of removed.notify) await deps.events.notify(event.threadId, event.seq);
   };
   const availableSourcePresets = async () => {
     const configured = (await deps.integrationSettings?.configuredIds()) ?? [];
@@ -318,7 +321,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
       catalogSearch: authed.capabilities.catalogSearch.handler(async ({ context, input }) => {
         const baseUrl =
           deps.env.integrationsCatalogUrl ??
-          (input.usePublicCatalog ? "https://integrations.sh" : undefined);
+          (input.usePublicCatalog ? PUBLIC_INTEGRATION_CATALOG_URL : undefined);
         if (!baseUrl) return { enabled: false, results: [] };
         const results = await searchIntegrationCatalog({
           baseUrl,
@@ -475,7 +478,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       pluginParts: authed.capabilities.pluginParts.handler(async ({ context, input }) => {
-        const notify: Array<{ threadId: string; seq: number }> = [];
+        let notify: Array<{ threadId: string; seq: number }> = [];
         const install = await setPluginParts(
           {
             prisma: deps.prisma,
@@ -484,8 +487,9 @@ export function capabilitiesRoutes(ctx: RouterContext) {
             onOrganizationChange,
             assertEndpoint: (endpoint) => assertMcpRemoteEndpoint(endpoint, deps),
             inspectOAuth,
-            removeServer: async (tx, server) =>
-              notify.push(...(await removeMcpServerInTransaction(tx, context.actor, server))),
+            removeServers: async (tx, servers) => {
+              notify = await removeMcpServersInTransaction(tx, context.actor, servers);
+            },
           },
           context.actor,
           input,

@@ -150,7 +150,7 @@ test("an owner invites someone to the organization, who joins with a private Spa
     const memberIntegrations = inviteePage.getByRole("dialog", { name: "Integrations" });
     const shared = memberIntegrations.getByTestId("connection-tile-gmail");
     await expect(shared.getByText("Organization", { exact: true })).toBeVisible();
-    await shared.getByRole("button", { name: "Added", exact: true }).click();
+    await shared.getByRole("button", { name: "Added: Gmail", exact: true }).click();
     const memberDetail = memberIntegrations.getByTestId("connection-detail");
     await expect(memberDetail.getByText("Organization", { exact: true })).toBeVisible();
     await expect(memberDetail.getByRole("textbox", { name: "Account label" })).toHaveCount(0);
