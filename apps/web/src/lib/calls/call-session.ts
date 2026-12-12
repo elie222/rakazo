@@ -260,7 +260,7 @@ export function startCall(call: {
     } else interim.clear();
     if (heard.error) {
       if (heard.status === "idle") micOpen = false;
-      set({ caption: heard.error });
+      set({ caption: heard.error, muted: state.muted || Boolean(heard.permissionDenied) });
     }
   });
   watchThread(call.botId);
@@ -450,8 +450,10 @@ export function toggleMute(): void {
     set({ heard: "" });
     return;
   }
-  if (state.phase === "listening") void listen();
-  else if (state.phase === "speaking") void openMic();
+  if (state.phase === "listening") {
+    set({ caption: "" });
+    void listen();
+  } else if (state.phase === "speaking") void openMic();
 }
 
 export function toggleTranscript(): void {

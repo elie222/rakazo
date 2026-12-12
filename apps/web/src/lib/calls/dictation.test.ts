@@ -2267,7 +2267,7 @@ describe("Dictation web speech", () => {
     const dictation = new Dictation();
     await dictation.listen({ mode: "hold", transcribe: true, onFinal: () => undefined });
     instances[0]?.onerror?.({ error: "not-allowed" });
-    expect(dictation.state.error).toBe("Dictation failed: not-allowed");
+    expect(dictation.state.permissionDenied).toBe(true);
     expect(started).not.toHaveBeenCalled();
 
     const offline = new Dictation();

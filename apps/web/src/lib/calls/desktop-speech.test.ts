@@ -147,6 +147,7 @@ describe("Dictation on the desktop app", () => {
     const dictation = new Dictation();
     await dictation.listen({ mode: "hold", transcribe: false, onFinal: () => undefined });
     desktop.emit({ session: desktop.session(), type: "error", error: "not-allowed" });
+    expect(dictation.state.permissionDenied).toBe(true);
     expect(dictation.state.error).toBe(
       "Allow Rakazo to use Speech Recognition and the microphone in System Settings.",
     );

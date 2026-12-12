@@ -943,6 +943,20 @@ describe("Composer", () => {
     createdAt: "2026-01-01T00:00:00.000Z",
   };
   const quoted = { replyTarget: reply, replyQuotes: [{ message: reply, text: "original" }] };
+  it("offers voice chat for an empty reply and Send for a sendable quote", () => {
+    renderComposer(vi.fn(), {
+      phoneCallsEnabled: true,
+      voiceCall: { open: vi.fn(), ready: true, active: false },
+      replyTarget: reply,
+    });
+    expect(container?.querySelector('[data-testid="call-button"]')).toBeTruthy();
+    rerenderComposer(quoted);
+    expect(container?.querySelector('[data-testid="call-button"]')).toBeNull();
+    expect(container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(
+      false,
+    );
+  });
+
   const replyChanges = [
     { name: "cancelled reply", props: { replyTarget: null, replyQuotes: undefined } },
     { name: "different reply", props: { replyTarget: { ...reply, id: "message-2" } } },

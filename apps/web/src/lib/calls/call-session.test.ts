@@ -149,6 +149,22 @@ describe("call session", () => {
     expect(listen).toHaveBeenCalledWith(expect.objectContaining({ transcribe: true }));
   });
 
+  it("mutes on denied microphone access and retries when the caller unmutes", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    const watcher = vi.mocked(dictation.subscribe).mock.calls.at(-1)?.[0];
+    watcher?.({
+      status: "idle",
+      transcript: "",
+      error: "Permission required",
+      permissionDenied: true,
+    });
+    expect(getSnapshot()).toMatchObject({ muted: true, caption: "Permission required" });
+    expect(listen).toHaveBeenCalledOnce();
+    toggleMute();
+    expect(listen).toHaveBeenCalledTimes(2);
+    expect(getSnapshot()).toMatchObject({ muted: false, caption: "" });
+  });
+
   it("releases the microphone after an empty give-up without retrying automatically", async () => {
     await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
     await Promise.resolve();

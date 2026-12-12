@@ -24,6 +24,7 @@ export type DictationSnapshot = {
   status: "idle" | "listening" | "transcribing";
   transcript: string;
   error?: string;
+  permissionDenied?: boolean;
 };
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
@@ -345,16 +346,11 @@ export class Dictation {
       }
       live = false;
       const code = event.error;
-      this.set({
-        ...IDLE,
-        error:
-          // macOS asks only once; after a refusal, only System Settings can allow it again.
-          code === "not-allowed" && desktopBridge()?.speech
-            ? t`Allow Rakazo to use Speech Recognition and the microphone in System Settings.`
-            : code
-              ? t`Dictation failed: ${code}`
-              : t`Dictation failed.`,
-      });
+      if (code === "not-allowed") {
+        this.permissionDenied();
+        return;
+      }
+      this.set({ ...IDLE, error: code ? t`Dictation failed: ${code}` : t`Dictation failed.` });
     };
     rec.onend = () => {
       if (!live || this.token !== mine) return;
@@ -447,6 +443,16 @@ export class Dictation {
     }
   }
 
+  private permissionDenied() {
+    this.set({
+      ...IDLE,
+      permissionDenied: true,
+      error: desktopBridge()?.speech
+        ? t`Allow Rakazo to use Speech Recognition and the microphone in System Settings.`
+        : t`Allow microphone access in your device or browser settings.`,
+    });
+  }
+
   private async listenRecorder(
     mine: number,
     mode: DictationMode,
@@ -460,6 +466,9 @@ export class Dictation {
         audio: { echoCancellation: true, noiseSuppression: true },
       });
     } catch (error) {
+      if (this.token !== mine) return;
+      if (error instanceof Error && error.name === "NotAllowedError")
+        return this.permissionDenied();
       this.failListening(mine, errorText(error, t`Microphone failed`));
       return;
     }
