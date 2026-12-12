@@ -41,6 +41,7 @@ export function useHoldToTalk({
   const [notice, setNotice] = useState<{ text: string } | null>(null);
   useTimeout(() => setNotice(null), notice ? HINT_MS : null, notice);
   const recordingRef = useRef(recording);
+  const reviewRequired = useRef(false);
   const onTextRef = useRef(onText);
   useEffect(() => {
     onTextRef.current = onText;
@@ -87,12 +88,13 @@ export function useHoldToTalk({
       setNotice(null);
       setTranscript("");
       const next = { locked, startedAt: Date.now(), startedWithDraft: hasDraft };
+      reviewRequired.current = hasDraft;
       recordingRef.current = next;
       setRecording(next);
       void dictation.listen({
         mode: "hold",
         transcribe,
-        onFinal: (text) => onTextRef.current(text, next.startedWithDraft),
+        onFinal: (text) => onTextRef.current(text, reviewRequired.current),
       });
     },
     [transcribe, hasDraft],
@@ -100,8 +102,9 @@ export function useHoldToTalk({
 
   const submit = useCallback(() => {
     if (!recordingRef.current) return;
+    reviewRequired.current ||= hasDraft;
     dictation.submitHold();
-  }, []);
+  }, [hasDraft]);
 
   const cancel = useCallback(() => {
     gesture.current = null;

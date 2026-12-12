@@ -81,7 +81,6 @@
   "apps/desktop/src/main/this-computer/docker-move.ts:STACK_CHOICE_FILE",
   "apps/desktop/src/main/this-computer/local-stack.ts:LocalStackEvent",
   "apps/desktop/src/main/this-computer/local-stack.ts:STACK_DIR_NAME",
-  "apps/desktop/src/main/this-computer/local-stack.ts:missingStackSecrets",
   "apps/desktop/src/main/this-computer/mac-runtime.ts:CONTAINER_RUNTIME_DOWNLOAD",
   "apps/desktop/src/main/this-computer/mac-runtime.ts:MIN_CONTAINER_RUNTIME",
   "apps/desktop/src/main/this-computer/mac-runtime.ts:SERVER_BUNDLE_FILE",

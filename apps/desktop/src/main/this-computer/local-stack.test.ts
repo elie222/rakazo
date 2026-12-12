@@ -163,7 +163,7 @@ describe("ensureStackEnv", () => {
   });
 
   it("creates a private .env from the template", async () => {
-    await expect(ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex)).resolves.toBe("created");
+    await ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex);
     const file = path.join(dir, STACK_ENV_FILE);
     await expect(readFile(file, "utf8")).resolves.toBe(`POSTGRES_PASSWORD=${"ab".repeat(16)}\n`);
     if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
@@ -171,11 +171,11 @@ describe("ensureStackEnv", () => {
 
   it("keeps an existing .env, appending only secrets added since it was created", async () => {
     await writeFile(path.join(dir, STACK_ENV_FILE), "sentinel", "utf8");
-    await expect(ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex)).resolves.toBe("kept");
+    await ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex);
     const updated = `sentinel\nPOSTGRES_APP_PASSWORD=${"ab".repeat(16)}\n`;
     await expect(readFile(path.join(dir, STACK_ENV_FILE), "utf8")).resolves.toBe(updated);
 
-    await expect(ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex)).resolves.toBe("kept");
+    await ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex);
     await expect(readFile(path.join(dir, STACK_ENV_FILE), "utf8")).resolves.toBe(updated);
   });
 
@@ -229,7 +229,7 @@ describe("ensureStackEnv", () => {
       await writeFile(target, "sentinel\n", "utf8");
       await symlink(target, path.join(dir, STACK_ENV_FILE));
 
-      await expect(ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex)).resolves.toBe("created");
+      await ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex);
       await expect(readFile(path.join(dir, STACK_ENV_FILE), "utf8")).resolves.toBe(
         `POSTGRES_PASSWORD=${"ab".repeat(16)}\n`,
       );
@@ -625,7 +625,7 @@ describe("LocalStackController", () => {
   it("honors an explicit opt-out of in-app calls on this computer", async () => {
     const dir = path.join(root, "stack");
     await mkdir(dir, { recursive: true });
-    await writeFile(path.join(dir, STACK_ENV_FILE), "PHONE_CALLS_ENABLED=false\n");
+    await writeFile(path.join(dir, STACK_ENV_FILE), "\uFEFFPHONE_CALLS_ENABLED=false\n");
     expect((await controller().start()).phase).toBe("ready");
     expect(calls.find((call) => call.args[7] === "up")?.env.PHONE_CALLS_ENABLED).toBe("false");
   });
@@ -725,9 +725,22 @@ describe("LocalStackController", () => {
     await appendFile(file, "\n# settings\n".repeat(100_000));
     expect(await stack.matchesDesiredStack()).toBe(true);
     await appendFile(file, "\nPHONE_CALLS_ENABLED=false\n");
+    expect(await stack.matchesDesiredStack({ forComputerAccess: true })).toBe(true);
     expect(await stack.matchesDesiredStack()).toBe(false);
     expect((await stack.start()).phase).toBe("ready");
     expect(await stack.matchesDesiredStack()).toBe(true);
+  });
+
+  it("rejects an oversized environment before startup and reuse without rewriting it", async () => {
+    await seedRunningStack();
+    const file = path.join(root, "stack", STACK_ENV_FILE);
+    const size = 4 * 1024 * 1024 + 1;
+    await writeFile(file, "#".repeat(size));
+    const stack = controller();
+    expect(await stack.matchesDesiredStack()).toBe(false);
+    expect((await stack.start()).phase).toBe("failed");
+    expect((await stat(file)).size).toBe(size);
+    expect(calls.some((call) => call.args[7] === "up")).toBe(false);
   });
 
   it("counts a reused managed stack as running until it is stopped", async () => {
@@ -1009,7 +1022,7 @@ describe("LocalStackController", () => {
 
     await expect(stack.matchesDesiredStack()).resolves.toBe(true);
     expect(probedUrls).toEqual(["http://127.0.0.1:5173"]);
-    await expect(stack.matchesDesiredStack("http://127.0.0.1:5199")).resolves.toBe(true);
+    await expect(stack.matchesDesiredStack({ url: "http://127.0.0.1:5199" })).resolves.toBe(true);
     expect(probedUrls).toEqual(["http://127.0.0.1:5173", "http://127.0.0.1:5199"]);
     expect(calls).toEqual([]);
   });

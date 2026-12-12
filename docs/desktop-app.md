@@ -87,7 +87,8 @@ The app checks for updates and downloads them in the background. When one is rea
 To receive calls from bots, connect a voice provider in **Settings → Voice**.
 On Mac, [calls you start](./voice-and-calls.md#call-a-bot) can use the Mac’s speech recognition
 and installed voices without a voice API key, even when the server runs in Docker. To disable calls, set
-`PHONE_CALLS_ENABLED=false` in the desktop stack’s `.env` and restart the server.
+`PHONE_CALLS_ENABLED=false` in the desktop stack’s `.env` and restart the server. The desktop app accepts
+settings files up to 4 MiB. It leaves larger files untouched and stops setup.
 
 On a Mac, dictation uses the Mac's own speech recognition, so it works without a
 [voice provider](./voice-and-calls.md). If you declined the permission prompt, allow Rakazo under

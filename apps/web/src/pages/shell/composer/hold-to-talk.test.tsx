@@ -149,6 +149,20 @@ describe("hold to talk", () => {
     expect(onText).toHaveBeenCalledWith("review this", true);
   });
 
+  it("keeps Add to draft after an attachment is removed during transcription", () => {
+    const mic = button("Hold to talk");
+    pointer(mic, "pointerdown");
+    pointer(mic, "pointermove", 400 - LOCK_DISTANCE_PX - 1);
+    act(() => root?.render(<Harness onText={onText} hasDraft />));
+    vi.mocked(dictation.submitHold).mockImplementationOnce(() =>
+      emit({ status: "transcribing", transcript: "" }),
+    );
+    act(() => button("Add to draft").click());
+    act(() => root?.render(<Harness onText={onText} />));
+    act(() => onFinal?.("review this"));
+    expect(onText).toHaveBeenCalledWith("review this", true);
+  });
+
   it("puts interrupted words in an empty draft even after the user releases the mic", () => {
     const mic = button("Hold to talk");
     pointer(mic, "pointerdown");
