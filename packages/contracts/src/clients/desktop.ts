@@ -285,7 +285,7 @@ export interface RakazoDesktop {
   /**
    * Single sign-on through the user's browser, where an identity provider's passkey prompt can
    * complete: the in-app popup cannot serve a passkey for a domain other than Rakazo's own.
-   * Absent on older desktop releases, which sign in through the popup.
+   * Absent when the app is not the default handler for rakazo:// links.
    */
   sso?: {
     /**

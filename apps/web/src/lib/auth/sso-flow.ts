@@ -82,8 +82,8 @@ function returnedTarget(href: string, callbacks: readonly URL[]): URL | null {
 /**
  * Desktop runs the provider's page in the user's browser, where its passkey prompt can complete.
  * A flow whose callback must run with this app's own cookies (linking a provider, signing in
- * again) keeps the popup that shares them, as older desktop releases do for every flow. Normal
- * browsers use Better Auth's redirect.
+ * again) keeps the popup that shares them. The popup also handles sign-in when the OS cannot
+ * route the browser return to this app. Normal browsers use Better Auth's redirect.
  */
 export async function runSsoFlow(
   begin: Begin,
@@ -95,7 +95,6 @@ export async function runSsoFlow(
   const callbacks = callbackURLs.map((url) => new URL(url, window.location.href));
   if (desktop.sso && !options.appSession)
     return signInThroughBrowser(desktop.sso, begin, callbacks);
-  // compat-shim(after v0.26.0): desktop releases without the sso bridge sign in through an in-app popup.
   const nonce = newClientId();
   const callbackURL = (url: string) => {
     const callback = new URL(SSO_CALLBACK_PATH, window.location.origin);
