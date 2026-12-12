@@ -18,35 +18,39 @@ class NoModelChoice extends Error {
 }
 
 /**
- * Opens a session again, with backoff, while it comes without a model choice, and gives back the
- * last answer when every try lacks one. Antigravity answers so while its backend fails to load the
- * account, and a later session loads it again. `close` ends each session given up on.
+ * For a CLI whose models can load late, opens a session again, with backoff, while it comes
+ * without a model choice, and gives back the last answer when every try lacks one. `close` ends
+ * each session given up on.
  */
 export async function openWithModelChoice(
   open: () => Promise<Update>,
-  descriptor: Pick<AcpAgentDescriptor, "id">,
+  descriptor: Pick<AcpAgentDescriptor, "id" | "modelsLoadLate">,
   signal: AbortSignal,
   close?: (sessionId: string) => Promise<unknown>,
 ): Promise<Update> {
+  if (!descriptor.modelsLoadLate) return open();
   try {
     return await retry(
       async () => {
         const opened = await open();
-        if (modelChoice(opened)) return opened;
-        if (close && typeof opened.sessionId === "string") {
-          await bestEffort("Close a session that listed no models", close(opened.sessionId));
-        }
-        throw new NoModelChoice(opened);
+        if (!modelChoice(opened)) throw new NoModelChoice(opened);
+        return opened;
       },
       {
         attempts: MODEL_CHOICE_TRIES,
         retryable: (error) => error instanceof NoModelChoice,
-        onRetry: (_error, attempt, delayMs) =>
+        onRetry: (error, attempt, delayMs) => {
+          const { sessionId } = (error as NoModelChoice).opened;
+          // Not awaited, so a CLI that never answers cannot hold up the next try or a stop.
+          if (close && typeof sessionId === "string") {
+            void bestEffort("Close a session that listed no models", close(sessionId));
+          }
           getLogger().warn("The agent CLI's session listed no models; opening it again", {
             agent: descriptor.id,
             attempt,
             delayMs,
-          }),
+          });
+        },
         signal,
       },
     );

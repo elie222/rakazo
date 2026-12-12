@@ -42,6 +42,8 @@ export const antigravityAgent: AcpAgentDescriptor = {
       systemPrompt: { append: instructions },
     },
   }),
+  // Its backend can fail to load the account for a moment, and the session then lists no models.
+  modelsLoadLate: true,
   // The CLI also lists each model once per thinking level it offers, as `<model>-<level>`.
   modelThinkingLevels(opened, modelIds) {
     const listed = (opened.models as { availableModels?: unknown } | undefined)?.availableModels;

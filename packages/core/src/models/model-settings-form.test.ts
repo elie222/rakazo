@@ -403,6 +403,10 @@ describe("modelThinkingLevels", () => {
     expect(modelSettingsFields({}, undefined, { level: "medium", levels }).thinkingLevel).toBe(
       "high",
     );
+    expect(
+      modelSettingsFields({ reasoning: false }, undefined, { level: "medium", levels })
+        .thinkingLevel,
+    ).toBe("high");
   });
 });
 

@@ -44,6 +44,11 @@ export interface AcpAgentDescriptor {
     opened: Record<string, unknown>,
     modelIds: readonly string[],
   ): Record<string, ThinkingLevel[]>;
+  /**
+   * Whether a session can come without its model choice while the CLI's backend loads the account,
+   * so Rakazo opens it again with backoff before giving up.
+   */
+  modelsLoadLate?: boolean;
   /** The name the CLI reports a call to one of the tool server's tools under. */
   toolCallName(toolServer: string, tool: string): string;
   /**

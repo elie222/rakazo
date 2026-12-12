@@ -237,7 +237,7 @@ describe("acpAgentRuntime", () => {
   it("opens the session again when it first lists no models", async () => {
     const runtime = acpAgentRuntime(
       fallback,
-      descriptor({ sessionMeta: () => ({ fake: { coldStart: true } }) }),
+      descriptor({ modelsLoadLate: true, sessionMeta: () => ({ fake: { coldStart: true } }) }),
       { accessCheck: allowed },
     );
 
@@ -1056,12 +1056,16 @@ describe("probeAcpAgent", () => {
 
   it("opens another session when the first one lists no models", async () => {
     const result = await probeAcpAgent(
-      descriptor({ sessionMeta: () => ({ fake: { coldStart: true } }) }),
+      descriptor({ modelsLoadLate: true, sessionMeta: () => ({ fake: { coldStart: true } }) }),
     );
 
     expect(result.defaultModelId).toBe("fake/default");
     expect(requests("session/new")).toHaveLength(2);
     expect(requests("session/delete")).toHaveLength(2);
+    // A CLI that does not declare it fails at once.
+    await expect(
+      probeAcpAgent(descriptor({ sessionMeta: () => ({ fake: { coldStart: true } }) })),
+    ).rejects.toThrow("offers no model choice");
   });
 
   it("reports a missing binary with the descriptor's install message", async () => {

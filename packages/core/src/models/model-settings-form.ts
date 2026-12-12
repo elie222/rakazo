@@ -308,13 +308,12 @@ export function modelSettingsFields(
     level: DEFAULT_THINKING_LEVEL,
   },
 ): ModelSettingsFields {
+  // Levels without off are ones the model always thinks at, whatever was saved before.
+  const alwaysThinks =
+    thinking.levels !== undefined && thinking.levels.length > 0 && !thinking.levels.includes("off");
   const reasoning =
-    settings.reasoning ??
-    (entry?.defaultCapabilities ?? entry)?.reasoning ??
-    // Levels without off are ones the model always thinks at.
-    (thinking.levels !== undefined &&
-      thinking.levels.length > 0 &&
-      !thinking.levels.includes("off"));
+    alwaysThinks ||
+    (settings.reasoning ?? (entry?.defaultCapabilities ?? entry)?.reasoning ?? false);
   const level = clampCatalogThinkingLevel(
     settings.thinkingLevel ?? thinking.level,
     thinking.levels,
