@@ -17,6 +17,8 @@ import {
   McpElicitationRouter,
   toolQuestionFromElicitation,
 } from "./mcp-elicitation.js";
+import { StoredMcpOAuthProvider } from "./mcp-oauth.js";
+import { McpSession } from "./mcp-transport.js";
 import { callRemoteMcpTool, listRemoteMcpTools, RemoteMcpSessionCache } from "./remote-mcp.js";
 
 const ENDPOINT = "https://gateway.example.test/mcp";
@@ -362,6 +364,10 @@ describe("MCP elicitation", () => {
 });
 
 const CAPABILITIES_META = "io.modelcontextprotocol/clientCapabilities";
+const VERSION_META = "io.modelcontextprotocol/protocolVersion";
+const CLIENT_INFO_META = "io.modelcontextprotocol/clientInfo";
+const REQUEST_VERSION = "2026-07-28";
+const LEGACY_VERSION = "2025-11-25";
 
 /** An approval form as servers that ask per request send it: one choice, `enum` with labels. */
 const APPROVAL_CHOICE = {
@@ -403,11 +409,13 @@ type RetriedCall = {
  */
 function askingServer(
   inputRequests: Record<string, unknown> = { approval_choice: APPROVAL_CHOICE },
+  profile?: { supportedVersions: string[]; sse?: boolean } | "discovery-error",
 ) {
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: () => crypto.randomUUID(),
   });
   const server = new Server({ name: "mail", version: "1" }, { capabilities: { tools: {} } });
+  const wire: { method: string; headers: Headers }[] = [];
   const listed: unknown[] = [];
   const calls: RetriedCall[] = [];
   server.setRequestHandler(ListToolsRequestSchema, (request) => {
@@ -417,11 +425,15 @@ function askingServer(
         {
           name: "read_message",
           inputSchema: { type: "object" },
-          outputSchema: {
-            type: "object",
-            properties: { body: { type: "string" } },
-            required: ["body"],
-          },
+          ...(!profile || request.params?._meta?.[VERSION_META] === REQUEST_VERSION
+            ? {
+                outputSchema: {
+                  type: "object",
+                  properties: { body: { type: "string" } },
+                  required: ["body"],
+                },
+              }
+            : {}),
         },
       ],
     };
@@ -436,6 +448,13 @@ function askingServer(
       name: string;
     };
     calls.push({ ...params, capabilities: _meta?.[CAPABILITIES_META] });
+    if (profile && _meta?.[VERSION_META] !== REQUEST_VERSION)
+      return {
+        content: [],
+        structuredContent: {
+          inputRequiredResult: { resultType: "RESULT_TYPE_INPUT_REQUIRED", inputRequests },
+        },
+      };
     const answer = params.inputResponses?.approval_choice;
     if (!answer)
       return {
@@ -443,23 +462,81 @@ function askingServer(
         inputRequests,
         requestState: `state-${calls.length}`,
       };
+    const complete = profile ? { resultType: "complete" } : {};
     if (answer.action === "accept" && answer.content?.approval_choice !== "DENY_ONCE")
-      return { content: [{ type: "text", text: "Hello" }], structuredContent: { body: "Hello" } };
-    return { content: [{ type: "text", text: "Action canceled." }], isError: true };
+      return {
+        ...complete,
+        content: [{ type: "text", text: "Hello" }],
+        structuredContent: { body: "Hello" },
+      };
+    return { ...complete, content: [{ type: "text", text: "Action canceled." }], isError: true };
   });
   const connected = server.connect(transport);
   const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     await connected;
-    return transport.handleRequest(new Request(input, init));
+    const request = new Request(input, init);
+    if (!profile || request.method !== "POST") return transport.handleRequest(request);
+    const message = await request.clone().json();
+    const { method, params, id } = message;
+    const headers = new Headers(request.headers);
+    wire.push({ method, headers });
+    const meta = params?._meta;
+    if (
+      method === "server/discover" ||
+      headers.get("mcp-protocol-version") === REQUEST_VERSION ||
+      meta?.[VERSION_META] === REQUEST_VERSION ||
+      headers.has("mcp-method") ||
+      headers.has("mcp-name")
+    ) {
+      if (
+        headers.get("mcp-protocol-version") !== REQUEST_VERSION ||
+        headers.get("mcp-method") !== method ||
+        headers.get("mcp-name") !== (method === "tools/call" ? params?.name : null) ||
+        headers.has("mcp-session-id") ||
+        meta?.[VERSION_META] !== REQUEST_VERSION ||
+        typeof meta?.[CLIENT_INFO_META]?.name !== "string" ||
+        typeof meta?.[CLIENT_INFO_META]?.version !== "string" ||
+        !meta?.[CAPABILITIES_META]?.elicitation?.form
+      ) {
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32020, message: "Header mismatch" },
+        });
+      }
+      if (method === "server/discover") {
+        if (profile === "discovery-error")
+          return Response.json({
+            jsonrpc: "2.0",
+            id,
+            error: { code: -32601, message: "Method not found" },
+          });
+        const result = {
+          jsonrpc: "2.0",
+          id,
+          result: { supportedVersions: profile.supportedVersions },
+        };
+        return profile.sse
+          ? new Response(`data: ${JSON.stringify(result)}\n\n`, {
+              headers: { "content-type": "text/event-stream" },
+            })
+          : Response.json(result);
+      }
+      // The existing SDK fixture only understands legacy session transport. Check the wire
+      // request above before handing the same payload to its tool handler.
+      request.headers.set("mcp-protocol-version", LEGACY_VERSION);
+      request.headers.set("mcp-session-id", transport.sessionId!);
+    }
+    return transport.handleRequest(request);
   });
-  return { fetch, listed, calls, close: () => server.close() };
+  return { fetch, wire, listed, calls, close: () => server.close() };
 }
 
 describe("MCP input_required results", () => {
   const servers: Array<ReturnType<typeof askingServer>> = [];
   const pools: RemoteMcpSessionCache[] = [];
-  const open = (inputRequests?: Record<string, unknown>) => {
-    const server = askingServer(inputRequests);
+  const open = (...args: Parameters<typeof askingServer>) => {
+    const server = askingServer(...args);
     servers.push(server);
     return server;
   };
@@ -535,8 +612,120 @@ describe("MCP input_required results", () => {
     expect(result).toMatchObject({ isError: false, structuredContent: { body: "Hello" } });
   });
 
+  it("uses the advertised request version to list tools and finish an approved call", async () => {
+    const server = open(undefined, { supportedVersions: [LEGACY_VERSION, REQUEST_VERSION] });
+    const ask = vi.fn<ToolAsk>(async () => ({
+      action: "accept",
+      values: { approval_choice: "ALLOW_ONCE" },
+    }));
+    const result = await read(server, ask);
+    expect(ask).toHaveBeenCalledOnce();
+    expect(ask.mock.calls[0]?.[0]).toMatchObject({
+      message: APPROVAL_CHOICE.params.message,
+      fields: [{ name: "approval_choice", type: "choice" }],
+    });
+    expect(server.calls[1]).toMatchObject({
+      arguments: { id: "m1" },
+      requestState: "state-1",
+      inputResponses: {
+        approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } },
+      },
+    });
+    expect(result).toMatchObject({ isError: false, structuredContent: { body: "Hello" } });
+    expect(
+      server.wire
+        .filter(({ headers }) => headers.get("mcp-protocol-version") === REQUEST_VERSION)
+        .map(({ method }) => method),
+    ).toEqual(["server/discover", "tools/list", "tools/call", "tools/call"]);
+  });
+
+  it("shows a registered server's request-mode question and returns its denial", async () => {
+    const server = open(undefined, { supportedVersions: [REQUEST_VERSION], sse: true });
+    const session = new McpSession({ name: "registered-client", elicitation: true });
+    const ask = vi.fn<ToolAsk>(async () => ({
+      action: "accept",
+      values: { approval_choice: "DENY_ONCE" },
+    }));
+    try {
+      await session.connectRemote({
+        url: ENDPOINT,
+        authProvider: new StoredMcpOAuthProvider(
+          "test-server",
+          { oauth: { tokens: { access_token: "fake-token", token_type: "Bearer" } } },
+          async () => {},
+        ),
+        network: { fetch: server.fetch as typeof fetch, resolveHostname: publicResolver },
+      });
+      expect((await session.listTools()).tools[0]?.name).toBe("read_message");
+      const result = await session.callTool(
+        "read_message",
+        { id: "m1" },
+        {
+          asker: { owner: "run-1", source: "Mail", ask },
+        },
+      );
+      expect(ask).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({ isError: true, content: [{ text: "Action canceled." }] });
+      const requests = server.wire.filter(
+        ({ headers }) => headers.get("mcp-protocol-version") === REQUEST_VERSION,
+      );
+      expect(requests.map(({ method }) => method)).toEqual([
+        "server/discover",
+        "tools/list",
+        "tools/call",
+        "tools/call",
+      ]);
+      expect(requests.map(({ headers }) => headers.get("authorization"))).toEqual(
+        Array(4).fill("Bearer fake-token"),
+      );
+    } finally {
+      await session.close();
+    }
+  });
+
+  it.each([
+    { label: "without the request version", profile: { supportedVersions: [LEGACY_VERSION] } },
+    { label: "when discovery fails", profile: "discovery-error" as const },
+  ])("keeps the negotiated request format $label", async ({ profile }) => {
+    const server = open(undefined, profile);
+    const ask = vi.fn<ToolAsk>();
+    const result = await read(server, ask);
+    expect(ask).not.toHaveBeenCalled();
+    expect(result.structuredContent).toMatchObject({
+      inputRequiredResult: { resultType: "RESULT_TYPE_INPUT_REQUIRED" },
+    });
+    expect(server.wire.map(({ method }) => method)).toContain("server/discover");
+    expect(
+      server.wire
+        .filter(({ method }) => method.startsWith("tools/"))
+        .map(({ method, headers }) => [
+          method,
+          headers.get("mcp-protocol-version"),
+          headers.get("mcp-method"),
+          headers.has("mcp-session-id"),
+        ]),
+    ).toEqual([
+      ["tools/list", LEGACY_VERSION, null, true],
+      ["tools/call", LEGACY_VERSION, null, true],
+    ]);
+  });
+
+  it("keeps the call clock paused while a request-mode question is open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const server = open(undefined, { supportedVersions: [REQUEST_VERSION] });
+      const result = await read(server, async () => {
+        await vi.advanceTimersByTimeAsync(20 * 60_000);
+        return { action: "accept", values: { approval_choice: "ALLOW_ONCE" } };
+      });
+      expect(result).toMatchObject({ isError: false, structuredContent: { body: "Hello" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("declines for a run with nobody to ask, leaving the outcome to the server", async () => {
-    const server = open();
+    const server = open(undefined, { supportedVersions: [REQUEST_VERSION] });
     const result = await read(server, undefined);
     expect(server.calls[1]?.inputResponses).toEqual({ approval_choice: { action: "decline" } });
     expect(result).toMatchObject({ isError: true, content: [{ text: "Action canceled." }] });

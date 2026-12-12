@@ -5,7 +5,9 @@ import {
   createPluginMarketplace,
   installsInPart,
   isTransientFetchError,
+  paidServicesProviderId,
   pluginPreviewDto,
+  pluginSourceErrorMessage,
   prepareApiInstall,
   prepareGraphqlInstall,
   previewPluginInstall,
@@ -108,11 +110,14 @@ export function capabilitiesRoutes(ctx: RouterContext) {
     if (organizationId) await onOrganizationChange(organizationId);
     for (const event of notify) await deps.events.notify(event.threadId, event.seq);
   };
-  const availableSourcePresets = async () =>
-    mcpSourcePresetsFor(
+  const availableSourcePresets = async () => {
+    const configured = (await deps.integrationSettings?.configuredIds()) ?? [];
+    const paidProvider = paidServicesProviderId();
+    return mcpSourcePresetsFor(
       deps.env.webOrigin,
-      (await deps.integrationSettings?.configuredIds()) ?? [],
+      paidProvider ? [...configured, paidProvider] : configured,
     );
+  };
 
   const persistCapabilityInstall = async (
     actor: Actor,
@@ -456,7 +461,12 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           if (!isTransientFetchError(error)) pluginMarketplace.markUnreadable(input.source);
           throw new ClientError(
             "BAD_REQUEST",
-            "Could not preview a supported plugin from this repository",
+            error instanceof ConnectionSetupError
+              ? error.message
+              : pluginSourceErrorMessage(
+                  error,
+                  "Could not preview a supported plugin from this repository",
+                ),
           );
         }
       }),

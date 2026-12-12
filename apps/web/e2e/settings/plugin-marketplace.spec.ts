@@ -489,6 +489,9 @@ test("an app that is also a chat app here leads to messaging settings", async ({
 });
 
 test("Skills search explains an empty result", async ({ page }, testInfo) => {
+  await page.route("**/rpc/marketplace/skillDirectorySearch", (route) =>
+    route.fulfill({ json: { json: { results: [] } } }),
+  );
   await signup(page, `skills-search-${Date.now()}@rakazo.test`, "password12", "Skills Search");
   await completeOnboarding(page);
   await page.getByTestId("user-menu-trigger").click();

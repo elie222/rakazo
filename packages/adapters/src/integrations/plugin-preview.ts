@@ -38,7 +38,7 @@ export function pluginPreviewDto(plugin: ParsedPlugin): PluginPreview {
 export function isTransientFetchError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   if (isAbortError(error) || isTimeoutError(error)) return true;
-  return /HTTP (408|429|5\d\d)|fetch failed|timed? ?out|aborted|ECONN|ENOTFOUND|EAI_AGAIN/i.test(
+  return /HTTP (403|408|429|5\d\d)|fetch failed|timed? ?out|aborted|ECONN|ENOTFOUND|EAI_AGAIN/i.test(
     error.message,
   );
 }

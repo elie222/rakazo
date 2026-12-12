@@ -51,6 +51,13 @@ their touch as checkboxes do, so the chat message's Pressable can't cancel the
 tap. Drop when an upstream release handles these behaviors in a vertical chat
 list inside a Pressable (#6368, #6369, #8404).
 
+On iOS, text is measured at the unrounded width Yoga offers, but the frame it
+lands in is rounded to whole pixels and can be a pixel narrower. A line that
+only just fit then wraps once more, and the reply loses its last line (#7319).
+The patch wraps measured text at the width rounded down to the pixel grid.
+Drop on an upgrade whose shadow node takes the size the view laid out (1.3.0
+does): check a long mixed CJK reply at several text sizes keeps its last line.
+
 ## `@expo__ui@58.1.1.patch`
 
 SwiftUI bottom sheets request horizontal bars on the iPhone Duo outer display.

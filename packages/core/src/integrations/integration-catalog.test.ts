@@ -98,6 +98,10 @@ describe("mcpSourcePresetsFor", () => {
     expect(
       mcpSourcePresetsFor("https://rakazo.self-hosted.example", ["composio"]).map(({ id }) => id),
     ).not.toContain("composio");
+    expect(ids("https://rakazo.self-hosted.example")).toContain("treg");
+    expect(
+      mcpSourcePresetsFor("https://rakazo.self-hosted.example", ["treg"]).map(({ id }) => id),
+    ).not.toContain("treg");
   });
 });
 

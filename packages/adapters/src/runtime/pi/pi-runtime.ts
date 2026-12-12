@@ -317,6 +317,7 @@ export class PiAgentRuntime implements AgentRuntime {
               computer: turnModelSelection(computer.config),
             }
           : undefined;
+        let streamed = "";
         const host: ToolHost = {
           queue,
           context,
@@ -337,6 +338,7 @@ export class PiAgentRuntime implements AgentRuntime {
           pausePending: false,
           pendingShells: [],
           modelResponses: 0,
+          hasNarrated: () => Boolean(streamed.trim()),
           steersBudgetWarning: true,
         };
         resumeHost = host;
@@ -919,7 +921,6 @@ export class PiAgentRuntime implements AgentRuntime {
         }
         signal.addEventListener("abort", onAbort);
 
-        let streamed = "";
         let currentMessageStreamed = "";
         let toolCalls = 0;
         let toolActivityShowing = false;

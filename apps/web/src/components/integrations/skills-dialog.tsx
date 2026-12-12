@@ -2,6 +2,7 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { CapabilityInstall, PluginMarketplaceEntry } from "@rakazo/contracts";
 import {
+  BUILD_A_PLUGIN_DOCS_URL,
   browseSkillPacks,
   filterSkillDirectoryResults,
   installedPluginSelection,
@@ -19,6 +20,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Field,
+  FieldDescription,
   FieldLabel,
   Input,
   SectionHeading,
@@ -156,12 +158,27 @@ export function SkillsDialog({
               </FieldLabel>
               <Input
                 id="skills-git-url"
+                aria-describedby="skills-git-url-description"
                 value={gitSource}
                 onChange={(event) => setGitSource(event.target.value)}
                 placeholder="https://github.com/owner/plugin"
                 maxLength={2048}
                 autoFocus
               />
+              <FieldDescription id="skills-git-url-description">
+                <Trans>
+                  Public GitHub repository or subfolder with a plugin.json (Agent Plugins, Claude,
+                  or Cursor) or SKILL.md files.{" "}
+                  <a
+                    href={BUILD_A_PLUGIN_DOCS_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline"
+                  >
+                    Plugin format
+                  </a>
+                </Trans>
+              </FieldDescription>
             </Field>
             <Button type="submit" disabled={!gitSource.trim()}>
               <Trans>Preview</Trans>
