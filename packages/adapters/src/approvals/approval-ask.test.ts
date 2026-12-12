@@ -95,7 +95,7 @@ describe("buildApprovalAskBlock", () => {
     expect(block).toMatchObject({
       kind: "ask",
       detail: expect.stringMatching(
-        /^Create "Invoices" \(category: Finance\)\nPatch "Invoices" \(replace all matches\)\n/,
+        /^Create "Invoices" \(category: "Finance"\)\nPatch "Invoices" \(replace all matches\)\n/,
       ),
     });
   });
@@ -290,6 +290,18 @@ describe("buildApprovalAskBlock", () => {
     const detail = block.kind === "ask" ? (block.detail ?? "") : "";
     expect(detail).toContain('Old text for "Pricing" file "references/rates.md":\na');
     expect(detail).toContain('Content for "Billing" file "references/rates.md":\nc');
+  });
+
+  it("shows a whole category override", () => {
+    const category = `Finance and accounting ${"x".repeat(40)} quarterly`;
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      { operations: [{ action: "create", name: "Invoices", category, content: "x" }] },
+      [],
+    );
+
+    expect(block.kind === "ask" ? block.detail : "").toContain(`(category: "${category}")`);
   });
 
   it("tells a name with spaces apart from a path with spaces", () => {

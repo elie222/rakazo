@@ -34,7 +34,6 @@ export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
  */
 /** Room the action lines of a skill batch may take, leaving the rest of the card for the reason. */
 const SKILL_ACTIONS_CARD_CHARS = 3_000;
-const SKILL_CATEGORY_REF_LIMIT = 24;
 /** Longer fetch URLs are refused, so an approval card always shows the whole URL it sends. */
 export const MAX_FETCH_URL_LENGTH = 2_048;
 
@@ -642,14 +641,8 @@ function skillManageCardLines(
     const name = quoted(typeof op.name === "string" ? op.name : "unnamed skill");
     const filePath = typeof op.file_path === "string" ? op.file_path.trim() : "";
     const target = filePath ? `${name} file ${quoted(filePath)}` : name;
-    // Redacted before it is shortened: a secret cut below its own length would not match.
-    const category =
-      typeof op.category === "string"
-        ? truncate(redactSecrets(op.category.trim(), secrets), SKILL_CATEGORY_REF_LIMIT).replace(
-            /[\r\n]+/g,
-            " ",
-          )
-        : "";
+    // The whole category, as it will be saved; validation caps it at 80 characters.
+    const category = typeof op.category === "string" ? quoted(op.category.trim()) : "";
     const scope =
       action === "create" && category
         ? ` (category: ${category})`

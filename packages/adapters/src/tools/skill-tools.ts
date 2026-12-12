@@ -369,6 +369,9 @@ export async function skillCreateFromTool(
   if (input.content !== undefined && !input.content.trim())
     return { error: "A skill's SKILL.md cannot be empty." };
   if (input.content?.trim()) {
+    // Checked before parsing too: comments the rebuild drops could hide an oversized draft.
+    const oversizedDraft = rejectOversizedContent(input.content);
+    if (oversizedDraft) return { error: oversizedDraft };
     const parsed = parseSkillMd(input.content);
     if ("error" in parsed) return { error: parsed.error };
     const requested = String(input.name ?? "").trim();

@@ -1070,6 +1070,18 @@ describe("skill tools", () => {
     expect(rest.hint).toBeUndefined();
   });
 
+  it("refuses a draft over the size limit even if its rebuild would fit", async () => {
+    const padding = `# ${"x".repeat(100_000)}\n`;
+    const result = await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Padded",
+        content: `---\n${padding}name: Padded\ndescription: d\n---\n\nbody`,
+      },
+    ]);
+    expect(result).toMatchObject({ error: expect.stringContaining("at most") });
+  });
+
   it("refuses a skill name that would read as another line", async () => {
     const created = await skillManageFromTool(prisma as never, owner, [
       {
