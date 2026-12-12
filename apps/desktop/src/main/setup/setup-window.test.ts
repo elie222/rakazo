@@ -59,6 +59,7 @@ let page: ReturnType<typeof fakeWindow>;
 let opening: ReturnType<typeof deferred<boolean>>;
 const settleLocalStack = vi.fn<() => Promise<void>>();
 const onAppReady = vi.fn();
+const commitServerSession = vi.fn();
 const stopStackLeftBehind = vi.fn();
 const recoverFromCrashedSave = vi.fn<() => Promise<string>>();
 
@@ -68,6 +69,7 @@ beforeEach(() => {
   settleLocalStack.mockReset().mockResolvedValue(undefined);
   onAppReady.mockReset();
   stopStackLeftBehind.mockReset();
+  commitServerSession.mockReset();
   recoverFromCrashedSave.mockReset();
   desktop.setupWindow = page as unknown as BrowserWindow;
   desktop.mainWindow = null;
@@ -81,6 +83,7 @@ beforeEach(() => {
     reconcileServerWindows: selectServerWindow,
     syncHostComputerAccess: vi.fn(),
     commitPendingAppSwitch: vi.fn(),
+    commitServerSession,
     abandonPendingAppSwitch: vi.fn(),
     recoverFromCrashedSave,
     stopStackLeftBehind,
@@ -314,6 +317,25 @@ describe("app readiness after setup", () => {
     expect(stopStackLeftBehind).not.toHaveBeenCalled();
   });
 
+  it("checks for a local stack left behind when a loopback window closes during an alongside open", async () => {
+    const previous = desktop.localStack;
+    desktop.localStack = { ...previous, webUrl: () => "http://localhost:5173" };
+    try {
+      const { setup } = openSetup();
+      const result = switchToSavedServer(
+        { mode: "existing", serverUrl: "https://other.example" },
+        true,
+      );
+      serverWindowClosed("existing", "http://127.0.0.1:5173");
+      opening.resolve(true);
+      await expect(result).resolves.toEqual({ ok: true });
+      expect(desktop.setupWindow).toBe(setup);
+      expect(stopStackLeftBehind).toHaveBeenCalledExactlyOnceWith("existing");
+    } finally {
+      desktop.localStack = previous;
+    }
+  });
+
   it("notifies after saving the server and closing setup", async () => {
     const { save } = openSetup();
     const result = save();
@@ -321,6 +343,7 @@ describe("app readiness after setup", () => {
     opening.resolve(true);
     await expect(result).resolves.toEqual({ ok: true });
     expect(onAppReady).toHaveBeenCalledOnce();
+    expect(commitServerSession).toHaveBeenCalledWith(desktop.mainWindow);
     expect(desktop.setupWindow).toBeNull();
     expect(isSetupSaveInProgress()).toBe(false);
   });
@@ -396,6 +419,7 @@ describe("app readiness after setup", () => {
     const result = save();
     opening.resolve(true);
     await expect(result).resolves.toMatchObject({ ok: false });
+    expect(commitServerSession).not.toHaveBeenCalled();
     expect(writeSetup).toHaveBeenLastCalledWith("unused", startup, [focused]);
   });
 
@@ -408,6 +432,7 @@ describe("app readiness after setup", () => {
     const result = save();
     opening.resolve(true);
     await expect(result).resolves.toMatchObject({ ok: false });
+    expect(commitServerSession).not.toHaveBeenCalled();
     expect(onAppReady).not.toHaveBeenCalled();
   });
 });

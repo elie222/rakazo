@@ -1033,6 +1033,29 @@ describe("remote computer access", () => {
     expect(requests).toEqual([]);
   });
 
+  it("reuses an unfinished pairing after the server window closes and reopens", async () => {
+    const started = deferred();
+    const response = deferred<Response>();
+    const first = setup({
+      fetch: async () => {
+        started.resolve();
+        return response.promise;
+      },
+    });
+    await first.access.select(origin);
+    await started.promise;
+    first.access.close();
+    const next = setup();
+    const reopening = next.access.select(origin);
+    await next.access.pair();
+    response.resolve(Response.json({ deviceId: "first-device", token: "first-token" }));
+    await reopening;
+    await next.access.pair();
+    expect(first.clients).toHaveLength(0);
+    expect(next.clients).toMatchObject([{ origin, token: "first-token" }]);
+    expect(next.requests.some(({ url }) => url.endsWith("/api/devices/pair"))).toBe(false);
+  });
+
   it("reconnects on launch, disconnects when switching servers, and stops on close", async () => {
     await savePairedDevice(
       userData,

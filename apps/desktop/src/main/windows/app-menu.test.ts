@@ -108,6 +108,7 @@ describe("the server menu", () => {
       updaterEnvironment: {} as never,
     })();
     item("rakazo.example.test")!.click!(undefined as never, undefined, {} as never);
+    desktop.setupWindow = windowStub() as unknown as BrowserWindow;
     await vi.waitFor(() =>
       expect(mocks.showMessageBox).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -116,7 +117,7 @@ describe("the server menu", () => {
         }),
       ),
     );
-    expect(destroySetupWindow).toHaveBeenCalledOnce();
+    expect(destroySetupWindow).not.toHaveBeenCalled();
     expect(item("cloud.example.test")?.checked).toBe(true);
   });
   it("refuses a page's switch to a server that is not saved", async () => {

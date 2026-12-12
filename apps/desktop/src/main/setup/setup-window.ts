@@ -224,6 +224,7 @@ type SetupIpcDeps = {
   reconcileServerWindows: (owner?: BrowserWindow) => void;
   syncHostComputerAccess: () => void;
   commitPendingAppSwitch: (alongside: boolean) => void;
+  commitServerSession: (win: BrowserWindow) => void;
   abandonPendingAppSwitch: (
     previousSetup: DesktopSetup | null,
     previousUrl: string | null,
@@ -247,6 +248,7 @@ export function registerSetupIpc({
   reconcileServerWindows,
   syncHostComputerAccess,
   commitPendingAppSwitch,
+  commitServerSession,
   abandonPendingAppSwitch,
   recoverFromCrashedSave,
   stopStackLeftBehind,
@@ -419,10 +421,12 @@ export function registerSetupIpc({
         // Final check after setup closes — a crash in this gap still rolls back.
         if (rendererWatch.failed()) return await rollBack();
         // Only now is the switch final; a crash rollback above may restore the local server.
-        const left = pendingClose === "new" ? "new" : previousSetup?.mode;
-        pendingClose = undefined;
-        if (submitted || !desktop.setupWindow || left === "new" || !alongside)
+        if (appWindow) commitServerSession(appWindow);
+        const left = pendingClose === "new" ? "new" : (previousSetup?.mode ?? pendingClose);
+        if (pendingClose || submitted || !desktop.setupWindow || left === "new" || !alongside) {
+          pendingClose = undefined;
           trackLeftBehindStop(stopStackLeftBehind(left));
+        }
         return { ok: true };
       } catch {
         desktop.savedServers = previousServers;

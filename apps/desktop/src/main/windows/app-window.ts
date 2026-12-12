@@ -229,8 +229,13 @@ export async function resolveSessionForTarget(targetUrl: string) {
       windowForServer(url)?.webContents.session === session.defaultSession,
   );
   if (legacyInUse || (overlay && overlay !== target.origin)) {
-    await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
-    return { partition, value: session.fromPartition(partition) };
+    // An abandoned open must not displace a legacy sign-in on the next launch.
+    return {
+      partition,
+      value: session.fromPartition(partition),
+      commitIsolation: () =>
+        writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8"),
+    };
   }
   if (existsSync(legacyDefaultSessionFlag(partition))) {
     return { partition: null, value: session.defaultSession };

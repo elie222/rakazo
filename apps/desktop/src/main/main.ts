@@ -368,6 +368,17 @@ function activateDesktopMonitoring(url: string | undefined, targetSession?: Sess
     reportsErrors,
   });
 }
+// A saved-server failure already has a caller to display it. Keep any setup draft intact.
+function reportOpenFailure(message: string) {
+  if (isSetupSaveInProgress() && openServerUrls().length > 0) {
+    desktop.setupError = message;
+    return;
+  }
+  showSetupWindow(message);
+}
+
+const pendingIsolation = new WeakMap<BrowserWindow, () => Promise<void>>();
+
 async function openAppOnce(targetUrl: string, mode: OpenMode) {
   const switching = mode !== "launch";
   const managedLocal =
@@ -411,6 +422,7 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
         t("The server page did not become ready."),
       );
     }
+    if (target.commitIsolation) pendingIsolation.set(win, target.commitIsolation);
     desktop.currentTargetUrl = targetUrl;
     activateDesktopMonitoring(targetUrl, target.value);
     desktop.setupError = null;
@@ -433,7 +445,7 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
     // Show the setup window BEFORE destroying the failed one: on Windows/Linux,
     // destroying the last window fires "window-all-closed" -> app.quit() before
     // showSetupWindow() runs, so the app silently exits instead of showing this error.
-    showSetupWindow(
+    reportOpenFailure(
       t("Could not open that server. {detail}", {
         detail: errorDetail(error) ?? probeFailureMessage(error),
       }),
@@ -469,8 +481,17 @@ function reconcileServerWindows(owner?: BrowserWindow) {
   syncHostComputerAccess();
 }
 
+function commitServerSession(win: BrowserWindow) {
+  const commit = pendingIsolation.get(win);
+  pendingIsolation.delete(win);
+  if (commit && !win.isDestroyed())
+    void bestEffort("remember the isolated server session", commit());
+}
+
 function commitPendingAppSwitch(alongside = false) {
+  const win = desktop.mainWindow;
   commitServerWindow(alongside, reconcileServerWindows, serverWindowClosed);
+  if (win && !isSetupSaveInProgress()) commitServerSession(win);
   syncHostComputerAccess();
   void commitAppAppearance();
 }
@@ -485,7 +506,9 @@ function abandonPendingAppSwitch(
   const previous = restoreServerWindow(previousSetup, previousUrl);
   if (previous) {
     activateDesktopMonitoring(desktop.currentTargetUrl ?? undefined, previous.webContents.session);
-    abandonAppAppearance(previous.webContents);
+    const target = permissionTarget();
+    if (target) void commitAppAppearance(target);
+    else abandonAppAppearance(previous.webContents);
     // If setup was already closed (e.g. during a slow write), make the restored
     // session visible — otherwise macOS can be left with no shown window.
     if (desktop.setupWindow === null || desktop.setupWindow.isDestroyed()) {
@@ -524,7 +547,7 @@ async function recoverFromCrashedSave(
           "Could not open that server. Renderer stopped. The previous instance was restored for the next launch.",
         )
       : t("Could not open that server. Renderer stopped.");
-  showSetupWindow(message);
+  reportOpenFailure(message);
   return message;
 }
 function reopenAppWindow(focusComposer = false, afterOpen?: (win: BrowserWindow) => void) {
@@ -882,6 +905,7 @@ app.whenReady().then(async () => {
     reconcileServerWindows,
     syncHostComputerAccess,
     commitPendingAppSwitch,
+    commitServerSession,
     abandonPendingAppSwitch,
     recoverFromCrashedSave,
     stopStackLeftBehind: (previousMode) =>

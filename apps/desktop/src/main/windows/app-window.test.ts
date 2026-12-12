@@ -199,13 +199,17 @@ describe("legacy session probe", () => {
         () => {},
       );
       try {
-        await expect(resolveSessionForTarget(TARGET)).resolves.toEqual(isolatedChoice());
+        const target = await resolveSessionForTarget(TARGET);
+        expect(target).toMatchObject(isolatedChoice());
+        expect(state.writeFile).not.toHaveBeenCalled();
+        events.emit("closed");
+        await expect(resolveSessionForTarget(TARGET)).resolves.toEqual(defaultChoice);
+        await target.commitIsolation?.();
         expect(state.writeFile).toHaveBeenCalledWith(
           expect.stringContaining("isolated-partition-"),
           expect.any(String),
           "utf8",
         );
-        events.emit("closed");
         isolated = true;
         await expect(resolveSessionForTarget(TARGET)).resolves.toEqual(isolatedChoice());
       } finally {

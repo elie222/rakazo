@@ -36,6 +36,9 @@ export interface DeviceTokenCipher {
   decrypt(value: Buffer): Promise<string>;
 }
 
+// A closed window can still be saving a pairing. Its replacement must read that token first.
+const closingPairings = new Map<string, Promise<void>>();
+
 const MAX_DEVICE_FILE_BYTES = 8 * 1024;
 const MAX_TOKEN_LENGTH = 1024;
 const BROWSER_EGRESS_CHANGED = "Browser routing changed. Try again.";
@@ -180,6 +183,7 @@ export function createUserDeviceAccess(deps: {
 }) {
   const isActive = deps.isActive ?? (() => true);
   let current: string | null = null;
+  let loading = false;
   let generation = 0;
   let client:
     | { origin: string; token: string; signal: AbortSignal; close(): void; cancelAll(): void }
@@ -403,7 +407,7 @@ export function createUserDeviceAccess(deps: {
 
   function pair() {
     const origin = current;
-    if (origin === null) return Promise.resolve();
+    if (origin === null || loading) return Promise.resolve();
     void tieToSignIn(origin);
     if (consent.get(origin)?.consent === "declined") return Promise.resolve();
     return pairOnce(origin);
@@ -737,11 +741,17 @@ export function createUserDeviceAccess(deps: {
       disconnect();
       current = origin;
       if (origin === null) return;
+      // Revocation remains available while a replacement waits for the original token.
+      loading = true;
+      const closing = closingPairings.get(deviceFile(deps.userDataDir, origin));
+      if (closing) await closing;
+      if (selection !== generation) return;
       const [device, choice] = await Promise.all([
         readPairedDevice(deps.userDataDir, origin, deps.cipher),
         readDeviceConsent(deps.userDataDir, origin),
       ]);
       if (selection !== generation) return;
+      loading = false;
       if (consent.get(origin)?.consent !== "declined") consent.set(origin, choice);
       if (device) {
         paired.set(origin, { deviceId: device.deviceId, userId: device.userId });
@@ -771,6 +781,7 @@ export function createUserDeviceAccess(deps: {
         await saving;
         return;
       }
+      if (loading) return;
       const seen = changes.get(origin);
       if (!isAllowed(origin) && !(await ask(origin))) return;
       if (current !== origin || changes.get(origin) !== seen) return;
@@ -787,6 +798,13 @@ export function createUserDeviceAccess(deps: {
         );
     },
     close() {
+      for (const [origin, pairing] of pairings) {
+        const file = deviceFile(deps.userDataDir, origin);
+        const closing = bestEffort("finish pairing a closed server window", pairing).then(() => {
+          if (closingPairings.get(file) === closing) closingPairings.delete(file);
+        });
+        closingPairings.set(file, closing);
+      }
       ++generation;
       current = null;
       disconnect();

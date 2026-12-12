@@ -2,7 +2,7 @@ import type { DesktopSetup } from "@rakazo/contracts";
 import { dialog } from "electron";
 import { desktop } from "../desktop-state.js";
 import { handleIpc } from "../ipc/ipc.js";
-import { destroySetupWindow, showSetupWindow, switchToSavedServer } from "../setup/setup-window.js";
+import { showSetupWindow, switchToSavedServer } from "../setup/setup-window.js";
 
 /** Switches to a saved server, then rebuilds the menu and reports a failure against that server. */
 export async function switchServer(
@@ -10,12 +10,9 @@ export async function switchServer(
   rebuildMenu: () => void,
   alongside = false,
 ) {
-  const setupWasOpen = desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed();
   const result = await switchToSavedServer(server, alongside);
   rebuildMenu();
   if (result.ok) return;
-  // Setup would show the server still in use; the failure belongs to the one picked.
-  if (!setupWasOpen) destroySetupWindow();
   void dialog.showMessageBox({
     type: "warning",
     message: new URL(server.serverUrl).host,
