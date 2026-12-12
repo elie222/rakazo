@@ -1,5 +1,6 @@
 import type { AuthMode } from "@rakazo/core";
 import { router } from "expo-router";
+import type { NavigationState } from "expo-router/react-navigation";
 
 export const explicitSignInRoute = {
   pathname: "/sign-in",
@@ -20,8 +21,10 @@ export function replaceWithSignIn(
 }
 
 /** Pairing changes the session. Back from a resumed share must land in the new inbox. */
-export function pairedSessionStack(resumeShare: boolean) {
+export function pairedSessionStack(stack: NavigationState, resumeShare: boolean) {
+  // Removing a mounted picker cancels the share. Keep its key and let it close itself if expired.
+  const picker = stack.routes.findLast((route) => route.name === "share");
   const routes = [{ name: "index" }];
-  if (resumeShare) routes.push({ name: "share" });
-  return { index: routes.length - 1, routes };
+  if (picker || resumeShare) routes.push(picker ?? { name: "share" });
+  return { ...stack, index: routes.length - 1, routes };
 }

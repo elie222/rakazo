@@ -103,8 +103,13 @@ export default function PairScreen() {
         if (pairingAbort.current === controller) pairingAbort.current = null;
       }
       if (!active.current) return;
+      const stack = navigation.getState();
+      if (!stack) return;
       active.current = false;
-      navigation.dispatch(CommonActions.reset(pairedSessionStack(hasIncomingShare())));
+      navigation.dispatch({
+        ...CommonActions.reset(pairedSessionStack(stack, hasIncomingShare())),
+        target: stack.key,
+      });
     },
   });
   const busy = connect.pending;

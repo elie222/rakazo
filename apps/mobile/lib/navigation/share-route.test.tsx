@@ -34,7 +34,7 @@ const state = vi.hoisted(() => {
 });
 const stackRouter = StackRouter({ initialRouteName: "index" });
 const config = {
-  routeNames: ["index", "note", "share", "thread", "sign-in"],
+  routeNames: ["index", "note", "share", "thread", "sign-in", "pair"],
   routeParamList: {},
   routeGetIdList: {},
 };
@@ -152,6 +152,7 @@ vi.mock("../../app/index", () => ({
 }));
 
 import ShareRoute from "../../app/share";
+import { pairedSessionStack } from "../auth/auth-routing";
 
 const container = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
@@ -178,6 +179,27 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 describe("share route", () => {
+  it("preserves an open picker when a pairing link changes the session", async () => {
+    await render();
+    await act(async () => dispatch({ type: "PUSH", payload: { name: "pair" } }));
+    expect(routeNames()).toEqual(["index", "share", "pair"]);
+    await act(async () => dispatch({ type: "RESET", payload: pairedSessionStack(stack, true) }));
+    expect(routeNames()).toEqual(["index", "share"]);
+    expect(stack.routes[stack.index]?.key).toBe("share");
+    expect(state.cancel).not.toHaveBeenCalled();
+    await act(async () => click(0));
+    expect(routeNames()).toEqual(["index"]);
+  });
+
+  it.each([false, true])("clears sign-in history after pairing (pending share: %s)", (pending) => {
+    dispatch({ type: "REPLACE", payload: { name: "sign-in" } });
+    dispatch({ type: "PUSH", payload: { name: "pair" } });
+    expect(routeNames()).toEqual(["index", "sign-in", "pair"]);
+    dispatch({ type: "RESET", payload: pairedSessionStack(stack, pending) });
+    expect(routeNames()).toEqual(pending ? ["index", "share"] : ["index"]);
+    expect(stack.index).toBe(stack.routes.length - 1);
+  });
+
   it("returns safely to the inbox when the share is absent or expired", async () => {
     state.pending = null;
     shareOnStack();
