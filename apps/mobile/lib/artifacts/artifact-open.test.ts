@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   token: "fake-token-a",
   getSize: vi.fn(),
   rpc: vi.fn(),
+  downloadBytes: vi.fn(),
 }));
 vi.mock("expo-file-system", () => {
   class Node {
@@ -66,6 +67,7 @@ vi.mock("../api/session", () => ({
   currentSessionGeneration: () => state.generation,
   loadSessionToken: async () => state.token,
 }));
+vi.mock("./artifact-bytes", () => ({ downloadArtifactBytes: state.downloadBytes }));
 vi.mock("../api/api", () => ({
   rpc: state.rpc,
   currentApiBase: () => state.apiBase,
@@ -94,6 +96,8 @@ beforeEach(() => {
     .mockImplementation(async (proc: string) =>
       proc === "me" ? { userId: state.userId } : { contentBase64: "aGk=" },
     );
+  // An older server without the byte route, so these reads go through the RPC.
+  state.downloadBytes.mockReset().mockResolvedValue(false);
   state.getSize.mockReset().mockImplementation((_uri, success) => success(2000, 1000));
 });
 
@@ -112,6 +116,27 @@ describe("artifact preview caches", () => {
         },
       },
     );
+  });
+
+  it("streams bytes to disk without the RPC and reuses them after a restart", async () => {
+    state.downloadBytes.mockImplementation(async (_context, _id, file) => {
+      file.create();
+      file.writeSync("streamed");
+      return true;
+    });
+    let api = await load();
+    expect(await api.textMobileArtifact(target, "art-1", "text/plain")).toBe("streamed");
+    vi.resetModules();
+    api = await load();
+    expect(await api.textMobileArtifact(target, "art-1", "text/plain")).toBe("streamed");
+    expect(state.downloadBytes).toHaveBeenCalledOnce();
+    expect(state.downloadBytes).toHaveBeenCalledWith(
+      { apiBase: state.apiBase, headers: { authorization: "Bearer fake-token-a" } },
+      "art-1",
+      expect.anything(),
+      { target },
+    );
+    expect(artifactFetches()).toBe(0);
   });
 
   it("shares an in-flight download between a video preview and Share", async () => {

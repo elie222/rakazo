@@ -16,13 +16,6 @@ export const ArtifactSchema = z.object({
 
 export type Artifact = z.infer<typeof ArtifactSchema>;
 
-export const ArtifactVersionSchema = z.object({
-  id: Id,
-  version: z.number().int(),
-  name: z.string(),
-  createdAt: z.string(),
-});
-
 export const ArtifactWithContentSchema = ArtifactSchema.extend({
   contentBase64: z.string(),
 });

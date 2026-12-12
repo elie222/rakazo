@@ -170,6 +170,28 @@ describe("artifact streaming HTTP routes", () => {
     expect(cached.headers.get("cache-control")).toBe("private, no-cache");
   });
 
+  it("downloads a file by id alone, as artifacts.getById does, but never uploads without a chat", async () => {
+    const harness = createHarness(1024);
+    const { app } = await harness.setup();
+    const upload = (query: string) =>
+      app.request(`${ARTIFACT_HTTP_PATH}?${query}mimeType=text/plain`, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream", "x-rakazo-file-name": "a.txt" },
+        body: "hi",
+      });
+    expect((await upload("")).status).toBe(400);
+    expect((await upload("botId=bot-1&")).status).toBe(200);
+
+    const download = await app.request(`${ARTIFACT_HTTP_PATH}/art-1`);
+    expect(download.status).toBe(200);
+    expect(await download.text()).toBe("hi");
+
+    harness.rows[0]!.spaceId = "space-2";
+    expect((await app.request(`${ARTIFACT_HTTP_PATH}/art-1`)).status).toBe(404);
+    const both = await app.request(`${ARTIFACT_HTTP_PATH}/art-1?botId=bot-1&groupId=group-1`);
+    expect(both.status).toBe(400);
+  });
+
   it("enforces auth, content-type, and streaming size limits without leaving partial files", async () => {
     const unauthed = createHarness(32);
     const { app: unauthedApp } = await unauthed.setup(false);
