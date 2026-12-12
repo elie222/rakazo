@@ -1,0 +1,112 @@
+import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { describe, expect, it, vi } from "vitest";
+import { streamVideoReads, videoReads } from "./video-reads.js";
+
+const metadata = { duration_seconds: 3, width: 320, height: 240, source_fps: 24, has_audio: true };
+const clip = { audio: { start_seconds: 0, audio_url: "data:audio/wav;base64,AAAA" } };
+function fixture() {
+  const read = vi.fn(async () => clip);
+  const reads = videoReads({ metadata, read });
+  const call = {
+    type: "video_read_call",
+    execution: "client",
+    status: "completed",
+    video_id: reads.reference.video_id,
+    call_id: "clip",
+    compression: 0.05,
+  };
+  return { read, reads, call };
+}
+
+describe("client video reads", () => {
+  it("continues each provider round, replaying metadata, encrypted reasoning and calls in order", async () => {
+    const { reads, call } = fixture();
+    const meta = {
+      type: "video_metadata_call",
+      execution: "client",
+      video_id: call.video_id,
+      call_id: "probe",
+    };
+    const reasoning = { type: "reasoning", encrypted_content: "fixture" };
+    const rounds = [[meta], [reasoning, call], []];
+    const stream = streamVideoReads(
+      {},
+      (options) => {
+        const upstream = createAssistantMessageEventStream();
+        const output = rounds.shift();
+        if (!output) throw new Error("Unexpected continuation");
+        const message: AssistantMessage = {
+          api: "openai-responses",
+          provider: "openai",
+          model: "fixture",
+          usage: {
+            input: 1,
+            output: 1,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 2,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          role: "assistant",
+          content: [],
+          stopReason: "stop",
+          timestamp: 0,
+          responseId: String(rounds.length),
+        };
+        void Promise.resolve(
+          options.onProviderStreamEvent?.(
+            { type: "response.completed", response: { output } },
+            {} as Model<Api>,
+          ),
+        ).then(() => {
+          upstream.push({ type: "done", reason: "stop", message });
+          upstream.end(message);
+        });
+        return upstream;
+      },
+      () => reads,
+    );
+    const events = [];
+    for await (const event of stream) events.push(event);
+    expect(events).toMatchObject([{ type: "done", message: { responseId: "0" } }]);
+    expect(reads.replay).toEqual([
+      meta,
+      {
+        type: "video_metadata_call_output",
+        execution: "client",
+        call_id: "probe",
+        output: metadata,
+      },
+      reasoning,
+      call,
+      {
+        type: "video_read_call_output",
+        execution: "client",
+        status: "completed",
+        call_id: "clip",
+        output: clip,
+      },
+    ]);
+  });
+  it("does not send private errors or let a provider choose a different file", async () => {
+    const { reads, call, read } = fixture();
+    await expect(reads.respond([{ ...call, video_id: "another-turn" }])).rejects.toThrow();
+    expect(read).not.toHaveBeenCalled();
+    read.mockRejectedValueOnce(new Error("private decoder details"));
+    await reads.respond([call]);
+    expect(reads.replay.at(-1)).toMatchObject({
+      call_id: "clip",
+      status: "completed",
+      output: expect.any(String),
+    });
+    expect(JSON.stringify(reads.replay)).not.toContain("private decoder details");
+  });
+  it("stops before decoding a cancelled or excessive batch", async () => {
+    const { reads, read, call } = fixture();
+    await expect(reads.respond([call], AbortSignal.abort())).rejects.toThrow();
+    await expect(reads.respond(Array(9).fill(call))).rejects.toThrow();
+    expect(read).not.toHaveBeenCalled();
+    expect(reads.replay).toEqual([]);
+  });
+});

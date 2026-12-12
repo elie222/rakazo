@@ -524,7 +524,7 @@ describe("current-turn media on the wire", () => {
     [false, false],
     [true, true],
   ])(
-    "does not request MP4 with opt-in %s and zero retention %s",
+    "offers local MP4 without hosting with opt-in %s and zero retention %s",
     async (allowHostedVideo, zeroDataRetention) => {
       const loadTurnMedia = vi.fn(async () => []);
       await wireBody({ ...astra, zeroDataRetention }, responsesReply, {
@@ -532,7 +532,7 @@ describe("current-turn media on the wire", () => {
         loadTurnMedia,
         allowSilentEmpty: true,
       });
-      expect(loadTurnMedia).toHaveBeenCalledWith(["audio/mpeg", "audio/wav"]);
+      expect(loadTurnMedia).toHaveBeenCalledWith(["audio/mpeg", "audio/wav", "video/mp4"]);
     },
   );
 

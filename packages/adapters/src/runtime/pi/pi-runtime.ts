@@ -568,43 +568,47 @@ export class PiAgentRuntime implements AgentRuntime {
                 () => target.credentials?.accessToken ?? target.apiKey,
                 (preparedOptions) => {
                   preparedOptions.signal?.throwIfAborted();
-                  return observedPiStream(
-                    target.models,
-                    target.model,
-                    prepareContext(ctx, target, preparedOptions.maxTokens),
-                    media &&
-                      sameModelTarget(target.config, request.model) &&
-                      target.config.baseUrl === request.model.baseUrl &&
-                      mode === "main"
-                      ? media(preparedOptions)
-                      : preparedOptions,
-                    (event) => queue.push(event),
-                    target.config.callObserver ?? this.modelCallObserver,
-                    {
-                      operationKind: request.usageOperationKind ?? "answer",
-                      userId: context?.userId,
-                      runId: request.runId,
-                      billing: target.config.billing,
-                    },
-                    {
-                      ...usageHooks,
-                      onProviderError: (message) => providerFailures.set(message.content, accepted),
-                      onRejectedRequest: (rejection, model) => {
-                        accepted = !rejection;
-                        if (rejection) {
-                          if (rejectedRequests.push(rejection) > MAX_REJECTED_REQUESTS)
-                            rejectedRequests.shift();
-                          return;
-                        }
-                        // That model recovered; another model's rejection still explains a failure.
-                        for (let index = rejectedRequests.length - 1; index >= 0; index -= 1) {
-                          const entry = rejectedRequests[index];
-                          if (entry?.provider === model.provider && entry.model === model.id)
-                            rejectedRequests.splice(index, 1);
-                        }
+                  const prepared = prepareContext(ctx, target, preparedOptions.maxTokens);
+                  const start = (streamOptions: typeof preparedOptions) =>
+                    observedPiStream(
+                      target.models,
+                      target.model,
+                      prepared,
+                      streamOptions,
+                      (event) => queue.push(event),
+                      target.config.callObserver ?? this.modelCallObserver,
+                      {
+                        operationKind: request.usageOperationKind ?? "answer",
+                        userId: context?.userId,
+                        runId: request.runId,
+                        billing: target.config.billing,
                       },
-                    },
-                  );
+                      {
+                        ...usageHooks,
+                        onProviderError: (message) =>
+                          providerFailures.set(message.content, accepted),
+                        onRejectedRequest: (rejection, model) => {
+                          accepted = !rejection;
+                          if (rejection) {
+                            if (rejectedRequests.push(rejection) > MAX_REJECTED_REQUESTS)
+                              rejectedRequests.shift();
+                            return;
+                          }
+                          // That model recovered; another model's rejection still explains a failure.
+                          for (let index = rejectedRequests.length - 1; index >= 0; index -= 1) {
+                            const entry = rejectedRequests[index];
+                            if (entry?.provider === model.provider && entry.model === model.id)
+                              rejectedRequests.splice(index, 1);
+                          }
+                        },
+                      },
+                    );
+                  return media &&
+                    sameModelTarget(target.config, request.model) &&
+                    target.config.baseUrl === request.model.baseUrl &&
+                    mode === "main"
+                    ? media(preparedOptions, start)
+                    : start(preparedOptions);
                 },
                 target.config.cacheCapabilities?.retentionMode,
               ),

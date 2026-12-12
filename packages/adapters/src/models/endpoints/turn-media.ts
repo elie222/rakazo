@@ -3,6 +3,9 @@ import type { AgentRunRequest, ModelBilling } from "@rakazo/adapter-kit";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { isRecord } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { openLocalVideo } from "./local-video.js";
+import type { StartStream } from "./video-reads.js";
+import { streamVideoReads, videoReads } from "./video-reads.js";
 
 const audio = ["audio/mpeg", "audio/wav"];
 const geminiMedia = [...audio, "audio/ogg", "video/mp4", "video/quicktime", "video/3gpp"];
@@ -28,12 +31,24 @@ export function withTurnMedia(
   if (!prompt || (!responses && !gemini)) return undefined;
 
   // Stateless tool continuations replay the same parts, without reading the files again.
-  const encode = async () => {
-    const files = await load(responses ? (upload ? [...audio, "video/mp4"] : audio) : geminiMedia);
+  let local: ReturnType<typeof videoReads> | undefined;
+  const encode = async (signal?: AbortSignal) => {
+    const files = await load(responses ? [...audio, "video/mp4"] : geminiMedia);
     const parts: Record<string, unknown>[] = [];
     for (const { mimeType, data } of files) {
       if (responses && mimeType === "video/mp4") {
-        const id = await upload?.(data).catch(() => {
+        if (files.filter((file) => file.mimeType === "video/mp4").length !== 1) continue;
+        if (!upload) {
+          try {
+            local = videoReads(await openLocalVideo(data, signal));
+            parts.push(local.reference);
+          } catch {
+            signal?.throwIfAborted();
+            getLogger().warn("Local video unavailable; keeping the original attachment");
+          }
+          continue;
+        }
+        const id = await upload(data).catch(() => {
           getLogger().warn("Video upload interrupted; keeping the original attachment");
           return undefined;
         });
@@ -50,44 +65,63 @@ export function withTurnMedia(
     return parts;
   };
   let encoded: ReturnType<typeof encode> | undefined;
-  return (options: SimpleStreamOptions): SimpleStreamOptions => ({
-    ...options,
-    async onPayload(payload, requestedModel) {
-      const replacement = await options.onPayload?.(payload, requestedModel);
-      const body = replacement ?? payload;
-      if (!isRecord(body)) return replacement;
-      const messages = responses ? body.input : body.contents;
-      if (!Array.isArray(messages)) return replacement;
-      // Tool output and steering can also have role=user. Never guess from position.
-      const key = responses ? "content" : "parts";
-      const matches = messages.filter(
-        (item) =>
-          isRecord(item) &&
-          item.role === "user" &&
-          Array.isArray(item[key]) &&
-          item[key].some((part) => isRecord(part) && part.text === prompt),
-      );
-      if (matches.length !== 1) return replacement;
-      encoded ??= encode().catch(() => {
-        getLogger().warn("Turn media unavailable; keeping file attachments");
-        return [];
-      });
-      const parts = await encoded;
-      options.signal?.throwIfAborted();
-      if (!parts.length) return replacement;
-      const video = parts.some((part) => part.type === "input_video_reference");
-      return {
-        ...body,
-        ...(video && {
-          tools: [
-            ...(Array.isArray(body.tools) ? body.tools : []),
-            { type: "video_read", execution: "server" },
-          ],
-        }),
-        [responses ? "input" : "contents"]: messages.map((item) =>
+  return (options: SimpleStreamOptions, start: StartStream) => {
+    let active: typeof local;
+    const wrapped: SimpleStreamOptions = {
+      ...options,
+      async onPayload(payload, requestedModel) {
+        active = undefined;
+        const replacement = await options.onPayload?.(payload, requestedModel);
+        const body = replacement ?? payload;
+        if (!isRecord(body)) return replacement;
+        const messages = responses ? body.input : body.contents;
+        if (!Array.isArray(messages)) return replacement;
+        // Tool output and steering can also have role=user. Never guess from position.
+        const key = responses ? "content" : "parts";
+        const matches = messages.filter(
+          (item) =>
+            isRecord(item) &&
+            item.role === "user" &&
+            Array.isArray(item[key]) &&
+            item[key].some((part) => isRecord(part) && part.text === prompt),
+        );
+        if (matches.length !== 1) return replacement;
+        encoded ??= encode(options.signal).catch(() => {
+          getLogger().warn("Turn media unavailable; keeping file attachments");
+          return [];
+        });
+        const parts = await encoded;
+        options.signal?.throwIfAborted();
+        if (!parts.length) return replacement;
+        const video = parts.some((part) => part.type === "input_video_reference");
+        active = local;
+        const input = messages.map((item) =>
           item === matches[0] ? { ...item, [key]: [...item[key], ...parts] } : item,
-        ),
-      };
-    },
-  });
+        );
+        if (local) input.splice(messages.indexOf(matches[0]) + 1, 0, ...local.replay);
+        return {
+          ...body,
+          ...(local && {
+            store: false,
+            previous_response_id: undefined,
+            parallel_tool_calls: false,
+            include: [
+              ...new Set([
+                ...(Array.isArray(body.include) ? body.include : []),
+                "reasoning.encrypted_content",
+              ]),
+            ],
+          }),
+          ...(video && {
+            tools: [
+              ...(Array.isArray(body.tools) ? body.tools : []),
+              { type: "video_read", execution: local ? "client" : "server" },
+            ],
+          }),
+          [responses ? "input" : "contents"]: input,
+        };
+      },
+    };
+    return responses && !upload ? streamVideoReads(wrapped, start, () => active) : start(wrapped);
+  };
 }
