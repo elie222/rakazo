@@ -311,7 +311,10 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
             where: { id: owner.userId, members: { some: ownerRole } },
             select: { email: true, name: true, locale: true, homeNoticeRetryAfter: true },
           });
-          if (!user || (user.homeNoticeRetryAfter && user.homeNoticeRetryAfter > new Date()))
+          if (
+            !user ||
+            (user.homeNoticeRetryAfter && user.homeNoticeRetryAfter > (await databaseNow(prisma)))
+          )
             return;
           const message = await homeDeletionEmail(
             user,
@@ -325,12 +328,11 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
             await deps.email.send(message);
           } catch (error) {
             if (error instanceof EmailRecipientRejectedError) {
-              const homeNoticeRetryAfter = addDays(new Date(), 1);
               await underLease(async (tx) => {
                 await assertLeaseHeld(tx, recipient);
                 await tx.user.updateMany({
                   where: { id: owner.userId, email: user.email },
-                  data: { homeNoticeRetryAfter },
+                  data: { homeNoticeRetryAfter: addDays(await databaseNow(tx), 1) },
                 });
               });
             }
@@ -478,6 +480,12 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
   if (removedHomeKey) {
     getLogger().info("home.retention.deleted", { "computer.id": computerId });
   }
+}
+
+// A different API host may check the retry deadline than the one that recorded the rejection.
+async function databaseNow(db: Db) {
+  const [{ now }] = await db.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"`;
+  return now;
 }
 
 function addDays(date: Date, days: number) {

@@ -10,7 +10,7 @@ import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
 import { asSystem, ContentKeyRing, createDb, LocalKeyProvider, withLease } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryObjectStorage } from "../../../../packages/adapters/src/storage/object-storage.test-support.js";
-import { homeRetentionSweep } from "./home-retention.js";
+import { deletionDates, homeRetentionSweep } from "./home-retention.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -357,27 +357,41 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     expect(await objects()).toHaveLength(1);
   });
 
-  it("retries a refused address daily and gives the full warning period after delivery", async () => {
+  const advanceRetryByOneDay = () =>
+    system.$executeRaw`UPDATE "user" SET "homeNoticeRetryAfter" = "homeNoticeRetryAfter" - interval '24 hours' WHERE id = ${id}`;
+
+  it("uses database time for retries and starts the full warning period at delivery", async () => {
     const refused = new EmailRecipientRejectedError("Recipient refused");
-    const rejectedAt = now + 1_000;
-    vi.spyOn(email, "send").mockImplementationOnce(async () => {
-      vi.setSystemTime(rejectedAt);
-      throw refused;
-    });
+    vi.spyOn(email, "send").mockRejectedValueOnce(refused);
+    travel(-1);
+    const [{ before }] = await system.$queryRaw<
+      [{ before: Date }]
+    >`SELECT clock_timestamp() AS "before"`;
     await sweep();
     expect(errors).toEqual([refused]);
+    const owner = await system.user.findUniqueOrThrow({
+      where: { id },
+      select: { homeNoticeRetryAfter: true },
+    });
+    expect(owner.homeNoticeRetryAfter?.getTime()).toBeGreaterThanOrEqual(before.getTime() + DAY);
+
     const extra = `${id}-later`;
     await addUnusedComputers([extra]);
-    vi.setSystemTime(rejectedAt + DAY - 1);
+    // Even a sweep on a host whose clock is ahead must respect the database deadline.
+    travel(3);
     await sweep();
     expect(sent()).toHaveLength(0);
-    now = rejectedAt;
-    travel(1);
+    await advanceRetryByOneDay();
     await sweep();
     expect(sent()).toHaveLength(1);
+    const warnedAt = new Date(now);
     expect(
       await system.homeDeletionNotice.count({
-        where: { computerId: { in: [id, extra] }, warnedAt: { not: null } },
+        where: {
+          computerId: { in: [id, extra] },
+          warnedAt,
+          deleteAfter: deletionDates(warnedAt).deleteAfter,
+        },
       }),
     ).toBe(2);
     expect(await objects()).toHaveLength(1);
@@ -417,7 +431,7 @@ describePostgres("saved home retention (PostgreSQL)", () => {
       await sweep();
       expect(errors).toEqual([refused]);
       expect(send).toHaveBeenCalledTimes(1);
-      travel(1);
+      await advanceRetryByOneDay();
       await sweep();
       expect(sent()).toHaveLength(2);
     } finally {
