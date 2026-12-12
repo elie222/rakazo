@@ -75,6 +75,8 @@ export function LiveCallSettings({
           : current,
       ),
   });
+  if (supported && status?.conversationModel && !connection)
+    return <Text style={styles.note}>{t`Update your server to use Live calls in this app.`}</Text>;
   if (
     !supported ||
     !status?.conversationModel ||

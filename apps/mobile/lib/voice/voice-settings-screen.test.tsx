@@ -521,6 +521,23 @@ it("offers deployment-funded Live calls without adding a personal voice credenti
   expect(await loadLiveCallChoice("https://app.example.test")).toBeNull();
 });
 
+it("explains why an older Live server cannot enable calls without asking for personal credentials", async () => {
+  mocks.liveAvailable = true;
+  mocks.rpc = async (method) => {
+    if (method === "voice/status")
+      return {
+        configured: true,
+        ready: true,
+        provider: "openai",
+        conversationModel: "fixture-live",
+      };
+    return [];
+  };
+  await render();
+  expect(toggle("Live calls on this device")).toBeNull();
+  expect(container.textContent).toContain("Update your server to use Live calls in this app.");
+});
+
 it("hides Live calls when the native build lacks WebRTC audio support", async () => {
   mocks.rpc = async (method) => {
     if (method === "voice/status")

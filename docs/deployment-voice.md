@@ -169,7 +169,10 @@ and [the earlier GPT-Live integration](https://github.com/elie222/rakazo/pull/33
 An iOS build containing the native WebRTC dependency offers the same **Live calls on this device**
 switch in Voice settings. It uses the server's effective voice connection, including deployment
 credentials, and asks for microphone access and data-sharing consent before opening audio.
-Choose a provider voice to use Live calls. The **This device** choice uses local speech.
+Deployment credentials work without adding a personal provider. The **This device** choice
+uses local speech and hides the Live switch. The server must also run the current Live
+integration; an older prototype may support web calls without the connection identifier
+needed for the iOS opt-in.
 
 The iOS client exchanges its SDP through the authenticated server stream. Delegated work,
 approvals, transcript persistence and accounting run through the server integration described
