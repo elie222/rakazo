@@ -178,7 +178,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     chatConnections,
     voiceStatus,
   } = useShellStatus(queries, Boolean(session.data?.user));
-  const { call, callBot, voiceCallFor, deviceVoice } = useBotCall({
+  const { call, callBot, voiceCallFor, voice } = useBotCall({
     phoneCallsEnabled: Boolean(bootstrapMe?.phoneCallsEnabled),
     voiceStatus,
     openVoiceSettings: () => openSettings("voice"),
@@ -843,7 +843,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       <PageViewHost />
       <CallCard onSettings={() => openSettings("voice")} />
       <IncomingCall
-        deviceVoice={deviceVoice}
+        {...voice}
         bots={bootstrapMe?.phoneCallsEnabled ? bots : []}
         transcribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
         onAnswered={(botId) => navigate(`/app/${botId}`)}

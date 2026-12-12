@@ -21,14 +21,15 @@ export function localVoice(voices: SpeechSynthesisVoice[], language: string) {
 }
 
 /** Some browsers populate the voice list only after the first getVoices call. */
-export function useDeviceCallVoice(status: VoiceStatus | null | undefined) {
+export function useCallVoice(status: VoiceStatus | null | undefined) {
   const automatic = callAutoLanguage.use();
+  const canListen = Boolean(status?.transcribe || (!automatic && webSpeechAvailable()));
   const language =
     status?.configured === false &&
     !status.ready &&
     !automatic &&
     typeof SpeechSynthesisUtterance !== "undefined" &&
-    webSpeechAvailable()
+    canListen
       ? recognitionLanguage()
       : undefined;
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -39,7 +40,8 @@ export function useDeviceCallVoice(status: VoiceStatus | null | undefined) {
   useEffect(() => {
     if (engine) setVoices(engine.getVoices());
   }, [engine]);
-  return language ? localVoice(voices, language) : undefined;
+  const deviceVoice = language ? localVoice(voices, language) : undefined;
+  return { deviceVoice, ready: canListen && Boolean(status?.ready || deviceVoice) };
 }
 
 export function speakOnDevice(text: string, voice: SpeechSynthesisVoice, signal: AbortSignal) {

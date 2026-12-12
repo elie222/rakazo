@@ -261,7 +261,7 @@ it.each([
     const container = document.createElement("div");
     const root = createRoot(container);
     try {
-      act(() => root.render(<IncomingCall bots={[bot]} onAnswered={() => undefined} />));
+      act(() => root.render(<IncomingCall ready bots={[bot]} onAnswered={() => undefined} />));
       act(() =>
         [...container.querySelectorAll("button")]
           .find((button) => button.textContent === "Answer")!

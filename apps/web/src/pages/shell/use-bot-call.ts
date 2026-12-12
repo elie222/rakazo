@@ -1,6 +1,6 @@
 import type { Bot, VoiceStatus } from "@rakazo/contracts";
 import { setCallMinimized, startCall, useCallSession } from "../../lib/calls/call-session";
-import { useDeviceCallVoice } from "../../lib/calls/device-voice";
+import { useCallVoice } from "../../lib/calls/device-voice";
 
 /** The call in progress, and calling a bot from the chat. */
 export function useBotCall({
@@ -13,11 +13,10 @@ export function useBotCall({
   openVoiceSettings: () => void;
 }) {
   const call = useCallSession();
-  const deviceVoice = useDeviceCallVoice(phoneCallsEnabled ? voiceStatus : null);
-  const ready = Boolean(voiceStatus?.ready || deviceVoice);
+  const voice = useCallVoice(phoneCallsEnabled ? voiceStatus : null);
   function callBot(bot: Bot) {
     if (!phoneCallsEnabled) return;
-    if (!ready) {
+    if (!voice.ready) {
       openVoiceSettings();
       return;
     }
@@ -26,7 +25,7 @@ export function useBotCall({
       botName: bot.name,
       botColor: bot.color,
       botAvatarSet: bot.avatarSet,
-      deviceVoice,
+      deviceVoice: voice.deviceVoice,
       transcribe: Boolean(voiceStatus?.transcribe),
       threadId: bot.threadId,
     });
@@ -34,10 +33,10 @@ export function useBotCall({
   function voiceCallFor(bot: Bot | undefined) {
     if (!phoneCallsEnabled || !bot || (call && call.botId !== bot.id)) return undefined;
     return {
-      ready,
+      ready: voice.ready,
       active: Boolean(call),
       open: () => (call ? setCallMinimized(false) : callBot(bot)),
     };
   }
-  return { call, callBot, voiceCallFor, deviceVoice };
+  return { call, callBot, voiceCallFor, voice };
 }
