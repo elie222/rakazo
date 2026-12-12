@@ -316,28 +316,45 @@ export async function* mergeStreams<T extends unknown[]>(
   ...sources: { [K in keyof T]: AsyncGenerator<T[K]> }
 ): AsyncGenerator<T[number]> {
   const streams: AsyncGenerator<T[number]>[] = sources;
-  const reads = new Map<number, Promise<{ index: number; result: IteratorResult<T[number]> }>>();
-  const read = (index: number, stream: AsyncGenerator<T[number]>) => {
-    const pending = stream.next().then((result) => ({ index, result }));
-    // Raced on the next loop; this only keeps a rejection while the consumer is paused handled.
-    pending.catch(() => {});
-    // Re-adding moves this stream behind the others, so a busy one cannot starve the rest.
-    reads.delete(index);
-    reads.set(index, pending);
-  };
-  for (const [index, stream] of streams.entries()) read(index, stream);
+  type Read =
+    | { stream: AsyncGenerator<T[number]>; result: IteratorResult<T[number]> }
+    | { error: unknown };
+  // Racing the same idle read repeatedly retains every winning frame until that read settles.
+  const ready: Read[] = [];
+  let wake: (() => void) | undefined;
+  let remaining = streams.length;
+  function publish(read: Read) {
+    if (!remaining) return;
+    ready.push(read);
+    wake?.();
+  }
+  function read(stream: AsyncGenerator<T[number]>) {
+    void stream.next().then(
+      (result) => publish({ stream, result }),
+      (error: unknown) => publish({ error }),
+    );
+  }
   try {
-    while (reads.size > 0) {
-      const { index, result } = await Promise.race(reads.values());
-      if (result.done) {
-        reads.delete(index);
+    for (const stream of streams) read(stream);
+    while (remaining > 0) {
+      if (!ready.length) {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+        wake = undefined;
+      }
+      const next = ready.shift()!;
+      if ("error" in next) throw next.error;
+      if (next.result.done) {
+        remaining--;
         continue;
       }
-      read(index, streams[index]!);
-      yield result.value;
+      read(next.stream);
+      yield next.result.value;
     }
   } finally {
-    for (const pending of reads.values()) pending.catch(() => {});
+    remaining = 0;
+    ready.length = 0;
     for (const stream of streams) void stream.return(undefined).catch(() => {});
   }
 }

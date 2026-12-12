@@ -12,6 +12,7 @@ export async function openBrowserAuth(
     signal: AbortSignal;
     openExternal: (url: string) => Promise<unknown>;
     onCallback: (callback: RakazoDesktopOAuthCallback) => void;
+    onRefusal?: (state: string) => void;
     onClose?: () => void;
   },
 ): Promise<void> {
@@ -86,6 +87,7 @@ export async function openBrowserAuth(
           if (ours && mcpLoopbackRefusalFrom(target.href)) {
             consumed = true;
             response.end(t("You can close this tab and return to Rakazo."), close);
+            options.onRefusal?.(state);
             return;
           }
           if (

@@ -1,11 +1,13 @@
 import type { App, BrowserWindow } from "electron";
 import { desktop } from "../desktop-state.js";
-import type { ParsedDeepLink, ParsedSsoLink } from "./deep-link.js";
+import type { ParsedDeepLink, ParsedMcpOAuthLink, ParsedSsoLink } from "./deep-link.js";
 import {
   extractDeepLinkFromArgv,
+  extractMcpOAuthLinkFromArgv,
   extractSsoLinkFromArgv,
   navigateWindowToDeepLink,
   parseDeepLink,
+  parseMcpOAuthLink,
   parseSsoLink,
 } from "./deep-link.js";
 
@@ -32,12 +34,15 @@ export function registerDeepLinkHandlers(
     isOpening,
     reopen,
     onSsoLink,
+    onMcpOAuthLink,
   }: {
     initialArgv: readonly string[];
     isOpening: () => boolean;
     reopen: () => void;
     /** A sign-in the browser finished. Only an attempt already waiting for it takes it. */
     onSsoLink: (link: ParsedSsoLink) => void;
+    /** An MCP OAuth sign-in the browser finished. Only an attempt already waiting for it takes it. */
+    onMcpOAuthLink?: (link: ParsedMcpOAuthLink) => void;
   },
 ) {
   let pending = extractDeepLinkFromArgv(initialArgv);
@@ -48,6 +53,12 @@ export function registerDeepLinkHandlers(
     if (desktop.quitting) return;
     revealWindow();
     onSsoLink(link);
+  }
+
+  function returnMcpOAuth(link: ParsedMcpOAuthLink) {
+    if (desktop.quitting) return;
+    revealWindow();
+    onMcpOAuthLink?.(link);
   }
 
   function applyPending() {
@@ -77,13 +88,23 @@ export function registerDeepLinkHandlers(
   app.on("second-instance", (_event, argv) => {
     const sso = extractSsoLinkFromArgv(argv);
     if (sso !== null) returnSso(sso);
-    else receive(extractDeepLinkFromArgv(argv));
+    else {
+      const mcpOAuth = extractMcpOAuthLinkFromArgv(argv);
+      if (mcpOAuth !== null) returnMcpOAuth(mcpOAuth);
+      else receive(extractDeepLinkFromArgv(argv));
+    }
   });
   app.on("open-url", (event, url) => {
     const sso = parseSsoLink(url);
     if (sso !== null) {
       event.preventDefault();
       returnSso(sso);
+      return;
+    }
+    const mcpOAuth = parseMcpOAuthLink(url);
+    if (mcpOAuth !== null) {
+      event.preventDefault();
+      returnMcpOAuth(mcpOAuth);
       return;
     }
     const link = parseDeepLink(url);

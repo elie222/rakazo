@@ -241,8 +241,16 @@ export interface RakazoDesktop {
     /** Empties that jar, cache included, so the next sign-in looks like a first visit. */
     clear: (serverId: string) => Promise<void>;
     /**
-     * Codes captured from that browser's redirect to the app callback, which has
-     * no app session of its own. Returns an unsubscribe function.
+     * Opens the MCP sign-in in the user's default browser, returning via `rakazo://mcp-oauth`
+     * or a temporary loopback listener. Absent where `rakazo://` links do not return to this
+     * app or on older desktop releases, which sign in through an in-app popup.
+     */
+    open?: (serverId: string, authorizationUrl: string, sessionId: string) => Promise<void>;
+    /** Ends an in-flight system-browser MCP sign-in attempt. */
+    cancel?: (sessionId: string) => Promise<void>;
+    /**
+     * Codes captured from the system browser or a legacy per-server popup.
+     * Returns an unsubscribe function.
      */
     onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => () => void;
   };

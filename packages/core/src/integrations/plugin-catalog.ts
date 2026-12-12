@@ -370,6 +370,38 @@ export function filterPluginBrands(
 /** Curated skill packs recommended by default in Skills. */
 export const CURATED_SKILL_PACKS: readonly PluginMarketplaceEntry[] = [
   {
+    id: "rakazo:find-skills",
+    name: "find-skills",
+    displayName: "Find Skills",
+    description: "Search skills.sh to find reusable skills for a task, or create a custom one.",
+    keywords: ["skills", "skills.sh", "discover", "search", "find", "marketplace"],
+    category: "productivity",
+    logo: null,
+    homepage: "https://skills.sh",
+    domains: ["skills.sh"],
+    registry: "Rakazo",
+    source: "rakazo://skills/find-skills",
+    installedSource: "rakazo://skills/find-skills",
+    hasConnector: false,
+    skillCount: 1,
+  },
+  {
+    id: "rakazo:find-a-domain",
+    name: "find-a-domain",
+    displayName: "Find a Domain",
+    description: "Search available domains and compare registration and renewal prices.",
+    keywords: ["domain", "domains", "dns", "registrar", "naming", "vercel", "website"],
+    category: "ops",
+    logo: null,
+    homepage: "https://vercel.com/domains",
+    domains: ["vercel.com"],
+    registry: "Rakazo",
+    source: "rakazo://skills/find-a-domain",
+    installedSource: "rakazo://skills/find-a-domain",
+    hasConnector: false,
+    skillCount: 1,
+  },
+  {
     id: "rakazo:last30days",
     name: "last30days",
     displayName: "last30days",
@@ -417,8 +449,9 @@ export function sortOwnSkills<T extends { source: string }>(skills: readonly T[]
 
 const SKILL_DIRECTORY_QUERY_MIN = 2;
 const SKILL_DIRECTORY_QUERY_MAX = 100;
+export const SKILL_DIRECTORY_DEBOUNCE_MS = 300;
 
-/** Shared query gating for opt-in skills.sh directory search on web and mobile. */
+/** Shared query gating for debounced skills.sh directory search on web and mobile. */
 export function skillDirectoryQuery(value: string, requestedTerm: string) {
   const term = value.trim();
   const eligible =

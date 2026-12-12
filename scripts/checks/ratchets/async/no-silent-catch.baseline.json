@@ -10,7 +10,7 @@
   "apps/api/src/messaging/messaging-runtime.ts": 1,
   "apps/api/src/routes/computer.ts": 2,
   "apps/api/src/routes/connections.ts": 1,
-  "apps/api/src/routes/shared.ts": 4,
+  "apps/api/src/routes/shared.ts": 2,
   "apps/api/src/routes/threads.ts": 2,
   "apps/api/src/telemetry/monitoring.ts": 1,
   "apps/api/src/threads/thread-image-admission.ts": 1,
