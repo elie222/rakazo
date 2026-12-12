@@ -15,7 +15,6 @@ import { getLogger } from "@rakazo/logging";
 import { toStringRecord } from "../memory/memory-provider-factory.js";
 import { persistMessageInTransaction, runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
-import { resolveCanonicalMcpEndpoint } from "./mcp-canonical-endpoint.js";
 import { removeMcpServersInTransaction } from "./mcp-server-removal.js";
 import { assertNoMcpEndpointCredential, assertSafeRemoteUrl } from "./remote-mcp.js";
 
@@ -176,15 +175,7 @@ export async function addMcpServerFromTool(
     if (error instanceof ToolNotAllowedError) return { error: error.message };
     throw error;
   }
-  const endpoint =
-    deps.secretHttp?.resolveHostname && !deps.secretHttp.fetch
-      ? parsed.endpoint
-      : await resolveCanonicalMcpEndpoint(parsed.endpoint, {
-          fetch: deps.secretHttp?.fetch,
-          resolveHostname: deps.secretHttp?.resolveHostname,
-          allowPrivateEndpoint: deps.mcpAllowPrivateEndpoint === true,
-        });
-  const shared = await organizationServerAt(deps.prisma, run, endpoint);
+  const shared = await organizationServerAt(deps.prisma, run, parsed.endpoint);
   if (shared)
     return { error: `Your organization already added this MCP server as "${shared.name}".` };
   const credentialBlob = buildMcpCredentialBlob(parsed);
@@ -224,7 +215,7 @@ export async function addMcpServerFromTool(
           name: parsed.name,
           description: parsed.description,
           transport: parsed.transport,
-          endpoint,
+          endpoint: parsed.endpoint,
           headers: Object.fromEntries(Object.keys(parsed.headers).map((key) => [key, true])),
           secretId: storedCredential?.id,
           enabled: true,
@@ -238,7 +229,7 @@ export async function addMcpServerFromTool(
           name: server.name,
           serverId: server.id,
           transport: parsed.transport,
-          endpoint,
+          endpoint: parsed.endpoint,
           needsOAuth: oauthLikely,
           status: "pending",
         },

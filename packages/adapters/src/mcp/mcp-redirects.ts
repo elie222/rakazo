@@ -8,7 +8,7 @@ const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]
 export interface SafeRedirectOptions {
   maxRedirects?: number;
   /** Called on each redirect target before it is fetched; throwing refuses the hop. */
-  validateTarget?: (nextUrl: URL, currentUrl: URL) => void;
+  validateTarget?: (nextUrl: URL) => void;
 }
 
 interface SafeRedirectRequest {
@@ -124,7 +124,7 @@ export async function sendWithSafeRedirects(
       headers: new Headers(currentInit.headers),
       body: currentInit.body,
     });
-    redirectPolicy.validateTarget?.(next.url, url);
+    redirectPolicy.validateTarget?.(next.url);
     currentTarget = next.url.href;
     currentInit = {
       ...currentInit,

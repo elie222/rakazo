@@ -15,7 +15,6 @@ import {
   mcpStdioRefusal,
   recordMcpServerHealth,
   removeMcpServersInTransaction,
-  resolveCanonicalMcpEndpoint,
 } from "@rakazo/adapters";
 import type { Actor, McpServer, McpServerConfigInput, SpaceAvailability } from "@rakazo/contracts";
 import {
@@ -236,24 +235,6 @@ export async function assertMcpRemoteEndpoint(
   assertNoMcpEndpointCredential(endpoint);
 }
 
-/**
- * Resolve canonical apex <-> www or trailing-slash redirects before saving an MCP endpoint.
- * Skips live probing when a test injects DNS resolution without a fetch implementation.
- */
-async function canonicalizeMcpRemoteEndpoint(
-  endpoint: string,
-  deps: Pick<RouterDeps, "remoteConnectors" | "env">,
-): Promise<string> {
-  if (deps.remoteConnectors?.resolveHostname && !deps.remoteConnectors.fetch) {
-    return endpoint;
-  }
-  return resolveCanonicalMcpEndpoint(endpoint, {
-    fetch: deps.remoteConnectors?.fetch,
-    resolveHostname: deps.remoteConnectors?.resolveHostname,
-    allowPrivateEndpoint: mayUsePrivateEndpoint(deps),
-  });
-}
-
 /** A stdio server gets its OAuth grant through `{{oauth.*}}` references in env
  * values and credential file templates, so they must name real fields and the
  * server must have a client to run the flow. A key is either a value or a file path. */
@@ -444,12 +425,8 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     void probeMcpServer(row, actor, { oauth });
     return display;
   };
-  const canonicalEndpoints = new WeakMap<McpServerConfigInput, string>();
   const prepareMcpServer = async (actor: Actor, input: McpServerConfigInput) => {
     await assertMcpRemoteEndpoint("endpoint" in input ? input.endpoint : null, deps);
-    if ("endpoint" in input) {
-      canonicalEndpoints.set(input, await canonicalizeMcpRemoteEndpoint(input.endpoint, deps));
-    }
     if (input.transport === "stdio") {
       await assertMcpStdioCommand(input.command, actor, deps);
       assertMcpOAuthTemplates(input.env, input.files ?? {}, Boolean(input.oauthClient));
@@ -483,11 +460,9 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     const sharedSecret = Boolean(
       availability && (availability.allSpaces || availability.spaceIds.length > 1),
     );
-    const resolvedEndpoint =
-      "endpoint" in input ? (canonicalEndpoints.get(input) ?? input.endpoint) : null;
     // An import keeps the agent's own copy; what a member adds by hand uses the organization's.
-    if ((organizationId || availability) && resolvedEndpoint)
-      await assertNotInOrganization(tx, actor, resolvedEndpoint);
+    if ((organizationId || availability) && "endpoint" in input)
+      await assertNotInOrganization(tx, actor, input.endpoint);
     if (availability)
       await assertNameFreeWhereAvailable(tx, "mcpServer", actor, input.slug, availability);
     if (stored) {
@@ -516,7 +491,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
         name: input.name,
         description: input.description,
         transport: input.transport,
-        endpoint: resolvedEndpoint,
+        endpoint: "endpoint" in input ? input.endpoint : null,
         command: "command" in input ? input.command : null,
         hasArgs: "args" in input && input.args.length > 0,
         env: ("env" in input
