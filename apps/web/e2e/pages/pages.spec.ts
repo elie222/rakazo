@@ -598,17 +598,21 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
     pageFrame(page, title).getByRole("heading", { name: "Test dashboard", level: 1 }),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "page-full-screen");
-  // Opening lands on Close, and Tab reaches the title, Download PDF, Install app and Share before
-  // anything in the page.
+  // Opening lands on Close, and Tab reaches the title, Download PDF, Install as app, Pin to
+  // sidebar, Share and Comments before anything in the page.
   await expect(view.getByRole("button", { name: "Close page" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: title })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: "Download PDF" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(view.getByRole("button", { name: "Install app" })).toBeFocused();
+  await expect(view.getByRole("button", { name: "Install as app" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(view.getByRole("button", { name: "Pin to sidebar" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: "Share" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(view.getByRole("button", { name: "Comments" })).toBeFocused();
 
   // Download PDF opens the print dialog, and on paper only the page shows: no controls, no
   // composer, no chat behind it, and the page at its full height drawn light on a dark app.
@@ -1546,7 +1550,6 @@ test("specific people review a version and lose access when removed", async ({
     await shareButton.click();
     await expect(share).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`[?&]page=${pageId}`));
-    await page.getByRole("button", { name: "Review page" }).click();
     await page.getByRole("button", { name: "Comments", exact: true }).click();
     await expect(page.getByText("Add the rollout date.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Comment actions" }).click();
@@ -1554,7 +1557,7 @@ test("specific people review a version and lose access when removed", async ({
     await expect(reviewer.getByText("Resolved", { exact: true })).toBeVisible();
     await reviewerActions.click();
     await expect(reviewer.getByRole("menuitem", { name: "Reopen", exact: true })).toBeVisible();
-    await page.goBack();
+    await page.getByRole("button", { name: "Comments", exact: true }).click();
     await shareButton.click();
     await share.getByRole("button", { name: `Remove access for ${reviewerEmail}` }).click();
     const unavailable = reviewer.getByRole("alert").filter({

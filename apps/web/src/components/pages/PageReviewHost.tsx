@@ -24,6 +24,7 @@ import { useMedia, usePageDocument, useReviewedPageContent } from "../../lib/pag
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorCode, errorText } from "../../lib/query/user-error";
+import { IconTooltip } from "../IconTooltip";
 import { PageNotice } from "./PageNotice";
 import { PageReviewComments } from "./PageReviewComments";
 import { PageView } from "./PageView";
@@ -49,20 +50,38 @@ export default function PageReviewHost() {
     else void navigate(pageId ? "/review" : "/app", { replace: true });
   };
   return pageId ? (
-    <ReviewPage key={pageId} pageId={pageId} onClose={onClose} />
+    <ReviewPage
+      key={pageId}
+      pageId={pageId}
+      initialRevision={state?.revision}
+      initialDraftId={state?.draftId}
+      onClose={onClose}
+    />
   ) : (
     <SharedPages onClose={onClose} />
   );
 }
 
-function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }) {
+function ReviewPage({
+  pageId,
+  initialRevision,
+  initialDraftId,
+  onClose,
+}: {
+  pageId: string;
+  initialRevision?: { version: number; anchor: PageSectionAnchor };
+  initialDraftId?: string;
+  onClose: () => void;
+}) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const compact = useMedia("(pointer: coarse)");
-  const [revision, setRevision] = useState<{ version: number; anchor: PageSectionAnchor }>();
+  const [revision, setRevision] = useState<
+    { version: number; anchor: PageSectionAnchor } | undefined
+  >(initialRevision);
   const version = revision?.version;
   const [commentsOpen, setCommentsOpen] = useState(false);
-  const [draftId, setDraftId] = useState<string>();
+  const [draftId, setDraftId] = useState<string | undefined>(initialDraftId);
   const [anchors, setAnchors] = useState<PageReviewSections>();
   const read = queries.pageReviews.get.queryOptions({ input: { pageId, version } });
   const review = useQuery({ ...read, refetchOnMount: "always", refetchOnWindowFocus: "always" });
@@ -122,7 +141,8 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
           draftId ? (
             <>
               <Button
-                variant="ghost"
+                variant="floating"
+                size="lg"
                 onClick={() => {
                   setDraftId(undefined);
                   setCommentsOpen(true);
@@ -131,7 +151,12 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
               >
                 <Trans>Back to comments</Trans>
               </Button>
-              <Button onClick={() => publish.run(draftId)} disabled={publish.pending || !shown}>
+              <Button
+                size="lg"
+                className="rounded-full"
+                onClick={() => publish.run(draftId)}
+                disabled={publish.pending || !shown}
+              >
                 <Trans>Publish revision</Trans>
               </Button>
             </>
@@ -204,17 +229,19 @@ function ReviewControls({
   return (
     <>
       {page.version !== page.currentVersion ? (
-        <Button variant="outline" onClick={() => onVersion()}>
+        <Button variant="floating" size="lg" onClick={() => onVersion()}>
           <Trans>Back to latest</Trans>
         </Button>
       ) : null}
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          aria-label={t`Comments`}
-          render={<Button variant="outline" size="icon-lg" className="rounded-full" />}
-        >
-          <MessageSquare className="size-4" />
-        </PopoverTrigger>
+        <IconTooltip label={t`Comments`}>
+          <PopoverTrigger
+            aria-label={t`Comments`}
+            render={<Button variant="floating" size="icon-lg" />}
+          >
+            <MessageSquare className="size-4" strokeWidth={1.75} />
+          </PopoverTrigger>
+        </IconTooltip>
         <PopoverContent
           align="end"
           className="max-h-[75dvh] w-[390px] max-w-[calc(100vw-24px)] overflow-y-auto"
