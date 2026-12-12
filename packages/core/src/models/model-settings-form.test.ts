@@ -407,6 +407,12 @@ describe("modelThinkingLevels", () => {
       modelSettingsFields({ reasoning: false }, undefined, { level: "medium", levels })
         .thinkingLevel,
     ).toBe("high");
+    expect(modelSettingsThinkingLevels(cli, undefined, "gemini-pro-orchestrator")).toEqual(["off"]);
+    const savedOff = {
+      ...cli,
+      modelSettings: { "gemini-4-neon": { thinkingLevel: "off" as const } },
+    };
+    expect(modelDefaultThinkingLevel(savedOff, "gemini-4-neon", levels)).toBe("low");
   });
 });
 

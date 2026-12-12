@@ -256,9 +256,11 @@ export function modelSettingsThinkingLevels(
   entry: Pick<ModelCatalogEntry, "defaultCapabilities" | "thinkingLevels"> | undefined,
   modelId?: string,
 ): ThinkingLevel[] {
-  // A CLI that lists a model's levels cannot turn its thinking off.
-  const listed = modelId ? credential.modelThinkingLevels?.[modelId] : undefined;
-  if (listed) return listed;
+  // A CLI that lists levels offers a model those, as it cannot stop thinking, and only off for a
+  // model it lists none for.
+  if (modelId && credential.modelThinkingLevels) {
+    return credential.modelThinkingLevels[modelId] ?? ["off"];
+  }
   const levels =
     (entry?.defaultCapabilities
       ? entry.defaultCapabilities.thinkingLevels
@@ -286,14 +288,19 @@ export function savedThinkingLevel(
  * `levels` when given, as the runtime does.
  */
 export function modelDefaultThinkingLevel(
-  credential: (SettingsCredential & Pick<ModelCredential, "modelId" | "thinkingLevel">) | undefined,
+  credential:
+    | (SettingsCredential &
+        Pick<ModelCredential, "modelId" | "thinkingLevel" | "modelThinkingLevels">)
+    | undefined,
   modelId: string | null | undefined,
   levels?: readonly ThinkingLevel[],
 ): ThinkingLevel {
   const own = credential && modelId ? credentialModelSettings(credential, modelId) : undefined;
   const level =
     savedThinkingLevel(own?.thinkingLevel, credential, modelId) ?? DEFAULT_THINKING_LEVEL;
-  return (clampCatalogThinkingLevel(level, levels) as ThinkingLevel | null) ?? level;
+  // A CLI's listed model cannot stop thinking, so a saved off runs at its lowest level.
+  const listed = modelId ? credential?.modelThinkingLevels?.[modelId] : undefined;
+  return (clampCatalogThinkingLevel(level, levels) as ThinkingLevel | null) ?? listed?.[0] ?? level;
 }
 
 /**
