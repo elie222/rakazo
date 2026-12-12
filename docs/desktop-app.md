@@ -81,7 +81,12 @@ The app checks for updates and downloads them in the background. When one is rea
 **Install update** button appears at the bottom of the sidebar, or choose **Restart** when asked.
 **Check for Updates…** in the app menu checks now.
 
-## Dictation
+## Calls and dictation
+
+**This computer** enables in-app calls with bots, including incoming calls. Choose **Start voice chat** in a
+bot chat. On Mac, [calls](./voice-and-calls.md#call-a-bot) can use the Mac’s speech recognition
+and installed voices without a voice API key, even when the server runs in Docker. To disable calls, set
+`PHONE_CALLS_ENABLED=false` in the desktop stack’s `.env` and restart the server.
 
 On a Mac, dictation uses the Mac's own speech recognition, so it works without a
 [voice provider](./voice-and-calls.md). If you declined the permission prompt, allow Rakazo under

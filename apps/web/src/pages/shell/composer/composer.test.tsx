@@ -108,6 +108,36 @@ function rerenderComposer(overrides: Partial<ComponentProps<typeof Composer>>) {
   act(() => root?.render(<Composer {...composerProps} />));
 }
 
+it("switches between voice chat and sending text or attachments without hiding dictation", () => {
+  const open = vi.fn();
+  const field = renderComposer(vi.fn(), {
+    phoneCallsEnabled: true,
+    voiceCall: { open, ready: false, active: false },
+  });
+  const call = () => container?.querySelector<HTMLButtonElement>('[data-testid="call-button"]');
+  const send = () => container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
+  expect(send()).toBeNull();
+  act(() => call()?.click());
+  expect(open).toHaveBeenCalledOnce();
+  type(field, "hello");
+  expect(call()).toBeNull();
+  expect(send()?.disabled).toBe(false);
+  expect(container?.querySelector('button[aria-label="Hold to talk"]')).not.toBeNull();
+  type(field, "");
+  expect(call()).toBeTruthy();
+  rerenderComposer({
+    pendingAttachments: [{ id: "file", file: new File(["text"], "note.txt"), threadKey: "bot-1" }],
+  });
+  expect(call()).toBeNull();
+  expect(send()?.disabled).toBe(false);
+  rerenderComposer({ pendingAttachments: [], running: true, sending: true });
+  expect(call()?.disabled).toBe(true);
+  expect(container?.querySelector('button[aria-label="Stop"]')).not.toBeNull();
+  rerenderComposer({ sending: false, voiceCall: undefined });
+  expect(call()).toBeNull();
+  expect(send()?.disabled).toBe(true);
+});
+
 it("colors the send button like the bot's user bubbles", () => {
   renderComposer(async () => true, {
     sendColors: { background: "#9C47E9", foreground: "#FFFFFF" },

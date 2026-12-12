@@ -1,5 +1,6 @@
 import type { Bot, VoiceStatus } from "@rakazo/contracts";
 import { setCallMinimized, startCall, useCallSession } from "../../lib/calls/call-session";
+import { useDeviceCallVoice } from "../../lib/calls/device-voice";
 
 /** The call in progress, and calling a bot from the chat. */
 export function useBotCall({
@@ -12,10 +13,11 @@ export function useBotCall({
   openVoiceSettings: () => void;
 }) {
   const call = useCallSession();
-  /** Calls a bot, or opens voice settings first when no voice is connected. */
+  const deviceVoice = useDeviceCallVoice(phoneCallsEnabled ? voiceStatus : null);
+  const ready = Boolean(voiceStatus?.ready || deviceVoice);
   function callBot(bot: Bot) {
     if (!phoneCallsEnabled) return;
-    if (!voiceStatus?.ready) {
+    if (!ready) {
       openVoiceSettings();
       return;
     }
@@ -24,17 +26,18 @@ export function useBotCall({
       botName: bot.name,
       botColor: bot.color,
       botAvatarSet: bot.avatarSet,
-      transcribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
+      deviceVoice,
+      transcribe: Boolean(voiceStatus?.transcribe),
       threadId: bot.threadId,
     });
   }
-  /** Returns to the call with this bot when there is one, or starts it. */
-  function openCall(bot: Bot) {
-    if (call?.botId === bot.id) {
-      setCallMinimized(false);
-      return;
-    }
-    callBot(bot);
+  function voiceCallFor(bot: Bot | undefined) {
+    if (!phoneCallsEnabled || !bot || (call && call.botId !== bot.id)) return undefined;
+    return {
+      ready,
+      active: Boolean(call),
+      open: () => (call ? setCallMinimized(false) : callBot(bot)),
+    };
   }
-  return { call, callBot, openCall };
+  return { call, callBot, voiceCallFor, deviceVoice };
 }

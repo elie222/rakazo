@@ -1,0 +1,66 @@
+import type { VoiceStatus } from "@rakazo/contracts";
+import { supportedSpeechTag } from "@rakazo/core";
+import { isNoveltyVoice } from "@rakazo/core/voice-assignment";
+import { useEffect, useState } from "react";
+import { useEventListener } from "../use-event-listener";
+import { callAutoLanguage } from "./call-language-preference";
+import { recognitionLanguage, webSpeechAvailable } from "./dictation";
+import { speechRate } from "./speech-rate-preference";
+
+export function localVoice(voices: SpeechSynthesisVoice[], language: string) {
+  const local = voices.filter(
+    (voice) =>
+      voice.localService && !isNoveltyVoice({ identifier: voice.voiceURI, name: voice.name }),
+  );
+  const tag = supportedSpeechTag(
+    language,
+    local.map((voice) => voice.lang),
+  );
+  const candidates = local.filter((voice) => voice.lang === tag);
+  return candidates.find((voice) => voice.default) ?? candidates[0];
+}
+
+/** Some browsers populate the voice list only after the first getVoices call. */
+export function useDeviceCallVoice(status: VoiceStatus | null | undefined) {
+  const automatic = callAutoLanguage.use();
+  const language =
+    status?.configured === false &&
+    !status.ready &&
+    !automatic &&
+    typeof SpeechSynthesisUtterance !== "undefined" &&
+    webSpeechAvailable()
+      ? recognitionLanguage()
+      : undefined;
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const engine = language ? window.speechSynthesis : undefined;
+  useEventListener(engine, "voiceschanged", () => {
+    if (engine) setVoices(engine.getVoices());
+  });
+  useEffect(() => {
+    if (engine) setVoices(engine.getVoices());
+  }, [engine]);
+  return language ? localVoice(voices, language) : undefined;
+}
+
+export function speakOnDevice(text: string, voice: SpeechSynthesisVoice, signal: AbortSignal) {
+  return new Promise<"ended" | "failed" | "stopped">((resolve) => {
+    if (signal.aborted) return resolve("stopped");
+    const speech = new SpeechSynthesisUtterance(text);
+    speech.voice = voice;
+    speech.lang = voice.lang;
+    speech.rate = speechRate.get();
+    const finish = (end: "ended" | "failed" | "stopped") => {
+      signal.removeEventListener("abort", stop);
+      speech.onend = speech.onerror = null;
+      resolve(end);
+    };
+    const stop = () => {
+      finish("stopped");
+      window.speechSynthesis.cancel();
+    };
+    speech.onend = () => finish("ended");
+    speech.onerror = () => finish("failed");
+    signal.addEventListener("abort", stop);
+    window.speechSynthesis.speak(speech);
+  });
+}

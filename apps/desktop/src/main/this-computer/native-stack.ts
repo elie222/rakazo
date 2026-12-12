@@ -17,6 +17,7 @@ import type { StackAliasDeps } from "./local-stack.js";
 import {
   allocateLoopbackPort,
   defaultSleep,
+  desktopServerEnv,
   ensureStackEnv,
   ensureStackToken,
   initialStackState,
@@ -981,10 +982,7 @@ export class NativeStackController extends StackLifecycle {
       SANDBOX_PROVIDER: "local-vm",
       SANDBOX_HOST_URL: this.deps.hostComputer?.url ?? "",
       SANDBOX_HOST_TOKEN: this.deps.hostComputer?.token ?? "",
-      // As on Docker: content stays on this computer, under its own disk encryption.
-      CONTENT_ENCRYPTION: "off",
-      // Only this computer can reach the stack, so its own model and tool servers are fair game.
-      MCP_ALLOW_PRIVATE_ENDPOINT: "true",
+      ...desktopServerEnv(stackEnv),
       BETTER_AUTH_URL: this.currentWebUrl,
       WEB_ORIGIN: this.currentWebUrl,
       API_URL: this.currentWebUrl,

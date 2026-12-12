@@ -35,6 +35,17 @@ export const STACK_OUTPUT_LINES = 20;
 export const STACK_HEALTH_TIMEOUT_MS = 120_000;
 export const COMPOSE_WAIT_TIMEOUT_S = 300;
 
+export function desktopServerEnv(stackEnv: ReadonlyMap<string, string>) {
+  return {
+    PHONE_CALLS_ENABLED: stackEnv.get("PHONE_CALLS_ENABLED") ?? "true",
+    // Content stays on this computer, under its own disk encryption; a lost key
+    // would otherwise lose every conversation. Existing ciphertext still reads.
+    CONTENT_ENCRYPTION: "off",
+    // The owner can use model and tool servers on this computer.
+    MCP_ALLOW_PRIVATE_ENDPOINT: "true",
+  };
+}
+
 export async function readStackWebUrl(dir: string, fallback: string): Promise<string> {
   const raw = await readPrivateFile(path.join(dir, STACK_WEB_URL_FILE), 128);
   const match = raw?.match(/^http:\/\/127\.0\.0\.1:(\d{4,5})$/);
@@ -882,11 +893,7 @@ export class LocalStackController extends StackLifecycle {
         // install root firewall rules on Linux either, so the stack would refuse
         // every computer. This computer is the person's own machine.
         SANDBOX_COMPUTER_EGRESS: "open",
-        // Content stays on this computer, under its own disk encryption; a lost key
-        // would otherwise lose every conversation. Existing ciphertext still reads.
-        CONTENT_ENCRYPTION: "off",
-        // Only this computer can reach the stack, so its own model and tool servers are fair game.
-        MCP_ALLOW_PRIVATE_ENDPOINT: "true",
+        ...desktopServerEnv(this.currentStackEnv),
         ...(this.currentStackToken === null
           ? {}
           : { RAKAZO_DESKTOP_STACK_TOKEN: this.currentStackToken }),

@@ -88,6 +88,7 @@ const callSends = createCallSendTracker();
 /** Bumped when the session ends: a hang-up still queued then would run signed out or as someone else. */
 let sessionEpoch = 0;
 let transcribe: boolean | undefined;
+let deviceVoice: SpeechSynthesisVoice | undefined;
 /** How the microphone that is open, or last was, transcribes. */
 let autoLanguage = false;
 /** The caller's latest choice, taken up the next time the microphone opens. */
@@ -176,6 +177,7 @@ export function startCall(call: {
   botColor?: string;
   botAvatarSet?: BotAvatarSet;
   transcribe?: boolean;
+  deviceVoice?: SpeechSynthesisVoice;
   autoLanguage?: boolean;
   /** The bot called and the user picked up: no ringing, and the bot speaks first. */
   answered?: { callId: string; opening: string };
@@ -196,6 +198,7 @@ export function startCall(call: {
     },
   });
   transcribe = call.transcribe;
+  deviceVoice = call.deviceVoice;
   autoLanguage = call.autoLanguage ?? callAutoLanguage.get();
   chosenAutoLanguage = autoLanguage;
   spokenMemory.clear();
@@ -281,7 +284,7 @@ export function startCall(call: {
     });
     spokenMemory.remember(opening);
     openingPending = true;
-    void speaker.speak(opening, { botId: call.botId, callId }).catch(() => {
+    void speaker.speak(opening, { botId: call.botId, callId, deviceVoice }).catch(() => {
       if (callId !== ringingCallId) return;
       openingPending = false;
       void listen();
@@ -317,6 +320,7 @@ export function endCall(): void {
 
 /** Stops the call on this device only. */
 function dropCall(): void {
+  deviceVoice = undefined;
   pickup?.abort();
   pickup = null;
   openingPending = false;
@@ -547,7 +551,7 @@ function speakFarewell(payload: Record<string, unknown>) {
   awaitingReply = false;
   set({ exchanges: [...state.exchanges, { role: "bot", text: farewell }], heard: "" });
   spokenMemory.remember(farewell);
-  const options = { botId: state.botId, messageId, callId };
+  const options = { botId: state.botId, messageId, callId, deviceVoice };
   void (afterReply ? speaker.queue(farewell, options) : speaker.speak(farewell, options));
 }
 
@@ -817,7 +821,7 @@ function reactToThread() {
             ? t`Say yes or no, or answer in a sentence.`
             : "";
       const said = instruction ? (rest ? thenSay(rest, instruction) : instruction) : rest;
-      const options = { botId, messageId: lastBot.id, callId };
+      const options = { botId, messageId: lastBot.id, callId, deviceVoice };
       // The rest follows the sentences still playing; with nothing left, the turn ends once
       // they have played.
       if (!said) {
@@ -864,7 +868,12 @@ function speakAsWritten(runId: string | null, messages: readonly ThreadMessage[]
   spokenMemory.remember(sentences);
   // Until the reply lands as a message, the live message on screen is what is being read.
   void speaker
-    .queue(sentences, { botId: state.botId, messageId: progressMessageId({ runId }), callId })
+    .queue(sentences, {
+      botId: state.botId,
+      messageId: progressMessageId({ runId }),
+      callId,
+      deviceVoice,
+    })
     .then(() => {
       // A failed clip may have gone unheard: the finished reply is said whole instead.
       if (speaker.state.error) replySpeech.forget(runId);

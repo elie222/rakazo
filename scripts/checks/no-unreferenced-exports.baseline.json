@@ -177,7 +177,6 @@
   "apps/web/src/lib/auth/session-gate.ts:SessionGateInput",
   "apps/web/src/lib/calls/dictation.ts:DictationMode",
   "apps/web/src/lib/calls/dictation.ts:prefersServerDictation",
-  "apps/web/src/lib/calls/dictation.ts:recognitionLanguage",
   "apps/web/src/lib/calls/tts.ts:SpeechSnapshot",
   "apps/web/src/lib/calls/tts.ts:SpeechStatus",
   "apps/web/src/lib/composer/composer-draft.ts:COMPOSER_DRAFT_STORAGE_PREFIX",

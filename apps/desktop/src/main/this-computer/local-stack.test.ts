@@ -523,6 +523,7 @@ describe("LocalStackController", () => {
       expect(call.env.SANDBOX_COMPUTER_EGRESS).toBe("open");
       // The laptop's disk encryption covers content; a lost key must not lose it.
       expect(call.env.CONTENT_ENCRYPTION).toBe("off");
+      expect(call.env.PHONE_CALLS_ENABLED).toBe("true");
       expect(call.env.MCP_ALLOW_PRIVATE_ENDPOINT).toBe("true");
     }
     expect(
@@ -610,6 +611,14 @@ describe("LocalStackController", () => {
       expect((await stat(path.join(stackPath, STACK_ENV_FILE))).mode & 0o777).toBe(0o600);
       expect((await stat(stackPath)).mode & 0o777).toBe(0o700);
     }
+  });
+
+  it("honors an explicit opt-out of in-app calls on this computer", async () => {
+    const dir = path.join(root, "stack");
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, STACK_ENV_FILE), "PHONE_CALLS_ENABLED=false\n");
+    expect((await controller().start()).phase).toBe("ready");
+    expect(calls.find((call) => call.args[7] === "up")?.env.PHONE_CALLS_ENABLED).toBe("false");
   });
 
   it("keeps lifecycle commands off the standalone project despite environment overrides", async () => {

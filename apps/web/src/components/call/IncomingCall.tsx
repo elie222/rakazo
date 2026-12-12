@@ -65,12 +65,14 @@ function startRingtone(): () => void {
  */
 export function IncomingCall({
   bots,
+  deviceVoice,
   transcribe,
   onAnswered,
 }: {
   bots: readonly (Pick<Bot, "id" | "name" | "color" | "avatarSet" | "incomingCall"> & {
     threadId?: string;
   })[];
+  deviceVoice?: SpeechSynthesisVoice;
   transcribe?: boolean;
   onAnswered: (botId: string) => void;
 }) {
@@ -185,6 +187,7 @@ export function IncomingCall({
         botName: bot.name,
         botColor: bot.color,
         botAvatarSet: bot.avatarSet,
+        deviceVoice,
         transcribe,
         autoLanguage: callAutoLanguage.get(),
         answered: { callId: call.callId, opening: answered.opening },
