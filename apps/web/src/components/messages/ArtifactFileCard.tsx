@@ -36,6 +36,7 @@ import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
 import { PdfViewer } from "./PdfViewer";
 import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
+import { TextArtifactPreview } from "./TextArtifactPreview";
 
 type ArtifactFileCardProps = {
   target: ArtifactTarget;
@@ -311,12 +312,7 @@ function FilePreview({
         ) : kind === "pdf" ? (
           <PdfViewer bytes={state.bytes} title={name} />
         ) : state.text !== undefined && kind === "text" ? (
-          <pre
-            data-file-preview-body
-            className="px-8 py-10 font-mono text-body-sm leading-6 whitespace-pre-wrap break-words text-foreground sm:px-12 sm:py-12"
-          >
-            {state.text}
-          </pre>
+          <TextArtifactPreview text={state.text} name={name} />
         ) : state.text !== undefined ? (
           <article
             data-file-preview-body

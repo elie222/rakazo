@@ -80,12 +80,10 @@ export function catalogMcpServers(
   return [...servers.values()];
 }
 
-/** The presets the Add menu offers directly: the featured ones and those whose address the person
- * enters. The rest are a search away. */
-export function addMenuPresets<T extends Pick<McpSourcePreset, "featured" | "url">>(
-  presets: readonly T[],
-): T[] {
-  return presets.filter(({ featured, url }) => featured || !url);
+/** The presets the Add menu offers directly: those whose address the person enters. Fixed-URL
+ * presets are already listed in the main browse view. */
+export function addMenuPresets<T extends { url?: string }>(presets: readonly T[]): T[] {
+  return presets.filter(({ url }) => !url);
 }
 
 /** How a source form signs in to a preset by default. */

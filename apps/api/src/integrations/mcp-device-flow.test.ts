@@ -13,7 +13,7 @@ const key = "test-encryption-key-for-device-flow";
 const githubPreset: DeviceFlowPreset = {
   id: "github",
   name: "GitHub",
-  url: "https://api.githubcopilot.com/mcp/readonly",
+  url: "https://api.githubcopilot.com/mcp/",
   deviceFlow: {
     authorizationEndpoint: "https://github.com/login/device/code",
     tokenEndpoint: "https://github.com/login/oauth/access_token",

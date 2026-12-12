@@ -190,6 +190,8 @@ export const McpSourcePresetSchema = z.object({
   /** Endpoint filled in for the person to keep or change, when `url` is not fixed. */
   defaultUrl: z.string().url().optional(),
   urlPlaceholder: z.string().optional(),
+  /** Short non-obvious setup instruction shown in the connect form (e.g. OAuth permission choice). */
+  connectHint: z.string().optional(),
   /** The server signs the person in itself (OAuth), so no token is asked for. Otherwise
    * the preset connects with a bearer token. */
   signIn: z.boolean().optional(),

@@ -19,7 +19,7 @@ export function ConnectionOwnerPicker({
       value={value}
       choices={[
         { key: "me", label: t`Just me` },
-        { key: "organization", label: organizationName },
+        { key: "organization", label: t`Everyone in ${organizationName} Organization` },
       ]}
       onChange={(key) => onChange(key === "organization" ? "organization" : "me")}
     />

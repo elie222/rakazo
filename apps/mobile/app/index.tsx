@@ -43,6 +43,10 @@ import { CompactRowsContext, SelectedChatContext } from "../components/inbox/inb
 import { createInboxStyles } from "../components/inbox/inbox-styles";
 import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-toolbar";
 import { NativeInboxList } from "../components/inbox/native-inbox-list";
+import {
+  OnboardingChecklist,
+  useOnboardingChecklist,
+} from "../components/inbox/onboarding-checklist";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
 import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
@@ -769,6 +773,11 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     toggleCollapsed,
   });
 
+  const checklist = useOnboardingChecklist({
+    userId,
+    enabled: Boolean(ready && hasSession && !onShareSelect && !creatingFirstBot && billingReady),
+  });
+
   if (!ready) {
     return (
       <View style={[styles.screen, styles.centered]}>
@@ -786,8 +795,12 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const activityView = !onShareSelect && activityMode && Boolean(userId);
   const showActivity = activityView && !showLoadFailure;
   const showPins = !onShareSelect && !activityView && !showLoadFailure && hasPinnedPages;
+  const showChecklist =
+    !onShareSelect && !activityView && !showLoadFailure && !creatingFirstBot && checklist.visible;
   const rows = activityView || showLoadFailure ? [] : listData;
-  const hasListHeader = Boolean(inlineError || spaceRecoveryId || showActivity || showPins);
+  const hasListHeader = Boolean(
+    inlineError || spaceRecoveryId || showActivity || showPins || showChecklist,
+  );
   const listHeader = (
     <>
       {inlineError ? <Text style={styles.error}>{inlineError}</Text> : null}
@@ -802,6 +815,21 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
         </Pressable>
       ) : null}
       {showPins ? <PinnedPagesSection enabled /> : null}
+      {showChecklist ? (
+        <OnboardingChecklist
+          checklist={checklist}
+          onWriteMessage={() => (visible[0] ? openBot(visible[0]) : newBot())}
+          onOpenIntegrations={() => router.push("/integrations")}
+          onOpenRoutines={() => {
+            const first = visible[0];
+            if (!first) return newBot();
+            void openMobileSpace(first.spaceId, () =>
+              router.push({ pathname: "/routines", params: { botId: first.id, name: first.name } }),
+            );
+          }}
+          onCreateBot={() => newBot()}
+        />
+      ) : null}
       {showActivity ? (
         <ActivitySection
           activity={activity}
@@ -849,7 +877,9 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );
-  const refreshInbox = async () => void (await Promise.all([refreshBots(), loadActivity()]));
+  const refreshInbox = async () => {
+    await Promise.all([refreshBots(), loadActivity(), checklist.refresh()]);
+  };
 
   return (
     <View style={styles.screen}>
@@ -881,6 +911,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
                     (!onShareSelect && (item.type === "bot" || item.type === "group"))
                   }
                   header={hasListHeader ? listHeader : null}
+                  headerKey={showChecklist ? checklist.layoutKey : undefined}
                   empty={listEmpty}
                   footer={listFooter}
                   sideInsets={inboxInsets}
@@ -913,8 +944,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
                     <RefreshControl
                       refreshing={refreshing}
                       onRefresh={() => {
-                        void refreshBots();
-                        void loadActivity();
+                        void refreshInbox();
                       }}
                       tintColor={native.secondaryLabel}
                       colors={[tokens.mutedForeground]}

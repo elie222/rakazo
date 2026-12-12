@@ -8,6 +8,7 @@ import {
   MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
   persistPreparedSecret,
   pluginPreviewDto,
+  pluginSourceErrorMessage,
   previewPluginInstall,
 } from "@rakazo/adapters";
 import type { Actor, CapabilityInstall, PluginPart } from "@rakazo/contracts";
@@ -78,7 +79,10 @@ async function loadPlugin(
     plugin = await previewPluginInstall({ source, fetcher: deps.fetcher, signal });
   } catch (error) {
     rethrowUnlessPluginSourceFailed(error, signal);
-    throw new ClientError("BAD_REQUEST", "Could not load a supported plugin from this repository");
+    throw new ClientError(
+      "BAD_REQUEST",
+      pluginSourceErrorMessage(error, "Could not load a supported plugin from this repository"),
+    );
   }
   if (plugin.digest !== digest && plugin.legacyDigest !== digest) {
     throw new ORPCError("CONFLICT", {

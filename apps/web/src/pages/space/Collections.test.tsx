@@ -149,6 +149,7 @@ async function openListMenu(container: HTMLElement) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
   api.notifications.subscribe.mockReturnValue(
     (async function* () {
       await new Promise(() => {});
@@ -167,6 +168,58 @@ beforeEach(() => {
     ...record,
     archivedAt: "2026-01-02T00:00:00.000Z",
   });
+});
+
+it("opens the first CRM list directly on /app/collections and switches via the header menu", async () => {
+  api.collections.list.mockResolvedValue([collection, secondCollection]);
+  const view = mount("/app/collections");
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(view.container.textContent).toContain("Follow up with Acme");
+    });
+  });
+
+  const switcher = view.container.querySelector(
+    'h2 button[aria-label="CRM list: Deals"]',
+  ) as HTMLButtonElement | null;
+  expect(switcher?.textContent).toContain("Deals");
+
+  act(() => switcher!.click());
+
+  const contactsItem = Array.from(document.body.querySelectorAll('[role="menuitemradio"]')).find(
+    (el) => el.textContent?.includes("Contacts"),
+  ) as HTMLElement | undefined;
+  expect(contactsItem).toBeTruthy();
+
+  await act(async () => {
+    contactsItem!.click();
+    await flush();
+  });
+
+  expect(view.pathname()).toBe("/app/collections/col-2");
+
+  // Navigating back to /app/collections with the same cached list keeps the newly selected list.
+  view.navigate("/app/collections");
+  await act(async () => {
+    await vi.waitFor(() => {
+      const afterBackSwitcher = view.container.querySelector(
+        'h2 button[aria-label="CRM list: Contacts"]',
+      );
+      expect(afterBackSwitcher?.textContent).toContain("Contacts");
+    });
+  });
+  view.unmount();
+
+  const revisited = mount("/app/collections");
+  await act(async () => {
+    await vi.waitFor(() => {
+      const revisitedSwitcher = revisited.container.querySelector(
+        'h2 button[aria-label="CRM list: Contacts"]',
+      );
+      expect(revisitedSwitcher?.textContent).toContain("Contacts");
+    });
+  });
+  revisited.unmount();
 });
 
 it("deletes a CRM list after confirmation and redirects to the CRM index", async () => {
