@@ -134,7 +134,7 @@ describe("artifact preview caches", () => {
       { apiBase: state.apiBase, headers: { authorization: "Bearer fake-token-a" } },
       "art-1",
       expect.anything(),
-      { target },
+      { target, assertCurrent: expect.any(Function) },
     );
     expect(artifactFetches()).toBe(0);
   });
@@ -288,6 +288,19 @@ describe("artifact preview caches", () => {
     download!.resolve({ contentBase64: "old-account" });
     await expect(pending).rejects.toThrow("Artifact session changed");
     expect([...state.files.values()]).not.toContain("old-account");
+  });
+
+  it("has a streamed download refuse bytes from a session that has ended", async () => {
+    const api = await load();
+    state.downloadBytes.mockImplementation(async (_context, _id, _file, { assertCurrent }) => {
+      assertCurrent();
+      state.generation += 1;
+      assertCurrent();
+      return true;
+    });
+    await expect(api.imageArtifactUri(target, "art-1", "image/png")).rejects.toThrow(
+      "Artifact session changed",
+    );
   });
 
   it("retries failed sizing and failed downloads", async () => {

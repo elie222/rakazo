@@ -153,6 +153,7 @@ describe("artifact streaming HTTP routes", () => {
     const download = await app.request(`${ARTIFACT_HTTP_PATH}/${created.id}?botId=bot-1`);
     expect(download.status).toBe(200);
     expect(download.headers.get("content-type")).toBe("audio/mp4");
+    expect(download.headers.get("content-length")).toBe(String(payload.byteLength));
     expect(download.headers.get("x-content-type-options")).toBe("nosniff");
     expect(download.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
     expect(download.headers.get("cache-control")).toBe("private, no-cache");
