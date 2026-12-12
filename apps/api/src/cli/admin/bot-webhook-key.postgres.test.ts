@@ -45,12 +45,16 @@ dbTests("operator admin bot webhook-key command", { timeout: 120_000 }, () => {
     const secrets = createSecretStore(resolveEncryptionKey(process.env));
     await secrets.start();
     const app = new Hono();
-    mountWebhookHttpRoutes(app, {
-      prisma: system,
-      secrets,
-      events: { sendUserMessage: () => Promise.reject(new Error("no routine should run")) },
-      jobs: { enqueue: () => Promise.reject(new Error("no job should be queued")) },
-    });
+    mountWebhookHttpRoutes(
+      app,
+      {
+        prisma: system,
+        secrets,
+        events: { sendUserMessage: () => Promise.reject(new Error("no routine should run")) },
+        jobs: { enqueue: () => Promise.reject(new Error("no job should be queued")) },
+      },
+      () => "127.0.0.1",
+    );
     const deliver = (key: string) =>
       app.request(`/api/v1/bots/${bot.id}/webhook`, {
         method: "POST",

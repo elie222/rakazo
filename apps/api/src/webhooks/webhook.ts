@@ -3,8 +3,9 @@ import { storedRoutinesStartedBy } from "@rakazo/adapters";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import { spacePaused } from "@rakazo/db";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
+import { throttleKey, windowCounter } from "../http/window-counter.js";
 import { formatWebhookPrompt } from "../messaging/inbound-delivery.prompt.js";
 import { mountGithubWebhookRoute } from "./github-webhook.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
@@ -36,11 +37,27 @@ export {
   type WebhookTarget,
 } from "./webhook-inbound.js";
 
-export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
+const MINUTE_MS = 60_000;
+/**
+ * A sender's own retries and bursts are normal; a loop pointed at the decrypt path is not. The
+ * per-bot secret cache already bounds one bot's decrypt, so this bounds the requests themselves.
+ */
+const WEBHOOK_REQUESTS_PER_ADDRESS_PER_MINUTE = 600;
+
+export function mountWebhookHttpRoutes(
+  app: Hono,
+  deps: WebhookDeps,
+  clientIp: (c: Context) => string | undefined,
+) {
   const secretCache: WebhookSecretCache = new Map();
+  const requests = windowCounter(MINUTE_MS);
+  const throttled = (c: Context) =>
+    requests(throttleKey(clientIp(c))) > WEBHOOK_REQUESTS_PER_ADDRESS_PER_MINUTE;
 
   app.post("/api/v1/bots/:botId/webhook", async (c) => {
     const unauthorized = () => c.json({ error: "Unauthorized" }, 401);
+    // Counted before the body is read, so an unauthenticated caller cannot force work per request.
+    if (throttled(c)) return c.json({ error: "Too many requests" }, 429, { "retry-after": "60" });
 
     // Reject oversized bodies before target lookup so size limits do not reveal active bots.
     const bytes = await readBoundedBytes(c.req.raw, WEBHOOK_MAX_BODY_BYTES, undefined, {
@@ -147,5 +164,5 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
     );
   });
 
-  mountGithubWebhookRoute(app, deps, secretCache);
+  mountGithubWebhookRoute(app, deps, secretCache, throttled);
 }
