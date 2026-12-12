@@ -1,4 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { scheduledRunNonce } from "../routines/routine-coalescing.js";
 import {
@@ -80,7 +81,50 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
   while (origin) {
     if (origin.userId !== ownerId || seen.has(origin.id)) return false;
     seen.add(origin.id);
-    if (isDelegatedRun(origin.trigger)) {
+    if (origin.trigger === "follow_up" && origin.sourceMessage?.role === "bot") {
+      // Only in-group transfers record the sending run. The message alone
+      // cannot authorize the receiving bot to spend a member's plan.
+      if (!origin.sourceMessageId) return false;
+      const message = await prisma.message.findFirst({
+        where: { id: origin.sourceMessageId, threadId: origin.threadId, role: "bot" },
+        select: { botId: true, runId: true, clientNonce: true, blocks: true },
+      });
+      if (
+        !message?.runId ||
+        !message.botId ||
+        message.botId === origin.botId ||
+        message.clientNonce !== `group-handoff:${message.runId}` ||
+        !Array.isArray(message.blocks)
+      )
+        return false;
+      const block = MessageBlock.safeParse(message.blocks[0]).data;
+      if (
+        block?.kind !== "handoff" ||
+        block.fromBotId !== message.botId ||
+        block.toBotId !== origin.botId
+      )
+        return false;
+      origin = await prisma.run.findFirst({
+        where: {
+          id: message.runId,
+          userId: ownerId,
+          spaceId: origin.spaceId,
+          space,
+          botId: message.botId,
+          threadId: origin.threadId,
+          status: { in: ["running", "completed"] },
+          thread: {
+            group: {
+              archivedAt: null,
+              AND: [message.botId, origin.botId].map((botId) => ({
+                members: { some: { botId, bot: { archivedAt: null } } },
+              })),
+            },
+          },
+        },
+        select,
+      });
+    } else if (isDelegatedRun(origin.trigger)) {
       origin = await loadRunOrigin(prisma, origin);
     } else if (
       ["cloud_agent", "media", "phone_call", "purchase", "spawn"].includes(origin.trigger)

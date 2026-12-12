@@ -70,6 +70,74 @@ it("does not treat a shared bot's daily check-in flag as owner authorization", a
   expect(await ownerCliRun(db, request, run.userId)).toBe(false);
 });
 
+it("follows an in-group handoff back to the member who authorized its source", async () => {
+  const source = {
+    ...run,
+    id: "source",
+    botId: "sender",
+    threadId: request.threadId,
+    status: "running",
+  };
+  const next = {
+    ...run,
+    threadId: request.threadId,
+    trigger: "follow_up",
+    sourceMessageId: "handoff",
+    sourceMessage: { role: "bot", authorUserId: null },
+  };
+  const block = {
+    kind: "handoff",
+    fromBotId: source.botId,
+    toBotId: next.botId,
+    text: "Continue",
+    hop: 1,
+  };
+  const message = {
+    botId: source.botId,
+    runId: source.id,
+    clientNonce: "group-handoff:source",
+    blocks: [block],
+  };
+  const find = vi.fn();
+  const read = vi.fn().mockResolvedValue(message);
+  const db = { run: { findFirst: find }, message: { findFirst: read } } as unknown as PrismaClient;
+  find.mockResolvedValueOnce(next).mockResolvedValueOnce(source);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  expect(find).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        id: source.id,
+        userId: run.userId,
+        botId: source.botId,
+        spaceId: next.spaceId,
+        threadId: next.threadId,
+        status: { in: ["running", "completed"] },
+      }),
+    }),
+  );
+  for (const invalid of [
+    null,
+    next,
+    { ...source, trigger: "webhook" },
+    { ...source, userId: "other" },
+    { ...source, sourceMessage: { role: "user", authorUserId: "other" } },
+  ]) {
+    find.mockResolvedValueOnce(next).mockResolvedValueOnce(invalid);
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  }
+  for (const invalid of [
+    null,
+    { ...message, runId: null },
+    { ...message, clientNonce: "other" },
+    { ...message, blocks: [{ ...block, toBotId: "other" }] },
+    { ...message, blocks: [{ ...block, fromBotId: "other" }] },
+  ]) {
+    read.mockResolvedValueOnce(invalid);
+    find.mockResolvedValueOnce(next).mockResolvedValue(source);
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  }
+});
+
 it("authorizes unread schedule handovers only through the matching completed run", async () => {
   const requeued = {
     ...run,

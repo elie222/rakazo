@@ -5,6 +5,7 @@ import type {
   ModelCatalogEntry,
   ModelCredential,
   ModelRoleView,
+  RpcOutput,
 } from "@rakazo/contracts";
 
 import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
@@ -181,7 +182,10 @@ vi.mock("../api/api", () => ({
         headerNames: ["x-session"],
       };
     }
-    if (procedure === "models/refreshCliModels") return { affectedNames: ["Fixture assignment"] };
+    if (procedure === "models/refreshCliModels")
+      return {
+        affectedNames: ["Fixture assignment"],
+      } satisfies RpcOutput<"models/refreshCliModels">;
     if (procedure === "models/forRole") return saved.roleCatalog;
     if (procedure === "models/list")
       return [
@@ -194,15 +198,18 @@ vi.mock("../api/api", () => ({
         { provider: "anthropic", providerName: "Anthropic", id: "claude-fixture", label: "Claude" },
         ...saved.extraCredentials
           .filter((item) => item.canRefreshModels)
-          .map((item) => ({
-            provider: item.provider,
-            providerName: item.label,
-            id: item.modelId,
-            label: "Local",
-            auth: "oauth",
-            signIn: "auth-url",
-            cliRuntime: true,
-          })),
+          .map(
+            (item): ModelCatalogEntry => ({
+              provider: item.provider,
+              providerName: item.label,
+              id: item.modelId ?? item.provider,
+              label: "Local",
+              billing: "",
+              auth: "oauth",
+              signIn: "auth-url",
+              cliRuntime: true,
+            }),
+          ),
         // Deployment-funded models still leave room for a personal key.
         {
           provider: "openrouter",
