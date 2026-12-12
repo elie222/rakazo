@@ -246,7 +246,10 @@ it("replies to the swiped message on release and leaves controls alone", () => {
   );
   const bubble = container.querySelector('[data-testid="message-second"]')!;
   const button = document.createElement("button");
-  bubble.append(button);
+  const audio = document.createElement("audio");
+  const video = document.createElement("video");
+  audio.controls = video.controls = true;
+  bubble.append(button, audio, video);
   function touch(node: Element, type: string, pageX: number) {
     const points = [{ pageX, pageY: 100 } as Touch];
     return node.dispatchEvent(
@@ -260,11 +263,13 @@ it("replies to the swiped message on release and leaves controls alone", () => {
   }
   for (const node of [
     button,
+    audio,
+    video,
     document.querySelector('[data-testid="popup"]')!,
     container.querySelector('[data-testid="message-pending:first"]')!,
   ]) {
     touch(node, "touchstart", 100);
-    touch(node, "touchend", 170);
+    expect(touch(node, "touchend", 170)).toBe(true);
   }
   touch(bubble, "touchstart", 100);
   touch(bubble, "touchmove", 170);

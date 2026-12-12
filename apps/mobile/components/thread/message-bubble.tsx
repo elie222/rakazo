@@ -729,7 +729,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
               ) : group.attachment.artifactId &&
                 isAttachmentAudioMimeType(group.attachment.mimeType ?? "") ? (
                 <AudioAttachment
-                  pressableProps={actionProps}
+                  pressableProps={attachmentActions}
                   target={artifactTarget}
                   artifactId={group.attachment.artifactId}
                   name={group.attachment.name ?? t`File`}

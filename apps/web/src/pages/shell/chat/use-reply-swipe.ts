@@ -10,7 +10,7 @@ function ownsTouch(target: EventTarget, frame: HTMLElement) {
     !(target instanceof Element) ||
     !frame.contains(target) ||
     target.closest(
-      "button:not([data-message-attachment]), a, input, textarea, select, [contenteditable]",
+      "button:not([data-message-attachment]), a, audio, video, input, textarea, select, [contenteditable]",
     )
   )
     return true;
