@@ -90,6 +90,9 @@ describe("mcpSourcePresetsFor", () => {
     expect(ids("https://app.rakazo.com")).toContain("postiz");
     expect(ids("http://127.0.0.1:5173")).toContain("postiz");
     expect(ids("https://rakazo.self-hosted.example")).not.toContain("postiz");
+    expect(ids("https://app.rakazo.com")).toContain("pallyy");
+    expect(ids("http://127.0.0.1:5173")).toContain("pallyy");
+    expect(ids("https://rakazo.self-hosted.example")).not.toContain("pallyy");
     expect(ids("https://rakazo.self-hosted.example")).toContain("linear");
   });
 
