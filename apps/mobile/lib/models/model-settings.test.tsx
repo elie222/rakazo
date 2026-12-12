@@ -52,6 +52,7 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
     hasKey: false,
     label: "Fixture",
     held: null as Promise<void> | null,
+    heldCredentials: null as Promise<void> | null,
     failMe: false,
     failConnect: false as boolean | string,
     failProbe: undefined as string | undefined,
@@ -106,6 +107,7 @@ vi.mock("../api/api", () => ({
   ) => {
     rpcCalls.push([procedure, input, options]);
     if (saved.held) await saved.held;
+    if (procedure === "models/credentials" && saved.heldCredentials) await saved.heldCredentials;
     if (saved.failing.includes(procedure)) throw new Error("offline");
     if (saved.failMe && procedure === "me") throw new Error("offline");
     if (procedure === "me")
@@ -1272,6 +1274,26 @@ it("clears the last model refresh result while the next check runs", async () =>
     await act(async () => release.resolve());
   }
   expect(container.textContent).toContain("Fixture assignment");
+
+  const reload = deferred();
+  saved.heldCredentials = reload.promise;
+  try {
+    const before = rpcCalls.filter(([proc]) => proc === "models/refreshCliModels").length;
+    await act(async () => refresh().click());
+    const button = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Checking…" || button.textContent === "Refresh models",
+    )!;
+    expect(button.disabled).toBe(true);
+    await act(async () => button.click());
+    expect(rpcCalls.filter(([proc]) => proc === "models/refreshCliModels")).toHaveLength(
+      before + 1,
+    );
+  } finally {
+    saved.heldCredentials = null;
+    await act(async () => reload.resolve());
+  }
+  expect(container.textContent).toContain("Fixture assignment");
+  expect(refresh().disabled).toBe(false);
 });
 
 describe("connection success with a failed refresh", () => {

@@ -1,7 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { routineActorVisibleWhere } from "@rakazo/db";
+import { currentDbContext, routineActorVisibleWhere, runAsSystem } from "@rakazo/db";
 import { routineTestRunNonce, scheduledRunNonce } from "../routines/routine-coalescing.js";
 import {
   isDelegatedRun,
@@ -40,17 +40,24 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
     if (!thread) return false;
   }
   if (resource?.kind === "pageRevision") {
-    return Boolean(
-      await prisma.pageRevisionRequest.findFirst({
+    const tenant = currentDbContext();
+    if (tenant?.kind !== "tenant" || tenant.userId !== ownerId) return false;
+    // Revision requests are system-only. Limit this lookup to the owner's
+    // pending request on their own page in the current Space.
+    const revision = await runAsSystem("verify the page owner's CLI revision request", () =>
+      prisma.pageRevisionRequest.findFirst({
         where: {
           id: resource.requestId,
           requesterId: ownerId,
           status: "pending",
-          comment: { page: { userId: ownerId, botId: request.botId, space } },
+          comment: {
+            page: { userId: ownerId, botId: request.botId, spaceId: tenant.spaceId, space },
+          },
         },
         select: { id: true },
       }),
     );
+    return Boolean(revision);
   }
   const scope = { botId: request.botId, userId: ownerId, space };
   const select = {

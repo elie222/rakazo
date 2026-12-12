@@ -166,11 +166,7 @@ export default function ModelConnection() {
     if (message) AccessibilityInfo.announceForAccessibility(message);
   }
 
-  function clearFeedback() {
-    setFeedbackAnchor("connection");
-    setError(null);
-    setSavedNotice(null);
-  }
+  const clearFeedback = () => publishFeedback("connection", {});
 
   const loadGeneration = useRef(0);
 
@@ -401,6 +397,7 @@ export default function ModelConnection() {
     );
   }
 
+  const [reloadingModels, setReloadingModels] = useState(false);
   const refreshModels = useSave({
     target,
     save: (id: string, send) =>
@@ -411,6 +408,7 @@ export default function ModelConnection() {
       ),
     onSaved: async (result, id) => {
       if (credentialIdRef.current !== id) return;
+      setReloadingModels(true);
       const notice = modelRefreshNotice(result.affectedNames);
       const reload = load();
       const generation = loadGeneration.current;
@@ -423,11 +421,15 @@ export default function ModelConnection() {
           publishFeedback("connection", {
             error: [notice, errorText(error, t`Could not load model settings`)].join(" "),
           });
+      } finally {
+        setReloadingModels(false);
       }
     },
     onFailed: (err) =>
       publishFeedback("connection", { error: errorText(err, t`Could not refresh models`) }),
   });
+
+  const checkingModels = refreshModels.pending || reloadingModels;
 
   async function disconnectCredential() {
     if (!credential) return;
@@ -946,8 +948,8 @@ export default function ModelConnection() {
               {provider === me?.hostCredentialProvider ? serverCredentialsNote : null}
               {credential.canRefreshModels ? (
                 <NativeActionButton
-                  label={refreshModels.pending ? t`Checking…` : t`Refresh models`}
-                  disabled={busy || refreshModels.pending}
+                  label={checkingModels ? t`Checking…` : t`Refresh models`}
+                  disabled={busy || checkingModels}
                   onPress={() => {
                     clearFeedback();
                     refreshModels.run(credential.id);

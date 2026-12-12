@@ -506,7 +506,7 @@ export function modelsRoutes(ctx: RouterContext) {
                     signal.throwIfAborted();
                     const catalog = cliCatalog(login);
                     const ids = catalog.enabledModelIds;
-                    return async () => {
+                    return async (completeCliSignIn) => {
                       login.claim();
                       try {
                         assertModelProviderAllowed(input.provider);
@@ -558,6 +558,7 @@ export function modelsRoutes(ctx: RouterContext) {
                             retireCliProfileId: retained.oldProfileId,
                             plaintext: serializeModelSecret(secret),
                             claimCliProfileId: login.profileId,
+                            completeCliSignIn,
                             modelId,
                             label:
                               input.label ??

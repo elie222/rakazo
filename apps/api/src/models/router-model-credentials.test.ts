@@ -198,6 +198,36 @@ describe("model credential persistence", () => {
     },
   );
 
+  it("claims a recoverable profile and records the outcome inside the credential transaction", async () => {
+    const { deps, tx } = persistDeps();
+    const cancelIn = vi.fn();
+    Object.assign(deps, { jobs: { cancelIn } });
+    const complete = vi.fn();
+    const saved = await credentials.persistModelCredential(
+      deps,
+      actor,
+      {
+        provider: profileProvider,
+        credentialId: null,
+        makeDefault: false,
+        modelId: "one",
+        plaintext: JSON.stringify({
+          kind: "cli",
+          profileId: retiredProfile,
+          enabledModelIds: ["one"],
+        }),
+        claimCliProfileId: retiredProfile,
+        completeCliSignIn: complete,
+      },
+      {} as never,
+    );
+    expect(complete).toHaveBeenCalledWith(tx, saved);
+    expect(cancelIn).toHaveBeenCalledWith(tx, expect.any(String));
+    expect(deps.secrets.put).toHaveBeenCalledWith(expect.any(String), expect.anything(), {
+      recordId: `cli-profile-${retiredProfile}`,
+    });
+  });
+
   it("keeps the current login identity when selecting another offered CLI model", async () => {
     const { deps, upsert, tx } = persistDeps();
     const existing = {
@@ -1195,6 +1225,45 @@ describe("model disconnect", () => {
     label: id,
     secretId: `${id}-secret`,
   });
+
+  it.each([null, "corrupt"])(
+    "recovers the exact retired login from a scoped record key with %s ciphertext",
+    async (ciphertext) => {
+      const secretId = `cli-profile-${retiredProfile}`;
+      const enqueueIn = vi.fn();
+      const deps = {
+        secrets: {
+          load: async () => {
+            throw new Error("damaged");
+          },
+        },
+        jobs: { enqueueIn },
+        prisma: { secret: { findFirst: async () => (ciphertext ? { ciphertext } : null) } },
+      } as unknown as RouterDeps;
+      const tx = {
+        $queryRaw: vi.fn(async () => [{ bypass: null }]),
+        bot: { findFirst: async () => null },
+        secret: { findMany: async () => (ciphertext ? [{ id: secretId, ciphertext }] : []) },
+      } as unknown as Parameters<typeof credentials.prepareCliDisconnect>[1];
+      const existing = [
+        { id: "login", secretId },
+        { id: "other", secretId: "cli-profile-invalid" },
+      ];
+      const jobs = await credentials.prepareCliDisconnect(
+        deps,
+        tx,
+        actor,
+        profileProvider,
+        existing,
+      );
+      expect(jobs.map((job) => job.payload)).toEqual([
+        { provider: profileProvider, userId: actor.userId, profileId: retiredProfile },
+      ]);
+      expect(
+        (await credentials.prepareModelReconnectSettings(deps, actor, { secretId })).oldProfileId,
+      ).toBe(retiredProfile);
+    },
+  );
 
   it.each([undefined, "/fixture"])(
     "records retired profiles despite damaged secrets with root %s",

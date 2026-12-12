@@ -1,7 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { routineActorVisibleWhere } from "@rakazo/db";
+import { currentDbContext, routineActorVisibleWhere, runAsTenant } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import { ownerCliRun } from "./owner-cli-run.js";
 
@@ -287,7 +287,11 @@ it.each(["media", "cloud_agent", "purchase", "phone_call"])(
 
 it("binds compaction and page revisions to the member who requested them", async () => {
   const thread = vi.fn().mockResolvedValue({ id: request.threadId });
-  const revision = vi.fn().mockResolvedValueOnce({ id: "revision" }).mockResolvedValue(null);
+  const revision = vi.fn(async ({ where }) =>
+    currentDbContext()?.kind === "system" && where.requesterId === run.userId
+      ? { id: "revision" }
+      : null,
+  );
   const db = {
     run: {
       findFirst: vi
@@ -322,8 +326,30 @@ it("binds compaction and page revisions to the member who requested them", async
     ...request,
     auxiliaryResource: { kind: "pageRevision" as const, requestId: "revision" },
   };
-  expect(await ownerCliRun(db, page, run.userId)).toBe(true);
-  expect(await ownerCliRun(db, page, "other")).toBe(false);
+  await runAsTenant(run, async () => {
+    expect(await ownerCliRun(db, page, run.userId)).toBe(true);
+    expect(currentDbContext()?.kind).toBe("tenant");
+    expect(await ownerCliRun(db, page, "other")).toBe(false);
+    expect(revision).toHaveBeenCalledOnce();
+    expect(revision).toHaveBeenCalledWith({
+      where: {
+        id: "revision",
+        status: "pending",
+        requesterId: run.userId,
+        comment: {
+          page: {
+            userId: run.userId,
+            botId: run.botId,
+            spaceId: run.spaceId,
+            space: { memberships: { some: { userId: run.userId } } },
+          },
+        },
+      },
+      select: { id: true },
+    });
+    revision.mockResolvedValueOnce(null);
+    expect(await ownerCliRun(db, page, run.userId)).toBe(false);
+  });
 });
 
 it("requires a child bot's parent and a member-authorized turn for a spawn", async () => {

@@ -133,11 +133,15 @@ export class ModelSignInError extends Error {
 
 type SignInActor = { userId: string; spaceId: string };
 
+type SaveCli<T> = (
+  connected: (tx: Pick<Prisma.TransactionClient, "modelOAuthSession">, result: T) => Promise<void>,
+) => Promise<T>;
+
 type BeginInput<T> = SignInActor & {
   cliLogin?: (
     authorize: (url: string) => Promise<string>,
     signal: AbortSignal,
-  ) => Promise<() => Promise<T>>;
+  ) => Promise<SaveCli<T>>;
   provider: string;
   persist: PiOAuthPersist<T>;
   credentialId?: string | null;
@@ -697,7 +701,7 @@ export class PiOAuthLogins<T = unknown> {
 
   private async finalize(
     session: Session<T>,
-    credential: OAuthCredential | (() => Promise<T>),
+    credential: OAuthCredential | SaveCli<T>,
   ): Promise<void> {
     await session.setup.promise;
     if (this.pending.get(session.id) !== session || session.state !== "pending") return;
@@ -719,7 +723,21 @@ export class PiOAuthLogins<T = unknown> {
       // The request that started the sign-in may be long gone; save as its member.
       const value = await runAsTenant({ userId: session.userId, spaceId: session.spaceId }, () =>
         typeof credential === "function"
-          ? credential()
+          ? credential(async (tx, result) => {
+              // Save the polling result with the profile claim. No second process
+              // should see an interrupted login after that transaction commits.
+              if (!session.stored) return;
+              const written = await tx.modelOAuthSession.updateMany({
+                where: { ...rowOf(session), provider: session.provider, status: "saving" },
+                data: {
+                  status: "connected",
+                  result: result as Prisma.InputJsonValue,
+                  ciphertext: null,
+                  leaseExpiresAt: null,
+                },
+              });
+              if (written.count !== 1) throw new ModelSignInError(SIGN_IN_INTERRUPTED);
+            })
           : session.persist({
               credential,
               provider: session.provider,
@@ -738,10 +756,11 @@ export class PiOAuthLogins<T = unknown> {
       session.result = value;
       session.state = "connected";
       if (
-        await this.writeOutcome(session, {
+        typeof credential === "function" ||
+        (await this.writeOutcome(session, {
           status: "connected",
           result: value as Prisma.InputJsonValue,
-        })
+        }))
       )
         logModelSignIn(session, "connected");
     } catch (error) {

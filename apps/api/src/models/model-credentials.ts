@@ -35,6 +35,7 @@ import {
 import type {
   Actor,
   ModelConnectInput,
+  ModelCredential,
   ModelSettingsSave,
   SettingsScope,
   ThinkingLevel,
@@ -70,6 +71,7 @@ import {
   writeModelRole,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { z } from "zod";
 import { assertNoDanglingModelPins } from "../bots/model-pins.js";
 import { mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import type { RouterDeps } from "../router.js";
@@ -129,6 +131,15 @@ export function nextConnectionLabel(base: string, taken: readonly string[]): str
   return `${base} ${index}`;
 }
 
+// The random profile UUID is a cleanup locator, never a credential. Preserve
+// it on the connection even if its encrypted catalog is lost or unreadable.
+const CLI_PROFILE_PREFIX = "cli-profile-";
+function profileFromRecordId(id: string) {
+  return id.startsWith(CLI_PROFILE_PREFIX)
+    ? z.uuid().safeParse(id.slice(CLI_PROFILE_PREFIX.length)).data
+    : undefined;
+}
+
 type ModelCredentialInput = {
   provider: string;
   /** The connection to update, or null to add one. */
@@ -148,6 +159,7 @@ type ModelCredentialInput = {
   /** The stored copy whose settings this replacement preserves. */
   retireCliProfileId?: string;
   claimCliProfileId?: string;
+  completeCliSignIn?: (tx: Prisma.TransactionClient, result: ModelCredential) => Promise<void>;
   expectedSecret?: { id: string; ciphertext: string | null };
 };
 
@@ -207,13 +219,19 @@ export async function prepareModelCredential(
     parsedSecret.profileId &&
     !input.claimCliProfileId
       ? { id: previous.id, ciphertext: previous.ciphertext, reuse: true }
-      : await deps.secrets.put(input.plaintext, {
-          operationId: "cred",
-          traceId: "cred",
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          signal: input.signal ?? new AbortController().signal,
-        });
+      : await deps.secrets.put(
+          input.plaintext,
+          {
+            operationId: "cred",
+            traceId: "cred",
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            signal: input.signal ?? new AbortController().signal,
+          },
+          ...(input.claimCliProfileId
+            ? [{ recordId: CLI_PROFILE_PREFIX + input.claimCliProfileId }]
+            : []),
+        );
   return { stored, defaultModel, allowedThinking };
 }
 
@@ -413,7 +431,7 @@ export async function persistModelCredential(
 ) {
   const prepared = await prepareModelCredential(deps, actor, input, codexCatalog);
   throwIfAborted(input.signal);
-  const cred = await withTransactionRetry(() =>
+  const result = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       async (tx) => {
         const saved = await writeModelCredential(tx, actor, input, prepared);
@@ -427,7 +445,9 @@ export async function persistModelCredential(
             tx,
             ownerCliCleanupJob(input.provider, actor.userId, input.retireCliProfileId),
           );
-        return saved;
+        const dto = modelCredentialDto(saved, input.plaintext);
+        await input.completeCliSignIn?.(tx, dto);
+        return dto;
       },
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -436,7 +456,7 @@ export async function persistModelCredential(
   );
   (deps.providerCatalog ?? providerCatalogCache).invalidate(canonicalPiProviderId(input.provider));
   releaseHeldModelRoutines(deps, actor);
-  return modelCredentialDto(cred, input.plaintext);
+  return result;
 }
 
 export function releaseHeldModelRoutines(deps: RouterDeps, actor: Actor) {
@@ -544,7 +564,7 @@ export async function prepareModelReconnectSettings(
   }
   return {
     settings,
-    oldProfileId,
+    oldProfileId: oldProfileId ?? profileFromRecordId(credential.secretId),
     expectedSecret: { id: credential.secretId, ciphertext: row?.ciphertext ?? null },
   };
 }
@@ -837,11 +857,12 @@ export async function prepareCliDisconnect(
   const jobs = [];
   for (const { id, secretId } of existing) {
     const ciphertext = bySecret.get(secretId);
-    const profileId =
+    const stored =
       ciphertext === undefined
         ? undefined
         : await savedCliProfileId(deps.secrets, ciphertext, secretId);
-    if (profileId === null) continue;
+    const profileId = stored ?? profileFromRecordId(secretId);
+    if (!profileId && stored === null) continue;
     personalIds.push(id);
     if (profileId) jobs.push(ownerCliCleanupJob(provider, actor.userId, profileId));
   }
