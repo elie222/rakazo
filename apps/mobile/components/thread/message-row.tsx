@@ -629,7 +629,7 @@ export const MessageRow = memo(function MessageRow({
                   peerExchange={peerExchange}
                   onOpenPeerChat={actions.openPeerChat}
                   actionProps={actionProps}
-                  doubleTapSurface={Boolean(likeMessage || swipe.onSwipeStart)}
+                  surfaceGestures={Boolean(likeMessage || swipe.onSwipeStart)}
                   onHelperToggle={actions.helperToggle}
                   userBubble={userBubble}
                 />

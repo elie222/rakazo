@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createReplySwipe } from "./reply-swipe";
+import { canSwipeToReply, createReplySwipe } from "./reply-swipe";
 
 const point = (pageX: number, pageY = 100) => ({ pageX, pageY });
 
@@ -46,4 +46,23 @@ it("allows a short sent bubble to be swiped without reaching the screen edge", (
   expect(swipe.end(point(370))).toBe(false);
   swipe.start(point(358), 1, 390);
   expect(swipe.end(point(383))).toBe(true);
+});
+
+it("accepts a stored channel message as a reply target", () => {
+  expect(
+    canSwipeToReply({
+      id: "message-1",
+      role: "user",
+      blocks: [
+        {
+          kind: "channel_message",
+          provider: "test",
+          channelId: "channel",
+          fromAddress: "sender",
+          fromLabel: "Sender",
+          text: "Hello",
+        },
+      ],
+    }),
+  ).toBe(true);
 });

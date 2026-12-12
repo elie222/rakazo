@@ -1,13 +1,24 @@
-import { canPinMessage } from "@rakazo/core";
+import type { ThreadMessage } from "@rakazo/contracts";
+import { canMarkMessageUnread, isDeliveryMessage, isPeerReceiptBlocks } from "@rakazo/core";
 
 type Point = { pageX: number; pageY: number };
 const REPLY_DISTANCE = 56;
 export const REPLY_OFFSET = 42;
 
-// Like pins, a swipe targets stored chat content. Carousels and embedded apps own their drags.
-export function canSwipeToReply(message: Parameters<typeof canPinMessage>[0]) {
+// Carousels and embedded apps own their drags.
+export function canSwipeToReply(message: Pick<ThreadMessage, "id" | "role" | "blocks">) {
   return (
-    canPinMessage(message) &&
+    canMarkMessageUnread(message) &&
+    message.role !== "system" &&
+    !isDeliveryMessage(message.blocks) &&
+    !isPeerReceiptBlocks(message.blocks) &&
+    message.blocks.some(
+      (block) =>
+        block.kind === "text" ||
+        block.kind === "channel_message" ||
+        block.kind === "image" ||
+        block.kind === "file",
+    ) &&
     !message.blocks.some((block) => block.kind === "products" || block.kind === "app")
   );
 }

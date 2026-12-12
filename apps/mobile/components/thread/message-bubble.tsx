@@ -262,7 +262,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   peerExchange,
   onOpenPeerChat,
   actionProps,
-  doubleTapSurface = false,
+  surfaceGestures = false,
   userBubble,
 }: {
   onHelperToggle?: MessageRowActions["helperToggle"];
@@ -296,7 +296,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   peerExchange?: PeerExchange;
   onOpenPeerChat: (peer: { peerBotId: string; peerBotName: string }) => void;
   actionProps: MessageActionProps;
-  doubleTapSurface?: boolean;
+  surfaceGestures?: boolean;
   userBubble?: UserBubble;
 }) {
   const colorScheme = useResolvedAppearance();
@@ -410,9 +410,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       block.kind === "channel_message",
   );
   if (channelMessage) {
+    const Surface = surfaceGestures ? View : Pressable;
     return (
-      <Pressable
+      <Surface
         {...actionProps}
+        accessible
+        onLongPress={surfaceGestures ? undefined : actionProps.onLongPress}
         style={{ width: "100%", paddingVertical: 4, alignItems: "center" }}
       >
         <Text style={{ color: tokens.mutedForeground, fontSize: 12, textAlign: "center" }}>
@@ -421,7 +424,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
         <Text style={{ color: tokens.mutedForeground, fontSize: 13.5, textAlign: "center" }}>
           {channelMessage.fromLabel}: {channelMessage.text}
         </Text>
-      </Pressable>
+      </Surface>
     );
   }
   const routineEvents = message.blocks.filter(
@@ -798,7 +801,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           speaker={showSpeaker && index === firstContent ? speaker : undefined}
           speakerColor={showSpeaker && index === firstContent ? speakerColor : undefined}
           actionProps={actionProps}
-          doubleTapSurface={doubleTapSurface}
+          surfaceGestures={surfaceGestures}
           userBubble={userBubble}
         />
       ))}
@@ -858,7 +861,7 @@ function MessageTextCard({
   speaker,
   speakerColor,
   actionProps,
-  doubleTapSurface = false,
+  surfaceGestures = false,
   userBubble,
 }: {
   message: MobileMessage;
@@ -866,7 +869,7 @@ function MessageTextCard({
   speaker?: string;
   speakerColor?: string;
   actionProps: MessageActionProps;
-  doubleTapSurface?: boolean;
+  surfaceGestures?: boolean;
   userBubble?: UserBubble;
 }) {
   const colorScheme = useResolvedAppearance();
@@ -891,7 +894,7 @@ function MessageTextCard({
       ]
     : actionProps.accessibilityActions;
   // The menu wrapper owns surface gestures; links and code controls remain responders.
-  const Surface = doubleTapSurface ? View : Pressable;
+  const Surface = surfaceGestures ? View : Pressable;
   return (
     <Surface
       {...actionProps}
@@ -903,7 +906,7 @@ function MessageTextCard({
         if (bot) userMentions?.onOpenBot(bot.id, bot.name);
         else actionProps.onAccessibilityAction?.(event);
       }}
-      onLongPress={doubleTapSurface ? undefined : actionProps.onLongPress}
+      onLongPress={surfaceGestures ? undefined : actionProps.onLongPress}
       style={{
         flexShrink: 1,
         minWidth: 0,
