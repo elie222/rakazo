@@ -4,11 +4,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { MessageBlock } from "@rakazo/contracts";
 import { MCP_APP_MIME_TYPE } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  TASK_REPLY_STEERING_ORIGIN,
+  taskReplyCopyNonce,
+} from "@rakazo/core";
 import {
   asSystem,
+  claimSteering,
   createDb,
+  createPendingSteeringRun,
   createThreadMessage,
+  expireStuckRun,
+  finalizeRun,
   provisionMessagingIdentity,
   runAsSystem,
   storedMessageBlocks,
@@ -316,5 +324,251 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     await post(me, h, [app(await widget(me, h.run.id, "<html>Stopped</html>")), products]);
 
     expect(await finish(h, "stopped")).toBeNull();
+  });
+
+  it("records completedAt and filesMessageId on settled helper cards", async () => {
+    const me = await provision("helper-card-fields");
+    const h = await helper(me, me.threadId);
+    await post(me, h, [products]);
+    await finish(h);
+
+    const card = await system.message.findUniqueOrThrow({ where: { id: h.run.sourceMessageId! } });
+    const block = storedMessageBlocks(card).find((b) => b.kind === "subagent");
+    expect(block?.kind === "subagent" && block.completedAt).toBeTruthy();
+    expect(block?.kind === "subagent" && block.filesMessageId).toBeTruthy();
+  });
+
+  it("forwards late unconsumed task replies as detached task_reply steering preserving model pins and isolating from private steering", async () => {
+    const me = await provision("helper-late-reply");
+    const h = await helper(me, me.threadId);
+    const parentReply = await createThreadMessage(system, {
+      threadId: me.threadId,
+      role: "user",
+      authorUserId: me.userId,
+      replyToMessageId: h.run.sourceMessageId!,
+      blocks: [{ kind: "text", text: "Also check Tuesday" }],
+    });
+    const copy = await createThreadMessage(system, {
+      threadId: h.threadId,
+      role: "user",
+      authorUserId: me.userId,
+      botId: me.botId,
+      clientNonce: taskReplyCopyNonce(parentReply.id),
+      blocks: [{ kind: "text", text: "Also check Tuesday" }],
+    });
+    await system.steeringMessage.create({
+      data: {
+        messageId: copy.id,
+        botId: me.botId,
+        userId: me.userId,
+        runId: h.run.id,
+        originTrigger: TASK_REPLY_STEERING_ORIGIN,
+        modelProvider: "openai",
+        modelId: "gpt-4o",
+        thinkingLevel: "medium",
+      },
+    });
+    // Also queue an unrelated private message in the parent chat.
+    const ordinary = await createThreadMessage(system, {
+      threadId: me.threadId,
+      role: "user",
+      authorUserId: me.userId,
+      blocks: [{ kind: "text", text: "Unrelated chat note" }],
+    });
+    await system.steeringMessage.create({
+      data: {
+        messageId: ordinary.id,
+        botId: me.botId,
+        userId: me.userId,
+        runId: null,
+        originTrigger: null,
+      },
+    });
+
+    await finish(h);
+
+    // Late task reply is detached (runId: null) — never attached to the helper-result wake.
+    const forwarded = await system.steeringMessage.findFirst({
+      where: { messageId: parentReply.id },
+    });
+    expect(forwarded).toMatchObject({
+      runId: null,
+      originTrigger: TASK_REPLY_STEERING_ORIGIN,
+      modelProvider: "openai",
+      modelId: "gpt-4o",
+      thinkingLevel: "medium",
+    });
+
+    // Complete the wake run, then verify createPendingSteeringRun schedules ordinary and task_reply separately.
+    await system.run.updateMany({
+      where: { delegatedFromRunId: h.run.id },
+      data: { status: "completed", completedAt: new Date() },
+    });
+    const firstContId = await system.$transaction((tx) =>
+      createPendingSteeringRun(tx, { spaceId: me.spaceId, threadId: me.threadId, botId: me.botId }),
+    );
+    expect(firstContId).toBeTruthy();
+    const firstCont = await system.run.findUniqueOrThrow({ where: { id: firstContId! } });
+    expect(firstCont).toMatchObject({
+      trigger: "follow_up",
+      sourceMessageId: parentReply.id,
+      modelProvider: "openai",
+      modelId: "gpt-4o",
+      modelPinned: true,
+    });
+    await system.run.update({
+      where: { id: firstCont.id },
+      data: { status: "running", leaseOwner: "worker", leaseFence: 1 },
+    });
+    const claimed = await claimSteering(system, {
+      threadId: me.threadId,
+      botId: me.botId,
+      runId: firstCont.id,
+      leaseOwner: "worker",
+      leaseFence: 1,
+      seenIds: [],
+    });
+    expect(claimed.map((row) => row.messageId)).toEqual([parentReply.id]);
+    expect(
+      await system.steeringMessage.findFirst({ where: { messageId: ordinary.id } }),
+    ).toMatchObject({ runId: null, claimedAt: null });
+  });
+
+  it("recovers claimed-but-unanswered replies on failed helpers and detached replies on expired helpers", async () => {
+    const me = await provision("helper-failed-expired-reply");
+    // A failed helper saved its truncated stream after it claimed the reply.
+    const failedHelper = await helper(me, me.threadId);
+    const failedParent = await createThreadMessage(system, {
+      threadId: me.threadId,
+      role: "user",
+      authorUserId: me.userId,
+      replyToMessageId: failedHelper.run.sourceMessageId!,
+      blocks: [{ kind: "text", text: "Retry with budget" }],
+    });
+    const failedCopy = await createThreadMessage(system, {
+      threadId: failedHelper.threadId,
+      role: "user",
+      authorUserId: me.userId,
+      botId: me.botId,
+      clientNonce: taskReplyCopyNonce(failedParent.id),
+      blocks: [{ kind: "text", text: "Retry with budget" }],
+    });
+    await system.steeringMessage.create({
+      data: {
+        messageId: failedCopy.id,
+        botId: me.botId,
+        userId: me.userId,
+        runId: failedHelper.run.id,
+        originTrigger: TASK_REPLY_STEERING_ORIGIN,
+      },
+    });
+    await system.run.update({
+      where: { id: failedHelper.run.id },
+      data: { leaseFence: 1, leaseOwner: "worker" },
+    });
+    const claim = await claimSteering(system, {
+      threadId: failedHelper.threadId,
+      botId: me.botId,
+      runId: failedHelper.run.id,
+      leaseFence: 1,
+      leaseOwner: "worker",
+      seenIds: [],
+    });
+    expect(claim.map((row) => row.messageId)).toEqual([failedCopy.id]);
+    const attempt = await system.attempt.create({
+      data: { runId: failedHelper.run.id, fence: 1, status: "running" },
+    });
+    await finalizeRun(system, {
+      spaceId: me.spaceId,
+      botId: me.botId,
+      threadId: failedHelper.threadId,
+      runId: failedHelper.run.id,
+      taskId: failedHelper.run.taskId,
+      attemptId: attempt.id,
+      leaseOwner: "worker",
+      leaseFence: 1,
+      outcome: "failed",
+      error: "boom",
+      partialReply: [{ kind: "text", text: "I was checking the" }],
+    });
+    await returnHelperOutcome(
+      { prisma: system, events: { notify: vi.fn(async () => undefined) } } as never,
+      { ...failedHelper.run, sourceMessageId: failedHelper.run.sourceMessageId },
+      { status: "failed", text: "boom" },
+    );
+    expect(
+      await system.steeringMessage.findFirst({
+        where: {
+          messageId: failedParent.id,
+          originTrigger: TASK_REPLY_STEERING_ORIGIN,
+          runId: null,
+        },
+      }),
+    ).not.toBeNull();
+
+    // Case 2: waiting_input helper expired by expireStuckRun before returnHelperOutcome.
+    const expiredHelper = await helper(me, me.threadId);
+    const updatedAt = new Date();
+    await system.run.update({
+      where: { id: expiredHelper.run.id },
+      data: { status: "waiting_input", updatedAt },
+    });
+    const refreshed = await system.run.findUniqueOrThrow({
+      where: { id: expiredHelper.run.id },
+      select: { updatedAt: true },
+    });
+    const expiredParent = await createThreadMessage(system, {
+      threadId: me.threadId,
+      role: "user",
+      authorUserId: me.userId,
+      replyToMessageId: expiredHelper.run.sourceMessageId!,
+      blocks: [{ kind: "text", text: "Queued before expiry" }],
+    });
+    const expiredCopy = await createThreadMessage(system, {
+      threadId: expiredHelper.threadId,
+      role: "user",
+      authorUserId: me.userId,
+      botId: me.botId,
+      clientNonce: taskReplyCopyNonce(expiredParent.id),
+      blocks: [{ kind: "text", text: "Queued before expiry" }],
+    });
+    await system.steeringMessage.create({
+      data: {
+        messageId: expiredCopy.id,
+        botId: me.botId,
+        userId: me.userId,
+        runId: expiredHelper.run.id,
+        originTrigger: TASK_REPLY_STEERING_ORIGIN,
+      },
+    });
+    await system.$transaction((tx) =>
+      expireStuckRun(tx, {
+        runId: expiredHelper.run.id,
+        threadId: expiredHelper.threadId,
+        status: "waiting_input",
+        updatedAt: refreshed.updatedAt,
+        now: new Date(),
+      }),
+    );
+    // No hidden continuation created on the helper thread.
+    expect(
+      await system.run.count({
+        where: { threadId: expiredHelper.threadId, id: { not: expiredHelper.run.id } },
+      }),
+    ).toBe(0);
+    await returnHelperOutcome(
+      { prisma: system, events: { notify: vi.fn(async () => undefined) } } as never,
+      { ...expiredHelper.run, sourceMessageId: expiredHelper.run.sourceMessageId },
+      { status: "failed", text: "Timed out waiting for input" },
+    );
+    expect(
+      await system.steeringMessage.findFirst({
+        where: {
+          messageId: expiredParent.id,
+          originTrigger: TASK_REPLY_STEERING_ORIGIN,
+          runId: null,
+        },
+      }),
+    ).not.toBeNull();
   });
 });

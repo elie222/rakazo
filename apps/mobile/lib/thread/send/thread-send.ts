@@ -296,6 +296,14 @@ export function useThreadSend({
         replyTargetId: pageCard?.id ?? (sentQuotes.length ? undefined : replyTarget?.id),
         ...(sentQuotes.length ? { replyQuotes: sentQuotes } : {}),
         fromPage: pageCard ? true : undefined,
+        // Only Reply on a saved background card targets the helper. Quoting a passage stays in chat.
+        taskReply:
+          !pageCard &&
+          !sentQuotes.length &&
+          !reroutedToGroup &&
+          replyTarget?.blocks.some((block) => block.kind === "subagent" && block.runId)
+            ? true
+            : undefined,
         expectedThreadId: botTarget ? initialThreadId : undefined,
       });
     } catch (error) {

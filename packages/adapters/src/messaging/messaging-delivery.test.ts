@@ -1590,12 +1590,52 @@ describe("independent subagent delivery", () => {
 
   it("returns a helper result to the originating direct chat", async () => {
     const t = delegated();
+    t.world.messages.push({
+      id: "ordinary-answer",
+      threadId: "thread-1",
+      runId: "parent",
+      role: "bot",
+      seq: 3,
+      clientNonce: null,
+      replyToMessageId: null,
+      blocks: [{ kind: "ask", text: "Where?", status: "answered", answer: "Here" }],
+    });
     await t.delivery.deliverRun("run-1");
     expect(t.sendToThread).toHaveBeenCalledWith(
       expect.objectContaining({ body: "The findings" }),
       expect.anything(),
     );
   });
+
+  it.each(["direct", "channel"] as const)(
+    "never mirrors a result using a private task answer to a linked %s chat",
+    async (surface) => {
+      const t = delegated(
+        surface === "direct"
+          ? undefined
+          : [
+              {
+                kind: "channel_message",
+                channelId: "ch-1",
+                provider: "sendblue",
+                fromAddress: "sender",
+                fromLabel: "Sender",
+                text: "Research",
+                hop: 0,
+              },
+            ],
+      );
+      t.world.events.push({
+        id: "answer",
+        runId: "parent",
+        type: "run.task_reply.answered",
+        payload: { messageId: "private-answer" },
+      });
+      await t.delivery.deliverRun("run-1");
+      expect(t.world.outbound).toEqual([]);
+      expect(t.sendToThread).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps private answers in delegated work out of an external group", async () => {
     const t = delegated([
@@ -1678,6 +1718,18 @@ describe("independent subagent delivery", () => {
       expect(t.sendToThread).not.toHaveBeenCalled();
     },
   );
+
+  it("blocks external delivery when the helper run itself consumed an in-app task reply", async () => {
+    const t = delegated();
+    t.world.events.push({
+      id: "helper-in-app-claim",
+      runId: "parent",
+      type: "run.steering.claimed",
+      payload: { externalSafe: false },
+    });
+    await t.delivery.deliverRun("run-1");
+    expect(t.sendToThread).not.toHaveBeenCalled();
+  });
 
   it("does not guess a destination when delegation provenance is missing", async () => {
     const t = delegated();

@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { answerableAskMessageIds, dismissableAskMessageIds } from "../asks/answerable-ask.js";
 import { projectMessages, withLiveStreamingProgress } from "../messages/events.js";
 import { prependThreadHistoryPage, recordThreadImageSkips } from "../messages/message-pages.js";
+import { liveHelperMessageId } from "./helper-tasks.js";
 import type { LiveThreadMessage, LiveThreadSnapshot } from "./thread-snapshot-events.js";
 import {
   activeThreadRuns,
@@ -19,6 +20,22 @@ import {
 } from "./thread-snapshot-events.js";
 
 describe("thread event reduction", () => {
+  it("updates off-page helper cards in place and forgets them on clear", () => {
+    const card = message(
+      "old-card",
+      [{ kind: "subagent", agentId: "call", name: "Scout", task: "Check", status: "running" }],
+      1,
+    );
+    const initial = { ...snapshot([]), taskCards: [card] };
+    const next = reduceThreadSnapshot(initial, {
+      type: "thread.message.updated",
+      payload: { messageId: card.id, blocks: [{ ...card.blocks[0], status: "completed" }] },
+    });
+    expect(next?.messages).toEqual([]);
+    expect(next?.taskCards[0]?.blocks[0]).toMatchObject({ status: "completed" });
+    expect(reduceThreadSnapshot(next, { type: "thread.cleared" })?.taskCards).toBeUndefined();
+  });
+
   it("keeps a helper approval answerable and clears its wait when answered", () => {
     const initial = snapshot([]);
     const created = reduceThreadSnapshot(initial, {
@@ -485,7 +502,7 @@ describe("thread event reduction", () => {
     const activeRun = threadRun("run-1");
     const initial: ThreadSnapshot = {
       ...snapshot([
-        message("subagent:research", [
+        message(liveHelperMessageId("research", "run-1"), [
           {
             kind: "subagent",
             agentId: "research",
@@ -519,7 +536,10 @@ describe("thread event reduction", () => {
       }),
     );
 
-    expect(next?.messages.map((item) => item.id)).toEqual(["subagent:research", "progress:run-1"]);
+    expect(next?.messages.map((item) => item.id)).toEqual([
+      liveHelperMessageId("research", "run-1"),
+      "progress:run-1",
+    ]);
     expect(next?.messages[0]?.blocks[0]).toMatchObject({
       kind: "subagent",
       status: "completed",
@@ -530,7 +550,7 @@ describe("thread event reduction", () => {
   it("replaces transient progress and a matching live subagent with the durable message", () => {
     const initial = snapshot([
       message("durable", [{ kind: "text", text: "old value" }]),
-      message("subagent:research", [
+      message(liveHelperMessageId("research", "run-1"), [
         {
           kind: "subagent",
           agentId: "research",
@@ -539,7 +559,7 @@ describe("thread event reduction", () => {
           status: "running",
         },
       ]),
-      message("subagent:other", [
+      message(liveHelperMessageId("other", "run-1"), [
         {
           kind: "subagent",
           agentId: "other",
@@ -569,7 +589,10 @@ describe("thread event reduction", () => {
       }),
     );
 
-    expect(next?.messages.map((item) => item.id)).toEqual(["durable", "subagent:other"]);
+    expect(next?.messages.map((item) => item.id)).toEqual([
+      "durable",
+      liveHelperMessageId("other", "run-1"),
+    ]);
     expect(next?.messages[0]?.blocks).toEqual([completedBlock]);
   });
 
@@ -597,6 +620,37 @@ describe("thread event reduction", () => {
 
     expect(next?.messages.map((item) => item.id)).toEqual(["card", "reply"]);
     expect(next?.messages[0]?.blocks).toEqual([{ ...helper, status: "stopped" }]);
+  });
+
+  it("preserves earlier saved cards and another run's live helper when a call id is reused", () => {
+    const block = {
+      kind: "subagent" as const,
+      agentId: "call_0",
+      name: "Check",
+      task: "Look",
+      status: "running" as const,
+    };
+    const events = [
+      event({
+        seq: 1,
+        type: "thread.message.created",
+        runId: "old",
+        payload: { messageId: "first", role: "bot", blocks: [block] },
+      }),
+      event({ seq: 2, type: "thread.subagent", runId: "parallel", payload: block }),
+      event({ seq: 3, type: "thread.subagent", runId: "new", payload: block }),
+      event({
+        seq: 4,
+        type: "thread.message.created",
+        runId: "new",
+        payload: { messageId: "last", role: "bot", blocks: [block] },
+      }),
+    ];
+    let next = { ...snapshot([]), cursor: 0 };
+    for (const item of events) next = reduceThreadSnapshot(next, item)!;
+    const expected = new Set(["first", "last", liveHelperMessageId(block.agentId, "parallel")]);
+    expect(new Set(next.messages.map((message) => message.id))).toEqual(expected);
+    expect(new Set(projectMessages(events).map((message) => message.id))).toEqual(expected);
   });
 
   it("keeps a replayed bot-to-bot marker in its durable transcript position", () => {
@@ -1508,7 +1562,7 @@ describe("thread event reduction", () => {
     );
 
     expect(next?.messages.map((item) => item.id)).toEqual([
-      "subagent:research",
+      liveHelperMessageId("research", "run-active"),
       "progress:run-active",
       "progress:run-concurrent",
     ]);
@@ -1663,7 +1717,9 @@ describe("stale helper projection", () => {
       event({ ...base, type: "thread.subagent", payload: helper }),
     );
     next = reduceThreadSnapshot(next, event({ ...base, seq: 5, type, payload: {} }));
-    expect(next?.messages.find((m) => m.id === "subagent:helper")?.blocks[0]).toMatchObject({
+    expect(
+      next?.messages.find((m) => m.id === liveHelperMessageId("helper", "run-1"))?.blocks[0],
+    ).toMatchObject({
       status: "failed",
       result: "stopped",
     });
@@ -1677,10 +1733,14 @@ describe("stale helper projection", () => {
         payload: { ...helper, agentId: "resumed" },
       }),
     );
-    expect(next?.messages.find((m) => m.id === "subagent:helper")?.blocks[0]).toMatchObject({
+    expect(
+      next?.messages.find((m) => m.id === liveHelperMessageId("helper", "run-1"))?.blocks[0],
+    ).toMatchObject({
       status: "failed",
     });
-    expect(next?.messages.find((m) => m.id === "subagent:resumed")?.blocks[0]).toMatchObject({
+    expect(
+      next?.messages.find((m) => m.id === liveHelperMessageId("resumed", "run-1"))?.blocks[0],
+    ).toMatchObject({
       status: "running",
     });
   });

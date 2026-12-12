@@ -260,6 +260,7 @@ export async function persistMessageInTransaction(
     threadId: run.threadId,
     role,
     blocks,
+    linkTaskReply: true,
     toolHistory,
     botId: run.botId,
     runId: run.id,
@@ -280,6 +281,7 @@ export async function persistMessageInTransaction(
       messageId: message.id,
       role,
       blocks,
+      ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
       callId: callIdFromClientNonce(clientNonce),
     },
   });

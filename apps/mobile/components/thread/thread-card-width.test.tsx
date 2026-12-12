@@ -1098,6 +1098,7 @@ describe("thread cards", () => {
   it("folds a helper card to one line of the task until it is pressed, across its saved message", () => {
     const message = {
       id: "message-1",
+      runId: "turn-1",
       role: "bot",
       blocks: [
         {

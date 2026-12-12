@@ -9,6 +9,7 @@ import {
   messagingChannelId,
   QUEUE_HOLDING_RUN_STATUSES,
   STEERING_CONTINUATION_PROMPT,
+  TASK_REPLY_STEERING_ORIGIN,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
@@ -19,7 +20,11 @@ import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
 import { spacePaused } from "../spaces/space-pause.js";
 import { appendEventInTransaction } from "./events.js";
 import { mayBeChannelMessage, readMessageBlocks, storedMessageBlocks } from "./message-blocks.js";
-import { createThreadMessageInTransaction, findNewerReplyInput } from "./messages.js";
+import {
+  createThreadMessageInTransaction,
+  findNewerReplyInput,
+  partialReplyClientNonce,
+} from "./messages.js";
 
 export interface ClaimSteeringInput {
   threadId: string;
@@ -71,10 +76,22 @@ async function claimSteeringOnce(
         userId: true,
         trigger: true,
         delegatedFromRunId: true,
-        sourceMessage: { select: { id: true, blocks: true } },
+        sourceMessage: {
+          select: {
+            id: true,
+            blocks: true,
+            steeringMessages: {
+              where: { runId: input.runId, originTrigger: TASK_REPLY_STEERING_ORIGIN },
+              select: { id: true },
+            },
+          },
+        },
       },
     });
     if (!run || run.trigger === "created") return [];
+    // A task continuation owns its assigned batch. Pending chat messages need a separate turn.
+    const taskContinuation =
+      run.trigger === "follow_up" && run.sourceMessage?.steeringMessages?.length;
     const delegatedResult = run.trigger === HELPER_RESULT_TRIGGER;
     // Result turns answer in the originating conversation. Their own source is the helper's
     // card, which says nothing about whether pending steering came from a private app chat.
@@ -135,7 +152,7 @@ async function claimSteeringOnce(
         // A routine or webhook turn only takes steering addressed to it; pending user messages
         // wait for the conversational continuation that starts once it finishes.
         OR:
-          isConversationalRun(run.trigger) && !unknownChat
+          isConversationalRun(run.trigger) && !unknownChat && !taskContinuation
             ? [pendingWhere, { runId: input.runId }]
             : [{ runId: input.runId }],
         message: {
@@ -171,9 +188,10 @@ async function claimSteeringOnce(
       payload: {
         steeringIds: steering.map((item) => item.id),
         nextMessageSeq,
-        ...(delegatedResult
+        ...(delegatedResult || run.trigger === BACKGROUND_HELPER_TRIGGER
           ? {
               externalSafe:
+                delegatedResult &&
                 messaging &&
                 steering.every(
                   (item) =>
@@ -242,6 +260,8 @@ export async function discardAnsweredSteering(
       threadId: input.threadId,
       runId: input.runId,
       role: "bot",
+      // A failed run's saved partial stream answered nothing.
+      OR: [{ clientNonce: null }, { clientNonce: { not: partialReplyClientNonce(input.runId) } }],
       blocks: { array_contains: [{ kind: "text" }] },
       NOT: ["ask", "computer", "steps", "subagent"].map((kind) => ({
         blocks: { array_contains: [{ kind }] },
@@ -326,19 +346,19 @@ export async function createPendingSteeringRun(
     where: {
       botId: input.botId,
       runId: null,
-      message: { threadId: input.threadId },
+      // Helper threads never run hidden follow-ups; unconsumed replies return to the parent chat.
+      message: { threadId: input.threadId, thread: { helperBotId: null } },
     },
-    include: { message: { select: { id: true, blocks: true, seq: true } } },
+    include: { message: { select: { id: true, blocks: true, seq: true, replyToMessageId: true } } },
     orderBy: [{ message: { seq: "asc" } }, { id: "asc" }],
   });
   if (pending.length === 0) return null;
-  // One origin per continuation so a group channel and the owner's private chat are not answered
-  // together. The app and the owner's direct line are one private conversation, answered first.
-  // One sender too: the run acts with that person's accounts, and the rest get their own
-  // continuation next.
-  let origin = pending.some((item) => steeringOrigin(item) === "private")
-    ? "private"
-    : steeringOrigin(pending[0]!);
+  // One origin per continuation so a group channel, private chat, and each task thread are never
+  // batched together. Private app turns go ahead of external channels and automated work.
+  const firstInApp = pending
+    .map(steeringOrigin)
+    .find((candidate) => candidate === "private" || candidate.startsWith("task_reply:"));
+  let origin = firstInApp ?? steeringOrigin(pending[0]!);
   let automatic = origin === "webhook" || origin === "routine";
   const blockingRun = (ignoreWaitingAutomation: boolean) =>
     tx.run.findFirst({
@@ -397,8 +417,13 @@ export async function createPendingSteeringRun(
       // Rows queued before origins were recorded are recognized by their channel message.
       trigger: automatic
         ? origin
-        : origin === "private" &&
-            batch.every((item) => item.originTrigger === null && !mayBeChannelMessage(item.message))
+        : (origin === "private" || origin.startsWith("task_reply:")) &&
+            batch.every(
+              (item) =>
+                (item.originTrigger === null ||
+                  item.originTrigger === TASK_REPLY_STEERING_ORIGIN) &&
+                !mayBeChannelMessage(item.message),
+            )
           ? "follow_up"
           : "messaging",
       sourceMessageId: source.message.id,
@@ -442,10 +467,13 @@ export function hasChannelMessage(blocks: readonly MessageBlock[]): boolean {
 
 function steeringOrigin(item: {
   originTrigger: string | null;
-  message: { id: string; blocks: unknown };
+  message: { id: string; blocks: unknown; replyToMessageId?: string | null };
 }): string {
   if (item.originTrigger === "webhook" || item.originTrigger === "routine")
     return item.originTrigger;
+  if (item.originTrigger === TASK_REPLY_STEERING_ORIGIN) {
+    return `task_reply:${item.message.replyToMessageId ?? item.message.id}`;
+  }
   if (item.originTrigger !== "messaging") return "private";
   const { blocks, intact } = readMessageBlocks(item.message);
   const channelId = messagingChannelId(blocks);

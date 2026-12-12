@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import type { ThreadMessage } from "@rakazo/contracts";
-import { foldPeerReplies } from "@rakazo/core";
+import {
+  chatTaskLayout,
+  collectTaskThreads,
+  foldPeerReplies,
+  withoutTaskMessages,
+} from "@rakazo/core";
 import type { ComponentProps, RefObject } from "react";
 import { act } from "react";
 import { flushSync } from "react-dom";
@@ -9,6 +14,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
 import { useShellShortcuts } from "../shell-shortcuts";
+import { TaskThreadsContext } from "./tasks/task-model";
 import { Transcript } from "./transcript";
 
 vi.mock("../../../lib/query/rpc", () => ({ rpc: {} }));
@@ -120,6 +126,47 @@ function baseProps(messages: readonly ThreadMessage[]): ComponentProps<typeof Tr
 function render(props: ComponentProps<typeof Transcript>) {
   act(() => root.render(<Transcript {...props} />));
 }
+
+it("places the task cluster immediately after its request even when narration came first", () => {
+  const messages = history().slice(0, 2);
+  for (const name of ["Scout", "Planner"]) {
+    messages.push({
+      ...textMessage(name, "bot", ""),
+      blocks: [
+        {
+          kind: "subagent",
+          status: "running",
+          agentId: name,
+          requestMessageId: "m1",
+          name,
+          task: name,
+        },
+      ],
+    });
+  }
+  const tasks = collectTaskThreads(messages);
+  const layout = chatTaskLayout(messages, tasks);
+  const props = baseProps(messages);
+  act(() =>
+    root.render(
+      <TaskThreadsContext
+        value={{
+          open: vi.fn(),
+          selectedId: null,
+          resolved: new Set(),
+          tasks: new Map(tasks.map((task) => [task.id, task])),
+          layout,
+        }}
+      >
+        <Transcript {...props} transcript={withoutTaskMessages(props.transcript, layout.hidden)} />
+      </TaskThreadsContext>,
+    ),
+  );
+  const cluster = container.querySelector('[data-testid="task-cluster"]');
+  expect(cluster?.previousElementSibling?.getAttribute("data-message-id")).toBe("m1");
+  expect(cluster?.nextElementSibling?.getAttribute("data-message-id")).toBe("m2");
+  expect(container.querySelectorAll('[data-testid="task-cluster"]')).toHaveLength(1);
+});
 
 function selectText(element: Element, text: string, notify = true) {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);

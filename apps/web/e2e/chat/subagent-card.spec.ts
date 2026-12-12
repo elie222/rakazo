@@ -1,13 +1,7 @@
 import { expect, test } from "@playwright/test";
-import {
-  captureScreenshot,
-  completeOnboarding,
-  expectCardWidth,
-  rpc,
-  signup,
-} from "../helpers/helpers";
+import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
 
-test("a completed subagent card folds, opens from its header, and fills its width", async ({
+test("a finished helper is a task row that opens its task in the side panel", async ({
   page,
 }, testInfo) => {
   await signup(page, `subagent-card-${Date.now()}@rakazo.test`, "password12", "Subagent Card");
@@ -19,34 +13,34 @@ test("a completed subagent card folds, opens from its header, and fills its widt
   );
   await page.keyboard.press("Enter");
 
-  const card = page.getByTestId("subagent-card");
-  await expect(card).toBeVisible({ timeout: 30_000 });
-  await expect(card).toContainText("Completed", { timeout: 30_000 });
-  const header = card.getByRole("button");
-  const body = card.getByTestId("subagent-body");
-  await expect(header).toHaveAttribute("aria-expanded", "false");
-  await expect(body).toBeHidden();
+  const row = page.getByTestId("task-thread-row");
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await expect(row.getByTestId("task-thread-state")).toHaveText("Ready for review", {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId("subagent-card")).toHaveCount(0);
+  await expect(page.getByTestId("tasks-button")).toHaveAccessibleName("Tasks, 1 needs you");
   await page.mouse.move(1, 1);
-  await captureScreenshot(page, testInfo, "subagent-card");
-  await expectCardWidth(card, 420);
+  await captureScreenshot(page, testInfo, "task-thread-row");
 
-  await header.click();
-  await expect(header).toHaveAttribute("aria-expanded", "true");
-  await expect(body).toContainText("helper result:");
-  const task = card.getByTestId("subagent-task");
-  expect(await task.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await row.click();
+  const detail = page.getByTestId("task-thread-detail");
+  await expect(detail).toBeVisible();
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  await expect(detail.getByTestId("task-thread-body")).toContainText("helper result:");
   await page.mouse.move(1, 1);
-  await captureScreenshot(page, testInfo, "subagent-card-open");
-  await header.click();
-  await expect(body).toBeHidden();
+  await captureScreenshot(page, testInfo, "task-thread-open");
+  await detail.getByRole("button", { name: "All tasks" }).click();
+  await expect(page.getByTestId("task-thread-list-item")).toHaveCount(1);
+  await page.getByTestId("task-threads-panel").getByRole("button", { name: "Close panel" }).click();
+  await expect(page.getByTestId("task-threads-panel")).toBeHidden();
 
   await page.setViewportSize({ width: 375, height: 812 });
-  await expect(card).toBeVisible();
-  await expectCardWidth(card, 420);
+  await expect(row).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
-test("a background helper's card can be stopped while the chat stays free", async ({
+test("a background helper's task can be stopped while the chat stays free", async ({
   page,
 }, testInfo) => {
   await signup(page, `background-card-${Date.now()}@rakazo.test`, "password12", "Background Card");
@@ -61,16 +55,21 @@ test("a background helper's card can be stopped while the chat stays free", asyn
   await expect(
     page.getByTestId("message-bot-bubble").getByText("a background helper is on it"),
   ).toBeVisible({ timeout: 30_000 });
-  const card = page.getByTestId("subagent-card");
-  await expect(card).toContainText("Running", { timeout: 30_000 });
-  const stop = card.getByRole("button", { name: "Stop", exact: true });
-  await expect(stop).toBeVisible();
+  const row = page.getByTestId("task-thread-row");
+  await expect(row.getByTestId("task-thread-state")).toHaveText("Working", { timeout: 30_000 });
+  await expect(page.getByTestId("tasks-button")).toHaveAccessibleName("Tasks, 1 working");
+  await row.click();
+  const detail = page.getByTestId("task-thread-detail");
+  await expect(detail).toBeVisible();
   await page.mouse.move(1, 1);
   await captureScreenshot(page, testInfo, "background-helper-running");
 
-  await stop.click();
-  await expect(card).toContainText("Stopped", { timeout: 15_000 });
-  await expect(stop).toBeHidden();
+  await detail.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Stop task" }).click();
+  await expect(detail.getByTestId("task-thread-state")).toHaveText("Stopped", { timeout: 15_000 });
+  await expect(page.getByTestId("task-thread-row")).toHaveCount(0);
+  await detail.getByRole("button", { name: "More" }).click();
+  await expect(page.getByRole("menuitem", { name: "Stop task" })).toHaveCount(0);
   await page.mouse.move(1, 1);
   await captureScreenshot(page, testInfo, "background-helper-stopped");
 });
@@ -107,7 +106,9 @@ test("a subagent approval survives refresh while the parent keeps answering", as
   await page.mouse.move(1, 1);
   await captureScreenshot(page, testInfo, "subagent-approval-chat-free");
   await allow.click();
-  await expect(page.getByTestId("subagent-card")).toContainText("Completed", { timeout: 30_000 });
+  await expect(page.getByTestId("task-thread-state")).toHaveText("Ready for review", {
+    timeout: 30_000,
+  });
   await expect(allow).toBeHidden();
   await page.mouse.move(1, 1);
   await captureScreenshot(page, testInfo, "subagent-approved");

@@ -1,6 +1,6 @@
 import type { MessageAuthor, MessageBlock, ReplyQuote, ToolHistory } from "@rakazo/contracts";
 import { CHAT_MOVED_ERROR_CODE, ReplyQuotesSchema } from "@rakazo/contracts";
-import { ClientError, splitToolHistory } from "@rakazo/core";
+import { ClientError, isTaskOutput, splitToolHistory } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
@@ -371,6 +371,8 @@ export interface CreateThreadMessageInput {
   /** The signed-in person who wrote a user message; null when the sender is not a known user. */
   authorUserId?: string;
   replyToMessageId?: string;
+  /** Link the run's visible reply to its source if that person was answering this bot's task. */
+  linkTaskReply?: boolean;
   replyQuote?: string;
   replyQuotes?: ReplyQuote[];
   runId?: string;
@@ -402,10 +404,36 @@ export async function createThreadMessageInTransaction(
     data: { nextMessageSeq: { increment: 1 } },
     select: { nextMessageSeq: true, spaceId: true },
   });
-  await assertRunCanWriteHistory(tx, input.runId, {
+  const run = await assertRunCanWriteHistory(tx, input.runId, {
     allowCancelled: input.allowCancelledRun,
     lease: input.lease,
   });
+  let replyToMessageId = input.replyToMessageId;
+  if (
+    input.linkTaskReply &&
+    !replyToMessageId &&
+    input.role === "bot" &&
+    input.botId &&
+    run?.sourceMessageId &&
+    (run.trigger === "user" || run.trigger === "follow_up") &&
+    input.blocks.some((block) => block.kind === "text" || isTaskOutput(block))
+  ) {
+    const source = await tx.message.findFirst({
+      where: {
+        id: run.sourceMessageId,
+        role: "user",
+        threadId: input.threadId,
+        replyTo: {
+          threadId: input.threadId,
+          role: "bot",
+          botId: input.botId,
+          blocks: { array_contains: [{ kind: "subagent" }] },
+        },
+      },
+      select: { id: true },
+    });
+    replyToMessageId = source?.id;
+  }
   // A bot's message is new to everyone in the Space; a person's is new to everyone else.
   if (input.markUnread ?? (input.role === "bot" || input.authorUserId !== undefined)) {
     await markThreadUnreadForMembers(tx, {
@@ -436,7 +464,7 @@ export async function createThreadMessageInTransaction(
         ...(toolHistory ? { toolHistory: JSON.stringify(toolHistory) } : {}),
         botId: input.botId,
         authorUserId: input.authorUserId,
-        replyToMessageId: input.replyToMessageId,
+        replyToMessageId,
         replyQuote: input.replyQuote,
         ...(input.replyQuotes ? { replyQuotes: input.replyQuotes } : {}),
         runId: input.runId,
@@ -516,6 +544,8 @@ export async function assertRunCanWriteHistory(
 ): Promise<
   | {
       status: string;
+      trigger: string;
+      sourceMessageId: string | null;
       startedAt: Date | null;
       firstResponseAt: Date | null;
       userId: string;
@@ -530,6 +560,8 @@ export async function assertRunCanWriteHistory(
     where: { id: runId },
     select: {
       status: true,
+      trigger: true,
+      sourceMessageId: true,
       startedAt: true,
       firstResponseAt: true,
       userId: true,

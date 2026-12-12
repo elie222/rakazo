@@ -3,6 +3,7 @@ import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
+  liveHelperMessageId,
   projectMessages,
   runFailureError,
 } from "@rakazo/core";
@@ -10,7 +11,7 @@ import type { Prisma, PrismaClient } from "@rakazo/db";
 import { botRunStatuses, isPrivateBot, memberComputerScopeKey, spaceIsShared } from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
 import { THREAD_INITIAL_PAGE_SIZE } from "../routes/shared.js";
-import { loadMessagePage } from "./thread-message-pages.js";
+import { loadSnapshotMessagePage } from "./thread-message-pages.js";
 import { findRetryableReplySource } from "./thread-retry.js";
 import type { ThreadTarget } from "./thread-target.js";
 
@@ -34,7 +35,7 @@ export async function threadSnapshot(
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
         const [messagePage, last, activeRuns, newestTerminal, shared, computer, sharedWork] =
           await Promise.all([
-            loadMessagePage(tx, target.threadId, undefined, THREAD_INITIAL_PAGE_SIZE),
+            loadSnapshotMessagePage(tx, target.threadId, THREAD_INITIAL_PAGE_SIZE),
             tx.event.findFirst({
               where: { threadId: target.threadId },
               orderBy: { seq: "desc" },
@@ -145,6 +146,7 @@ export async function threadSnapshot(
       cursor: core.last?.seq ?? -1,
       messages: messagesWithLiveEvents(core.messagePage.messages, core.liveEvents, core.activeRuns),
       olderCursor: core.messagePage.olderCursor,
+      taskCards: core.messagePage.taskCards,
       run: core.run,
       activeRuns: core.activeRuns.map(mapRun),
       computer: toComputerStatus(target.botId, core.computer, core.work, core.shared, viewerId),
@@ -155,7 +157,7 @@ export async function threadSnapshot(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
       const [messagePage, last, activeRuns, recentTerminals, memberStatuses] = await Promise.all([
-        loadMessagePage(tx, target.threadId, undefined, THREAD_INITIAL_PAGE_SIZE),
+        loadSnapshotMessagePage(tx, target.threadId, THREAD_INITIAL_PAGE_SIZE),
         tx.event.findFirst({
           where: { threadId: target.threadId },
           orderBy: { seq: "desc" },
@@ -251,6 +253,7 @@ export async function threadSnapshot(
     cursor: core.last?.seq ?? -1,
     messages: messagesWithLiveEvents(core.messagePage.messages, core.liveEvents, core.activeRuns),
     olderCursor: core.messagePage.olderCursor,
+    taskCards: core.messagePage.taskCards,
     // Match the live reducer: a failed latest terminal stays in run even while siblings are
     // still active or start late. A newer completed/cancelled terminal clears it.
     run: core.failedRun ?? (primaryActiveRun ? mapRun(primaryActiveRun) : null),
@@ -309,7 +312,8 @@ function messagesWithLiveEvents(
     if (!message.id.startsWith("subagent:")) return false;
     return !persisted.some((row) =>
       row.blocks.some(
-        (block) => block.kind === "subagent" && message.id === `subagent:${block.agentId}`,
+        (block) =>
+          block.kind === "subagent" && message.id === liveHelperMessageId(block.agentId, row.runId),
       ),
     );
   });

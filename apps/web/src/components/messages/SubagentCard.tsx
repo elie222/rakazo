@@ -12,12 +12,13 @@ import {
 } from "@rakazo/ui-web";
 import { ChevronRight, Square } from "lucide-react";
 import { useState } from "react";
+import { useTaskThreads } from "../../pages/shell/chat/tasks/task-model";
+import { TaskThreadRow } from "../../pages/shell/chat/tasks/task-rows";
 import { IconTooltip } from "../IconTooltip";
 
 type SubagentBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
 
-// A running helper's live row and the saved message that replaces it have different ids, so
-// its row mounts again when the helper finishes. Remember open rows by agent id across that.
+// Keep the disclosure open when a saved card replaces its live row.
 const openHelpers = new Set<string>();
 
 /**
@@ -26,25 +27,33 @@ const openHelpers = new Set<string>();
  */
 export function SubagentCard({
   block,
+  taskId,
   onStop,
 }: {
   block: SubagentBlock;
-  /** Stops this background subagent; absent for a subagent inside a turn. */
+  taskId: string;
   onStop?: () => Promise<unknown>;
 }) {
   const { t } = useLingui();
-  const [open, setOpen] = useState(() => openHelpers.has(block.agentId));
+  const [open, setOpen] = useState(() => openHelpers.has(taskId));
   const [stopping, setStopping] = useState(false);
   const running = block.status === "running";
   const { stopped, failed, body } = helperCardState(block);
+  const threads = useTaskThreads();
+  const task = threads?.tasks.get(taskId);
+  if (task) {
+    if (task.run === "stopped" || (task.root && threads?.layout.byRequest.has(task.root.id)))
+      return null;
+    return <TaskThreadRow tasks={[task]} />;
+  }
 
   return (
     <div data-testid="subagent-card" className="w-[420px] max-w-full ps-1">
       <Collapsible
         open={open}
         onOpenChange={(next) => {
-          if (next) openHelpers.add(block.agentId);
-          else openHelpers.delete(block.agentId);
+          if (next) openHelpers.add(taskId);
+          else openHelpers.delete(taskId);
           setOpen(next);
         }}
       >

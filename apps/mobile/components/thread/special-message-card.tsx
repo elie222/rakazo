@@ -1,7 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, useNativeLinkConfirm } from "@rakazo/chat-ui/native";
 import type { MessageBlock } from "@rakazo/contracts";
-import { cloudAgentHttpsUrl, helperCardState, displayName as safeDisplayName } from "@rakazo/core";
+import {
+  cloudAgentHttpsUrl,
+  helperCardState,
+  displayName as safeDisplayName,
+  taskThreadId,
+  taskThreadState,
+} from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
@@ -12,7 +18,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import type { MobileBot, MobileSnapshot } from "../../lib/api/mobile-types";
+import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { UserBubble } from "../../lib/messages/user-bubble";
@@ -27,7 +33,7 @@ import type { MessageActionProps } from "./message-bubble";
 import type { MessageRowActions } from "./message-row";
 
 // A running helper's live card and the saved message that replaces it have different ids, so
-// its row mounts again when the helper finishes. Remember open cards by agent id across that.
+// its row mounts again when the helper finishes. Remember open cards across that.
 const openHelpers = new Set<string>();
 
 export type SpecialMessageBlock = Extract<
@@ -46,6 +52,7 @@ export function isSpecialMessageBlock(block: MessageBlock): block is SpecialMess
 
 type SpecialMessageCardProps = {
   special: SpecialMessageBlock;
+  message: MobileMessage;
   actionProps: MessageActionProps;
   bots: MobileBot[];
   members?: MobileSnapshot["members"];
@@ -58,11 +65,15 @@ type SpecialMessageCardProps = {
 
 function HelperMessageCard({
   special,
+  message,
   actionProps,
   onHelperToggle,
   userBubble,
   stopHelper,
-}: Pick<SpecialMessageCardProps, "actionProps" | "onHelperToggle" | "userBubble" | "stopHelper"> & {
+}: Pick<
+  SpecialMessageCardProps,
+  "message" | "actionProps" | "onHelperToggle" | "userBubble" | "stopHelper"
+> & {
   special: Extract<MessageBlock, { kind: "subagent" }>;
 }) {
   const colorScheme = useResolvedAppearance();
@@ -71,7 +82,8 @@ function HelperMessageCard({
   const helperHeader = useRef<ViewInstance>(null);
   const helperCard = useRef<ViewInstance>(null);
   const helperReducedMotion = useReducedMotion();
-  const [subagentOpen, setSubagentOpen] = useState(() => openHelpers.has(special.agentId));
+  const taskId = taskThreadId(special, message);
+  const [subagentOpen, setSubagentOpen] = useState(() => openHelpers.has(taskId));
   const helperRotation = useSharedValue(subagentOpen ? 180 : 0);
   useEffect(() => {
     helperRotation.value = helperReducedMotion
@@ -90,8 +102,11 @@ function HelperMessageCard({
     closesScreen: true,
     onFailed: (error) => Alert.alert(t`Could not stop`, errorText(error)),
   });
-  const running = special.status === "running";
-  const { stopped, failed, body } = helperCardState(special);
+  const state = taskThreadState(special);
+  const running = state === "working";
+  const stopped = state === "stopped";
+  const failed = state === "failed";
+  const { body } = helperCardState(special);
   return (
     <Pressable
       {...actionProps}
@@ -107,8 +122,8 @@ function HelperMessageCard({
         {...actionProps}
         onPress={() => {
           const toggle = () => {
-            if (subagentOpen) openHelpers.delete(special.agentId);
-            else openHelpers.add(special.agentId);
+            if (subagentOpen) openHelpers.delete(taskId);
+            else openHelpers.add(taskId);
             setSubagentOpen(!subagentOpen);
           };
           if (onHelperToggle) {
@@ -167,15 +182,7 @@ function HelperMessageCard({
                   ...typeScale.caption,
                 }}
               >
-                {running
-                  ? t`Running`
-                  : stopped
-                    ? t`Stopped`
-                    : special.status === "failed"
-                      ? t`Failed`
-                      : special.status === "completed"
-                        ? t`Completed`
-                        : special.status}
+                {running ? t`Running` : stopped ? t`Stopped` : failed ? t`Failed` : t`Completed`}
               </Text>
               <Animated.View style={helperChevronStyle}>
                 <NativeSymbol

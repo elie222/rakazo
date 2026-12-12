@@ -17,7 +17,9 @@ function mountCard(
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  flushSync(() => root.render(<SubagentCard block={block} onStop={onStop} />));
+  flushSync(() =>
+    root.render(<SubagentCard taskId={`test:${block.agentId}`} block={block} onStop={onStop} />),
+  );
   const get = (id: string) => container.querySelector(`[data-testid="${id}"]`);
   const toggle = () => container.querySelector<HTMLButtonElement>("button[aria-expanded]");
   const click = () => flushSync(() => toggle()?.click());

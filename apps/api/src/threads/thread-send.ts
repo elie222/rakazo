@@ -44,7 +44,9 @@ export async function sendAsUser(
   const noModel =
     setup.needsModel &&
     !(await botsRunOwnModels(deps, actor, sendTargetBotIds(target, input, replied)));
-  if (noModel && !isStopMessage(input)) {
+  // Active helpers with an explicit pinned model can take a task reply even without a chat model;
+  // sendThreadMessage checks noModel once it knows whether an active pinned helper took the reply.
+  if (noModel && !isStopMessage(input) && !input.taskReply) {
     throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
   }
   if (target.kind === "bot") {

@@ -1,21 +1,26 @@
 import { randomUUID } from "node:crypto";
 import type { Actor, MessageBlock, OutgoingDraft } from "@rakazo/contracts";
 import { outgoingDraftAnswer } from "@rakazo/contracts";
+import { BACKGROUND_HELPER_TRIGGER, ClientError, TASK_REPLY_STEERING_ORIGIN } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   answerRunInput,
   asSystem,
+  claimSteering,
   createDb,
   createPendingSteeringRun,
   createThreadMessage,
+  finalizeRun,
   loadRunTurnCheckpoint,
   provisionMessagingIdentity,
   RUN_TURN_CHECKPOINT_KIND,
   runAsSystem,
   runAsTenant,
   SpaceDeletionInProgressError,
+  storedMessageBlocks,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadSnapshotMessagePage } from "./thread-message-pages.js";
 import type { ThreadTarget } from "./thread-target.js";
 import { sendThreadMessage } from "./thread-target.js";
 
@@ -1304,5 +1309,507 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     expect(await system.message.count({ where: { threadId, role: "user" } })).toBe(0);
     expect(await system.event.count({ where: { runId: fixture.run.id } })).toBe(0);
     expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  describe("task replies to background helpers", () => {
+    async function createHelperFixture(
+      opts: {
+        target?: ThreadTarget;
+        status?: "running" | "waiting_input" | "completed";
+        cardBotId?: string;
+        recordRunId?: boolean;
+        pinnedModel?: { modelProvider: string; modelId: string };
+        userId?: string;
+      } = {},
+    ) {
+      const target = opts.target ?? privateTarget();
+      const ownerBotId = opts.cardBotId ?? botId;
+      const helperThread = await system.thread.create({
+        data: { spaceId: actor.spaceId, userId: actor.userId, helperBotId: ownerBotId },
+      });
+      const task = await system.task.create({
+        data: {
+          spaceId: actor.spaceId,
+          botId: ownerBotId,
+          userId: actor.userId,
+          threadId: helperThread.id,
+          prompt: "research",
+          status: opts.status === "completed" ? "completed" : "running",
+        },
+      });
+      const card = await createThreadMessage(system, {
+        threadId: target.threadId,
+        botId: ownerBotId,
+        role: "bot",
+        blocks: [
+          {
+            kind: "subagent",
+            agentId: `agent-${randomUUID()}`,
+            name: "Research",
+            task: "Find options",
+            status: opts.status === "completed" ? "completed" : "running",
+            ...(opts.status === "completed" ? { result: "Done" } : {}),
+          },
+        ],
+      });
+      const helperRun = await system.run.create({
+        data: {
+          spaceId: actor.spaceId,
+          botId: ownerBotId,
+          userId: opts.userId ?? actor.userId,
+          threadId: helperThread.id,
+          taskId: task.id,
+          status: opts.status ?? "running",
+          trigger: BACKGROUND_HELPER_TRIGGER,
+          sourceMessageId: card.id,
+          leaseOwner: (opts.status ?? "running") === "running" ? "worker-1" : null,
+          leaseFence: (opts.status ?? "running") === "running" ? 1 : 0,
+          ...(opts.pinnedModel ? { ...opts.pinnedModel, modelPinned: true } : {}),
+        },
+      });
+      if (opts.recordRunId !== false) {
+        const blocks = storedMessageBlocks(card).map((b) =>
+          b.kind === "subagent" ? { ...b, runId: helperRun.id } : b,
+        );
+        await system.message.update({ where: { id: card.id }, data: { blocks } });
+      }
+      return { card, helperRun, helperThread, target };
+    }
+
+    it("keeps old helper results available without extending the transcript window", async () => {
+      const fx = await createHelperFixture({ status: "completed" });
+      await system.run.update({
+        where: { id: fx.helperRun.id },
+        data: { botOutcomeReturnedAt: new Date() },
+      });
+      const latest = await createThreadMessage(system, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "New question" }],
+      });
+      const page = await runAsTenant(actor, () => loadSnapshotMessagePage(prisma, threadId, 1));
+      expect(page.messages.map((message) => message.id)).toEqual([latest.id]);
+      expect(page.olderCursor).toBe(latest.seq);
+      expect(page.taskCards?.map((card) => card.id)).toContain(fx.card.id);
+    });
+
+    it("steers an active helper with task_reply origin, marks claimed steering externalSafe: false, and supports legacy cards without runId", async () => {
+      const fx = await createHelperFixture({ recordRunId: false });
+      const res = await runAsTenant(actor, () =>
+        sendThreadMessage(
+          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          actor,
+          fx.target,
+          { text: "Focus on downtown", replyToMessageId: fx.card.id, taskReply: true },
+        ),
+      );
+      expect(res.runId).toBe(fx.helperRun.id);
+
+      const steeringRow = await system.steeringMessage.findFirst({
+        where: { runId: fx.helperRun.id },
+      });
+      expect(steeringRow?.originTrigger).toBe(TASK_REPLY_STEERING_ORIGIN);
+
+      const claimed = await claimSteering(system, {
+        threadId: fx.helperThread.id,
+        botId,
+        runId: fx.helperRun.id,
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+        seenIds: [],
+      });
+      expect(claimed).toHaveLength(1);
+      const claimEvent = await system.event.findFirst({
+        where: { runId: fx.helperRun.id, type: "run.steering.claimed" },
+      });
+      expect(claimEvent?.payload).toMatchObject({ externalSafe: false });
+    });
+
+    it("resumes a waiting_input helper from an attachment-only reply and keeps imageHandling: file transformation", async () => {
+      const fx = await createHelperFixture({ status: "waiting_input" });
+      await createThreadMessage(system, {
+        threadId: fx.target.threadId,
+        botId,
+        role: "bot",
+        runId: fx.helperRun.id,
+        blocks: [{ kind: "ask", text: "Upload the invoice", status: "pending" }],
+      });
+      const artifact = await system.artifact.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          botId,
+          name: "invoice.png",
+          mimeType: "image/png",
+          size: 120,
+          hash: "a".repeat(64),
+          storageKey: `test/${randomUUID()}.png`,
+        },
+      });
+
+      const res = await runAsTenant(actor, () =>
+        sendThreadMessage(
+          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          actor,
+          fx.target,
+          {
+            artifactIds: [artifact.id],
+            imageHandling: "file",
+            replyToMessageId: fx.card.id,
+            taskReply: true,
+          },
+        ),
+      );
+
+      expect(res.runId).toBe(fx.helperRun.id);
+      const updatedRun = await system.run.findUniqueOrThrow({ where: { id: fx.helperRun.id } });
+      expect(updatedRun.status).toBe("queued");
+
+      const copy = await system.message.findFirst({
+        where: { threadId: fx.helperThread.id, role: "user" },
+      });
+      const copyBlocks = copy ? storedMessageBlocks(copy) : [];
+      // imageHandling: "file" must stay a file block in the helper thread, never revert to an image block.
+      expect(copyBlocks).toEqual([
+        expect.objectContaining({ kind: "file", artifactId: artifact.id, name: "invoice.png" }),
+      ]);
+    });
+
+    it("records a task answer even when no helper steering copy is needed", async () => {
+      const fx = await createHelperFixture({ status: "waiting_input" });
+      await createThreadMessage(system, {
+        threadId,
+        botId,
+        role: "bot",
+        runId: fx.helperRun.id,
+        blocks: [{ kind: "ask", text: "Which invoice?", status: "pending" }],
+      });
+      const result = await runAsTenant(actor, () =>
+        sendThreadMessage(
+          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          actor,
+          fx.target,
+          { text: "The private one", replyToMessageId: fx.card.id, taskReply: true },
+        ),
+      );
+      const answer = await system.message.findUniqueOrThrow({
+        where: { threadId_seq: { threadId, seq: result.seq } },
+      });
+      expect(
+        await system.event.findFirst({
+          where: { runId: fx.helperRun.id, type: "run.task_reply.answered" },
+        }),
+      ).toMatchObject({
+        payload: { messageId: answer.id },
+      });
+      expect(await system.steeringMessage.count({ where: { runId: fx.helperRun.id } })).toBe(0);
+    });
+
+    it("checks a working helper's pinned text-only model before accepting images", async () => {
+      const fx = await createHelperFixture({
+        status: "running",
+        pinnedModel: { modelProvider: "openrouter", modelId: "deepseek/deepseek-v4-pro" },
+      });
+      const image = await privateImage();
+      await expect(
+        runAsTenant(actor, () =>
+          sendThreadMessage(
+            {
+              prisma,
+              sandbox: {} as never,
+              events: { notify } as never,
+              jobs: { enqueue } as never,
+            },
+            actor,
+            fx.target,
+            {
+              artifactIds: [image.id],
+              imageHandling: "confirm",
+              replyToMessageId: fx.card.id,
+              taskReply: true,
+            },
+          ),
+        ),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        data: { reason: "model_image_input_unsupported" },
+      });
+      expect(await system.message.count({ where: { threadId, role: "user" } })).toBe(0);
+    });
+
+    it.each(["bot", "group"] as const)(
+      "queues and replays a %s task reply behind takeover, then links the continuation's answer",
+      async (kind) => {
+        const target = kind === "bot" ? privateTarget() : groupTarget;
+        const fx = await createHelperFixture({ target, status: "completed" });
+        const holding = await send(target, "Working on something else");
+        await system.run.update({
+          where: { id: holding.runId },
+          data: { status: "waiting_takeover" },
+        });
+        const clientNonce = randomUUID();
+        const release = vi.fn(async () => undefined);
+        const submit = () =>
+          runAsTenant(actor, () =>
+            sendThreadMessage(
+              {
+                prisma,
+                sandbox: {} as never,
+                events: { notify } as never,
+                jobs: { enqueue } as never,
+              },
+              actor,
+              target,
+              {
+                text: "Revise the result",
+                taskReply: true,
+                replyToMessageId: fx.card.id,
+                clientNonce,
+              },
+              release,
+            ),
+          );
+        const receipt = await submit();
+        expect(receipt.runIds).toEqual([holding.runId]);
+        expect(await submit()).toEqual(receipt);
+        const message = await system.message.findUniqueOrThrow({
+          where: { threadId_clientNonce: { threadId: target.threadId, clientNonce } },
+        });
+        expect(message.runId).toBeNull();
+        expect(
+          await system.steeringMessage.findFirst({ where: { messageId: message.id } }),
+        ).toMatchObject({ runId: null, originTrigger: TASK_REPLY_STEERING_ORIGIN });
+        expect(await system.run.count({ where: { threadId: target.threadId } })).toBe(1);
+
+        await system.run.update({ where: { id: holding.runId }, data: { status: "completed" } });
+        const continuation = await system.$transaction((tx) =>
+          createPendingSteeringRun(tx, {
+            spaceId: actor.spaceId,
+            threadId: target.threadId,
+            botId,
+          }),
+        );
+        expect(continuation).toBeTruthy();
+        expect(await submit()).toEqual(receipt);
+        expect(release).not.toHaveBeenCalled();
+        const run = await system.run.update({
+          where: { id: continuation! },
+          data: { status: "running", leaseFence: 1, leaseOwner: "worker" },
+        });
+        const attempt = await system.attempt.create({
+          data: { runId: run.id, fence: 1, status: "running" },
+        });
+        await finalizeRun(system, {
+          spaceId: actor.spaceId,
+          threadId: target.threadId,
+          botId,
+          runId: run.id,
+          taskId: run.taskId,
+          attemptId: attempt.id,
+          leaseFence: 1,
+          leaseOwner: "worker",
+          outcome: "completed",
+          blocks: [{ kind: "text", text: "Revised" }],
+        });
+        expect(
+          await system.message.findFirst({ where: { runId: run.id, role: "bot" } }),
+        ).toMatchObject({ replyToMessageId: message.id });
+        expect(
+          await system.event.findFirst({
+            where: { runId: run.id, type: "thread.message.created" },
+          }),
+        ).toMatchObject({ payload: { replyToMessageId: message.id } });
+      },
+    );
+
+    it("refuses model-less helper replies before saving them", async () => {
+      const fx = await createHelperFixture();
+      await expect(
+        runAsTenant(actor, () =>
+          sendThreadMessage(
+            {
+              prisma,
+              sandbox: {} as never,
+              events: { notify } as never,
+              jobs: { enqueue } as never,
+            },
+            actor,
+            fx.target,
+            { text: "Continue", replyToMessageId: fx.card.id, taskReply: true, noModel: true },
+          ),
+        ),
+      ).rejects.toMatchObject({ name: "ClientError", kind: "BAD_REQUEST" });
+      expect(await system.message.count({ where: { replyToMessageId: fx.card.id } })).toBe(0);
+    });
+
+    it("accepts a task reply to a pinned active helper even when noModel is true", async () => {
+      const fx = await createHelperFixture({
+        pinnedModel: { modelProvider: "openai", modelId: "gpt-4o" },
+      });
+      const res = await runAsTenant(actor, () =>
+        sendThreadMessage(
+          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          actor,
+          fx.target,
+          { text: "Keep going", replyToMessageId: fx.card.id, taskReply: true, noModel: true },
+        ),
+      );
+      expect(res.runId).toBe(fx.helperRun.id);
+    });
+
+    it("refuses a group reply to a working helper that acts for another member", async () => {
+      const otherUserId = `typed-reply-member-${randomUUID()}`;
+      await system.user.create({
+        data: {
+          id: otherUserId,
+          name: otherUserId,
+          email: `${otherUserId}@rakazo.test`,
+          emailVerified: true,
+        },
+      });
+      const fx = await createHelperFixture({ target: groupTarget, userId: otherUserId });
+      await expect(
+        runAsTenant(actor, () =>
+          sendThreadMessage(
+            {
+              prisma,
+              sandbox: {} as never,
+              events: { notify } as never,
+              jobs: { enqueue } as never,
+            },
+            actor,
+            groupTarget,
+            { text: "Use mine instead", replyToMessageId: fx.card.id, taskReply: true },
+          ),
+        ),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof ClientError &&
+          err.kind === "FORBIDDEN" &&
+          err.message === "Only the person who started this task can reply while it works.",
+      );
+      expect(await system.message.count({ where: { replyToMessageId: fx.card.id } })).toBe(0);
+      expect(await system.run.count({ where: { threadId: groupTarget.threadId } })).toBe(0);
+      await system.run.delete({ where: { id: fx.helperRun.id } });
+      await system.user.delete({ where: { id: otherUserId } });
+    });
+
+    it("refuses taskReply with ClientError CONFLICT when the card is gone or its group bot was removed", async () => {
+      await expect(
+        runAsTenant(actor, () =>
+          sendThreadMessage(
+            {
+              prisma,
+              sandbox: {} as never,
+              events: { notify } as never,
+              jobs: { enqueue } as never,
+            },
+            actor,
+            privateTarget(),
+            { text: "hello", replyToMessageId: randomUUID(), taskReply: true },
+          ),
+        ),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof ClientError &&
+          err.kind === "CONFLICT" &&
+          err.message === "This task is no longer in the chat.",
+      );
+
+      const fx = await createHelperFixture({ target: groupTarget, cardBotId: peerBotId });
+      // A group left with no bots is not found, so keep one besides the removed card bot.
+      await system.bot.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          name: "Third member",
+          color: "primary",
+          groupMembers: { create: { groupId: groupTarget.groupId } },
+        },
+      });
+      await system.chatGroupMember.deleteMany({
+        where: { groupId: groupTarget.groupId, botId: peerBotId },
+      });
+      await expect(
+        runAsTenant(actor, () =>
+          sendThreadMessage(
+            {
+              prisma,
+              sandbox: {} as never,
+              events: { notify } as never,
+              jobs: { enqueue } as never,
+            },
+            actor,
+            groupTarget,
+            { text: "hello", replyToMessageId: fx.card.id, taskReply: true },
+          ),
+        ),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof ClientError &&
+          err.kind === "CONFLICT" &&
+          err.message === "This task's bot is no longer in the chat.",
+      );
+    });
+
+    it("keeps finished task replies off unrelated active runs and ignores stop, while ordinary quote-reply stop still cancels", async () => {
+      const fx = await createHelperFixture({ status: "completed" });
+      // Start an unrelated active run for the same bot in the main chat.
+      const chatTask = await system.task.create({
+        data: {
+          spaceId: actor.spaceId,
+          botId,
+          userId: actor.userId,
+          threadId,
+          prompt: "other work",
+          status: "running",
+        },
+      });
+      const activeChatRun = await system.run.create({
+        data: {
+          spaceId: actor.spaceId,
+          botId,
+          userId: actor.userId,
+          threadId,
+          taskId: chatTask.id,
+          status: "running",
+          trigger: "user",
+        },
+      });
+      const releaseTakeover = vi.fn().mockResolvedValue(undefined);
+
+      await runAsTenant(actor, () =>
+        sendThreadMessage(
+          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          actor,
+          fx.target,
+          { text: "stop", replyToMessageId: fx.card.id, taskReply: true },
+          releaseTakeover,
+        ),
+      );
+
+      // The unrelated active run is NOT cancelled, NOT steered directly, and takeover is NOT released.
+      expect(releaseTakeover).not.toHaveBeenCalled();
+      expect(await system.run.findUniqueOrThrow({ where: { id: activeChatRun.id } })).toMatchObject(
+        { status: "running" },
+      );
+      const queued = await system.steeringMessage.findFirst({
+        where: { botId, originTrigger: TASK_REPLY_STEERING_ORIGIN },
+      });
+      expect(queued?.runId).toBeNull();
+
+      // An ordinary quote-reply "stop" (without taskReply: true, e.g. from mobile) STILL stops active work.
+      await runAsTenant(actor, () =>
+        sendThreadMessage(
+          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          actor,
+          fx.target,
+          { text: "stop", replyToMessageId: fx.card.id },
+        ),
+      );
+      expect(await system.run.findUniqueOrThrow({ where: { id: activeChatRun.id } })).toMatchObject(
+        { status: "cancelled" },
+      );
+    });
   });
 });

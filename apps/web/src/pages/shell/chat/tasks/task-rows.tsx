@@ -1,0 +1,133 @@
+import { Plural, Trans } from "@lingui/react/macro";
+import type { TaskThread, TaskThreadState } from "@rakazo/core";
+import { taskDisplayState } from "@rakazo/core";
+import { cn } from "@rakazo/ui-web/lib/utils";
+import { ChevronDown } from "lucide-react";
+import type { ReactNode } from "react";
+import { useState } from "react";
+import { useTaskThreads } from "./task-model";
+import { StateLabel, stateTone } from "./task-parts";
+
+export function TaskThreadRow({ tasks }: { tasks: readonly TaskThread[] }) {
+  const first = tasks[0];
+  if (!first) return null;
+  return tasks.length > 1 ? <TaskCluster tasks={tasks} /> : <TaskLine task={first} />;
+}
+
+function TaskLine({ task, className }: { task: TaskThread; className?: string }) {
+  const threads = useTaskThreads();
+  const state = taskDisplayState(task, threads?.resolved ?? new Set());
+  const selected = threads?.selectedId === task.id;
+  return (
+    <div data-testid="task-thread" className={cn("flex min-w-0", className)}>
+      <button
+        type="button"
+        data-testid="task-thread-row"
+        aria-pressed={selected}
+        onClick={() => threads?.open(task.id)}
+        className={cn(
+          "group/row relative flex max-w-full min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-4 py-0.5 text-start text-body text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+          selected && "text-foreground",
+        )}
+      >
+        <Elbow />
+        <span className="min-w-0 truncate" dir="auto">
+          {task.block.name}
+        </span>
+        <span
+          data-testid="task-thread-state"
+          data-state={state}
+          className={cn("shrink-0 whitespace-nowrap text-faint-foreground", stateTone(state))}
+        >
+          <StateLabel state={state} />
+        </span>
+      </button>
+    </div>
+  );
+}
+
+/** A thin curved line, like an L, from whatever sits above down into the line's text. */
+function Elbow() {
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="task-elbow"
+      className="pointer-events-none absolute start-[4px] bottom-[10px] h-[18px] w-[9px] rounded-es-[8px] border-s-[1.5px] border-b-[1.5px] border-faint-foreground/60"
+    />
+  );
+}
+
+/** "3 tasks", then "1 needs you": what the line holds, and the one thing about it that matters. */
+function ClusterSummary({ states, end }: { states: TaskThreadState[]; end: ReactNode }) {
+  const count = (...wanted: TaskThreadState[]) =>
+    states.filter((state) => wanted.includes(state)).length;
+  const input = count("input");
+  const failed = count("failed");
+  const waiting = input + failed + count("review");
+  const working = count("working");
+  const tone =
+    input > 0 ? "text-warning" : failed > 0 && waiting === failed ? "text-destructive" : undefined;
+  return (
+    <>
+      <span className="shrink-0 whitespace-nowrap">
+        <Plural value={states.length} one="# task" other="# tasks" />
+      </span>
+      <span
+        data-testid="task-cluster-state"
+        data-waiting={waiting}
+        className={cn("inline-flex min-w-0 items-center text-faint-foreground", tone)}
+      >
+        <span className="ms-2 min-w-0 truncate">
+          {waiting > 0 ? (
+            <Plural value={waiting} one="# needs you" other="# need you" />
+          ) : working > 0 ? (
+            <Plural value={working} one="# working" other="# working" />
+          ) : (
+            <Trans>All done</Trans>
+          )}
+        </span>
+        {end}
+      </span>
+    </>
+  );
+}
+
+function TaskCluster({ tasks }: { tasks: readonly TaskThread[] }) {
+  const threads = useTaskThreads();
+  const [open, setOpen] = useState(false);
+  const states = tasks.map((task) => taskDisplayState(task, threads?.resolved ?? new Set()));
+  return (
+    <div data-testid="task-cluster" className="flex min-w-0 flex-col">
+      <button
+        type="button"
+        data-testid="task-cluster-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="relative flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-4 py-0.5 text-start text-body text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+      >
+        <Elbow />
+        <ClusterSummary
+          states={states}
+          end={
+            <ChevronDown
+              aria-hidden
+              size={14}
+              strokeWidth={1.75}
+              className={cn(
+                "ms-2 shrink-0 text-faint-foreground transition-transform motion-reduce:transition-none",
+                open ? "" : "-rotate-90 rtl:rotate-90",
+              )}
+            />
+          }
+        />
+      </button>
+      {open ? (
+        <div className="flex flex-col pt-0.5">
+          {tasks.map((task) => (
+            <TaskLine key={task.id} task={task} className="ps-3" />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

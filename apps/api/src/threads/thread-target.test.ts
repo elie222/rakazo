@@ -1,6 +1,6 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { callClientNonce } from "@rakazo/core";
+import { callClientNonce, liveHelperMessageId } from "@rakazo/core";
 import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import { flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
@@ -5144,19 +5144,45 @@ describe("helper snapshot settlement", () => {
         { ...previous, payload: { ...previous.payload, agentId: "before-resume" } },
         { ...previous, seq: 2, type: "run.waiting_input", payload: {} },
         { ...previous, seq: 3 },
+        {
+          ...previous,
+          seq: 4,
+          payload: { ...previous.payload, agentId: "saved", status: "completed" },
+        },
+        {
+          ...liveEvents[0]!,
+          seq: 5,
+          payload: { ...previous.payload, agentId: "saved", status: "completed" },
+        },
       ];
       const tx = {
         spaceMember: { count: vi.fn().mockResolvedValue(1) },
         $executeRaw: vi.fn(async () => 0),
         $queryRaw: vi.fn().mockResolvedValue([]),
-        message: { findMany: vi.fn().mockResolvedValue([]) },
+        message: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: "saved-card",
+              threadId: "thread-1",
+              role: "bot",
+              runId: "working",
+              seq: 1,
+              createdAt: previous.createdAt,
+              blocks: [{ kind: "subagent", ...history[4]!.payload }],
+            },
+          ]),
+        },
         event: {
-          findFirst: vi.fn().mockResolvedValue({ seq: 2 }),
+          findFirst: vi.fn().mockResolvedValue({ seq: 5 }),
           findMany: vi.fn(async (input: { where: { type: { in: string[] } } }) =>
             history.filter((event) => input.where.type.in.includes(event.type)),
           ),
         },
-        run: { findFirst: botRunFindFirst(runs), findMany: groupRunFindMany({ active: runs }) },
+        run: {
+          findFirst: botRunFindFirst(runs),
+          findMany: (args: { where: { id?: unknown } }) =>
+            args.where.id ? [] : groupRunFindMany({ active: runs })(args),
+        },
       };
       const prisma = {
         spaceMember: { count: vi.fn().mockResolvedValue(1) },
@@ -5170,17 +5196,27 @@ describe("helper snapshot settlement", () => {
         members: [],
         memberBotIds: [],
       } as unknown as ThreadTarget);
-      expect(result.messages.find((m) => m.id === "subagent:paused")?.blocks[0]).toMatchObject({
-        status: "failed",
-        result: "stopped",
-      });
+      expect(result.messages.map((m) => m.id)).toContain("saved-card");
+      expect(result.messages.map((m) => m.id)).not.toContain(
+        liveHelperMessageId("saved", "working"),
+      );
+      expect(result.messages.map((m) => m.id)).toContain(liveHelperMessageId("saved", "paused"));
       expect(
-        result.messages.find((m) => m.id === "subagent:before-resume")?.blocks[0],
+        result.messages.find((m) => m.id === liveHelperMessageId("paused", "paused"))?.blocks[0],
       ).toMatchObject({
         status: "failed",
         result: "stopped",
       });
-      expect(result.messages.find((m) => m.id === "subagent:working")?.blocks[0]).toMatchObject({
+      expect(
+        result.messages.find((m) => m.id === liveHelperMessageId("before-resume", "working"))
+          ?.blocks[0],
+      ).toMatchObject({
+        status: "failed",
+        result: "stopped",
+      });
+      expect(
+        result.messages.find((m) => m.id === liveHelperMessageId("working", "working"))?.blocks[0],
+      ).toMatchObject({
         status: "running",
       });
     },
@@ -5198,6 +5234,13 @@ describe("sendTargetBotIds", () => {
 
   it("sends a reply to a member's message to that member alone", () => {
     expect(sendTargetBotIds(group, { text: "blue" }, "bot-b")).toEqual(["bot-b"]);
+  });
+
+  it("keeps a task reply on its card's bot alone, ignoring mentions in the text", () => {
+    expect(
+      sendTargetBotIds(group, { text: "@Alpha please check", taskReply: true }, "bot-b"),
+    ).toEqual(["bot-b"]);
+    expect(sendTargetBotIds(group, { text: "@Alpha", taskReply: true })).toEqual([]);
   });
 
   it("lets a mention beat the reply target, and ignores a bot outside the group", () => {

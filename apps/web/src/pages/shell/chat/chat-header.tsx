@@ -1,8 +1,9 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
 import { BotAvatar, Button, GroupAvatar } from "@rakazo/ui-web";
-import { Gift, Menu, Phone, Video } from "lucide-react";
+import { Gift, ListChecks, Menu, Phone, Video } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
@@ -28,6 +29,7 @@ export function ChatHeader({
   onOpenNavigation,
   onTogglePanel,
   onCall,
+  tasks,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
@@ -42,6 +44,14 @@ export function ChatHeader({
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
   onCall: (bot: Bot) => void;
+  /** The chat's task threads: totals, working count, needs-you count, and toggle handler. */
+  tasks?: {
+    total: number;
+    working: number;
+    needsYou?: number;
+    open: boolean;
+    onToggle: () => void;
+  };
 }) {
   const { t } = useLingui();
   const referral = useBilling().status?.referral;
@@ -102,6 +112,37 @@ export function ChatHeader({
         <div />
       )}
       <div className="flex items-center justify-self-end gap-2">
+        {tasks && tasks.total > 0 ? (
+          <IconTooltip label={t`Tasks`}>
+            <Button
+              variant="floating"
+              size="icon-lg"
+              data-testid="tasks-button"
+              aria-label={
+                tasks.needsYou
+                  ? t`Tasks, ${plural(tasks.needsYou, { one: "# needs you", other: "# need you" })}`
+                  : tasks.working
+                    ? t`Tasks, ${tasks.working} working`
+                    : t`Tasks`
+              }
+              aria-expanded={tasks.open}
+              data-active={tasks.open ? "" : undefined}
+              onClick={tasks.onToggle}
+              className="app-no-drag relative"
+            >
+              <ListChecks strokeWidth={1.75} className="size-4.5" />
+              {tasks.needsYou ? (
+                <span
+                  aria-hidden="true"
+                  data-testid="tasks-button-count"
+                  className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-micro font-medium text-background tabular-nums"
+                >
+                  {tasks.needsYou}
+                </span>
+              ) : null}
+            </Button>
+          </IconTooltip>
+        ) : null}
         {phoneCallsEnabled && !inGroup && active ? (
           <IconTooltip label={inCall ? t`Open call` : t`Call`}>
             <Button

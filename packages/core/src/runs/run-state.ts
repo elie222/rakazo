@@ -164,6 +164,21 @@ export const BACKGROUND_HELPER_TRIGGER = "helper";
 export const HELPER_RESULT_TRIGGER = "helper_result";
 /** The result a stopped background helper's card settles with, beside status "failed". */
 export const STOPPED_HELPER_RESULT = "stopped";
+/** Steering origin for a reply sent from a helper's task thread. */
+export const TASK_REPLY_STEERING_ORIGIN = "task_reply";
+const TASK_REPLY_COPY_PREFIX = "task-reply:";
+
+/** Idempotent nonce for the copy of a task reply placed inside its helper's own thread. */
+export function taskReplyCopyNonce(sourceMessageId: string): string {
+  return TASK_REPLY_COPY_PREFIX + sourceMessageId;
+}
+
+/** Parent chat message id for a helper-thread task reply copy, or null for any other nonce. */
+export function taskReplySourceMessageId(clientNonce: string | null | undefined): string | null {
+  if (!clientNonce?.startsWith(TASK_REPLY_COPY_PREFIX)) return null;
+  const id = clientNonce.slice(TASK_REPLY_COPY_PREFIX.length);
+  return id || null;
+}
 
 /**
  * How a helper card reads: a stopped helper settles as failed but did not fail, and shows no

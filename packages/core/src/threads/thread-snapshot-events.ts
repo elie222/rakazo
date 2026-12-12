@@ -24,6 +24,7 @@ import {
   isBackgroundRunTrigger,
   QUEUE_HOLDING_RUN_STATUSES,
 } from "../runs/run-state.js";
+import { liveHelperMessageId } from "./helper-tasks.js";
 import { takeLiveMessage, updateCloudAgentMessages } from "./thread-message-updates.js";
 
 /** A thread event as a client receives it from the live stream. */
@@ -55,6 +56,7 @@ export type LiveThreadSnapshot = ThreadHistory<LiveThreadMessage> & {
   botId?: string;
   cursor?: number;
   messages: LiveThreadMessage[];
+  taskCards?: LiveThreadMessage[];
   run: LiveThreadRun | null;
   activeRuns?: LiveThreadRun[];
   members?: { botId: string; status?: string }[];
@@ -125,7 +127,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   }
 
   if (event.type === "thread.cleared") {
-    const { skippedImageIds: _skips, ...rest } = prev;
+    const { skippedImageIds: _skips, taskCards: _cards, ...rest } = prev;
     return { ...rest, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
   }
   if (event.type === "run.started") {
@@ -330,7 +332,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   if (event.type === "agent.tool.completed") return advanced();
   if (event.type === "thread.subagent") {
     const block = subagentBlockFromPayload(payload);
-    const next = liveRow(prev, event, `subagent:${block.agentId}`, [block]);
+    const next = liveRow(prev, event, liveHelperMessageId(block.agentId, event.runId), [block]);
     // The subagent row goes before the run's streamed answer, which keeps growing below it.
     const without: LiveThreadMessage[] = [];
     const kept: LiveThreadMessage[] = [];
@@ -351,6 +353,17 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const blocks = (payload.blocks as ThreadMessage["blocks"] | undefined) ?? [];
     const id = String(payload.messageId ?? event.id ?? `msg:${cursor ?? 0}`);
     const known = prev.messages.find((message) => message.id === id);
+    if (
+      !known &&
+      event.type === "thread.message.updated" &&
+      prev.taskCards?.some((card) => card.id === id)
+    ) {
+      return {
+        ...prev,
+        cursor,
+        taskCards: prev.taskCards.map((card) => (card.id === id ? { ...card, blocks } : card)),
+      };
+    }
     // An attachment edit changes a saved user message in place. An unloaded older message
     // comes back with the edit when the reader pages to it.
     if (event.type === "thread.message.updated" && payload.role === "user") {
@@ -377,7 +390,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       role: (payload.role as ThreadMessage["role"] | undefined) ?? "bot",
       blocks,
       botId: event.botId ?? (typeof payload.botId === "string" ? payload.botId : undefined),
-      runId: event.runId,
+      runId: event.runId ?? known?.runId,
       // An update can leave the call id out — the `end_call` marker does — so keep the one
       // the message already carries instead of dropping it out of its call.
       callId: typeof payload.callId === "string" ? payload.callId : known?.callId,
@@ -386,16 +399,18 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       createdAt: known?.createdAt ?? event.createdAt,
     };
     const replacedSubagentIds = new Set(
-      blocks.filter((block) => block.kind === "subagent").map((block) => block.agentId),
+      blocks.flatMap((block) =>
+        block.kind === "subagent" && !block.runId
+          ? [liveHelperMessageId(block.agentId, next.runId)]
+          : [],
+      ),
     );
     const { previous: live, remaining } = takeLiveMessage(prev.messages, progressMessageId(event));
     // A live subagent placeholder gives way to the saved card; the saved card itself stays put.
-    const without = remaining.filter(
-      (message) => message.id === id || !replacedSubagent(message, replacedSubagentIds),
-    );
+    const without = remaining.filter((message) => !replacedSubagentIds.has(message.id));
     // Helper execution stays in its own thread. Answering its visible card ends the
     // chat's waiting state; no hidden run.started event will arrive here to do that.
-    const requestRunId = event.runId ?? known?.runId;
+    const requestRunId = next.runId;
     const answeredHelper =
       blocks.some((block) => block.kind === "ask") &&
       blocks.every((block) => block.kind !== "ask" || block.status === "answered") &&
@@ -478,11 +493,6 @@ function updateMemberStatus(
   return members?.map((candidate) =>
     candidate.botId === botId ? { ...candidate, status } : candidate,
   );
-}
-
-function replacedSubagent(message: LiveThreadMessage, agentIds: ReadonlySet<string>) {
-  if (agentIds.size === 0) return false;
-  return message.blocks.some((block) => block.kind === "subagent" && agentIds.has(block.agentId));
 }
 
 /**

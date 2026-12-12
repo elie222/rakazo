@@ -99,10 +99,15 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       if (run.trigger === "helper_result") {
         const origin = await loadRunOrigin(this.deps.prisma, run);
         // Consumed steering rows may already be deleted after the reply. Older claim events
-        // carry no privacy provenance, so a result influenced by them stays in the app.
+        // carry no privacy provenance, so a result influenced by them stays in the app. The
+        // helper's own claims and task answers count too: an answer carries no provenance.
+        const steeringRunIds = run.delegatedFromRunId ? [run.id, run.delegatedFromRunId] : [run.id];
         const steering = origin
           ? await this.deps.prisma.event.findMany({
-              where: { runId: run.id, type: "run.steering.claimed" },
+              where: {
+                runId: { in: steeringRunIds },
+                type: { in: ["run.steering.claimed", "run.task_reply.answered"] },
+              },
               select: { id: true, payload: true },
             })
           : [];

@@ -31,7 +31,7 @@ const BotSettings = lazyComponent(() =>
   import("./bots/bot-panel").then((module) => module.BotSettings),
 );
 
-/** The panel beside the chat: a bot, a routine, a group, or an import. */
+/** The panel beside the chat: a bot, a routine, a group, an import, or the chat's tasks. */
 export const ShellSidePanel = memo(function ShellSidePanel({
   rpc,
   panel,
@@ -47,6 +47,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   refreshGroupThread,
   computerOpen,
   computerPanel,
+  tasksPanel,
   routineList,
   routineEditorProps,
   openBot,
@@ -70,6 +71,8 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   refreshGroupThread: (groupId: string) => Promise<ThreadSnapshot>;
   computerOpen: boolean;
   computerPanel: ReactNode;
+  /** The chat's background helpers as task threads. */
+  tasksPanel?: ReactNode;
   routineList: Omit<ComponentProps<typeof RoutineList>, "preview">;
   routineEditorProps: ComponentProps<typeof RoutineEditorComponent> | null;
   openBot: (botId: string) => void;
@@ -107,7 +110,8 @@ export const ShellSidePanel = memo(function ShellSidePanel({
           {!(botView && active) &&
           panel !== "routine" &&
           panel !== "create-group" &&
-          panel !== "group-settings" ? (
+          panel !== "group-settings" &&
+          panel !== "tasks" ? (
             <PanelHeader>
               {!active && panel !== "settings" ? (
                 <span className="text-body text-muted-foreground">
@@ -241,6 +245,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                   onClear={() => onClearBot(active)}
                 />
               ) : null}
+              {panel === "tasks" ? tasksPanel : null}
               {panel === "routine" && routineEditorProps ? (
                 <RoutineEditor {...routineEditorProps} />
               ) : null}
