@@ -13,7 +13,6 @@ import {
   dataRetentionForConnect,
   defaultCatalogModelId,
   enabledOpenAiCompatibleModelIds,
-  hasOwnerCliProfiles,
   keptModelSettings,
   listPiCatalog,
   liveCatalogEntry,
@@ -26,6 +25,7 @@ import {
   providerCatalogCache,
   releaseRoutineBackoffs,
   resolveCodexOAuthDefaultModel,
+  savedCliProfileId,
   updateStoredModelSecret,
   validateModelAuthAvailability,
   verifyCatalogProviderApiKey,
@@ -809,19 +809,24 @@ export async function prepareCliDisconnect(
   provider: string,
   existing: { id: string; secretId: string }[],
 ) {
-  if (!hasOwnerCliProfiles(provider)) return [];
+  // A disconnected volume does not turn a previously saved profile into a host login.
+  if (!connectablePersonalCli(provider)?.descriptor.forOwnerHome) return [];
   const secrets = await tx.secret.findMany({
     where: { userId: actor.userId, spaceId: null, id: { in: existing.map((row) => row.secretId) } },
     select: { id: true, ciphertext: true },
   });
-  const bySecret = new Map(existing.map((row) => [row.secretId, row.id]));
+  const bySecret = new Map(secrets.map((row) => [row.id, row.ciphertext]));
   const personalIds: string[] = [];
   const jobs = [];
-  for (const row of secrets) {
-    const saved = parseModelSecret(await deps.secrets.load(row.ciphertext, row.id));
-    if (saved.kind !== "cli" || !saved.profileId) continue;
-    personalIds.push(bySecret.get(row.id)!);
-    jobs.push(ownerCliCleanupJob(provider, actor.userId, saved.profileId));
+  for (const { id, secretId } of existing) {
+    const ciphertext = bySecret.get(secretId);
+    const profileId =
+      ciphertext === undefined
+        ? undefined
+        : await savedCliProfileId(deps.secrets, ciphertext, secretId);
+    if (profileId === null) continue;
+    personalIds.push(id);
+    if (profileId) jobs.push(ownerCliCleanupJob(provider, actor.userId, profileId));
   }
   if (!personalIds.length) return [];
   // ON DELETE SET NULL would turn an explicit funding choice into automatic selection.

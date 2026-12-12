@@ -1,8 +1,10 @@
 import type { PrismaPushTokenStore, WorkActivities } from "@rakazo/adapters";
 import {
+  connectablePersonalCli,
   ownerCliProfileRoot,
   removeOwnerCliAccounts,
   removePiUserSessions,
+  savedCliProfileId,
 } from "@rakazo/adapters";
 import type { AuthEnv } from "@rakazo/auth";
 import type { ThreadEvents } from "@rakazo/db";
@@ -27,6 +29,24 @@ type AccountDeletionDeps = {
   workActivities: WorkActivities | undefined;
 };
 
+/** The mount can be temporarily disabled. Only a known host login has no files to retire. */
+async function needsCliCleanup({ prisma, secrets }: SpaceDeletionDeps, userId: string) {
+  if (ownerCliProfileRoot()) return true;
+  const credentials = await prisma.userModelCredential.findMany({
+    where: { userId },
+    select: { provider: true, secretId: true },
+  });
+  for (const { provider, secretId } of credentials) {
+    if (!connectablePersonalCli(provider)?.descriptor.forOwnerHome) continue;
+    const row = await prisma.secret.findFirst({
+      where: { id: secretId, userId, spaceId: null },
+      select: { ciphertext: true },
+    });
+    if (!row || (await savedCliProfileId(secrets, row.ciphertext, secretId)) !== null) return true;
+  }
+  return false;
+}
+
 /** The same teardown and seat reconciliation for self-service and operator deletion. */
 export function accountDeletionHooks(
   deps: AccountDeletionDeps,
@@ -40,7 +60,7 @@ export function accountDeletionHooks(
     beforeDeleteUser: async (userId) => {
       // Both deletion entry points run this hook before they may delete the user.
       // A crash after commit must leave a cleanup job even if afterDeleteUser never runs.
-      if (ownerCliProfileRoot())
+      if (await needsCliCleanup(spaceDeletion, userId))
         await spaceDeletion.jobs.enqueue({
           name: "cli.profile.cleanup",
           payload: { deletedUserId: userId },

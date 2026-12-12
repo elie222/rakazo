@@ -18,7 +18,7 @@ import {
   approvalPausedToolResult,
   internalAgentToolResult,
 } from "../../approvals/approval-effect.js";
-import { watchOwnerProfile } from "../../cli-models/owner-cli-profile.js";
+import { ProfileWatchError, watchOwnerProfile } from "../../cli-models/owner-cli-profile.js";
 import { antigravityAgent } from "../../providers/agent-cli/antigravity/antigravity-agent.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
 import { toolCallBudgetExceededMessage } from "../pi/tools/pi-runtime-tools.js";
@@ -592,6 +592,30 @@ describe("acpAgentRuntime", () => {
     expect(error).toMatchObject({ code: "FORBIDDEN" });
     expect(requests("initialize")).toHaveLength(0);
     expect(resolveFallbackModel).not.toHaveBeenCalled();
+  });
+
+  it("starts the chat over after its profile monitor fails during a prompt", async () => {
+    let monitor: AbortController | undefined;
+    const runtime = acpAgentRuntime(fallback, descriptor(), {
+      ownerAgent: async (_request, controller) => {
+        monitor = controller;
+        return { descriptor: descriptor(), start: async (open) => open() };
+      },
+    });
+    const threadId = randomUUID();
+    const model = {
+      ...request().model,
+      cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+    };
+    const executeTool = vi.fn(async () => ({ ok: true }));
+    const pending = collect(runtime, request({ threadId, model, prompt: "note", executeTool }));
+    await vi.waitFor(() => expect(executeTool).toHaveBeenCalled());
+    monitor?.abort(new ProfileWatchError());
+    expect((await pending).error).toBeInstanceOf(ProfileWatchError);
+    const next = await collect(runtime, request({ threadId, model }));
+    expect(next.error).toBeUndefined();
+    expect(requests("session/resume")).toHaveLength(0);
+    expect(requests("session/new")).toHaveLength(2);
   });
 
   it.each(["startup", "event", "removed"])(

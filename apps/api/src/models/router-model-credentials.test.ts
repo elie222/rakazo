@@ -1,4 +1,5 @@
 import { RPCHandler } from "@orpc/server/fetch";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { PiOAuthConnected, PiOAuthPersist } from "@rakazo/adapters";
 import * as adapters from "@rakazo/adapters";
 import { ModelSignInError } from "@rakazo/adapters";
@@ -7,6 +8,7 @@ import { MODEL_KEY_FORMAT_ERROR } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { accountPreferencesChangesScope } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { accountDeletionHooks } from "../auth/session-hooks.js";
 import type { RouterDeps } from "../router.js";
 import type { RouterHandler } from "../router-test-support.js";
 import {
@@ -18,6 +20,9 @@ import {
 } from "../router-test-support.js";
 
 import * as credentials from "./model-credentials.js";
+
+const profileProvider = "antigravity-cli";
+const retiredProfile = "00000000-0000-4000-8000-000000000002";
 
 describe("model credential persistence", () => {
   const actor = {
@@ -133,7 +138,7 @@ describe("model credential persistence", () => {
   it.skipIf(process.platform !== "linux")(
     "preserves the reason a personal sign-in cannot become the main model",
     async () => {
-      const provider = "antigravity-cli";
+      const provider = profileProvider;
       const { deps, handler } = persistDeps();
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       const discard = vi.fn(async () => undefined);
@@ -1021,6 +1026,34 @@ describe("model credential persistence", () => {
 });
 
 describe("model disconnect", () => {
+  it("requires the account cleanup job before deleting an owner with a disabled mount", async () => {
+    const enqueue = vi.fn().mockRejectedValue(new Error("queue unavailable"));
+    const hooks = accountDeletionHooks({
+      spaceDeletion: {
+        jobs: { enqueue },
+        prisma: {
+          userModelCredential: {
+            findMany: async () => [{ provider: profileProvider, secretId: "fixture" }],
+          },
+          secret: { findFirst: async () => ({ ciphertext: "fake" }) },
+        },
+        secrets: { load: async () => JSON.stringify({ kind: "cli", profileId: retiredProfile }) },
+      },
+    } as unknown as Parameters<typeof accountDeletionHooks>[0]);
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", undefined);
+    try {
+      await expect(hooks.beforeDeleteUser("member")).rejects.toThrow("queue unavailable");
+      expect(enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "cli.profile.cleanup",
+          payload: { deletedUserId: "member" },
+        }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   const actor = {
     spaceId: "space-1",
     userId: "user-1",
@@ -1034,6 +1067,58 @@ describe("model disconnect", () => {
     label: id,
     secretId: `${id}-secret`,
   });
+
+  it.each([undefined, "/fixture"])(
+    "records retired profiles despite damaged secrets with root %s",
+    async (root) => {
+      const provider = profileProvider;
+      const existing = ["broken", "malformed", "invalid", "host", "good"].map(connection);
+      const enqueueIn = vi.fn();
+      const load = vi.fn(async (_: string, id: string) => {
+        if (id === "broken-secret") throw new Error("corrupt");
+        if (id === "invalid-secret") return JSON.stringify({ kind: "cli", profileId: "invalid" });
+        if (id === "host-secret") return JSON.stringify({ kind: "cli" });
+        return JSON.stringify({
+          kind: "cli",
+          profileId: id === "good-secret" ? retiredProfile : 5,
+        });
+      });
+      const deps = { jobs: { enqueueIn }, secrets: { load } } as unknown as RouterDeps;
+      const findFirst = vi.fn().mockResolvedValue(null);
+      const tx = {
+        $queryRaw: vi.fn(async () => [{ bypass: null }]),
+        bot: { findFirst },
+        secret: {
+          findMany: async () =>
+            existing.map(({ secretId }) => ({ id: secretId, ciphertext: "fake" })),
+        },
+      } as unknown as Parameters<typeof credentials.prepareCliDisconnect>[1];
+      const disconnect = () =>
+        credentials.prepareCliDisconnect(deps, tx, actor, provider, existing);
+      try {
+        vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+        await expect(disconnect()).resolves.toHaveLength(1);
+        expect(enqueueIn).toHaveBeenCalledWith(
+          tx,
+          expect.objectContaining({
+            payload: { provider, userId: actor.userId, profileId: retiredProfile },
+          }),
+        );
+        expect(findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              modelCredentialId: { in: ["broken", "malformed", "invalid", "good"] },
+            }),
+          }),
+        );
+        load.mockRejectedValueOnce(new SecretStoreUnavailableError());
+        await expect(disconnect()).rejects.toBeInstanceOf(SecretStoreUnavailableError);
+        expect(enqueueIn).toHaveBeenCalledOnce();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   function disconnectDeps() {
     const connections = [connection("personal"), connection("work")];

@@ -673,26 +673,18 @@ async function runAcpTurn(
     // Helpers read the answer from here.
     push(replyText.trim() ? { type: "done", text: replyText } : { type: "done" });
   } catch (error) {
-    if (
-      controller.signal.reason instanceof ClientError ||
-      controller.signal.reason instanceof ProfileWatchError
-    )
-      throw controller.signal.reason;
-    if (error instanceof TurnAborted || (signal.aborted && !violation)) {
-      // Stopped before the CLI said anything about the new message: it may never have received
-      // it, so the next turn starts over from the chat rather than skip what it was sent.
-      if (ownsChatSession && sentPrompt && !promptHeard) {
-        forgetSession(key);
-        droppedSession = true;
-      }
-      return;
-    }
-    // A failed turn may have left the session short of what it was sent, so the next turn
-    // starts over from the chat. A helper never used the chat's session.
-    if (ownsChatSession && sentPrompt) {
+    const reason = controller.signal.reason;
+    const profileFailure = reason instanceof ClientError || reason instanceof ProfileWatchError;
+    const stopped =
+      !profileFailure && (error instanceof TurnAborted || (signal.aborted && !violation));
+    // Only a clean stop after the agent heard the prompt can keep the chat's session.
+    // On a monitor failure the session's record of sent context may be ahead of the CLI.
+    if (ownsChatSession && sentPrompt && (!stopped || !promptHeard)) {
       forgetSession(key);
       droppedSession = true;
     }
+    if (profileFailure) throw reason;
+    if (stopped) return;
     if (violation) throw violation;
     if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
       throw new Error(descriptor.notInstalled);

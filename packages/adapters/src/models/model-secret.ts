@@ -1,5 +1,6 @@
 import type { OAuthCredential } from "@earendil-works/pi-ai";
-import type { ModelBilling } from "@rakazo/adapter-kit";
+import type { ModelBilling, SecretStore } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type {
   ModelApiProtocol,
   ModelContextLimits,
@@ -16,6 +17,7 @@ import {
   parseModelHeaders,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
+import { z } from "zod";
 import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
 import { listedDetails } from "./endpoints/listed-model-details.js";
 
@@ -151,6 +153,25 @@ function parsedModelIds(value: unknown): string[] | undefined {
         (modelId): modelId is string => typeof modelId === "string" && modelId.trim().length > 0,
       )
     : undefined;
+}
+
+/** A host login has no profile (null). Damaged records (undefined) still need pin checks. */
+export async function savedCliProfileId(
+  secrets: Partial<Pick<SecretStore, "load">> | undefined,
+  ciphertext: string,
+  secretId: string,
+) {
+  if (!secrets?.load) throw new SecretStoreUnavailableError();
+  try {
+    const secret = parseModelSecret(await secrets.load(ciphertext, secretId));
+    // The cleanup job accepts only the UUID generated for an owner sign-in.
+    if (secret.kind === "cli")
+      return secret.profileId ? z.uuid().safeParse(secret.profileId).data : null;
+  } catch (error) {
+    // A temporary outage must not discard the only reference to a recoverable login.
+    if (error instanceof SecretStoreUnavailableError) throw error;
+  }
+  return undefined;
 }
 
 export function parseModelSecret(plaintext: string): StoredModelSecret {
