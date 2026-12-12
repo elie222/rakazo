@@ -141,6 +141,7 @@ import {
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
 import { registerMenuIpc } from "./windows/menu-ipc.js";
 import { registerDeepLinkHandlers, revealSecondInstanceWindow } from "./windows/second-instance.js";
+import { openClosedPageServer } from "./windows/server-switch.js";
 import {
   commitServerWindow,
   managedWindowOpen,
@@ -578,6 +579,11 @@ const deepLinks = hasSingleInstanceLock
       initialArgv: process.argv,
       isOpening: () => appOpener.busy() || isSetupSaveInProgress(),
       reopen: reopenAppWindow,
+      onClosedPageServer: (link) =>
+        void bestEffort(
+          "open saved page server",
+          openClosedPageServer(link, installApplicationMenu),
+        ),
       onSsoLink: (link) => void bestEffort("desktop SSO return", browserSignIns.onSsoReturn(link)),
       onMcpOAuthLink: (link) => browserSignIns.onMcpOAuthReturn(link),
     })

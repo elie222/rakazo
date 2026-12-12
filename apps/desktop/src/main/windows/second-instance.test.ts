@@ -70,16 +70,19 @@ describe("desktop deep-link events", () => {
     const app = new EventEmitter() as EventEmitter & Pick<App, "on">;
     const isOpening = vi.fn(() => false);
     const reopen = vi.fn();
+    const onClosedPageServer = vi.fn();
     const handlers = registerDeepLinkHandlers(app, {
       initialArgv,
       isOpening,
       reopen,
+      onClosedPageServer,
       onSsoLink: vi.fn(),
     });
     return {
       ...handlers,
       isOpening,
       reopen,
+      onClosedPageServer,
       launch: (...argv: string[]) => app.emit("second-instance", {}, ["Rakazo", ...argv]),
       openUrl: (url: string) => {
         const preventDefault = vi.fn();
@@ -117,6 +120,10 @@ describe("desktop deep-link events", () => {
         "https://one.example/app/bot-1?page=page-1",
       );
       events.launch(pageAppDeepLink("https://closed.example", "bot-2", "page-2"));
+      events.applyPending();
+      expect(events.onClosedPageServer).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ botId: "bot-2" }),
+      );
       expect(other.focus).not.toHaveBeenCalled();
       expect(other.webContents.loadURL).not.toHaveBeenCalled();
     } finally {
@@ -218,6 +225,7 @@ describe("desktop deep-link events", () => {
       initialArgv: [],
       isOpening: () => false,
       reopen: vi.fn(),
+      onClosedPageServer: vi.fn(),
       onSsoLink,
     });
     const win = fakeWindow({ isMinimized: () => true });

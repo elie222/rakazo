@@ -36,11 +36,13 @@ export function registerDeepLinkHandlers(
     isOpening,
     reopen,
     onSsoLink,
+    onClosedPageServer,
     onMcpOAuthLink,
   }: {
     initialArgv: readonly string[];
     isOpening: () => boolean;
     reopen: () => void;
+    onClosedPageServer: (link: ParsedDeepLink) => void;
     /** A sign-in the browser finished. Only an attempt already waiting for it takes it. */
     onSsoLink: (link: ParsedSsoLink) => void;
     /** An MCP OAuth sign-in the browser finished. Only an attempt already waiting for it takes it. */
@@ -68,8 +70,10 @@ export function registerDeepLinkHandlers(
       const key = pending.pageServer;
       const url = openServerUrls().find((origin) => sessionPartitionForServerUrl(origin) === key);
       const owner = url && windowForServer(url);
-      if (!owner || !navigateWindowToDeepLink(owner, pending, url)) return;
+      const page = pending;
       pending = null;
+      if (!owner) return onClosedPageServer(page);
+      if (!navigateWindowToDeepLink(owner, page, url)) return;
       if (owner === desktop.mainWindow) clearTimeout(desktop.warmWindowTimer);
       revealSecondInstanceWindow(owner);
       return;
@@ -89,9 +93,12 @@ export function registerDeepLinkHandlers(
 
   function receive(link: ParsedDeepLink | null) {
     if (desktop.quitting) return;
-    const revealed = link?.pageServer
-      ? secondInstanceWindow(desktop.setupWindow, desktop.mainWindow) !== null
-      : revealWindow();
+    if (link?.pageServer) {
+      pending = link;
+      applyPending();
+      return;
+    }
+    const revealed = revealWindow();
     if (link === null) return;
     pending = link;
     if (!revealed && startupReady && !isOpening()) reopen();

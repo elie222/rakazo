@@ -1,8 +1,46 @@
 import type { DesktopSetup } from "@rakazo/contracts";
 import { dialog } from "electron";
 import { desktop } from "../desktop-state.js";
+import { t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
+import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
 import { showSetupWindow, switchToSavedServer } from "../setup/setup-window.js";
+import type { ParsedDeepLink } from "./deep-link.js";
+import { navigateWindowToDeepLink } from "./deep-link.js";
+import { revealSecondInstanceWindow } from "./second-instance.js";
+import { windowForServer } from "./server-windows.js";
+
+/** External links may request a saved destination, but cannot silently switch the startup server. */
+export async function openClosedPageServer(link: ParsedDeepLink, rebuildMenu: () => void) {
+  const saved = () =>
+    [desktop.currentSetup, ...desktop.savedServers].find(
+      (server) =>
+        server?.mode === "existing" &&
+        sessionPartitionForServerUrl(server.serverUrl) === link.pageServer,
+    );
+  const server = saved();
+  if (!server) {
+    await dialog.showMessageBox({
+      type: "warning",
+      message: t("Could not open that server. The previous instance was left unchanged."),
+    });
+    return;
+  }
+  const { response } = await dialog.showMessageBox({
+    type: "question",
+    message: t("Open Server in New Window"),
+    detail: server.serverUrl,
+    buttons: [t("Cancel"), t("Continue")],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  if (response !== 1 || desktop.quitting) return;
+  const target = saved();
+  if (!target) return;
+  if (!windowForServer(target.serverUrl)) await switchServer(target, rebuildMenu, true);
+  const win = windowForServer(target.serverUrl);
+  if (win && navigateWindowToDeepLink(win, link, target.serverUrl)) revealSecondInstanceWindow(win);
+}
 
 /** Switches to a saved server, then rebuilds the menu and reports a failure against that server. */
 export async function switchServer(

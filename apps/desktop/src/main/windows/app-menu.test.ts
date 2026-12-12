@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
 import { destroySetupWindow } from "../setup/setup-window.js";
 import { applicationMenuInstaller, installUpdate } from "./app-menu.js";
-import { switchToListedServer } from "./server-switch.js";
+import { pageAppDeepLink, parseDeepLink } from "./deep-link.js";
+import { openClosedPageServer, switchToListedServer } from "./server-switch.js";
 
 const mocks = vi.hoisted(() => ({
   template: [] as MenuItemConstructorOptions[],
@@ -120,6 +121,25 @@ describe("the server menu", () => {
     expect(destroySetupWindow).not.toHaveBeenCalled();
     expect(item("cloud.example.test")?.checked).toBe(true);
   });
+  it("opens a closed page server only after confirmation and only while saved", async () => {
+    desktop.savedServers = [selfHosted];
+    const link = parseDeepLink(pageAppDeepLink(selfHosted.serverUrl, "bot-1", "page-1"))!;
+    mocks.showMessageBox.mockResolvedValueOnce({ response: 0 });
+    await openClosedPageServer(link, vi.fn());
+    expect(mocks.switchToSavedServer).not.toHaveBeenCalled();
+    mocks.showMessageBox.mockImplementationOnce(async () => {
+      desktop.savedServers = [];
+      return { response: 1 };
+    });
+    await openClosedPageServer(link, vi.fn());
+    expect(mocks.switchToSavedServer).not.toHaveBeenCalled();
+    desktop.savedServers = [selfHosted];
+    mocks.showMessageBox.mockResolvedValueOnce({ response: 1 });
+    mocks.switchToSavedServer.mockResolvedValueOnce({ ok: true });
+    await openClosedPageServer(link, vi.fn());
+    expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(selfHosted, true);
+  });
+
   it("refuses a page's switch to a server that is not saved", async () => {
     desktop.savedServers = [selfHosted];
     const rebuildMenu = vi.fn();

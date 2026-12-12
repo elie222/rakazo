@@ -38,6 +38,8 @@ export interface DeviceTokenCipher {
 
 // A replacement must see the previous connection's final token and consent together.
 const closingWrites = new Map<string, Promise<void>>();
+// Cleanup removes prior proofs in this file's directory, even across window replacements.
+const egressSaves = new Map<string, Promise<boolean>>();
 
 const MAX_DEVICE_FILE_BYTES = 8 * 1024;
 const MAX_TOKEN_LENGTH = 1024;
@@ -215,7 +217,6 @@ export function createUserDeviceAccess(deps: {
     string,
     { committedKey?: string; controllers: Map<string, AbortController> }
   >();
-  const egressSaves = new Map<string, Promise<boolean>>();
   const egressChanges = new Map<string, number>();
   const egressActivations = new Map<string, AbortController>();
 
