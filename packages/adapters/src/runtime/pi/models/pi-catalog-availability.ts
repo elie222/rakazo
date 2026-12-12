@@ -1,4 +1,3 @@
-import type { StoredModelSecret } from "../../../models/model-secret.js";
 import { parseModelSecret } from "../../../models/model-secret.js";
 import type { PiCatalogAuth, PiCatalogEntry } from "./pi-models.js";
 import { listPiCatalog } from "./pi-models.js";
@@ -14,15 +13,8 @@ export const UNAVAILABLE_MODEL_FOR_AUTH_MESSAGE =
 
 export type ModelCredentialAuthKind = "oauth" | "api_key" | "openai_compatible" | "cli";
 
-export function modelCredentialAuthKind(secret: StoredModelSecret): ModelCredentialAuthKind {
-  if (secret.kind === "oauth") return "oauth";
-  if (secret.kind === "openai_compatible") return "openai_compatible";
-  if (secret.kind === "cli") return "cli";
-  return "api_key";
-}
-
 export function modelCredentialAuthKindFromPlaintext(plaintext: string): ModelCredentialAuthKind {
-  return modelCredentialAuthKind(parseModelSecret(plaintext));
+  return parseModelSecret(plaintext).kind;
 }
 
 /**

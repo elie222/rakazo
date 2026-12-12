@@ -205,6 +205,7 @@ describe("deleteAccountContent private rows", () => {
   };
   const deps = {
     prisma,
+    sandbox: {},
     artifacts: { remove: vi.fn(async () => undefined) },
   } as unknown as Parameters<typeof deleteAccountContent>[0];
 

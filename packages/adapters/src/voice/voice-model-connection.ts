@@ -2,6 +2,7 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { findModelCredential, findModelCredentialById } from "@rakazo/db";
+import { readModelCredential } from "../models/model-credential-read.js";
 import {
   resolveStoredModelAuth,
   withModelCredentialLock,
@@ -93,7 +94,7 @@ export async function resolveVoiceKey(
       where: { id: credential.secretId, userId: scope.userId, spaceId: null },
     });
     if (!row) throw missing();
-    const stored = await deps.secretStore.load(row.ciphertext, row.id);
+    const stored = await readModelCredential(deps.secretStore, row.ciphertext, row.id, "voice");
     try {
       const { secret, apiKey } = await resolveStoredModelAuth(
         deps.prisma,

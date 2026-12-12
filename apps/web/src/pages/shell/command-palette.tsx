@@ -28,6 +28,7 @@ const RECENT_PAGES = 5;
 export type CommandPaletteAction = {
   id: string;
   label: string;
+  keywords?: string[];
   icon: ComponentType<{ size?: number; strokeWidth?: number; "aria-hidden"?: boolean }>;
   checked?: boolean;
   onSelect: () => void;
@@ -84,7 +85,11 @@ export function CommandPalette({
   const filteredActions = useMemo(() => {
     const needle = search.trim().toLowerCase();
     if (!needle) return actions;
-    return actions.filter((action) => action.label.toLowerCase().includes(needle));
+    return actions.filter(
+      ({ label, keywords }) =>
+        label.toLowerCase().includes(needle) ||
+        keywords?.some((word) => word.toLowerCase().includes(needle)),
+    );
   }, [actions, search]);
 
   // Without a search only the latest few pages show, so actions stay in reach; with one, titles

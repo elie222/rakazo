@@ -113,7 +113,7 @@ export async function retireModelCredential(
         ) {
           await tx.secret.update({
             where: { id: secret.id },
-            data: { ciphertext: input.replacementCiphertext },
+            data: { ciphertext: input.replacementCiphertext, modelDisplay: Prisma.DbNull },
           });
         }
         return true;

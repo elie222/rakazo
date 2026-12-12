@@ -18,7 +18,7 @@ The first time it opens, the app asks which server to use:
   installed and open; if Docker is installed but stopped, the app opens it. Everything, including
   your bots' computers, then runs on your machine. It is yours alone: once you create your account,
   only this desktop app can create accounts on it, and only this computer can reach it by default.
-  To connect a phone on an always-on host, turn on **Phone access** in **Settings → Computers**
+  To connect a phone on an always-on host, turn on **Phone access** in **Settings → Computers & phones**
   and scan the pairing QR code from the mobile app
   ([details](./self-host-clients.md#desktop-this-computer-servers)).
 - **Existing instance**: connect to a Rakazo server you or your team already run. Enter its
