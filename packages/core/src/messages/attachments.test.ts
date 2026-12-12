@@ -519,6 +519,31 @@ describe("ask history", () => {
     ).toBe("What should I help with?\nA. Plan Answer: yes");
   });
 
+  it("says a card a newer message closed was not answered, not the deny it stores", () => {
+    expect(
+      blocksToAgentHistoryText([
+        {
+          kind: "ask",
+          text: "Send it?",
+          approvalEffectId: "e1",
+          actions: [
+            { id: "allow", label: "Allow once" },
+            { id: "deny", label: "Deny" },
+          ],
+          status: "answered",
+          answer: "deny",
+          superseded: true,
+        },
+        { kind: "ask", text: "API key", input: "secret", status: "answered", superseded: true },
+      ]),
+    ).toBe(
+      [
+        "Send it?\nNot answered: the user sent a new message instead",
+        "API key\nNot answered: the user sent a new message instead",
+      ].join("\n"),
+    );
+  });
+
   it("keeps a question card's draft in the history, pending and answered", () => {
     const actions = [
       { id: "choice-1", label: "Send it" },

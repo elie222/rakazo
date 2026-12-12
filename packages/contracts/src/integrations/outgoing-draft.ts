@@ -65,7 +65,7 @@ export type OutgoingDraft = z.infer<typeof OutgoingDraft>;
 
 /** Only a committed card replaces local edits with the server's reviewed values. */
 export function outgoingDraftPresentation(
-  card: { status?: "pending" | "answered"; answer?: string; expired?: true },
+  card: { status?: "pending" | "answered"; answer?: string; expired?: true; superseded?: true },
   stored: OutgoingDraftValues,
   edited: OutgoingDraftValues,
   canAnswer: boolean,
@@ -73,15 +73,18 @@ export function outgoingDraftPresentation(
 ) {
   const resolved = card.status === "answered" ? card.answer : undefined;
   const decision = resolved ?? submitted;
-  const status = card.expired
-    ? "expired"
-    : decision === "deny"
-      ? "discarded"
-      : decision
-        ? "approved"
-        : canAnswer
-          ? "pending"
-          : "inactive";
+  // A typed message closed it unanswered: it was not discarded.
+  const status = card.superseded
+    ? "superseded"
+    : card.expired
+      ? "expired"
+      : decision === "deny"
+        ? "discarded"
+        : decision
+          ? "approved"
+          : canAnswer
+            ? "pending"
+            : "inactive";
   const shown = card.status === "answered" ? stored : edited;
   const isPost = shown.kind === "post";
   return {

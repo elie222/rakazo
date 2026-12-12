@@ -33,7 +33,7 @@ import {
   runReadsThreadHistory,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Prisma, PrismaClient, SupersededApproval, ThreadEvents } from "@rakazo/db";
 import {
   answerWaitingRunWithTextInTransaction,
   appendEventInTransaction,
@@ -47,10 +47,13 @@ import {
   IsolationError,
   loadMessageAuthor,
   lockSpaceGroup,
+  recordSupersededApprovals,
+  resumableClickCardRunId,
   retireWaitingQuestionInTransaction,
   runHoldsChat,
   SpaceDeletionInProgressError,
   spaceTakesWork,
+  supersedeWaitingCardsInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
   withTransactionRetry,
@@ -463,6 +466,8 @@ async function assertImageRecipients(
     imageAdmission: Parameters<typeof assertThreadImageInput>[5];
     /** The quote the send resolved, so image admission picks the run the text itself answers. */
     replyToMessageId?: string;
+    /** A message naming a connector starts a new run instead of resuming one past its card. */
+    namesConnector: boolean;
   },
 ) {
   if (!attachmentBlocks.some((block) => block.kind === "image")) return;
@@ -484,8 +489,20 @@ async function assertImageRecipients(
   // Another person's run never takes this message: it starts or steers the sender's own run,
   // so only their runs can decide which model the image must suit.
   const own = runs.filter((run) => run.userId === actor.userId);
+  // With no run to take it, the message goes on with the run waiting on a click card, if any.
+  const resumable =
+    answered.length || own.some(steersUserMessage) || recipient.namesConnector
+      ? undefined
+      : await resumableClickCardRunId(tx, {
+          threadId: target.threadId,
+          botId,
+          actorUserId: actor.userId,
+          runIds: own.filter((run) => run.status === "waiting_input").map((run) => run.id),
+        });
   const current =
-    own.find(steersUserMessage) ?? own.find((run) => STEERABLE_RUN_STATUSES.has(run.status));
+    own.find(steersUserMessage) ??
+    own.find((run) => run.id === resumable) ??
+    own.find((run) => STEERABLE_RUN_STATUSES.has(run.status));
   for (const run of answered.length ? answered : [current]) {
     await assertThreadImageInput(
       tx as unknown as PrismaClient,
@@ -565,8 +582,11 @@ export async function sendThreadMessage(
 
   // The person's words as saved: with picked quotes, their comments lead the text.
   let text = input.text;
+  // Approvals a new message denied, logged only once its transaction commits.
+  let supersededApprovals: SupersededApproval[] = [];
   const commit = () =>
     deps.prisma.$transaction(async (tx) => {
+      supersededApprovals = [];
       // A Space being deleted takes no new turns; its lock comes before the group and thread rows.
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
       const author = await loadMessageAuthor(tx, actor.userId);
@@ -657,6 +677,28 @@ export async function sendThreadMessage(
         ...(replyToMessageId ? { replyToMessageId } : {}),
         answerMessageId: message.id,
       });
+      // The sender's own waiting runs whose click card this message moved past. Where the message
+      // would otherwise start a new run, the newest closes its card and takes the message; the rest
+      // end, so the chat keeps one run.
+      const supersedeCards = async <T extends { id: string; status: string }>(
+        botId: string,
+        runIds: string[],
+        answered: T[],
+        runs: readonly T[],
+        resume: boolean,
+      ) => {
+        const { resumedId, approvals } = await supersedeWaitingCardsInTransaction(tx, {
+          threadId: target.threadId,
+          botId,
+          actorUserId: actor.userId,
+          runIds,
+          resume,
+        });
+        supersededApprovals.push(...approvals);
+        const run = runs.find((candidate) => candidate.id === resumedId);
+        if (run) answered.push({ ...run, status: "queued" });
+        return run?.id;
+      };
       const targetedQuestionRun = (
         runs: readonly { id: string; status: string; userId: string }[],
       ) =>
@@ -709,6 +751,7 @@ export async function sendThreadMessage(
             runs: activeRuns,
             imageAdmission: deps.imageAdmission,
             replyToMessageId,
+            namesConnector: connectorNames.length > 0,
           });
         }
         const blocks = buildUserMessageBlocks(
@@ -737,6 +780,7 @@ export async function sendThreadMessage(
           throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
         }
         const answered: typeof activeRuns = [];
+        const pastCards: string[] = [];
         const targetedRunId = targetedQuestionRun(activeRuns);
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
@@ -750,19 +794,39 @@ export async function sendThreadMessage(
             })
           )
             answered.push({ ...run, status: "queued" });
-          else
-            await retireWaitingQuestionInTransaction(tx, {
+          else if (
+            !(await retireWaitingQuestionInTransaction(tx, {
               ...composerAnswerInput(message),
               botId: target.botId,
               runId: run.id,
-            });
+            }))
+          )
+            pastCards.push(run.id);
         }
+        const holdingRuns = stopping
+          ? activeRuns
+          : activeRuns.filter(
+              (run) =>
+                QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
+                !messageBypassesTakeoverWait(run) &&
+                runHoldsChat(run),
+            );
+        const resumedId = await supersedeCards(
+          target.botId,
+          pastCards,
+          answered,
+          activeRuns,
+          // A message naming a connector starts a run that is told to use it, so the old run
+          // ends rather than going on without that choice.
+          !answered.length && !holdingRuns.length && !connectorNames.length,
+        );
         if (answered.length) {
           const primary = answered[0];
           if (!primary) throw new IsolationError();
           await tx.message.update({ where: { id: message.id }, data: { runId: primary.id } });
-          const steered = answered.filter((run) =>
-            answerSteersRun(run, attachmentBlocks, input.imageHandling),
+          const steered = answered.filter(
+            (run) =>
+              run.id === resumedId || answerSteersRun(run, attachmentBlocks, input.imageHandling),
           );
           for (const run of steered) {
             await tx.steeringMessage.create({
@@ -796,14 +860,6 @@ export async function sendThreadMessage(
           });
           return { message, runs: answered, routineRuns, eventSeq: event.seq };
         }
-        const holdingRuns = stopping
-          ? activeRuns
-          : activeRuns.filter(
-              (run) =>
-                QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
-                !messageBypassesTakeoverWait(run) &&
-                runHoldsChat(run),
-            );
         const active =
           holdingRuns.find((run) => steersMessageFrom(run, actor)) ??
           holdingRuns.find(steersUserMessage) ??
@@ -968,6 +1024,7 @@ export async function sendThreadMessage(
             runs: activeRuns.filter((run) => run.botId === botId),
             imageAdmission: deps.imageAdmission,
             replyToMessageId,
+            namesConnector: connectorNames.length > 0,
           });
         }
       }
@@ -1040,6 +1097,7 @@ export async function sendThreadMessage(
       const rank = (candidate: (typeof activeRuns)[number]) =>
         steersMessageFrom(candidate, actor) ? 2 : steersUserMessage(candidate) ? 1 : 0;
       const answeredByBotId = new Map<string, Array<(typeof activeRuns)[number]>>();
+      const pastCardsByBotId = new Map<string, string[]>();
       const targetedRunId = targetedQuestionRun(activeRuns);
       for (const run of activeRuns) {
         if (run.status === "waiting_input") {
@@ -1053,12 +1111,14 @@ export async function sendThreadMessage(
             const queuedForBot = answeredByBotId.get(run.botId) ?? [];
             queuedForBot.push({ ...run, status: "queued" });
             answeredByBotId.set(run.botId, queuedForBot);
-          } else {
-            await retireWaitingQuestionInTransaction(tx, {
+          } else if (
+            !(await retireWaitingQuestionInTransaction(tx, {
               ...composerAnswerInput(message),
               botId: run.botId,
               runId: run.id,
-            });
+            }))
+          ) {
+            pastCardsByBotId.set(run.botId, [...(pastCardsByBotId.get(run.botId) ?? []), run.id]);
           }
           continue;
         }
@@ -1080,20 +1140,30 @@ export async function sendThreadMessage(
         trigger?: string | null;
       }> = [];
       for (const botId of targetBotIds) {
-        const answered = answeredByBotId.get(botId);
+        const answeredForBot = answeredByBotId.get(botId) ?? [];
+        const resumedId = await supersedeCards(
+          botId,
+          pastCardsByBotId.get(botId) ?? [],
+          answeredForBot,
+          activeRuns,
+          !answeredForBot.length && !activeByBotId.has(botId) && !connectorNames.length,
+        );
+        const answered = answeredForBot.length ? answeredForBot : undefined;
         if (answered) {
-          const steered = answered.filter((run) =>
-            answerSteersRun(run, attachmentBlocks, input.imageHandling),
+          const steered = answered.filter(
+            (run) =>
+              run.id === resumedId || answerSteersRun(run, attachmentBlocks, input.imageHandling),
           );
           for (const run of steered) {
             await tx.steeringMessage.create({
               data: { messageId: message.id, botId, userId: actor.userId, runId: run.id },
             });
           }
-          // A person who answered the member's question is talking to it.
+          // A person who answered the member's question is talking to it. A run that goes on
+          // past its click card replies as a new run for this message would.
           await tx.run.updateMany({
             where: { id: { in: answered.map((run) => run.id) } },
-            data: { groupReplyOptional: false },
+            data: { groupReplyOptional: resumedId ? namesNobody : false },
           });
           runs.push(...answered);
           continue;
@@ -1201,6 +1271,7 @@ export async function sendThreadMessage(
     throw error;
   });
   if ("replay" in committed) return committed.replay;
+  await recordSupersededApprovals(supersededApprovals);
   deps.analytics?.capture(
     actor.userId,
     { name: "message_sent", trigger: "user" },

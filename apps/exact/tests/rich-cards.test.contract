@@ -125,6 +125,19 @@ test "a draft another run no longer waits on cannot be sent"
   expect text "draft-note-m2#0" == "No longer active"
   expect tree missing "draft-send-m2#0"
 
+test "cards closed by a typed message say so, not discarded or denied"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 4, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Send this email?", "status": "answered", "answer": "deny", "superseded": true, "actions": [{"id": "allow", "label": "Send"}, {"id": "deny", "label": "Discard"}], "outgoingDraft": {"source": "Mail", "values": {"kind": "email", "to": "lee@example.com", "subject": "Lunch", "body": "Noon?"}, "keys": {"to": "to", "subject": "subject", "body": "body"}}}, {"kind": "ask", "text": "Open the shared calendar?", "status": "answered", "answer": "deny", "superseded": true, "approvalEffectId": "e1", "actions": [{"id": "allow", "label": "Allow once"}, {"id": "deny", "label": "Deny"}]}]}, {"id": "m3", "threadId": "t1", "seq": 3, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "text", "text": "Not now"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@example.com"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "draft-note-m2#0" == "Closed by a new message"
+  expect tree missing "draft-send-m2#0"
+  expect text "ask-note-m2#1" == "Closed by a new message"
+
 test "a running helper stops from its card"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "subagent", "agentId": "a1", "name": "Researcher", "task": "Find three flights to Seoul", "status": "running", "progress": "Looking"}]}]}}
   type "server" "rakazo.test"

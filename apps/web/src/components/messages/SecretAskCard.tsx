@@ -125,11 +125,13 @@ export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismis
     else await send(result.value ?? "");
   }
 
-  const status = shownDismissed
-    ? t`Dismissed`
-    : shownRemembered === false || codeInput
-      ? t`Sent`
-      : t`Saved`;
+  const status = block.superseded
+    ? t`Closed by a new message`
+    : shownDismissed
+      ? t`Dismissed`
+      : shownRemembered === false || codeInput
+        ? t`Sent`
+        : t`Saved`;
   const destination = codeHost
     ? t`Only enter a code ${codeHost} sent you.`
     : form === "login" && block.credential

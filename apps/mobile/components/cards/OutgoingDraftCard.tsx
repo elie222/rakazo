@@ -157,13 +157,15 @@ export function OutgoingDraftCard({
         </ThreadCardActions>
       ) : (
         <Text style={caption}>
-          {status === "expired"
-            ? t`Expired`
-            : status === "discarded"
-              ? t`Discarded`
-              : status === "approved"
-                ? t`Approved`
-                : t`No longer active`}
+          {status === "superseded"
+            ? t`Closed by a new message`
+            : status === "expired"
+              ? t`Expired`
+              : status === "discarded"
+                ? t`Discarded`
+                : status === "approved"
+                  ? t`Approved`
+                  : t`No longer active`}
         </Text>
       )}
       {answer.error ? (

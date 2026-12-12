@@ -1,5 +1,5 @@
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
-import { APPROVAL_EXPIRED_RESULT } from "@rakazo/db";
+import { APPROVAL_EXPIRED_RESULT, SUPERSEDED_APPROVAL_RESULT } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
@@ -361,6 +361,14 @@ describe("resolveDuplicateEffectGate", () => {
     expect(resolveDuplicateEffectGate({ status: "denied", result: stored }, "send_email")).toEqual({
       action: "return",
       result: APPROVAL_EXPIRED_RESULT,
+    });
+  });
+
+  it("tells the bot a card a newer message closed was not answered rather than denied", () => {
+    const stored = { error: "Text stored in the row.", superseded: true };
+    expect(resolveDuplicateEffectGate({ status: "denied", result: stored }, "send_email")).toEqual({
+      action: "return",
+      result: SUPERSEDED_APPROVAL_RESULT,
     });
   });
 

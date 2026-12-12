@@ -127,6 +127,28 @@ describe("chat export", () => {
     expect(markdown).toBe("🔒 Paste your API key ✓");
   });
 
+  it("writes cards a newer message closed as closed, not as denied or answered", () => {
+    const actions = [
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ];
+    expect(
+      blocksMarkdown([
+        {
+          kind: "ask",
+          text: "Send it?",
+          approvalEffectId: "e1",
+          actions,
+          status: "answered",
+          answer: "deny",
+          superseded: true,
+        },
+        { kind: "ask", text: "Which site?", status: "answered", answer: "", superseded: true },
+        { kind: "ask", text: "Sign in", input: "secret", status: "answered", superseded: true },
+      ]),
+    ).toBe(["~~Send it?~~", "~~Which site?~~", "🔒 Sign in ✕"].join("\n\n"));
+  });
+
   it("names the file after the chat in any script", () => {
     expect(chatExportFileName("José's Chat")).toBe("josé-s-chat-chat.md");
     expect(chatExportFileName("🙂")).toBe("chat.md");

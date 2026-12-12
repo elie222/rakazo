@@ -70,13 +70,12 @@ import { ProductsBlockView } from "./products-block";
 import { RoutineEventRows } from "./routine-event-row";
 import { isSpecialMessageBlock, SpecialMessageCard } from "./special-message-card";
 
-type AskAction = NonNullable<Extract<MessageBlock, { kind: "ask" }>["actions"]>[number];
-
-function formatApprovalAnswer(
-  answer: string | undefined,
-  actions: AskAction[] | undefined,
-  approval: boolean,
-): string {
+function formatApprovalAnswer(askBlock: Extract<MessageBlock, { kind: "ask" }>): string {
+  const { answer, actions } = askBlock;
+  const approval = isApprovalAskBlock(askBlock);
+  if (askBlock.superseded) return t`Closed by a new message`;
+  if (askBlock.expired) return t`Expired`;
+  if (askBlock.instructionUpdate) return answer === "deny" ? t`Dismissed` : t`Allowed once`;
   if (!answer) return t`Answered`;
   const selectedAction = actions?.find((action) => action.id === answer);
   const outcome = selectedAction?.outcome;
@@ -553,17 +552,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     fontWeight: fontWeight.medium,
                   }}
                 >
-                  {askBlock.expired
-                    ? t`Expired`
-                    : askBlock.instructionUpdate
-                      ? askBlock.answer === "deny"
-                        ? t`Dismissed`
-                        : t`Allowed once`
-                      : formatApprovalAnswer(
-                          askBlock.answer,
-                          askBlock.actions,
-                          isApprovalAskBlock(askBlock),
-                        )}
+                  {formatApprovalAnswer(askBlock)}
                 </Text>
               ) : question && canAnswer ? null : canAnswer && onAnswer ? (
                 <AskActions

@@ -1425,6 +1425,67 @@ describe("Pi connector tool dispatch", () => {
     );
   });
 
+  it.each([
+    { newerMessage: false, ran: ["list_files", "update_bot"] },
+    { newerMessage: true, ran: ["list_files"] },
+  ])(
+    "runs a paused batch's unstarted calls on resume only without a newer message (%o)",
+    async ({ newerMessage, ran }) => {
+      fakeAgentState.mode = "empty";
+      const executeTool = vi.fn(async (_name: string) => ({ ok: true }));
+      const steering = [
+        {
+          id: "steering-1",
+          messageId: "message-2",
+          text: "Do the other one first",
+          origin: "user",
+        },
+      ] as const;
+      for await (const _event of new PiAgentRuntime().run(
+        {
+          botId: "b",
+          threadId: "t",
+          runId: "r",
+          prompt: "tidy up",
+          instructions: "",
+          history: [],
+          tools: [listFilesTool, updateBotTool],
+          model: { provider: "test", id: "dispatch-test-model" },
+          executeTool,
+          claimSteering: async (seenIds) => (newerMessage && !seenIds.length ? [...steering] : []),
+          turnCheckpoint: serializeTurnCheckpoint({
+            version: 1,
+            provider: "test",
+            model: "dispatch-test-model",
+            systemPrompt: "",
+            pendingToolCallId: "call-1",
+            executionMode: "sequential",
+            messages: [
+              { role: "user", content: "tidy up", timestamp: 0 },
+              {
+                role: "assistant",
+                content: [
+                  { type: "toolCall", id: "call-1", name: "list_files", arguments: {} },
+                  {
+                    type: "toolCall",
+                    id: "call-2",
+                    name: "update_bot",
+                    arguments: { notifyOnFinish: true },
+                  },
+                ],
+                stopReason: "toolUse",
+              },
+            ] as never,
+          }),
+        },
+        { signal: new AbortController().signal },
+      )) {
+        // Exhaust the runtime event stream so the replay completes.
+      }
+      expect(executeTool.mock.calls.map(([name]) => name)).toEqual(ran);
+    },
+  );
+
   it("refuses a guessed connector name that was never returned by find_tool", async () => {
     const executeTool = vi.fn(async () => ({ ok: true }));
     const searchTools = vi.fn(async () => ({ hits: [] }));

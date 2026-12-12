@@ -317,6 +317,8 @@ function blockHistoryText(block: MessageBlock): string {
           )
       : [];
     const question = `${block.text}${options.join("")}${detail}`;
+    // A newer message closed it: the deny it stores is not the person's answer.
+    if (block.superseded) return `${question}\nNot answered: the user sent a new message instead`;
     if (block.status !== "answered" || !block.answer) return question;
     const choice = block.actions?.find((action) => action.id === block.answer);
     return `${question}\nAnswer: ${choice?.label ?? block.answer}`;
