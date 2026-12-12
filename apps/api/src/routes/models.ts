@@ -128,6 +128,13 @@ export function modelsRoutes(ctx: RouterContext) {
     validateRoleChoices,
     authed,
   } = ctx;
+  const signalConnectionChange = (userId: string) =>
+    bestEffort(
+      "signal a model connection change",
+      Promise.resolve().then(() =>
+        deps.events?.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences"),
+      ),
+    );
   const saveSignIn =
     (actor: Actor): PiOAuthPersist<ModelCredential> =>
     async (login) => {
@@ -169,13 +176,7 @@ export function modelsRoutes(ctx: RouterContext) {
           ...(login.startedAt ? { durationMs: signInDurationMs(login.startedAt) } : {}),
         });
         // The app that began the sign-in may have left; its screens read the connection again.
-        await bestEffort(
-          "signal a saved model sign-in",
-          deps.events?.publishSpaceChange?.(
-            accountPreferencesChangesScope(actor.userId),
-            "preferences",
-          ),
-        );
+        await signalConnectionChange(actor.userId);
         return saved;
       } catch (error) {
         // The member is told why a save was refused; anything else is reported generically.
@@ -574,6 +575,7 @@ export function modelsRoutes(ctx: RouterContext) {
                       }
                       // Only a failed save can discard the new profile. Notifications and
                       // retiring the previous generation cannot undo a connected outcome.
+                      await signalConnectionChange(actor.userId);
                       if (oldProfileId)
                         await bestEffort(
                           "remove replaced CLI profile",
@@ -590,15 +592,6 @@ export function modelsRoutes(ctx: RouterContext) {
                             flow: signInFlow("auth-url"),
                             durationMs: signInDurationMs(startedAt),
                           }),
-                        ),
-                      );
-                      await bestEffort(
-                        "signal a saved CLI connection",
-                        Promise.resolve().then(() =>
-                          deps.events?.publishSpaceChange?.(
-                            accountPreferencesChangesScope(actor.userId),
-                            "preferences",
-                          ),
                         ),
                       );
                       return saved;
@@ -962,18 +955,15 @@ export function modelsRoutes(ctx: RouterContext) {
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
           ),
         );
+        (deps.providerCatalog ?? providerCatalogCache).invalidate(
+          canonicalPiProviderId(input.provider),
+        );
+        await signalConnectionChange(context.actor.userId);
         for (const job of cleanup ?? [])
           await bestEffort(
             "remove disconnected CLI profile",
             finishOwnerCliCleanup(deps.jobs, job),
           );
-        (deps.providerCatalog ?? providerCatalogCache).invalidate(
-          canonicalPiProviderId(input.provider),
-        );
-        await deps.events?.publishSpaceChange?.(
-          accountPreferencesChangesScope(context.actor.userId),
-          "preferences",
-        );
         return { ok: true as const };
       }),
       deployment: {

@@ -19,6 +19,7 @@ import {
 } from "../models/model-selection.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
 import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
+import * as acp from "../runtime/acp/acp-connection.js";
 import { AcpSignInRequiredError } from "../runtime/acp/acp-probe.js";
 import { ownerCliHome } from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, PERSONAL_CLI_SHARED_REFUSAL } from "./personal-access.js";
@@ -343,6 +344,65 @@ describe("cliModelRuntime", () => {
     model: { provider, id: "gemini-3-pro" },
     executeTool: vi.fn(),
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "checks Space membership again at launch for a queued summary",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "summary-cli-"));
+      const start = vi.spyOn(acp, "startAcpAgent").mockImplementation(() => {
+        throw new Error("mock CLI started");
+      });
+      try {
+        vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+        await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
+        const home = await ownerCliHome(root, ANTIGRAVITY_CLI_PROVIDER_ID, "member", "fixture");
+        await home[Symbol.asyncDispose]();
+        const prisma = fakePrisma(1);
+        let member = false;
+        const lookup = async (query: TemplateStringsArray) =>
+          query.join("").includes("space_members") && !member ? [] : [{ id: "connection" }];
+        Object.assign(prisma, {
+          userModelCredential: { findFirst: async () => ({ id: "connection" }) },
+          thread: { findFirst: async () => ({ id: "thread-1" }) },
+          run: {
+            findFirst: async () => ({
+              id: "source",
+              userId: "member",
+              trigger: "user",
+              status: "completed",
+            }),
+          },
+          $transaction: (work: (tx: unknown) => Promise<unknown>) => work({ $queryRaw: lookup }),
+        });
+        const runtime = cliModelRuntime(
+          { defaultProvider: "fixture", defaultModel: "default", deploymentModelConfigured: false },
+          fallback,
+          { prisma, billingEnabled: false },
+        );
+        const request = sampleRequest(ANTIGRAVITY_CLI_PROVIDER_ID);
+        request.model.connectionId = "connection";
+        request.model.cliProfile = { ownerId: "member", profileId: "fixture", secretId: "sealed" };
+        request.auxiliaryResource = {
+          kind: "compaction",
+          spaceId: "space",
+          requesterId: "member",
+          sourceRunId: "source",
+        };
+        request.usageOperationKind = "compaction";
+        const run = async () => {
+          for await (const event of runtime.run(request, {})) return event;
+        };
+        await expect(run()).rejects.toMatchObject({ kind: "FORBIDDEN" });
+        expect(start).not.toHaveBeenCalled();
+        member = true;
+        await expect(run()).rejects.toThrow("mock CLI started");
+        expect(start).toHaveBeenCalledOnce();
+      } finally {
+        start.mockRestore();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("wraps connectable personal CLIs even when another deployment model is configured, but not when billing is enabled", async () => {
     const personal = cliModelRuntime(

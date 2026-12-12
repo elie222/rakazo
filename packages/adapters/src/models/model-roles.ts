@@ -17,6 +17,7 @@ import type { ModelRoleTarget, PrismaClient } from "@rakazo/db";
 import {
   appliedModelRole,
   holdsUnspentCreditGrant,
+  lockSpacePolicy,
   organizationForMember,
   organizationModelConnectionIn,
   Prisma,
@@ -279,11 +280,10 @@ export async function inboundRoutineModelRefusal(
   });
 }
 
-/** Only inherited triggers depend on mutable bot and member choices. Validate the
- * actual choice in the write transaction, after any competing bot update. */
-export async function saveInheritedTrigger<T>(
+/** Even an explicit provider can be hidden by a Space lock until the trigger is saved. */
+export async function saveInboundTrigger<T>(
   prisma: PrismaClient,
-  owner: { spaceId: string; botId: string; userId: string } | null,
+  owner: { spaceId: string; botId: string; userId: string; modelProvider?: string | null } | null,
   write: (tx: Prisma.TransactionClient) => Promise<T>,
   needsTransaction = false,
 ): Promise<T> {
@@ -293,9 +293,10 @@ export async function saveInheritedTrigger<T>(
   return withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
+        await lockSpacePolicy(tx, spaceId);
         await runAsSystemInTransaction(
           tx,
-          "check the inherited model of the member who owns the trigger",
+          "check the effective model of the member who owns the trigger",
           async () => {
             const [bot] = await tx.$queryRaw<Array<{ modelProvider: string | null }>>`
               SELECT b."modelProvider" FROM bots b
@@ -307,7 +308,7 @@ export async function saveInheritedTrigger<T>(
             const refusal = await inboundRoutineModelRefusal(
               tx,
               { spaceId, userId },
-              bot.modelProvider,
+              owner.modelProvider ?? bot.modelProvider,
             );
             if (refusal) throw new ClientError("BAD_REQUEST", refusal);
           },

@@ -19,7 +19,7 @@ import { Prisma, runAsSystem, runAsSystemInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
-import { inboundRoutineModelRefusal, saveInheritedTrigger } from "../models/model-roles.js";
+import { inboundRoutineModelRefusal, saveInboundTrigger } from "../models/model-roles.js";
 import {
   newRoutineEnd,
   routineEndError,
@@ -783,7 +783,7 @@ export async function createScheduleFromTool(
       },
     });
   };
-  const row = await saveInheritedTrigger(
+  const row = await saveInboundTrigger(
     deps.prisma,
     hasRoutineEvents(events)
       ? { userId: input.userId, spaceId: input.spaceId, botId: routineBotId }
@@ -1493,9 +1493,9 @@ export async function updateScheduleFromTool(
       ...(endChanged ? { endsAt } : {}),
     },
   };
-  const writeResult = await saveInheritedTrigger(
+  const writeResult = await saveInboundTrigger(
     deps.prisma,
-    active && !existing.modelProvider && hasRoutineEvents(events) ? existing : null,
+    active && hasRoutineEvents(events) ? existing : null,
     (tx) => tx.routine.updateMany(patch),
   ).catch(triggerSaveError);
   if ("error" in writeResult) return writeResult;

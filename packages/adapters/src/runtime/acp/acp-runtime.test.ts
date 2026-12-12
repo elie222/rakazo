@@ -13,12 +13,14 @@ import type {
 } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { accountPreferencesChangesScope, publishSpaceChange } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
   internalAgentToolResult,
 } from "../../approvals/approval-effect.js";
 import { ProfileWatchError, watchOwnerProfile } from "../../cli-models/owner-cli-profile.js";
+import { InMemoryRealtimeFanout } from "../../notifications/realtime.js";
 import { antigravityAgent } from "../../providers/agent-cli/antigravity/antigravity-agent.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
 import { toolCallBudgetExceededMessage } from "../pi/tools/pi-runtime-tools.js";
@@ -627,12 +629,10 @@ describe("acpAgentRuntime", () => {
       emitter.on("change", onChange);
     const home = mkdtempSync(join(dir, "watch-"));
     try {
-      const starting = watchOwnerProfile(
-        home,
-        controller,
-        async () => true,
-        subscribe as unknown as typeof watch,
-      );
+      const starting = watchOwnerProfile(home, controller, async () => true, {
+        ownerId: "member",
+        subscribe: subscribe as unknown as typeof watch,
+      });
       expect(starting).toBeInstanceOf(Promise);
       await starting;
       expect(controller.signal.aborted).toBe(false);
@@ -645,16 +645,38 @@ describe("acpAgentRuntime", () => {
     }
   });
 
-  it("revokes an active credential even when its profile never leaves disk", async () => {
+  it("checks only the affected member on a committed account change", async () => {
+    const realtime = new InMemoryRealtimeFanout();
+    const controller = new AbortController();
+    const current = vi.fn(async () => false);
+    try {
+      await watchOwnerProfile(dir, controller, current, { ownerId: "member", realtime });
+      await publishSpaceChange(realtime, accountPreferencesChangesScope("other"), "preferences");
+      expect(current).not.toHaveBeenCalled();
+      await publishSpaceChange(realtime, accountPreferencesChangesScope("member"), "preferences");
+      await vi.waitFor(() => expect(controller.signal.reason).toBeInstanceOf(ClientError));
+      expect(current).toHaveBeenCalledTimes(1);
+    } finally {
+      controller.abort();
+      await realtime.close();
+    }
+  });
+
+  it("recovers a missed revocation even when its profile never leaves disk", async () => {
     vi.useFakeTimers();
     const controller = new AbortController();
     const current = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
     const subscribe = () => new EventEmitter();
     try {
-      await watchOwnerProfile(dir, controller, current, subscribe as unknown as typeof watch);
-      await vi.advanceTimersByTimeAsync(5000);
+      await watchOwnerProfile(dir, controller, current, {
+        ownerId: "member",
+        subscribe: subscribe as unknown as typeof watch,
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(current).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(30_000);
       expect(controller.signal.aborted).toBe(false);
-      await vi.advanceTimersByTimeAsync(5000);
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(controller.signal.reason).toBeInstanceOf(ClientError);
       await vi.advanceTimersByTimeAsync(10000);
       expect(current).toHaveBeenCalledTimes(2);
@@ -702,7 +724,7 @@ describe("acpAgentRuntime", () => {
             mode === "removed" ? join(tmpdir(), randomUUID()) : tmpdir(),
             controller,
             async () => true,
-            subscribe as unknown as typeof watch,
+            { ownerId: "member", subscribe: subscribe as unknown as typeof watch },
           );
           if (mode === "event") emitter.emit("error", new Error("monitor unavailable"));
           return { descriptor: descriptor(), start: async (open) => open() };

@@ -1,4 +1,4 @@
-import type { AgentRunRequest, AgentRuntime } from "@rakazo/adapter-kit";
+import type { AgentRunRequest, AgentRuntime, RealtimeFanout } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsTenant } from "@rakazo/db";
@@ -21,7 +21,12 @@ import { personalCliRuntime } from "./personal-cli-runtime.js";
 export function cliModelRuntime(
   env: Pick<RunRuntimeEnv, "defaultProvider" | "defaultModel" | "deploymentModelConfigured">,
   runtime: AgentRuntime,
-  deps: { prisma: PrismaClient; billingEnabled?: boolean; hostEligible?: PersonalCliHostCheck },
+  deps: {
+    prisma: PrismaClient;
+    billingEnabled?: boolean;
+    hostEligible?: PersonalCliHostCheck;
+    realtime?: RealtimeFanout;
+  },
 ): AgentRuntime {
   const accessCheck = personalCliAccessCheck(deps);
   const hostEligible = deps.hostEligible ?? isPersonalCliHostEligible;
@@ -86,8 +91,11 @@ export function cliModelRuntime(
         let agent: typeof descriptor;
         try {
           agent = descriptor.forOwnerHome(mounted.home);
-          await watchOwnerProfile(mounted.home, controller, () =>
-            asOwner(async () => Boolean(await currentCredential())),
+          await watchOwnerProfile(
+            mounted.home,
+            controller,
+            () => asOwner(async () => Boolean(await currentCredential())),
+            { ownerId: profile.ownerId, realtime: deps.realtime },
           );
         } catch (error) {
           await mounted[Symbol.asyncDispose]();
@@ -107,6 +115,14 @@ export function cliModelRuntime(
                     AND c.provider = ${descriptor.id} AND c."secretId" = ${profile.secretId}
                     AND u."deactivatedAt" IS NULL FOR SHARE OF c, u`;
                 if (!current) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                // A queued summary has no live run for member removal to cancel.
+                if (auxiliary) {
+                  const [member] = await tx.$queryRaw<Array<{ userId: string }>>`SELECT "userId"
+                    FROM space_members WHERE "spaceId" = ${auxiliary.spaceId}
+                      AND "userId" = ${profile.ownerId} FOR SHARE`;
+                  if (!member)
+                    throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                }
                 return open();
               }),
             ),

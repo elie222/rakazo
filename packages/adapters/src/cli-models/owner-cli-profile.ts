@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { constants, watch } from "node:fs";
 import { lstat, open, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, WakeLatch } from "@rakazo/core";
+import { accountPreferencesChangesScope, spaceChangesTopic } from "@rakazo/db";
 import { isPrivateDirectory, privateDirectory } from "./cli-process.js";
 
 /** The operator's private volume is shared by the API and worker. */
@@ -105,7 +107,11 @@ export async function watchOwnerProfile(
   home: string,
   controller: AbortController,
   current: () => Promise<boolean>,
-  subscribe = watch,
+  {
+    ownerId,
+    realtime,
+    subscribe = watch,
+  }: { ownerId: string; realtime?: RealtimeFanout; subscribe?: typeof watch },
 ) {
   const revoke = () =>
     controller.abort(new ClientError("FORBIDDEN", "Your CLI connection was disconnected."));
@@ -131,16 +137,24 @@ export async function watchOwnerProfile(
   }
   await check(false);
   if (controller.signal.aborted) return;
+  // Disconnect and replacement publish after commit. The slow recheck covers
+  // missed notifications when storage cleanup also fails.
+  const wake = new WakeLatch();
+  const unsubscribe = await realtime?.subscribe(
+    spaceChangesTopic(accountPreferencesChangesScope(ownerId)),
+    () => wake.wake(),
+  );
   const recheck = async () => {
     try {
-      if (!(await current())) revoke();
-    } catch {
-      controller.abort(new ProfileWatchError());
+      while (!controller.signal.aborted) {
+        await wake.wait(60_000, controller.signal);
+        if (!controller.signal.aborted && !(await current())) revoke();
+      }
+    } finally {
+      await unsubscribe?.();
     }
-    if (!controller.signal.aborted) timer = setTimeout(recheck, 5_000);
   };
-  let timer = setTimeout(recheck, 5_000);
-  controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  void recheck().catch(() => controller.abort(new ProfileWatchError()));
 }
 
 /** The configured volume is provisioned by the operator, shared by API and workers. */
