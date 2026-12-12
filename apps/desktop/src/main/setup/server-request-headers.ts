@@ -42,15 +42,16 @@ function refreshHeaders(value: Session, windows: Map<number, Owner>) {
     const owner = windows.get(details.webContentsId ?? -1);
     const nativeRequest =
       (details.webContentsId === -1 || details.webContentsId === undefined) && !details.frame;
-    // Redirects can inherit custom headers. Keep native headers only for their own origin.
+    // Two servers can use the same proxy header name. A redirected native
+    // request may retain only a value configured for this exact destination.
     const allowed = nativeRequest
-      ? configs.flatMap((config) =>
-          Object.keys(serverHeadersFor(details.url, config)).map((name) => name.toLowerCase()),
-        )
+      ? configs.flatMap((config) => Object.entries(serverHeadersFor(details.url, config)))
       : [];
-    for (const name of Object.keys(requestHeaders)) {
+    for (const [name, value] of Object.entries(requestHeaders)) {
       const key = name.toLowerCase();
-      if (names.has(key) && !allowed.includes(key)) delete requestHeaders[name];
+      if (!names.has(key)) continue;
+      if (!allowed.some(([header, saved]) => header.toLowerCase() === key && saved === value))
+        delete requestHeaders[name];
     }
     const initiator = details.frame?.url;
     const trustedInitiator = !initiator || !/^(devtools|chrome-extension):/i.test(initiator);

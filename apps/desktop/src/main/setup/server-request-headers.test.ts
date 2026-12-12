@@ -36,17 +36,21 @@ describe("server header hook", () => {
     };
     const closeFirst = installServerHeaders(session, setup, 7);
     const closeSecond = installServerHeaders(session, other, 8);
-    function send(webContentsId: number, url: string) {
+    function send(webContentsId: number, url: string, credential = "inherited") {
       const callback = vi.fn();
       const handler = register.mock.calls.at(-1)?.[0];
       if (typeof handler !== "function") throw new Error("Missing header hook");
-      handler({ webContentsId, url, requestHeaders: { "X-Access-Token": "inherited" } }, callback);
+      handler({ webContentsId, url, requestHeaders: { "x-access-token": credential } }, callback);
       return callback.mock.calls[0]![0].requestHeaders;
     }
     expect(send(7, setup.serverUrl)).toEqual(setup.headers);
     expect(send(8, other.serverUrl)).toEqual(other.headers);
     expect(send(8, setup.serverUrl)).toEqual({});
     expect(send(7, other.serverUrl)).toEqual({});
+    const native = send(-1, setup.serverUrl, "fake-secret");
+    expect(native).toEqual({ "x-access-token": "fake-secret" });
+    expect(send(-1, other.serverUrl, native["x-access-token"])).toEqual({});
+    expect(send(-1, other.serverUrl, "other")).toEqual({ "x-access-token": "other" });
     closeFirst?.();
     expect(send(7, setup.serverUrl)).toEqual({});
     expect(send(8, other.serverUrl)).toEqual(other.headers);
