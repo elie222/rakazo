@@ -115,7 +115,12 @@ describePostgres("Space policies (PostgreSQL)", () => {
     return { status: response!.status, json: body.json };
   }
 
-  const strict = { model: null, membersCreateBots: false, allowedTools: ["app:github"] };
+  const strict = {
+    model: null,
+    membersCreateBots: false,
+    membersChangeBots: true,
+    allowedTools: ["app:github"],
+  };
   const locked = { provider: "fake", modelId: "fake-locked" };
 
   /** A lock on a model this deployment can't run for members, which saving now refuses. */
@@ -174,6 +179,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
     expect((await call(member, "spacePolicy/get")).json).toEqual({
       model: null,
       membersCreateBots: true,
+      membersChangeBots: true,
       allowedTools: null,
       canEdit: false,
     });
@@ -197,13 +203,19 @@ describePostgres("Space policies (PostgreSQL)", () => {
         modelProvider: null,
         modelId: null,
         membersCreateBots: false,
+        membersChangeBots: true,
         toolsRestricted: true,
         allowedToolCount: 1,
       },
     });
 
     // Saving no limits removes the policy, and saving the same one again records nothing.
-    const cleared = { model: null, membersCreateBots: true, allowedTools: null };
+    const cleared = {
+      model: null,
+      membersCreateBots: true,
+      membersChangeBots: true,
+      allowedTools: null,
+    };
     expect((await call(owner, "spacePolicy/save", cleared)).status).toBe(200);
     expect((await call(owner, "spacePolicy/save", cleared)).status).toBe(200);
     await expect(system.spacePolicy.findUnique({ where: { spaceId } })).resolves.toBeNull();
@@ -298,6 +310,39 @@ describePostgres("Space policies (PostgreSQL)", () => {
     await expect(write({ modelProvider: "fake", modelId: "fake-other" })).rejects.toBeInstanceOf(
       ModelLockedError,
     );
+  });
+
+  it("keeps members to their own bots once the owner says so", async () => {
+    const { owner, member } = await team();
+    const made = async (by: Actor) =>
+      (await call(by, "bots/create", { name: "Planner" })).json.id as string;
+    const [theirs, mine] = [await made(owner), await made(member)];
+    const rename = async (by: Actor, botId: string) =>
+      (await call(by, "bots/update", { botId, name: `Planner ${randomUUID()}` })).status;
+    expect(await rename(member, theirs)).toBe(200);
+
+    const kept = {
+      model: null,
+      membersCreateBots: true,
+      membersChangeBots: false,
+      allowedTools: null,
+    };
+    expect((await call(owner, "spacePolicy/save", kept)).json).toMatchObject(kept);
+    expect(await rename(member, theirs)).toBe(403);
+    expect((await call(member, "bots/archive", { botId: theirs })).status).toBe(403);
+    expect(await rename(member, mine)).toBe(200);
+    expect(await rename(owner, mine)).toBe(200);
+
+    // Filing it under a section, or bringing it back with a group, changes it too.
+    const file = (by: Actor, botId: string) =>
+      call(by, "botSections/create", { botId, name: `Desk ${randomUUID()}` });
+    expect((await file(member, theirs)).status).toBe(403);
+    expect((await file(member, mine)).status).toBe(200);
+    const group = (await call(member, "groups/create", { name: "Desk", botIds: [theirs, mine] }))
+      .json.id as string;
+    expect((await call(owner, "bots/archive", { botId: theirs })).status).toBe(200);
+    expect((await call(member, "groups/restore", { groupId: group })).status).toBe(403);
+    expect((await call(owner, "groups/restore", { groupId: group })).status).toBe(200);
   });
 
   it("refuses members a tool the Space doesn't allow before connecting anything", async () => {

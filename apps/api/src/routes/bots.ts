@@ -52,6 +52,7 @@ import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   assertCanChangeBot,
+  assertCanChangeBotInTransaction,
   botProfileLabelsChanged,
   commitBotUpdate,
   conversationModeOf,
@@ -761,14 +762,18 @@ export function botsRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       restore: authed.groups.restore.handler(async ({ context, input }) => {
-        await groupRepos.restoreGroup(context.actor, input.groupId);
+        await groupRepos.restoreGroup(
+          context.actor,
+          input.groupId,
+          assertCanChangeBotInTransaction,
+        );
         // Its archived bots came back with it, and so do the routines archiving them turned off.
         const members = await deps.prisma.chatGroupMember.findMany({
           where: { groupId: input.groupId, group: { spaceId: context.actor.spaceId } },
           select: { botId: true },
         });
         const botIds = members.map((member) => member.botId);
-        await resumeRoutinesAfterRestore(deps, context.actor.userId, botIds);
+        await resumeRoutinesAfterRestore(deps, context.actor.userId, botIds, context.actor);
         await templateListingChanged(await anySharedAsTemplate(deps.prisma, botIds));
         return { ok: true as const };
       }),

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createRepos } from "../bots/bot-repository.js";
+import { assertCanChangeBotInTransaction } from "../bots/member-threads.js";
 import { ComputerLimitError } from "../computers/computers.js";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
@@ -108,7 +109,7 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
         (await groups.listGroups(actor, { archived: true })).map((group) => group.id),
       ).toContain(crew.id);
 
-      await groups.restoreGroup(actor, crew.id);
+      await groups.restoreGroup(actor, crew.id, assertCanChangeBotInTransaction);
       expect(await archivedAt([ada.id, ben.id])).toEqual([false, false]);
       expect((await groups.listGroups(actor)).map((group) => group.id)).toContain(crew.id);
       expect(
@@ -132,7 +133,9 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
       // Cy uses one computer; Dee would take the second and Eve has no room left.
       process.env.SANDBOX_MAX_COMPUTERS_PER_USER = "2";
 
-      await expect(groups.restoreGroup(actor, pair.id)).rejects.toBeInstanceOf(ComputerLimitError);
+      await expect(
+        groups.restoreGroup(actor, pair.id, assertCanChangeBotInTransaction),
+      ).rejects.toBeInstanceOf(ComputerLimitError);
       expect(await archivedAt([dee.id, eve.id])).toEqual([true, true]);
       expect(
         (await asSystem(prisma).chatGroup.findUniqueOrThrow({ where: { id: pair.id } })).archivedAt,
@@ -140,7 +143,7 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
       expect(await archivedAt([live.id])).toEqual([false]);
 
       process.env.SANDBOX_MAX_COMPUTERS_PER_USER = "3";
-      await groups.restoreGroup(actor, pair.id);
+      await groups.restoreGroup(actor, pair.id, assertCanChangeBotInTransaction);
       expect(await archivedAt([dee.id, eve.id])).toEqual([false, false]);
     }));
 });

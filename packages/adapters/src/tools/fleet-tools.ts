@@ -24,6 +24,7 @@ import {
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeBot,
+  canChangeLockedBot,
   commitBotUpdate,
   createGroupRepos,
   createRepos,
@@ -1138,9 +1139,9 @@ export function actorOf(run: FleetRun): Actor {
   return { spaceId: run.spaceId, userId: run.userId, email: "", isDeploymentOwner: false };
 }
 
-/** The private-bot manager rule as a tool refusal: only its creator or a Space owner changes it. */
+/** Who may change a bot, as a tool refusal: see `canChangeBot`. */
 export async function unmanagedBotRefusal(
-  prisma: Pick<PrismaClient, "spaceMember">,
+  prisma: Pick<PrismaClient, "spaceMember" | "spacePolicy">,
   run: FleetRun,
   bot: { userId: string; conversationMode?: string | null },
 ): Promise<{ error: string } | undefined> {
@@ -1425,6 +1426,7 @@ export async function updateOwnBotFromTool(
   bot: { id: string; name: string },
   args: Record<string, unknown>,
   context: AdapterContext,
+  actor: Pick<Actor, "spaceId" | "userId">,
 ) {
   const parsed = parseUpdateBotPatch(args);
   if ("error" in parsed) return parsed;
@@ -1457,18 +1459,24 @@ export async function updateOwnBotFromTool(
         "Provide at least one of name, description, notifyOnFinish, color, artifact_id, or use_attached_image.",
     };
   }
-  const updated = await deps.prisma.bot.update({
-    where: { id: bot.id },
-    data: patch,
-    select: {
-      id: true,
-      name: true,
-      description: true,
-      color: true,
-      notifyOnFinish: true,
-      dailyCheckIns: true,
-    },
+  // Asked again under the policy's lock, so a change the owner just made to it holds.
+  const updated = await deps.prisma.$transaction(async (tx) => {
+    if (!(await canChangeLockedBot(tx, actor, bot.id))) return null;
+    return tx.bot.update({
+      where: { id: bot.id },
+      data: patch,
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        color: true,
+        notifyOnFinish: true,
+        dailyCheckIns: true,
+      },
+    });
   });
+  if (!updated)
+    return { error: "Only this bot's creator or a Space owner can change this bot's settings." };
   try {
     await deps.events.append({
       spaceId: run.spaceId,

@@ -50,6 +50,7 @@ import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-read
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
 import { botThreadPreviews } from "./bot-previews.js";
 import {
+  assertCanChangeBotInTransaction,
   assertCanChangeLockedBot,
   conversationModeOf,
   ensureMemberThread,
@@ -441,16 +442,21 @@ export function createRepos(
     ) {
       const { name } = input;
       return prisma.$transaction(async (tx) => {
-        const target = input.botId
+        const bot = input.botId
           ? await tx.bot.findFirst({
               where: {
                 id: input.botId,
                 spaceId: actor.spaceId,
                 archivedAt: null,
               },
-              select: { id: true },
+              select: { id: true, userId: true, conversationMode: true },
             })
-          : input.groupId
+          : null;
+        // Filing a bot under a section moves it, as its settings would.
+        if (bot) await assertCanChangeBotInTransaction(tx, actor, bot);
+        const target =
+          bot ??
+          (!input.botId && input.groupId
             ? await tx.chatGroup.findFirst({
                 where: {
                   id: input.groupId,
@@ -459,7 +465,7 @@ export function createRepos(
                 },
                 select: { id: true },
               })
-            : null;
+            : null);
         if ((input.botId || input.groupId) && !target) throw new IsolationError();
 
         // Sections belong to the space: a name another member already used is the same section
@@ -870,6 +876,8 @@ export function createRepos(
       // the team one is the Space's.
       const updated = await withTransactionRetry(() =>
         prisma.$transaction(async (tx) => {
+          // The policy's lock before any bot or computer row: see assertCanChangeBotInTransaction.
+          await lockSpacePolicy(tx, actor.spaceId);
           const computer = await ensureComputerRecord(tx, {
             mode,
             spaceId: actor.spaceId,

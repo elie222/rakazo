@@ -850,6 +850,7 @@ it("shows a Space's policies to its owner once shared or limited, and saves whol
   const view = {
     model: null,
     membersCreateBots: true,
+    membersChangeBots: true,
     allowedTools: null,
     canEdit: true,
     tools: [
@@ -861,9 +862,11 @@ it("shows a Space's policies to its owner once shared or limited, and saves whol
     spacePolicySettings({ ...view, ...overrides }, members, [], undefined);
   expect(settings({}, 1)).toBeNull();
   expect(settings({ canEdit: false, membersCreateBots: false }, 2)).toBeNull();
+  expect(settings({ membersChangeBots: false }, 1)).not.toBeNull();
   expect(settings({ membersCreateBots: false }, 1)?.policy).toEqual({
     model: null,
     membersCreateBots: false,
+    membersChangeBots: true,
     allowedTools: null,
   });
 
@@ -873,6 +876,7 @@ it("shows a Space's policies to its owner once shared or limited, and saves whol
   expect(shared.change({ membersCreateBots: false })).toEqual({
     model: null,
     membersCreateBots: false,
+    membersChangeBots: true,
     allowedTools: null,
   });
 

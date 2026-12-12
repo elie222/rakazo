@@ -18,7 +18,7 @@ import {
   accountPreferencesChangesScope,
   assertCanChangeLockedBot,
   ChatMovedError,
-  canManageBotConversationMode,
+  canChangeBot,
   conversationModeOf,
   IsolationError,
   isPrivateBot,
@@ -98,7 +98,7 @@ export function memoryRoutes(ctx: RouterContext) {
 
   /**
    * A memory document the actor may change: their own private memory, the Space's shared
-   * memory, or a bot's memory, which on a private bot only its creator or a Space owner edits.
+   * memory, or the memory of a bot they may change.
    */
   async function editableMemoryDocument(
     actor: Actor,
@@ -117,11 +117,7 @@ export function memoryRoutes(ctx: RouterContext) {
     }
     if (doc.scope === "bot" && doc.botId) {
       const bot = doc.bot;
-      if (
-        bot &&
-        isPrivateBot(bot) &&
-        !(await canManageBotConversationMode(deps.prisma, actor, bot))
-      )
+      if (bot && !(await canChangeBot(deps.prisma, actor, bot)))
         throw new ClientError(
           "FORBIDDEN",
           "Only this bot's creator or a Space owner can edit its memory.",
