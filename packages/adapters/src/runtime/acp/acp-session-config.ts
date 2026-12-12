@@ -10,6 +10,8 @@ type Update = Record<string, unknown>;
 
 /** Tries in total for a session that comes without a model choice: about 4 s of backoff. */
 const MODEL_CHOICE_TRIES = 5;
+/** What a CLI answers a setting value it does not offer with. */
+const INVALID_PARAMS = -32602;
 
 class NoModelChoice extends Error {
   constructor(readonly opened: Update) {
@@ -128,8 +130,8 @@ export async function selectThinkingLevel(
       agent.request("session/set_config_option", { sessionId, configId: choice.id, value }),
     );
   } catch (error) {
-    // Only a refusal leaves the turn running; a stopped turn or a lost CLI ends it.
-    if (!(error instanceof AcpRequestError)) throw error;
+    // Only a refused level leaves the turn running; a sign-in error, a stop or a lost CLI ends it.
+    if (!(error instanceof AcpRequestError && error.code === INVALID_PARAMS)) throw error;
     getLogger().warn("The agent CLI refused the thinking level", {
       level: value,
       error: error.message,
