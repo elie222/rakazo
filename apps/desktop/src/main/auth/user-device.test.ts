@@ -1042,6 +1042,31 @@ describe("remote computer access", () => {
     expect(requests).toEqual([]);
   });
 
+  it("waits for revocation before a reopened window reads the previous allowance", async () => {
+    const first = setup();
+    await first.access.select(origin);
+    await first.access.pair();
+    await first.access.setAllowed(origin, true);
+    const writing = deferred();
+    const finish = deferred();
+    const { writePrivateFile } =
+      await vi.importActual<typeof setupStore>("../setup/setup-store.js");
+    vi.mocked(setupStore.writePrivateFile).mockImplementationOnce(async (file, contents) => {
+      writing.resolve();
+      await finish.promise;
+      await writePrivateFile(file, contents);
+    });
+    const revoking = first.access.setAllowed(origin, false);
+    await writing.promise;
+    first.access.close();
+    const next = setup();
+    const reopening = next.access.select(origin);
+    finish.resolve();
+    await Promise.all([revoking, reopening]);
+    expect(next.access.state(origin)?.allowed).toBe(false);
+    expect(await next.clients[0]!.authorize()).toBe(false);
+  });
+
   it("reuses an unfinished pairing after the server window closes and reopens", async () => {
     const started = deferred();
     const response = deferred<Response>();

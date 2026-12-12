@@ -36,8 +36,8 @@ export interface DeviceTokenCipher {
   decrypt(value: Buffer): Promise<string>;
 }
 
-// A closed window can still be saving a pairing. Its replacement must read that token first.
-const closingPairings = new Map<string, Promise<void>>();
+// A replacement must see the previous connection's final token and consent together.
+const closingWrites = new Map<string, Promise<void>>();
 
 const MAX_DEVICE_FILE_BYTES = 8 * 1024;
 const MAX_TOKEN_LENGTH = 1024;
@@ -355,7 +355,9 @@ export function createUserDeviceAccess(deps: {
       for (const activation of egressActivations.values()) activation.abort();
       abortBrowserApprovals();
     }
-    const save = (consentSaves.get(origin) ?? Promise.resolve()).then(() =>
+    const previousWrite =
+      consentSaves.get(origin) ?? closingWrites.get(deviceFile(deps.userDataDir, origin));
+    const save = (previousWrite ?? Promise.resolve()).then(() =>
       saveDeviceConsent(deps.userDataDir, origin, saved).catch(async (error) => {
         if (choice === "allowed" && consent.get(origin) === saved) {
           if (previous?.consent === "declined") consent.set(origin, previous);
@@ -751,7 +753,7 @@ export function createUserDeviceAccess(deps: {
       if (origin === null) return;
       // Revocation remains available while a replacement waits for the original token.
       loading = true;
-      const closing = closingPairings.get(deviceFile(deps.userDataDir, origin));
+      const closing = closingWrites.get(deviceFile(deps.userDataDir, origin));
       if (closing) await closing;
       if (selection !== generation) return;
       const [device, choice] = await Promise.all([
@@ -806,12 +808,19 @@ export function createUserDeviceAccess(deps: {
         );
     },
     close() {
-      for (const [origin, pairing] of pairings) {
+      const origins = new Set([...pairings.keys(), ...consentSaves.keys(), ...removals.keys()]);
+      for (const origin of origins) {
         const file = deviceFile(deps.userDataDir, origin);
-        const closing = bestEffort("finish pairing a closed server window", pairing).then(() => {
-          if (closingPairings.get(file) === closing) closingPairings.delete(file);
+        const writes = [
+          closingWrites.get(file),
+          pairings.get(origin),
+          consentSaves.get(origin),
+          removals.get(origin),
+        ];
+        const closing = Promise.allSettled(writes).then(() => {
+          if (closingWrites.get(file) === closing) closingWrites.delete(file);
         });
-        closingPairings.set(file, closing);
+        closingWrites.set(file, closing);
       }
       ++generation;
       current = null;

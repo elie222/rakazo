@@ -89,6 +89,9 @@ it("uses the replacement mode for a local renderer while preserving a background
   expect(usesManagedRenderer(url)).toBe(true);
   desktop.currentSetup = { mode: "existing", serverUrl: url };
   expect(usesManagedRenderer(url)).toBe(false);
+  expect(usesManagedRenderer(url, true)).toBe(true);
+  open(url, true, "existing");
+  expect(usesManagedRenderer(url, true)).toBe(false);
 });
 
 it("rechecks the local stack only when the retained managed window closes", () => {

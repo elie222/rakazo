@@ -930,16 +930,14 @@ export async function installBundledRenderer(
     const forward = () => {
       return targetSession.fetch(request, forwardedRendererRequestInit(request, webUrl.origin));
     };
-    // Mode can change on the same origin/session; only managed "new" keeps the overlay.
-    if (!usesManagedRenderer(webUrl.origin)) {
-      return forward();
-    }
     if (request.method !== "GET" && request.method !== "HEAD") {
       return forward();
     }
     const acceptsHtml = request.headers.get("accept")?.includes("text/html") ?? false;
     const candidates = bundledRendererCandidates(root, request.url, webUrl.origin, acceptsHtml);
     if (!candidates) return forward();
+    if (!usesManagedRenderer(webUrl.origin, !acceptsHtml && immutableRendererAsset(candidates[0]!)))
+      return forward();
     for (const file of candidates) {
       const cached = bundledAssetCache.get(file);
       if (cached) {

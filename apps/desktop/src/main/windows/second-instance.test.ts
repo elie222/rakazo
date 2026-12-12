@@ -1,12 +1,14 @@
 import { EventEmitter } from "node:events";
 import type { App, BrowserWindow } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { desktop } from "../desktop-state.js";
+import { appWindowTargets, desktop } from "../desktop-state.js";
+import { pageAppDeepLink } from "./deep-link.js";
 import {
   registerDeepLinkHandlers,
   revealSecondInstanceWindow,
   secondInstanceWindow,
 } from "./second-instance.js";
+import { commitServerWindow } from "./server-windows.js";
 
 function fakeWindow(overrides: Partial<BrowserWindow> = {}, currentUrl = "https://rakazo.example") {
   const loadURL = vi.fn(() => Promise.resolve());
@@ -91,6 +93,35 @@ describe("desktop deep-link events", () => {
     desktop.setupWindow = null;
     desktop.mainWindow = null;
     desktop.currentTargetUrl = null;
+  });
+
+  it("opens a page only in the server window it belongs to", () => {
+    const events = listen();
+    events.finishStartup();
+    const url = "https://one.example";
+    const owner = Object.assign(new EventEmitter(), fakeWindow());
+    desktop.mainWindow = owner;
+    appWindowTargets.set(owner, url);
+    commitServerWindow(
+      false,
+      () => {},
+      () => {},
+    );
+    const other = fakeWindow();
+    desktop.mainWindow = other;
+    desktop.currentTargetUrl = "https://two.example";
+    try {
+      events.openUrl(pageAppDeepLink(url, "bot-1", "page-1"));
+      expect(owner.focus).toHaveBeenCalledOnce();
+      expect(owner.webContents.loadURL).toHaveBeenCalledExactlyOnceWith(
+        "https://one.example/app/bot-1?page=page-1",
+      );
+      events.launch(pageAppDeepLink("https://closed.example", "bot-2", "page-2"));
+      expect(other.focus).not.toHaveBeenCalled();
+      expect(other.webContents.loadURL).not.toHaveBeenCalled();
+    } finally {
+      owner.emit("closed");
+    }
   });
 
   it("reuses the signed-in window for a second-instance launch", () => {

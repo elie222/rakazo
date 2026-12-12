@@ -43,8 +43,12 @@ export function hasOtherServerWindow(win: BrowserWindow) {
 }
 
 /** A pending replacement determines its own renderer even while the old window is live. */
-export function usesManagedRenderer(origin: string) {
-  if (desktop.currentSetup?.serverUrl === origin) return desktop.currentSetup.mode === "new";
+export function usesManagedRenderer(origin: string, immutableAsset = false) {
+  if (desktop.currentSetup?.serverUrl === origin) {
+    if (desktop.currentSetup.mode === "new") return true;
+    // The previous document may still need its content-hashed chunks until the save commits.
+    if (!immutableAsset) return false;
+  }
   const win = windowForServer(origin);
   return win !== undefined && windows.get(win)?.mode === "new";
 }
