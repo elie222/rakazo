@@ -591,13 +591,7 @@ export async function setPluginParts(
         });
         return { ...updated, availableIn: install.availableIn };
       };
-      // Personal saves need fresh skill names after the advisory lock, even during a swap.
-      // Only organization connectors lack the personal server lock that excludes approval.
-      const options = { timeout: 60_000 };
-      const row =
-        existing.organizationId && removing.includes("connector")
-          ? await withMcpApprovalTransaction(deps.prisma, save, options)
-          : await deps.prisma.$transaction(save, options);
+      const row = await withMcpApprovalTransaction(deps.prisma, save, { timeout: 60_000 });
       if (row.organizationId) await deps.onOrganizationChange?.(row.organizationId);
       return installDto(row);
     } catch (error) {

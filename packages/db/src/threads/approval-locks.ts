@@ -4,19 +4,14 @@ import {
   withTransactionRetry,
 } from "../database/transaction-retry.js";
 
-// Settings can connect a pending or dismissed card after an assignment or server removal scans it.
-// Retry the whole decision, including the scan, against the new snapshot.
+// A chat can advance while cards are scanned. Read the latest committed rows after
+// locking instead of invalidating the transaction for unrelated chat activity.
 export function withMcpApprovalTransaction<T>(
   prisma: PrismaClient,
   work: (tx: Prisma.TransactionClient) => Promise<T>,
   options = THREAD_LOCK_TRANSACTION_OPTIONS,
 ) {
-  return withTransactionRetry(() =>
-    prisma.$transaction(work, {
-      ...options,
-      isolationLevel: "Serializable",
-    }),
-  );
+  return withTransactionRetry(() => prisma.$transaction(work, options));
 }
 
 export async function lockApprovalThreads(tx: Prisma.TransactionClient, ids: string[]) {

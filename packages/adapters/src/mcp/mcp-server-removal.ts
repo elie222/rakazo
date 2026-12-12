@@ -4,6 +4,7 @@ import {
   changeMessageBlocks,
   IsolationError,
   lockApprovalMessages,
+  lockOwner,
   organizationItemIn,
   Prisma,
   runAsSystemInTransaction,
@@ -26,11 +27,23 @@ async function dismissMcpServerApprovals(
   serverIds: Set<string>,
   organizationId?: string,
 ): Promise<Array<{ threadId: string; seq: number }>> {
-  // Personal approvals take a shared server lock. Exclude reconnects before scanning,
-  // even when all cards are dismissed and the scan will acquire no chat locks.
-  if (!organizationId)
-    await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ANY(${[...serverIds]}::text[])
-      AND "userId" = ${scope.userId} ORDER BY id FOR NO KEY UPDATE`;
+  const ids = [...serverIds];
+  if (organizationId) {
+    await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ANY(${ids}::text[])
+      AND "organizationId" = ${organizationId} ORDER BY id FOR UPDATE`;
+  } else {
+    // Account creation takes the name lock first. Hold it while collecting the rows
+    // ON DELETE SET NULL will touch, including accounts visible in other Spaces.
+    await lockOwner(tx, scope.userId, "names:mcpServer");
+    await runAsSystemInTransaction(
+      tx,
+      "lock the owner's connectors and linked accounts before deletion",
+      () =>
+        tx.$queryRaw`SELECT id FROM mcp_servers WHERE "userId" = ${scope.userId}
+        AND (id = ANY(${ids}::text[]) OR "accountOfId" = ANY(${ids}::text[]))
+        ORDER BY id FOR UPDATE`,
+    );
+  }
   const inScope = organizationId
     ? Prisma.sql`t."spaceId" IN (SELECT id FROM spaces WHERE "organizationId" = ${organizationId})`
     : Prisma.sql`t."spaceId" = ${scope.spaceId}`;
@@ -43,7 +56,7 @@ async function dismissMcpServerApprovals(
         SELECT FROM jsonb_array_elements(
           CASE WHEN jsonb_typeof(m.blocks) = 'array' THEN m.blocks ELSE '[]'::jsonb END
         ) AS block
-        WHERE block->>'kind' = 'mcp_approval' AND block->>'serverId' = ANY(${[...serverIds]}::text[])
+        WHERE block->>'kind' = 'mcp_approval' AND block->>'serverId' = ANY(${ids}::text[])
           AND block->>'status' IS DISTINCT FROM 'dismissed'
       )`;
   if (!cards.length) return [];

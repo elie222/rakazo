@@ -39,7 +39,8 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
 import {
   checkMcpSignInCard,
-  lockPersonalApprovalServers,
+  lockApprovalServers,
+  lockMcpAssignments,
   queueMcpConnectedRun,
   resolveMcpApprovalCards,
   revertConnectedMcpApprovals,
@@ -344,6 +345,7 @@ export function mcpRoutes(ctx: RouterContext) {
           // After the owner locks, as a create takes them before the Space policy's.
           const toolKeys = accounts.movedToolKeys(existing, accountMoves);
           if (moves) await assertOwnsSpacesAllowing(tx, actor.userId, toolKeys);
+          if (access && !access.allBots) await lockMcpAssignments(tx, actor);
           await accounts.lockServerAndMoves(tx, input.id, accountMoves);
           const current = await tx.mcpServer.findFirst({
             where: { id: input.id, ...managed },
@@ -730,6 +732,7 @@ export function mcpRoutes(ctx: RouterContext) {
           const { server, assignments, seqs } = await withMcpApprovalTransaction(
             deps.prisma,
             async (tx) => {
+              await lockMcpAssignments(tx, context.actor);
               const existing = await tx.mcpServer.findFirst({
                 where: { id: input.id, ...availableInSpace(context.actor) },
                 select: { id: true },
@@ -844,7 +847,9 @@ export function mcpRoutes(ctx: RouterContext) {
               select: { id: true },
             });
             if (!bot) throw new IsolationError();
+            await lockMcpAssignments(tx, context.actor);
             const serverIds = input.assignments.map(({ serverId }) => serverId);
+            await lockApprovalServers(tx, context.actor, serverIds);
             const servers = await tx.mcpServer.findMany({
               where: {
                 id: { in: serverIds },
@@ -853,7 +858,6 @@ export function mcpRoutes(ctx: RouterContext) {
               select: { id: true },
             });
             if (servers.length !== serverIds.length) throw new IsolationError();
-            await lockPersonalApprovalServers(tx, context.actor.userId, serverIds);
             const previous = await tx.botMcpServer.findMany({
               where: {
                 botId: bot.id,

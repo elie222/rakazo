@@ -8,6 +8,7 @@ import {
   IsolationError,
   lockApprovalMessages,
   lockApprovalThreads,
+  lockOwner,
   otherMembersRuns,
   otherMembersRunsInThreads,
   personalOrOrganizationItemIn,
@@ -329,20 +330,26 @@ export async function checkMcpSignInCard(
   await clickedCard(deps.prisma, actor, threads, input);
 }
 
-// Personal settings edits and deletions take server locks before chat locks. Waiting
-// until the assignment foreign-key check would reverse that order during a rename.
-export async function lockPersonalApprovalServers(
+// Lock before reading the previous selection. A concurrent approval can create
+// an assignment with no existing row to lock.
+export function lockMcpAssignments(tx: Prisma.TransactionClient, actor: Actor) {
+  return lockOwner(tx, actor.userId, `mcp-assignments:${actor.spaceId}`);
+}
+
+// Lock visible connectors before chats, in the same order as connector deletion.
+export async function lockApprovalServers(
   tx: Prisma.TransactionClient,
-  userId: string,
+  actor: Actor,
   serverIds: string[],
 ) {
   if (serverIds.length)
     await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ANY(${serverIds}::text[])
-      AND "userId" = ${userId} ORDER BY id FOR SHARE`;
+      AND ("userId" = ${actor.userId} OR "organizationId" IN (SELECT "organizationId" FROM spaces WHERE id = ${actor.spaceId}))
+      ORDER BY id FOR SHARE`;
 }
 
 /** Flip every open mcp_approval card for this server. The read, the writes,
-    and `effect` share one serializable transaction. A card decision (one that
+    and `effect` share one transaction. A card decision (one that
     passes threadId) sees `assign: false` when a dismissal already won, so that
     race does not create an assignment. Settings approval omits threadId and
     still assigns. A card decision leaves cards another member's run posted as
@@ -360,8 +367,8 @@ export async function resolveMcpApprovalCards<T>(
     input.status === "connected" && input.threadId === undefined && input.messageId === undefined;
   const threads = await threadsForDecision(deps, actor, input);
   const committed = await withMcpApprovalTransaction(deps.prisma, async (tx) => {
-    if (input.status === "connected")
-      await lockPersonalApprovalServers(tx, actor.userId, [input.serverId]);
+    await lockMcpAssignments(tx, actor);
+    await lockApprovalServers(tx, actor, [input.serverId]);
     const selectable = settingsApproval
       ? (block: ApprovalBlock) => block.status !== "connected"
       : isOpen;
@@ -414,11 +421,28 @@ export async function revertConnectedMcpApprovals(
   }
   // A transaction retains locks across removals. Take their union in database order
   // before two different servers can visit the same shared chats in opposite orders.
-  if (changes.length > 1)
-    await lockApprovalThreads(
-      tx,
-      changes.flatMap(({ threads }) => threads.map(({ id }) => id)),
+  if (changes.length > 1) {
+    const targets = changes.flatMap(({ assignment, threads }) =>
+      threads.map(({ id }) => ({ threadId: id, ...assignment })),
     );
+    if (!targets.length) return [];
+    // Match the same bot and run ownership as the rewrite, including legacy cards without a run.
+    const writable = await tx.$queryRaw<{ id: string }[]>`
+      SELECT DISTINCT m."threadId" AS id
+      FROM unnest(${targets.map((t) => t.threadId)}::text[], ${targets.map((t) => t.botId)}::text[],
+                  ${targets.map((t) => t.serverId)}::text[]) AS target(thread_id,bot_id,server_id)
+      JOIN messages m ON m."threadId" = target.thread_id
+      WHERE (m."botId" IS NULL OR m."botId" = target.bot_id)
+        AND m.blocks @> '[{"kind":"mcp_approval"}]'::jsonb
+        AND m.blocks @> jsonb_build_array(jsonb_build_object(
+          'kind','mcp_approval','serverId',target.server_id,'status','connected'))
+        AND NOT EXISTS (SELECT FROM runs r WHERE r.id = m."runId"
+          AND r."threadId" = m."threadId" AND r."userId" <> ${actor.userId})`;
+    const ids = new Set(writable.map((row) => row.id));
+    await lockApprovalThreads(tx, [...ids]);
+    for (const change of changes)
+      change.threads = change.threads.filter((thread) => ids.has(thread.id));
+  }
   const updates: ThreadSeq[][] = [];
   for (const { assignment, threads } of changes) {
     const result = await rewriteCards(

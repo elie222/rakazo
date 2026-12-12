@@ -5,6 +5,7 @@ import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { pollUntil } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  appendEventInTransaction,
   createDb,
   createThreadMessageInTransaction,
   runAsSystem,
@@ -225,7 +226,9 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
   it("leaves pending chats available and locks all connected chats before the first rewrite", async () => {
     const pending = await reconnectCard();
     const chats = [await reconnectCard(), await reconnectCard()];
-    const ids = [pending.threadId, ...chats.map((chat) => chat.threadId)];
+    const teammate = await reconnectCard();
+    await cardFrom(teammate, otherId, "connected");
+    const ids = [pending.threadId, teammate.threadId, ...chats.map((chat) => chat.threadId)];
     await runAsSystem("mcp approval fixture", async () => {
       for (const { cardId, serverId } of chats) {
         await prisma.message.update({
@@ -240,7 +243,9 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
       query: {
         message: {
           async update({ args, query }) {
-            expect(await unlockedThreads(ids)).toEqual([{ id: pending.threadId }]);
+            expect((await unlockedThreads(ids)).map((row) => row.id).sort()).toEqual(
+              [pending.threadId, teammate.threadId].sort(),
+            );
             return query(args);
           },
         },
@@ -248,7 +253,9 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     }) as PrismaClient;
     const actor = member(askerId);
     const events = await runAsTenant(actor, () =>
-      writer.$transaction((tx) => revertConnectedMcpApprovals(tx, actor, [pending, ...chats])),
+      writer.$transaction((tx) =>
+        revertConnectedMcpApprovals(tx, actor, [pending, teammate, ...chats]),
+      ),
     );
     expect(events).toHaveLength(2);
     expect(await statuses(chats.map((chat) => chat.cardId))).toEqual(["pending", "pending"]);
@@ -396,66 +403,82 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     expect(ownerReads).toBe(1);
   });
 
-  it("prevents a personal reconnect during removal even when all cards are dismissed", async () => {
-    const { botId, serverId, threadId } = await reconnectCard("personal");
+  it.each(["personal", "organization"] as const)(
+    "blocks a %s reconnect during removal even when all cards are dismissed",
+    async (owner) => {
+      const { botId, serverId, threadId } = await reconnectCard(owner);
+      const actor = member(askerId);
+      await runAsTenant(actor, () =>
+        client(actor, { enqueue: vi.fn() }).mcp.assignments.dismiss({ botId, serverId }),
+      );
+      const writer = prisma.$extends({
+        query: {
+          mcpServer: {
+            async delete({ args, query }) {
+              const available = await runAsSystem(
+                "probe approval lock",
+                () =>
+                  prisma.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${serverId} FOR SHARE SKIP LOCKED`,
+              );
+              expect(available).toEqual([]);
+              expect(await unlockedThreads([threadId])).toEqual([{ id: threadId }]);
+              return query(args);
+            },
+          },
+        },
+      }) as PrismaClient;
+      const events = await runAsTenant(actor, () =>
+        writer.$transaction((tx) =>
+          removeMcpServersInTransaction(tx, actor, [
+            {
+              id: serverId,
+              secretId: null,
+              organizationId: owner === "personal" ? null : organizationId,
+            },
+          ]),
+        ),
+      );
+      expect(events).toEqual([]);
+    },
+  );
+
+  it("locks a linked account before parent removal writes in its shared chat", async () => {
+    const parent = await reconnectCard("personal");
+    const account = await reconnectCard("personal");
     const actor = member(askerId);
-    await runAsTenant(actor, () =>
-      client(actor, { enqueue: vi.fn() }).mcp.assignments.dismiss({ botId, serverId }),
+    await runAsSystem("link connector account", () =>
+      prisma.mcpServer.update({
+        where: { id: account.serverId },
+        data: { accountOfId: parent.serverId },
+      }),
     );
+    const linked = await cardFrom({ ...account, threadId: parent.threadId }, askerId, "pending");
     const writer = prisma.$extends({
       query: {
-        mcpServer: {
-          async delete({ args, query }) {
+        message: {
+          async update({ args, query }) {
             const available = await runAsSystem(
-              "probe personal approval lock",
+              "probe linked approval lock",
               () =>
-                prisma.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${serverId} FOR SHARE SKIP LOCKED`,
+                prisma.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${account.serverId} FOR SHARE SKIP LOCKED`,
             );
             expect(available).toEqual([]);
-            expect(await unlockedThreads([threadId])).toEqual([{ id: threadId }]);
             return query(args);
           },
         },
       },
     }) as PrismaClient;
-    const events = await runAsTenant(actor, () =>
-      writer.$transaction((tx) =>
-        removeMcpServersInTransaction(tx, actor, [{ id: serverId, secretId: null }]),
+    await runAsTenant(actor, () =>
+      withMcpApprovalTransaction(writer, (tx) =>
+        removeMcpServersInTransaction(tx, actor, [{ id: parent.serverId, secretId: null }]),
       ),
     );
-    expect(events).toEqual([]);
-  });
-
-  it("dismisses a previously closed card reconnected during server removal", async () => {
-    const { botId, serverId, cardId } = await reconnectCard();
-    const actor = member(askerId);
-    const rpc = client(actor, { enqueue: vi.fn() });
-    await runAsTenant(actor, () => rpc.mcp.assignments.dismiss({ botId, serverId }));
-    expect(await statuses([cardId])).toEqual(["dismissed"]);
-    let approved = false;
-    const concurrent = prisma.$extends({
-      query: {
-        mcpServer: {
-          async delete({ args, query }) {
-            if (!approved) {
-              approved = true;
-              await runAsTenant(actor, () => rpc.mcp.assignments.approve({ botId, serverId }));
-              expect(await statuses([cardId])).toEqual(["connected"]);
-            }
-            return query(args);
-          },
-        },
-      },
-    }) as PrismaClient;
-    const events = await runAsSystem("mcp approval fixture", () =>
-      withMcpApprovalTransaction(concurrent, (tx) =>
-        removeMcpServersInTransaction(tx, actor, [
-          { id: serverId, organizationId, secretId: null },
-        ]),
+    expect(await statuses([parent.cardId, linked.id])).toEqual(["dismissed", "pending"]);
+    expect(
+      await runAsSystem("detached account", () =>
+        prisma.mcpServer.findUniqueOrThrow({ where: { id: account.serverId } }),
       ),
-    );
-    expect(events).toHaveLength(1);
-    expect(await statuses([cardId])).toEqual(["dismissed"]);
+    ).toMatchObject({ accountOfId: null });
   });
 
   it("waits for a selected connector rename before locking a shared chat for replacement", async () => {
@@ -501,22 +524,28 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     expect(await statuses([previous.id, revoked.id])).toEqual(["pending", "pending"]);
   });
 
-  it("reopens a card approved between the removal scan and the assignment delete", async () => {
+  it("orders approval after an in-flight replacement and preserves the resulting assignment", async () => {
     const { botId, serverId, cardId } = await reconnectCard();
     const actor = member(askerId);
-    let approved = false;
+    let approval: Promise<unknown> | undefined;
     const concurrent = prisma.$extends({
       query: {
         botMcpServer: {
           async deleteMany({ args, query }) {
-            if (!approved) {
-              approved = true;
-              await client(actor, { enqueue: vi.fn() }).mcp.assignments.approve({
-                botId,
-                serverId,
-              });
-              expect(await statuses([cardId])).toEqual(["connected"]);
-            }
+            approval = client(actor, { enqueue: vi.fn() }).mcp.assignments.approve({
+              botId,
+              serverId,
+            });
+            approval.catch(() => undefined);
+            await pollUntil(
+              async () => {
+                const [row] = await prisma.$queryRaw<{ waiting: boolean }[]>`
+          SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted AND locktype='advisory'
+          AND objid::bigint = (hashtextextended(${`mcp-assignments:${spaceId}:${askerId}`},0) & 4294967295)) AS waiting`;
+                return row?.waiting === true;
+              },
+              { intervalMs: 20, timeoutMs: 3000, waitingFor: "approval to wait for replacement" },
+            );
             return query(args);
           },
         },
@@ -528,13 +557,51 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
         assignments: [],
       }),
     );
-    expect(approved).toBe(true);
-    expect(await statuses([cardId])).toEqual(["pending"]);
+    await approval;
+    expect(await statuses([cardId])).toEqual(["connected"]);
     expect(
       await runAsSystem("mcp approval fixture", () =>
         prisma.botMcpServer.count({ where: { botId, serverId } }),
       ),
-    ).toBe(0);
+    ).toBe(1);
+  });
+
+  it("reopens the card when ordinary events advance the chat after every scan", async () => {
+    const chat = await reconnectCard();
+    const connected = await cardFrom(chat, askerId, "connected");
+    const actor = member(askerId);
+    let scans = 0;
+    const writer = prisma.$extends({
+      query: {
+        message: {
+          async findMany({ args, query }) {
+            const rows = await query(args);
+            if (args.take) {
+              scans++;
+              await prisma.$transaction((tx) =>
+                appendEventInTransaction(tx, {
+                  spaceId,
+                  threadId: chat.threadId,
+                  botId: chat.botId,
+                  runId: chat.cardRunId,
+                  type: "run.completed",
+                  payload: {},
+                }),
+              );
+            }
+            return rows;
+          },
+        },
+      },
+    }) as PrismaClient;
+    await runAsTenant(actor, () =>
+      client(actor, { enqueue: vi.fn() }, writer).mcp.assignments.replace({
+        botId: chat.botId,
+        assignments: [],
+      }),
+    );
+    expect(scans).toBe(1);
+    expect(await statuses([connected.id])).toEqual(["pending"]);
   });
 
   it("preserves a dismissal committed after assignment removal read the card", async () => {
