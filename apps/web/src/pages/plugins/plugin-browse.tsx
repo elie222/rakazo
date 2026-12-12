@@ -150,7 +150,10 @@ export function PluginBrowse({
       );
     const unavailable =
       pluginCatalog.error || pluginCatalog.data?.unavailableRegistries.length ? (
-        <div role="alert" className="mt-6 flex items-center gap-3 text-body text-muted-foreground">
+        <div
+          role="alert"
+          className="mt-6 flex items-center gap-3 text-body text-muted-foreground first:mt-0"
+        >
           <Trans>Some plugins could not be loaded.</Trans>
           <Button variant="outline" size="sm" onClick={() => void pluginCatalog.refetch()}>
             <Trans>Retry</Trans>
@@ -168,7 +171,7 @@ export function PluginBrowse({
   function renderPluginResults() {
     if (category || searching)
       return pluginMatches.length || brandMatches.length ? (
-        <section data-testid="plugin-results" className="mt-2">
+        <section data-testid="plugin-results" className="mt-2 first:mt-0">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {brandMatches.map(({ item }) => catalogTile(item, item.name, item.logo))}
             {pluginMatches.slice(0, pluginCount).map(renderPluginRow)}
@@ -206,7 +209,7 @@ export function PluginBrowse({
     return (
       <>
         {recommended.length ? (
-          <section data-testid="plugin-section" className="mt-8">
+          <section data-testid="plugin-section" className="mt-8 first:mt-0">
             <SectionHeading as="h2" className="mb-2 px-2.5">
               <Trans>Recommended</Trans>
             </SectionHeading>
@@ -218,7 +221,7 @@ export function PluginBrowse({
           </section>
         ) : null}
         {sections.map(([name, label, entries]) => (
-          <section key={name} data-testid="plugin-section" className="mt-8">
+          <section key={name} data-testid="plugin-section" className="mt-8 first:mt-0">
             <div className="mb-2 flex items-center justify-between px-2.5">
               <SectionHeading as="h2">{label}</SectionHeading>
               {entries.length > SECTION_SIZE ? (
@@ -237,9 +240,9 @@ export function PluginBrowse({
   }
 
   return (
-    <>
+    <div>
       {presets.length ? (
-        <div className="my-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {presets.map((preset) => (
             <PluginRow
               key={preset.id}
@@ -320,7 +323,7 @@ export function PluginBrowse({
         <>
           {renderPluginSections()}
           {catalogLoaded && catalog.length > 0 && !category ? (
-            <SectionHeading as="h2" className="mt-8 mb-2 px-2.5">
+            <SectionHeading as="h2" className="mt-8 mb-2 px-2.5 first:mt-0">
               <Trans>More apps</Trans>
             </SectionHeading>
           ) : null}
@@ -358,7 +361,7 @@ export function PluginBrowse({
           ) : null}
           {renderPluginSections()}
           {rendered.length > 0 && !category ? (
-            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="mt-2 grid grid-cols-1 gap-2 first:mt-0 sm:grid-cols-2">
               {rendered.map((item) =>
                 catalogTile(item, item.name, item.logo, { tileTestId: true }),
               )}
@@ -378,7 +381,7 @@ export function PluginBrowse({
           ) : null}
 
           {remoteMatches.length ? (
-            <section data-testid="public-mcp-results" className="mt-8">
+            <section data-testid="public-mcp-results" className="mt-8 first:mt-0">
               <SectionHeading as="h2" className="mb-2 px-2.5">
                 <Trans>Public MCP directory</Trans>
               </SectionHeading>
@@ -400,7 +403,7 @@ export function PluginBrowse({
             </section>
           ) : null}
           {browsePublic && (!searchingPublic || publicCatalog.isError || waitingForPublic) ? (
-            <div className="mt-4 flex justify-center">
+            <div className="mt-4 flex justify-center first:mt-0">
               <Button
                 variant="outline"
                 size="sm"
@@ -433,6 +436,6 @@ export function PluginBrowse({
           </a>
         </div>
       ) : null}
-    </>
+    </div>
   );
 }

@@ -35,7 +35,7 @@ import {
   Spinner,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, LayoutTemplate, X } from "lucide-react";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { IntegrationSetup } from "../../components/integrations/IntegrationSetup";
 import type {
@@ -70,14 +70,12 @@ export function PluginsOverlay({
   onConnectedAppsChange,
   onClose,
   onOpenMcp,
-  onOpenTemplates,
   onOpenMessaging,
   activeBotId,
 }: {
   onConnectedAppsChange?: (apps: ReturnType<typeof connectedAppMarks>) => void;
   onClose: () => void;
   onOpenMcp?: () => void;
-  onOpenTemplates?: () => void;
   onOpenMessaging?: () => void;
   activeBotId?: string;
 }) {
@@ -486,18 +484,6 @@ export function PluginsOverlay({
                   </span>
                   <Plural value={connectedCount} one="# connected" other="# connected" />
                   <ChevronRight />
-                </Button>
-              ) : null}
-              {browsing && onOpenTemplates ? (
-                <Button
-                  variant="ghost"
-                  size="lg"
-                  className="-my-1 gap-2 px-2.5 text-body text-muted-foreground"
-                  data-testid="open-bot-templates"
-                  onClick={onOpenTemplates}
-                >
-                  <LayoutTemplate />
-                  <Trans>Templates</Trans>
                 </Button>
               ) : null}
               <AddMenu

@@ -1,7 +1,6 @@
 import { ph, t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/native";
-import type { ArtifactWithContent } from "@rakazo/contracts";
 import { artifactPreviewKind } from "@rakazo/contracts";
 import { errorCode, errorStatus } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -29,10 +28,11 @@ import { LoadFailure } from "../components/ui/load-failure";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
+import { readArtifactDetail } from "../lib/artifacts/artifact-detail-file";
 import { artifactContentRead } from "../lib/artifacts/artifact-detail-read";
 import { downloadArtifactToDevice } from "../lib/artifacts/artifact-download";
 import { isMediaArtifact, parseArtifactGallery } from "../lib/artifacts/artifact-gallery";
-import { shareLocalFile, writeArtifactCacheFile } from "../lib/artifacts/artifact-open";
+import { shareLocalFile } from "../lib/artifacts/artifact-open";
 import { artifactThreadTarget } from "../lib/artifacts/artifacts";
 import { formatActivityRelativeTime } from "../lib/inbox/activity";
 import { useFloatingHeaderInset } from "../lib/layout/floating-header";
@@ -77,14 +77,6 @@ async function computePreview(mimeType: string, file: File): Promise<PreviewCont
     case "none":
       return { kind: "unsupported" };
   }
-}
-
-async function prepareContent(
-  { contentBase64, ...artifact }: ArtifactWithContent,
-  scope: string[],
-) {
-  const file = writeArtifactCacheFile(artifact.id, artifact.mimeType, contentBase64, scope);
-  return { artifact, file, preview: await computePreview(artifact.mimeType, file) };
 }
 
 function artifactUnavailable(error: unknown): boolean {
@@ -151,14 +143,16 @@ function ArtifactDetail({
     versions?.[0]?.id ??
     activeId;
   const contentRead = artifactContentRead(selectedVersionId);
-  const cacheScope = contentRead.queryKey.slice(0, 3).map(String);
   const contentQuery = useScreenQuery(
     {
       queryKey: [...contentRead.queryKey, "preview"],
       queryFn: async (request) => {
-        const artifact = await contentRead.queryFn(request);
-        if (request.signal.aborted) throw request.signal.reason;
-        return prepareContent(artifact, cacheScope);
+        const { artifact, file } = await readArtifactDetail(
+          contentRead,
+          request,
+          versions?.find((version) => version.id === selectedVersionId),
+        );
+        return { artifact, file, preview: await computePreview(artifact.mimeType, file) };
       },
       gcTime: 0,
     },

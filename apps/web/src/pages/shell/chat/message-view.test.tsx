@@ -437,7 +437,9 @@ it("stops a background helper from its saved running card, never a turn's live o
     blocks: [{ kind: "subagent", agentId: id, name: "scout", task: "venues", status: "running" }],
   });
   const stopButton = () =>
-    [...container.querySelectorAll("button")].find((button) => button.textContent === "Stop");
+    [...container.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Stop",
+    );
   renderView("bot", [], { message: helper("subagent:live"), rpc: spaceRpc as never });
   expect(stopButton()).toBeUndefined();
   renderView("bot", [], { message: helper("card-1"), rpc: spaceRpc as never });
