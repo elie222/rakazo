@@ -2,6 +2,7 @@ import type { OAuthCredential } from "@earendil-works/pi-ai";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { PlanLimits, PlanLimitsStatus, PlanLimitWindow } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { readModelCredential } from "../models/model-credential-read.js";
 import {
   modelProviderAllowed,
   modelProviderAllowlist,
@@ -205,7 +206,9 @@ export async function readMemberPlanLimits(
       if (!ciphertext) return null;
       let credential: OAuthCredential | null = null;
       try {
-        const stored = parseModelSecret(await secretStore.load(ciphertext, row.secretId));
+        const stored = parseModelSecret(
+          await readModelCredential(secretStore, ciphertext, row.secretId, "selection"),
+        );
         // An API key has no subscription allowance to read.
         if (stored.kind !== "oauth" || stored.reconnectRequired) return null;
         credential = stored.credential;

@@ -3048,6 +3048,8 @@ model Secret {
   space             Space?             @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   kind              String
   ciphertext        String
+  /// Display-only settings for model connections. Never used to authorize or send requests.
+  modelDisplay      Json?
   createdAt         DateTime           @default(now())
   mcpServers        McpServer[]
   spaceMemoryConfig SpaceMemoryConfig?
