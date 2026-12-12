@@ -15,6 +15,7 @@ import {
   hostComputerFileTooLargeMessage,
   hostComputerRequest,
   hostComputerRequestPool,
+  isHostComputerLifecycle,
 } from "./host-computer-protocol.js";
 
 /** Where one request's frames go. A write may wait for the transport to drain. */
@@ -220,10 +221,7 @@ export function createHostComputerRunner(options: {
         async run(input, sink) {
           const parsed = hostComputerRequest.safeParse(input);
           if (!parsed.success || pool !== hostComputerRequestPool(parsed.data)) return "invalid";
-          const lifecycle =
-            parsed.data.method === "cancelRunWork" ||
-            parsed.data.method === "stop" ||
-            parsed.data.method === "destroy";
+          const lifecycle = isHostComputerLifecycle(parsed.data);
           if (signal.aborted || admission === "disabled" || (admission === "paused" && !lifecycle))
             return "disabled";
           if (!browser) {

@@ -26,7 +26,7 @@ import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-ciphe
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
-import { deviceName } from "./devices/user-device.js";
+import { deviceName, remoteComputerRoot } from "./devices/user-device.js";
 import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-device-ipc.js";
 import { createWindowDevices } from "./devices/window-devices.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
@@ -699,7 +699,7 @@ app.whenReady().then(async () => {
       startUserDeviceClient({
         serverUrl: origin,
         token,
-        root: path.join(userDataDir, "computers"),
+        root: remoteComputerRoot(userDataDir, origin),
         screen: hostScreen,
         ...events,
       }),

@@ -13,6 +13,7 @@ import type {
 import {
   HOST_COMPUTER_MAX_BYTES,
   hostComputerRequestPool,
+  isHostComputerLifecycle,
 } from "../../computers/host/host-computer-protocol.js";
 import type { HostComputerCall } from "../../computers/host/host-computer-runner.js";
 import { createHostComputerRunner } from "../../computers/host/host-computer-runner.js";
@@ -46,7 +47,7 @@ export interface UserDeviceClientOptions {
   /** The server revoked the device or rejected its token. The client has already stopped. */
   onRevoked: (reason?: UserDeviceRevokeReason) => void;
   /** Whether this computer lets the server's bots run anything. Asked before every request. */
-  authorize: () => Promise<boolean>;
+  authorize: (lifecycle?: boolean) => Promise<boolean>;
   /** Sites separately confirmed in the native UI for this paired account. */
   browserEgress?: (
     botId: string,
@@ -257,7 +258,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
       const pool = hostComputerRequestPool(request);
       const allowed =
         pool === "command"
-          ? await options.authorize().catch(() => false)
+          ? await options.authorize(isHostComputerLifecycle(request)).catch(() => false)
           : options.browserEgress !== undefined;
       if (!authorizing.delete(id) || socket !== ws) return;
       if (!allowed) {

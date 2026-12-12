@@ -14,6 +14,7 @@ import {
   deletePairedDevice,
   readDeviceConsent,
   readPairedDevice,
+  remoteComputerRoot,
   saveDeviceConsent,
   savePairedDevice,
 } from "./user-device.js";
@@ -130,7 +131,7 @@ describe("remote computer access", () => {
       closed: boolean;
       cancelled: number;
       revoke: (reason?: "session-ended") => void;
-      authorize: () => Promise<boolean>;
+      authorize: (lifecycle?: boolean) => Promise<boolean>;
       browserEgress: Parameters<
         Parameters<typeof createUserDeviceAccess>[0]["connect"]
       >[2]["browserEgress"];
@@ -197,6 +198,12 @@ describe("remote computer access", () => {
     },
   );
 
+  it("separates remote workspaces even for servers on different ports of one host", () => {
+    expect(remoteComputerRoot(userData, origin)).not.toBe(
+      remoteComputerRoot(userData, `${origin}:8443`),
+    );
+  });
+
   it("keeps accepted work connected while another window is active and still honors revocation", async () => {
     let active = true;
     const { access, clients } = setup({ isActive: () => active });
@@ -206,6 +213,7 @@ describe("remote computer access", () => {
     expect(await client.authorize()).toBe(true);
     active = false;
     expect(await client.authorize()).toBe(false);
+    expect(await client.authorize(true)).toBe(true);
     expect(client.closed).toBe(false);
     expect(client.cancelled).toBe(0);
     active = true;
@@ -213,6 +221,7 @@ describe("remote computer access", () => {
     await access.setAllowed(origin, false);
     expect(client.cancelled).toBe(1);
     expect(await client.authorize()).toBe(false);
+    expect(await client.authorize(true)).toBe(false);
   });
 
   it("does not pair or grant computer access to a cleartext remote server", async () => {

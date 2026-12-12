@@ -423,7 +423,7 @@ export function registerSetupIpc({
         // Only now is the switch final; a crash rollback above may restore the local server.
         if (appWindow) commitServerSession(appWindow);
         const left = pendingClose === "new" ? "new" : (previousSetup?.mode ?? pendingClose);
-        if (pendingClose || submitted || !desktop.setupWindow || left === "new" || !alongside) {
+        if (pendingClose || submitted || !desktop.setupWindow || left === "new") {
           pendingClose = undefined;
           trackLeftBehindStop(stopStackLeftBehind(left));
         }

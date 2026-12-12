@@ -61,8 +61,8 @@ import {
 import { installRendererRecovery } from "./renderer-recovery.js";
 import {
   hasOtherServerWindow,
-  managedWindowOpen,
   openServerUrls,
+  usesManagedRenderer,
   warmWindows,
   windowForServer,
 } from "./server-windows.js";
@@ -931,7 +931,7 @@ export async function installBundledRenderer(
       return targetSession.fetch(request, forwardedRendererRequestInit(request, webUrl.origin));
     };
     // Mode can change on the same origin/session; only managed "new" keeps the overlay.
-    if (desktop.currentSetup?.mode !== "new" && !managedWindowOpen()) {
+    if (!usesManagedRenderer(webUrl.origin)) {
       return forward();
     }
     if (request.method !== "GET" && request.method !== "HEAD") {

@@ -61,8 +61,16 @@ export interface SavedConsent {
 
 const optionalString = (value: unknown) => (typeof value === "string" ? value : null);
 
+function deviceKey(origin: string) {
+  return createHash("sha256").update(origin).digest("hex").slice(0, 32);
+}
+
+export function remoteComputerRoot(userDataDir: string, origin: string) {
+  return path.join(userDataDir, "computers", "servers", deviceKey(origin));
+}
+
 function deviceFile(userDataDir: string, origin: string, suffix = "") {
-  const key = createHash("sha256").update(origin).digest("hex").slice(0, 32);
+  const key = deviceKey(origin);
   return path.join(userDataDir, "devices", `${key}${suffix}.json`);
 }
 
@@ -283,12 +291,12 @@ export function createUserDeviceAccess(deps: {
         // Whoever signed in next may have loaded the page before this arrived.
         if (current === origin) void pair();
       },
-      authorize: async () =>
-        client === active &&
-        isActive() &&
-        (await authorize(origin)) &&
-        client === active &&
-        isActive(),
+      authorize: async (lifecycle) => {
+        if (client !== active) return false;
+        // A consented server can still stop its own work after focus moves.
+        if (lifecycle && isAllowed(origin)) return true;
+        return isActive() && (await authorize(origin)) && client === active && isActive();
+      },
       browserEgress: async (botId, approvedHosts, proof) => {
         const device = paired.get(origin);
         if (

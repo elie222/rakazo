@@ -11,6 +11,7 @@ import {
   openServerUrls,
   restoreServerWindow,
   selectServerWindow,
+  usesManagedRenderer,
   warmWindows,
   windowForServer,
 } from "./server-windows.js";
@@ -78,6 +79,16 @@ it("disposes a warm hidden window instead of reopening it alongside another serv
   first.hide();
   open("https://two.example", true);
   expect(first.isDestroyed()).toBe(true);
+});
+
+it("uses the replacement mode for a local renderer while preserving a background managed server", () => {
+  const { open } = fixture();
+  const url = "http://localhost:45173";
+  open(url, false, "new");
+  open("https://other.example", true);
+  expect(usesManagedRenderer(url)).toBe(true);
+  desktop.currentSetup = { mode: "existing", serverUrl: url };
+  expect(usesManagedRenderer(url)).toBe(false);
 });
 
 it("rechecks the local stack only when the retained managed window closes", () => {

@@ -305,17 +305,20 @@ describe("app readiness after setup", () => {
     }
   });
 
-  it("keeps an unrelated setup draft when opening a saved server alongside", async () => {
-    const { setup } = openSetup();
-    const result = switchToSavedServer(
-      { mode: "existing", serverUrl: "https://other.example" },
-      true,
-    );
-    opening.resolve(true);
-    await expect(result).resolves.toEqual({ ok: true });
-    expect(desktop.setupWindow).toBe(setup);
-    expect(stopStackLeftBehind).not.toHaveBeenCalled();
-  });
+  it.each([true, false])(
+    "keeps an unrelated setup draft and local start when switching saved servers (alongside %s)",
+    async (alongside) => {
+      const { setup } = openSetup();
+      const result = switchToSavedServer(
+        { mode: "existing", serverUrl: "https://other.example" },
+        alongside,
+      );
+      opening.resolve(true);
+      await expect(result).resolves.toEqual({ ok: true });
+      expect(desktop.setupWindow).toBe(setup);
+      expect(stopStackLeftBehind).not.toHaveBeenCalled();
+    },
+  );
 
   it("checks for a local stack left behind when a loopback window closes during an alongside open", async () => {
     const previous = desktop.localStack;

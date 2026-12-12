@@ -42,6 +42,13 @@ export function hasOtherServerWindow(win: BrowserWindow) {
   return [...windows.keys()].some((other) => other !== win && !other.isDestroyed());
 }
 
+/** A pending replacement determines its own renderer even while the old window is live. */
+export function usesManagedRenderer(origin: string) {
+  if (desktop.currentSetup?.serverUrl === origin) return desktop.currentSetup.mode === "new";
+  const win = windowForServer(origin);
+  return win !== undefined && windows.get(win)?.mode === "new";
+}
+
 export function managedWindowOpen() {
   return [...windows].some(([win, setup]) => !win.isDestroyed() && setup?.mode === "new");
 }

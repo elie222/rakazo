@@ -87,6 +87,10 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
 ]);
 export type HostComputerRequest = z.infer<typeof hostComputerRequest>;
 
+export function isHostComputerLifecycle({ method }: HostComputerRequest) {
+  return method === "cancelRunWork" || method === "stop" || method === "destroy";
+}
+
 export function hostComputerRequestPool(request: HostComputerRequest) {
   switch (request.method) {
     case "browserEgress":
