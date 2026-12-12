@@ -390,6 +390,15 @@ it("asks once before switching who sees the bot's chats", async () => {
   expect(onSave).toHaveBeenCalledWith({ conversationMode: "private" });
 });
 
+it("shows the prefix of the events a bot has sent", async () => {
+  await render();
+  expect(document.querySelector('[data-testid="bot-event-prefix"]')).toBeNull();
+  await render("Billing", { eventPrefix: "sysadmin" });
+  expect(document.querySelector('[data-testid="bot-event-prefix"]')?.textContent).toBe(
+    "Events: sysadmin.*",
+  );
+});
+
 describe("BotSettings model choices", () => {
   it("offers an email address under the name until the bot has one", async () => {
     vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({ domain: "bots.test", address: null });

@@ -88,6 +88,13 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "routine",
   },
+  /** What a bot's event says; its topic stays plaintext, because listeners are found by it. */
+  SpaceEvent: {
+    table: "space_events",
+    fields: { payload: { plainKeys: NO_PLAINTEXT_KEYS } },
+    space: { column: "spaceId" },
+    ownerRelation: "bot",
+  },
   NativeCalendarRequest: {
     table: "native_calendar_requests",
     fields: {

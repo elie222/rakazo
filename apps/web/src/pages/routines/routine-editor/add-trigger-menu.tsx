@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ROUTINE_SPACE_EVENTS_MAX } from "@rakazo/contracts";
 import type { CronFreq, CronPreset } from "@rakazo/core";
 import { CRON_FREQS, cronFromPreset, defaultCronPreset } from "@rakazo/core";
 import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
@@ -12,18 +13,19 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@rakazo/ui-web";
-import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus } from "lucide-react";
+import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus, Zap } from "lucide-react";
 import { cronFreqLabel } from "../../../lib/routines/cron";
 import type { RoutineDraftState } from "../../../lib/routines/routine-draft";
 import { emptyWatchDraft } from "../../../lib/routines/routine-draft";
 
-/** The menu that adds a schedule, message, change, email, Git, or webhook trigger. */
+/** The menu that adds a schedule, message, change, email, Git, webhook, or bot event trigger. */
 export function AddTriggerMenu({
   draft,
   onChange,
   fieldId,
   messageProviders,
   emailAvailable,
+  eventsAvailable,
   webhookConfigured,
   onEnsureWebhook,
 }: {
@@ -34,6 +36,7 @@ export function AddTriggerMenu({
   messageProviders: string[];
   /** Whether this server receives email for the bot. */
   emailAvailable: boolean;
+  eventsAvailable: boolean;
   webhookConfigured: boolean;
   onEnsureWebhook: () => Promise<void>;
 }) {
@@ -137,6 +140,25 @@ export function AddTriggerMenu({
           <Globe />
           <Trans>Webhook</Trans>
         </DropdownMenuItem>
+
+        {eventsAvailable ? (
+          <DropdownMenuItem
+            disabled={draft.spaceEvents.length >= ROUTINE_SPACE_EVENTS_MAX}
+            onClick={() =>
+              onChange({
+                ...draft,
+                spaceEvents: [
+                  ...draft.spaceEvents,
+                  { botId: "", topic: "", where: {}, field: "", values: "" },
+                ],
+                useComputer: false,
+              })
+            }
+          >
+            <Zap />
+            <Trans>Bot event</Trans>
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -13,6 +13,7 @@ directory, so a copied database dump, backup or disk does not reveal it.
 | The text that starts each run, answers to a bot's questions included                                                                                                                                                         | `tasks.prompt`                                                                |
 | Text of a direct message whose files are still downloading, in its backup job                                                                                                                                                | `graphile_worker.jobs` (`payload.text`)                                       |
 | Memory documents and their revisions                                                                                                                                                                                         | `memory_documents.content`, `memory_revisions.content`                        |
+| Data a bot sends with an event                                                                                                                                                                                               | `space_events.payload`                                                        |
 | What a reader set on a page's controls (ticks, notes, answers)                                                                                                                                                               | `page_reader_states.values`                                                   |
 | Uploaded and generated files, and pictures shown on pages                                                                                                                                                                    | `DATA_DIR/artifacts/<space>/<file>`                                           |
 | Bot computer homes kept in [object storage](./self-host-storage.md#bot-homes-in-object-storage) (always, whatever `CONTENT_ENCRYPTION` says)                                                                                 | `homes/<id>/<revision>` in the bucket                                         |
@@ -23,7 +24,7 @@ Not yet encrypted, planned next: external conversation messages, outbound
 messaging bodies, steering messages, ticket comments, agent skills, taught
 skill playbooks and recordings, and bot instruction history. Names and other
 metadata stay plaintext: bot, group, file and thread names, routine prompts,
-memory paths, timestamps, ids, block kinds and statuses.
+memory paths, bot event names, timestamps, ids, block kinds and statuses.
 
 ## Turning it off
 

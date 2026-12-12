@@ -9,6 +9,7 @@ import {
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { postRoutineNotice, routineNoticeTarget } from "./routine-notice.js";
+import { hasRoutineEvents, storedBotEvents } from "./routine-triggers.js";
 
 type RoutineTiming = { crons: string[]; watch: unknown };
 
@@ -36,7 +37,7 @@ export function routineEndError(
   if (isOneShotRoutineCrons(routine.crons)) return "A one-time routine ends once it runs.";
   if (!repeats(routine)) return "Only a repeating schedule or a watch can have an end date.";
   if (routine.events) {
-    return "A routine with webhook, Git, chat or email triggers can't have an end date.";
+    return "A routine with webhook, Git, chat, email or bot event triggers can't have an end date.";
   }
   if (changed.end && endsAt.getTime() <= now.getTime())
     return "The end date must be in the future.";
@@ -125,10 +126,8 @@ async function deleteIfSpent(
     !routine.active &&
     isOneShotRoutineCrons(routine.crons) &&
     routine.lastRunAt !== null &&
-    !routine.webhookEnabled &&
-    !routine.githubEnabled &&
-    !routine.messageProvider &&
-    !routine.emailSenders;
+    !hasRoutineEvents(routine) &&
+    storedBotEvents(routine).length === 0;
   const ended = routineEnded(routine);
   if (!oneShot && !ended) return false;
   const deleted = await deps.prisma.routine.deleteMany({
@@ -146,6 +145,7 @@ async function deleteIfSpent(
             githubEnabled: false,
             messageProvider: null,
             emailSenders: null,
+            spaceEvents: { equals: [] },
           }
         : {}),
       runs: { none: { status: { in: [...ACTIVE_RUN_STATUSES] } } },

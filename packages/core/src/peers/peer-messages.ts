@@ -12,6 +12,8 @@ export interface PeerMessage {
   peerBotName: string;
   text: string;
   blocks?: MessageBlock[];
+  /** Set when this line is an event rather than a message. */
+  event?: { eventId: string; event: string };
   createdAt: string;
 }
 
@@ -34,6 +36,25 @@ export function peerMessagesFrom(messages: readonly PeerSource[]): PeerMessage[]
   const byId = new Map(messages.map((message, index) => [message.id, { message, index }]));
   for (const message of messages) {
     for (const block of message.blocks) {
+      if (block.kind === "bot_event_sent" || block.kind === "bot_event_received") {
+        const event = { eventId: block.eventId, event: block.event };
+        const peers =
+          block.kind === "bot_event_sent"
+            ? block.toBots.map((bot) => ({ id: bot.botId, name: bot.botName }))
+            : [{ id: block.fromBotId, name: block.fromBotName }];
+        for (const peer of peers) {
+          collected.push({
+            messageId: message.id,
+            direction: block.kind === "bot_event_sent" ? "sent" : "received",
+            peerBotId: peer.id,
+            peerBotName: peer.name,
+            text: block.event,
+            event,
+            createdAt: message.createdAt,
+          });
+        }
+        continue;
+      }
       if (!isPeerBlock(block)) continue;
       const attachments =
         block.kind === "bot_message_received"

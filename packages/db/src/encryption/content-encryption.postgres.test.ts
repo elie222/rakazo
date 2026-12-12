@@ -614,6 +614,29 @@ describePostgres("content encryption (PostgreSQL)", () => {
       ).toBe("They discussed the wombat budget");
     }));
 
+  it("encrypts the data a bot sends with an event, leaving its topic readable", () =>
+    runAsSystem("test fixture", async () => {
+      const event = await prisma.spaceEvent.create({
+        data: {
+          spaceId,
+          botId,
+          userId,
+          prefix: "scout",
+          topic: "server.disk.measured",
+          payload: { status: "aardvark" },
+          hop: 1,
+        },
+      });
+      const stored = await raw.query(`SELECT topic, payload FROM space_events WHERE id = $1`, [
+        event.id,
+      ]);
+      expect(JSON.stringify(stored.rows)).not.toContain("aardvark");
+      expect(stored.rows[0].topic).toBe("server.disk.measured");
+      expect((await prisma.spaceEvent.findUnique({ where: { id: event.id } }))?.payload).toEqual({
+        status: "aardvark",
+      });
+    }));
+
   it("creates a thread and its first message in one transaction", () =>
     runAsSystem("test fixture", async () => {
       const otherBot = `enc-bot-2-${suffix}`;

@@ -2535,7 +2535,7 @@ describe("schedule tools with events", () => {
     });
     expect(result).toEqual({
       error: expect.stringContaining(
-        "A routine with webhook, Git, chat or email triggers can't have an end date.",
+        "A routine with webhook, Git, chat, email or bot event triggers can't have an end date.",
       ),
     });
     expect(put).not.toHaveBeenCalled();
@@ -2815,5 +2815,36 @@ describe("schedule tools with events", () => {
       watch: { kind: "tool", tool: "list_items" },
       eventFilterError: "The routine's event conditions cannot be read.",
     });
+  });
+
+  it("lists the bot events a routine listens for", async () => {
+    const prisma = {
+      routine: {
+        findMany: vi.fn(async () => [
+          {
+            id: "routine-1",
+            name: "Disk alert",
+            crons: [],
+            timezone: "UTC",
+            active: true,
+            nextRunAt: null,
+            watch: null,
+            webhookEnabled: false,
+            githubEnabled: false,
+            messageProvider: null,
+            emailSenders: null,
+            eventFilters: {},
+            spaceEvents: [
+              { botId: "bot-2", topic: "server.disk.measured", where: { status: ["full"] } },
+            ],
+          },
+        ]),
+      },
+    } as unknown as Parameters<typeof listSchedulesFromTool>[0]["prisma"];
+    const listed = await listSchedulesFromTool({ prisma }, { spaceId: "ws-1", botId: "bot-1" });
+    expect(listed.routines[0]).toMatchObject({
+      botEvents: [{ botId: "bot-2", topic: "server.disk.measured", where: { status: ["full"] } }],
+    });
+    expect(listed.routines[0]).not.toHaveProperty("on");
   });
 });

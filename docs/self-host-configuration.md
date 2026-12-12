@@ -122,6 +122,9 @@ callbacks.
 | `AUTH_RATE_LIMIT_ENABLED`     | on in production | Rate-limits sign-in and other credential routes. `true` turns it on for an install that runs without `NODE_ENV=production`. Set it on the API.                                       |
 | `MAX_API_KEYS_PER_ACCOUNT`    | `50`             | Maximum number of API keys one account may hold (positive integer). Set it on the API.                                                                                               |
 | `API_KEY_REQUESTS_PER_MINUTE` | `60`             | Requests each API key or MCP OAuth client may make per minute (positive integer). Reported in `/api/v1/openapi.json` and applied to existing keys on API restart. Set it on the API. |
+| `SPACE_EVENTS_PER_MINUTE`     | `60`             | Events bots may send in one Space per minute with `emit_event` (positive integer). Set it on the API and worker.                                                                     |
+| `SPACE_EVENT_DATA_MAX_KB`     | `16`             | Most KB of JSON one event sent with `emit_event` may carry (1 to 64). Set it on the API and worker.                                                                                  |
+| `SPACE_EVENT_RETENTION_DAYS`  | forever          | Days to keep the events bots send (1 to 36500). About once an hour, older delivered ones are deleted. Set it on the API and worker.                                                  |
 
 ## Chat history retention
 
@@ -168,8 +171,9 @@ password, and grants it the `rakazo_app` role. When migrations run as a role wit
 Messages, events, threads, memory, artifacts, secrets, model and voice credentials, skills, bots,
 runs, tasks, routines, connections, MCP servers and sign-ins, computers, boards and tickets,
 messaging identities and outbox, external conversations, steering messages, usage, scratchpad
-items and approval rules have row-level security. Each signed-in request sees only its Space's
-rows, plus the user's own account-level credentials. A query that leaves out its Space filter
+items, approval rules and the events bots send have row-level security. Each signed-in request
+sees only its Space's rows, plus the user's own account-level credentials. A bot's events are
+visible only to the bot's owner. A query that leaves out its Space filter
 returns nothing from other Spaces. A background job that acts for one run, routine, computer,
 skill, thread or cloud agent runs as that row's Space and user, so agent tools get the same
 backstop. Security events are written and read only in system scope. Reconcilers, queue sweeps,

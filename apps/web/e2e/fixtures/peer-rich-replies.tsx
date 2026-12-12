@@ -19,6 +19,7 @@ createRoot(document.getElementById("root")!).render(
         peerBotId="peer"
         peerBotName="Researcher"
         peerBotColor={DEFAULT_BOT_AVATAR_COLOR}
+        onOpenEvent={() => undefined}
         onClose={() => undefined}
       />
     </QueryClientProvider>

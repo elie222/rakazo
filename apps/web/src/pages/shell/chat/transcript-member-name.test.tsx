@@ -105,6 +105,7 @@ function renderTranscript(messages: ThreadMessage[], roster: Roster) {
     onReact: vi.fn(),
     onJumpToMessage: vi.fn(),
     onOpenPeerMessages: vi.fn(),
+    onOpenBotEvent: vi.fn(),
     memberName,
     peerBot,
     onRefresh: vi.fn(),

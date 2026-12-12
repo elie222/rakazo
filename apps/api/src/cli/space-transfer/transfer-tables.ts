@@ -169,6 +169,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   routines: bySpace,
   routine_items: bySpace,
+  space_events: bySpace,
   external_effects: bySpace,
   native_calendar_requests: bySpace,
   cloud_agents: bySpace,

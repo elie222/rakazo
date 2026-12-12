@@ -149,6 +149,9 @@ it("says what each event trigger waits for", () => {
       webhookEnabled: true,
       githubEnabled: true,
       eventFilters: { git: { contains: ["invoice", "past due"], where: { branch: ["main"] } } },
+      spaceEvents: [{ botId: "bot-2", topic: "server.disk.measured" }],
     }),
-  ).toBe('When a webhook fires, Git event with "invoice" or "past due"; branch is "main"');
+  ).toBe(
+    'When a webhook fires, Git event with "invoice" or "past due"; branch is "main", Bot event',
+  );
 });

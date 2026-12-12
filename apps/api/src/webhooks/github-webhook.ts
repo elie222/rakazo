@@ -1,6 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import { storedRoutinesStartedBy } from "@rakazo/adapters";
+import {
+  deliverInboundEvent,
+  inboundRoutineOwnerWhere,
+  storedRoutinesStartedBy,
+} from "@rakazo/adapters";
 import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { spacePaused } from "@rakazo/db";
@@ -9,8 +13,6 @@ import { readBoundedBytes } from "../http/http-body.js";
 import { githubEventMetadataPrompt } from "../messaging/inbound-delivery.prompt.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
-  deliverWebhookEvent,
-  inboundRoutineOwnerWhere,
   loadWebhookTarget,
   parseWebhookPayload,
   WEBHOOK_MAX_BODY_BYTES,
@@ -312,7 +314,7 @@ export function mountGithubWebhookRoute(
 
     return webhookDeliveryResponse(
       c,
-      deliverWebhookEvent(deps, target, {
+      deliverInboundEvent(deps, target, {
         prompt: eventPrompt,
         routines: githubRoutines,
         source: "github",

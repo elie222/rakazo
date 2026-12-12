@@ -45,6 +45,7 @@ async function render() {
           peerBotId="bot-b"
           peerBotName="Scribe"
           peerBotColor="green"
+          onOpenEvent={() => undefined}
           onClose={() => undefined}
         />
       </QueryClientProvider>,

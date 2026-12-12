@@ -19,6 +19,7 @@ import { createPendingSteeringRun } from "../threads/thread-steering.js";
 import type { RunTeardownTarget } from "./groups.js";
 import { snapshotRunTeardownTargets } from "./groups.js";
 import { OrganizationAdminRequiredError, organizationRole } from "./organization-members.js";
+import { keepSharedSentTopics } from "./space-events.js";
 import {
   lockSpaceDeletion,
   MAX_SPACES_PER_MEMBER,
@@ -546,6 +547,7 @@ async function departSpace(
 
           await moveSections(tx, { spaceId, fromUserId: userId, toUserId: ownerId });
           const reassign = { where: { spaceId, userId }, data: { userId: ownerId } };
+          await keepSharedSentTopics(tx, { spaceId, userId });
           await tx.bot.updateMany(reassign);
           // Their private chats stay theirs, unread by anyone, and are never handed over.
           await tx.thread.updateMany({

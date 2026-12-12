@@ -30,6 +30,7 @@ import {
   routineDefaults,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
+  spaceEventsFromDraft,
   watchFromDraft,
 } from "../../lib/routines/routine-draft";
 import type { RoutineEditor } from "../routines/RoutineEditor";
@@ -242,6 +243,7 @@ export function useRoutineEditor({
             !routineDraft.githubEnabled &&
             !routineDraft.messageProvider &&
             !routineDraft.emailSenders &&
+            !routineDraft.spaceEvents.length &&
             !routineDraft.watch
           ) {
             setRoutineError(t`Add a trigger to run this routine.`);
@@ -258,6 +260,12 @@ export function useRoutineEditor({
             setRoutineError(conditions.error);
             return;
           }
+          const listened = spaceEventsFromDraft(routineDraft.spaceEvents);
+          if ("error" in listened) {
+            setRoutineError(listened.error);
+            return;
+          }
+          const { spaceEvents } = listened;
           const saveRequest = ++routineSaveRequest.current;
           routineSavePending.current = true;
           setSavingRoutine(true);
@@ -320,6 +328,9 @@ export function useRoutineEditor({
                 emailSenders: routineDraft.emailSenders,
                 // Sent only when edited: the server drops a removed trigger's condition itself.
                 ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
+                ...(JSON.stringify(spaceEvents) !== JSON.stringify(targetRoutine.spaceEvents ?? [])
+                  ? { spaceEvents }
+                  : {}),
                 watch,
                 ...routineItemTrackingUpdate(routineDraft, targetRoutine),
                 ...(routineDraft.inChat !== targetRoutine.inChat
@@ -355,6 +366,7 @@ export function useRoutineEditor({
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
                 eventFilters: conditions.filters,
+                spaceEvents,
                 watch,
                 inChat: routineDraft.inChat,
                 rememberItems: routineDraft.rememberItems,

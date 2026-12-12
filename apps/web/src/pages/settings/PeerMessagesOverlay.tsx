@@ -30,6 +30,7 @@ import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { ArtifactImage, ChartBlockView } from "../shell/chat/message-cards";
 import { ProductsBlockView } from "../shell/chat/products-block";
+import { EventHistoryCard } from "../shell/events/EventHistoryCard";
 
 /**
  * Full-screen view-only transcript of a bot-to-bot exchange.
@@ -44,6 +45,7 @@ export function PeerMessagesOverlay({
   peerBotName: initialPeerBotName,
   peerBotColor,
   peerBotAvatarSet,
+  onOpenEvent,
   onClose,
 }: {
   botId: string;
@@ -54,6 +56,7 @@ export function PeerMessagesOverlay({
   peerBotName: string;
   peerBotColor: string;
   peerBotAvatarSet?: BotAvatarSet;
+  onOpenEvent: (eventId: string) => void;
   onClose: () => void;
 }) {
   const { t } = useLingui();
@@ -188,6 +191,28 @@ export function PeerMessagesOverlay({
           >
             {conversation.messages.map((peerMessage, index) => {
               const sent = peerMessage.direction === "sent";
+              if (peerMessage.event) {
+                return (
+                  <div
+                    key={`${peerMessage.messageId}-${index}`}
+                    className={`flex ${sent ? "justify-end" : "justify-start"}`}
+                  >
+                    <EventHistoryCard
+                      botId={botId}
+                      eventId={peerMessage.event.eventId}
+                      event={peerMessage.event.event}
+                      createdAt={peerMessage.createdAt}
+                      from={
+                        sent
+                          ? { name: botName, color: botColor }
+                          : { name: peerBotName, color: peerBotColor }
+                      }
+                      receiverId={sent ? peerBotId : botId}
+                      onOpen={() => onOpenEvent(peerMessage.event?.eventId ?? "")}
+                    />
+                  </div>
+                );
+              }
               return (
                 <div
                   key={`${peerMessage.messageId}-${index}`}

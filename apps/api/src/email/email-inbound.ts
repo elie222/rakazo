@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
 import type { InboundEmail } from "@rakazo/adapters";
 import {
+  deliverInboundEvent,
   INBOUND_EMAIL_MAX_BYTES,
+  inboundRoutineOwnerWhere,
   ownerChatThreadId,
   readInboundEmail,
   resolveInboundThread,
@@ -38,7 +40,6 @@ import {
   ownerEmailPrompt,
 } from "../messaging/inbound-delivery.prompt.js";
 import type { WebhookDeps } from "../webhooks/webhook-inbound.js";
-import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 
 export const INBOUND_EMAIL_PATH = "/api/v1/email/inbound";
 
@@ -309,7 +310,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   };
   const prompt = matched.length ? formatRoutineEmailPrompt(payload) : ownerEmailPrompt(payload);
 
-  return deliverWebhookEvent(
+  return deliverInboundEvent(
     deps,
     {
       bot: { id: bot.id, spaceId: bot.spaceId, userId: bot.userId },

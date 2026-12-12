@@ -20,6 +20,7 @@ import {
   RoutineEventContainsSchema,
   RoutineEventFiltersSchema,
   RoutineEventWhereSchema,
+  RoutineSpaceEventsSchema,
   RoutineWatchSchema,
   routineEventTriggers,
   routineWatchNarrowable,
@@ -85,6 +86,15 @@ export function hasRoutineEvents(
 ): boolean {
   return Boolean(
     events.webhookEnabled || events.githubEnabled || events.messageProvider || events.emailSenders,
+  );
+}
+
+export function storedBotEvents(row: { id: string; spaceEvents?: unknown }) {
+  return readJsonColumn(
+    RoutineSpaceEventsSchema,
+    row.spaceEvents ?? [],
+    { table: "routines", column: "spaceEvents", id: row.id },
+    { fallback: [] },
   );
 }
 
@@ -232,9 +242,16 @@ export function routineEventsView(
   };
 }
 
-export function routineTriggerListView(row: StoredRoutineEvents & { watch: unknown }) {
-  const watch = row.watch ? { watch: row.watch } : {};
-  if (!row.watch && !hasRoutineEvents(row)) return {};
+export function routineTriggerListView(
+  row: StoredRoutineEvents & { watch: unknown; spaceEvents: unknown },
+) {
+  const botEvents = storedBotEvents(row);
+  const listed = {
+    ...(row.watch ? { watch: row.watch } : {}),
+    ...(botEvents.length ? { botEvents } : {}),
+  };
+  const outsideEvents = hasRoutineEvents(row);
+  if (!row.watch && !outsideEvents) return listed;
   try {
     const filters = readJsonColumn(
       RoutineEventFiltersSchema,
@@ -244,14 +261,14 @@ export function routineTriggerListView(row: StoredRoutineEvents & { watch: unkno
     );
     const watched = filters.watch && RoutineWatchSchema.safeParse(row.watch).data;
     return {
-      ...watch,
+      ...listed,
       ...(watched ? { watch: { ...watched, ...filters.watch } } : {}),
-      ...(hasRoutineEvents(row) ? { on: routineEventsView(row, filters) } : {}),
+      ...(outsideEvents ? { on: routineEventsView(row, filters) } : {}),
     };
   } catch (error) {
     if (!(error instanceof JsonColumnMismatchError)) throw error;
     reportJsonColumnOnce("A routine's event conditions cannot be read", error.row);
-    return { ...watch, eventFilterError: "The routine's event conditions cannot be read." };
+    return { ...listed, eventFilterError: "The routine's event conditions cannot be read." };
   }
 }
 

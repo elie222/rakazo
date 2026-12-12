@@ -502,7 +502,9 @@ function RoutineEditor({
       update(
         trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
           ? { [trigger.key]: false }
-          : { [trigger.key]: null },
+          : trigger.key === "spaceEvents"
+            ? { spaceEvents: [] }
+            : { [trigger.key]: null },
       );
     // The server drops a chat filter with its chat app, so say so before the trigger widens.
     if (trigger.key !== "messageProvider" || !source?.eventFilters.chat) return remove();

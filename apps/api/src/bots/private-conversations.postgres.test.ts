@@ -4,6 +4,8 @@ import { routineJobKey } from "@rakazo/adapter-kit";
 import {
   botsWithEventRoutines,
   cancelScheduleFromTool,
+  deliverInboundEvent,
+  inboundRoutineOwnerWhere,
   loadUserIncomingCalls,
   MAX_ACTIVE_ROUTINES_PER_BOT,
   scheduleCreateError,
@@ -36,7 +38,6 @@ import {
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { createRoutineTestRun, routineTestTarget } from "../routines/routines.js";
-import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 import { requireBotThread } from "./bot-thread.js";
 
 // The runtime login applies row-level security as a deployment does; the owner login seeds.
@@ -461,7 +462,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       },
     ];
     const deliver = (threadId: string, memberUserId: string | null, key: string) =>
-      deliverWebhookEvent(
+      deliverInboundEvent(
         { prisma: system, events: createThreadEvents(system), jobs },
         { bot: { id: botId, spaceId, userId: alice }, threadId, memberUserId },
         { prompt: "Inbound message", routines, source: "messaging", idempotencyKey: key },
@@ -541,7 +542,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     await setMode(alice, "private");
     const jobs = { enqueue: vi.fn(async () => undefined) };
     const delivered = await runAsTenant(actor(alice), () =>
-      deliverWebhookEvent({ prisma: db, events: createThreadEvents(db), jobs }, before, {
+      deliverInboundEvent({ prisma: db, events: createThreadEvents(db), jobs }, before, {
         prompt: "webhookcargo",
         routines: [],
         source: "webhook",
@@ -559,12 +560,32 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     await setMode(alice, "shared");
   });
 
+  it("never moves a private chat's event into the shared chat a switch made", async () => {
+    await setMode(alice, "private");
+    const before = { bot: { id: botId, spaceId, userId: alice }, threadId: (await chatOf(alice))! };
+    await setMode(alice, "shared");
+    const jobs = { enqueue: vi.fn(async () => undefined) };
+    await expect(
+      runAsTenant(actor(alice), () =>
+        deliverInboundEvent({ prisma: db, events: createThreadEvents(db), jobs }, before, {
+          prompt: "privatecargo",
+          routines: [],
+          source: "event",
+          ownerChat: true,
+          privateOnly: true,
+        }),
+      ),
+    ).rejects.toThrow();
+    expect(await finds(bob, "privatecargo")).toBe(false);
+    expect(await finds(alice, "privatecargo")).toBe(false);
+  });
+
   it("never runs a webhook retry again in the chat a switch moved its creator to", async () => {
     const deps = { prisma: db, events: createThreadEvents(db), jobs };
     const idempotencyKey = `retry-${randomBytes(4).toString("hex")}`;
     const deliver = (threadId: string) =>
       runAsTenant(actor(alice), () =>
-        deliverWebhookEvent(
+        deliverInboundEvent(
           deps,
           { bot: { id: botId, spaceId, userId: alice }, threadId },
           {
@@ -631,7 +652,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       const before = await count();
       await expect(
         runAsTenant(actor(alice), () =>
-          deliverWebhookEvent(
+          deliverInboundEvent(
             { prisma: db, events: createThreadEvents(db), jobs },
             { bot: { id: botId, spaceId, userId: alice }, threadId, memberUserId: alice },
             { prompt: "Inbound event", routines, source, ownerChat: true },
@@ -1011,13 +1032,40 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     });
   });
 
-  it("hands none of a removed member's private chat or memory to the owner", async () => {
+  it("hands none of a removed member's private chat, memory or private event topics to the owner", async () => {
     await setMode(alice, "private");
     const bobChat = (await chatOf(bob))!;
     await say(bobChat, bob, "bobdeparting notes");
     await system.memberMemoryDocument.create({
       data: { spaceId, botId, memberUserId: bob, path: "MEMORY.md", content: "bobmemory" },
     });
+    const courier = await system.bot.create({
+      data: {
+        spaceId,
+        userId: bob,
+        name: "Courier",
+        color: "#000",
+        eventTopics: ["server.private.noted", "server.disk.measured"],
+      },
+    });
+    await system.thread.create({ data: { spaceId, botId: courier.id, userId: bob } });
+    for (const [topic, privateChat] of [
+      ["server.private.noted", true],
+      ["server.disk.measured", false],
+    ] as const) {
+      await system.spaceEvent.create({
+        data: {
+          spaceId,
+          botId: courier.id,
+          userId: bob,
+          prefix: "courier",
+          topic,
+          payload: {},
+          hop: 1,
+          privateChat,
+        },
+      });
+    }
     const bobRoutine = await as(bob).routines.create({
       botId,
       name: "Departing",
@@ -1046,6 +1094,12 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await texts(alice)).not.toContain("bobdeparting notes");
     const aliceMemory = await as(alice).memory.list({ botId, scope: "member" });
     expect(aliceMemory.map((doc) => doc.content).join("\n")).not.toContain("bobmemory");
+    expect(
+      await system.bot.findUniqueOrThrow({
+        where: { id: courier.id },
+        select: { userId: true, eventTopics: true },
+      }),
+    ).toEqual({ userId: alice, eventTopics: ["server.disk.measured"] });
   });
 
   it("attaches a member's private file only in their own private chat", async () => {
