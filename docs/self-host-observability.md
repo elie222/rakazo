@@ -257,21 +257,27 @@ alone does not confirm that the service can decrypt it.
 Configure alerts in your sink for an unusual number of distinct records per account or
 a burst of failed reads. Start with your deployment's normal volume. Existing connections
 can cause a one-time increase when their owners first open settings after the upgrade.
-Worker events without a user context should be monitored separately by service.
+Monitor worker events without a user context separately by service.
+
+In the examples below, replace `<window>` with the time interval to evaluate. Set
+`<account_limit>` and `<service_limit>` to the number of distinct credentials normally
+read per account and per service for each purpose during that interval. Set
+`<failure_limit>` separately for failed attempts. Keep the chosen values in your
+monitoring system.
 
 ```sql
 SELECT "user.id", "model.read_purpose", count(DISTINCT "model.record_id")
 FROM logs WHERE message = 'model.credential.read' AND "user.id" IS NOT NULL
-GROUP BY 1, 2, bucket(5 minutes) HAVING count(DISTINCT "model.record_id") > 20;
+GROUP BY 1, 2, bucket(<window>) HAVING count(DISTINCT "model.record_id") > <account_limit>;
 
 SELECT "service.name", "model.read_purpose", count(DISTINCT "model.record_id")
 FROM logs WHERE message = 'model.credential.read' AND "user.id" IS NULL
   AND "model.read_success" = true
-GROUP BY 1, 2, bucket(5 minutes) HAVING count(DISTINCT "model.record_id") > 20;
+GROUP BY 1, 2, bucket(<window>) HAVING count(DISTINCT "model.record_id") > <service_limit>;
 
 SELECT "service.name", "model.read_purpose", count(*)
 FROM logs WHERE message = 'model.credential.read' AND "model.read_success" = false
-GROUP BY 1, 2, bucket(5 minutes) HAVING count(*) > 10;
+GROUP BY 1, 2, bucket(<window>) HAVING count(*) > <failure_limit>;
 ```
 
 If a key may have been exposed, preserve the relevant events, isolate the affected workload
