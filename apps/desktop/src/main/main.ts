@@ -144,7 +144,7 @@ import {
 } from "./windows/app-window.js";
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
 import { registerMenuIpc } from "./windows/menu-ipc.js";
-import { registerDeepLinkHandlers } from "./windows/second-instance.js";
+import { registerDeepLinkHandlers, revealSecondInstanceWindow } from "./windows/second-instance.js";
 import { registerWindowControls } from "./windows/window-controls.js";
 import { isMcpOAuthServerId, mcpOAuthPartition } from "./windows/window-open.js";
 
@@ -566,13 +566,22 @@ function reopenAppWindow(focusComposer = false, afterOpen?: (win: BrowserWindow)
 }
 // A duplicate launch could overwrite host-computer pairing and restart the running app's stack.
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
-const sso = registerBrowserSignIns(app, (target) => shell.openExternal(target));
+const browserSignIns = registerBrowserSignIns(
+  app,
+  (target) => shell.openExternal(target),
+  () => {
+    if (!desktop.mainWindow || desktop.mainWindow.isDestroyed()) return;
+    clearTimeout(desktop.warmWindowTimer);
+    revealSecondInstanceWindow(desktop.mainWindow);
+  },
+);
 const deepLinks = hasSingleInstanceLock
   ? registerDeepLinkHandlers(app, {
       initialArgv: process.argv,
       isOpening: () => appOpener.busy() || isSetupSaveInProgress(),
       reopen: reopenAppWindow,
-      onSsoLink: (link) => void bestEffort("desktop SSO return", sso.onSsoReturn(link)),
+      onSsoLink: (link) => void bestEffort("desktop SSO return", browserSignIns.onSsoReturn(link)),
+      onMcpOAuthLink: (link) => browserSignIns.onMcpOAuthReturn(link),
     })
   : undefined;
 if (!hasSingleInstanceLock) app.quit();
