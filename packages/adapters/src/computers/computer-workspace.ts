@@ -1,4 +1,5 @@
 import { constants } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { mkdir, open, rm, statfs } from "node:fs/promises";
 import path from "node:path";
 import type {
@@ -680,11 +681,19 @@ async function writePortableFile(
     throw new Error("Workspace snapshot path escapes its staging directory");
   }
   await mkdir(path.dirname(target), { recursive: true });
-  const handle = await open(
-    target,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0),
-    file.executable ? 0o700 : 0o600,
-  );
+  let handle: FileHandle;
+  try {
+    handle = await open(
+      target,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0),
+      file.executable ? 0o700 : 0o600,
+    );
+  } catch (error) {
+    // A Unix workspace can yield a path whose normalized form collides with a directory already
+    // staged for sibling files (e.g. a trailing backslash); keep the directory and skip the entry.
+    if ((error as NodeJS.ErrnoException).code === "EISDIR") return;
+    throw error;
+  }
   try {
     for await (const chunk of "body" in file ? file.body : [file.content]) {
       await count(chunk.byteLength);

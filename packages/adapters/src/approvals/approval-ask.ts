@@ -273,7 +273,12 @@ export function buildApprovalAskBlock(
     kind: "ask",
     approvalEffectId: effectId,
     text: truncate(
-      redactSecrets(toolName === "create_space" ? `${summary}?` : `Allow ${summary}?`, secrets),
+      redactSecrets(
+        toolName === "create_space" || (SITE_SENDING_TOOLS.has(toolName) && fetchSite)
+          ? `${summary}?`
+          : `Allow ${summary}?`,
+        secrets,
+      ),
       MAX_APPROVAL_SUMMARY_LENGTH,
     ),
     detail: safeDetail,
@@ -368,10 +373,12 @@ function describeApprovalAction(
   if (toolName === "attach_file" && args.screenshot === true) {
     return "sharing a screenshot of the bot's full display in this chat";
   }
+  const fetchSite = webFetchSite(toolName, args);
+  if (fetchSite) {
+    return toolName === "web_fetch" ? `Fetch ${fetchSite}` : `Request ${fetchSite}`;
+  }
   // A save's scope comes from the run, not its arguments, so they cannot name one on the card.
-  const target =
-    webFetchSite(toolName, args) ??
-    (isSavedContextWriteTool(toolName) ? undefined : pickScopeLabel(args));
+  const target = isSavedContextWriteTool(toolName) ? undefined : pickScopeLabel(args);
   const action = readableToolName(redactSecrets(toolName, secrets));
   return target ? `${action} → ${target}` : action;
 }
@@ -458,6 +465,18 @@ function formatApprovalDetail(
       if (last.length) later.push([heading, ...last].join("\n"));
     }
     if (groups.length) lines.push([...groups, ...later].join("\n\n"));
+  } else if (SITE_SENDING_TOOLS.has(toolName) && typeof args.url === "string" && args.url.trim()) {
+    const redactedUrl = redactSecrets(args.url, secrets);
+    const method =
+      typeof args.method === "string" && args.method.trim()
+        ? redactSecrets(args.method.trim().toUpperCase(), secrets)
+        : undefined;
+    lines.push(method ? `${method} ${redactedUrl}` : redactedUrl);
+    const rest = argumentLines(redactLeaves(args, secrets) as Record<string, unknown>, secrets, [
+      "headers",
+      "body",
+    ]);
+    lines.push(...rest.first, ...rest.last);
   } else {
     const { first, last } = shown(skillSaveValues(toolName, args) ?? args);
     lines.push(...first, ...last);
@@ -543,6 +562,8 @@ export function readableToolName(name: string): string {
   const words = name
     // A connected server's tools carry our `mcp__` namespace, which means nothing to the reader.
     .replace(/^mcp__/, "")
+    // An installed app's tools carry `installed__<installId>__`, whose id is no more readable.
+    .replace(/^installed__.+?__/, "")
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .split(/[\s_.-]+/)
     .filter(Boolean);

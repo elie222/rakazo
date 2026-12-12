@@ -633,6 +633,15 @@ export const areas = [
         status: "done",
       },
       {
+        id: "bot-template-sharing",
+        name: "Share a bot as a template",
+        web: ["components/bot-templates/share-bot-template-dialog.tsx", "/admin/templates"],
+        mobile: ["(settings)/bot-templates/share"],
+        exact: [],
+        status: "missing",
+        gap: "Exact lists approved shared bots in Bot templates but cannot share one.",
+      },
+      {
         id: "agent-import",
         name: "Import an agent from elsewhere",
         web: ["overlay:import"],

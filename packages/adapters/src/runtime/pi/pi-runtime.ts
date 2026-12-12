@@ -320,6 +320,7 @@ export class PiAgentRuntime implements AgentRuntime {
               computer: turnModelSelection(computer.config),
             }
           : undefined;
+        let streamed = "";
         const host: ToolHost = {
           queue,
           context,
@@ -340,6 +341,7 @@ export class PiAgentRuntime implements AgentRuntime {
           pausePending: false,
           pendingShells: [],
           modelResponses: 0,
+          hasNarrated: () => Boolean(streamed.trim()),
           steersBudgetWarning: true,
         };
         resumeHost = host;
@@ -930,7 +932,6 @@ export class PiAgentRuntime implements AgentRuntime {
         }
         signal.addEventListener("abort", onAbort);
 
-        let streamed = "";
         let currentMessageStreamed = "";
         let toolCalls = 0;
         // Only a resumed turn inherits counters; a fresh run starts its own interval and cap.
@@ -1030,6 +1031,13 @@ export class PiAgentRuntime implements AgentRuntime {
             // A later message (after a finished shell or steering, not only a tool call)
             // must not run its text straight on from the previous one.
             if (streamed && !joinCutReply) queue.push({ type: "turn" });
+          }
+          if (
+            event.type === "message_update" &&
+            event.assistantMessageEvent.type === "thinking_delta"
+          ) {
+            const delta = event.assistantMessageEvent.delta;
+            if (delta) queue.push({ type: "thinking_delta", text: delta });
           }
           if (
             event.type === "message_update" &&

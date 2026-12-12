@@ -2,10 +2,11 @@ import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { darkTokens } from "@rakazo/ui-tokens";
 import { createMarkdownIt } from "@ronradtke/react-native-markdown-display";
 import { memo, useMemo } from "react";
-import { View } from "react-native";
+import { I18nManager, View } from "react-native";
 import type { ChatMarkdownProps } from "./markdown";
 import { LinkFaviconsPausedContext } from "./markdown";
 import { DiagramSurfaceContext } from "./native/code";
+import { contraryDirection } from "./native/direction";
 import { useNativeLinkConfirm } from "./native/links";
 import type { MentionLink } from "./native/native-markdown";
 import { NativeMarkdown } from "./native/native-markdown";
@@ -25,6 +26,59 @@ export function markdownCodeBlocks(markdown: string): string[] {
     .filter((code) => /\S/.test(code));
 }
 
+type MarkdownToken = {
+  type: string;
+  content: string;
+  map: [number, number] | null;
+  children: MarkdownToken[] | null;
+};
+
+const DIRECTION_MARK = { ltr: "\u200E", rtl: "\u200F" } as const;
+const TASK_BOX = /^\[[ xX]\]\s+/;
+
+function writtenDirection(text: string) {
+  return contraryDirection(text) ?? (I18nManager.isRTL ? "rtl" : "ltr");
+}
+
+function blockText(children: MarkdownToken[], types: string[]) {
+  return children
+    .filter((child) => types.includes(child.type))
+    .map((child) => child.content)
+    .join(" ")
+    .replace(TASK_BOX, "");
+}
+
+/**
+ * Native text takes each paragraph's direction from its first letter, inline code included. Web
+ * isolates inline code, so a paragraph's own words decide; a paragraph or heading whose opening
+ * code would decide otherwise gets an invisible mark of its words' direction.
+ */
+function markBlockDirections(markdown: string): string {
+  if (!markdown.includes("`")) return markdown;
+  const source = markdown.replace(/\r\n?/g, "\n");
+  const tokens: MarkdownToken[] = markdownParser.parse(source, {});
+  const lines = source.split("\n");
+  let marked = false;
+  tokens.forEach((token, index) => {
+    const opener = tokens[index - 1]?.type;
+    if (token.type !== "inline" || !token.map) return;
+    if (opener !== "paragraph_open" && opener !== "heading_open") return;
+    const children = token.children ?? [];
+    const words = blockText(children, ["text"]);
+    if (!/\p{L}/u.test(words)) return;
+    const direction = writtenDirection(words);
+    if (direction === writtenDirection(blockText(children, ["text", "code_inline"]))) return;
+    const line = lines[token.map[0]] ?? "";
+    const firstLine = token.content.split("\n")[0] ?? "";
+    const start = line.indexOf(firstLine);
+    if (start < 0) return;
+    const column = start + (TASK_BOX.exec(firstLine)?.[0].length ?? 0);
+    lines[token.map[0]] = line.slice(0, column) + DIRECTION_MARK[direction] + line.slice(column);
+    marked = true;
+  });
+  return marked ? lines.join("\n") : markdown;
+}
+
 export const ChatMarkdown = memo(function ChatMarkdown({
   children,
   streaming = false,
@@ -39,6 +93,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   colorScheme?: ResolvedAppearance;
 }) {
   const openLink = useNativeLinkConfirm();
+  const markdown = useMemo(() => markBlockDirections(children), [children]);
   const fenceStyles = useMemo(() => markdownStyles(palette), [palette]);
   const diagramSurface = useMemo(
     () => ({ streaming, palette, colorScheme }),
@@ -49,7 +104,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
       <LinkFaviconsPausedContext.Provider value={streaming}>
         <DiagramSurfaceContext.Provider value={diagramSurface}>
           <NativeMarkdown
-            markdown={children}
+            markdown={markdown}
             streaming={streaming}
             palette={palette}
             colorScheme={colorScheme}

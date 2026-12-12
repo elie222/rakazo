@@ -86,6 +86,7 @@ type Desktop = { [Key in keyof RakazoDesktop]-?: NonNullable<RakazoDesktop[Key]>
 export const ipcChannels = {
   "desktop.appIcon.get": appPageLive<Desktop["appIcon"]["get"]>(),
   "desktop.appIcon.set": appPage<Desktop["appIcon"]["set"]>(false),
+  "desktop.appearance.set": appPage<Desktop["appearance"]["set"]>(undefined),
   "desktop.badge.set": appPage<Desktop["badge"]["set"]>(false),
   "desktop.bots.quitAndStop": appPage<Desktop["bots"]["quitAndStop"]>(undefined),
   "desktop.bots.quitAndStopAvailable": appPage<Desktop["bots"]["quitAndStopAvailable"]>(false),
@@ -111,6 +112,9 @@ export const ipcChannels = {
   "desktop.server.change": appPage<Desktop["server"]["change"]>(undefined),
   "desktop.server.saved": appPage<NonNullable<Desktop["server"]["saved"]>>([]),
   "desktop.server.switch": appPage<NonNullable<Desktop["server"]["switch"]>>(undefined),
+  "desktop.sso.cancel": appPage<Desktop["sso"]["cancel"]>(undefined),
+  "desktop.sso.open": appPage<Desktop["sso"]["open"]>(REJECTS),
+  "desktop.sso.prepare": appPage<Desktop["sso"]["prepare"]>(REJECTS),
   "desktop.speech.abort": appPage<Desktop["speech"]["abort"]>(undefined),
   "desktop.speech.start": appPage<Desktop["speech"]["start"]>(false),
   "desktop.speech.stop": appPage<Desktop["speech"]["stop"]>(undefined),

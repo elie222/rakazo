@@ -1,10 +1,13 @@
-import { ph, plural } from "@lingui/core/macro";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { CapabilityInstall, SkillDirectoryEntry } from "@rakazo/contracts";
 import {
+  BUILD_A_PLUGIN_DOCS_URL,
   browseSkillPacks,
   filterSkillDirectoryResults,
   pluginSite,
+  SKILL_DIRECTORY_DEBOUNCE_MS,
   skillDirectoryQuery,
   sortOwnSkills,
 } from "@rakazo/core";
@@ -30,6 +33,7 @@ import {
 } from "../../lib/integrations/plugin-marketplace";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { openExternalUrl } from "../../lib/platform/open-url";
 import { rpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
@@ -48,6 +52,11 @@ export default function SkillsScreen() {
   const [importing, setImporting] = useState(false);
   const [gitUrl, setGitUrl] = useState("");
   const directorySearch = skillDirectoryQuery(query, directoryTerm);
+  useTimeout(
+    () => setDirectoryTerm(directorySearch.term),
+    directorySearch.eligible && !directorySearch.requested ? SKILL_DIRECTORY_DEBOUNCE_MS : null,
+    directorySearch.term,
+  );
   const directory = useScreenQuery(
     rpcQuery("marketplace/skillDirectorySearch", { query: directorySearch.term }),
     { enabled: directorySearch.requested, onFocus: false, onForeground: false },
@@ -80,7 +89,9 @@ export default function SkillsScreen() {
   const directoryResults: SkillDirectoryEntry[] = directorySearch.requested
     ? filterSkillDirectoryResults(directory.data?.results ?? [], localSources)
     : [];
-  const waitingForDirectory = directorySearch.requested && directory.isFetching;
+  const waitingForDirectory =
+    directorySearch.eligible &&
+    (!directorySearch.requested || directory.isPending || directory.isFetching);
   const skillSets = installs.filter((install) => pluginSkillCount(install) !== 0);
   const installedSkillSources = new Set(skillSets.map((row) => row.source.toLowerCase()));
   const browsePacks = browseSkillPacks(packs, installedSkillSources, query);
@@ -106,6 +117,15 @@ export default function SkillsScreen() {
             keyboardType="url"
             maxLength={2048}
             style={styles.input}
+          />
+          <Text style={styles.secondary}>
+            {t`Public GitHub repository or subfolder with a plugin.json (Agent Plugins, Claude, or Cursor) or SKILL.md files.`}
+          </Text>
+          <NativeActionButton
+            fill={false}
+            label={t`Plugin format`}
+            prominence="secondary"
+            onPress={() => void openExternalUrl(BUILD_A_PLUGIN_DOCS_URL)}
           />
           <NativeActionButton
             disabled={!gitUrl.trim()}
@@ -258,11 +278,14 @@ export default function SkillsScreen() {
         ))}
       </View>
       {directorySearch.requested && directory.isError && !waitingForDirectory ? (
-        <Text style={styles.secondary}>{t`Could not search skills.sh.`}</Text>
+        <LoadFailure
+          message={t`Could not search skills.sh.`}
+          onRetry={() => void directory.refetch()}
+        />
       ) : null}
       {state === "ready" &&
-      directorySearch.requested &&
-      !directory.isError &&
+      directorySearch.term !== "" &&
+      !(directorySearch.requested && directory.isError) &&
       !waitingForDirectory &&
       packs.length === 0 &&
       directoryResults.length === 0 ? (
@@ -313,22 +336,7 @@ export default function SkillsScreen() {
           })}
         </View>
       ) : null}
-      {directorySearch.eligible &&
-      (!directorySearch.requested || directory.isError || waitingForDirectory) ? (
-        <NativeActionButton
-          disabled={waitingForDirectory}
-          label={
-            waitingForDirectory
-              ? t`Searching…`
-              : t`Search skills.sh for “${ph({ query: directorySearch.term })}”`
-          }
-          onPress={() => {
-            if (directorySearch.requested) void directory.refetch();
-            else setDirectoryTerm(directorySearch.term);
-          }}
-          prominence="secondary"
-        />
-      ) : null}
+      {waitingForDirectory ? <LoadingIndicator accessibilityLabel={t`Searching…`} /> : null}
     </SettingsScreen>
   );
 }

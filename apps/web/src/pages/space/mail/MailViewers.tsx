@@ -188,7 +188,7 @@ export function ThreadViewer({
                         <div
                           key={label.id}
                           className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-body-sm hover:bg-accent ${
-                            labelsPending ? "pointer-events-none opacity-50" : ""
+                            labelsPending ? "pointer-events-none" : ""
                           }`}
                         >
                           <Checkbox
@@ -204,7 +204,9 @@ export function ThreadViewer({
                           />
                           <label
                             htmlFor={checkboxId}
-                            className="min-w-0 flex-1 cursor-pointer truncate"
+                            className={`min-w-0 flex-1 truncate ${
+                              labelsPending ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+                            }`}
                           >
                             {label.name}
                           </label>

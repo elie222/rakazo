@@ -1,17 +1,22 @@
 import { Trans } from "@lingui/react/macro";
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@rakazo/ui-web";
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@rakazo/ui-web";
 import { List } from "lucide-react";
+import type { ReactNode } from "react";
 import { collectionRecordTitle, formatFieldValue } from "./record-format";
 
 export function CollectionListView({
   fields,
   records,
   onSelectRecord,
+  filtered = false,
+  emptyAction,
 }: {
   fields: readonly CollectionField[];
   records: readonly CollectionRecord[];
   onSelectRecord: (record: CollectionRecord) => void;
+  filtered?: boolean;
+  emptyAction?: ReactNode;
 }) {
   const secondaryField = fields.find((f) => !f.primary && f.type !== "relation");
 
@@ -23,12 +28,14 @@ export function CollectionListView({
             <List aria-hidden="true" />
           </EmptyMedia>
           <EmptyTitle>
-            <Trans>No records yet</Trans>
+            {filtered ? <Trans>No matching records</Trans> : <Trans>No records yet</Trans>}
           </EmptyTitle>
-          <EmptyDescription>
-            <Trans>Add a record to start filling this collection.</Trans>
-          </EmptyDescription>
         </EmptyHeader>
+        {emptyAction ? (
+          <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+            {emptyAction}
+          </EmptyContent>
+        ) : null}
       </Empty>
     );
   }

@@ -29,6 +29,19 @@ import {
   currentAppIcon,
   loadAppIcon,
 } from "../system/app-icon.js";
+import type { DesktopThemeTarget } from "../system/appearance.js";
+import {
+  abandonPendingAppearance,
+  appWindowUsesDarkColors,
+  bindPendingAppearanceSender,
+  clearAppearanceForSender,
+  commitPendingAppearance,
+  isSetupAppearanceForced,
+  pendingAppearanceSave,
+  preparePendingAppearance,
+  registerDesktopAppearance,
+  systemUsesDarkColors,
+} from "../system/appearance.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { LAUNCH_CHECK_DELAY_MS } from "../updates/auto-update.js";
 import type { AppDocumentState } from "./app-document-state.js";
@@ -43,6 +56,7 @@ import {
   isRendererAssetMiss,
 } from "./renderer-assets.js";
 import { installRendererRecovery } from "./renderer-recovery.js";
+import { SSO_BROWSER_ARGUMENT, ssoBrowserSupported } from "./sso-browser-support.js";
 import {
   mcpOAuthPartition,
   mcpOAuthPopupServerId,
@@ -58,6 +72,7 @@ import {
   parseSavedBackground,
   parseSavedWindowBounds,
   restorableWindowBounds,
+  serverSavedBackground,
   systemWindowBackground,
   warmWindowTtlMs,
 } from "./window-options.js";
@@ -101,6 +116,60 @@ export async function startAppIcon(userDataDir: string) {
       reportDesktopError(error, "desktop.ipc"),
     ),
   );
+}
+const windowThemeColors = new WeakMap<
+  Pick<BrowserWindow, "setBackgroundColor">,
+  { color: string; darkMode: boolean; forcedBySetup: boolean }
+>();
+
+/** Recompute the live window's background after setup releases forced dark chrome. */
+export function refreshAppWindowBackground(theme?: DesktopThemeTarget) {
+  const win = desktop.mainWindow;
+  const url = win ? appWindowTargets.get(win) : undefined;
+  if (
+    !win ||
+    win.isDestroyed() ||
+    url === undefined ||
+    typeof win.setBackgroundColor !== "function"
+  ) {
+    return;
+  }
+  const targetOrigin = safeOrigin(url);
+  const darkMode = appWindowUsesDarkColors(theme);
+  const live = windowThemeColors.get(win);
+  if (live && (!live.forcedBySetup || live.darkMode === darkMode)) {
+    win.setBackgroundColor(live.color);
+    if (!isSetupAppearanceForced() && desktop.replacedAppWindow === null) {
+      saveWindowBackground(live.color, targetOrigin, theme);
+    }
+    return;
+  }
+  windowThemeColors.delete(win);
+  win.setBackgroundColor(
+    appWindowBackground(serverSavedBackground(lastPaintedBackground(), targetOrigin), darkMode),
+  );
+}
+
+/** Before any window opens, sync native frame theme and listen for renderer updates. */
+export async function startAppAppearance(userDataDir: string) {
+  await registerDesktopAppearance(userDataDir, nativeTheme, (error) =>
+    reportDesktopError(error, "desktop.startup"),
+  );
+}
+
+/** Promote the active pending window's appearance once an open or server switch commits. */
+export function commitAppAppearance() {
+  return commitPendingAppearance(nativeTheme);
+}
+
+/** Restore appearance to the surviving window after an open or switch fails. */
+export function abandonAppAppearance(survivingSender: unknown | null) {
+  abandonPendingAppearance(survivingSender, nativeTheme);
+}
+
+/** In-flight appearance persistence promise to flush before quit, or null when idle. */
+export function pendingAppAppearanceSave() {
+  return pendingAppearanceSave();
 }
 /** The icon the person picked, else the development icon for unpackaged launches. */
 export function windowIcon() {
@@ -152,6 +221,23 @@ export async function resolveSessionForTarget(targetUrl: string) {
     } catch {
       // Continue with a storage probe when the profile looks pre-partition.
     }
+    let isolated: Session | undefined;
+    if (cookiesChecked) {
+      try {
+        isolated = session.fromPartition(partition);
+        const isolatedCookies = await isolated.cookies.get({ url: origin });
+        if (isolatedCookies.length > 0) {
+          try {
+            await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
+          } catch {
+            // Best-effort cache; the next launch can re-check if writing fails.
+          }
+          return { partition, value: isolated };
+        }
+      } catch {
+        // Fall through to the default-session probe when the partition cannot be read.
+      }
+    }
     if (defaultSessionProfileExists()) {
       const originData = await defaultSessionHasOriginData(origin);
       if (originData === "present") {
@@ -163,13 +249,13 @@ export async function resolveSessionForTarget(targetUrl: string) {
         return { partition: null, value: session.defaultSession };
       }
       if (originData === "unknown") {
-        // The probe did not read the default profile. Keep an isolated partition
-        // that already has this origin's cookies; otherwise stay on the default
-        // session without recording a legacy flag.
-        const isolated = session.fromPartition(partition);
+        // The probe did not read the default profile. Re-check the isolated
+        // partition in case cookies arrived while the probe was in flight;
+        // otherwise stay on the default session without recording a legacy flag.
+        const candidate = isolated ?? session.fromPartition(partition);
         try {
-          const cookies = await isolated.cookies.get({ url: origin });
-          if (cookies.length > 0) return { partition, value: isolated };
+          const cookies = await candidate.cookies.get({ url: origin });
+          if (cookies.length > 0) return { partition, value: candidate };
         } catch {
           // The partition's cookies could not be read; its session is undetermined.
         }
@@ -240,9 +326,11 @@ async function defaultSessionHasOriginData(
     if (probe.isDestroyed()) return "unknown";
     const loadedUrl = probe.webContents.getURL?.();
     if (loadedUrl && safeOrigin(loadedUrl) !== origin) return "unknown";
+    // Only persistent storage can belong to a pre-partition install; sessionStorage
+    // is per-window, so anything there was written by this probe's own navigation.
     const hasData = await withAbort(
       probe.webContents.executeJavaScript(`(async () => {
-      if (localStorage.length > 0 || sessionStorage.length > 0) return true;
+      if (localStorage.length > 0) return true;
       if (typeof indexedDB !== "undefined" && indexedDB.databases) {
         try {
           const databases = await indexedDB.databases();
@@ -290,6 +378,39 @@ function saveBackground(saved: SavedBackground) {
   } catch (error) {
     reportDesktopError(error, "desktop.startup");
   }
+}
+
+function saveWindowBackground(
+  color: string,
+  targetOrigin: string | null,
+  theme?: DesktopThemeTarget,
+) {
+  saveBackground({
+    color,
+    systemUsesDarkColors: systemUsesDarkColors(theme),
+    ...(targetOrigin === null ? {} : { origin: targetOrigin }),
+  });
+}
+
+/** Update live window background immediately, persisting only when setup is not forcing dark mode. */
+export function applyWindowThemeColor(
+  win: Pick<BrowserWindow, "setBackgroundColor">,
+  color: string | null | undefined,
+  persist: () => boolean,
+  targetOrigin: string | null,
+  theme: DesktopThemeTarget = nativeTheme,
+): void {
+  const background = paintedBackground(color);
+  if (background === null) return;
+  win.setBackgroundColor(background);
+  const forcedBySetup = isSetupAppearanceForced();
+  windowThemeColors.set(win, {
+    color: background,
+    darkMode: forcedBySetup || appWindowUsesDarkColors(theme),
+    forcedBySetup,
+  });
+  if (!persist() || forcedBySetup) return;
+  saveWindowBackground(background, targetOrigin, theme);
 }
 const SAVE_BOUNDS_DELAY_MS = 500;
 function windowBoundsFile() {
@@ -352,9 +473,19 @@ export function createWindow(
   // A window being replaced may have moved within the save delay; record it so this one opens there.
   if (desktop.mainWindow && !desktop.mainWindow.isDestroyed()) saveWindowBounds(desktop.mainWindow);
   const saved = savedWindowBounds();
+  const targetOrigin = safeOrigin(url);
+  preparePendingAppearance(url, nativeTheme);
+  // What the preload offers depends on where the app runs, so main says so when it starts the window.
+  const additionalArguments = [
+    ...(pageAppsSupported() ? [PAGE_APPS_ARGUMENT] : []),
+    ...(ssoBrowserSupported() ? [SSO_BROWSER_ARGUMENT] : []),
+  ];
   const win = new BrowserWindow({
     ...browserWindowOptions(process.platform, screen.getPrimaryDisplay().workAreaSize),
-    backgroundColor: appWindowBackground(lastPaintedBackground(), nativeTheme.shouldUseDarkColors),
+    backgroundColor: appWindowBackground(
+      serverSavedBackground(lastPaintedBackground(), targetOrigin),
+      appWindowUsesDarkColors(nativeTheme),
+    ),
     ...(saved === null
       ? {}
       : {
@@ -375,17 +506,21 @@ export function createWindow(
       // seen them run a few times, so the launch right after an update is fast too.
       v8CacheOptions: "bypassHeatCheck",
       ...(partition === null ? {} : { partition }),
-      ...(pageAppsSupported() ? { additionalArguments: [PAGE_APPS_ARGUMENT] } : {}),
+      ...(additionalArguments.length > 0 ? { additionalArguments } : {}),
     },
   });
   if (saved?.maximized === true && !saved.fullScreen) win.maximize();
+  const contents = win.webContents;
+  bindPendingAppearanceSender(contents);
   // The page names its background in its theme-color meta tag, including an appearance picked
   // in settings; the window keeps it for resizes and opens in it next time.
-  win.webContents.on("did-change-theme-color", (_event, color) => {
-    const background = paintedBackground(color);
-    if (background === null) return;
-    win.setBackgroundColor(background);
-    saveBackground({ color: background, systemUsesDarkColors: nativeTheme.shouldUseDarkColors });
+  contents.on("did-change-theme-color", (_event, color) => {
+    applyWindowThemeColor(
+      win,
+      color,
+      () => desktop.mainWindow === win && desktop.replacedAppWindow === null,
+      targetOrigin,
+    );
   });
   win.on("unresponsive", () =>
     reportDesktopError(new Error("Renderer unresponsive"), "desktop.unresponsive"),
@@ -393,7 +528,6 @@ export function createWindow(
   desktop.mainWindow = win;
   appWindowTargets.set(win, url);
   rememberWindowBounds(win);
-  const targetOrigin = safeOrigin(url);
   // Intentional OAuth flows open the provider's authorize page via a named
   // window; give those and same-origin popups a normal frame. Everything else
   // opens in the system browser so a connected server cannot navigate us away.
@@ -509,7 +643,9 @@ export function createWindow(
   });
   win.once("closed", () => {
     clearTimeout(desktop.warmWindowTimer);
+    windowThemeColors.delete(win);
     if (desktop.mainWindow === win) desktop.mainWindow = null;
+    clearAppearanceForSender(contents, nativeTheme);
   });
   markOnce("rk:main:window-created");
   if (win.isVisible()) markOnce("rk:main:window-shown");
@@ -569,7 +705,7 @@ export async function probeDocument(url: string): Promise<ServerUnavailable | nu
  * failures, renderer crashes during load, HTTP 4xx/5xx main-frame responses, and
  * shells that never mount application content.
  */
-function loadAppUrl(
+export function loadAppUrl(
   win: BrowserWindow,
   url: string,
   waitForMount = true,
@@ -585,69 +721,77 @@ function loadAppUrl(
   });
 
   return new Promise<AppDocumentState>((resolve, reject) => {
-    let settled = false;
+    let loadSettled = false;
+    let done = false;
+    const finish = (outcome: { state: AppDocumentState } | { error: Error }) => {
+      if (done) return;
+      done = true;
+      loadSettled = true;
+      contents.removeListener("did-fail-load", onFail);
+      contents.removeListener("render-process-gone", onGone);
+      targetSession.webRequest.onCompleted(null);
+      if ("error" in outcome) reject(outcome.error);
+      else resolve(outcome.state);
+    };
     const settle = (error?: Error) => {
-      if (settled) return;
-      settled = true;
+      if (loadSettled || done) return;
+      loadSettled = true;
       contents.removeListener("did-fail-load", onFail);
       // Keep render-process-gone until document readiness finishes so a crash
       // during mount still fails the switch.
       targetSession.webRequest.onCompleted(null);
       if (error) {
-        contents.removeListener("render-process-gone", onGone);
-        reject(error);
+        finish({ error });
         return;
       }
       if (mainStatus !== undefined && mainStatus >= 400) {
-        contents.removeListener("render-process-gone", onGone);
-        reject(
-          withDetail(
+        finish({
+          error: withDetail(
             new ServerUnavailable(`The server answered with HTTP ${mainStatus}.`),
             t("The server answered with HTTP {status}.", { status: mainStatus }),
           ),
-        );
+        });
         return;
       }
       if (!waitForMount) {
-        contents.removeListener("render-process-gone", onGone);
         if (contents.isDestroyed()) {
-          reject(
-            withDetail(
+          finish({
+            error: withDetail(
               new Error("The window closed before the app loaded."),
               t("The window closed before the app loaded."),
             ),
-          );
+          });
           return;
         }
         if (contents.isCrashed()) {
-          reject(
-            withDetail(
+          finish({
+            error: withDetail(
               new Error("Renderer stopped after load."),
               t("Renderer stopped after load."),
             ),
-          );
+          });
           return;
         }
-        resolve("ready");
+        finish({ state: "ready" });
         return;
       }
       void waitForMountedAppDocument(contents, APP_MOUNT_TIMEOUT_MS)
         .then((state) => {
-          contents.removeListener("render-process-gone", onGone);
           if (contents.isCrashed()) {
-            reject(
-              withDetail(
+            finish({
+              error: withDetail(
                 new Error("Renderer stopped after load."),
                 t("Renderer stopped after load."),
               ),
-            );
+            });
             return;
           }
-          resolve(state);
+          finish({ state });
         })
         .catch((inspectError: unknown) => {
-          contents.removeListener("render-process-gone", onGone);
-          reject(inspectError instanceof Error ? inspectError : new Error(String(inspectError)));
+          finish({
+            error: inspectError instanceof Error ? inspectError : new Error(String(inspectError)),
+          });
         });
     };
 
@@ -666,12 +810,12 @@ function loadAppUrl(
       );
     };
     const onGone = (_event: Electron.Event, details: Electron.RenderProcessGoneDetails) => {
-      settle(
-        withDetail(
+      finish({
+        error: withDetail(
           new Error(`Renderer stopped (${details.reason}).`),
           t("Renderer stopped ({reason}).", { reason: details.reason }),
         ),
-      );
+      });
     };
 
     contents.on("did-fail-load", onFail);

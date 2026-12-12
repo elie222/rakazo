@@ -323,9 +323,57 @@ async function markStuckNoticeDelivered(
   run: StuckCandidate,
 ) {
   await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
-  await tx.event.update({
+  const payload = deliveredNotice(run);
+  const updated = await tx.event.updateMany({
     where: { id: eventId },
-    data: { payload: deliveredNotice(run) },
+    data: { payload },
+  });
+  if (updated.count > 0) return;
+  // A slower push can finish after another sweep expired and deleted its pending claim,
+  // or after the chat was cleared / run moved on. Only record delivery if the run is still
+  // in the same stuck episode.
+  const current = await tx.run.findUnique({
+    where: { id: run.id },
+    select: { status: true, updatedAt: true },
+  });
+  if (
+    !current ||
+    current.status !== run.status ||
+    current.updatedAt.getTime() !== run.updatedAt.getTime()
+  ) {
+    return;
+  }
+  const existing = await tx.event.findMany({
+    where: {
+      runId: run.id,
+      type: "thread.meta",
+      payload: { path: ["notice"], equals: STUCK_WORK_NOTICE },
+    },
+    select: { payload: true },
+  });
+  if (existing.some((notice) => noticeIsDelivered(notice.payload, run.updatedAt))) return;
+  await tx.event.deleteMany({
+    where: {
+      runId: run.id,
+      type: "thread.meta",
+      AND: [
+        { payload: { path: ["notice"], equals: STUCK_WORK_NOTICE } },
+        { payload: { path: ["updatedAt"], equals: run.updatedAt.toISOString() } },
+        { payload: { path: ["state"], equals: "pending" } },
+      ],
+    },
+  });
+  await appendEventInTransaction(tx, {
+    spaceId: run.spaceId,
+    threadId: run.threadId,
+    botId: run.botId,
+    type: "thread.meta",
+    runId: run.id,
+    payload: {
+      notice: STUCK_WORK_NOTICE,
+      updatedAt: run.updatedAt.toISOString(),
+      state: "delivered",
+    },
   });
 }
 

@@ -10,6 +10,7 @@ import {
 
 const stepsBlock: MessageBlock = { kind: "steps", steps: [{ label: "Shell", count: 2 }] };
 const stepsNoDuration: MessageBlock = { kind: "steps", steps: [{ label: "Shell", count: 2 }] };
+const thinkingBlock: MessageBlock = { kind: "thinking", text: "Comparing the two guides." };
 const textBlock: MessageBlock = { kind: "text", text: "Here you go." };
 const liveActivity: MessageBlock = { kind: "progress", text: "Using shell", activity: true };
 const narration: MessageBlock = { kind: "progress", text: "Let me check that." };
@@ -22,9 +23,11 @@ describe("tool step count", () => {
 });
 
 describe("tool card render decisions", () => {
-  it("renders only steps blocks, and only when the preference is on", () => {
+  it("renders only steps and thinking blocks, and only when the preference is on", () => {
     expect(shouldRenderToolCard(stepsBlock, true)).toBe(true);
     expect(shouldRenderToolCard(stepsBlock, false)).toBe(false);
+    expect(shouldRenderToolCard(thinkingBlock, true)).toBe(true);
+    expect(shouldRenderToolCard(thinkingBlock, false)).toBe(false);
     expect(shouldRenderToolCard(textBlock, true)).toBe(false);
     expect(shouldRenderToolCard(liveActivity, true)).toBe(false);
   });
@@ -48,8 +51,10 @@ describe("tool card render decisions", () => {
 });
 
 describe("tool-only narration", () => {
-  it("is true for a live run that has only called tools, and for a steps-only message", () => {
+  it("is true for a live run that has only called tools or thought, and for a steps-only message", () => {
     expect(isToolOnlyNarration([liveActivity, stepsBlock], true)).toBe(true);
+    expect(isToolOnlyNarration([thinkingBlock, stepsBlock], true)).toBe(true);
+    expect(isToolOnlyNarration([thinkingBlock], true)).toBe(true);
     expect(isToolOnlyNarration([stepsBlock], true)).toBe(true);
     expect(isToolOnlyNarration([stepsBlock, stepsNoDuration], true)).toBe(true);
   });

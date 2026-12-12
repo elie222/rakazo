@@ -30,6 +30,9 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     get: () => ipcRenderer.invoke("desktop.appIcon.get"),
     set: (icon) => ipcRenderer.invoke("desktop.appIcon.set", icon),
   },
+  appearance: {
+    set: (preference) => ipcRenderer.invoke("desktop.appearance.set", preference),
+  },
   badge: {
     set: (count) => ipcRenderer.invoke("desktop.badge.set", count),
   },
@@ -147,6 +150,23 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
       return () => ipcRenderer.off("desktop.oauth.callback", handler);
     },
   },
+  // Main starts the window with this argument where the OS hands rakazo:// links back to this app.
+  ...(process.argv.includes("--rakazo-sso-browser")
+    ? {
+        sso: {
+          prepare: () => ipcRenderer.invoke("desktop.sso.prepare"),
+          open: (authorizationUrl, nonce) =>
+            ipcRenderer.invoke("desktop.sso.open", authorizationUrl, nonce),
+          cancel: (nonce) => ipcRenderer.invoke("desktop.sso.cancel", nonce),
+          onComplete: (listener) => {
+            // The IpcRendererEvent stays in the preload: the renderer only sees the result.
+            const handler = (_event, result) => listener(result);
+            ipcRenderer.on("desktop.sso.complete", handler);
+            return () => ipcRenderer.off("desktop.sso.complete", handler);
+          },
+        },
+      }
+    : {}),
   mcpBrowser: {
     clear: (serverId) => ipcRenderer.invoke("desktop.mcpBrowser.clear", serverId),
     onOAuthCallback: (listener) => {

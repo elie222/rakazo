@@ -48,20 +48,30 @@ export function HeaderAddButtonFallback({ label, disabled, onPress }: ScreenHead
   );
 }
 
-/** Header pin button fallback for Android and pre-iOS 26. */
-export function HeaderPinButtonFallback({
-  label,
-  symbol,
-  disabled,
-  onPress,
-}: ScreenHeaderIconActionProps) {
+/** Header overflow menu fallback for Android and pre-iOS 26. */
+export function HeaderMoreMenuFallback({ label, items, onSelect }: ScreenHeaderMenuProps) {
+  const appearance = useResolvedAppearance();
   return (
-    <GlassIconButton
-      accessibilityLabel={label}
-      android="pin-outline"
-      disabled={disabled}
-      ios={symbol}
-      onPress={onPress}
-    />
+    <MenuView
+      actions={items.map((item) => ({
+        id: item.id,
+        title: item.label,
+        ...(item.selected !== undefined
+          ? { state: item.selected ? ("on" as const) : ("off" as const) }
+          : {}),
+        ...(item.destructive ? { attributes: { destructive: true } } : {}),
+      }))}
+      colorScheme={appearance}
+      onPressAction={({ nativeEvent }) => onSelect(nativeEvent.event)}
+      title={label}
+    >
+      <View
+        accessibilityLabel={label}
+        accessibilityRole="button"
+        style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+      >
+        <NativeSymbol ios="ellipsis.circle" android="ellipsis-horizontal" size={20} />
+      </View>
+    </MenuView>
   );
 }

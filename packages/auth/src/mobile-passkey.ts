@@ -1,7 +1,8 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { BetterAuthPlugin } from "better-auth";
-import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
+import { createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
+import { CODE_EXPIRES_MS, challengeOf, consumeSignInCode } from "./sign-in-code.js";
 
 /** Stored hashed (see `verification.storeIdentifier`), so the table never holds a usable code. */
 export const MOBILE_PASSKEY_CODE_PREFIX = "mobile-passkey-";
@@ -9,27 +10,12 @@ export const MOBILE_PASSKEY_CODE_PREFIX = "mobile-passkey-";
 /** Browser passkey sign-in page for mobile clients connecting to unassociated custom servers. */
 export const MOBILE_PASSKEY_SIGN_IN_PATH = "/api/auth/mobile-passkey";
 
-const CODE_EXPIRES_MS = 5 * 60_000;
 const CHALLENGE_HEADER = "x-mobile-passkey-challenge";
 const CODE_HEADER = "x-mobile-passkey-code";
 const CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const MOBILE_CALLBACK_URL = "rakazo://sign-in";
 const CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'";
-
-const challengeOf = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
-
-function sameChallenge(stored: string, candidate: string): boolean {
-  const left = Buffer.from(stored);
-  const right = Buffer.from(candidate);
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
-const invalidCode = () =>
-  new APIError("BAD_REQUEST", {
-    message: "This sign-in has expired. Sign in again.",
-    code: "INVALID_SIGN_IN_CODE",
-  });
 
 const MOBILE_PASSKEY_HTML = `<!doctype html>
 <html lang="en">
@@ -273,19 +259,7 @@ export function mobilePasskeySignIn(webOrigin: string): BetterAuthPlugin {
         "/mobile-passkey/exchange",
         { method: "POST" },
         async (ctx) => {
-          const { code, verifier } = (ctx.body ?? {}) as { code?: unknown; verifier?: unknown };
-          if (typeof code !== "string" || typeof verifier !== "string" || !code || !verifier)
-            throw invalidCode();
-          // Consuming is atomic, so a code works once, and a wrong verifier spends it too.
-          const stored = await ctx.context.internalAdapter.consumeVerificationValue(
-            `${MOBILE_PASSKEY_CODE_PREFIX}${code}`,
-          );
-          if (!stored) throw invalidCode();
-          const { challenge, token } = JSON.parse(stored.value) as {
-            challenge: string;
-            token: string;
-          };
-          if (!sameChallenge(challenge, challengeOf(verifier))) throw invalidCode();
+          const token = await consumeSignInCode(ctx, MOBILE_PASSKEY_CODE_PREFIX, "token");
           return ctx.json({
             token: await symmetricDecrypt({ key: ctx.context.secretConfig, data: token }),
           });

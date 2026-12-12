@@ -24,6 +24,8 @@ export type PinnedThreadWindow = {
   newerCursor: number | null;
   coveredThroughSeq?: number;
   probeSeq?: number;
+  /** Monotonic jump occurrence so re-jumping to the same message gets a fresh row layout. */
+  jumpId?: number;
 };
 
 /** The chat screen's state that places it on a pinned page or on the live thread. */
@@ -31,6 +33,7 @@ export type ThreadWindow = {
   pinnedAroundRef: RefObject<PinnedThreadWindow | null>;
   jumpScrollTarget: RefObject<string | null>;
   jumpAnchor: RefObject<ThreadJumpAnchor>;
+  jumpGeneration?: RefObject<number>;
   joinPinnedAfterLayout: RefObject<number | null>;
   expandedHistoryThread: RefObject<string | null>;
   scrollBehavior: RefObject<ThreadScrollBehavior>;
@@ -40,7 +43,6 @@ export type ThreadWindow = {
 };
 
 export type ThreadJump = ThreadWindow & {
-  historyEpoch: RefObject<number>;
   jumpGeneration: RefObject<number>;
   activeBotId: RefObject<string | undefined>;
   activeGroupId: RefObject<string | undefined>;
@@ -49,11 +51,14 @@ export type ThreadJump = ThreadWindow & {
   snapshotOrigin: RefObject<SavedChatsScope | null>;
   setExpandedPeerMarkers: Dispatch<SetStateAction<ReadonlySet<string>>>;
   setShowingSaved: (showing: boolean) => void;
+  /** Shows the saved copy on disk when a jump fails on an otherwise blank chat. */
+  showSavedFallback?: (scope: SavedChatsScope) => void;
 };
 
 /** Leaves a pinned page for the live thread, which mounts at the latest message. */
 export function showLatestThread(thread: ThreadWindow) {
   const pinned = thread.pinnedAroundRef.current;
+  if (thread.jumpGeneration) thread.jumpGeneration.current += 1;
   thread.pinnedAroundRef.current = null;
   thread.joinPinnedAfterLayout.current = null;
   thread.jumpScrollTarget.current = null;
@@ -72,28 +77,57 @@ export async function applyThreadMessageJump(
   target: { botId?: string; groupId?: string; messageId: string },
 ) {
   const threadTarget = target.groupId ? { groupId: target.groupId } : { botId: target.botId! };
-  const epoch = jump.historyEpoch.current;
   jump.jumpGeneration.current += 1;
   const jumpId = jump.jumpGeneration.current;
-  const scope = await liveSavedChatsScope();
-  if (!scope || !isVerifiedScopeCurrent(scope)) return;
-  const [snap, page] = await Promise.all([
+  const isCurrent = () =>
+    jumpId === jump.jumpGeneration.current &&
+    (!target.groupId || jump.activeGroupId.current === target.groupId) &&
+    (!target.botId || jump.activeBotId.current === target.botId);
+  let scope: SavedChatsScope | null;
+  try {
+    scope = await liveSavedChatsScope();
+  } catch (err) {
+    if (!isCurrent()) return;
+    jump.jumpAnchor.current.release();
+    throw err;
+  }
+  if (!isCurrent()) return;
+  if (!scope || !isVerifiedScopeCurrent(scope)) {
+    jump.jumpAnchor.current.release();
+    return;
+  }
+  const [snapResult, pageResult] = await Promise.allSettled([
     rpc("threads/get", threadTarget),
     rpc("threads/messages", {
       ...threadTarget,
       around: { messageId: target.messageId },
     }),
   ]);
-  // The epoch check drops a jump that raced a conversation clear (or a bot switch); the
-  // generation check drops an older same-thread jump that finished after a newer one.
-  if (
-    epoch !== jump.historyEpoch.current ||
-    jumpId !== jump.jumpGeneration.current ||
-    !isVerifiedScopeCurrent(scope)
-  )
-    return;
-  if (target.groupId && jump.activeGroupId.current !== target.groupId) return;
-  if (target.botId && jump.activeBotId.current !== target.botId) return;
+  // The generation check drops a jump superseded by a newer tap, a thread-only open, a clear,
+  // or a chat switch — including failures, so stale errors never overwrite a newer jump.
+  if (!isCurrent() || !isVerifiedScopeCurrent(scope)) return;
+  if (snapResult.status === "rejected" || pageResult.status === "rejected") {
+    jump.jumpAnchor.current.release();
+    if (snapResult.status === "fulfilled") {
+      jump.expandedHistoryThread.current = null;
+      jump.pinnedAroundRef.current = null;
+      jump.jumpScrollTarget.current = null;
+      jump.newerLoadFailed.current = false;
+      jump.joinPinnedAfterLayout.current = null;
+      jump.setThreadScrollState(jump.scrollBehavior.current.state());
+      jump.snapshotOrigin.current = scope;
+      jump.commitSnap(snapResult.value);
+      jump.setShowingSaved(false);
+      throw pageResult.status === "rejected"
+        ? pageResult.reason
+        : new Error("Could not open message");
+    }
+    if (!jump.pinnedAroundRef.current) jump.jumpScrollTarget.current = null;
+    jump.showSavedFallback?.(scope);
+    throw pageResult.status === "rejected" ? pageResult.reason : snapResult.reason;
+  }
+  const snap = snapResult.value;
+  const page = pageResult.value;
   // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
   const transcript = foldPeerReplies(page.messages, { includePeerReceipts: true });
   const receiptId = jumpTargetId(transcript, target.messageId);
@@ -107,6 +141,7 @@ export async function applyThreadMessageJump(
         messageId,
         threadId: page.threadId,
         newerCursor: opened.newerCursor,
+        jumpId,
       }
     : null;
   jump.jumpAnchor.current.begin(targetInPage ? messageId : null);

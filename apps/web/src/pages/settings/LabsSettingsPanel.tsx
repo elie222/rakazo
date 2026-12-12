@@ -29,7 +29,10 @@ export function LabsSettingsPanel({
       title: t`Calendar`,
       description: t`A unified calendar of dated records, routines, and meetings`,
     },
-    board: { title: t`Board`, description: t`A kanban board of tickets your bots can work on` },
+    board: {
+      title: t`Tasks`,
+      description: t`A shared task list and kanban board your bots can work on`,
+    },
     collections: {
       title: t`CRM`,
       description: t`Track contacts, deals, projects, and custom lists your bots keep up to date`,

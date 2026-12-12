@@ -264,6 +264,7 @@ export function ShellDialogs({
           <Suspense fallback={null}>
             <CreateBotDialog
               avatarSet={me?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
+              bots={bots}
               spaces={spaces}
               currentSpaceId={shellSpaceId ?? me?.spaceId ?? null}
               onCancel={() => setCreateBotOpen(false)}
