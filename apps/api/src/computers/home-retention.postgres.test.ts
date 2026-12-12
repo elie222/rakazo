@@ -446,12 +446,48 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     }
   });
 
+  const expireRecipientLease = () =>
+    system.lease.update({
+      where: { key: `home-deletion-recipient:${id}` },
+      data: { expiresAt: new Date(0) },
+    });
+
+  it("does not dispatch after losing the recipient lease during the owner read", async () => {
+    const read = prisma.user.findUnique;
+    const lookup = vi.spyOn(prisma.user, "findUnique").mockImplementationOnce((async (
+      args: Parameters<typeof read>[0],
+    ) => {
+      const owner = await read(args);
+      await expireRecipientLease();
+      return owner;
+    }) as never);
+    try {
+      await sweep();
+      expect(errors).toEqual([expect.any(LeaseLostError)]);
+      expect(sent()).toHaveLength(0);
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
+  it("keeps the retry delay when the provider refuses after lease expiry", async () => {
+    const refused = new EmailRecipientRejectedError("Recipient refused");
+    vi.spyOn(email, "send").mockImplementationOnce(async () => {
+      await expireRecipientLease();
+      throw refused;
+    });
+    await sweep();
+    await sweep();
+    expect(sent()).toHaveLength(0);
+    expect(errors).toEqual([refused]);
+    await advanceRetryByOneDay();
+    await sweep();
+    expect(sent()).toHaveLength(1);
+  });
+
   it("leaves a warning pending if the recipient lease expires during delivery", async () => {
     vi.spyOn(email, "send").mockImplementationOnce(async () => {
-      await system.lease.update({
-        where: { key: `home-deletion-recipient:${id}` },
-        data: { expiresAt: new Date(0) },
-      });
+      await expireRecipientLease();
     });
     await sweep();
     expect(

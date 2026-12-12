@@ -244,8 +244,8 @@ export function deletionDates(sentAt: Date) {
 /**
  * Emails the organization's first owner, the one who can pay, once for all its computers still
  * due for the same reason. One process emails an organization at a time; another skips it until
- * the next sweep. A crash after sending and before recording it sends again once the lease
- * lapses, so nothing is deleted unwarned.
+ * the next sweep. An interrupted send can be retried after its claim expires, and never
+ * starts the deletion countdown.
  */
 async function warn(deps: HomeRetentionDeps, group: Warning) {
   const { prisma } = deps;
@@ -307,15 +307,12 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
         `home-deletion-recipient:${owner.userId}`,
         { ttlMs: LEASE_MS, signal: lease.signal },
         async (recipient) => {
+          const ownerWhere = { id: owner.userId, members: { some: ownerRole } };
           const user = await prisma.user.findUnique({
-            where: { id: owner.userId, members: { some: ownerRole } },
-            select: { email: true, name: true, locale: true, homeNoticeRetryAfter: true },
+            where: ownerWhere,
+            select: { email: true, name: true, locale: true },
           });
-          if (
-            !user ||
-            (user.homeNoticeRetryAfter && user.homeNoticeRetryAfter > (await databaseNow(prisma)))
-          )
-            return;
+          if (!user) return;
           const message = await homeDeletionEmail(
             user,
             shown,
@@ -323,21 +320,40 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
             deps.appUrl,
             emailLocale(user.locale),
           );
-          recipient.signal.throwIfAborted();
+          // Reserve the delay before dispatch so a lost lease or process cannot erase it.
+          // Only the matching attempt can clear or extend it when the provider answers.
+          const claim = await underLease(async (tx) => {
+            await assertLeaseHeld(tx, recipient);
+            const now = await databaseNow(tx);
+            const until = addDays(now, 1);
+            const { count } = await tx.user.updateMany({
+              where: {
+                ...ownerWhere,
+                email: user.email,
+                OR: [{ homeNoticeRetryAfter: null }, { homeNoticeRetryAfter: { lte: now } }],
+              },
+              data: { homeNoticeRetryAfter: until },
+            });
+            return count ? until : null;
+          });
+          if (!claim) return;
+          const finish = (homeNoticeRetryAfter: Date | null) =>
+            prisma.user.updateMany({
+              where: { id: owner.userId, email: user.email, homeNoticeRetryAfter: claim },
+              data: { homeNoticeRetryAfter },
+            });
           try {
+            recipient.signal.throwIfAborted();
             await deps.email.send(message);
           } catch (error) {
-            if (error instanceof EmailRecipientRejectedError) {
-              await underLease(async (tx) => {
-                await assertLeaseHeld(tx, recipient);
-                await tx.user.updateMany({
-                  where: { id: owner.userId, email: user.email },
-                  data: { homeNoticeRetryAfter: addDays(await databaseNow(tx), 1) },
-                });
-              });
-            }
+            await finish(
+              error instanceof EmailRecipientRejectedError
+                ? addDays(await databaseNow(prisma), 1)
+                : null,
+            );
             throw error;
           }
+          if (!(await finish(null)).count) return;
           await underLease(async (tx) => {
             await assertLeaseHeld(tx, recipient);
             recipient.signal.throwIfAborted();
