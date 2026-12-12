@@ -64,10 +64,25 @@ function stripTrailingDots(value: string): string {
   return end === value.length ? value : value.slice(0, end);
 }
 
+function isValidCatalogDomain(domain: string): boolean {
+  const labels = domain.split(".");
+  return (
+    labels.length >= 2 &&
+    labels.every(
+      (label) =>
+        label.length > 0 &&
+        label.length <= 63 &&
+        /^[a-z0-9-]+$/.test(label) &&
+        !label.startsWith("-") &&
+        !label.endsWith("-"),
+    )
+  );
+}
+
 /** True when `source` is hosted on `domain` or one of its subdomains, so the app author controls it. */
 export function isFirstPartyCatalogHost(source: string, domain: string): boolean {
   const normalizedDomain = stripTrailingDots(domain.trim().toLowerCase());
-  if (!normalizedDomain.includes(".")) return false;
+  if (!isValidCatalogDomain(normalizedDomain)) return false;
   let hostname: string;
   try {
     const url = new URL(source);

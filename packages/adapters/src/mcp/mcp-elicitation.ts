@@ -24,7 +24,7 @@ import {
 import { isRecord } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { MCP_APP_CLIENT_CAPABILITIES } from "./mcp-app.js";
-import { createMcpClient } from "./mcp-output-schema.js";
+import { mcpRequestDecoration } from "./mcp-request-protocol.js";
 
 /** Form mode only: a server never sends this client to a URL. */
 export const MCP_ELICITATION_CAPABILITIES: ClientCapabilities = { elicitation: { form: {} } };
@@ -399,18 +399,6 @@ export interface McpCallAsker {
  * signal end it long before. */
 const NO_SDK_TIMEOUT_MS = 2_147_483_647;
 
-/** The `_meta` key a server reads a request's client capabilities from. */
-const CLIENT_CAPABILITIES_META = "io.modelcontextprotocol/clientCapabilities";
-
-/**
- * The `_meta` that repeats, on a request, the capabilities this client declared when it
- * connected. Servers that judge each request on its own (as stateless ones do) only offer
- * what needs a question, or ask it, when the request itself says the client takes questions.
- */
-export function mcpRequestMeta(elicitation: boolean): Record<string, unknown> | undefined {
-  return elicitation ? { [CLIENT_CAPABILITIES_META]: mcpClientCapabilities(true) } : undefined;
-}
-
 /**
  * How many times one tool call goes to the server: the first request and the retries carrying
  * answers to its `input_required` results. A server that still wants input after that has the
@@ -463,7 +451,7 @@ export async function callMcpToolAsking(
     clock,
     signal: callSignal,
   });
-  const meta = mcpRequestMeta(router !== undefined);
+  const { meta } = mcpRequestDecoration(router ? mcpClientCapabilities(true) : undefined);
   const request = { name, arguments: args, ...(meta ? { _meta: meta } : {}) };
   try {
     return await askingOwner.run(owner, async () => {
@@ -533,16 +521,6 @@ async function answerInputRequests(
 /** What this client tells every server it can do: show apps, and when asked for, take questions. */
 export function mcpClientCapabilities(elicitation: boolean): ClientCapabilities {
   return { ...MCP_APP_CLIENT_CAPABILITIES, ...(elicitation ? MCP_ELICITATION_CAPABILITIES : {}) };
-}
-
-/** A client for a remote server: it shows apps, and with a router it may be asked questions. */
-export function newRemoteMcpClient(router?: McpElicitationRouter): Client {
-  const client = createMcpClient(
-    { name: "rakazo", version: "0.1.0" },
-    { capabilities: mcpClientCapabilities(router !== undefined) },
-  );
-  router?.install(client);
-  return client;
 }
 
 /** Aborts once every one of `signals` has; never, when there are none. `stop` drops its

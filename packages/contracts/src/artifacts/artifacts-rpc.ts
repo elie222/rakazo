@@ -7,7 +7,7 @@ import {
   ARTIFACT_NAME_MAX_LENGTH,
 } from "../threads/attachments.js";
 import { threadTarget } from "../threads/thread-send.js";
-import { ArtifactSchema, ArtifactVersionSchema, ArtifactWithContentSchema } from "./artifacts.js";
+import { ArtifactSchema, ArtifactWithContentSchema } from "./artifacts.js";
 import {
   BoardSchema,
   CommentTicketInput,
@@ -116,7 +116,7 @@ export const artifactsRpc = {
           nextCursor: z.string().nullable(),
         }),
       ),
-    listVersions: oc.input(z.object({ familyId: Id })).output(z.array(ArtifactVersionSchema)),
+    listVersions: oc.input(z.object({ familyId: Id })).output(z.array(ArtifactSchema)),
     create: oc
       .input(
         threadTarget.and(

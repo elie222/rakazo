@@ -94,7 +94,6 @@
   "apps/desktop/src/main/updates/auto-update.ts:UpdaterEnvironment",
   "apps/desktop/src/main/updates/auto-update.ts:UpdaterFailure",
   "apps/desktop/src/main/updates/linux-update-signature.ts:SignatureFetch",
-  "apps/mobile/components/bots/bot-template-icon.tsx:BOT_TEMPLATES_SYMBOL",
   "apps/mobile/components/inbox/chat-menu-items.ios.tsx:ChatMenuProps",
   "apps/mobile/components/inbox/inbox-activity.tsx:ActivitySwipe",
   "apps/mobile/components/inbox/inbox-styles.ts:COMPACT_INBOX_ROW",

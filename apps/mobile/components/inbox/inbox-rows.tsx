@@ -4,7 +4,7 @@ import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { chatSnoozed, chatWoke, isRunWorking } from "@rakazo/core";
 import { botColors } from "@rakazo/ui-tokens";
 import type { ReactElement, ReactNode } from "react";
-import { createContext, memo, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, memo, useContext, useEffect, useSyncExternalStore } from "react";
 import type { PressableProps } from "react-native";
 import { Platform, Pressable, Text, View } from "react-native";
 import Animated, {
@@ -32,7 +32,7 @@ import { NativeSymbol } from "../native/native-symbol";
 import { DragSafePressable } from "../ui/drag-safe-pressable";
 import { Chevron } from "../ui/row-accessories";
 import type { BotOrganizationUpdate } from "./bot-organize-modal";
-import { ChatTileMenu } from "./chat-tile-menu";
+import { ChatTileMenu, PinnedTileLayout } from "./chat-tile-menu";
 import { createInboxStyles, INBOX_ROW } from "./inbox-styles";
 import { InboxSwipeRow } from "./inbox-swipe-row";
 
@@ -244,103 +244,105 @@ export const PinnedTiles = memo(function PinnedTiles({
   const { i18n, t } = useLingui();
   const styles = useThemedStyles(createInboxStyles);
   const selectedId = useContext(SelectedChatContext);
-  // Three tiles share the row and each avatar fills its tile, up to a cap for wide panes.
-  const [rowWidth, setRowWidth] = useState(0);
-  const tileWidth = rowWidth > 0 ? Math.floor((rowWidth - 16) / 3) : undefined;
-  const avatarSize = tileWidth ? Math.min(PINNED_AVATAR_MAX, tileWidth - 12) : PINNED_AVATAR_MAX;
   return (
-    <View
-      style={styles.pinnedTiles}
-      onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}
-    >
-      {chats.map((chat) => {
-        const target =
-          chat.kind === "bot"
-            ? { kind: chat.kind, chat: chat.bot }
-            : { kind: chat.kind, chat: chat.group };
-        const { id, name, unread } = target.chat;
-        const actions = inboxRowActionList(target.chat);
-        const runAction = (action: InboxRowAction) =>
-          chat.kind === "bot" ? onBotAction(action, chat.bot) : onGroupAction(action, chat.group);
-        const organize =
-          chat.kind === "bot"
-            ? onLongPressBot && (() => onLongPressBot(chat.bot))
-            : onLongPressGroup && (() => onLongPressGroup(chat.group));
-        const sections = sectionsOf(target.chat.spaceId);
-        return (
-          <ChatTileMenu
-            key={`${chat.kind}-${id}`}
-            width={tileWidth}
-            unread={unread}
-            pinned
-            notifyOnFinish={chat.kind === "bot" ? chat.bot.notifyOnFinish : undefined}
-            sectionId={target.chat.sectionId}
-            sections={sections}
-            preview={{
-              title: name,
-              message: target.chat.preview,
-              avatar:
-                chat.kind === "bot" ? (
+    <PinnedTileLayout
+      renderTiles={(tileWidth) => {
+        const avatarSize = tileWidth
+          ? Math.min(PINNED_AVATAR_MAX, tileWidth - 12)
+          : PINNED_AVATAR_MAX;
+        return chats.map((chat) => {
+          const target =
+            chat.kind === "bot"
+              ? { kind: chat.kind, chat: chat.bot }
+              : { kind: chat.kind, chat: chat.group };
+          const { id, name, unread } = target.chat;
+          const actions = inboxRowActionList(target.chat);
+          const runAction = (action: InboxRowAction) =>
+            chat.kind === "bot" ? onBotAction(action, chat.bot) : onGroupAction(action, chat.group);
+          const organize =
+            chat.kind === "bot"
+              ? onLongPressBot && (() => onLongPressBot(chat.bot))
+              : onLongPressGroup && (() => onLongPressGroup(chat.group));
+          const sections = sectionsOf(target.chat.spaceId);
+          return (
+            <ChatTileMenu
+              key={`${chat.kind}-${id}`}
+              unread={unread}
+              pinned
+              notifyOnFinish={chat.kind === "bot" ? chat.bot.notifyOnFinish : undefined}
+              sectionId={target.chat.sectionId}
+              sections={sections}
+              preview={{
+                title: name,
+                message: target.chat.preview,
+                avatar:
+                  chat.kind === "bot" ? (
+                    <BotAvatar
+                      color={chat.bot.color || FALLBACK_COLOR}
+                      avatarSet={chat.bot.avatarSet}
+                      identity={chat.bot.id}
+                      size={32}
+                    />
+                  ) : (
+                    <GroupAvatar members={chat.group.members} size={32} />
+                  ),
+              }}
+              onAction={runAction}
+              onOrganize={(update) => onOrganize(target.kind, target.chat, update)}
+              onEditSection={(mode) => onEditSection(target.kind, target.chat, mode, sections)}
+              onSnooze={onSnooze && ((until) => onSnooze(target.kind, target.chat, until))}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={unread ? [name, t`unread`].join(", ") : name}
+                accessibilityState={{ selected: selectedId === id }}
+                accessibilityActions={actions.map((action) => ({
+                  name: action,
+                  label: i18n._(INBOX_ROW_ACTIONS[action].label),
+                }))}
+                onAccessibilityAction={(event) => {
+                  const action = actions.find((item) => item === event.nativeEvent.actionName);
+                  if (action) runAction(action);
+                }}
+                onPress={() =>
+                  chat.kind === "bot" ? onOpenBot(chat.bot) : onOpenGroup(chat.group)
+                }
+                onLongPress={organize ?? holdForMenu}
+                style={({ pressed }) => [
+                  styles.pinnedTile,
+                  { width: tileWidth ?? "33.33%" },
+                  selectedId === id ? { backgroundColor: native.fillPressed } : null,
+                  pressed && styles.rowPressed,
+                ]}
+              >
+                {chat.kind === "bot" ? (
                   <BotAvatar
                     color={chat.bot.color || FALLBACK_COLOR}
                     avatarSet={chat.bot.avatarSet}
                     identity={chat.bot.id}
-                    size={32}
+                    size={avatarSize}
+                    status={chat.bot.status}
+                    muted={chat.bot.notifyOnFinish === false}
+                    motion="lazy"
                   />
                 ) : (
-                  <GroupAvatar members={chat.group.members} size={32} />
-                ),
-            }}
-            onAction={runAction}
-            onOrganize={(update) => onOrganize(target.kind, target.chat, update)}
-            onEditSection={(mode) => onEditSection(target.kind, target.chat, mode, sections)}
-            onSnooze={onSnooze && ((until) => onSnooze(target.kind, target.chat, until))}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={unread ? [name, t`unread`].join(", ") : name}
-              accessibilityState={{ selected: selectedId === id }}
-              accessibilityActions={actions.map((action) => ({
-                name: action,
-                label: i18n._(INBOX_ROW_ACTIONS[action].label),
-              }))}
-              onAccessibilityAction={(event) => {
-                const action = actions.find((item) => item === event.nativeEvent.actionName);
-                if (action) runAction(action);
-              }}
-              onPress={() => (chat.kind === "bot" ? onOpenBot(chat.bot) : onOpenGroup(chat.group))}
-              onLongPress={organize ?? holdForMenu}
-              style={({ pressed }) => [
-                styles.pinnedTile,
-                { width: tileWidth ?? "33.33%" },
-                selectedId === id ? { backgroundColor: native.fillPressed } : null,
-                pressed && styles.rowPressed,
-              ]}
-            >
-              {chat.kind === "bot" ? (
-                <BotAvatar
-                  color={chat.bot.color || FALLBACK_COLOR}
-                  avatarSet={chat.bot.avatarSet}
-                  identity={chat.bot.id}
-                  size={avatarSize}
-                  status={chat.bot.status}
-                  muted={chat.bot.notifyOnFinish === false}
-                  motion="lazy"
-                />
-              ) : (
-                <GroupAvatar members={chat.group.members} size={avatarSize} />
-              )}
-              <View style={styles.pinnedNameRow}>
-                {unread ? <View accessibilityElementsHidden style={styles.unreadDot} /> : null}
-                <Text style={[styles.pinnedName, unread && styles.pinnedUnread]} numberOfLines={1}>
-                  {name}
-                </Text>
-              </View>
-            </Pressable>
-          </ChatTileMenu>
-        );
-      })}
-    </View>
+                  <GroupAvatar members={chat.group.members} size={avatarSize} />
+                )}
+                <View style={styles.pinnedNameRow}>
+                  {unread ? <View accessibilityElementsHidden style={styles.unreadDot} /> : null}
+                  <Text
+                    style={[styles.pinnedName, unread && styles.pinnedUnread]}
+                    numberOfLines={1}
+                  >
+                    {name}
+                  </Text>
+                </View>
+              </Pressable>
+            </ChatTileMenu>
+          );
+        });
+      }}
+    />
   );
 });
 

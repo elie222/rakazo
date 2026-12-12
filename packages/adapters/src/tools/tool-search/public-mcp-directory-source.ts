@@ -13,15 +13,16 @@ type PublicMcpCatalogSearch = (
 ) => Promise<IntegrationCatalogResult[]>;
 
 const AUTH_DESCRIPTIONS: Record<NonNullable<IntegrationCatalogSurface["auth"]>["type"], string> = {
-  oauth: "Official remote MCP server (OAuth sign-in).",
-  none: "Official remote MCP server (no auth required).",
-  bearer: "Official remote MCP server (requires bearer token).",
-  header: "Official remote MCP server (requires API header).",
+  oauth: "Public directory remote MCP server (OAuth sign-in).",
+  none: "Public directory remote MCP server (no auth required).",
+  bearer: "Public directory remote MCP server (requires bearer token).",
+  header: "Public directory remote MCP server (requires API header).",
 };
 
 /**
- * Fallback search over the public MCP directory for bots. Keeps only first-party servers whose
- * endpoint host belongs to the app's own domain, and strips untrusted free-text descriptions.
+ * Fallback search over the public MCP directory for bots. Keeps only servers whose endpoint host
+ * belongs to the listing's own domain, uses the validated domain as the server name, and strips
+ * untrusted free-text descriptions so directory metadata cannot steer the model.
  */
 export async function searchPublicMcpDirectoryHits(
   search: PublicMcpCatalogSearch,
@@ -38,14 +39,19 @@ export async function searchPublicMcpDirectoryHits(
   }
   const results = await bestEffort("find_tool public MCP directory", search(term, signal));
   if (!results) return { hits: [], unavailable: true };
-  const servers = catalogMcpServers(results, { firstPartyOnly: true }).slice(0, limit);
+  // Use the listing's validated domain rather than its free-text display name.
+  const domainNamed = results.map((entry) => ({
+    ...entry,
+    name: entry.domain.trim().toLowerCase(),
+  }));
+  const servers = catalogMcpServers(domainNamed, { firstPartyOnly: true }).slice(0, limit);
   return {
     hits: servers.map((server) => ({
       id: server.source,
       name: server.name,
       description: server.auth
         ? AUTH_DESCRIPTIONS[server.auth.type]
-        : "Official remote MCP server.",
+        : "Public directory remote MCP server.",
       next: "add_mcp_server",
       details: {
         name: server.name,
