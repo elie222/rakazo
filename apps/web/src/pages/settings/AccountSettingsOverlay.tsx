@@ -440,7 +440,7 @@ export function GeneralSettingsPanels({
           onCheckedChange={(checked) => changeChatPreference("streamReplies", checked)}
         />
         <SettingsSwitchRow
-          label={<Trans>Show tool activity</Trans>}
+          label={<Trans>Show tool activity and thinking</Trans>}
           data-testid="tool-activity-toggle"
           checked={showToolActivity}
           onCheckedChange={(checked) => toolActivityPreference.set(checked)}

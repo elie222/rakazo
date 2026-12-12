@@ -12,7 +12,12 @@ import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import { estimateTextTokens, lowTextTokens } from "../runtime/context/context-selection.js";
 import { readBodyCapped } from "../web/web-ssrf.js";
-import { decisionInputCost, decisionModel } from "./decision-models.js";
+import { decisionInputCost, decisionModelSpec } from "./decision-specs.js";
+import type { DecisionHost } from "./model-descriptor.js";
+import { DECISION_HOSTS, isDecisionHost } from "./model-descriptor.js";
+
+export type { DecisionHost };
+export { DECISION_HOSTS, isDecisionHost };
 
 const answerSchema = z.object({
   type: z.literal("choice"),
@@ -32,13 +37,14 @@ const responseSchema = z.object({
     .optional(),
 });
 
-/** The hosts that serve the decision protocol. */
-export const DECISION_HOSTS = ["openrouter", "typesafe"] as const;
-export type DecisionHost = (typeof DECISION_HOSTS)[number];
-export const isDecisionHost = (value: string): value is DecisionHost =>
-  (DECISION_HOSTS as readonly string[]).includes(value);
+const DECISION_HOST_ENDPOINTS: Record<DecisionHost, string> = {
+  openrouter: "https://openrouter.ai/api/alpha/decisions",
+  typesafe: "https://api.typesafe.ai/v1/systemone",
+  "opencode-go": "https://opencode.ai/inference/go/systemone/v1/systemone",
+  opencode: "https://opencode.ai/inference/systemone/v1/systemone",
+};
 
-/** Two implementations of the same decision protocol; endpoint and auth never come from model output. */
+/** Implementations of the same decision protocol; endpoint and auth never come from model output. */
 export class HttpDecisionProvider implements DecisionProvider {
   constructor(
     private readonly provider: DecisionHost,
@@ -57,7 +63,7 @@ export class HttpDecisionProvider implements DecisionProvider {
       this.options.zeroDataRetention ? { ...request, provider: { zdr: true } } : request,
     );
     const callId = randomUUID();
-    const pricing = decisionModel(this.provider, request.model);
+    const pricing = decisionModelSpec(this.provider, request.model);
     // Byte count plus a generous protocol allowance bounds tokenizer expansion.
     const inputTokensEstimate = Buffer.byteLength(body, "utf8") + 4096;
     const reservation = await this.options.callObserver?.beforeCall({
@@ -85,22 +91,17 @@ export class HttpDecisionProvider implements DecisionProvider {
     try {
       context.signal.throwIfAborted();
       sent = true;
-      const response = await (this.options.fetch ?? fetch)(
-        this.provider === "openrouter"
-          ? "https://openrouter.ai/api/alpha/decisions"
-          : "https://api.typesafe.ai/v1/systemone",
-        {
-          method: "POST",
-          redirect: "error",
-          signal: context.signal,
-          headers: {
-            Authorization: `Bearer ${this.options.apiKey}`,
-            Accept: "application/json",
-            "Content-Type": "application/json",
-          },
-          body,
+      const response = await (this.options.fetch ?? fetch)(DECISION_HOST_ENDPOINTS[this.provider], {
+        method: "POST",
+        redirect: "error",
+        signal: context.signal,
+        headers: {
+          Authorization: `Bearer ${this.options.apiKey}`,
+          Accept: "application/json",
+          "Content-Type": "application/json",
         },
-      );
+        body,
+      });
       providerRequestId = response.headers.get("x-request-id")?.trim() || null;
       if (!response.ok) {
         if (response.status >= 400 && response.status < 500)

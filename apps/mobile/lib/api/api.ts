@@ -111,7 +111,7 @@ export function queueEndpointChange(
   return result;
 }
 /** Keeps a timeout or cancel reason; turns transport and parsing detail into copy. */
-function requestError(error: unknown, signal: AbortSignal): unknown {
+export function requestError(error: unknown, signal: AbortSignal): unknown {
   return signal.aborted ? (signal.reason ?? error) : new Error(errorText(error), { cause: error });
 }
 let serverReachable = true;

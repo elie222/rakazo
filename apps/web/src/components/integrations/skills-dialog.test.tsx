@@ -180,6 +180,7 @@ const noMatchLine = "No skills match your search.";
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.installs.mockResolvedValue(NO_INSTALLS);
+  api.skillDirectorySearch.mockResolvedValue({ results: [] });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   container = document.createElement("div");
   document.body.append(container);
@@ -241,6 +242,60 @@ describe("SkillsDialog browse search", () => {
     expect(container.querySelector('[role="status"]')).not.toBeNull();
     expect(container.textContent).not.toContain(noMatchLine);
     await act(async () => pending.resolve(catalog));
+    await vi.waitFor(() => expect(container.textContent).toContain(noMatchLine));
+  });
+
+  it("auto-searches skills.sh without a second click and retries on error", async () => {
+    const pending = deferred<{
+      results: Array<{
+        id: string;
+        name: string;
+        source: string;
+        repository: string;
+        installs: number;
+      }>;
+    }>();
+    api.catalog.mockResolvedValue(catalog);
+    api.skillDirectorySearch.mockReturnValueOnce(pending.promise);
+    await render();
+    await vi.waitUntil(() => container.querySelectorAll('[data-testid="skill-packs"] > *').length);
+
+    type("matt");
+
+    // While debouncing and fetching skills.sh, do not flash the no-match message.
+    expect(container.textContent).not.toContain(noMatchLine);
+    await vi.waitFor(() =>
+      expect(api.skillDirectorySearch).toHaveBeenCalledWith({ query: "matt" }),
+    );
+    expect(container.textContent).not.toContain(noMatchLine);
+
+    await act(async () =>
+      pending.resolve({
+        results: [
+          {
+            id: "matt/demo",
+            name: "matt-skill",
+            source: "https://github.com/matt/demo",
+            repository: "matt/demo",
+            installs: 42,
+          },
+        ],
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector('[data-testid="skill-directory-results"]')?.textContent,
+      ).toContain("matt-skill"),
+    );
+    expect(container.textContent).not.toContain(noMatchLine);
+
+    api.skillDirectorySearch.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+      results: [],
+    });
+    type("fail");
+    const notice = await vi.waitUntil(() => alert("Could not search skills.sh."));
+    await act(async () => notice.querySelector("button")?.click());
+    await vi.waitFor(() => expect(alert("Could not search skills.sh.")).toBeUndefined());
     await vi.waitFor(() => expect(container.textContent).toContain(noMatchLine));
   });
 });

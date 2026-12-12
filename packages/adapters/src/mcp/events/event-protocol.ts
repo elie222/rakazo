@@ -1,25 +1,20 @@
-import {
-  cancelResponseBody,
-  ResponseBodyTooLargeError,
-  readBoundedJsonResponse,
-  withAbort,
-} from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
-import { EventSourceParserStream, ParseError } from "eventsource-parser/stream";
+import { cancelResponseBody, ResponseBodyTooLargeError } from "@rakazo/core";
+import { ParseError } from "eventsource-parser/stream";
 import * as z from "zod";
-import { encodeMcpHeader } from "./event-headers.js";
+import {
+  MCP_REQUEST_ID,
+  mcpDiscovery,
+  mcpProtocolReply,
+  mcpRequestDecoration,
+  readMcpProtocolResponse,
+} from "../mcp-request-protocol.js";
 
-const PROTOCOL = "2026-07-28";
 const EXTENSION = "io.modelcontextprotocol/events";
-const MAX_RESPONSE_BYTES = 256 * 1024;
 const COMPLETE = z.literal("complete");
 const cursor = z.string().max(8192);
 const eventName = z.string().min(1).max(256);
 export const MAX_EVENTS_PER_POLL = 10;
 
-const discovery = z.object({
-  capabilities: z.object({ extensions: z.record(z.string(), z.unknown()).optional() }),
-});
 const eventType = z.object({
   name: eventName,
   title: z.string().max(256).optional(),
@@ -56,14 +51,6 @@ export const eventPoll = z.object({
   nextPollMs: z.number().int().nonnegative().optional(),
 });
 
-const reply = z.object({
-  jsonrpc: z.literal("2.0"),
-  method: z.never().optional(),
-  id: z.union([z.number(), z.null()]).optional(),
-  error: z.object({ code: z.number().int() }).optional(),
-  result: z.unknown().optional(),
-});
-
 export class McpEventRequestError extends Error {
   constructor(
     message: string,
@@ -71,36 +58,6 @@ export class McpEventRequestError extends Error {
     readonly status?: number,
   ) {
     super(message);
-  }
-}
-
-async function responseMessage(response: Response, signal: AbortSignal) {
-  if (
-    !response.body ||
-    !response.headers.get("content-type")?.toLowerCase().startsWith("text/event-stream")
-  ) {
-    return readBoundedJsonResponse<unknown>(response, MAX_RESPONSE_BYTES, signal);
-  }
-  const reader = response.body
-    .pipeThrough(new TextDecoderStream())
-    .pipeThrough(new EventSourceParserStream({ maxBufferSize: MAX_RESPONSE_BYTES }))
-    .getReader();
-  let size = 0;
-  try {
-    for (;;) {
-      const frame = await withAbort(reader.read(), signal);
-      if (frame.done) return null;
-      size += Buffer.byteLength(frame.value.data);
-      if (size > MAX_RESPONSE_BYTES)
-        throw new McpEventRequestError("MCP event response is too large.");
-      if (!frame.value.data) continue;
-      const value: unknown = JSON.parse(frame.value.data);
-      if (reply.safeParse(value).data?.id === 1) {
-        return value;
-      }
-    }
-  } finally {
-    void bestEffort("mcp.events.stream_close", reader.cancel());
   }
 }
 
@@ -113,33 +70,34 @@ export class EventProtocol {
   ) {}
 
   async discover() {
-    const result = discovery.safeParse(await this.send("server/discover", {}));
-    const extension = result.data?.capabilities.extensions?.[EXTENSION];
+    const result = mcpDiscovery
+      .pick({ capabilities: true })
+      .safeParse(await this.send("server/discover", {}));
+    const extension = result.data?.capabilities?.extensions?.[EXTENSION];
     return extension !== null && typeof extension === "object" && !Array.isArray(extension);
   }
 
   async send(method: RequestMethod, params: Record<string, unknown>, routingHeaders = {}) {
+    const { headers, meta } = mcpRequestDecoration(
+      { extensions: { [EXTENSION]: {} } },
+      {
+        method,
+        name: typeof params.name === "string" ? params.name : undefined,
+        clientInfo: { name: "Rakazo", version: "1.0.0" },
+      },
+    );
     const response = await this.request(
       {
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
-        "mcp-protocol-version": PROTOCOL,
-        "mcp-method": method,
-        ...(typeof params.name === "string" ? { "mcp-name": encodeMcpHeader(params.name) } : {}),
+        ...headers,
         ...routingHeaders,
       },
       JSON.stringify({
         jsonrpc: "2.0",
-        id: 1,
+        id: MCP_REQUEST_ID,
         method,
-        params: {
-          ...params,
-          _meta: {
-            "io.modelcontextprotocol/protocolVersion": PROTOCOL,
-            "io.modelcontextprotocol/clientInfo": { name: "Rakazo", version: "1.0.0" },
-            "io.modelcontextprotocol/clientCapabilities": { extensions: { [EXTENSION]: {} } },
-          },
-        },
+        params: { ...params, _meta: meta },
       }),
     );
     if (response.status === 408 || response.status === 429 || response.status >= 500) {
@@ -160,7 +118,7 @@ export class EventProtocol {
     }
     let raw: unknown;
     try {
-      raw = await responseMessage(response, this.signal);
+      raw = await readMcpProtocolResponse(response, this.signal);
     } catch (error) {
       if (
         error instanceof SyntaxError &&
@@ -169,16 +127,14 @@ export class EventProtocol {
       ) {
         return null;
       }
-      if (
-        error instanceof SyntaxError ||
-        error instanceof ResponseBodyTooLargeError ||
-        error instanceof ParseError
-      ) {
+      if (error instanceof ResponseBodyTooLargeError)
+        throw new McpEventRequestError("MCP event response is too large.");
+      if (error instanceof SyntaxError || error instanceof ParseError) {
         throw new McpEventRequestError("The MCP server returned an invalid event response.");
       }
       throw error;
     }
-    const message = reply.safeParse(raw).data;
+    const message = mcpProtocolReply.safeParse(raw).data;
     const code = message?.error?.code;
     if (
       method === "server/discover" &&
@@ -199,7 +155,7 @@ export class EventProtocol {
       !response.ok ||
       !message ||
       message.error ||
-      message.id !== 1 ||
+      message.id !== MCP_REQUEST_ID ||
       message.result === undefined
     ) {
       throw new McpEventRequestError("The MCP server returned an invalid event response.");
