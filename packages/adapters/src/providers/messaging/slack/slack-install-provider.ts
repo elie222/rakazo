@@ -8,7 +8,11 @@ import {
   readBoundedText,
 } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
-import { SLACK_MESSAGING_CAPABILITIES, slackOutbound } from "./slack-messaging.js";
+import {
+  SLACK_MESSAGING_CAPABILITIES,
+  slackInteraction,
+  slackOutbound,
+} from "./slack-messaging.js";
 
 const MAX_OAUTH_RESPONSE_BYTES = 64 * 1024;
 /** What Slack answers for a code the person can get again by starting over. */
@@ -121,6 +125,13 @@ export class SlackInstallProvider implements MessagingInstallProvider {
       !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
     )
       throw new Error("Invalid webhook");
+    const forwarded = new Request(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body,
+    });
+    const interaction = slackInteraction(request, body);
+    if (interaction) return { request: forwarded, workspaceId: interaction.team?.id };
     const payload = JSON.parse(body) as {
       type?: string;
       challenge?: string;
@@ -128,7 +139,7 @@ export class SlackInstallProvider implements MessagingInstallProvider {
       event?: { type?: string };
     };
     return {
-      request: new Request(request.url, { method: request.method, headers: request.headers, body }),
+      request: forwarded,
       workspaceId: payload.team_id,
       challenge: payload.type === "url_verification" ? payload.challenge : undefined,
       uninstalled: payload.event?.type === "app_uninstalled",

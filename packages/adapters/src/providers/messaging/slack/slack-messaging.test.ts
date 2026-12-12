@@ -1,7 +1,12 @@
 import { createHmac } from "node:crypto";
 import type * as SlackAdapterModule from "@chat-adapter/slack";
-import type { AdapterContext, MessagingInboundMessage } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  MessagingInboundAction,
+  MessagingInboundMessage,
+} from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import { deferred } from "@rakazo/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
@@ -17,6 +22,8 @@ const slack = vi.hoisted(() => ({
   postMessageResponse: null as SlackResponse | null,
   /** A method's answer for one test, in place of its usual one. */
   results: {} as Record<string, Record<string, unknown>>,
+  /** A method's next answers for one test, each used once before `results`. */
+  queued: {} as Record<string, Record<string, unknown>[]>,
 }));
 
 const slackResults: Record<string, () => Record<string, unknown>> = {
@@ -30,6 +37,8 @@ const slackResults: Record<string, () => Record<string, unknown>> = {
     permalink: "https://test.slack.com/archives/CTEST/p1700000000000002",
   }),
   "chat.delete": () => ({ ok: true }),
+  "chat.update": () => ({ ok: true, ts: "1700000000.000002", channel: "CTEST" }),
+  "chat.postEphemeral": () => ({ ok: true, message_ts: "1700000000.000003" }),
 };
 
 function slackResponse(method: string): SlackResponse {
@@ -37,7 +46,8 @@ function slackResponse(method: string): SlackResponse {
   return {
     status: 200,
     headers: {},
-    data: slack.results[method] ??
+    data: slack.queued[method]?.shift() ??
+      slack.results[method] ??
       slackResults[method]?.() ?? { ok: false, error: "unknown_method" },
   };
 }
@@ -509,4 +519,261 @@ describe("Slack thread broadcasts, links and deletes", () => {
       expect(fetched).not.toHaveBeenCalled();
       fetched.mockRestore();
     }));
+});
+
+/** A signed button click, form-encoded as Slack posts it to the Interactivity URL. */
+function buttonClickWebhook(): Request {
+  const body = new URLSearchParams({
+    payload: JSON.stringify({
+      type: "block_actions",
+      team: { id: "TTEST" },
+      user: { id: "UOWNER", username: "owner", name: "owner" },
+      channel: { id: "CTEST" },
+      container: { type: "message", channel_id: "CTEST", message_ts: "1700000000.000002" },
+      message: { ts: "1700000000.000002", thread_ts: "1700000000.000001" },
+      actions: [{ type: "button", action_id: "allow", value: "message-1" }],
+      trigger_id: "trigger-1",
+    }),
+  }).toString();
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac("sha256", signingSecret)
+    .update(`v0:${timestamp}:${body}`)
+    .digest("hex");
+  return new Request("https://rakazo.test/api/v1/messaging/webhook/slack", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "x-slack-request-timestamp": timestamp,
+      "x-slack-signature": `v0=${signature}`,
+    },
+    body,
+  });
+}
+
+describe("Slack approval buttons", () => {
+  beforeEach(() => {
+    slack.requests.length = 0;
+    slack.postMessageResponse = null;
+    slack.results = {};
+  });
+
+  function requests(method: string) {
+    return slack.requests.filter((request) => request.method === method);
+  }
+
+  it("posts buttons under the text, which stays the fallback, with Slack markup shown as text", async () => {
+    const surface = createSlackSurface();
+    try {
+      await surface.sendToThread(
+        {
+          threadId: "slack:CTEST:1700000000.000001",
+          body: "Run this command?\n```\necho <!channel> & <https://example.test|done>\n```",
+          buttons: [
+            { id: "allow", label: "Allow once", value: "message-1", style: "primary" },
+            { id: "deny", label: "Deny", value: "message-1", style: "danger" },
+          ],
+        },
+        context,
+      );
+      const [post] = requests("chat.postMessage");
+      // A command's text shows as written instead of notifying the channel or linking.
+      const shown =
+        "Run this command?\n```\necho &lt;!channel&gt; &amp; &lt;https://example.test|done&gt;\n```";
+      expect(post?.params.text).toBe(shown);
+      expect(JSON.parse(post!.params.blocks!)).toEqual([
+        { type: "section", text: { type: "mrkdwn", text: shown } },
+        {
+          type: "actions",
+          elements: [
+            expect.objectContaining({ action_id: "allow", value: "message-1", style: "primary" }),
+            expect.objectContaining({ action_id: "deny", value: "message-1", style: "danger" }),
+          ],
+        },
+      ]);
+    } finally {
+      await surface.shutdown();
+    }
+  });
+
+  it("escapes a card's text, and posts one whose buttons are gone without them", async () => {
+    const surface = createSlackSurface();
+    try {
+      await surface.sendToThread(
+        {
+          threadId: "slack:CTEST:1700000000.000001",
+          body: "Clips asks:\n<!channel> see <https://example.com|this> & more",
+          buttons: [],
+        },
+        context,
+      );
+      const [post] = requests("chat.postMessage");
+      const escaped =
+        "Clips asks:\n&lt;!channel&gt; see &lt;https://example.com|this&gt; &amp; more";
+      expect(post?.params.text).toBe(escaped);
+      expect(JSON.parse(post!.params.blocks!)).toEqual([
+        { type: "section", text: { type: "mrkdwn", text: escaped } },
+      ]);
+    } finally {
+      await surface.shutdown();
+    }
+  });
+
+  it("answers a click at once and hands it on as an action from the person who clicked", async () => {
+    const surface = createSlackSurface();
+    const clicks: MessagingInboundAction[] = [];
+    const handled = deferred();
+    surface.onInbound(async (event) => {
+      if (event.type !== "action") return;
+      clicks.push(event);
+      await handled.promise;
+    });
+    try {
+      // Slack shows the click as failed unless it is answered within three seconds.
+      expect((await surface.handleWebhook("slack", buttonClickWebhook()))?.status).toBe(200);
+      await vi.waitFor(() => expect(clicks).toHaveLength(1));
+      expect(clicks[0]).toEqual({
+        type: "action",
+        provider: "slack",
+        threadId: "slack:CTEST:1700000000.000001",
+        handle: "1700000000.000002",
+        from: "UOWNER",
+        actionId: "allow",
+        value: "message-1",
+      });
+    } finally {
+      handled.resolve();
+      await surface.shutdown();
+    }
+  });
+
+  it("replaces the clicked message without its buttons, or tells only the person who clicked", async () => {
+    const surface = createSlackSurface();
+    const action: MessagingInboundAction = {
+      type: "action",
+      provider: "slack",
+      threadId: "slack:CTEST:1700000000.000001",
+      handle: "1700000000.000002",
+      from: "UOTHER",
+      actionId: "allow",
+      value: "message-1",
+    };
+    try {
+      await surface.answerAction(action, { body: "Answered: Allow once", replace: true }, context);
+      await surface.answerAction(action, { body: "Only the owner", replace: false }, context);
+
+      const [update] = requests("chat.update");
+      expect(update?.params).toMatchObject({ channel: "CTEST", ts: "1700000000.000002" });
+      expect(JSON.parse(update!.params.blocks!)).toEqual([
+        expect.objectContaining({ type: "section" }),
+      ]);
+      const [ephemeral] = requests("chat.postEphemeral");
+      expect(ephemeral?.params).toMatchObject({
+        channel: "CTEST",
+        user: "UOTHER",
+        thread_ts: "1700000000.000001",
+      });
+    } finally {
+      await surface.shutdown();
+    }
+  });
+});
+
+describe("Slack request files", () => {
+  const thread = "slack:CTEST:1700000000.000001";
+  const shared = "1700000000.000005";
+  const take = { name: "take.mp4", mimeType: "video/mp4", data: new Uint8Array([1, 2, 3]) };
+  const plan = { name: "plan.pdf", mimeType: "application/pdf", data: new Uint8Array([4, 5]) };
+  const buttons = [
+    { id: "allow", label: "Allow once", value: "message-1", style: "primary" as const },
+    { id: "deny", label: "Deny", value: "message-1", style: "danger" as const },
+  ];
+
+  beforeEach(() => {
+    slack.requests.length = 0;
+    slack.postMessageResponse = null;
+    slack.queued = {};
+    slack.results = {
+      "files.getUploadURLExternal": {
+        ok: true,
+        upload_url: "https://files.slack.test/upload",
+        file_id: "F1",
+      },
+      "https://files.slack.test/upload": { ok: true },
+      "files.completeUploadExternal": { ok: true, files: [{ id: "F1" }, { id: "F2" }] },
+      "files.info": {
+        ok: true,
+        file: {
+          id: "F1",
+          shares: { public: { CTEST: [{ ts: shared, thread_ts: "1700000000.000001" }] } },
+        },
+      },
+    };
+  });
+
+  const requests = (method: string) => slack.requests.filter((r) => r.method === method);
+
+  async function send() {
+    const surface = createSlackSurface();
+    try {
+      return await surface.sendToThread(
+        { threadId: thread, body: "Spend 77 credits?", buttons, files: [take, plan] },
+        context,
+      );
+    } finally {
+      await surface.shutdown();
+    }
+  }
+
+  function sharedMessage(blocks: unknown[]) {
+    slack.results["conversations.replies"] = {
+      ok: true,
+      messages: [{ ts: "1700000000.000001" }, { ts: shared, blocks }],
+    };
+  }
+
+  it("posts the files in the thread in one message with the request's text and buttons", async () => {
+    sharedMessage([{ type: "section" }, { type: "actions" }]);
+
+    await expect(send()).resolves.toEqual({ handle: shared });
+
+    const [complete] = requests("files.completeUploadExternal");
+    expect(complete?.params).toMatchObject({ channel_id: "CTEST", thread_ts: "1700000000.000001" });
+    expect(JSON.parse(complete!.params.files!)).toHaveLength(2);
+    expect(JSON.parse(complete!.params.blocks!)).toEqual([
+      { type: "section", text: { type: "mrkdwn", text: "Spend 77 credits?" } },
+      {
+        type: "actions",
+        elements: [
+          expect.objectContaining({ action_id: "allow", value: "message-1" }),
+          expect.objectContaining({ action_id: "deny", value: "message-1" }),
+        ],
+      },
+    ]);
+    expect(requests("chat.postMessage")).toEqual([]);
+  });
+
+  it("posts the request under the files when Slack shared them without its buttons", async () => {
+    sharedMessage([{ type: "section" }]);
+
+    await expect(send()).resolves.toEqual({ handle: "1700000000.000002" });
+
+    const [post] = requests("chat.postMessage");
+    expect(post?.params).toMatchObject({
+      thread_ts: "1700000000.000001",
+      text: "Spend 77 credits?",
+    });
+    expect(JSON.parse(post!.params.blocks!)).toContainEqual(
+      expect.objectContaining({ type: "actions" }),
+    );
+  });
+
+  it("shares the files alone and posts the request under them when Slack refuses its blocks", async () => {
+    slack.queued["files.completeUploadExternal"] = [{ ok: false, error: "invalid_blocks" }];
+
+    await expect(send()).resolves.toEqual({ handle: "1700000000.000002" });
+
+    const completes = requests("files.completeUploadExternal");
+    expect(completes.map((request) => request.params.blocks !== undefined)).toEqual([true, false]);
+    expect(requests("chat.postMessage")).toHaveLength(1);
+  });
 });

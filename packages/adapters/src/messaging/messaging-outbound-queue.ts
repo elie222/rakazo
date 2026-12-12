@@ -19,6 +19,7 @@ import {
   spacePaused,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { rowButtons } from "./chat-buttons.js";
 import { MessagingSendError, providerOfThreadId } from "./chat-sdk-surface.js";
 import {
   applyMessagingOutboundStatus,
@@ -26,6 +27,7 @@ import {
   peekEarlyDeliveryReceipt,
   pruneStaleDeliveryReceipts,
 } from "./messaging-delivery-status.js";
+import { cardFileIds, escapeAttachmentName, fileArtifactId } from "./outbound-files.js";
 
 /**
  * Margin under vendor consecutive-outbound caps (sendblue enforces one hard):
@@ -162,7 +164,7 @@ export class MessagingOutboundQueue {
     return this.deps.messaging.platforms().find((platform) => platform.provider === provider);
   }
 
-  protected async resolvePlatform(provider: string) {
+  async resolvePlatform(provider: string) {
     if (this.deps.messaging.describePlatform) {
       return await this.deps.messaging.describePlatform(provider);
     }
@@ -655,8 +657,29 @@ export class MessagingOutboundQueue {
       userId: "",
       signal: AbortSignal.timeout(MESSAGING_SEND_TIMEOUT_MS),
     };
+    // A file of the row, read from the Space it must belong to: undefined for a text row, null
+    // when the file is gone or not in that Space.
+    const attach = async (
+      spaceId: string,
+      markdown: boolean | undefined,
+      artifactId = fileArtifactId(row.idempotencyKey),
+    ) => {
+      if (!artifactId) return undefined;
+      const artifact = await this.deps.prisma.artifact.findFirst({
+        where: { id: artifactId, spaceId },
+        select: { name: true, mimeType: true, storageKey: true, userId: true },
+      });
+      if (!artifact) return null;
+      attachmentName = markdown ? escapeAttachmentName(artifact.name) : artifact.name;
+      const data = await this.deps.artifacts.get(artifact.storageKey, {
+        ...context,
+        spaceId,
+        userId: artifact.userId,
+      });
+      return { name: artifact.name, mimeType: artifact.mimeType, data };
+    };
     const work = (async (): Promise<SendOutcome> => {
-      if (row.kind !== "dm") return this.sendToThread(row, context);
+      if (row.kind !== "dm") return this.sendToThread(row, context, attach);
       const identity = row.identityId
         ? await this.deps.prisma.messagingIdentity.findUnique({ where: { id: row.identityId } })
         : null;
@@ -706,30 +729,18 @@ export class MessagingOutboundQueue {
         if (result.kind === "sent") await this.countOutbound(identity);
         return result;
       }
-      let attachment: MessagingOutboundAttachment | undefined;
-      const artifactId = fileArtifactId(row.idempotencyKey);
-      if (artifactId) {
-        // Scoped to the identity's Space: delivery runs across every Space.
-        const artifact = await this.deps.prisma.artifact.findFirst({
-          where: { id: artifactId, spaceId: identity.spaceId },
-          select: { name: true, mimeType: true, storageKey: true, userId: true },
-        });
-        // Deleted since the reply was recorded, or not in this Space.
-        if (!artifact) return { kind: "failed" };
-        attachmentName = artifact.name;
-        const data = await this.deps.artifacts.get(artifact.storageKey, {
-          ...context,
-          spaceId: identity.spaceId,
-          userId: artifact.userId,
-        });
-        attachment = { name: artifact.name, mimeType: artifact.mimeType, data };
-      }
+      // Scoped to the identity's Space: delivery runs across every Space.
+      const attachment = await attach(identity.spaceId, platform?.outbound?.markdown);
+      // Deleted since the reply was recorded, or not in this Space.
+      if (attachment === null) return { kind: "failed" };
+      const buttons = await rowButtons(this.deps.prisma, row);
       const sent = await this.deps.messaging.sendToThread(
         {
           threadId,
           body: row.body,
           idempotencyKey: row.idempotencyKey,
           ...(attachment ? { attachment } : {}),
+          ...(buttons ? { buttons } : {}),
         },
         context,
       );
@@ -750,28 +761,59 @@ export class MessagingOutboundQueue {
     return settleBy(work, deadline, late);
   }
 
-  /** Group posts, the group intro, and team-chat replies go straight to their provider thread. */
-  private async sendToThread(row: LaneRow, context: AdapterContext): Promise<SendOutcome> {
+  /**
+   * Group posts, the group intro, and team-chat replies go straight to their provider thread. A
+   * reply's file comes from the Space of the message that holds it.
+   */
+  private async sendToThread(
+    row: LaneRow,
+    context: AdapterContext,
+    attach: (
+      spaceId: string,
+      markdown: boolean | undefined,
+      artifactId?: string,
+    ) => Promise<MessagingOutboundAttachment | null | undefined>,
+  ): Promise<SendOutcome> {
     if (!row.threadId) return { kind: "failed" };
-    if (row.kind === "group" || row.kind === "intro") {
-      // A reply a deactivated person's bot queued for a group is not posted after all.
-      const source = row.sourceMessageId
+    const provider = providerOfThreadId(row.threadId);
+    const cardFiles = cardFileIds(row.idempotencyKey);
+    const file = fileArtifactId(row.idempotencyKey) !== null || cardFiles.length > 0;
+    const group = row.kind === "group" || row.kind === "intro";
+    const source =
+      row.sourceMessageId && (group || file)
         ? await this.deps.prisma.message.findUnique({
             where: { id: row.sourceMessageId },
-            select: { thread: { select: { userId: true } } },
+            select: { thread: { select: { userId: true, spaceId: true } } },
           })
         : null;
-      if (source && (await accountDeactivated(this.deps.prisma, source.thread.userId)))
-        return { kind: "failed" };
-    }
+    // A reply a deactivated person's bot queued for a group is not posted after all.
+    if (group && source && (await accountDeactivated(this.deps.prisma, source.thread.userId)))
+      return { kind: "failed" };
+    const markdown = file ? (await this.resolvePlatform(provider))?.outbound?.markdown : undefined;
+    const attachment = file ? source && (await attach(source.thread.spaceId, markdown)) : undefined;
+    if (attachment === null) return { kind: "failed" };
+    // A request's files that are gone leave the request to go without them.
+    const files = source
+      ? (
+          await Promise.all(cardFiles.map((id) => attach(source.thread.spaceId, markdown, id)))
+        ).filter((found) => found != null)
+      : [];
+    const buttons = await rowButtons(this.deps.prisma, row);
     const sent = await this.deps.messaging.sendToThread(
-      { threadId: row.threadId, body: row.body, idempotencyKey: row.idempotencyKey },
+      {
+        threadId: row.threadId,
+        body: row.body,
+        idempotencyKey: row.idempotencyKey,
+        ...(attachment ? { attachment } : {}),
+        ...(files.length ? { files } : {}),
+        ...(buttons ? { buttons } : {}),
+      },
       context,
     );
     return {
       kind: "sent",
       handle: sent.handle,
-      provider: providerOfThreadId(row.threadId) || null,
+      provider: provider || null,
       ...(sent.transport ? { transport: sent.transport } : {}),
     };
   }
@@ -953,8 +995,3 @@ function isUnsolicitedDirectKey(idempotencyKey: string): boolean {
 }
 
 export { applyMessagingOutboundStatus };
-
-/** The artifact a reply's file row sends, from its `msg:<message>:file:<artifact>` key. */
-function fileArtifactId(idempotencyKey: string): string | null {
-  return /^msg:[^:]+:file:([^:]+)$/.exec(idempotencyKey)?.[1] ?? null;
-}

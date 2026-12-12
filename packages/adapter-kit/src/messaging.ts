@@ -1,3 +1,5 @@
+import type { AdapterContext } from "./types.js";
+
 export type MessagingReceipt = "typing" | "reaction";
 
 export interface MessagingCapabilities {
@@ -17,6 +19,8 @@ export interface MessagingCapabilities {
   messageLinks?: boolean;
   /** Deletes a message this bot posted. */
   deleteOwnMessage?: boolean;
+  /** Shows buttons under a message and reports a click as an `action` event. */
+  buttons?: boolean;
 }
 
 /**
@@ -32,6 +36,11 @@ export interface MessagingOutbound {
   attachmentLimitBytes?: number;
   /** Shows an image this size or smaller inline as a photo, for these content types. */
   photo?: { maxBytes: number; types: ReadonlySet<string> };
+  /**
+   * Sends up to `max` files in the same message as buttons, so a request about the files arrives
+   * with them. Needs the `buttons` and `files` capabilities.
+   */
+  buttonFiles?: { max: number };
   /**
    * Free-form direct replies must stay within this many milliseconds of the customer's latest
    * eligible inbound message (for example WhatsApp's 24-hour customer service window).
@@ -56,8 +65,25 @@ export interface MessagingSendRequest {
   idempotencyKey?: string;
   /** A file to post as this message; only sent to platforms with the `files` capability. */
   attachment?: MessagingOutboundAttachment;
+  /** Files to post in the message with `buttons`, for platforms with `outbound.buttonFiles`. */
+  files?: MessagingOutboundAttachment[];
   /** Also show this thread reply in its parent channel; needs `broadcastReply`. */
   broadcastToChannel?: boolean;
+  /**
+   * Buttons under the message; needs `buttons`. A click comes back as an `action` event. An empty
+   * list still posts the message as a card, as one whose buttons are gone.
+   */
+  buttons?: MessagingButton[];
+}
+
+/** One button under a sent message. */
+export interface MessagingButton {
+  /** Unique within the message; the `actionId` of the click. */
+  id: string;
+  label: string;
+  /** Carried back as the click's `value`. */
+  value: string;
+  style?: "primary" | "danger";
 }
 
 /** An outbound file, already read from the artifact store. */
@@ -184,4 +210,34 @@ export interface MessagingOutboundStatus {
   errorCode?: string;
 }
 
-export type MessagingInboundEvent = MessagingInboundMessage | MessagingOutboundStatus;
+/** A person clicked a button under a message this bot sent. */
+export interface MessagingInboundAction {
+  type: "action";
+  provider: string;
+  /** The conversation the message is in, as sendToThread takes it. */
+  threadId: string;
+  /** The clicked message. */
+  handle: string;
+  /** Who clicked, as the sender address of their messages. */
+  from: string;
+  actionId: string;
+  value: string;
+  /** As on inbound messages, once the click is scoped to a workspace installation. */
+  workspaceId?: string;
+  installationId?: string;
+}
+
+/**
+ * Answers a button click: `replace` turns the clicked message into `body` without its buttons,
+ * otherwise only the person who clicked sees `body`.
+ */
+export type MessagingAnswerAction = (
+  action: MessagingInboundAction,
+  reply: { body: string; replace: boolean },
+  context: AdapterContext,
+) => Promise<void>;
+
+export type MessagingInboundEvent =
+  | MessagingInboundMessage
+  | MessagingOutboundStatus
+  | MessagingInboundAction;

@@ -39,6 +39,16 @@ it("verifies Slack signatures, body and replay window before exposing routing me
   await expect(provider.parseWebhook(forged)).rejects.toThrow("Invalid webhook");
   await expect(provider.parseWebhook(signed(body, "1"))).rejects.toThrow("Invalid webhook");
 });
+it("routes a signed, form-encoded button click to its workspace", async () => {
+  const body = new URLSearchParams({
+    payload: JSON.stringify({ type: "block_actions", team: { id: "T1" } }),
+  }).toString();
+  const request = signed(body);
+  request.headers.set("content-type", "application/x-www-form-urlencoded");
+  const parsed = await new SlackInstallProvider(config).parseWebhook(request);
+  expect(parsed).toMatchObject({ workspaceId: "T1" });
+  expect(await parsed.request.text()).toBe(body);
+});
 it("rejects oversized streaming bodies without trusting Content-Length", async () => {
   await expect(
     new SlackInstallProvider(config).parseWebhook(signed("x".repeat(256 * 1024 + 1))),

@@ -17,15 +17,18 @@ import {
   MESSAGING_SEND_TIMEOUT_MS,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
+import { postSlackFilesCard, SLACK_CARD_FILES_MAX, slackPlatformError } from "./slack-cards.js";
 
 /** What Slack supports, for both the deployment's own bot and workspace installs. */
 export const SLACK_MESSAGING_CAPABILITIES: MessagingCapabilities = {
   direct: true,
   groups: true,
   receipt: "reaction",
+  files: true,
   broadcastReply: true,
   messageLinks: true,
   deleteOwnMessage: true,
+  buttons: true,
 };
 
 /**
@@ -105,6 +108,8 @@ export const slackMessaging = defineMessagingPlatform({
       fetchChannelName: slackChannelNames(adapter),
       enrichTeamRoom: enrichSlackTeamRoom,
       redeliveryKeys: slackRedeliveryKeys,
+      answerFirst: (request, body) => slackInteraction(request, body) !== undefined,
+      cardText: slackCardText,
       isPermanentSendError: (error) =>
         error instanceof SlackRequestError ||
         SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
@@ -116,6 +121,8 @@ export const slackMessaging = defineMessagingPlatform({
         const sent = await broadcastReply.run(true, () => slack.postMessage(threadId, message));
         return { id: typeof sent.id === "string" ? sent.id : "" };
       },
+      postFilesCard: (threadId, card, files) =>
+        postSlackFilesCard(slackClient(), env.slackBotToken, threadId, card, files),
       getMessageLink: async (threadId, handle) => {
         if (!SLACK_MESSAGE_TS_RE.test(handle)) return null;
         const slack = slackClient();
@@ -131,6 +138,33 @@ export const slackMessaging = defineMessagingPlatform({
     };
   },
 });
+
+/**
+ * Card text as Slack shows it literally: its mrkdwn reads `<...>` as links and mentions such as
+ * `<!channel>`, so a command or tool input in an approval could otherwise notify or mislead.
+ */
+function slackCardText(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+/**
+ * The interaction a form-encoded Slack request carries, such as a button click, or undefined for
+ * any other request. Slack waits three seconds for its answer and never sends it again.
+ */
+export function slackInteraction(
+  request: Request,
+  body: string,
+): { team?: { id?: string } } | undefined {
+  if (!request.headers.get("content-type")?.includes("application/x-www-form-urlencoded"))
+    return undefined;
+  const payload = new URLSearchParams(body).get("payload");
+  if (payload === null) return undefined;
+  try {
+    return JSON.parse(payload) as { team?: { id?: string } };
+  } catch {
+    return undefined;
+  }
+}
 
 /** How long a looked-up channel name is reused, so a rename shows within the hour. */
 const SLACK_CHANNEL_NAME_TTL_MS = 60 * 60_000;
@@ -183,13 +217,15 @@ export function slackPayloads(markdown: string): string[] {
 export const slackOutbound: MessagingOutbound = {
   markdown: true,
   split: (body) => splitMarkdown(body, { limit: SLACK_MARKDOWN_LIMIT, sent: slackPayloads }),
+  buttonFiles: { max: SLACK_CARD_FILES_MAX },
 };
 
 /**
- * Slack errors a retry cannot fix: the bot cannot reach the channel, its token is dead, or the
- * message is not one it may delete.
+ * Slack errors a retry cannot fix: the bot cannot reach the channel, its token is dead or lacks a
+ * scope (such as `files:write` for a reply's file), or the message is not one it may delete.
  */
 const SLACK_PERMANENT_ERRORS = new Set([
+  "missing_scope",
   "channel_not_found",
   "not_in_channel",
   "is_archived",
@@ -253,10 +289,4 @@ export function enrichSlackTeamRoom(
     enrichment.kind = eventType === "app_mention" || base.mentionsBot ? "mention" : "ambient";
   }
   return enrichment;
-}
-
-function slackPlatformError(error: unknown): string | undefined {
-  const record = asRecord(error);
-  if (record?.code !== "slack_webapi_platform_error") return undefined;
-  return stringField(asRecord(record.data) ?? {}, "error");
 }

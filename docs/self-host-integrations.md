@@ -363,7 +363,8 @@ API origin (`API_URL`). Enable distribution in the Slack app's Manage Distributi
 settings so other workspaces can install it. Enable Slack Events API delivery to
 `https://app.example.com/api/v1/messaging/webhook/slack`, with `app_mention`,
 `message.im`, `message.channels`, `message.groups`, `message.mpim`, and
-`app_uninstalled`. Enable the app's Messages tab. The install flow requests the
+`app_uninstalled`. Under **Interactivity & Shortcuts**, turn on interactivity with the same
+URL as the Request URL, so approval and question buttons work. Enable the app's Messages tab. The install flow requests the
 message/history, channel/user lookup, file read and write, and reaction-write scopes it uses;
 reinstall the Slack app after changing scopes. Socket Mode is not used.
 
@@ -398,7 +399,11 @@ installations require a workspace-level bot token without Slack token rotation;
 Enterprise Grid org-wide installs and rotating tokens are rejected explicitly.
 
 The older `SLACK_BOT_TOKEN` plus `SLACK_SIGNING_SECRET` configuration still supports
-a single workspace. OAuth mode takes precedence when configured; existing static
+a single workspace. Its bot token needs the `files:write` scope to post files bots attach
+to their replies; without it, the reply's text still posts and the thread says the file
+could not be sent. A request about files, such as an approval, posts them in the message
+with its buttons; Slack's answer is read back with `files:read` and the channel's history
+scope, and without them the request follows its files as its own message. OAuth mode takes precedence when configured; existing static
 Slack identities/conversations must be relinked before using workspace installs.
 `TEAM_CHAT_BOT_ID` only selects a channel bot for the static configuration. It does
 not override workspace installations or personal DMs. Slack tools authorized from
