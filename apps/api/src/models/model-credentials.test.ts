@@ -242,3 +242,40 @@ describe("model provider allowlist", () => {
     ).rejects.toThrow("This model provider is not allowed on this server.");
   });
 });
+
+it.each([{ maxTokens: 4096 }, { contextWindow: 65536 }])(
+  "refuses legacy personal CLI limits %o",
+  async (limits) => {
+    const saved = {
+      id: "fixture",
+      userId: "member",
+      provider: "antigravity-cli",
+      secretId: "secret",
+    };
+    const deps = {
+      env: {},
+      prisma: {
+        userModelCredential: { findFirst: async () => saved },
+        secret: { findFirst: async () => ({ ciphertext: "fixture" }) },
+      },
+      secrets: {
+        load: async () =>
+          JSON.stringify({ kind: "cli", profileId: "profile", enabledModelIds: ["model"] }),
+      },
+    } as unknown as RouterDeps;
+    const connector = createModelConnector(deps, {} as CodexLiveCatalog);
+    await expect(
+      connector.verifyModelConnection(
+        { userId: "member", spaceId: "space" } as Actor,
+        ModelConnectInputSchema.parse({
+          provider: saved.provider,
+          credentialId: saved.id,
+          modelId: "model",
+          cli: true,
+          ...limits,
+        }),
+        undefined,
+      ),
+    ).rejects.toThrow("This connection manages its own model settings.");
+  },
+);

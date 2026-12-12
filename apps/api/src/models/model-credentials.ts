@@ -12,6 +12,7 @@ import {
   dataRetentionForConnect,
   defaultCatalogModelId,
   enabledOpenAiCompatibleModelIds,
+  hasOwnerCliProfiles,
   keptModelSettings,
   listPiCatalog,
   liveCatalogEntry,
@@ -62,6 +63,7 @@ import {
   modelRoleTarget,
   Prisma,
   runAsSystem,
+  runAsSystemInTransaction,
   saveModelPreference,
   withTransactionRetry,
   writeModelRole,
@@ -624,6 +626,13 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         const previous = previousPlaintext && parseModelSecret(previousPlaintext);
         const storedProfile =
           previous && previous.kind === "cli" && previous.profileId ? previous : undefined;
+        if (
+          storedProfile &&
+          (input.maxTokens !== undefined ||
+            input.contextWindow !== undefined ||
+            input.cacheCapabilities !== undefined)
+        )
+          throw new ConnectionSetupError("This connection manages its own model settings.");
         const probed = storedProfile
           ? undefined
           : await probePersonalCliModels(
@@ -785,4 +794,51 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
     );
   };
   return { verifyModelConnection, connectModelCredential };
+}
+
+/** Check personal funding pins and record cleanup in the same serializable delete. */
+export async function prepareCliDisconnect(
+  deps: RouterDeps,
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  provider: string,
+  existing: { id: string; secretId: string }[],
+) {
+  if (!hasOwnerCliProfiles(provider)) return [];
+  const secrets = await tx.secret.findMany({
+    where: { userId: actor.userId, spaceId: null, id: { in: existing.map((row) => row.secretId) } },
+    select: { id: true, ciphertext: true },
+  });
+  const bySecret = new Map(existing.map((row) => [row.secretId, row.id]));
+  const personalIds: string[] = [];
+  const jobs = [];
+  for (const row of secrets) {
+    const saved = parseModelSecret(await deps.secrets.load(row.ciphertext, row.id));
+    if (saved.kind !== "cli" || !saved.profileId) continue;
+    personalIds.push(bySecret.get(row.id)!);
+    jobs.push(ownerCliCleanupJob(provider, actor.userId, saved.profileId));
+  }
+  if (!personalIds.length) return [];
+  // ON DELETE SET NULL would turn an explicit funding choice into automatic selection.
+  await runAsSystemInTransaction(
+    tx,
+    "check personal model pins across the member's Spaces",
+    async () => {
+      const pinned = await tx.bot.findFirst({
+        where: {
+          modelCredentialId: { in: personalIds },
+          space: { memberships: { some: { userId: actor.userId } } },
+        },
+        select: { name: true },
+        orderBy: { id: "asc" },
+      });
+      if (pinned)
+        throw new ClientError(
+          "CONFLICT",
+          `Choose another model connection for ${pinned.name} before disconnecting.`,
+        );
+    },
+  );
+  for (const job of jobs) await deps.jobs.enqueueIn(tx, job);
+  return jobs;
 }

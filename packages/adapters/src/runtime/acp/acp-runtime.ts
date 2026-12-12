@@ -16,6 +16,7 @@ import { abortableDelay, ClientError, pollUntil } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { isTerminatingReplyResult, terminatingReplyText } from "../../approvals/approval-effect.js";
 import { cliEnv, privateFolder } from "../../cli-models/cli-process.js";
+import { ProfileWatchError } from "../../cli-models/owner-cli-profile.js";
 import type { PersonalCliAccessCheck } from "../../cli-models/personal-access.js";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { agentCliModelSeesImages } from "../../models/model-vision.js";
@@ -660,7 +661,11 @@ async function runAcpTurn(
     // Helpers read the answer from here.
     push(replyText.trim() ? { type: "done", text: replyText } : { type: "done" });
   } catch (error) {
-    if (controller.signal.reason instanceof ClientError) throw controller.signal.reason;
+    if (
+      controller.signal.reason instanceof ClientError ||
+      controller.signal.reason instanceof ProfileWatchError
+    )
+      throw controller.signal.reason;
     if (error instanceof TurnAborted || (signal.aborted && !violation)) {
       // Stopped before the CLI said anything about the new message: it may never have received
       // it, so the next turn starts over from the chat rather than skip what it was sent.

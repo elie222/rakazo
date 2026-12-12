@@ -8,6 +8,8 @@ import { cliEnv } from "../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
 
+export class AcpSignInRequiredError extends ConnectionSetupError {}
+
 const PROTOCOL_VERSION = 1;
 const AUTH_REQUIRED = -32000;
 const PROBE_TIMEOUT_MS = 20_000;
@@ -76,7 +78,7 @@ export async function probeAcpAgent(
               throw new ConnectionSetupError(descriptor.notInstalled, { cause: error });
             }
             if (error instanceof AcpRequestError && error.code === AUTH_REQUIRED) {
-              throw new ConnectionSetupError(
+              throw new AcpSignInRequiredError(
                 descriptor.signIn
                   ? `${descriptor.label} is not signed in. ${descriptor.signIn}`
                   : `${descriptor.label} is not signed in.`,

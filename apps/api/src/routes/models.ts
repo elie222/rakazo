@@ -18,7 +18,6 @@ import {
   mediaModelsView,
   oauthCredentialEmail,
   ownerCliCleanupJob,
-  parseModelSecret,
   prepareStoredModelAuth,
   probeCatalogProviderModels,
   probeOpenAiCompatibleModels,
@@ -85,6 +84,7 @@ import {
   modelConnectionTarget,
   persistModelCredential,
   prepareAllowedThinkingLevels,
+  prepareCliDisconnect,
   prepareModelReconnectSettings,
   saveConnectionModelSettings,
   throwIfAborted,
@@ -927,29 +927,13 @@ export function modelsRoutes(ctx: RouterContext) {
                 },
               );
               if (existing.length === 0) return;
-              const secrets = hasOwnerCliProfiles(input.provider)
-                ? await tx.secret.findMany({
-                    where: {
-                      userId: context.actor.userId,
-                      spaceId: null,
-                      id: { in: existing.map((row) => row.secretId) },
-                    },
-                    select: { id: true, ciphertext: true },
-                  })
-                : [];
-              const jobs = [];
-              for (const row of secrets) {
-                const saved = parseModelSecret(await deps.secrets.load(row.ciphertext, row.id));
-                if (saved.kind === "cli" && saved.profileId) {
-                  const job = ownerCliCleanupJob(
-                    input.provider,
-                    context.actor.userId,
-                    saved.profileId,
-                  );
-                  await deps.jobs.enqueueIn(tx, job);
-                  jobs.push(job);
-                }
-              }
+              const jobs = await prepareCliDisconnect(
+                deps,
+                tx,
+                context.actor,
+                input.provider,
+                existing,
+              );
               await tx.userModelCredential.deleteMany({
                 where: { userId: context.actor.userId, id: { in: ids } },
               });

@@ -50,6 +50,12 @@ function fixture(profileId = "original", lockedModels = ["retired"]) {
     routine: {
       findMany: async () => [
         { name: "Morning", modelId: "retired" },
+        { name: "Inherited", modelId: null, bot: { modelId: "retired", modelCredentialId: null } },
+        {
+          name: "Pinned",
+          modelId: null,
+          bot: { modelId: "retired", modelCredentialId: credential.id },
+        },
         { name: "Unrelated", modelId: "never-offered" },
       ],
     },
@@ -73,7 +79,7 @@ function fixture(profileId = "original", lockedModels = ["retired"]) {
 it("refreshes the same secret without changing preferences or roles and reports shared assignments", async () => {
   const { deps, update, bots } = fixture();
   expect(await refreshCliModels(deps, actor, input, undefined, probe)).toEqual({
-    affectedNames: ["Account · main model", "Morning", "Shared"],
+    affectedNames: ["Account · main model", "Inherited", "Morning", "Pinned", "Shared"],
   });
   const { where, data } = update.mock.calls[0]![0];
   expect(where).toEqual({ id: "stable" });
@@ -119,4 +125,16 @@ it("keeps the server refusal when a provider is no longer allowed", async () => 
     }),
   ).rejects.toBe(refusal);
   expect(update).not.toHaveBeenCalled();
+});
+
+it("preserves repair advice if an assignment lookup fails and the member retries", async () => {
+  const { deps, bots, update } = fixture();
+  bots.mockRejectedValueOnce(new Error("unavailable"));
+  await expect(refreshCliModels(deps, actor, input, undefined, probe)).rejects.toThrow(
+    "unavailable",
+  );
+  expect(update).not.toHaveBeenCalled();
+  const result = await refreshCliModels(deps, actor, input, undefined, probe);
+  expect(result.affectedNames).toEqual(expect.arrayContaining(["Inherited", "Morning", "Shared"]));
+  expect(update).toHaveBeenCalledOnce();
 });

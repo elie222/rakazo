@@ -76,7 +76,7 @@ export function cliModelRuntime(
           false,
         );
         watchOwnerProfile(home, controller);
-        controller.signal.throwIfAborted();
+        // The runtime marks this request authorized and checks the signal before launch.
         return descriptor.forOwnerHome(home);
       };
       wrapped = acpAgentRuntime(wrapped, descriptor, {

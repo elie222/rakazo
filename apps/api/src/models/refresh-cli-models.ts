@@ -67,30 +67,9 @@ export async function refreshCliModels(
   });
   const catalog = cliCatalog(result);
   const ids = catalog.enabledModelIds;
-  // Refresh only the snapshot. Reconnecting would rotate the secret, reorder preferences
-  // and repair the main role before the member could see which choices need attention.
-  const updated = await updateStoredModelSecret(
-    deps.prisma,
-    deps.secrets,
-    actor,
-    credential.secretId,
-    (current, ciphertext) => {
-      signal?.throwIfAborted();
-      if (
-        ciphertext !== row.ciphertext ||
-        current.kind !== "cli" ||
-        current.profileId !== secret.profileId
-      )
-        throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
-      return { ...current, ...catalog };
-    },
-  );
-  if (!updated) throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
-  (deps.providerCatalog ?? providerCatalogCache).invalidate(provider);
-  await bestEffort(
-    "signal refreshed CLI models",
-    deps.events?.publishSpaceChange?.(accountPreferencesChangesScope(actor.userId), "preferences"),
-  );
+  // Resolve against the proposed catalog before committing. A failed lookup can be
+  // retried against the same previous list without losing unbound repair notices.
+  const replacement = { credentialId, secret: { ...secret, ...catalog } };
   // Explicit pins remain broken until repaired. Unbound choices must have lost service here.
   const where = {
     space: { memberships: { some: { userId: actor.userId } } },
@@ -117,8 +96,24 @@ export async function refreshCliModels(
           select: { name: true, modelId: true, modelCredentialId: true },
         }),
         deps.prisma.routine.findMany({
-          where: { ...where, userId: actor.userId, bot: { archivedAt: null } },
-          select: { name: true, modelId: true },
+          where: {
+            userId: actor.userId,
+            space: where.space,
+            bot: { archivedAt: null },
+            OR: [
+              { modelProvider: provider, modelId: where.modelId },
+              {
+                modelProvider: null,
+                modelId: null,
+                bot: { modelProvider: provider, modelId: where.modelId },
+              },
+            ],
+          },
+          select: {
+            name: true,
+            modelId: true,
+            bot: { select: { modelId: true, modelCredentialId: true } },
+          },
         }),
         deps.prisma.userModelRoleChoice.findMany({ where: roleWhere, select: roleSelect }),
         deps.prisma.spaceModelRoleChoice.findMany({
@@ -143,7 +138,7 @@ export async function refreshCliModels(
         actor,
         provider,
         modelId,
-        { preferredCredentialId: bound },
+        { preferredCredentialId: bound, replacement },
       );
       selected.set(key, !choice || choice.id === credentialId);
     }
@@ -151,8 +146,13 @@ export async function refreshCliModels(
   }
   for (const bot of bots)
     if (await usesConnection(bot.modelId, bot.modelCredentialId)) names.add(bot.name);
-  for (const routine of routines)
-    if (await usesConnection(routine.modelId)) names.add(routine.name);
+  for (const routine of routines) {
+    const affected =
+      routine.modelId === null
+        ? await usesConnection(routine.bot.modelId, routine.bot.modelCredentialId)
+        : await usesConnection(routine.modelId);
+    if (affected) names.add(routine.name);
+  }
   for (const choice of [...spaceRoles, ...accountRoles]) {
     if (!(await usesConnection(choice.modelId, choice.credentialId))) continue;
     const scope =
@@ -167,5 +167,29 @@ export async function refreshCliModels(
           : "main model";
     names.add(`${scope} · ${purpose}${choice.position ? ` (backup ${choice.position})` : ""}`);
   }
+  // Refresh only the snapshot. Reconnecting would rotate the secret, reorder preferences
+  // and repair the main role before the member could see which choices need attention.
+  const updated = await updateStoredModelSecret(
+    deps.prisma,
+    deps.secrets,
+    actor,
+    credential.secretId,
+    (current, ciphertext) => {
+      signal?.throwIfAborted();
+      if (
+        ciphertext !== row.ciphertext ||
+        current.kind !== "cli" ||
+        current.profileId !== secret.profileId
+      )
+        throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
+      return { ...current, ...catalog };
+    },
+  );
+  if (!updated) throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
+  (deps.providerCatalog ?? providerCatalogCache).invalidate(provider);
+  await bestEffort(
+    "signal refreshed CLI models",
+    deps.events?.publishSpaceChange?.(accountPreferencesChangesScope(actor.userId), "preferences"),
+  );
   return { affectedNames: [...names].sort() };
 }

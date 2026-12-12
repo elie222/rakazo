@@ -140,3 +140,61 @@ it("authorizes a speech summary only for the requesting member and an available 
   bot.mockResolvedValue(null);
   expect(await ownerCliRun(db, summary, run.userId)).toBe(false);
 });
+
+it("keeps a completed scheduled one-shot's authority only for its continuation", async () => {
+  const wake = { ...run, trigger: "media", delegatedFromRunId: "launch" };
+  const once = {
+    ...run,
+    id: "launch",
+    trigger: "routine",
+    routineId: null,
+    status: "completed",
+    clientNonce: "routine-once:fixture:2026-01-01T00:00:00Z",
+  };
+  const find = vi.fn();
+  const db = { run: { findFirst: find } } as unknown as PrismaClient;
+  for (const source of [
+    once,
+    { ...once, status: "failed" },
+    { ...once, clientNonce: null },
+    { ...once, userId: "other" },
+  ]) {
+    find.mockResolvedValueOnce(wake).mockResolvedValueOnce(source);
+    expect(await ownerCliRun(db, request, run.userId)).toBe(source === once);
+  }
+  find.mockResolvedValueOnce({ ...once, id: request.runId });
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+});
+it.each([true, false])(
+  "recognizes a cancelled source only after a typed reply (%s)",
+  async (typed) => {
+    const wake = { ...run, trigger: "cloud_agent", delegatedFromRunId: "launch" };
+    const find = vi
+      .fn()
+      .mockResolvedValueOnce(wake)
+      .mockResolvedValueOnce({
+        ...run,
+        id: "launch",
+        threadId: request.threadId,
+        status: "cancelled",
+      });
+    const db = {
+      run: { findFirst: find },
+      message: {
+        findMany: async () => [
+          {
+            id: "ask",
+            blocks: [
+              {
+                kind: "ask",
+                status: "answered",
+                ...(typed ? { answerMessageId: "answer" } : { answer: "deny" }),
+              },
+            ],
+          },
+        ],
+      },
+    } as unknown as PrismaClient;
+    expect(await ownerCliRun(db, request, run.userId)).toBe(typed);
+  },
+);

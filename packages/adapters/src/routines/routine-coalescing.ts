@@ -1,6 +1,9 @@
 import type { Prisma } from "@rakazo/db";
 import { appendEventInTransaction } from "@rakazo/db";
 
+/** The run outlives a spent one-shot routine. Only the scheduler issues this nonce. */
+export const ONE_SHOT_NONCE_PREFIX = "routine-once:";
+
 /** Reserved provenance for recurring timer ticks; manual/event/retry runs never use it. */
 export function routineTimerNonce(routineId: string, scheduledFor: string): string {
   return `routine-timer:${routineId}:${scheduledFor}`;

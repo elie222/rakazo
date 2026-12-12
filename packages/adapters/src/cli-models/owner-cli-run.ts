@@ -1,6 +1,11 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { isDelegatedRun, loadRunOrigin } from "../runs/lifecycle/run-origin.js";
+import { ONE_SHOT_NONCE_PREFIX } from "../routines/routine-coalescing.js";
+import {
+  isDelegatedRun,
+  loadRunOrigin,
+  retiredByTypedAnswer,
+} from "../runs/lifecycle/run-origin.js";
 
 /** A shared bot's model preference alone never authorizes spending someone's personal plan. */
 export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest, ownerId: string) {
@@ -53,6 +58,8 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
     threadId: true,
     userId: true,
     trigger: true,
+    status: true,
+    clientNonce: true,
     routineId: true,
     delegatedFromRunId: true,
     sourceMessage: { select: { authorUserId: true, role: true } },
@@ -88,15 +95,22 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
           id: origin.delegatedFromRunId,
           spaceId: origin.spaceId,
           ...(spawn ? {} : { threadId: origin.threadId }),
-          status: { not: "cancelled" },
         },
         select,
       });
+      if (origin?.status === "cancelled" && !(await retiredByTypedAnswer(prisma, origin)))
+        return false;
     } else break;
   }
   if (!origin) return false;
   if (origin.trigger === "routine") {
-    if (!origin.routineId) return false;
+    // Only a continuation can use the scheduler's durable proof after automatic deletion.
+    if (!origin.routineId)
+      return (
+        origin.id !== request.runId &&
+        origin.status === "completed" &&
+        Boolean(origin.clientNonce?.startsWith(ONE_SHOT_NONCE_PREFIX))
+      );
     return Boolean(
       await prisma.routine.findFirst({
         where: {

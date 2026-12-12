@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import type { watch } from "node:fs";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +17,7 @@ import {
   approvalPausedToolResult,
   internalAgentToolResult,
 } from "../../approvals/approval-effect.js";
+import { watchOwnerProfile } from "../../cli-models/owner-cli-profile.js";
 import { antigravityAgent } from "../../providers/agent-cli/antigravity/antigravity-agent.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
 import { toolCallBudgetExceededMessage } from "../pi/tools/pi-runtime-tools.js";
@@ -564,6 +567,41 @@ describe("acpAgentRuntime", () => {
     expect(requests("session/delete")).toHaveLength(1);
     expect(requests("session/resume")).toHaveLength(1);
   });
+
+  it.each(["startup", "event", "removed"])(
+    "distinguishes profile monitor failure from removal (%s)",
+    async (mode) => {
+      const runtime = acpAgentRuntime(fallback, descriptor(), {
+        ownerAgent: async (_request, controller) => {
+          const emitter = new EventEmitter();
+          const subscribe = () => {
+            if (mode === "startup") throw new Error("resource limit");
+            return emitter;
+          };
+          watchOwnerProfile(
+            mode === "removed" ? join(tmpdir(), randomUUID()) : tmpdir(),
+            controller,
+            subscribe as unknown as typeof watch,
+          );
+          if (mode === "event") emitter.emit("error", new Error("monitor unavailable"));
+          return descriptor();
+        },
+      });
+      const { text, error } = await collect(
+        runtime,
+        request({
+          model: {
+            ...request().model,
+            cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+          },
+          fallbackModels: [{ provider: "openrouter", id: "some/backup" }],
+          resolveFallbackModel: async (provider, id) => ({ provider, id }),
+        }),
+      );
+      if (mode === "removed") expect(error?.message).toContain("disconnected");
+      else expect(text).toBe("from the fallback");
+    },
+  );
 
   it("moves a turn the agent failed to the person's backup model", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });

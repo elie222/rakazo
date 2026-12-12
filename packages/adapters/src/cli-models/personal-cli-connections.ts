@@ -4,6 +4,7 @@ import { rm } from "node:fs/promises";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { ModelCatalogEntry } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
@@ -16,7 +17,7 @@ import type { ModelProviderDefinition } from "../models/model-provider-registry.
 import { modelProviderDefinition } from "../models/model-provider-registry.js";
 import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
 import type { ProbedCliModels } from "../runtime/acp/acp-probe.js";
-import { probeAcpAgent, raceAbort } from "../runtime/acp/acp-probe.js";
+import { AcpSignInRequiredError, probeAcpAgent, raceAbort } from "../runtime/acp/acp-probe.js";
 
 import { agentCli, connectableAgentClis, hasOwnerCliProfiles } from "./agent-clis.js";
 import { checkOwnerProfileRoot, ownerCliHome, ownerProfileDirectory } from "./owner-cli-profile.js";
@@ -95,8 +96,21 @@ export async function probeOwnerCliModels(
     throw new ConnectionSetupError("Personal CLI refresh is unavailable.");
   }
   // Only reopen the profile bound to this connection. A retired profile stays retired.
-  const home = await ownerCliHome(root, provider, ownerId, profileId, false);
-  return (deps.probe ?? probeAcpAgent)(descriptor.forOwnerHome(home), { signal });
+  const reconnect = () =>
+    new ClientError("BAD_REQUEST", "Sign in again to refresh the models on your CLI account.");
+  const home = await ownerCliHome(root, provider, ownerId, profileId, false).catch(
+    (error: unknown) => {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT" && existsSync(root))
+        throw reconnect();
+      throw error;
+    },
+  );
+  try {
+    return await (deps.probe ?? probeAcpAgent)(descriptor.forOwnerHome(home), { signal });
+  } catch (error) {
+    if (error instanceof AcpSignInRequiredError) throw reconnect();
+    throw error;
+  }
 }
 
 export async function signInOwnerCli(

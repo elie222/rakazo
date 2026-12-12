@@ -17,6 +17,7 @@ import {
   validateModelAuthAvailability,
 } from "../models/model-selection.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
+import { AcpSignInRequiredError } from "../runtime/acp/acp-probe.js";
 import { ownerCliHome } from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, PERSONAL_CLI_SHARED_REFUSAL } from "./personal-access.js";
 import {
@@ -376,8 +377,14 @@ it.skipIf(process.platform !== "linux")(
       await expect(
         probeOwnerCliModels(provider, "other-member", "profile", deps),
       ).rejects.toThrow();
-      await expect(probeOwnerCliModels(provider, "member", "retired", deps)).rejects.toThrow();
+      await expect(probeOwnerCliModels(provider, "member", "retired", deps)).rejects.toThrow(
+        "Sign in again",
+      );
       expect(probe).toHaveBeenCalledTimes(1);
+      probe.mockRejectedValueOnce(new AcpSignInRequiredError("private diagnostics"));
+      await expect(probeOwnerCliModels(provider, "member", "profile", deps)).rejects.toThrow(
+        "Sign in again",
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }

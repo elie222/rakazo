@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, watch } from "node:fs";
+import { lstatSync, watch } from "node:fs";
 import { lstat, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { ConnectionSetupError } from "@rakazo/contracts";
@@ -52,15 +52,36 @@ export function ownerProfileDirectory(
   return join(ownerDirectory(root, ownerId), name);
 }
 
-/** Stop this turn as soon as the owner or generation is removed on the shared volume. */
-export function watchOwnerProfile(home: string, controller: AbortController) {
-  const revoke = () =>
-    controller.abort(new ClientError("FORBIDDEN", "Your CLI connection was disconnected."));
-  const listener = watch(dirname(home), { signal: controller.signal }, (event) => {
-    if (event === "rename" && !existsSync(home)) revoke();
-  });
-  listener.on("error", revoke);
-  if (!existsSync(home)) revoke();
+export class ProfileWatchError extends Error {
+  constructor() {
+    super("Could not monitor the CLI connection. Try again.");
+  }
+}
+
+/** Fail closed on watcher errors, but only a missing profile is a revocation. */
+export function watchOwnerProfile(home: string, controller: AbortController, subscribe = watch) {
+  const check = (failed: boolean) => {
+    try {
+      lstatSync(home);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+        controller.abort(new ClientError("FORBIDDEN", "Your CLI connection was disconnected."));
+        return;
+      }
+      failed = true;
+    }
+    if (failed) controller.abort(new ProfileWatchError());
+  };
+  try {
+    const listener = subscribe(dirname(home), { signal: controller.signal }, (event) => {
+      if (event === "rename") check(false);
+    });
+    listener.on("error", () => check(true));
+  } catch {
+    check(true);
+    return;
+  }
+  check(false);
 }
 
 /** The configured volume is provisioned by the operator, shared by API and workers. */
