@@ -353,6 +353,20 @@ describe("buildApprovalAskBlock", () => {
     expect(block.kind === "ask" ? block.detail : "").toContain(`(category: "${category}")`);
   });
 
+  it("shows the category SKILL.md declares when the override is blank", () => {
+    const content = "---\nname: Invoices\ndescription: Bills\ncategory: Finance\n---\nBody";
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      { operations: [{ action: "create", name: "Invoices", category: " ", content }] },
+      [],
+    );
+
+    expect(block.kind === "ask" ? block.detail : "").toContain(
+      'Create "Invoices" (category: "Finance")',
+    );
+  });
+
   it("tells a name with spaces apart from a path with spaces", () => {
     const block = buildApprovalAskBlock(
       "effect",

@@ -37,6 +37,7 @@ import {
 } from "./skill-file-operations.js";
 import {
   MAX_SKILL_CONTENT_CHARS,
+  rejectDirectionMarks,
   rejectInvalidCategory,
   rejectInvalidSkillFields,
   rejectOversizedContent,
@@ -714,6 +715,8 @@ export function parseSkillOperation(raw: unknown): SkillManageOperation | { erro
   const name = (optionalText(record.name) ?? "").trim();
   const skillId = optionalText(record.skillId)?.trim();
   if (!name) return { error: "Every operation needs a skill name." };
+  const marks = rejectDirectionMarks(name);
+  if (marks) return { error: marks };
   // Only a create takes a category; a patch would otherwise accept one and ignore it.
   if (action !== "create" && record.category != null) {
     return { error: "category applies to create; change it in SKILL.md instead." };

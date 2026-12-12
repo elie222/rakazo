@@ -1,3 +1,5 @@
+import { stripDirectionalControls } from "@rakazo/core";
+
 /** Shared limits for a skill's saved document and the errors that explain them. */
 export const MAX_SKILL_CONTENT_CHARS = 100_000;
 const MAX_SKILL_NAME_CHARS = 80;
@@ -24,6 +26,8 @@ export function rejectInvalidSkillFields(name: string, description: string): str
   if (!description) return "Skill description is required.";
   // The name is one line on every card and catalog entry, so a break in it would forge another.
   if (/[\r\n]/.test(name)) return "Skill name must be one line.";
+  const marks = rejectDirectionMarks(name);
+  if (marks) return marks;
   if (name.length > MAX_SKILL_NAME_CHARS) {
     return `Skill name must be at most ${MAX_SKILL_NAME_CHARS} characters.`;
   }
@@ -31,4 +35,11 @@ export function rejectInvalidSkillFields(name: string, description: string): str
     return `Skill description must be at most ${MAX_SKILL_DESCRIPTION_CHARS} characters.`;
   }
   return undefined;
+}
+
+/** The stored name drops direction marks, so a name with one would not find its own row. */
+export function rejectDirectionMarks(name: string): string | undefined {
+  return stripDirectionalControls(name) === name
+    ? undefined
+    : "Skill name cannot contain direction marks.";
 }

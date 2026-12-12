@@ -46,6 +46,19 @@ describe("bindSkillManageRequest", () => {
     });
   });
 
+  it("refuses a skill name its stored row would not match", async () => {
+    const request = {
+      name: "skill_manage",
+      args: {
+        operations: [{ action: "create", name: "Invoices\u202E", content: "x" }],
+      } as Record<string, unknown>,
+    };
+
+    expect(await bindSkillManageRequest(prisma as never, owner, request)).toMatchObject({
+      error: expect.stringContaining("direction marks"),
+    });
+  });
+
   it("refuses an oversized document patch before it reaches approval", async () => {
     const request = {
       name: "skill_manage",
