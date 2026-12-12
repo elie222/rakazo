@@ -303,16 +303,33 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
       used = required;
     };
     const emitFrame = (bytes: Uint8Array) => {
-      const data = decoder
-        .decode(bytes)
-        .split("\n")
+      const lines = decoder.decode(bytes).split("\n");
+      const data = lines
         .filter((line) => line.startsWith("data:"))
         .map((line) => line.slice(5).trim())
         .join("");
       if (!data || data === "[DONE]") return;
+      let streamFailure: Error | undefined;
       try {
-        const parsed = JSON.parse(data) as { json?: ThreadEvent; error?: { message?: string } };
-        const event = parsed.json ? read(parsed.json) : null;
+        const parsed = JSON.parse(data) as {
+          json?: ThreadEvent & { message?: string; code?: string; status?: number };
+        };
+        const failed = lines.some(
+          (line) => line.startsWith("event:") && line.slice(6).trim() === "error",
+        );
+        if (failed)
+          streamFailure = Object.assign(
+            new Error(
+              typeof parsed.json?.message === "string"
+                ? parsed.json.message
+                : "The server ended the event stream.",
+            ),
+            {
+              code: typeof parsed.json?.code === "string" ? parsed.json.code : undefined,
+              status: typeof parsed.json?.status === "number" ? parsed.json.status : undefined,
+            },
+          );
+        const event = !failed && parsed.json ? read(parsed.json) : null;
         if (event) {
           if (!current()) {
             onClose();
@@ -323,6 +340,7 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
       } catch {
         // Malformed frames and callback errors do not interrupt the subscription.
       }
+      if (streamFailure) throw streamFailure;
     };
     while (!signal.aborted) {
       // A half-open socket never reports done, so let the caller reconnect after silence.

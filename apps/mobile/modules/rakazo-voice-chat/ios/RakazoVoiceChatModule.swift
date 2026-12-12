@@ -7,6 +7,7 @@ import ExpoModulesCore
 public class RakazoVoiceChatModule: Module {
   private static let key = "rakazo.pending_voice_chat"
   private static let maxAge: TimeInterval = 30
+  private let audioQueue = DispatchQueue(label: "rakazo.live-call-audio", qos: .userInitiated)
   private var observer: NSObjectProtocol?
   private var interruptionObserver: NSObjectProtocol?
   private var liveCallId: String?
@@ -23,16 +24,19 @@ public class RakazoVoiceChatModule: Module {
         self?.sendEvent("onPendingVoiceChat", [:])
       }
       self.interruptionObserver = NotificationCenter.default.addObserver(
-        forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        forName: AVAudioSession.interruptionNotification, object: nil, queue: nil
       ) { [weak self] notification in
-        guard let self, let callId = self.liveCallId,
+        guard let self,
           let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
           rawType == AVAudioSession.InterruptionType.began.rawValue
         else { return }
-        // Stop native capture immediately, including while JS is suspended in the background.
-        self.interruptedCallId = callId
-        RTCAudioSession.sharedInstance().isAudioEnabled = false
-        self.sendEvent("onLiveCallInterrupted", ["callId": callId])
+        self.audioQueue.async {
+          guard let callId = self.liveCallId else { return }
+          // Stop capture without waiting for the UI or background-suspended JS.
+          self.interruptedCallId = callId
+          RTCAudioSession.sharedInstance().isAudioEnabled = false
+          self.sendEvent("onLiveCallInterrupted", ["callId": callId])
+        }
       }
       // Covers a request posted while the observer was being set up.
       if UserDefaults.standard.dictionary(forKey: Self.key) != nil {
@@ -58,12 +62,12 @@ public class RakazoVoiceChatModule: Module {
       rtc.useManualAudio = true
       try self.configureLiveCallAudio()
       rtc.isAudioEnabled = true
-    }.runOnQueue(.main)
+    }.runOnQueue(audioQueue)
 
     AsyncFunction("routeLiveCallAudio") { (callId: String) in
       guard self.liveCallId == callId, self.interruptedCallId != callId else { return }
       try self.configureLiveCallAudio()
-    }.runOnQueue(.main)
+    }.runOnQueue(audioQueue)
 
     AsyncFunction("stopLiveCallAudio") { (callId: String) in
       guard self.liveCallId == callId else { return }
@@ -71,7 +75,7 @@ public class RakazoVoiceChatModule: Module {
       let rtc = RTCAudioSession.sharedInstance()
       rtc.isAudioEnabled = false
       try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    }.runOnQueue(.main)
+    }.runOnQueue(audioQueue)
 
     /// True once, for the bot the action asked to call, while the request is fresh.
     Function("takePendingVoiceChat") { (botId: String) -> Bool in

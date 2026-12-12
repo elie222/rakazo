@@ -417,6 +417,33 @@ describe("mobile API requests", () => {
     );
   });
 
+  it("preserves RPC errors sent after a successful Live stream HTTP response", async () => {
+    vi.mocked(SecureStore.getItemAsync).mockResolvedValue("session-token");
+    const context = await captureApiRequestContext();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            `event: error\ndata: ${JSON.stringify({
+              json: { code: "FORBIDDEN", status: 403, message: "Voice consent is required." },
+            })}\n\n`,
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          ),
+      ),
+    );
+    const events = voiceConversationEvents(
+      { botId: "bot", expectedThreadId: "thread", model: "fixture-live", offerSdp: "offer" },
+      new AbortController().signal,
+      context,
+    );
+    await expect(events.next()).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      status: 403,
+      message: "Voice consent is required.",
+    });
+  });
+
   it("cancels native Live event transport when its consumer closes early", async () => {
     vi.mocked(SecureStore.getItemAsync).mockResolvedValue("session-token");
     const context = await captureApiRequestContext();

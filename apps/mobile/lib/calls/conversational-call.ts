@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { VoiceConversationEvent } from "@rakazo/contracts";
 import { createVoiceMedia, ensureAiDataConsent } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { getLogger } from "@rakazo/logging/logger";
 import type { ApiRequestContext } from "../api/api";
 import { aiConsentCoalesceKey, allowPromptedAiConsent, rpc } from "../api/api";
 import { voiceConversationEvents } from "../api/api-live";
@@ -16,6 +17,7 @@ export function conversationalCall(
   event: (event: VoiceConversationEvent) => void,
   error: (error: unknown) => void,
 ) {
+  let stage = "consent";
   let webRTC: typeof import("react-native-webrtc") | undefined;
   let audio: ReturnType<typeof liveCallAudio>;
   let audioStarted = false;
@@ -46,6 +48,7 @@ export function conversationalCall(
         coalesceKey: aiConsentCoalesceKey(requestContext),
       });
       signal.throwIfAborted();
+      stage = "permission";
       if (!(await microphonePermission(signal)).granted)
         throw new ExpectedTurnFailure(t`Allow microphone access to call a bot.`);
       signal.throwIfAborted();
@@ -53,6 +56,7 @@ export function conversationalCall(
       if (!audio) throw new ExpectedTurnFailure(t`Install an updated iOS build to use Live calls.`);
       webRTC = await import("react-native-webrtc");
       signal.throwIfAborted();
+      stage = "audio";
       audioClaimed = true;
       await setCallAudio(true);
       signal.throwIfAborted();
@@ -65,6 +69,7 @@ export function conversationalCall(
       audioStarted = true;
       await audio.startLiveCallAudio(input.callId);
       signal.throwIfAborted();
+      stage = "microphone";
       return webRTC.mediaDevices.getUserMedia({ audio: true, video: false });
     },
     peer: (stream, fail) => {
@@ -87,13 +92,16 @@ export function conversationalCall(
       };
       return {
         async offer() {
+          stage = "offer";
           await pc.setLocalDescription(await pc.createOffer({}));
           const sdp = pc.localDescription?.sdp;
           if (!sdp) throw new Error(t`Could not prepare microphone audio.`);
           return sdp;
         },
         async answer(sdp: string) {
+          stage = "answer";
           await pc.setRemoteDescription({ type: "answer", sdp });
+          stage = "conversation";
         },
         close() {
           clearTimeout(disconnected);
@@ -106,6 +114,7 @@ export function conversationalCall(
       };
     },
     connect: async function* (offerSdp, signal) {
+      stage = "signaling";
       const requestContext = await context();
       for await (const received of voiceConversationEvents(
         {
@@ -123,6 +132,7 @@ export function conversationalCall(
     event,
     error: (failure) => {
       cleanup();
+      getLogger().error("Live call failed", failure, { stage });
       error(failure);
     },
   });
