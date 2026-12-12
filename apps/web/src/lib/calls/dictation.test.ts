@@ -1156,12 +1156,17 @@ describe("dictation engine choice", () => {
     expect(webSpeechAvailable()).toBe(true);
   });
 
-  it("listens through the desktop app's system recognizer when it offers one", () => {
+  it.each([
+    ["http://192.168.1.10", false],
+    ["http://127.0.0.1:5173", true],
+    ["https://example.test", true],
+  ])("matches desktop speech permissions on %s", (href, available) => {
     vi.stubGlobal("window", {
+      location: { href },
       webkitSpeechRecognition: class {},
       rakazoDesktop: { platform: "darwin", speech: {} },
     });
-    expect(webSpeechAvailable()).toBe(true);
+    expect(callInputAvailable(false, false)).toBe(available);
   });
 
   it("treats Electron as having no usable Web Speech", () => {

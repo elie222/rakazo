@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import {
   cancelResponseBody,
   combineTranscript,
@@ -146,7 +147,8 @@ export function transcriptionLanguage(): string | undefined {
 function speechRecognitionCtor(): SpeechRecognitionCtor | undefined {
   if (typeof window === "undefined") return undefined;
   // The desktop app listens through the operating system's recognizer instead.
-  if (desktopBridge()?.speech) return DesktopSpeechRecognition;
+  if (desktopBridge()?.speech)
+    return secureHttpOrigin(window.location?.href) ? DesktopSpeechRecognition : undefined;
   if (electronSpeechHost()) return undefined;
   const host = window as Window & {
     SpeechRecognition?: SpeechRecognitionCtor;

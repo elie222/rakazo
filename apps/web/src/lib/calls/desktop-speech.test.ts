@@ -24,7 +24,10 @@ function fakeSpeech(started: () => Promise<boolean> = async () => true) {
 }
 
 function useDesktop(speech: ReturnType<typeof fakeSpeech>["speech"]) {
-  vi.stubGlobal("window", { rakazoDesktop: { platform: "darwin", speech } });
+  vi.stubGlobal("window", {
+    location: { href: "http://127.0.0.1:5173" },
+    rakazoDesktop: { platform: "darwin", speech },
+  });
   vi.stubGlobal("navigator", { language: "es-CL", userAgent: "Mozilla/5.0 Electron/45.0.0" });
 }
 

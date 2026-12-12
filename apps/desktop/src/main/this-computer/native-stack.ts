@@ -27,6 +27,7 @@ import {
   STACK_OUTPUT_LINES,
   STACK_WEB_URL_FILE,
   StackLifecycle,
+  StartFailure,
   startInterrupted,
 } from "./local-stack.js";
 import type {
@@ -215,15 +216,6 @@ export async function choosePort(
   return port;
 }
 
-class StartFailure extends Error {
-  constructor(
-    readonly userMessage: string,
-    readonly output: string[] = [],
-  ) {
-    super(userMessage);
-  }
-}
-
 const downloadFailed = () =>
   t("Downloading Rakazo failed. Check the internet connection, then retry.");
 const servicesFailed = () =>
@@ -367,11 +359,7 @@ export class NativeStackController extends StackLifecycle {
     }
     this.push({ type: "prepare" });
     const template = await readFile(path.join(this.deps.resourceDir, STACK_ENV_TEMPLATE), "utf8");
-    const { values: stackEnv } = await ensureStackEnv(
-      this.deps.stackDir,
-      template,
-      this.deps.randomHex,
-    );
+    const stackEnv = await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
     const stackToken = await ensureStackToken(this.deps.stackDir, this.deps.randomHex);
     await this.stopOrphans(signal);
     this.reclaimed = false;

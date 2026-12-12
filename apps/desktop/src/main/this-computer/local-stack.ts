@@ -177,6 +177,27 @@ function missingStackSecrets(
     .join("");
 }
 
+export class StartFailure extends Error {
+  constructor(
+    readonly userMessage: string,
+    readonly output: string[] = [],
+  ) {
+    super(userMessage);
+  }
+}
+
+function stackEnvFailure() {
+  return new StartFailure(
+    t("Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry."),
+  );
+}
+
+async function readStackEnvFile(file: string) {
+  const source = await readPrivateFile(file, MAX_STACK_ENV_BYTES);
+  if (source === null) throw stackEnvFailure();
+  return { values: parseStackEnv(source), source };
+}
+
 /**
  * Keeps an existing regular `.env` (appending only secrets added since it was
  * created), but replaces a final symlink instead of trusting its target.
@@ -190,20 +211,17 @@ export async function ensureStackEnv(
   const info = await lstat(destination).catch(() => undefined);
   let contents: string;
   if (info && !info.isSymbolicLink()) {
-    const current = await readPrivateFile(destination, MAX_STACK_ENV_BYTES);
-    if (current === null) throw new Error("Cannot read the local stack environment.");
-    const values = parseStackEnv(current);
+    const { source: current, values } = await readStackEnvFile(destination);
     const missing = missingStackSecrets(values, randomHex);
-    if (!missing) return { values, source: current };
+    if (!missing) return values;
     const separator = current === "" || current.endsWith("\n") ? "" : "\n";
     contents = current + separator + missing;
   } else {
     contents = renderStackEnv(template, randomHex);
   }
-  if (Buffer.byteLength(contents) > MAX_STACK_ENV_BYTES)
-    throw new Error("Local stack environment is too large.");
+  if (Buffer.byteLength(contents) > MAX_STACK_ENV_BYTES) throw stackEnvFailure();
   await writePrivateFile(destination, contents);
-  return { values: parseStackEnv(contents), source: contents };
+  return parseStackEnv(contents);
 }
 
 const STACK_TOKEN = /^[a-f0-9]{64}$/;
@@ -678,7 +696,9 @@ export class LocalStackController extends StackLifecycle {
     );
   }
 
-  protected async attemptFailed() {
+  protected async attemptFailed(error: unknown) {
+    if (error instanceof StartFailure)
+      return this.push({ type: "failed", message: error.userMessage });
     // Copying the bundled compose files failed; the path would not help the person.
     this.push({ type: "failed", message: t("Could not prepare the local stack. Retry.") });
   }
@@ -767,13 +787,7 @@ export class LocalStackController extends StackLifecycle {
       path.join(this.deps.stackDir, STACK_COMPOSE_FILE),
     );
     const template = await readFile(path.join(this.deps.resourceDir, STACK_ENV_TEMPLATE), "utf8");
-    const { values, source } = await ensureStackEnv(
-      this.deps.stackDir,
-      template,
-      this.deps.randomHex,
-    );
-    this.currentStackEnv = values;
-    const identity = hostConfigIdentity(this.deps.hostComputer, values, source);
+    this.currentStackEnv = await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
     const stackToken = await ensureStackToken(this.deps.stackDir, this.deps.randomHex);
     this.currentStackToken = stackToken;
     this.currentPhoneAccess = await readPhoneAccessConfig(this.deps.stackDir);
@@ -799,11 +813,20 @@ export class LocalStackController extends StackLifecycle {
       ? ["up", "-d", "--wait", "--wait-timeout", String(COMPOSE_WAIT_TIMEOUT_S)]
       : ["up", "-d"];
     await writePrivateFile(path.join(this.deps.stackDir, STACK_WEB_URL_FILE), this.currentWebUrl);
-    // `compose up` may leave containers running even when it fails or is aborted midway;
-    // set before the up-start push so the menu that push rebuilds already sees it.
-    this.managedStackMayRun = true;
-    this.push({ type: "up-start" });
-    let up = await this.compose(binary, upArgs, UP_TIMEOUT_MS, signal);
+    // Pulling images can take minutes. Match the settings Compose sees at each launch.
+    const startContainers = async (firstAttempt: boolean) => {
+      const env = await readStackEnvFile(path.join(this.deps.stackDir, STACK_ENV_FILE));
+      this.currentStackEnv = env.values;
+      const identity = hostConfigIdentity(this.deps.hostComputer, env.values, env.source);
+      if (firstAttempt) {
+        // Compose may leave containers running even if it fails. Update the menu before launch.
+        this.managedStackMayRun = true;
+        this.push({ type: "up-start" });
+      }
+      const up = await this.compose(binary, upArgs, UP_TIMEOUT_MS, signal);
+      return { up, identity };
+    };
+    let { up, identity } = await startContainers(true);
     for (
       let retry = 0;
       retry < 2 && !interrupted(signal, up) && up.code !== 0 && failureKind(up) === "port-in-use";
@@ -813,7 +836,7 @@ export class LocalStackController extends StackLifecycle {
       if (signal.aborted) break;
       this.currentWebUrl = `http://127.0.0.1:${port}`;
       await writePrivateFile(path.join(this.deps.stackDir, STACK_WEB_URL_FILE), this.currentWebUrl);
-      up = await this.compose(binary, upArgs, UP_TIMEOUT_MS, signal);
+      ({ up, identity } = await startContainers(false));
     }
     if (interrupted(signal, up)) return this.push({ type: "failed", message: startInterrupted() });
     if (up.code !== 0) {

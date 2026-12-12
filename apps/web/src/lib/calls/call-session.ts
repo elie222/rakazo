@@ -143,7 +143,7 @@ const interim = createInterimBargeIn(() => {
 const watchers = new Set<() => void>();
 
 callAutoLanguage.subscribe(() => {
-  if (transcribe === false || deviceVoice) return;
+  if (transcribe === false) return;
   chosenAutoLanguage = callAutoLanguage.get();
   // A turn the old choice could not open (no transcription for it) opens with the new one.
   if (state?.phase === "listening" && !micOpen && chosenAutoLanguage !== autoLanguage) {
@@ -206,8 +206,7 @@ export function startCall(call: {
   });
   transcribe = call.transcribe;
   deviceVoice = call.deviceVoice;
-  autoLanguage =
-    !deviceVoice && transcribe !== false && (call.autoLanguage ?? callAutoLanguage.get());
+  autoLanguage = transcribe !== false && (call.autoLanguage ?? callAutoLanguage.get());
   chosenAutoLanguage = autoLanguage;
   spokenMemory.clear();
   replySpeech.clear();

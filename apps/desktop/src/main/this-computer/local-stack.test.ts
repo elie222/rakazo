@@ -635,15 +635,25 @@ describe("LocalStackController", () => {
     await mkdir(dir, { recursive: true });
     const file = path.join(dir, STACK_ENV_FILE);
     await writeFile(file, "CALLS_SWITCH=true\nPHONE_CALLS_ENABLED=$CALLS_SWITCH\n");
-    const stack = controller();
+    const stack = controller({}, (args) =>
+      args[7] === "pull"
+        ? {
+            wait: writeFile(
+              file,
+              "POSTGRES_APP_PASSWORD=example\nCALLS_SWITCH=false\nPHONE_CALLS_ENABLED=$CALLS_SWITCH\n",
+            ),
+          }
+        : ok(args),
+    );
     expect((await stack.start()).phase).toBe("ready");
+    expect(calls.some((call) => call.args[7] === "pull")).toBe(true);
     const up = calls.find((call) => call.args[7] === "up");
     expect(up?.args.slice(1, 3)).toEqual(["--env-file", STACK_ENV_FILE]);
     expect(up?.env).not.toHaveProperty("PHONE_CALLS_ENABLED");
     expect(await stack.matchesDesiredStack()).toBe(true);
     await writeFile(
       file,
-      (await readFile(file, "utf8")).replace("CALLS_SWITCH=true", "CALLS_SWITCH=false"),
+      (await readFile(file, "utf8")).replace("CALLS_SWITCH=false", "CALLS_SWITCH=true"),
     );
     expect(await stack.matchesDesiredStack()).toBe(false);
   });
@@ -756,7 +766,10 @@ describe("LocalStackController", () => {
     await writeFile(file, "#".repeat(size));
     const stack = controller();
     expect(await stack.matchesDesiredStack()).toBe(false);
-    expect((await stack.start()).phase).toBe("failed");
+    expect(await stack.start()).toMatchObject({
+      phase: "failed",
+      message: expect.stringMatching(/\.env.*4 MiB/),
+    });
     expect((await stat(file)).size).toBe(size);
     expect(calls.some((call) => call.args[7] === "up")).toBe(false);
   });

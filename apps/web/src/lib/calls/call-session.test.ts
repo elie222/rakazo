@@ -227,25 +227,28 @@ describe("call session", () => {
     expect(getSnapshot()?.phase).toBe("listening");
   });
 
-  it("detects the language from the next turn when that is switched on mid-call", async () => {
-    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true });
-    expect(listen).toHaveBeenLastCalledWith(expect.not.objectContaining({ autoLanguage: true }));
-    vi.mocked(dictation.stop).mockClear();
-    try {
-      callAutoLanguage.set(true);
-      // The turn already listening keeps its mode instead of being cut off.
-      expect(listen).toHaveBeenCalledOnce();
-      expect(dictation.stop).not.toHaveBeenCalled();
+  it.each([undefined, { lang: "fr-FR" } as SpeechSynthesisVoice])(
+    "detects the language from the next turn with provider transcription (device voice: %j)",
+    async (deviceVoice) => {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true, deviceVoice });
+      expect(listen).toHaveBeenLastCalledWith(expect.not.objectContaining({ autoLanguage: true }));
+      vi.mocked(dictation.stop).mockClear();
+      try {
+        callAutoLanguage.set(true);
+        // The turn already listening keeps its mode instead of being cut off.
+        expect(listen).toHaveBeenCalledOnce();
+        expect(dictation.stop).not.toHaveBeenCalled();
 
-      await heard("");
-      expect(listen).toHaveBeenCalledTimes(2);
-      expect(listen).toHaveBeenLastCalledWith(
-        expect.objectContaining({ autoLanguage: true, transcribe: true }),
-      );
-    } finally {
-      callAutoLanguage.set(false);
-    }
-  });
+        await heard("");
+        expect(listen).toHaveBeenCalledTimes(2);
+        expect(listen).toHaveBeenLastCalledWith(
+          expect.objectContaining({ autoLanguage: true, transcribe: true }),
+        );
+      } finally {
+        callAutoLanguage.set(false);
+      }
+    },
+  );
 
   it.each([false, true])(
     "keeps device recognition when detection changes before or during a call (initial auto: %s)",
