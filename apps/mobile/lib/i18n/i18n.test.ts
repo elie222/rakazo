@@ -35,6 +35,22 @@ describe("mobile i18n", () => {
     vi.unstubAllGlobals();
   });
 
+  it("renders the provider's children before saved-language bootstrap runs", async () => {
+    const { i18n } = await import("./i18n");
+    const { I18nProvider, useLingui } = await import("@lingui/react");
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { getItemAsync } = await import("expo-secure-store");
+    function StartupChild() {
+      const { i18n: active } = useLingui();
+      return createElement("span", null, active._({ id: "startup", message: "Ready" }));
+    }
+    expect(
+      renderToStaticMarkup(createElement(I18nProvider, { i18n }, createElement(StartupChild))),
+    ).toBe("<span>Ready</span>");
+    expect(getItemAsync).not.toHaveBeenCalled();
+  });
+
   it("falls back to the English source message when a translation is missing", async () => {
     const { resetI18nForTests } = await import("./i18n");
     const t = await translator();
