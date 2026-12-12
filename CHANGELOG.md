@@ -51,6 +51,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Results a bot hands off from a team chat thread come back once, in that thread, instead of also as a direct message to the owner.
 - On amd64, Docker computers install Google Chrome, and Google sign-in in the computer's browser survives sleep and wake. WebGL renders on Mesa, and the browser no longer starts in test mode.
 
+### Removed
+
+- Credit checkout no longer accepts the retired $30 amount. Older app versions that still offer it need an update.
+
 ### Fixed
 
 - A bot can use an installed connector tool that shares a built-in tool's name.
