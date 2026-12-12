@@ -61,6 +61,16 @@ function fixture() {
   return { open, closed };
 }
 
+it("replaces the selected server even when the setup owner closed mid-edit", () => {
+  const { open } = fixture();
+  const url = "https://one.example";
+  const first = open(url, false);
+  const replacement = open(url, true);
+  expect(first.isDestroyed()).toBe(true);
+  expect(windowForServer(url)).toBe(replacement);
+  expect(openServerUrls()).toEqual([url]);
+});
+
 it("disposes a warm hidden window instead of reopening it alongside another server", () => {
   const { open } = fixture();
   const first = open("https://one.example", false);

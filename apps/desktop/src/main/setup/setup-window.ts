@@ -119,7 +119,10 @@ async function drainAll(stops: Set<Promise<unknown>>): Promise<void> {
   while (stops.size > 0) await Promise.all([...stops]);
 }
 
-const setupOwners = new WeakMap<BrowserWindow, BrowserWindow>();
+const setupContexts = new WeakMap<
+  BrowserWindow,
+  { owner: BrowserWindow | null; saved: DesktopSetup | null }
+>();
 
 function createSetupWindow() {
   setSetupAppearance(true);
@@ -137,7 +140,7 @@ function createSetupWindow() {
     },
   });
   desktop.setupWindow = win;
-  if (desktop.mainWindow) setupOwners.set(win, desktop.mainWindow);
+  setupContexts.set(win, { owner: desktop.mainWindow, saved: desktop.currentSetup });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.once("closed", () => {
     if (desktop.setupWindow === win) {
@@ -261,7 +264,7 @@ export function registerSetupIpc({
   handleIpc("desktop.setup.state", () => ({
     defaultLocalUrl: desktop.localStack.webUrl(),
     cloudUrl: RAKAZO_CLOUD_URL,
-    saved: desktop.currentSetup,
+    saved: desktop.setupWindow ? (setupContexts.get(desktop.setupWindow)?.saved ?? null) : null,
     error: desktop.setupError ?? undefined,
   }));
 
@@ -295,7 +298,7 @@ export function registerSetupIpc({
       return Promise.resolve({ ok: true });
     }
     // Editing setup belongs to the original window even after using another server.
-    const owner = submitted && setupOwners.get(submitted);
+    const owner = submitted && setupContexts.get(submitted)?.owner;
     if (owner && !owner.isDestroyed()) reconcileServerWindows(owner);
     const saving = saveSetup(setup, alongside || owner?.isDestroyed() === true, submitted);
     if (setup.mode === "existing") {

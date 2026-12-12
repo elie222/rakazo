@@ -67,7 +67,7 @@ export function commitServerWindow(
   const previous = desktop.replacedAppWindow;
   desktop.replacedAppWindow = null;
   // A changed configuration replaces its own window only once the new one is saved.
-  if (duplicate && duplicate !== win && duplicate !== previous) duplicate.destroy();
+  if (duplicate && duplicate !== win) duplicate.destroy();
   if (previous !== null && !previous.isDestroyed() && previous !== win) {
     if (alongside) {
       clearTimeout(desktop.warmWindowTimer);

@@ -288,6 +288,20 @@ describe("app readiness after setup", () => {
     };
   }
 
+  it("loads the opening server's settings even if focus changes before setup reads them", async () => {
+    const previous = desktop.localStack;
+    desktop.localStack = { ...previous, webUrl: () => "http://localhost:5173" };
+    try {
+      const saved = { mode: "existing", serverUrl: SERVER, headers: { "X-Proxy": "one" } } as const;
+      desktop.currentSetup = saved;
+      const { setup } = openSetup();
+      desktop.currentSetup = { mode: "existing", serverUrl: "https://other.example" };
+      expect(await mocks.invoke.get("desktop.setup.state")?.(setup.event)).toMatchObject({ saved });
+    } finally {
+      desktop.localStack = previous;
+    }
+  });
+
   it("keeps an unrelated setup draft when opening a saved server alongside", async () => {
     const { setup } = openSetup();
     const result = switchToSavedServer(

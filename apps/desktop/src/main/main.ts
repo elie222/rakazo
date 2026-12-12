@@ -830,6 +830,7 @@ app.whenReady().then(async () => {
   handleIpc(
     "desktop.computer.requestAccess",
     createComputerAccessHandler({
+      isSwitching: isSetupSaveInProgress,
       persistHostChoice: () => persistHostChoice("this-mac"),
       installApplicationMenu,
       prepareAccess: prepareComputerAccess,
