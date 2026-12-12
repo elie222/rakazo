@@ -240,7 +240,15 @@ describe("model credential persistence", () => {
         label: "fixture",
       };
       const update = vi.fn().mockResolvedValue(host);
-      const findFirst = vi.fn().mockResolvedValue({ id: "active" });
+      const findFirst = vi
+        .fn()
+        .mockImplementation(async ({ where }) =>
+          where.AND?.OR?.some(
+            (choice: { modelProvider?: string }) => choice.modelProvider === profileProvider,
+          )
+            ? { id: "active" }
+            : null,
+        );
       Object.assign(deps, { jobs: { cancelIn: vi.fn() } });
       Object.assign(tx, {
         $queryRaw: vi.fn().mockResolvedValue([]),
@@ -285,9 +293,15 @@ describe("model credential persistence", () => {
             where: expect.objectContaining({
               active: true,
               userId: actor.userId,
-              modelProvider: null,
-              bot: expect.objectContaining({ modelCredentialId: host.id, archivedAt: null }),
+              bot: { archivedAt: null },
               OR: expect.arrayContaining([{ webhookEnabled: true }]),
+              AND: {
+                OR: expect.arrayContaining([
+                  { modelProvider: null, bot: { modelCredentialId: host.id } },
+                  { modelProvider: profileProvider },
+                ]),
+              },
+              space: expect.objectContaining({ memberships: { some: { userId: actor.userId } } }),
             }),
           }),
         );

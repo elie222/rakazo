@@ -82,7 +82,10 @@ it.skipIf(process.platform !== "linux")(
     vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
     try {
       const provider = "antigravity-cli";
-      const remove = vi.fn();
+      const remove = vi.fn(async () => {
+        throw new Error("Deleted an explicitly pinned connection.");
+      });
+      let archivedAt: Date | null = null;
       const tx = {
         userModelCredential: {
           findMany: async () => [
@@ -94,7 +97,11 @@ it.skipIf(process.platform !== "linux")(
         userModelRoleChoice: { deleteMany: async () => ({ count: 0 }) },
         spaceModelRoleChoice: { deleteMany: async () => ({ count: 0 }) },
         secret: { findMany: async () => [{ id: "personal", ciphertext: "fixture" }] },
-        bot: { findFirst: vi.fn(async () => ({ name: "Research" })) },
+        bot: {
+          findFirst: vi.fn(async ({ where }: { where: { archivedAt?: null } }) =>
+            where.archivedAt === null && archivedAt ? null : { name: "Research", archivedAt },
+          ),
+        },
         $queryRaw: async () => [{ bypass: null, key: null, login: "app" }],
         $executeRaw: async () => 0,
       };
@@ -114,8 +121,15 @@ it.skipIf(process.platform !== "linux")(
       );
       expect(tx.bot.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({ archivedAt: null }),
+          where: expect.objectContaining({
+            modelCredentialId: { in: ["first"] },
+            space: { memberships: { some: { userId: actor.userId } } },
+          }),
         }),
+      );
+      archivedAt = new Date(0);
+      await expect(client.models.disconnect({ provider, credentialId: "first" })).rejects.toThrow(
+        "Restore Research",
       );
       expect(remove).not.toHaveBeenCalled();
     } finally {

@@ -879,13 +879,18 @@ export async function prepareCliDisconnect(
     async () => {
       const pinned = await tx.bot.findFirst({
         where: {
-          archivedAt: null,
           modelCredentialId: { in: personalIds },
           space: { memberships: { some: { userId: actor.userId } } },
         },
-        select: { name: true },
-        orderBy: { id: "asc" },
+        select: { name: true, archivedAt: true },
+        orderBy: [{ archivedAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],
       });
+      // The connection must still be explicit if a member later restores this bot.
+      if (pinned?.archivedAt)
+        throw new ClientError(
+          "CONFLICT",
+          `Restore ${pinned.name} and choose another model connection before disconnecting.`,
+        );
       if (pinned)
         throw new ClientError(
           "CONFLICT",

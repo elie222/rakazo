@@ -350,9 +350,18 @@ export async function assertInboundCliReplacement(
     () =>
       tx.routine.findFirst({
         where: {
-          ...inboundFollowers,
+          ...activeInbound,
           userId,
-          bot: { archivedAt: null, modelCredentialId: credentialId },
+          bot: { archivedAt: null },
+          // A routine's own provider takes precedence over a bot connection.
+          // It carries no connection ID, so a personal replacement offering the
+          // model could take over the delivery even with another login present.
+          AND: {
+            OR: [
+              { modelProvider: null, bot: { modelCredentialId: credentialId } },
+              { modelProvider: provider },
+            ],
+          },
           space: {
             memberships: { some: { userId } },
             ...withoutModelLock,

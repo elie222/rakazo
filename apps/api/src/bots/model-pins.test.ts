@@ -1,7 +1,11 @@
 import type { Actor } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
-import { assertRoutineModel, assertRoutineTriggers } from "./model-pins.js";
+import {
+  assertNoDanglingModelPins,
+  assertRoutineModel,
+  assertRoutineTriggers,
+} from "./model-pins.js";
 
 const actor = { userId: "user-fixture", spaceId: "space-fixture" } as Actor;
 const savedAllowlist = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
@@ -10,6 +14,47 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedAllowlist === undefined) delete process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
   else process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
+});
+
+it("checks a shared bot bound to the member's CLI connection when reconnecting", async () => {
+  const provider = "antigravity-cli";
+  const login = "fixture-connection";
+  const bot = vi.fn(async ({ where }) =>
+    where.OR?.some((choice: { modelCredentialId?: string }) => choice.modelCredentialId === login)
+      ? [{ spaceId: actor.spaceId, name: "Shared", modelId: "old", modelCredentialId: login }]
+      : [],
+  );
+  const empty = { findMany: async () => [] };
+  const deps = {
+    prisma: {
+      bot: { findMany: bot },
+      routine: empty,
+      userModelRoleChoice: empty,
+      spaceModelRoleChoice: empty,
+    },
+  } as unknown as RouterDeps;
+  await expect(
+    assertNoDanglingModelPins(
+      deps,
+      actor,
+      { id: login, provider },
+      { kind: "cli", profileId: "new", enabledModelIds: ["new"] },
+      "new",
+    ),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(bot).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        archivedAt: null,
+        modelProvider: provider,
+        modelId: { notIn: ["new"] },
+        OR: [
+          { userId: actor.userId },
+          { modelCredentialId: login, space: { memberships: { some: { userId: actor.userId } } } },
+        ],
+      },
+    }),
+  );
 });
 
 describe("a routine's model pin", () => {

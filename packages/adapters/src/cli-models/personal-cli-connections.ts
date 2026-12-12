@@ -78,8 +78,13 @@ export async function finishOwnerCliCleanup(
   job: ReturnType<typeof ownerCliCleanupJob>,
 ) {
   const { provider, userId, profileId } = job.payload;
-  await removeOwnerCliProfile(provider, userId, profileId);
-  await jobs.cancel(job.replaceKey);
+  try {
+    await removeOwnerCliProfile(provider, userId, profileId);
+    await jobs.cancel(job.replaceKey);
+  } catch {
+    // Keep the durable backup if either the volume or the queue is unavailable.
+    await jobs.enqueue({ ...job, availableAt: new Date() });
+  }
 }
 
 export async function probeOwnerCliModels(
@@ -142,12 +147,7 @@ export async function signInOwnerCli(
   // Longer than the login session. Saving the credential cancels this in the same transaction.
   await deps.jobs.enqueue({ ...cleanup, availableAt: new Date(Date.now() + 24 * 60 * 60_000) });
   const discard = () =>
-    bestEffort(
-      "remove unused personal CLI profile",
-      finishOwnerCliCleanup(deps.jobs, cleanup).catch(() =>
-        deps.jobs.enqueue({ ...cleanup, availableAt: new Date() }),
-      ),
-    );
+    bestEffort("remove unused personal CLI profile", finishOwnerCliCleanup(deps.jobs, cleanup));
   try {
     const home = await ownerCliHome(root, provider, ownerId, profileId);
     await info.descriptor.signInOwner(home, authorize, signal);

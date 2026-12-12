@@ -27,6 +27,7 @@ async function dynamicModelPins(
   actor: Actor,
   modelId: string | { notIn: string[] },
   provider = OPENAI_COMPATIBLE_PROVIDER_ID,
+  cliCredentialId?: string,
 ) {
   const where = { userId: actor.userId, modelId };
   const pin = { spaceId: true, modelId: true } as const;
@@ -37,7 +38,23 @@ async function dynamicModelPins(
     () =>
       Promise.all([
         deps.prisma.bot.findMany({
-          where: { ...where, archivedAt: null, modelProvider: provider },
+          where: {
+            modelId,
+            archivedAt: null,
+            modelProvider: provider,
+            // A member may have pinned their own login to a bot a teammate created.
+            ...(cliCredentialId
+              ? {
+                  OR: [
+                    { userId: actor.userId },
+                    {
+                      modelCredentialId: cliCredentialId,
+                      space: { memberships: { some: { userId: actor.userId } } },
+                    },
+                  ],
+                }
+              : { userId: actor.userId }),
+          },
           select: { ...pin, name: true, modelCredentialId: true },
         }),
         deps.prisma.routine.findMany({
@@ -93,7 +110,13 @@ export async function assertNoDanglingModelPins(
     secret.kind === "openai_compatible" || secret.kind === "cli"
       ? (secret.enabledModelIds ?? [])
       : [];
-  const rawPins = await dynamicModelPins(deps, actor, { notIn: stored }, provider);
+  const rawPins = await dynamicModelPins(
+    deps,
+    actor,
+    { notIn: stored },
+    provider,
+    secret.kind === "cli" ? connection.id : undefined,
+  );
   const pins = replacingMainDefault
     ? {
         ...rawPins,

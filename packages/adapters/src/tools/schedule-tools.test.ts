@@ -2754,6 +2754,42 @@ describe("schedule tools with events", () => {
     return { updateDeps, updateMany };
   };
 
+  it.skipIf(process.platform !== "linux")(
+    "can clear the last trigger while keeping a personal model on a timed routine",
+    async () => {
+      const row = {
+        ...deployRoutine,
+        crons: ["0 9 * * *"],
+        nextRunAt: new Date("2035-01-01T09:00:00Z"),
+        modelProvider: "antigravity-cli",
+        modelId: "fixture",
+      };
+      const { updateDeps, updateMany } = routineUpdateDeps(row);
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        const result = await updateScheduleFromTool(updateDeps, {
+          ...owner,
+          routineId: row.id,
+          schedule: {},
+          on: {},
+        });
+        expect(result).toMatchObject({ ok: true });
+        expect(updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              webhookEnabled: false,
+              githubEnabled: false,
+              messageProvider: null,
+              emailSenders: null,
+            }),
+          }),
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("replaces a routine's events on update and keeps a routine with a trigger", async () => {
     const { updateDeps, updateMany } = routineUpdateDeps(deployRoutine);
     const update = (on: unknown) =>

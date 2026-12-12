@@ -22,6 +22,8 @@ import { ownerCliHome } from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, PERSONAL_CLI_SHARED_REFUSAL } from "./personal-access.js";
 import {
   connectablePersonalCli,
+  finishOwnerCliCleanup,
+  ownerCliCleanupJob,
   personalCliCatalogEntries,
   probeOwnerCliModels,
   probePersonalCliModels,
@@ -394,6 +396,20 @@ it.skipIf(process.platform !== "linux")(
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  },
+);
+
+it.skipIf(process.platform !== "linux")(
+  "advances the retired login backup when inline removal fails after commit",
+  async () => {
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", undefined);
+    const job = ownerCliCleanupJob(ANTIGRAVITY_CLI_PROVIDER_ID, "fixture", "fixture-login");
+    const enqueue = vi.fn().mockResolvedValue(undefined);
+    const cancel = vi.fn();
+    await finishOwnerCliCleanup({ enqueue, cancel } as unknown as JobPublisher, job);
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith({ ...job, availableAt: expect.any(Date) });
+    expect(enqueue.mock.calls[0]![0].availableAt.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(cancel).not.toHaveBeenCalled();
   },
 );
 
