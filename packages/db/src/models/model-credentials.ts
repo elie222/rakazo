@@ -165,7 +165,7 @@ function appendCredential<C extends OrderedCredential>(
 
 /**
  * Credentials to try when saving a main model, best first.
- * The preference that already owns the model is the only candidate.
+ * Exact preferences own the model unless the caller can check offers on other connections.
  * Otherwise the latest preference comes first, ahead of a newer unused account.
  */
 export function defaultModelCredentialCandidates<C extends OrderedCredential>(input: {
@@ -173,6 +173,7 @@ export function defaultModelCredentialCandidates<C extends OrderedCredential>(in
   modelId?: string | null;
   preferences: Array<OrderedPreference<C>>;
   credentials: C[];
+  includeAlternatives?: boolean;
 }): C[] {
   const requestedModelId = usableModelId(input.modelId);
   const preferences = input.preferences
@@ -196,7 +197,12 @@ export function defaultModelCredentialCandidates<C extends OrderedCredential>(in
       if (usableModelId(preference.modelId) !== requestedModelId) continue;
       appendCredential(owners, seen, preference.credential);
     }
-    if (owners.length > 0) return owners;
+    if (owners.length > 0) {
+      if (input.includeAlternatives) {
+        for (const credential of credentials) appendCredential(owners, seen, credential);
+      }
+      return owners;
+    }
   }
 
   const latestPreference = preferences[0]?.credential;

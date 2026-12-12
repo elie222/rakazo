@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { ModelCatalogEntry } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
@@ -25,6 +24,7 @@ import {
   ownerCliHome,
   ownerCliProfileRoot,
   ownerProfileDirectory,
+  removeProfileDirectory,
 } from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, personalCliAccessCheck } from "./personal-access.js";
 
@@ -59,9 +59,9 @@ export async function removeOwnerCliProfile(provider: string, ownerId: string, p
   const root = ownerCliProfileRoot();
   if (!root)
     throw new ConnectionSetupError("Mount the personal CLI volume to retire this profile.");
-  await checkOwnerProfileRoot(root);
-  const home = ownerProfileDirectory(root, provider, ownerId, profileId);
-  await rm(home, { recursive: true, force: true });
+  await removeProfileDirectory(root, (volume) =>
+    ownerProfileDirectory(volume, provider, ownerId, profileId),
+  );
 }
 
 export function ownerCliCleanupJob(provider: string, userId: string, profileId: string) {

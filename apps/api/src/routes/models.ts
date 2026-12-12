@@ -672,6 +672,7 @@ export function modelsRoutes(ctx: RouterContext) {
         assertModelProviderAllowed(input.provider);
         const modelId = usableModelId(input.modelId);
         if (!modelId) throw new ORPCError("BAD_REQUEST", { message: "Choose a model" });
+        const ownerProfiles = hasOwnerCliProfiles(input.provider);
         const isPersonalCli = connectablePersonalCli(input.provider) !== undefined;
         if (isPersonalCli) {
           await assertPersonalCliAvailable(
@@ -719,6 +720,8 @@ export function modelsRoutes(ctx: RouterContext) {
           return {
             preferences,
             candidates: defaultModelCredentialCandidates({
+              // A refresh can remove a model from the profile that used to offer it.
+              includeAlternatives: ownerProfiles,
               provider: input.provider,
               modelId: input.modelId,
               preferences,
@@ -812,6 +815,8 @@ export function modelsRoutes(ctx: RouterContext) {
                   authFailure ??= auth.message;
                   continue;
                 }
+                // Never switch to a server login when choosing a member's profile.
+                if (ownerProfiles && !auth.ownerProfile) continue;
                 // The enabled-list check and execution must use the same connection.
                 if (compatible && thinking.secret && candidate.secretId !== thinking.secret.id)
                   continue;

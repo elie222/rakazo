@@ -128,6 +128,76 @@ describe("model credential persistence", () => {
     return response;
   }
 
+  it.skipIf(process.platform !== "linux")(
+    "lets an older client explicitly select a model still offered by a second profile",
+    async () => {
+      const { deps, handler, tx, upsert } = persistDeps();
+      const connection = (id: string) => ({
+        id,
+        provider: profileProvider,
+        userId: actor.userId,
+        label: id,
+        secretId: id,
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+      });
+      const stale = connection("stale");
+      const offered = connection("offered");
+      tx.userModelCredential.findMany.mockResolvedValue([stale, connection("host"), offered]);
+      Object.assign(tx.userModelPreference, {
+        findMany: async () => [{ credential: stale, modelId: "one", updatedAt: new Date(0) }],
+      });
+      const secret = {
+        findFirst: async ({ where }: { where: { id: string } }) => ({
+          id: where.id,
+          ciphertext: where.id,
+        }),
+      };
+      Object.assign(tx, {
+        secret,
+        $queryRaw: async () => [],
+        routine: { findMany: async () => [] },
+        spacePolicy: { findUnique: async () => null },
+      });
+      Object.assign(deps.prisma, { secret });
+      Object.assign(deps.secrets, {
+        load: async (id: string) =>
+          JSON.stringify({
+            kind: "cli",
+            profileId:
+              id === "host"
+                ? undefined
+                : id === stale.id
+                  ? retiredProfile
+                  : "00000000-0000-4000-8000-000000000003",
+            enabledModelIds: [id === stale.id ? "two" : "one"],
+          }),
+      });
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/unused");
+      try {
+        const response = await call(handler, "models/setDefault", {
+          provider: profileProvider,
+          modelId: "one",
+        });
+        expect(response.status).toBe(200);
+        expect(upsert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            create: expect.objectContaining({ credentialId: offered.id, modelId: "one" }),
+          }),
+        );
+        tx.userModelCredential.findMany.mockResolvedValue([stale, connection("host")]);
+        const missing = await call(handler, "models/setDefault", {
+          provider: profileProvider,
+          modelId: "one",
+        });
+        expect(missing.status).toBe(400);
+        expect(upsert).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("keeps the current login identity when selecting another offered CLI model", async () => {
     const { deps, upsert, tx } = persistDeps();
     const existing = {

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { lstatSync, watch } from "node:fs";
-import { lstat, rm } from "node:fs/promises";
+import { constants, lstatSync, watch } from "node:fs";
+import { lstat, open, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
@@ -36,12 +36,31 @@ export async function checkOwnerProfileRoot(root: string) {
   }
 }
 
+/** An unmount may expose a private, empty directory at the configured path.
+ * Keep the same volume open across the check and deletion. Only an existing
+ * target can establish the marker that makes a later retry idempotent. */
+export async function removeProfileDirectory(root: string, directory: (volume: string) => string) {
+  await checkOwnerProfileRoot(root);
+  const handle = await open(root, constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    const volume = `/proc/self/fd/${handle.fd}`;
+    const target = directory(volume);
+    const present = await lstat(target).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (!(await privateDirectory(join(volume, ".rakazo-cli-volume"), Boolean(present))))
+      throw new ConnectionSetupError("Mount the private CLI volume to retire this profile.");
+    if (present) await rm(target, { recursive: true, force: true });
+  } finally {
+    await handle.close();
+  }
+}
+
 export async function removeOwnerCliAccounts(ownerId: string) {
   const root = ownerCliProfileRoot();
   if (!root || !ownerId)
     throw new ConnectionSetupError("Mount the personal CLI volume to retire these profiles.");
-  await checkOwnerProfileRoot(root);
-  await rm(ownerDirectory(root, ownerId), { recursive: true, force: true });
+  await removeProfileDirectory(root, (volume) => ownerDirectory(volume, ownerId));
 }
 
 export function ownerProfileDirectory(

@@ -456,7 +456,7 @@ export function selectDefaultCredentialId(input: {
 }
 
 export type StoredModelAuthRead =
-  | { status: "ready" }
+  | { status: "ready"; ownerProfile?: boolean }
   | { status: "unreadable" }
   | { status: "rejected"; message: string };
 
@@ -586,6 +586,13 @@ export async function prepareStoredModelAuth(
     return { ref: secret.ciphertext, auth: { status: "unreadable" } };
   }
   // validateModelAuthAvailability already parsed the secret without throwing.
+  if (!message && connectablePersonalCli(provider)?.descriptor.forOwnerHome) {
+    const parsed = parseModelSecret(plaintext);
+    return {
+      ref: secret.ciphertext,
+      auth: { status: "ready", ownerProfile: parsed.kind === "cli" && Boolean(parsed.profileId) },
+    };
+  }
   if (
     message &&
     (await codexLiveListsModel(live, userId, parseModelSecret(plaintext), modelId, liveOpts))

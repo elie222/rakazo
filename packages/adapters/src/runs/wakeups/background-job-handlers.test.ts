@@ -77,12 +77,22 @@ it.skipIf(process.platform !== "linux")(
         held: true,
       });
       await expect(cleanup(account)).rejects.toMatchObject({ held: true });
+      // An unmount can expose the private but empty directory beneath the volume.
+      await mkdir(root, { mode: 0o700 });
+      await expect(cleanup(profile)).rejects.toMatchObject({ held: true });
+      await expect(cleanup(account)).rejects.toMatchObject({ held: true });
       await rename(offline, root);
+      await expect(cleanup(profile)).resolves.toBeUndefined();
+      // A retry after removal but before job acknowledgement is idempotent.
       await expect(cleanup(profile)).resolves.toBeUndefined();
       user.findUnique.mockResolvedValue({ id: profile.userId });
       await expect(cleanup(account)).rejects.toThrow("CLI owner has not been deleted");
       await expect(stat(retired)).rejects.toMatchObject({ code: "ENOENT" });
       expect((await stat(current)).isDirectory()).toBe(true);
+      user.findUnique.mockResolvedValue(null);
+      await expect(cleanup(account)).resolves.toBeUndefined();
+      await expect(stat(current)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(cleanup(account)).resolves.toBeUndefined();
     } finally {
       vi.unstubAllEnvs();
       await rm(work, { recursive: true, force: true });
