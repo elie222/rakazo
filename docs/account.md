@@ -13,7 +13,7 @@ Under **Advanced**:
 
 - **Send with Enter**: on by default on desktop, off on touch devices.
 - **Stream replies**: show replies as they're written.
-- **Show tool activity**: list the tools a bot used under its reply. Off by default.
+- **Show tool activity and thinking**: list the tools a bot used under its reply and show collapsed live thinking while it works. Off by default.
 - **Load web images automatically**: show images from outside sites in chat.
 
 When you open an outside link from a chat, Rakazo asks first. Choose **Always open** for a site you
