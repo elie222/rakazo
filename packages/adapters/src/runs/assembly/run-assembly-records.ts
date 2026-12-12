@@ -524,13 +524,12 @@ export async function connectRun(
     signal: runAbortController.signal,
     ...connectedContext(connectedPlugins),
   };
-  const memoryScope = configuredMemory
-    ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
-    : null;
-  // A member's private chat sends nothing to the Space's outside memory connection.
-  const semanticMemory: SemanticMemoryProvider | null = privateMemberUserId
-    ? null
-    : (configuredMemory?.provider ?? null);
+  // Outside memory cannot exclude sibling instructions, even after compaction.
+  // A member's private chat also stays off the Space's memory connection.
+  const memory =
+    privateMemberUserId || parts.records.firstSiblingSeq != null ? null : configuredMemory;
+  const memoryScope = memory ? effectiveMemoryScope(bot.memoryScope, memory.defaultScope) : null;
+  const semanticMemory: SemanticMemoryProvider | null = memory?.provider ?? null;
 
   await deps.events.append({
     spaceId: run.spaceId,

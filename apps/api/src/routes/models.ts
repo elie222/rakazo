@@ -672,17 +672,12 @@ export function modelsRoutes(ctx: RouterContext) {
         if (!modelId) throw new ORPCError("BAD_REQUEST", { message: "Choose a model" });
         const ownerProfiles = hasOwnerCliProfiles(input.provider);
         const isPersonalCli = connectablePersonalCli(input.provider) !== undefined;
-        if (isPersonalCli) {
-          await assertPersonalCliAvailable(
-            input.provider,
-            {
-              prisma: deps.prisma,
-              billingEnabled: deps.billing?.modelCreditsEnabled,
-              ...deps.personalCli,
-            },
-            "selection",
-          );
-        }
+        const cliDeps = {
+          prisma: deps.prisma,
+          billingEnabled: deps.billing?.modelCreditsEnabled,
+          ...deps.personalCli,
+        };
+        if (isPersonalCli) await assertPersonalCliAvailable(input.provider, cliDeps, "selection");
         // An omitted level keeps the one this model already has in the main list: on the
         // chosen connection first, then on another, as writeModelRole does.
         const savedChoices = async (
@@ -728,10 +723,10 @@ export function modelsRoutes(ctx: RouterContext) {
           };
         };
         await withTransactionRetry(async () => {
-          const preparedState = await loadModelState(deps.prisma);
+          const { candidates: choices } = await loadModelState(deps.prisma);
           const preparedAuth = new Map(
             await Promise.all(
-              preparedState.candidates.map(
+              choices.map(
                 async (candidate) =>
                   [
                     candidate.secretId,
@@ -756,6 +751,11 @@ export function modelsRoutes(ctx: RouterContext) {
               ),
             ),
           );
+          // Older clients omit the credential ID. Recheck a sole host login in full.
+          const sole = choices.length === 1 ? choices[0] : undefined;
+          const auth = sole && preparedAuth.get(sole.secretId)?.auth;
+          const hostOnly = ownerProfiles && auth?.status === "ready" && auth.ownerProfile === false;
+          if (hostOnly) await assertPersonalCliAvailable(input.provider, cliDeps);
           const needsThinking =
             input.thinkingLevel === undefined
               ? (await savedChoices(deps.prisma)).some((choice) => Boolean(choice.thinkingLevel))
@@ -813,8 +813,9 @@ export function modelsRoutes(ctx: RouterContext) {
                   authFailure ??= auth.message;
                   continue;
                 }
-                // Never switch to a server login when choosing a member's profile.
-                if (ownerProfiles && !auth.ownerProfile) continue;
+                // A newly added profile must also rule out switching to the server account.
+                const sameHost = hostOnly && candidates.length === 1 && candidate.id === sole?.id;
+                if (ownerProfiles && !auth.ownerProfile && !sameHost) continue;
                 // The enabled-list check and execution must use the same connection.
                 if (compatible && thinking.secret && candidate.secretId !== thinking.secret.id)
                   continue;

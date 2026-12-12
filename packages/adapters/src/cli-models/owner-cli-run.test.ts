@@ -474,6 +474,43 @@ it("authorizes a speech summary only for the requesting member and an available 
   expect(await ownerCliRun(db, summary, run.userId)).toBe(false);
 });
 
+it("checks the completed manual source of a deleted routine before compacting", async () => {
+  const source = {
+    ...run,
+    trigger: "routine",
+    routineId: null,
+    status: "completed",
+    clientNonce: "routine-run:member:now",
+  };
+  const compact = {
+    ...request,
+    runId: "summary",
+    auxiliaryResource: {
+      kind: "compaction" as const,
+      requesterId: run.userId,
+      spaceId: run.spaceId,
+      sourceRunId: source.id,
+    },
+  };
+  const find = vi.fn();
+  const db = {
+    thread: { findFirst: async () => ({ id: request.threadId }) },
+    run: { findFirst: find },
+  } as unknown as PrismaClient;
+  for (const row of [
+    source,
+    { ...source, status: "failed" },
+    { ...source, userId: "other" },
+    { ...source, clientNonce: "routine-run:other:now" },
+    { ...source, clientNonce: "daily:fixture" },
+  ]) {
+    find.mockResolvedValue(row);
+    expect(await ownerCliRun(db, compact, run.userId)).toBe(row === source);
+  }
+  find.mockResolvedValue(source);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+});
+
 it.each(["routine-once", "routine-timer", "routine-watch"])(
   "keeps a completed %s authority only for its continuation",
   async (prefix) => {

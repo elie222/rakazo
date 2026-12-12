@@ -141,6 +141,10 @@ describe("model credential persistence", () => {
         createdAt: new Date(0),
         updatedAt: new Date(0),
       });
+      const people = vi.fn(async () => 1);
+      Object.assign(deps.prisma, { user: { count: people } });
+      const hostEligible = vi.fn(() => true);
+      Object.assign(deps, { personalCli: { hostEligible } });
       const stale = connection("stale");
       const offered = connection("offered");
       tx.userModelCredential.findMany.mockResolvedValue([stale, connection("host"), offered]);
@@ -192,6 +196,23 @@ describe("model credential persistence", () => {
         });
         expect(missing.status).toBe(400);
         expect(upsert).toHaveBeenCalledTimes(1);
+        // A mounted volume alone does not turn the only login into a personal profile.
+        tx.userModelCredential.findMany.mockResolvedValue([connection("host")]);
+        Object.assign(tx.userModelPreference, { findMany: async () => [] });
+        const selectHost = () =>
+          call(handler, "models/setDefault", { provider: profileProvider, modelId: "one" });
+        expect((await selectHost()).status).toBe(200);
+        expect(upsert).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            create: expect.objectContaining({ credentialId: "host", modelId: "one" }),
+          }),
+        );
+        people.mockResolvedValue(2);
+        expect((await selectHost()).status).toBe(400);
+        people.mockResolvedValue(1);
+        hostEligible.mockReturnValue(false);
+        expect((await selectHost()).status).toBe(400);
+        expect(upsert).toHaveBeenCalledTimes(2);
       } finally {
         vi.unstubAllEnvs();
       }

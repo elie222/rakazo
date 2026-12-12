@@ -590,7 +590,10 @@ export async function prepareStoredModelAuth(
     const parsed = parseModelSecret(plaintext);
     return {
       ref: secret.ciphertext,
-      auth: { status: "ready", ownerProfile: parsed.kind === "cli" && Boolean(parsed.profileId) },
+      auth: {
+        status: "ready",
+        ownerProfile: parsed.kind === "cli" ? Boolean(parsed.profileId) : undefined,
+      },
     };
   }
   if (

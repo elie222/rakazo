@@ -230,13 +230,17 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
       });
       if (!origin) return false;
     }
+    const manual = origin.clientNonce?.startsWith(routineTestRunNonce(origin, ""));
+    // After deletion a manual run proves consent only for its own summary.
     // Daily check-ins default on and any member can enable them on a shared bot.
-    // Only a continuation can use the scheduler's durable proof after automatic deletion.
     if (!origin.routineId)
       return (
         origin.id !== request.runId &&
         origin.status === "completed" &&
-        Boolean(scheduledRunNonce(origin.clientNonce))
+        (Boolean(scheduledRunNonce(origin.clientNonce)) ||
+          (resource?.kind === "compaction" &&
+            resource.sourceRunId === origin.id &&
+            manual === true))
       );
     return Boolean(
       await prisma.routine.findFirst({
@@ -246,9 +250,7 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
           botId: origin.botId,
           // Run now and chat mentions spend the caller's plan. Automatic work
           // still requires the routine to belong to the account being used.
-          ...(origin.clientNonce?.startsWith(routineTestRunNonce(origin, ""))
-            ? routineActorVisibleWhere(ownerId)
-            : { userId: ownerId }),
+          ...(manual ? routineActorVisibleWhere(ownerId) : { userId: ownerId }),
         },
         select: { id: true },
       }),
