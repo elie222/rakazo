@@ -8,6 +8,7 @@ import {
   appendEventInTransaction,
   createDb,
   createThreadMessageInTransaction,
+  IsolationError,
   runAsSystem,
   runAsTenant,
   storedMessageBlocks,
@@ -651,6 +652,48 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
       { ...connected, status: "pending" },
       { ...other, status: "dismissed" },
     ]);
+  });
+
+  it("refuses a pruned clicked card even when another open copy survives", async () => {
+    const chat = await reconnectCard();
+    const copy = await cardFrom(chat, askerId, "pending");
+    const { botId, serverId, threadId, cardId } = chat;
+    await runAsSystem("remove prior assignment", () =>
+      prisma.botMcpServer.deleteMany({ where: { botId, serverId } }),
+    );
+    const pruning = prisma.$extends({
+      query: {
+        message: {
+          async findFirst({ args, query }) {
+            const row = await query(args);
+            if (row?.id === cardId)
+              await runAsSystem("history retention", () =>
+                prisma.message.delete({ where: { id: cardId } }),
+              );
+            return row;
+          },
+        },
+      },
+    }) as PrismaClient;
+    const actor = member(askerId);
+    const enqueue = vi.fn();
+    await expect(
+      runAsTenant(actor, () =>
+        client(actor, { enqueue }, pruning).mcp.assignments.approve({
+          botId,
+          serverId,
+          threadId,
+          messageId: cardId,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(IsolationError);
+    expect(await statuses([copy.id])).toEqual(["pending"]);
+    expect(
+      await runAsSystem("check assignment", () =>
+        prisma.botMcpServer.count({ where: { botId, serverId } }),
+      ),
+    ).toBe(0);
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("refuses a legacy decision on another member's card after a full page of newer approval cards", async () => {

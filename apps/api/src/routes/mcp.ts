@@ -346,7 +346,7 @@ export function mcpRoutes(ctx: RouterContext) {
           const toolKeys = accounts.movedToolKeys(existing, accountMoves);
           if (moves) await assertOwnsSpacesAllowing(tx, actor.userId, toolKeys);
           if (access && !access.allBots) await lockMcpAssignments(tx, actor);
-          await accounts.lockServerAndMoves(tx, input.id, accountMoves);
+          await accounts.lockServerAndMoves(tx, actor, input.id, accountMoves);
           const current = await tx.mcpServer.findFirst({
             where: { id: input.id, ...managed },
           });
