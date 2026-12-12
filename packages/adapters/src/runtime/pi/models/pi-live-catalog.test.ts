@@ -12,6 +12,7 @@ import {
   ProviderCatalogCache,
   providerLiveCatalogsForSpace,
   savedCatalogSelections,
+  trustedProviderModels,
 } from "./pi-live-catalog.js";
 import { isChatModelId } from "./pi-live-model.js";
 import { listPiCatalog } from "./pi-models.js";
@@ -254,6 +255,43 @@ describe("live catalog merge and execution", () => {
     expect(applyProviderLiveCatalog(base, auth, new Map())).toEqual(base);
     expect(merge([])).toEqual(base);
     expect(merge([ids[0]!, added])).toEqual(base);
+  });
+  it("trusts a small OpenCode Go account-enabled subset and retires the rest", () => {
+    const goBundled = base.filter((entry) => entry.provider === "opencode-go");
+    expect(goBundled.length).toBeGreaterThan(2);
+    expect(goBundled.every((entry) => entry.catalogProbe)).toBe(true);
+    const enabled = goBundled.slice(0, 2).map((entry) => entry.id);
+    expect(trustedProviderModels("opencode-go", enabled)).toBe(true);
+    const merged = applyProviderLiveCatalog(
+      base,
+      {
+        byProvider: { "opencode-go": "api_key" },
+        byModel: {},
+        secretIdByProvider: { "opencode-go": "secret-go" },
+      },
+      new Map([["secret-go", enabled]]),
+    );
+    expect(
+      merged.filter((entry) => entry.provider === "opencode-go").map((entry) => entry.id),
+    ).toEqual(enabled);
+    expect(merged.filter((entry) => entry.provider !== "opencode-go")).toEqual(
+      base.filter((entry) => entry.provider !== "opencode-go"),
+    );
+  });
+  it("fails open for implausible OpenCode Go lists", () => {
+    expect(trustedProviderModels("opencode-go", [])).toBe(false);
+    expect(trustedProviderModels("opencode-go", ["text-embedding-3-small"])).toBe(false);
+    expect(trustedProviderModels("opencode-go", ["unknown-chat-1", "unknown-chat-2"])).toBe(false);
+    const merged = applyProviderLiveCatalog(
+      base,
+      {
+        byProvider: { "opencode-go": "api_key" },
+        byModel: {},
+        secretIdByProvider: { "opencode-go": "secret-go" },
+      },
+      new Map([["secret-go", ["unknown-chat-1", "unknown-chat-2"]]]),
+    );
+    expect(merged).toEqual(base);
   });
   it("does not overlay OAuth, disconnected, or another credential's slots", () => {
     expect(

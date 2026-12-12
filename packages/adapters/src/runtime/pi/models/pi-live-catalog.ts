@@ -56,6 +56,18 @@ export function overlayLiveCatalog(
 export function trustedProviderModels(provider: string, ids: readonly string[]): boolean {
   const bundled = listPiCatalog().filter((entry) => entry.provider === provider);
   const live = new Set(ids);
+  if (provider === "opencode-go") {
+    // OpenCode Go's authenticated /models returns only the models enabled for the
+    // account in the console — a legitimately small subset that can fall below the
+    // quarter threshold below. Trust it when at least half of the chat ids it
+    // reports are models we ship (a real account list, not a truncated or foreign
+    // response). Anything else fails open to the full bundled catalog.
+    const chatIds = [...live].filter((id) => isChatModelId(id));
+    if (!chatIds.length) return false;
+    const bundledIds = new Set(bundled.map((entry) => entry.id));
+    const known = chatIds.filter((id) => bundledIds.has(id)).length;
+    return known > 0 && known >= Math.ceil(chatIds.length / 2);
+  }
   return (
     live.size > 0 &&
     bundled.filter((entry) => live.has(entry.id)).length >= Math.ceil(bundled.length / 4)
@@ -249,7 +261,10 @@ export async function providerLiveCatalogsForSpace(
   return out;
 }
 
-export const providerCatalogCache = new ProviderCatalogCache();
+// Probes are cheap authenticated GET /models calls; a 30-minute TTL keeps
+// console-side enable/disable changes (e.g. OpenCode Go) promptly reflected
+// in the picker without hammering providers on every read.
+export const providerCatalogCache = new ProviderCatalogCache({ ttlMs: 30 * 60_000 });
 
 /** Cache identity is the secret id plus a ciphertext hash; the key is decrypted only to probe. */
 function readSecretCatalog(
