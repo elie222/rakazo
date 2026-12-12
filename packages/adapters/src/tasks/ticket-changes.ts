@@ -9,6 +9,8 @@ export type TicketChange = {
   ticketId: string;
   assigneeBotId: string | null;
   wakeAssignee: boolean;
+  /** Only an authenticated human assignment can authorize a personal plan. */
+  assignedByUserId?: string;
 };
 export type TicketChangeNotifier = (change: TicketChange) => Promise<void>;
 
@@ -25,6 +27,7 @@ export function createTicketChangeNotifier(deps: {
         spaceId: change.spaceId,
         ticketId: change.ticketId,
         botId: change.assigneeBotId,
+        assignedByUserId: change.assignedByUserId,
       });
     }
   };

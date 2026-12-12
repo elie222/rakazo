@@ -6,6 +6,7 @@ import {
   loadRunOrigin,
   retiredByTypedAnswer,
 } from "../runs/lifecycle/run-origin.js";
+import { ownerAssignedTicket } from "../tasks/ticket-wake.js";
 
 /** A shared bot's model preference alone never authorizes spending someone's personal plan. */
 export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest, ownerId: string) {
@@ -57,6 +58,7 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
     threadId: true,
     userId: true,
     trigger: true,
+    taskId: true,
     status: true,
     clientNonce: true,
     routineId: true,
@@ -108,7 +110,9 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
     } else break;
   }
   if (!origin) return false;
+  if (origin.trigger === "tickets") return ownerAssignedTicket(prisma, origin);
   if (origin.trigger === "routine") {
+    // Daily check-ins default on and any member can enable them on a shared bot.
     // Only a continuation can use the scheduler's durable proof after automatic deletion.
     if (!origin.routineId)
       return (

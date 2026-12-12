@@ -7,6 +7,7 @@ import {
   deploymentModelRole,
   effectiveApprovalModel,
   effectiveModelRole,
+  inboundRoutineModelRefusal,
   missingCliConnection,
   resolveMemberMainModel,
   selectConfiguredModel,
@@ -73,6 +74,7 @@ it.skipIf(process.platform !== "linux")(
     const personal = "antigravity-cli";
     const target = { botId: "bot", spaceId: scope.spaceId };
     const owners = vi.fn().mockResolvedValue([{ userId: "member" }]);
+    const credentials = vi.fn().mockResolvedValue([]);
     const main = vi
       .fn()
       .mockResolvedValue([{ role: "main", provider: personal, modelId: "chosen", position: 0 }]);
@@ -80,13 +82,23 @@ it.skipIf(process.platform !== "linux")(
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([]),
       routine: { findMany: owners, findFirst: vi.fn().mockResolvedValue({ id: "active" }) },
+      userModelCredential: { findMany: credentials },
       spaceMember: { findUnique: organization },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userModelRoleChoice: { findMany: main },
     } as unknown as PrismaClient;
     try {
-      await assertInboundBotModel(tx, target, "other");
-      expect(owners).not.toHaveBeenCalled();
+      // Another member's bot setting cannot supply this owner's connection.
+      expect(await inboundRoutineModelRefusal(tx, scope, "other")).toBeDefined();
+      await expect(assertInboundBotModel(tx, target, "other")).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+      expect(credentials).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: "member" } }),
+      );
+      credentials.mockResolvedValue([{ provider: "other" }]);
+      await expect(assertInboundBotModel(tx, target, "other")).resolves.toBeUndefined();
+      expect(await inboundRoutineModelRefusal(tx, scope, "other")).toBeUndefined();
       await expect(assertInboundBotModel(tx, target, personal)).rejects.toMatchObject({
         code: "BAD_REQUEST",
       });

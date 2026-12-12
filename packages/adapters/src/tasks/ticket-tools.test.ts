@@ -520,7 +520,11 @@ describe("ticket mutations", () => {
       status: "doing",
     });
     expect(s.changes).toHaveBeenCalledWith(
-      expect.objectContaining({ wakeAssignee: true, assigneeBotId: "bot-2" }),
+      expect.objectContaining({
+        wakeAssignee: true,
+        assigneeBotId: "bot-2",
+        assignedByUserId: "user-1",
+      }),
     );
     await updateTicket(s.deps, {
       spaceId: "ws",

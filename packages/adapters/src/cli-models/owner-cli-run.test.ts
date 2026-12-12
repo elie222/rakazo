@@ -15,6 +15,61 @@ const run = {
   routineId: "routine",
 };
 
+it("requires a live owner assignment for a personal ticket turn", async () => {
+  const ticket = vi.fn().mockResolvedValue({ status: "todo" });
+  const source = {
+    ...run,
+    trigger: "tickets",
+    routineId: null,
+    sourceMessage: null,
+    threadId: request.threadId,
+    taskId: "task",
+    clientNonce: "owner-ticket:task:ticket",
+  };
+  const find = vi.fn().mockResolvedValue(source);
+  const db = { run: { findFirst: find }, ticket: { findFirst: ticket } } as unknown as PrismaClient;
+  expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  expect(ticket).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        id: "ticket",
+        spaceId: run.spaceId,
+        archivedAt: null,
+        assigneeBot: expect.objectContaining({
+          id: run.botId,
+          userId: run.userId,
+          archivedAt: null,
+        }),
+      }),
+    }),
+  );
+  ticket.mockResolvedValueOnce({ status: "done" }).mockResolvedValueOnce(null);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  for (const clientNonce of [null, "owner-ticket:other-task:ticket"]) {
+    find.mockResolvedValueOnce({ ...source, clientNonce });
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  }
+  expect(ticket).toHaveBeenCalledTimes(3);
+});
+
+it("does not treat a shared bot's daily check-in flag as owner authorization", async () => {
+  const origin = {
+    ...run,
+    trigger: "routine",
+    routineId: null,
+    sourceMessage: null,
+    clientNonce: "strategic-initiative:bot:123",
+    status: "running",
+    threadId: request.threadId,
+  };
+  const db = {
+    run: { findFirst: async () => origin },
+    bot: { findFirst: async () => ({ id: run.botId, userId: run.userId, dailyCheckIns: true }) },
+  } as unknown as PrismaClient;
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+});
+
 it("rechecks the routine and its owner, and rejects delegation without an origin", async () => {
   const findRun = vi.fn().mockResolvedValue({ ...run, trigger: "routine" });
   const findRoutine = vi.fn().mockResolvedValueOnce({ id: run.routineId }).mockResolvedValue(null);

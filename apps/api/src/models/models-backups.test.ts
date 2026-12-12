@@ -94,7 +94,10 @@ describe("model backup settings API", () => {
               active: true,
               userId: owner.userId,
               modelProvider: null,
-              bot: { modelProvider: null, archivedAt: null },
+              bot: {
+                archivedAt: null,
+                OR: [{ modelProvider: null }, { modelProvider: { notIn: [] } }],
+              },
               space: {
                 memberships: {
                   some: expect.objectContaining({
