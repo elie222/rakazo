@@ -138,7 +138,7 @@ export default function PairScreen() {
                   {t`Only for Rakazo running locally on your computer. If you use a server, enter its address on the previous screen instead.`}
                 </Text>
                 <Text style={{ color: tokens.mutedForeground, fontSize: 14, lineHeight: 20 }}>
-                  {t`In the Rakazo desktop app, open Settings → Computers → Phone access to scan the QR code or paste a pairing link below.`}
+                  {t`On your computer, open Settings → Computers & phones. Turn on Phone access and choose Pair phone. Scan the QR code with your camera or paste the link below.`}
                 </Text>
               </View>
               <TextInput

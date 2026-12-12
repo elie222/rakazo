@@ -32,6 +32,7 @@ export function useSettingsNavItems(available: {
   messaging: boolean;
   wallet: boolean;
   computer: boolean;
+  phoneAccess: boolean;
   billing: boolean;
   updates: boolean;
   labs: boolean;
@@ -65,7 +66,13 @@ export function useSettingsNavItems(available: {
         ]
       : []),
     ...(available.computer
-      ? [{ id: "computer" as const, label: t`Computers`, icon: Monitor }]
+      ? [
+          {
+            id: "computer" as const,
+            label: available.phoneAccess ? t`Computers & phones` : t`Computers`,
+            icon: Monitor,
+          },
+        ]
       : []),
     { id: "organization", label: t`Organization`, icon: Building2 },
     {

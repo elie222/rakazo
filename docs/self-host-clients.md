@@ -10,7 +10,7 @@ The iOS and Android app can also point at a self-hosted origin at runtime. On th
 The app accepts plain `http://` only for a private IP, `localhost`, or a `.local` name, but Docker Compose publishes the web port on loopback by default. For LAN access, follow [Connecting a phone on the same network](#connecting-a-phone-on-the-same-network). A hostname reached over a VPN such as WireGuard or Tailscale needs HTTPS with a certificate the phone trusts: see [Connecting a phone over Tailscale](#connecting-a-phone-over-tailscale), or use a real domain with a Let's Encrypt certificate issued through a DNS challenge.
 
 To pair with the desktop app's **This computer** server, enable **Phone access** in desktop
-**Settings → Computers** first. See
+**Settings → Computers & phones** first. See
 [Desktop "This computer" servers](#desktop-this-computer-servers).
 
 If a domain login gate redirects the server probe to a browser sign-in page, use the
@@ -80,7 +80,7 @@ The server the desktop app runs under **This computer** is loopback-only by defa
 accounts on it, so other devices can never register a new account.
 
 On an always-on computer, you can explicitly turn on **Phone access** in desktop
-**Settings → Computers**:
+**Settings → Computers & phones**:
 
 - **Same network**: binds only the web proxy port on your LAN (`0.0.0.0`) so phones on the same
   Wi-Fi can reach `http://<LAN-IP>:<port>` over plain HTTP. The API, database, Docker supervisor,
@@ -91,8 +91,8 @@ On an always-on computer, you can explicitly turn on **Phone access** in desktop
 
 Once enabled, choose **Pair phone** to generate a single-use QR code and `rakazo://pair` link
 (valid for 5 minutes, hashed at rest, and scoped to your signed-in account). Scan the QR code on
-iOS or Android, or paste the link in **Use a custom server → Pair with computer**, confirm the
-server address, and connect. You can disconnect individual phones from **Settings → Computers**, or
+iOS or Android, or paste the link in **Pair with computer** on the sign-in screen, confirm the
+server address, and connect. You can disconnect individual phones from **Settings → Computers & phones**, or
 switch **Phone access** back to **Off** to revoke all paired phones and return the stack to
 loopback-only.
 

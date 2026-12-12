@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { computersAreUnavailable } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { useDesktopPhoneAccess } from "../../lib/platform/use-desktop-phone-access";
 import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
 import { uiAppearancePreference } from "../../lib/preferences/ui-appearance";
 import { useMemberLimits } from "../../lib/spaces/space-policy";
@@ -46,10 +47,14 @@ export function usePaletteActions({
   openSettings: (section: SettingsSection) => void;
 }): CommandPaletteAction[] {
   const { t } = useLingui();
+  const { phoneAccess } = useDesktopPhoneAccess();
   const settingsNavItems = useSettingsNavItems({
     messaging: messagingEnabled,
     wallet: Boolean(me?.paymentWalletProvider),
-    computer: me?.computerSettingsEnabled === true && computersAreUnavailable(me?.sandboxProvider),
+    computer:
+      Boolean(phoneAccess) ||
+      (me?.computerSettingsEnabled === true && computersAreUnavailable(me?.sandboxProvider)),
+    phoneAccess: Boolean(phoneAccess),
     billing: me?.billingEnabled === true,
     updates: Boolean(desktopBridge()?.update),
     labs: Boolean(me?.labsAvailable.length),

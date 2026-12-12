@@ -312,6 +312,12 @@ it("offers native provider controls and uses browser OAuth for sign-in", async (
   expect(input("Email")).not.toBeNull();
 });
 
+it("opens desktop pairing from sign-in without entering a server address", async () => {
+  await render();
+  await press("Pair with computer");
+  expect(router.push).toHaveBeenCalledWith("/pair");
+});
+
 it("hides social buttons when the server configures none", async () => {
   vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, sso: null });
   await render();

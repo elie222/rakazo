@@ -23,16 +23,14 @@ import {
   useThisComputer,
 } from "../../components/computers/ComputerDeviceSettings";
 import { computersAreUnavailable } from "../../components/computers/ComputersUnavailableHint";
-import {
-  PhonePairingSettings,
-  useDesktopPhoneAccess,
-} from "../../components/computers/PhonePairingSettings";
+import { PhonePairingSettings } from "../../components/computers/PhonePairingSettings";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { VaultSettings } from "../../components/vault/VaultSettings";
 import { canChooseOwnComputer } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { useDesktopPhoneAccess } from "../../lib/platform/use-desktop-phone-access";
 import { useQueryUserId } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { selectedSpaceId } from "../../lib/query/rpc";
@@ -199,6 +197,7 @@ export function SettingsOverlay({
     messaging: messagingEnabled,
     wallet: Boolean(paymentWalletProvider),
     computer: showComputer,
+    phoneAccess: Boolean(phoneAccess),
     billing: billingEnabled,
     updates: showUpdates,
     labs: labsAvailable.length > 0,
@@ -318,7 +317,7 @@ export function SettingsOverlay({
               ref={setNav}
               data-testid="settings-nav"
               aria-label={t`Settings`}
-              className="flex min-w-0 flex-1 flex-row gap-1 overflow-x-auto py-3 md:w-[200px] md:shrink-0 md:flex-none md:flex-col md:overflow-y-auto md:border-e md:border-border md:bg-sidebar md:px-3 md:py-4"
+              className="flex min-w-0 flex-1 flex-row gap-1 overflow-x-auto py-3 md:w-[216px] md:shrink-0 md:flex-none md:flex-col md:overflow-y-auto md:border-e md:border-border md:bg-sidebar md:px-3 md:py-4"
             >
               {navItems.map((item) => {
                 const Icon = item.icon;
@@ -339,7 +338,7 @@ export function SettingsOverlay({
                     }`}
                   >
                     <Icon className="size-4 shrink-0" strokeWidth={1.75} />
-                    <span className="whitespace-nowrap">{item.label}</span>
+                    <span className="whitespace-nowrap md:whitespace-normal">{item.label}</span>
                   </button>
                 );
               })}
@@ -479,6 +478,7 @@ export function SettingsOverlay({
                   ) : null}
                   {section === "computer" && showComputer ? (
                     <div className="space-y-8">
+                      {phoneAccess ? <PhonePairingSettings /> : null}
                       <ComputerSettingsPanel
                         setup={showComputerSetup}
                         sandboxProvider={sandboxProvider}
@@ -494,7 +494,6 @@ export function SettingsOverlay({
                         />
                       </ComputerSettingsPanel>
                       <ComputerDeviceSettings />
-                      {phoneAccess ? <PhonePairingSettings /> : null}
                     </div>
                   ) : null}
                   {section === "labs" ? (
