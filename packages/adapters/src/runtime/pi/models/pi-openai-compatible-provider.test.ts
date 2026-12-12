@@ -1278,6 +1278,19 @@ describe("built-in public compatible host", () => {
     ).resolves.toEqual(["chat-model", "untagged-model"]);
     expect(String(transport.mock.calls[0]?.[0])).toBe("https://api.deepinfra.com/v1/me");
   });
+  it("lists public models from Inference.net without requiring an API key", async () => {
+    const transport = vi.fn(async (input: RequestInfo | URL) => {
+      expect(String(input)).toBe("https://api.inference.net/v1/models");
+      return Response.json({
+        object: "list",
+        data: [{ id: "moonshotai/kimi-k3.1-pro" }, { id: "deepseek-v4.1-flash-1017" }],
+      });
+    });
+    await expect(
+      probeOpenAiCompatibleModels({ baseUrl: "https://api.inference.net/v1" }, transport),
+    ).resolves.toEqual(["moonshotai/kimi-k3.1-pro", "deepseek-v4.1-flash-1017"]);
+    expect(transport).toHaveBeenCalledOnce();
+  });
   it("does not verify unrelated compatible servers and rejects missing keys", async () => {
     const transport = vi.fn();
     await verifyOpenAiCompatibleApiKey({ baseUrl: "https://other.test/v1" }, transport);
