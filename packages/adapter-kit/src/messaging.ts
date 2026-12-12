@@ -116,6 +116,8 @@ export interface MessagingInboundMessage {
   attachments?: MessagingInboundAttachment[];
   /** The platform reports that this group message @-mentions the bot. */
   mentionsBot?: boolean;
+  /** An edit of a message already delivered, sent on because it newly @-mentions the bot. */
+  edited?: true;
   /** Team-room workspace/team id when the platform reports one (Slack team_id, …). */
   workspaceId?: string;
   /** Trusted installation owner, attached only after webhook verification. */

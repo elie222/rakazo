@@ -522,6 +522,47 @@ describe("TeamChatBridge.receive", () => {
     expect(chat.continued()).toEqual([chat.rows()[0]?.runId]);
   });
 
+  it.each(["observed", "ignored"])(
+    "answers an %s ambient message once when an edit adds the bot's mention",
+    async (status) => {
+      const chat = setup();
+      const { externalMessageId } = await chat.bridge.receive(
+        inbound({ kind: "ambient", content: "Review the plan" }),
+      );
+      chat.change(externalMessageId, { status, judgedAt: new Date() });
+      const edited = inbound({ content: "@Helper review the plan" });
+
+      await chat.bridge.receive(edited);
+      await chat.bridge.receive(edited);
+
+      expect(chat.rows()).toEqual([
+        expect.objectContaining({
+          kind: "mention",
+          status: "running",
+          content: "@Helper review the plan",
+          judgedAt: null,
+        }),
+      ]);
+      expect(chat.runSends().map((input) => [input.clientNonce, input.prompt])).toEqual([
+        ["teamchat:slack:Ev-1", "Slack message from Ada:\n\n@Helper review the plan"],
+      ]);
+    },
+  );
+
+  it.each([
+    ["whose ambient answer already started", { status: "running" }],
+    ["that a routine answered", { status: "ignored", engagementReason: "message_routine_wake" }],
+  ])("does not answer again a message %s", async (_case, settled) => {
+    const chat = setup();
+    const { externalMessageId } = await chat.bridge.receive(inbound({ kind: "ambient" }));
+    chat.change(externalMessageId, settled);
+
+    await chat.bridge.receive(inbound({ content: "@Helper review the plan" }));
+
+    expect(chat.row(externalMessageId)).toMatchObject({ kind: "ambient", ...settled });
+    expect(chat.runSends()).toEqual([]);
+  });
+
   it("stores a mention's files before its run starts and hands them to the run", async () => {
     const chat = setup();
     const bytes = new Uint8Array([1, 2, 3]);

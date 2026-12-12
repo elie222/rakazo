@@ -207,6 +207,103 @@ describe("ChatSdkMessagingSurface inbound", () => {
     },
   );
 
+  it.each([
+    ["adds the bot's mention", "ship it?", "<@UBOT> ship it?", ["mention"]],
+    ["keeps the bot's mention", "<@UBOT> ship it", "<@UBOT> ship it?", []],
+    ["mentions no one", "ship it", "ship it?", []],
+    ["mentions someone else", "ship it?", "<@UOTHER> ship it?", []],
+  ] as const)(
+    "delivers a Slack edit that %s only when it adds the mention",
+    async (_change, before, after, kinds) => {
+      const signingSecret = "test-slack-signing-secret";
+      const adapter = createSlackAdapter({
+        botToken: "xoxb-fake",
+        botUserId: "UBOT",
+        signingSecret,
+        webClientOptions: {
+          adapter: async (config) => ({
+            data: { ok: true, user: { name: "test-user", real_name: "Test User" } },
+            status: 200,
+            statusText: "OK",
+            headers: {},
+            config,
+            request: { path: "/api/users.info" },
+          }),
+        },
+      });
+      const surface = new ChatSdkMessagingSurface([
+        {
+          provider: "slack",
+          capabilities: { direct: true, groups: true, receipt: "reaction" },
+          adapter,
+          enrichTeamRoom: enrichSlackTeamRoom,
+        },
+      ]);
+      const events: MessagingInboundEvent[] = [];
+      surface.onInbound(async (event) => {
+        events.push(event);
+      });
+      const message = {
+        type: "message",
+        user: "USENDER",
+        ts: "1700000000.000002",
+        thread_ts: "1700000000.000001",
+      };
+      const body = JSON.stringify({
+        type: "event_callback",
+        team_id: "TTEST",
+        event_id: "EvEDIT",
+        authorizations: [{ user_id: "UBOT", is_bot: true }],
+        event: {
+          type: "message",
+          subtype: "message_changed",
+          hidden: true,
+          channel_type: "channel",
+          channel: "CTEST",
+          ts: "1700000100.000001",
+          message: {
+            ...message,
+            text: after,
+            edited: { user: "USENDER", ts: "1700000100.000000" },
+          },
+          previous_message: { ...message, text: before },
+        },
+      });
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const signature = createHmac("sha256", signingSecret)
+        .update(`v0:${timestamp}:${body}`)
+        .digest("hex");
+
+      try {
+        const response = await surface.handleWebhook(
+          "slack",
+          new Request("https://rakazo.test/api/v1/messaging/webhook/slack", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-slack-request-timestamp": timestamp,
+              "x-slack-signature": `v0=${signature}`,
+            },
+            body,
+          }),
+        );
+
+        expect(response?.status).toBe(200);
+        expect(events.map((event) => event.type === "message" && event.kind)).toEqual(kinds);
+        // The edited message keeps its own id, so it stays one message downstream.
+        for (const event of events) {
+          expect(event).toMatchObject({
+            handle: message.ts,
+            replyThreadId: message.thread_ts,
+            edited: true,
+          });
+        }
+      } finally {
+        await surface.shutdown();
+      }
+    },
+  );
+
   it("normalizes a DM into a provider-neutral inbound message", async () => {
     const { surface, events } = createSurface();
     const response = await surface.handleWebhook(

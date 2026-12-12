@@ -316,7 +316,8 @@ export class TeamChat {
     if (!message) return;
     await this.deps.prisma.$transaction(async (tx) => {
       const observed = await tx.externalMessage.updateMany({
-        where: { id: message.id, status: "deferred" },
+        // The kind read before an edit made the message a mention may be stale.
+        where: { id: message.id, status: "deferred", kind: "ambient" },
         data: { status: "observed" },
       });
       if (observed.count !== 1) return;
