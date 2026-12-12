@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { encodeMcpHeader } from "./mcp-request-protocol.js";
 
 // Keep room for the standard request headers and for authentication.
 const MAX_ROUTING_HEADERS = 32;
@@ -37,7 +38,7 @@ const schemaMaps = [
 ];
 
 /** Null means the descriptor cannot be used with Streamable HTTP. */
-export function eventHeaderParams(schema: unknown): HeaderParam[] | null {
+export function mcpHeaderParams(schema: unknown): HeaderParam[] | null {
   const params: HeaderParam[] = [];
   const names = new Set<string>();
   let headerBytes = 0;
@@ -81,15 +82,7 @@ export function eventHeaderParams(schema: unknown): HeaderParam[] | null {
   return params;
 }
 
-export function encodeMcpHeader(value: string): string {
-  const sentinel = value.startsWith("=?base64?") && value.endsWith("?=");
-  if (sentinel || value.trim() !== value || /[^ -~]/.test(value)) {
-    return `=?base64?${Buffer.from(value).toString("base64")}?=`;
-  }
-  return value;
-}
-
-export function eventArgumentHeaders(params: HeaderParam[], args: Record<string, unknown>) {
+export function mcpArgumentHeaders(params: HeaderParam[], args: Record<string, unknown>) {
   const headers: Record<string, string> = {};
   let headerBytes = 0;
   for (const { header, path, type } of params) {
