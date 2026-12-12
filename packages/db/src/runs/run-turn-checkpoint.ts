@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { PrismaClient } from "../database/client.js";
 import type { JsonColumnRow } from "../database/json-column.js";
 import { readJsonColumn } from "../database/json-column.js";
+import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { ciphertextKeyId, decryptText, encryptText } from "../encryption/content-crypto.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import { Prisma } from "../generated/prisma/client.js";
@@ -108,7 +109,7 @@ export async function saveRunTurnCheckpoint(
       },
       update: { result },
     });
-  });
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }
 
 /** Drop a running run's saved turn, only while this worker still holds its lease. */
@@ -132,7 +133,7 @@ export async function dropRunTurnCheckpoint(
     if (removed.count === 0) {
       await tx.externalEffect.updateMany({ where, data: { result: Prisma.DbNull } });
     }
-  });
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }
 
 /** Snapshot the receipt identities before the run can start executing the user's task. */
