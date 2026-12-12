@@ -36,12 +36,13 @@ export function ComposerModelPicker({
   disabled?: boolean;
   onSaved: (bot: Bot) => void;
   /** Opens the model connections, offered when no provider is connected yet. */
-  onConnect: () => void;
+  onConnect?: () => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   /**
    * Receives what the keyboard can do once the button is shown and usable, and null when it stops
-   * being either, so the keys act only on a picker that is really there.
+   * being either, so the keys act only on a picker that is really there. Without it the button
+   * names no shortcuts, since none reach it.
    */
   onKeysChange?: (keys: ComposerModelKeys | null) => void;
 }) {
@@ -145,18 +146,20 @@ export function ComposerModelPicker({
       disabled={busy}
       open={open}
       onOpenChange={onOpenChange}
-      keyShortcuts={apple ? "Meta+Shift+M" : "Control+Shift+M"}
+      keyShortcuts={onKeysChange ? (apple ? "Meta+Shift+M" : "Control+Shift+M") : undefined}
       hint={
-        <>
-          {t`Model`}
-          <Kbd>{chordLabel({ apple }, modelKeys)}</Kbd>
-          {thinkingLevels.length > 1 ? (
-            <>
-              <span className="ms-1">{t`Thinking`}</span>
-              <Kbd>{chordLabel({ apple }, thinkingKeys)}</Kbd>
-            </>
-          ) : null}
-        </>
+        onKeysChange ? (
+          <>
+            {t`Model`}
+            <Kbd>{chordLabel({ apple }, modelKeys)}</Kbd>
+            {thinkingLevels.length > 1 ? (
+              <>
+                <span className="ms-1">{t`Thinking`}</span>
+                <Kbd>{chordLabel({ apple }, thinkingKeys)}</Kbd>
+              </>
+            ) : null}
+          </>
+        ) : undefined
       }
       onChange={(key) => {
         const saved = pickedModelKey(key);
