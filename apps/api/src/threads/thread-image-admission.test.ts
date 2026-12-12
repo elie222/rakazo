@@ -522,6 +522,40 @@ describe("current image send admission", () => {
     expect(tx.message.create).not.toHaveBeenCalled();
   });
 
+  it("uses the pinned model of the run a new message goes on with past its login card", async () => {
+    const { tx, send } = fixture();
+    const login = {
+      kind: "ask",
+      text: "Sign in",
+      status: "pending",
+      input: "secret",
+      credential: { name: "site_login", origin: "https://login.example.test" },
+    };
+    tx.message.findMany = vi.fn().mockResolvedValue([{ id: "ask-1", blocks: [login] }]);
+    tx.bot.findFirst.mockResolvedValue({
+      id: "bot-1",
+      modelProvider: "openrouter",
+      modelId: "openai/gpt-4o",
+    });
+    tx.run.findMany.mockResolvedValue([
+      {
+        id: "waiting",
+        taskId: "task-waiting",
+        spaceId: "space-1",
+        status: "waiting_input",
+        trigger: "user",
+        userId: "user-1",
+        updatedAt: new Date(0),
+        modelProvider: "openrouter",
+        modelId: "deepseek/deepseek-v4-pro",
+        modelPinned: true,
+      },
+    ] as never);
+    // The message closes the card and the waiting text-only turn reads it, not the bot's model.
+    await expect(send()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(tx.message.create).not.toHaveBeenCalled();
+  });
+
   it("uses a quoted waiting question's pinned run although newer messages follow it", async () => {
     const { tx, send } = fixture();
     const question = { kind: "ask", text: "Question", status: "pending" };

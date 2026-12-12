@@ -192,13 +192,15 @@ export function OutgoingDraftCard({
         </ChatCardActions>
       ) : (
         <ChatCardStatus checked={status === "approved"}>
-          {status === "expired"
-            ? t`Expired`
-            : status === "discarded"
-              ? t`Discarded`
-              : status === "approved"
-                ? t`Approved`
-                : t`No longer active`}
+          {status === "superseded"
+            ? t`Closed by a new message`
+            : status === "expired"
+              ? t`Expired`
+              : status === "discarded"
+                ? t`Discarded`
+                : status === "approved"
+                  ? t`Approved`
+                  : t`No longer active`}
         </ChatCardStatus>
       )}
       {answer.error ? (

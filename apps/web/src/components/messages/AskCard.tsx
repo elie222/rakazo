@@ -533,18 +533,20 @@ function PromptAskCard({
               "cancelled"
           }
         >
-          {block.expired
-            ? t`Expired`
-            : block.instructionUpdate
-              ? displayedAnswer === "deny"
-                ? t`Dismissed`
-                : t`Allowed once`
-              : formatAnsweredState(
-                  displayedAnswer,
-                  Boolean(approvalActions),
-                  approvalActions?.find((action) => action.id === displayedAnswer)?.outcome,
-                  askActions,
-                )}
+          {block.superseded
+            ? t`Closed by a new message`
+            : block.expired
+              ? t`Expired`
+              : block.instructionUpdate
+                ? displayedAnswer === "deny"
+                  ? t`Dismissed`
+                  : t`Allowed once`
+                : formatAnsweredState(
+                    displayedAnswer,
+                    Boolean(approvalActions),
+                    approvalActions?.find((action) => action.id === displayedAnswer)?.outcome,
+                    askActions,
+                  )}
         </ChatCardStatus>
       ) : !canAnswer ? (
         <ChatCardStatus>
