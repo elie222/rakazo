@@ -10,6 +10,7 @@ import { displaySavedServer } from "../lib/api/endpoint";
 import { errorText } from "../lib/api/user-error";
 import { pairWithDesktopServer } from "../lib/auth/phone-pairing";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
+import { hasIncomingShare } from "../lib/composer/incoming-share";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { announceToScreenReader } from "../lib/native/announce";
 import { useMobileTokens } from "../lib/native/native";
@@ -100,7 +101,7 @@ export default function PairScreen() {
       }
       if (!active.current) return;
       active.current = false;
-      router.replace("/");
+      router.replace(hasIncomingShare() ? "/share" : "/");
     },
   });
   const busy = connect.pending;

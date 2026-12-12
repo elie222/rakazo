@@ -30,7 +30,6 @@ import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { VaultSettings } from "../../components/vault/VaultSettings";
 import { canChooseOwnComputer } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { useDesktopPhoneAccess } from "../../lib/platform/use-desktop-phone-access";
 import { useQueryUserId } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { selectedSpaceId } from "../../lib/query/rpc";
@@ -144,7 +143,6 @@ export function SettingsOverlay({
   const cloud = useCloudComputers();
   const devices = useQuery(userDevicesQuery(useQueryUserId()));
   const { thisComputer, plainHttp } = useThisComputer();
-  const hasPhoneAccess = useDesktopPhoneAccess().phoneAccess !== null;
   // With computer settings on, the tab always shows, so someone with none can see how to add one.
   const showComputer =
     computerSettingsEnabled ||
@@ -155,12 +153,21 @@ export function SettingsOverlay({
     (devices.data?.phones.length ?? 0) > 0 ||
     devices.isError ||
     thisComputer !== null ||
-    hasPhoneAccess ||
     plainHttp;
   const showUpdates = Boolean(desktopBridge()?.update);
+  const { navItems, hasPhoneAccess } = useSettingsNavItems({
+    messaging: messagingEnabled,
+    wallet: Boolean(paymentWalletProvider),
+    computer: showComputer,
+    billing: billingEnabled,
+    updates: showUpdates,
+    labs: labsAvailable.length > 0,
+  });
+
+  const computerTab = navItems.find((item) => item.id === "computer");
   // A section that isn't available yet (billing before its flag loads) shows General until it is.
   const section =
-    (requestedSection === "computer" && !showComputer) ||
+    (requestedSection === "computer" && !computerTab) ||
     (requestedSection === "billing" && !billingEnabled) ||
     (requestedSection === "messaging" && !messagingEnabled) ||
     (requestedSection === "wallet" && !paymentWalletProvider) ||
@@ -193,16 +200,6 @@ export function SettingsOverlay({
     if (section === "usage") usageRef.current?.focus();
   }, [section]);
 
-  const navItems = useSettingsNavItems({
-    messaging: messagingEnabled,
-    wallet: Boolean(paymentWalletProvider),
-    computer: showComputer,
-    phoneAccess: hasPhoneAccess,
-    billing: billingEnabled,
-    updates: showUpdates,
-    labs: labsAvailable.length > 0,
-  });
-
   const measureNav = () => {
     if (!nav) return;
     const offset = Math.abs(nav.scrollLeft);
@@ -231,8 +228,7 @@ export function SettingsOverlay({
   }, [
     nav,
     section,
-    showComputer,
-    hasPhoneAccess,
+    computerTab?.label,
     billingEnabled,
     messagingEnabled,
     paymentWalletProvider,
@@ -477,7 +473,7 @@ export function SettingsOverlay({
                       <UsageSettingsPanel panelRef={usageRef} />
                     </>
                   ) : null}
-                  {section === "computer" && showComputer ? (
+                  {section === "computer" ? (
                     <div className="space-y-8">
                       {hasPhoneAccess ? <PhonePairingSettings /> : null}
                       <ComputerSettingsPanel

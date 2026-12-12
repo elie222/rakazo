@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 import { computersAreUnavailable } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { useDesktopPhoneAccess } from "../../lib/platform/use-desktop-phone-access";
 import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
 import { uiAppearancePreference } from "../../lib/preferences/ui-appearance";
 import { useMemberLimits } from "../../lib/spaces/space-policy";
@@ -47,14 +46,10 @@ export function usePaletteActions({
   openSettings: (section: SettingsSection) => void;
 }): CommandPaletteAction[] {
   const { t } = useLingui();
-  const { phoneAccess } = useDesktopPhoneAccess();
-  const settingsNavItems = useSettingsNavItems({
+  const { navItems } = useSettingsNavItems({
     messaging: messagingEnabled,
     wallet: Boolean(me?.paymentWalletProvider),
-    computer:
-      Boolean(phoneAccess) ||
-      (me?.computerSettingsEnabled === true && computersAreUnavailable(me?.sandboxProvider)),
-    phoneAccess: Boolean(phoneAccess),
+    computer: me?.computerSettingsEnabled === true && computersAreUnavailable(me?.sandboxProvider),
     billing: me?.billingEnabled === true,
     updates: Boolean(desktopBridge()?.update),
     labs: Boolean(me?.labsAvailable.length),
@@ -120,10 +115,10 @@ export function usePaletteActions({
       icon: ScrollText,
       onSelect: () => setOverlay({ kind: "skills" }),
     },
-    ...settingsNavItems.map(({ id, label, icon }) => ({
+    ...navItems.map(({ id, label, icon, keywords }) => ({
       id: `settings-${id}`,
       label: t`Settings: ${label}`,
-      keywords: id === "computer" && phoneAccess ? [t`Pair phone`, t`Phone access`] : undefined,
+      keywords,
       icon,
       onSelect: () => openSettings(id),
     })),
