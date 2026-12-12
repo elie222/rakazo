@@ -398,7 +398,7 @@ function TicketDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-[min(42rem,calc(100%_-_2rem))] sm:px-8">
+      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-[min(42rem,calc(100%_-_2rem))] sm:px-8">
         <DialogHeader>
           <DialogTitle>{ticket?.title ?? t`New task`}</DialogTitle>
         </DialogHeader>
