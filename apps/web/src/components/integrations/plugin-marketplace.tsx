@@ -206,8 +206,9 @@ export function PluginRow({
   );
 }
 
-function sourceHref(source: string, sha: string | undefined) {
-  const [repo, subdir] = source.split("#");
+function sourceHref(source: string, sha: string | undefined): string | null {
+  const [repo = "", subdir] = source.split("#");
+  if (!/^https?:\/\//i.test(repo)) return null;
   return subdir ? `${repo}/tree/${sha ?? "HEAD"}/${subdir}` : repo;
 }
 
@@ -533,16 +534,21 @@ export function PluginDetail({
           <SectionHeading as="h2" variant="heading" className="truncate">
             {managed?.name ?? selection.name}
           </SectionHeading>
-          <a
-            href={sourceHref(selection.installedSource, detail?.resolvedSha)}
-            target="_blank"
-            rel="noreferrer"
-            title={detail ? `${selection.installedSource}@${detail.resolvedSha}` : undefined}
-            className="inline-flex items-center gap-1 text-body text-muted-foreground hover:text-foreground"
-          >
-            <Trans>View source</Trans>
-            <ArrowUpRight size={14} />
-          </a>
+          {(() => {
+            const href = sourceHref(selection.installedSource, detail?.resolvedSha);
+            return href ? (
+              <a
+                href={href}
+                target="_blank"
+                rel="noreferrer"
+                title={detail ? `${selection.installedSource}@${detail.resolvedSha}` : undefined}
+                className="inline-flex items-center gap-1 text-body text-muted-foreground hover:text-foreground"
+              >
+                <Trans>View source</Trans>
+                <ArrowUpRight size={14} />
+              </a>
+            ) : null;
+          })()}
         </div>
         <div className="flex shrink-0 gap-2 pt-2">{headerAction()}</div>
       </div>

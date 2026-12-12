@@ -1,10 +1,12 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { CapabilityInstall, PluginMarketplaceEntry } from "@rakazo/contracts";
 import {
   browseSkillPacks,
   filterSkillDirectoryResults,
   installedPluginSelection,
   pluginSkillCount,
+  SKILL_DIRECTORY_DEBOUNCE_MS,
   skillDirectoryQuery,
   skillPacks,
 } from "@rakazo/core";
@@ -60,6 +62,11 @@ export function SkillsDialog({
     refetchOnMount: true,
   });
   const directorySearch = skillDirectoryQuery(query, directoryTerm);
+  useTimeout(
+    () => setDirectoryTerm(directorySearch.term),
+    directorySearch.eligible && !directorySearch.requested ? SKILL_DIRECTORY_DEBOUNCE_MS : null,
+    directorySearch.term,
+  );
   const directory = useQuery({
     ...queries.marketplace.skillDirectorySearch.queryOptions({
       input: { query: directorySearch.term },
@@ -74,7 +81,8 @@ export function SkillsDialog({
   const directoryResults = directorySearch.requested
     ? filterSkillDirectoryResults(directory.data?.results ?? [], localSources)
     : [];
-  const waitingForDirectory = directorySearch.requested && directory.isFetching;
+  const waitingForDirectory =
+    directorySearch.eligible && (!directorySearch.requested || directory.isFetching);
   const pluginInstalls = (installs.data ?? []).filter((row) => row.kind === "plugin");
   const skillSets = pluginInstalls.filter((row) => pluginSkillCount(row) !== 0);
   const installedSkillSources = new Set(skillSets.map((row) => row.source.toLowerCase()));
@@ -310,9 +318,15 @@ export function SkillsDialog({
             </p>
           ) : null}
           {directorySearch.requested && directory.isError && !waitingForDirectory ? (
-            <p role="status" className="mt-4 text-center text-body text-muted-foreground">
+            <div
+              role="alert"
+              className="mt-4 flex items-center justify-center gap-3 text-body text-muted-foreground"
+            >
               <Trans>Could not search skills.sh.</Trans>
-            </p>
+              <Button variant="outline" size="sm" onClick={() => void directory.refetch()}>
+                <Trans>Retry</Trans>
+              </Button>
+            </div>
           ) : null}
           {directoryResults.length ? (
             <div data-testid="skill-directory-results" className="mt-6">
@@ -351,24 +365,9 @@ export function SkillsDialog({
               </div>
             </div>
           ) : null}
-          {directorySearch.eligible &&
-          (!directorySearch.requested || directory.isError || waitingForDirectory) ? (
+          {waitingForDirectory ? (
             <div className="mt-4 flex justify-center">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={waitingForDirectory}
-                onClick={() => {
-                  if (directorySearch.requested) void directory.refetch();
-                  else setDirectoryTerm(directorySearch.term);
-                }}
-              >
-                {waitingForDirectory ? (
-                  <Trans>Searching…</Trans>
-                ) : (
-                  <Trans>Search skills.sh for “{directorySearch.term}”</Trans>
-                )}
-              </Button>
+              <Spinner className="size-4 text-muted-foreground" aria-label={t`Searching…`} />
             </div>
           ) : null}
         </section>
