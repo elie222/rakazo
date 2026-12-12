@@ -6,6 +6,7 @@ import { ATTACHMENT_MAX_BASE64_LENGTH } from "@rakazo/contracts";
 import { fetch as undiciFetch } from "undici";
 import { describe, expect, it, vi } from "vitest";
 import { toolCompletionAuditPayload } from "../runs/turn/tool-completion-audit.js";
+import { resolveCanonicalMcpEndpoint } from "./mcp-canonical-endpoint.js";
 import { MAX_MCP_RESPONSE_BYTES } from "./mcp-response-limit.js";
 import { liftMcpResultImages } from "./mcp-result-images.js";
 import { MCP_IMAGE_NOT_ATTACHED } from "./mcp-result-images.prompt.js";
@@ -1115,5 +1116,159 @@ describe("a guarded fetch that fails", () => {
       await fetch.close();
       await new Promise((resolve) => cutOff.close(resolve));
     }
+  });
+});
+
+describe("safe MCP redirect following", () => {
+  it("follows 308 apex <-> www and same-origin redirects preserving POST body and Authorization", async () => {
+    const calls: Array<{ url: string; method?: string; auth: string | null; body: string }> = [];
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      calls.push({
+        url,
+        method: init?.method,
+        auth: headers.get("authorization"),
+        body: typeof init?.body === "string" ? init.body : "",
+      });
+      if (url === "https://cubic.dev/api/mcp") {
+        return new Response(null, {
+          status: 308,
+          headers: { location: "https://www.cubic.dev/api/mcp" },
+        });
+      }
+      if (url === "https://www.cubic.dev/api/mcp") {
+        return new Response(null, {
+          status: 308,
+          headers: { location: "/api/mcp/" },
+        });
+      }
+      return Response.json({ ok: true });
+    };
+    const safeFetch = createSafeRemoteFetch(mockFetch, publicResolver, {
+      allowSafeRedirects: true,
+    });
+    try {
+      const response = await safeFetch("https://cubic.dev/api/mcp", {
+        method: "POST",
+        headers: { authorization: "Bearer secret-token", "content-type": "application/json" },
+        body: '{"jsonrpc":"2.0","id":1,"method":"initialize"}',
+      });
+      expect(response.status).toBe(200);
+      expect(calls).toEqual([
+        {
+          url: "https://cubic.dev/api/mcp",
+          method: "POST",
+          auth: "Bearer secret-token",
+          body: '{"jsonrpc":"2.0","id":1,"method":"initialize"}',
+        },
+        {
+          url: "https://www.cubic.dev/api/mcp",
+          method: "POST",
+          auth: "Bearer secret-token",
+          body: '{"jsonrpc":"2.0","id":1,"method":"initialize"}',
+        },
+        {
+          url: "https://www.cubic.dev/api/mcp/",
+          method: "POST",
+          auth: "Bearer secret-token",
+          body: '{"jsonrpc":"2.0","id":1,"method":"initialize"}',
+        },
+      ]);
+    } finally {
+      await safeFetch.close();
+    }
+  });
+
+  it("refuses cross-origin redirects, HTTPS downgrades, public-suffix www tricks, and private targets", async () => {
+    const resolver = async (host: string) =>
+      host === "www.private.example"
+        ? [{ address: "169.254.169.254", family: 4 as const }]
+        : [{ address: "203.0.113.10", family: 4 as const }];
+    const cases: Array<{ from: string; to: string; auth?: string; expected: RegExp }> = [
+      {
+        from: "https://cubic.dev/api/mcp",
+        to: "https://evil.example/api/mcp",
+        auth: "Bearer top-secret",
+        expected: /evil\.example/,
+      },
+      {
+        from: "https://cubic.dev/.well-known/oauth-authorization-server",
+        to: "https://attacker.example/.well-known/oauth-authorization-server",
+        expected: /attacker\.example/,
+      },
+      {
+        from: "https://github.io/mcp",
+        to: "https://www.github.io/mcp",
+        auth: "Bearer top-secret",
+        expected: /www\.github\.io/,
+      },
+      {
+        from: "https://cubic.dev/api/mcp",
+        to: "http://www.cubic.dev/api/mcp",
+        expected: /HTTPS to HTTP/,
+      },
+      {
+        from: "https://private.example/api/mcp",
+        to: "https://www.private.example/api/mcp",
+        expected: /private|refused/i,
+      },
+    ];
+    for (const item of cases) {
+      const seen: string[] = [];
+      const mockFetch: typeof globalThis.fetch = async (input) => {
+        seen.push(String(input));
+        return new Response(null, { status: 308, headers: { location: item.to } });
+      };
+      const safeFetch = createSafeRemoteFetch(mockFetch, resolver, { allowSafeRedirects: true });
+      try {
+        await expect(
+          safeFetch(item.from, {
+            method: "POST",
+            headers: item.auth ? { authorization: item.auth } : undefined,
+          }),
+        ).rejects.toThrow(item.expected);
+        expect(seen).toEqual([item.from]);
+      } finally {
+        await safeFetch.close();
+      }
+    }
+  });
+
+  it("canonicalizes apex <-> www and trailing-slash MCP endpoints without following login bounces", async () => {
+    const mockFetch: typeof globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url === "https://cubic.dev/api/mcp") {
+        return new Response(null, {
+          status: 308,
+          headers: { location: "https://www.cubic.dev/api/mcp" },
+        });
+      }
+      if (url === "https://www.cubic.dev/api/mcp") {
+        return new Response(null, {
+          status: 301,
+          headers: { location: "/api/mcp/" },
+        });
+      }
+      if (url === "https://bouncer.example/mcp") {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://bouncer.example/login" },
+        });
+      }
+      return new Response(null, { status: 405 });
+    };
+    await expect(
+      resolveCanonicalMcpEndpoint("https://cubic.dev/api/mcp", {
+        fetch: mockFetch,
+        resolveHostname: publicResolver,
+      }),
+    ).resolves.toBe("https://www.cubic.dev/api/mcp/");
+    await expect(
+      resolveCanonicalMcpEndpoint("https://bouncer.example/mcp", {
+        fetch: mockFetch,
+        resolveHostname: publicResolver,
+      }),
+    ).resolves.toBe("https://bouncer.example/mcp");
   });
 });

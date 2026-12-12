@@ -598,6 +598,64 @@ describe("MCP transport seam", () => {
     }
   });
 
+  it("follows 308 apex -> www redirects in secureFetch and enforces allowedHosts and credential isolation", async () => {
+    const publicResolve = async () => [{ address: "203.0.113.10", family: 4 as const }];
+    const calls: Array<{ url: string; apiKey: string | null }> = [];
+    const fetchImpl = vi.fn(async (input: Request | URL | string, init?: RequestInit) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      calls.push({ url, apiKey: headers.get("x-api-key") });
+      if (url === "https://cubic.dev/api/mcp") {
+        return new Response(null, {
+          status: 308,
+          headers: { location: "https://www.cubic.dev/api/mcp" },
+        });
+      }
+      if (url === "https://other.example/mcp") {
+        return new Response(null, {
+          status: 308,
+          headers: { location: "https://evil.example/mcp" },
+        });
+      }
+      return Response.json({ ok: true });
+    });
+    const safeFetch = secureFetch(
+      new URL("https://cubic.dev/api/mcp"),
+      {},
+      { headers: { "x-api-key": "k-secret" } },
+      { fetch: fetchImpl, resolveHostname: publicResolve },
+    );
+    const restricted = secureFetch(
+      new URL("https://cubic.dev/api/mcp"),
+      { allowedHosts: ["cubic.dev"] },
+      {},
+      { fetch: fetchImpl, resolveHostname: publicResolve },
+    );
+    const credentialedCrossOrigin = secureFetch(
+      new URL("https://other.example/mcp"),
+      {},
+      { headers: { "x-api-key": "k-secret" } },
+      { fetch: fetchImpl, resolveHostname: publicResolve },
+    );
+    try {
+      const response = await safeFetch("https://cubic.dev/api/mcp", {
+        method: "POST",
+        body: "{}",
+      });
+      expect(response.status).toBe(200);
+      expect(calls).toEqual([
+        { url: "https://cubic.dev/api/mcp", apiKey: "k-secret" },
+        { url: "https://www.cubic.dev/api/mcp", apiKey: "k-secret" },
+      ]);
+      await expect(restricted("https://cubic.dev/api/mcp")).rejects.toThrow("allowlist");
+      await expect(credentialedCrossOrigin("https://other.example/mcp")).rejects.toThrow(
+        /evil\.example/,
+      );
+    } finally {
+      await Promise.all([safeFetch.close(), restricted.close(), credentialedCrossOrigin.close()]);
+    }
+  });
+
   it.each(["localhost", "127.0.0.1", "[::1]"])(
     "refuses HTTP %s without the private-endpoint escape even when the hostname is local",
     async (host) => {
