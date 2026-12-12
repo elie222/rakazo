@@ -1,7 +1,8 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { scheduledRunNonce } from "../routines/routine-coalescing.js";
+import { routineActorVisibleWhere } from "@rakazo/db";
+import { routineTestRunNonce, scheduledRunNonce } from "../routines/routine-coalescing.js";
 import {
   isDelegatedRun,
   loadRunOrigin,
@@ -190,7 +191,11 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
           id: origin.routineId,
           spaceId: origin.spaceId,
           botId: origin.botId,
-          userId: ownerId,
+          // Run now and chat mentions spend the caller's plan. Automatic work
+          // still requires the routine to belong to the account being used.
+          ...(origin.clientNonce?.startsWith(routineTestRunNonce(origin, ""))
+            ? routineActorVisibleWhere(ownerId)
+            : { userId: ownerId }),
         },
         select: { id: true },
       }),

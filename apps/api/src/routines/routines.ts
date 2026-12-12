@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
 import type { OwnerComputerRefusal } from "@rakazo/adapters";
@@ -11,6 +12,7 @@ import {
   routineComputerFingerprint,
   routineGroupThreadId,
   routineRunModelPin,
+  routineTestRunNonce,
 } from "@rakazo/adapters";
 import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
 import {
@@ -387,13 +389,7 @@ export async function routineRunNowTarget(
   return groupThreadId ? { ...target, threadId: groupThreadId } : target;
 }
 
-/**
- * The run key of a test run. The caller's id keeps another member from ever taking it, and the
- * previous release wrote `routine-test:<client nonce>` as given, so it can never write this prefix.
- */
-export function routineTestRunNonce(actor: Actor, clientNonce: string): string {
-  return `routine-run:${actor.userId}:${clientNonce}`;
-}
+export { routineTestRunNonce };
 
 /** A test run and the group chat it went to, null when it ran in the bot's own chat. */
 const testRunSelect = { id: true, thread: { select: { groupId: true } } } as const;
@@ -458,7 +454,8 @@ export async function createRoutineTestRun(
       trigger: "routine",
       routineId: routine.id,
       ...routineRunModelPin(currentModel),
-      clientNonce: nonce,
+      // Record who pressed Run now even for clients without an idempotency key.
+      clientNonce: nonce ?? routineTestRunNonce(actor, randomUUID()),
     },
     select: { ...testRunSelect, status: true },
   });

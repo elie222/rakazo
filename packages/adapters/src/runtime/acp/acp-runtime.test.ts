@@ -594,13 +594,38 @@ describe("acpAgentRuntime", () => {
     expect(resolveFallbackModel).not.toHaveBeenCalled();
   });
 
+  it("yields during startup and rename checks but still revokes a missing profile", async () => {
+    const controller = new AbortController();
+    const emitter = new EventEmitter();
+    const subscribe = (_path: string, _options: unknown, onChange: () => void) =>
+      emitter.on("change", onChange);
+    const home = mkdtempSync(join(dir, "watch-"));
+    try {
+      const starting = watchOwnerProfile(
+        home,
+        controller,
+        async () => true,
+        subscribe as unknown as typeof watch,
+      );
+      expect(starting).toBeInstanceOf(Promise);
+      await starting;
+      expect(controller.signal.aborted).toBe(false);
+      rmSync(home, { recursive: true });
+      emitter.emit("change", "rename");
+      expect(controller.signal.aborted).toBe(false);
+      await vi.waitFor(() => expect(controller.signal.reason).toBeInstanceOf(ClientError));
+    } finally {
+      controller.abort();
+    }
+  });
+
   it("revokes an active credential even when its profile never leaves disk", async () => {
     vi.useFakeTimers();
     const controller = new AbortController();
     const current = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
     const subscribe = () => new EventEmitter();
     try {
-      watchOwnerProfile(dir, controller, current, subscribe as unknown as typeof watch);
+      await watchOwnerProfile(dir, controller, current, subscribe as unknown as typeof watch);
       await vi.advanceTimersByTimeAsync(5000);
       expect(controller.signal.aborted).toBe(false);
       await vi.advanceTimersByTimeAsync(5000);
@@ -647,7 +672,7 @@ describe("acpAgentRuntime", () => {
             if (mode === "startup") throw new Error("resource limit");
             return emitter;
           };
-          watchOwnerProfile(
+          await watchOwnerProfile(
             mode === "removed" ? join(tmpdir(), randomUUID()) : tmpdir(),
             controller,
             async () => true,

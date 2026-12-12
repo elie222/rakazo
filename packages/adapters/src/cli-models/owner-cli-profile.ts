@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants, lstatSync, watch } from "node:fs";
+import { constants, watch } from "node:fs";
 import { lstat, open, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { ConnectionSetupError } from "@rakazo/contracts";
@@ -84,7 +84,7 @@ export class ProfileWatchError extends Error {
 
 /** The directory can survive revocation when storage is down. Recheck the exact login
  * while this turn is active, with at most one outstanding query per turn. */
-export function watchOwnerProfile(
+export async function watchOwnerProfile(
   home: string,
   controller: AbortController,
   current: () => Promise<boolean>,
@@ -92,9 +92,9 @@ export function watchOwnerProfile(
 ) {
   const revoke = () =>
     controller.abort(new ClientError("FORBIDDEN", "Your CLI connection was disconnected."));
-  const check = (failed: boolean) => {
+  const check = async (failed: boolean) => {
     try {
-      lstatSync(home);
+      await lstat(home);
     } catch (error) {
       if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
         revoke();
@@ -106,14 +106,13 @@ export function watchOwnerProfile(
   };
   try {
     const listener = subscribe(dirname(home), { signal: controller.signal }, (event) => {
-      if (event === "rename") check(false);
+      if (event === "rename") void check(false);
     });
-    listener.on("error", () => check(true));
+    listener.on("error", () => void check(true));
   } catch {
-    check(true);
-    return;
+    return check(true);
   }
-  check(false);
+  await check(false);
   if (controller.signal.aborted) return;
   const recheck = async () => {
     try {

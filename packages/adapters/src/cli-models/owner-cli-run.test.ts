@@ -1,6 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { routineActorVisibleWhere } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import { ownerCliRun } from "./owner-cli-run.js";
 
@@ -173,6 +174,51 @@ it("authorizes unread schedule handovers only through the matching completed run
   for (const source of [null, { ...original, clientNonce: "strategic-initiative:bot:123" }]) {
     find.mockResolvedValueOnce(requeued).mockResolvedValueOnce(source);
     expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  }
+});
+
+it("allows only a member's own explicit run of a still-visible shared routine", async () => {
+  const find = vi.fn();
+  const visible = vi.fn(({ where }) =>
+    where.userId === undefined && where.OR ? { id: run.routineId } : null,
+  );
+  const db = {
+    run: { findFirst: find },
+    routine: { findFirst: visible },
+  } as unknown as PrismaClient;
+  const manual = {
+    ...run,
+    trigger: "routine",
+    sourceMessage: null,
+    clientNonce: "routine-run:member:now",
+  };
+  find.mockResolvedValue(manual);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  expect(visible).toHaveBeenCalledWith({
+    where: {
+      id: run.routineId,
+      spaceId: run.spaceId,
+      botId: run.botId,
+      ...routineActorVisibleWhere(run.userId),
+    },
+    select: { id: true },
+  });
+  visible.mockReturnValueOnce(null);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  expect(await ownerCliRun(db, request, "other")).toBe(false);
+  for (const clientNonce of [
+    null,
+    "routine-timer:routine:now",
+    "routine-run:other:now",
+    "routine-run:member2:now",
+  ]) {
+    find.mockResolvedValue({ ...manual, clientNonce });
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+    expect(visible).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ userId: run.userId }),
+      }),
+    );
   }
 });
 

@@ -79,7 +79,7 @@ export function cliModelRuntime(
           profile.profileId,
           false,
         );
-        watchOwnerProfile(home, controller, () =>
+        await watchOwnerProfile(home, controller, () =>
           asOwner(async () => Boolean(await currentCredential())),
         );
         return {

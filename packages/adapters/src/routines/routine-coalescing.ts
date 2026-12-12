@@ -1,5 +1,14 @@
+import type { Actor } from "@rakazo/contracts";
 import type { Prisma } from "@rakazo/db";
 import { appendEventInTransaction } from "@rakazo/db";
+
+/**
+ * The run key of a test run. The caller's id keeps another member from ever taking it, and the
+ * previous release wrote `routine-test:<client nonce>` as given, so it can never write this prefix.
+ */
+export function routineTestRunNonce(actor: Pick<Actor, "userId">, clientNonce: string): string {
+  return `routine-run:${actor.userId}:${clientNonce}`;
+}
 
 /** The run outlives a spent one-shot routine. Only the scheduler issues this nonce. */
 export const ONE_SHOT_NONCE_PREFIX = "routine-once:";
