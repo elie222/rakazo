@@ -387,6 +387,20 @@ describe("connection-specific live capabilities", () => {
   });
 });
 
+describe("modelThinkingLevels", () => {
+  it("offers a CLI connection's model the levels the CLI listed for it", () => {
+    const cli = credential({
+      provider: "antigravity-cli",
+      modelThinkingLevels: { "gemini-4-neon": ["low", "high"] },
+    });
+    expect(modelThinkingLevels(cli, { thinkingLevels: ["medium"] }, "gemini-4-neon")).toEqual([
+      "low",
+      "high",
+    ]);
+    expect(modelThinkingLevels(cli, undefined, "gemini-pro-orchestrator")).toEqual([]);
+  });
+});
+
 describe("newestModelsFirst", () => {
   it("orders by the version in each id, keeping the catalog's order on ties", () => {
     const ids = [

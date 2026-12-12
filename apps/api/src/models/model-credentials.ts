@@ -585,7 +585,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
             enabledModelIds: offeredIds,
           },
           previousPlaintext,
-          options,
+          { ...options, thinkingLevels: probed.thinkingLevels },
         );
       } else {
         plaintext = buildModelConnectPlaintext(input, previousPlaintext, options);

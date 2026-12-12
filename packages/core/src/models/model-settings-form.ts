@@ -221,14 +221,19 @@ function savedModelSettings(credential: SettingsCredential, modelId: string): Mo
 }
 
 /**
- * The efforts a model offers. An OpenAI-compatible model offers its endpoint's once its own
- * settings say it thinks; any other model offers the catalog's.
+ * The efforts a model offers. A CLI connection's model offers the ones the CLI listed; an
+ * OpenAI-compatible model offers its endpoint's once its own settings say it thinks; any other
+ * model offers the catalog's.
  */
 export function modelThinkingLevels(
-  credential: (SettingsCredential & Pick<ModelCredential, "apiProtocol">) | undefined,
+  credential:
+    | (SettingsCredential & Pick<ModelCredential, "apiProtocol" | "modelThinkingLevels">)
+    | undefined,
   entry: Pick<ModelCatalogEntry, "thinkingLevels" | "defaultCapabilities"> | undefined,
   modelId: string | null | undefined,
 ): ThinkingLevel[] {
+  const listed = modelId ? credential?.modelThinkingLevels?.[modelId] : undefined;
+  if (listed) return listed;
   if (credential && modelId && entry?.defaultCapabilities) {
     const reasoning =
       credentialModelSettings(credential, modelId).reasoning ?? entry.defaultCapabilities.reasoning;

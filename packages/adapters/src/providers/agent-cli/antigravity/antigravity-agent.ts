@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
+import { ThinkingLevelSchema } from "@rakazo/contracts";
 import { privateProfile } from "../../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
@@ -41,6 +42,25 @@ export const antigravityAgent: AcpAgentDescriptor = {
       systemPrompt: { append: instructions },
     },
   }),
+  // The CLI also lists each model once per thinking level it offers, as `<model>-<level>`.
+  modelThinkingLevels(opened, modelIds) {
+    const listed = (opened.models as { availableModels?: unknown } | undefined)?.availableModels;
+    const variants = new Set(
+      Array.isArray(listed)
+        ? listed.flatMap((model: { modelId?: unknown }) =>
+            typeof model?.modelId === "string" ? [model.modelId] : [],
+          )
+        : [],
+    );
+    return Object.fromEntries(
+      modelIds.flatMap((id) => {
+        const levels = ThinkingLevelSchema.options.filter((level) =>
+          variants.has(`${id}-${level}`),
+        );
+        return levels.length ? [[id, levels]] : [];
+      }),
+    );
+  },
   toolCallName: (toolServer, tool) => `${toolServer}_${tool}`,
   // The CLI names a call in its first update's title, prefixed with its MCP server's name.
   // Newer versions also put "mcp_" before a client's server name and older ones do not; the

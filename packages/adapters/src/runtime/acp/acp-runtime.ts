@@ -12,6 +12,7 @@ import type {
   AgentRuntime,
   AgentRuntimeEvent,
 } from "@rakazo/adapter-kit";
+import { DEFAULT_THINKING_LEVEL } from "@rakazo/contracts";
 import { abortableDelay, pollUntil } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { isTerminatingReplyResult, terminatingReplyText } from "../../approvals/approval-effect.js";
@@ -35,6 +36,7 @@ import { fallbackSystemPrompt } from "../runtime.prompt.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import type { AcpConnection } from "./acp-connection.js";
 import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
+import { openWithModelChoice, selectModel, selectThinkingLevel } from "./acp-session-config.js";
 import type { AgentSession } from "./acp-sessions.js";
 import {
   claimSession,
@@ -478,7 +480,11 @@ async function runAcpTurn(
       const resume = { sessionId: session.id, cwd: session.cwd, mcpServers, ...sessionParams };
       try {
         if (sessionCapabilities.resume) {
-          opened = await step(agent.request<Update>("session/resume", resume));
+          opened = await openWithModelChoice(
+            () => step(agent.request<Update>("session/resume", resume)),
+            descriptor,
+            signal,
+          );
         } else {
           // Loading replays the session's history as updates; Rakazo already shows it.
           replaying = true;
@@ -499,8 +505,10 @@ async function runAcpTurn(
     }
     if (known && !session) forgetSession(key);
     if (!session) {
-      opened = await step(
-        agent.request<Update>("session/new", { cwd, mcpServers, ...sessionParams }),
+      opened = await openWithModelChoice(
+        () => step(agent.request<Update>("session/new", { cwd, mcpServers, ...sessionParams })),
+        descriptor,
+        signal,
       );
       if (typeof opened.sessionId !== "string") {
         throw new Error(`${descriptor.label} did not start a session.`);
@@ -509,7 +517,23 @@ async function runAcpTurn(
       createdSession = true;
     }
     const activeSessionId = sessionId!;
-    await selectModel(agent, activeSessionId, opened, request.model.id, descriptor, step);
+    const config = await selectModel(
+      agent,
+      activeSessionId,
+      opened,
+      request.model.id,
+      descriptor,
+      step,
+    );
+    await selectThinkingLevel(
+      agent,
+      activeSessionId,
+      config,
+      // A CLI that lists its levels runs at Rakazo's default, as the pickers show; others keep theirs.
+      request.model.thinkingLevel ??
+        (descriptor.modelThinkingLevels ? DEFAULT_THINKING_LEVEL : undefined),
+      step,
+    );
 
     const fresh = !session;
     const current: AgentSession = session ?? {
@@ -775,47 +799,6 @@ async function awaitStep<T>(
   }
 }
 
-/** Chooses the deployment model when the CLI offers a model choice for the session. */
-async function selectModel(
-  agent: AcpConnection,
-  sessionId: string,
-  opened: Update | undefined,
-  modelId: string,
-  descriptor: AcpAgentDescriptor,
-  step: <T>(work: Promise<T>) => Promise<T>,
-): Promise<void> {
-  const options = Array.isArray(opened?.configOptions) ? (opened.configOptions as Update[]) : [];
-  const choice = options.find((option) => option.category === "model" || option.id === "model");
-  // Running on whatever the CLI defaults to would spend the plan on a model nobody chose.
-  if (!choice) throw new Error(`${descriptor.label} offers no model choice for its sessions.`);
-  if (choice.currentValue === modelId) return;
-  const values = flattenValues(choice.options);
-  if (values.length && !values.includes(modelId)) {
-    throw new Error(
-      `${descriptor.label} on this server has no model "${modelId}". Set PI_DEFAULT_MODEL to one of: ${values.slice(0, 20).join(", ")}${values.length > 20 ? `, and ${values.length - 20} more the CLI lists` : ""}.`,
-    );
-  }
-  await step(
-    agent.request("session/set_config_option", {
-      sessionId,
-      configId: choice.id,
-      value: modelId,
-    }),
-  );
-}
-
-function flattenValues(options: unknown): string[] {
-  if (!Array.isArray(options)) return [];
-  return options.flatMap((option: Update) =>
-    Array.isArray(option?.options)
-      ? flattenValues(option.options)
-      : typeof option?.value === "string"
-        ? [option.value]
-        : [],
-  );
-}
-
-/** Usage is reported only when the CLI gives it; the plan pays, so its cost is unknown. */
 async function reportUsage(
   request: AgentRunRequest,
   descriptor: AcpAgentDescriptor,

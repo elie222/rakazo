@@ -25,6 +25,7 @@ const known = () =>
     existsSync(sessionsFile) ? readFileSync(sessionsFile, "utf8").split("\n").filter(Boolean) : [],
   );
 const servers = new Map();
+let warm = false;
 let nextId = 1;
 const waiting = new Map();
 // Settles once the client cancels the turn, whenever the cancel arrives.
@@ -248,7 +249,10 @@ async function handle(message) {
       const sessionId = `ses-${randomUUID()}`;
       servers.set(sessionId, params.mcpServers[0]);
       appendFileSync(sessionsFile, `${sessionId}\n`);
-      return { sessionId, configOptions: [modelOption("fake/default")] };
+      // A cold start lists no models in its first session.
+      const cold = params._meta?.fake?.coldStart && !warm;
+      warm = true;
+      return { sessionId, configOptions: cold ? [] : [modelOption("fake/default")] };
     }
     case "session/resume":
       if (!known().has(params.sessionId)) {
@@ -257,6 +261,20 @@ async function handle(message) {
       servers.set(params.sessionId, params.mcpServers[0]);
       return { configOptions: [modelOption("fake/large")] };
     case "session/set_config_option":
+      // The large model offers three thinking levels; the default offers none.
+      return params.configId === "model" && params.value === "fake/large"
+        ? {
+            configOptions: [
+              modelOption("fake/large"),
+              {
+                id: "effort",
+                category: "thought_level",
+                currentValue: "high",
+                options: ["low", "medium", "high"].map((value) => ({ value })),
+              },
+            ],
+          }
+        : {};
     case "session/delete":
       return {};
     case "session/prompt":

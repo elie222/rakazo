@@ -277,6 +277,11 @@ Once signed in, open **Settings → Models**, choose **Add provider → Gemini (
 pick a model from the list the CLI offers, and choose **Connect**. Rakazo verifies the CLI and
 lists its models without sending a prompt or enabling any CLI tools.
 
+A model the CLI offers at several thinking levels gets a **Thinking** choice wherever the model is
+picked, defaulting to medium; a turn runs at the closest level the CLI still offers for it.
+Connecting again refreshes the levels, and a connection made before Rakazo read them shows none
+until then.
+
 For a source-checkout deployment default, you can also configure it in `.env`:
 
 ```env

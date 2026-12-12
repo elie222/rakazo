@@ -37,6 +37,31 @@ describe("antigravityAgent", () => {
     });
   });
 
+  it("reads each model's thinking levels from the variants the CLI lists", () => {
+    const opened = {
+      models: {
+        availableModels: [
+          { modelId: "gemini-4-neon-high" },
+          { modelId: "gemini-4-neon-low" },
+          { modelId: "gemini-4-neon-xhigh" },
+          { modelId: "gemini-4-carbon-medium" },
+          { modelId: "gemini-pro-orchestrator" },
+          { modelId: "gemini-pro-orchestrator-neon" },
+          null,
+        ],
+      },
+    };
+
+    expect(
+      antigravityAgent.modelThinkingLevels?.(opened, [
+        "gemini-4-neon",
+        "gemini-4-carbon",
+        "gemini-pro-orchestrator",
+      ]),
+    ).toEqual({ "gemini-4-neon": ["low", "high", "xhigh"], "gemini-4-carbon": ["medium"] });
+    expect(antigravityAgent.modelThinkingLevels?.({}, ["gemini-4-neon"])).toEqual({});
+  });
+
   it("recognizes a call to Rakazo's tools with or without the CLI's mcp_ prefix", () => {
     const reported = (title: string) =>
       antigravityAgent.reportedToolName?.({ sessionUpdate: "tool_call", title });

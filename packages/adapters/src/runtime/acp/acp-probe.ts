@@ -1,12 +1,14 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ThinkingLevel } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { abortableDelay, deadlineSignal } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { cliEnv } from "../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
+import { modelChoice, openWithModelChoice } from "./acp-session-config.js";
 
 const PROTOCOL_VERSION = 1;
 const AUTH_REQUIRED = -32000;
@@ -15,7 +17,12 @@ const PROBE_TIMEOUT_MS = 20_000;
 type Update = Record<string, unknown>;
 
 type ProbedCliModel = { id: string; label: string };
-export type ProbedCliModels = { models: ProbedCliModel[]; defaultModelId?: string };
+export type ProbedCliModels = {
+  models: ProbedCliModel[];
+  defaultModelId?: string;
+  /** The levels each model offers, where the CLI's descriptor can read them. */
+  thinkingLevels?: Record<string, ThinkingLevel[]>;
+};
 
 /**
  * Verifies a personal agent CLI installation and sign-in without sending a prompt or enabling any
@@ -128,19 +135,30 @@ export async function probeAcpAgent(
         ? "session/close"
         : undefined;
     const sessionMeta = descriptor.sessionMeta?.({ instructions: "" });
-    const opened = await step(
-      agent.request<Update>("session/new", {
-        cwd,
-        mcpServers: [],
-        ...(sessionMeta ? { _meta: sessionMeta } : {}),
-      }),
+    const openSession = () =>
+      step(
+        agent.request<Update>("session/new", {
+          cwd,
+          mcpServers: [],
+          ...(sessionMeta ? { _meta: sessionMeta } : {}),
+        }),
+      );
+    const opened = await raceAbort(
+      openWithModelChoice(openSession, descriptor, signal),
+      signal,
+      abortError,
     );
     const sessionId = typeof opened.sessionId === "string" ? opened.sessionId.trim() : "";
     if (!sessionId) {
       throw new ConnectionSetupError(`${descriptor.label} did not start a session.`);
     }
     try {
-      return extractModels(opened, descriptor);
+      const probed = extractModels(opened, descriptor);
+      const thinkingLevels = descriptor.modelThinkingLevels?.(
+        opened,
+        probed.models.map((model) => model.id),
+      );
+      return thinkingLevels ? { ...probed, thinkingLevels } : probed;
     } finally {
       if (endSession) {
         await Promise.race([
@@ -161,8 +179,7 @@ export async function probeAcpAgent(
 }
 
 function extractModels(opened: Update, descriptor: AcpAgentDescriptor): ProbedCliModels {
-  const options = Array.isArray(opened.configOptions) ? (opened.configOptions as Update[]) : [];
-  const choice = options.find((option) => option.category === "model" || option.id === "model");
+  const choice = modelChoice(opened);
   if (!choice) {
     throw new ConnectionSetupError(`${descriptor.label} offers no model choice for its sessions.`);
   }

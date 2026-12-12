@@ -1,3 +1,5 @@
+import type { ThinkingLevel } from "@rakazo/contracts";
+
 /**
  * An agent CLI that runs a bot over the Agent Client Protocol. Each provider describes its own CLI
  * here; the ACP runtime is the same for all of them.
@@ -34,6 +36,14 @@ export interface AcpAgentDescriptor {
    * off, Rakazo's instructions as its system prompt) per session instead of at launch.
    */
   sessionMeta?(input: { instructions: string; toolServer?: string }): Record<string, unknown>;
+  /**
+   * The thinking levels each of `modelIds` offers, read from the CLI's answer to `session/new`.
+   * A model left out offers none. A turn runs at the closest level the CLI then offers.
+   */
+  modelThinkingLevels?(
+    opened: Record<string, unknown>,
+    modelIds: readonly string[],
+  ): Record<string, ThinkingLevel[]>;
   /** The name the CLI reports a call to one of the tool server's tools under. */
   toolCallName(toolServer: string, tool: string): string;
   /**
