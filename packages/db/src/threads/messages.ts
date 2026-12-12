@@ -101,6 +101,10 @@ function afterCompactionCursorSql(threadId: string): Prisma.Sql {
   ), -1)`;
 }
 
+/** Extra model groups are keyed to the first message, even for an event without a replay key. */
+const DELIVERY_GROUP = "delivery-group:";
+export const deliveryGroupPrefix = (firstId: string) => `${DELIVERY_GROUP}${firstId}:`;
+
 /**
  * Group turns use channel inputs and their own outputs, never private thread history.
  * `steeringMessages` is non-empty for a message still waiting for its own run, which the caller
@@ -124,6 +128,7 @@ export async function loadRunHistoryMessages(
      * already knows this run will not replay earlier tool calls. Defaults to `true`.
      */
     includeToolHistory?: boolean;
+    inboundSourceMessageId?: string | null;
   },
 ) {
   const includeToolHistory = options?.includeToolHistory ?? true;
@@ -165,7 +170,7 @@ export async function loadRunHistoryMessages(
         }
       : {}),
   };
-  const recent = includeToolHistory
+  let recent = includeToolHistory
     ? await prisma.message.findMany({
         where: recentWhere,
         orderBy: { seq: "desc" },
@@ -187,6 +192,25 @@ export async function loadRunHistoryMessages(
         includeToolHistory,
       })
     : [];
+  // Parallel turns commit together. Only the group's own instructions belong in its history.
+  const sourceId = options?.inboundSourceMessageId;
+  if (sourceId) {
+    const source =
+      recent.find(({ id }) => id === sourceId) ??
+      (await prisma.message.findUnique({
+        where: { id: sourceId, threadId: run.threadId },
+        select: { clientNonce: true },
+      }));
+    const nonce = source?.clientNonce;
+    const firstId = nonce?.startsWith(DELIVERY_GROUP)
+      ? (nonce.split(":")[1] ?? sourceId)
+      : sourceId;
+    const prefix = deliveryGroupPrefix(firstId);
+    recent = recent.filter(
+      ({ id, clientNonce }) =>
+        id === sourceId || (id !== firstId && !clientNonce?.startsWith(prefix)),
+    );
+  }
   const recentIds = new Set(recent.map((message) => message.id));
   const messages = [...recent, ...earlier.filter((message) => !recentIds.has(message.id))]
     .sort((left, right) => right.seq - left.seq)

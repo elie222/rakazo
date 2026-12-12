@@ -8,15 +8,17 @@ import type {
 } from "@rakazo/contracts";
 import { backupChoiceKey, modelRoleConnectionId, usableModelId } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { ModelRoleTarget, Prisma, PrismaClient } from "@rakazo/db";
+import type { ModelRoleTarget, PrismaClient } from "@rakazo/db";
 import {
   appliedModelRole,
   holdsUnspentCreditGrant,
   organizationForMember,
   organizationModelConnectionIn,
+  Prisma,
   runAsSystem,
   runAsSystemInTransaction,
   runAsTenant,
+  withTransactionRetry,
 } from "@rakazo/db";
 import {
   isAutoReviewCheckerConfigured,
@@ -244,6 +246,46 @@ export async function inboundRoutineModelRefusal(
   });
 }
 
+/** Only inherited triggers depend on mutable bot and member choices. Validate the
+ * actual choice in the write transaction, after any competing bot update. */
+export async function saveInheritedTrigger<T>(
+  prisma: PrismaClient,
+  owner: { spaceId: string; botId: string; userId: string } | null,
+  write: (tx: Prisma.TransactionClient) => Promise<T>,
+  needsTransaction = false,
+): Promise<T> {
+  if (!owner || !ownerCliProfilesEnabled())
+    return needsTransaction ? prisma.$transaction(write) : write(prisma);
+  const { botId, spaceId, userId } = owner;
+  return withTransactionRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        await runAsSystemInTransaction(
+          tx,
+          "check the inherited model of the member who owns the trigger",
+          async () => {
+            const [bot] = await tx.$queryRaw<Array<{ modelProvider: string | null }>>`
+              SELECT b."modelProvider" FROM bots b
+              JOIN space_members sm ON sm."spaceId" = b."spaceId" AND sm."userId" = ${userId}
+              JOIN "user" u ON u.id = sm."userId"
+              WHERE b.id = ${botId} AND b."spaceId" = ${spaceId} AND b."archivedAt" IS NULL
+              FOR SHARE OF b, sm, u`;
+            if (!bot) throw new ClientError("NOT_FOUND", "Bot not found.");
+            const refusal = await inboundRoutineModelRefusal(
+              tx,
+              { spaceId, userId },
+              bot.modelProvider,
+            );
+            if (refusal) throw new ClientError("BAD_REQUEST", refusal);
+          },
+        );
+        return write(tx);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
+  );
+}
+
 const inboundFollowers = {
   active: true,
   modelProvider: null,
@@ -267,6 +309,8 @@ export async function assertInboundBotModel(
     tx,
     "check the members whose inbound routines follow this bot",
     async () => {
+      // A tool may change the bot without having taken the editor's row lock.
+      await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${spaceId} FOR UPDATE`;
       const owners = await tx.routine.findMany({
         where: { ...inboundFollowers, spaceId, botId },
         distinct: ["userId"],

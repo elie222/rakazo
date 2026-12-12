@@ -20,11 +20,16 @@ import type { ProbedCliModels } from "../runtime/acp/acp-probe.js";
 import { AcpSignInRequiredError, probeAcpAgent, raceAbort } from "../runtime/acp/acp-probe.js";
 
 import { agentCli, connectableAgentClis, hasOwnerCliProfiles } from "./agent-clis.js";
-import { checkOwnerProfileRoot, ownerCliHome, ownerProfileDirectory } from "./owner-cli-profile.js";
+import {
+  checkOwnerProfileRoot,
+  ownerCliHome,
+  ownerCliProfileRoot,
+  ownerProfileDirectory,
+} from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, personalCliAccessCheck } from "./personal-access.js";
 
 export { inboundModelRefusal } from "./agent-clis.js";
-export { removeOwnerCliAccounts } from "./owner-cli-profile.js";
+export { ownerCliProfileRoot, removeOwnerCliAccounts } from "./owner-cli-profile.js";
 export { hasOwnerCliProfiles };
 
 type PersonalCliConnectionInfo = {
@@ -51,7 +56,7 @@ export function connectablePersonalCli(provider: string): PersonalCliConnectionI
 
 /** Remove only the retired generation. Reconnecting creates a new profile id. */
 export async function removeOwnerCliProfile(provider: string, ownerId: string, profileId: string) {
-  const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
+  const root = ownerCliProfileRoot();
   if (!root)
     throw new ConnectionSetupError("Mount the personal CLI volume to retire this profile.");
   await checkOwnerProfileRoot(root);
@@ -84,7 +89,7 @@ export async function probeOwnerCliModels(
   deps: { prisma: PrismaClient; billingEnabled?: boolean; probe?: PersonalCliProber },
   signal?: AbortSignal,
 ) {
-  const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
+  const root = ownerCliProfileRoot();
   assertModelProviderAllowed(provider);
   const descriptor = connectablePersonalCli(provider)?.descriptor;
   if (
@@ -122,7 +127,7 @@ export async function signInOwnerCli(
 ) {
   assertModelProviderAllowed(provider);
   const info = connectablePersonalCli(provider);
-  const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
+  const root = ownerCliProfileRoot();
   if (
     !root ||
     !info?.descriptor.signInOwner ||
@@ -187,7 +192,7 @@ export async function personalCliCatalogEntries(deps: {
   if (deps.billingEnabled) return [];
   if (typeof deps.prisma.user?.count !== "function") return [];
   const refusal = await personalCliAccessCheck(deps)();
-  if (refusal && !process.env.RAKAZO_CLI_PROFILE_ROOT) return [];
+  if (refusal && !ownerCliProfileRoot()) return [];
   const allowlist = modelProviderAllowlist();
   const hostEligible = deps.hostEligible ?? isPersonalCliHostEligible;
   const entries: ModelCatalogEntry[] = [];

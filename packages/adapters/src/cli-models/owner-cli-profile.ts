@@ -6,6 +6,11 @@ import { ConnectionSetupError } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { privateDirectory } from "./cli-process.js";
 
+/** The operator's private volume is shared by the API and worker. */
+export function ownerCliProfileRoot() {
+  return process.env.RAKAZO_CLI_PROFILE_ROOT;
+}
+
 const ownerDirectory = (root: string, ownerId: string) =>
   join(root, createHash("sha256").update(ownerId).digest("hex").slice(0, 32));
 
@@ -32,7 +37,7 @@ export async function checkOwnerProfileRoot(root: string) {
 }
 
 export async function removeOwnerCliAccounts(ownerId: string) {
-  const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
+  const root = ownerCliProfileRoot();
   if (!root || !ownerId)
     throw new ConnectionSetupError("Mount the personal CLI volume to retire these profiles.");
   await checkOwnerProfileRoot(root);

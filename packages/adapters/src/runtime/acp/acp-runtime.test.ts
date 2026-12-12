@@ -12,6 +12,7 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
@@ -568,6 +569,31 @@ describe("acpAgentRuntime", () => {
     expect(requests("session/resume")).toHaveLength(1);
   });
 
+  it("does not launch or spend a backup when the sign-in was revoked during setup", async () => {
+    const start = vi.fn(async () => {
+      throw new ClientError("FORBIDDEN", "Revoked");
+    });
+    const runtime = acpAgentRuntime(fallback, descriptor(), {
+      ownerAgent: async () => ({ descriptor: descriptor(), start }),
+    });
+    const resolveFallbackModel = vi.fn();
+    const { error } = await collect(
+      runtime,
+      request({
+        model: {
+          ...request().model,
+          cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+        },
+        fallbackModels: [{ provider: "other", id: "backup" }],
+        resolveFallbackModel,
+      }),
+    );
+    expect(start).toHaveBeenCalledOnce();
+    expect(error).toMatchObject({ code: "FORBIDDEN" });
+    expect(requests("initialize")).toHaveLength(0);
+    expect(resolveFallbackModel).not.toHaveBeenCalled();
+  });
+
   it.each(["startup", "event", "removed"])(
     "distinguishes profile monitor failure from removal (%s)",
     async (mode) => {
@@ -584,7 +610,7 @@ describe("acpAgentRuntime", () => {
             subscribe as unknown as typeof watch,
           );
           if (mode === "event") emitter.emit("error", new Error("monitor unavailable"));
-          return descriptor();
+          return { descriptor: descriptor(), start: async (open) => open() };
         },
       });
       const { text, error } = await collect(

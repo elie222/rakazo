@@ -41,7 +41,11 @@ const routine = {
   updatedAt: new Date("2026-09-01T00:00:00.000Z"),
 };
 
-function client(saved: Record<string, unknown> = routine, mainModel = () => "other") {
+function client(
+  saved: Record<string, unknown> = routine,
+  mainModel = () => "other",
+  lockedProvider: string | null = null,
+) {
   const write = vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
     ...saved,
     ...Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)),
@@ -49,6 +53,11 @@ function client(saved: Record<string, unknown> = routine, mainModel = () => "oth
   return createRouterClient(
     createRouter({
       prisma: {
+        $transaction: (work: (tx: unknown) => Promise<unknown>) =>
+          work({
+            $queryRaw: async () => [{ modelProvider: lockedProvider }],
+            routine: { create: write, update: write },
+          }),
         bot: {
           findFirst: vi.fn(async () => ({
             id: "bot-1",
@@ -109,6 +118,25 @@ describe("routine rows from the routines API", () => {
     });
     expect(JSON.stringify(adapters.postRoutineNotice.mock.calls)).not.toContain("SECRET PROMPT");
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "rechecks the bot at the write when its model changed during resume",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        const saved = { ...routine, active: false, webhookEnabled: true };
+        await expect(
+          client(saved, () => "other", "antigravity-cli").routines.update({
+            routineId: saved.id,
+            active: true,
+          }),
+        ).rejects.toThrow("Choose a different model");
+        expect(adapters.postRoutineNotice).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it.skipIf(process.platform !== "linux")(
     "checks the routine owner's settings when another member resumes it",

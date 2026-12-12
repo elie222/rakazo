@@ -21,6 +21,7 @@ import {
   routineEndInZone,
   routineNoticeTarget,
   runBeforeEnd,
+  saveInheritedTrigger,
   stableStringify,
   validateMcpRoutineEvent,
   validateRoutineWatch,
@@ -292,7 +293,13 @@ export function routinesRoutes(ctx: RouterContext) {
           { end: true, nextRun: true },
         );
         if (endError) throw new ClientError("BAD_REQUEST", endError);
-        const row = await deps.prisma.routine.create({ data });
+        const row = await saveInheritedTrigger(
+          deps.prisma,
+          !input.modelProvider && hasRoutineEvents(input)
+            ? { ...context.actor, botId: bot.id }
+            : null,
+          (tx) => tx.routine.create({ data }),
+        );
         await announceRoutine(context.actor, bot, row);
         await postRoutineNotice(deps, {
           ...routineNoticeTarget(row),
@@ -622,7 +629,11 @@ export function routinesRoutes(ctx: RouterContext) {
                 await tx.$executeRaw`UPDATE "routines" SET "computerPromptHash" = NULL WHERE "id" = ${existing.id}`;
                 return writeRoutine(tx);
               })
-            : writeRoutine(deps.prisma);
+            : saveInheritedTrigger(
+                deps.prisma,
+                active && !modelProvider && hasRoutineEvents(triggers) ? existing : null,
+                writeRoutine,
+              );
         const row = await write.catch(async (error: unknown) => {
           if (isRecordNotFound(error)) {
             if (

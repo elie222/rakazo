@@ -4,6 +4,7 @@ import * as adapters from "@rakazo/adapters";
 import { ModelSignInError } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { MODEL_KEY_FORMAT_ERROR } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { accountPreferencesChangesScope } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
@@ -15,6 +16,8 @@ import {
   mainRole,
   withModelRoles,
 } from "../router-test-support.js";
+
+import * as credentials from "./model-credentials.js";
 
 describe("model credential persistence", () => {
   const actor = {
@@ -126,6 +129,48 @@ describe("model credential persistence", () => {
     );
     return response;
   }
+
+  it.skipIf(process.platform !== "linux")(
+    "preserves the reason a personal sign-in cannot become the main model",
+    async () => {
+      const provider = "antigravity-cli";
+      const { deps, handler } = persistDeps();
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      const discard = vi.fn(async () => undefined);
+      const login = vi.spyOn(adapters, "signInOwnerCli").mockResolvedValue({
+        profileId: "00000000-0000-4000-8000-000000000001",
+        models: [{ id: "model", label: "Fixture" }],
+        claim: vi.fn(),
+        discard,
+      });
+      const message = "Pick a model that the active trigger can use.";
+      const persist = vi
+        .spyOn(credentials, "persistModelCredential")
+        .mockRejectedValue(new ClientError("BAD_REQUEST", message));
+      try {
+        const begin = vi.fn().mockResolvedValue({
+          loginId: "login",
+          provider,
+          mode: "auth-url",
+          url: "https://example.test",
+          expiresInSeconds: 60,
+        });
+        Object.assign(deps.oauthLogins, { begin });
+        await call(handler, "models/beginOAuth", {
+          provider,
+          credentialId: null,
+          makeDefault: true,
+        });
+        const save = await begin.mock.calls[0]![0].cliLogin(vi.fn(), new AbortController().signal);
+        await expect(save()).rejects.toEqual(new ModelSignInError(message));
+        expect(discard).toHaveBeenCalledOnce();
+      } finally {
+        persist.mockRestore();
+        login.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   const privateConnect = {
     provider: "openai-compatible",

@@ -596,7 +596,10 @@ export function modelsRoutes(ctx: RouterContext) {
                         return saved;
                       } catch (error) {
                         await login.discard();
-                        if (error instanceof ORPCError && error.code === "BAD_REQUEST")
+                        if (
+                          (error instanceof ORPCError || error instanceof ClientError) &&
+                          error.code === "BAD_REQUEST"
+                        )
                           throw new ModelSignInError(error.message);
                         throw error;
                       }

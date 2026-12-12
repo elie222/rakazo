@@ -4,9 +4,10 @@ import type { PrismaClient } from "@rakazo/db";
 import { runAsTenant } from "@rakazo/db";
 import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 import type { RunRuntimeEnv } from "../runs/assembly/run-runtime.js";
+import type { AcpConnection } from "../runtime/acp/acp-connection.js";
 import { acpAgentRuntime } from "../runtime/acp/acp-runtime.js";
 import { connectableAgentClis } from "./agent-clis.js";
-import { ownerCliHome, watchOwnerProfile } from "./owner-cli-profile.js";
+import { ownerCliHome, ownerCliProfileRoot, watchOwnerProfile } from "./owner-cli-profile.js";
 import { ownerCliRun } from "./owner-cli-run.js";
 import { personalCliAccessCheck } from "./personal-access.js";
 import type { PersonalCliHostCheck } from "./personal-cli-connections.js";
@@ -34,7 +35,7 @@ export function cliModelRuntime(
       if (descriptor.id === wrappedDeploymentProvider && !descriptor.forOwnerHome) continue;
       const ownerAgent = async (request: AgentRunRequest, controller: AbortController) => {
         const model = request.model;
-        const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
+        const root = ownerCliProfileRoot();
         const profile = model.cliProfile;
         if (
           !root ||
@@ -59,14 +60,15 @@ export function cliModelRuntime(
           return credential && (await ownerCliRun(deps.prisma, request, profile.ownerId));
         };
         const resource = request.auxiliaryResource;
-        const allowed =
-          resource?.kind === "compaction" || resource?.kind === "speechSummary"
-            ? resource.requesterId === profile.ownerId &&
-              (await runAsTenant(
-                { userId: resource.requesterId, spaceId: resource.spaceId },
-                checkOwner,
-              ))
-            : await checkOwner();
+        const auxiliary =
+          resource?.kind === "compaction" || resource?.kind === "speechSummary" ? resource : null;
+        if (auxiliary && auxiliary.requesterId !== profile.ownerId)
+          throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+        const asOwner = <T>(fn: () => Promise<T>) =>
+          auxiliary
+            ? runAsTenant({ userId: profile.ownerId, spaceId: auxiliary.spaceId }, fn)
+            : fn();
+        const allowed = await asOwner(checkOwner);
         if (!allowed) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
         const home = await ownerCliHome(
           root,
@@ -76,8 +78,23 @@ export function cliModelRuntime(
           false,
         );
         watchOwnerProfile(home, controller);
-        // The runtime marks this request authorized and checks the signal before launch.
-        return descriptor.forOwnerHome(home);
+        return {
+          descriptor: descriptor.forOwnerHome(home),
+          // Disconnect and replacement take an exclusive lock. Cover just the synchronous
+          // spawn, never an exchange with the CLI or a model call.
+          start: (open: () => AcpConnection) =>
+            asOwner(() =>
+              deps.prisma.$transaction(async (tx) => {
+                const [current] = await tx.$queryRaw<Array<{ id: string }>>`SELECT c.id
+                  FROM user_model_credentials c JOIN "user" u ON u.id = c."userId"
+                  WHERE c.id = ${model.connectionId} AND c."userId" = ${profile.ownerId}
+                    AND c.provider = ${descriptor.id} AND c."secretId" = ${profile.secretId}
+                    AND u."deactivatedAt" IS NULL FOR SHARE OF c, u`;
+                if (!current) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                return open();
+              }),
+            ),
+        };
       };
       wrapped = acpAgentRuntime(wrapped, descriptor, {
         ownerAgent,

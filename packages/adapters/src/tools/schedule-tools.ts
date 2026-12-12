@@ -3,6 +3,7 @@ import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import type { ChatPreferencesPatch, RoutineWatch } from "@rakazo/contracts";
 import { ROUTINE_NAME_MAX_LENGTH, RoutineWatchSchema, TimeZoneSchema } from "@rakazo/contracts";
 import {
+  ClientError,
   cronFromPreset,
   isOneShotRoutineCron,
   isOneShotRoutineCrons,
@@ -18,7 +19,7 @@ import { Prisma, runAsSystem, runAsSystemInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
-import { inboundRoutineModelRefusal } from "../models/model-roles.js";
+import { inboundRoutineModelRefusal, saveInheritedTrigger } from "../models/model-roles.js";
 import {
   newRoutineEnd,
   routineEndError,
@@ -334,6 +335,11 @@ export interface ScheduleToolDeps {
 }
 
 const ONE_SHOT_FIELDS = ["runAt", "delayMinutes", "delaySeconds"] as const;
+
+function triggerSaveError(error: unknown) {
+  if (error instanceof ClientError) return { error: error.message };
+  throw error;
+}
 
 /**
  * The events a schedule tool's `on` asks for on `botId`'s routine, checked as the routine
@@ -777,13 +783,14 @@ export async function createScheduleFromTool(
       },
     });
   };
-  const row =
-    input.timezone !== undefined
-      ? await insertRoutine(deps.prisma, input.timezone)
-      : await deps.prisma.$transaction(async (tx) => {
-          const timezone = await sharedAccountZone(tx, input.userId);
-          return insertRoutine(tx, timezone);
-        });
+  const row = await saveInheritedTrigger(
+    deps.prisma,
+    hasRoutineEvents(events)
+      ? { userId: input.userId, spaceId: input.spaceId, botId: routineBotId }
+      : null,
+    async (tx) => insertRoutine(tx, input.timezone ?? (await sharedAccountZone(tx, input.userId))),
+    input.timezone === undefined,
+  ).catch(triggerSaveError);
   if ("error" in row) return { error: row.error };
 
   try {
@@ -1456,7 +1463,7 @@ export async function updateScheduleFromTool(
   // The owner is part of the write, so a routine that changed hands since the read is left alone.
   // A name or prompt edit writes only those fields, so a run claimed meanwhile keeps its advance;
   // a timing edit applies only if no run advanced the routine since the read.
-  const { count } = await deps.prisma.routine.updateMany({
+  const patch = {
     where: {
       ...scope,
       userId: existing.userId,
@@ -1485,8 +1492,14 @@ export async function updateScheduleFromTool(
       ...(eventsChanged ? events : {}),
       ...(endChanged ? { endsAt } : {}),
     },
-  });
-  if (count === 0) {
+  };
+  const writeResult = await saveInheritedTrigger(
+    deps.prisma,
+    active && !existing.modelProvider && hasRoutineEvents(events) ? existing : null,
+    (tx) => tx.routine.updateMany(patch),
+  ).catch(triggerSaveError);
+  if ("error" in writeResult) return writeResult;
+  if (writeResult.count === 0) {
     return {
       error:
         timingChanged || input.expected || editsPrompt

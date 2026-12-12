@@ -271,6 +271,31 @@ describe("loadRunSourceAttachmentMessages", () => {
 });
 
 describe("loadRunHistoryMessages", () => {
+  it.each(["first", "second", "third"])(
+    "isolates %s from sibling delivery prompts",
+    async (source) => {
+      const recent = [
+        { id: "third", seq: 4, clientNonce: "delivery-group:first:1" },
+        { id: "second", seq: 3, clientNonce: "delivery-group:first:0" },
+        { id: "first", seq: 2, clientNonce: "webhook:delivery" },
+        { id: "older", seq: 1, clientNonce: "delivery-group:earlier:0" },
+        { id: "chat", seq: 0, clientNonce: null },
+      ];
+      const prisma = {
+        message: { findMany: async () => recent },
+      } as unknown as PrismaClient;
+      const history = await loadRunHistoryMessages(
+        prisma,
+        { id: "run", threadId: "thread", botId: "bot", userId: "owner" },
+        10,
+        undefined,
+        undefined,
+        { includeToolHistory: false, inboundSourceMessageId: source },
+      );
+      expect(history.map((message) => message.id)).toEqual([source, "older", "chat"]);
+    },
+  );
+
   it("omits toolHistory selection and skips run-owner lookup when includeToolHistory is false", async () => {
     const findMany = vi
       .fn()

@@ -77,12 +77,14 @@ let toolHostModels: Models | undefined;
 
 type Update = Record<string, unknown>;
 
+interface OwnerAgent {
+  descriptor: AcpAgentDescriptor;
+  start: (open: () => AcpConnection) => Promise<AcpConnection>;
+}
+
 interface AcpAgentRuntimeOptions {
   accessCheck?: PersonalCliAccessCheck;
-  ownerAgent?: (
-    request: AgentRunRequest,
-    controller: AbortController,
-  ) => Promise<AcpAgentDescriptor>;
+  ownerAgent?: (request: AgentRunRequest, controller: AbortController) => Promise<OwnerAgent>;
 }
 
 /**
@@ -155,6 +157,7 @@ export function acpAgentRuntime(
         started ||
         context?.signal?.aborted ||
         failure instanceof OwnToolUseError ||
+        failure instanceof ClientError ||
         !authorized ||
         controller.signal.reason instanceof ClientError ||
         !backup ||
@@ -193,9 +196,11 @@ async function runAcpTurn(
   controller: AbortController,
   onAuthorized: () => void,
 ): Promise<void> {
+  let owner: OwnerAgent | undefined;
   if (request.model.cliProfile) {
     if (!options.ownerAgent) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
-    descriptor = await options.ownerAgent(request, controller);
+    owner = await options.ownerAgent(request, controller);
+    descriptor = owner.descriptor;
     onAuthorized();
   } else {
     const refusal = options.accessCheck
@@ -412,8 +417,8 @@ async function runAcpTurn(
       toolServer: ACP_TOOL_SERVER,
       env: cliEnv(process.env),
     });
-    signal.throwIfAborted();
-    const agent = startAcpAgent(
+    const spawn = startAcpAgent.bind(
+      null,
       descriptor.command,
       launch.args,
       { cwd, env: launch.env },
@@ -468,7 +473,14 @@ async function runAcpTurn(
         },
       },
     );
-    connection = agent;
+    const open = () => {
+      signal.throwIfAborted();
+      // Keep the handle for cleanup even if the authorization transaction cannot commit.
+      connection = spawn();
+      return connection;
+    };
+    connection = owner ? await owner.start(open) : open();
+    const agent = connection;
     const step = <T>(work: Promise<T>) =>
       awaitStep(work, agent, signal, descriptor, () => ({
         quiet: toolsRunning === 0,

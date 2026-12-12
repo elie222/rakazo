@@ -209,7 +209,13 @@ export async function updateModelRole(
           );
         return saved;
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      // A main choice and a concurrent inherited trigger read each other's rows.
+      {
+        isolationLevel:
+          role === "main" && patch.primary && checkMain
+            ? Prisma.TransactionIsolationLevel.Serializable
+            : Prisma.TransactionIsolationLevel.ReadCommitted,
+      },
     ),
   );
 }

@@ -5,6 +5,8 @@ import { kimiCodeAgent } from "../providers/agent-cli/kimi-code/kimi-code-agent.
 import { openCodeAgent } from "../providers/agent-cli/opencode/opencode-agent.js";
 import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
 
+import { ownerCliProfileRoot } from "./owner-cli-profile.js";
+
 /** The agent CLIs a deployment model can run on, each described by its own provider. */
 const agentClis: readonly AcpAgentDescriptor[] = [openCodeAgent, antigravityAgent, kimiCodeAgent];
 
@@ -14,7 +16,7 @@ export function agentCli(provider: string): AcpAgentDescriptor | undefined {
 
 /** An operator explicitly mounts private, persistent profiles on every server process. */
 export function ownerCliProfilesEnabled(): boolean {
-  return process.platform === "linux" && Boolean(process.env.RAKAZO_CLI_PROFILE_ROOT);
+  return process.platform === "linux" && Boolean(ownerCliProfileRoot());
 }
 
 export function hasOwnerCliProfiles(provider: string): boolean {

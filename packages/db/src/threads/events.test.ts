@@ -4894,6 +4894,41 @@ describe("sendUserMessage", () => {
     expect(analytics.capture).not.toHaveBeenCalled();
   });
 
+  it("wakes queued sibling turns on replay without claiming the event again", async () => {
+    const findMany = vi.fn().mockResolvedValue([{ id: "run-2" }]);
+    const claim = vi.fn();
+    const prisma = {
+      message: { findUnique: async () => ({ id: "first", seq: 4 }) },
+      run: { findFirst: async () => ({ id: "run-1" }), findMany },
+    } as unknown as PrismaClient;
+    const result = await sendUserMessage(prisma, {
+      spaceId: "space",
+      threadId: "thread",
+      botId: "bot",
+      userId: "owner",
+      blocks: [],
+      prompt: "retry",
+      trigger: "webhook",
+      allowParallelRun: true,
+      clientNonce: "delivery",
+      claim,
+    });
+    expect(result).toMatchObject({ runId: "run-1", additionalRunIds: ["run-2"] });
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          threadId: "thread",
+          botId: "bot",
+          userId: "owner",
+          status: "queued",
+          trigger: "webhook",
+          sourceMessage: { clientNonce: { startsWith: "delivery-group:first:" } },
+        }),
+      }),
+    );
+    expect(claim).not.toHaveBeenCalled();
+  });
+
   it("commits parallel model groups under one inbound claim", async () => {
     const tx = {
       $queryRaw: vi.fn(async () => []),
@@ -4966,6 +5001,12 @@ describe("sendUserMessage", () => {
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(claim).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ runId: "run-1", additionalRunIds: ["run-2"] });
+    expect(tx.message.create).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        data: expect.objectContaining({ clientNonce: "delivery-group:message-1:0" }),
+      }),
+    );
     expect(tx.run.create).toHaveBeenNthCalledWith(2, {
       data: expect.objectContaining({
         trigger: "webhook",

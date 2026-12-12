@@ -72,6 +72,7 @@ import {
   assertRunCanWriteHistory,
   assertRunIsCancelled,
   createThreadMessageInTransaction,
+  deliveryGroupPrefix,
   loadMessageAuthor,
   partialReplyClientNonce,
   RunHistoryWriteError,
@@ -503,10 +504,26 @@ export async function sendUserMessage(
     const run =
       created ??
       (message.runId ? await prisma.run.findUnique({ where: { id: message.runId } }) : null);
+    // The API may have stopped after committing all the turns but before waking them.
+    const siblings =
+      input.trigger === "webhook"
+        ? await prisma.run.findMany({
+            where: {
+              threadId: input.threadId,
+              botId: input.botId,
+              userId: input.userId,
+              status: "queued",
+              trigger: "webhook",
+              sourceMessage: { clientNonce: { startsWith: deliveryGroupPrefix(message.id) } },
+            },
+            select: { id: true },
+          })
+        : [];
     return {
       messageId: message.id,
       seq: message.seq,
       taskId: created?.taskId ?? null,
+      ...(siblings.length ? { additionalRunIds: siblings.map(({ id }) => id) } : {}),
       runId: run?.id ?? null,
     };
   };
@@ -694,7 +711,7 @@ export async function sendUserMessage(
       const additionalRunIds: string[] = [];
       let last = first;
       // Only the first message claims the event. On replay all its groups already committed.
-      for (const delivery of input.additionalDeliveries ?? []) {
+      for (const [index, delivery] of (input.additionalDeliveries ?? []).entries()) {
         last = await send({
           spaceId: input.spaceId,
           botId: input.botId,
@@ -702,6 +719,7 @@ export async function sendUserMessage(
           userId: input.userId,
           trigger: "webhook",
           allowParallelRun: input.allowParallelRun,
+          clientNonce: `${deliveryGroupPrefix(first.message.id)}${index}`,
           ...delivery,
         });
         if (last.run) additionalRunIds.push(last.run.id);

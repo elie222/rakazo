@@ -1,5 +1,9 @@
 import type { PrismaPushTokenStore, WorkActivities } from "@rakazo/adapters";
-import { removeOwnerCliAccounts, removePiUserSessions } from "@rakazo/adapters";
+import {
+  ownerCliProfileRoot,
+  removeOwnerCliAccounts,
+  removePiUserSessions,
+} from "@rakazo/adapters";
 import type { AuthEnv } from "@rakazo/auth";
 import type { ThreadEvents } from "@rakazo/db";
 import { fullMembershipOrganizationIds } from "@rakazo/db";
@@ -36,7 +40,7 @@ export function accountDeletionHooks(
     beforeDeleteUser: async (userId) => {
       // Both deletion entry points run this hook before they may delete the user.
       // A crash after commit must leave a cleanup job even if afterDeleteUser never runs.
-      if (process.env.RAKAZO_CLI_PROFILE_ROOT)
+      if (ownerCliProfileRoot())
         await spaceDeletion.jobs.enqueue({
           name: "cli.profile.cleanup",
           payload: { deletedUserId: userId },
@@ -54,7 +58,7 @@ export function accountDeletionHooks(
     },
     // Its memberships went with it, including its seat in an organization it co-owned.
     afterDeleteUser: async (userId) => {
-      if (process.env.RAKAZO_CLI_PROFILE_ROOT) {
+      if (ownerCliProfileRoot()) {
         await logged(
           "personal CLI cleanup deferred to worker",
           removeOwnerCliAccounts(userId).then(() => spaceDeletion.jobs.cancel(cleanupKey(userId))),
