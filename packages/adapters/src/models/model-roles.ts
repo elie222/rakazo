@@ -330,6 +330,39 @@ const activeInbound = {
 } satisfies Prisma.RoutineWhereInput;
 
 const inboundFollowers = { ...activeInbound, modelProvider: null };
+const withoutModelLock = {
+  OR: [{ policy: null }, { policy: { modelProvider: null } }, { policy: { modelId: null } }],
+} satisfies Prisma.SpaceWhereInput;
+
+/** A reconnect can change the account behind a fixed bot connection even when
+ * both logins offer the same model. A Space lock takes precedence over the bot. */
+export async function assertInboundCliReplacement(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  credentialId: string,
+  provider: string,
+) {
+  const refusal = inboundModelRefusal(provider);
+  if (!refusal) return;
+  const pinned = await runAsSystemInTransaction(
+    tx,
+    "check the member's inbound bot connections across Spaces",
+    () =>
+      tx.routine.findFirst({
+        where: {
+          ...inboundFollowers,
+          userId,
+          bot: { archivedAt: null, modelCredentialId: credentialId },
+          space: {
+            memberships: { some: { userId } },
+            ...withoutModelLock,
+          },
+        },
+        select: { id: true },
+      }),
+  );
+  if (pinned) throw new ClientError("BAD_REQUEST", refusal);
+}
 
 /** Removing a policy exposes both explicit routine choices and inherited defaults. */
 export async function assertUnlockedInboundModels(tx: Prisma.TransactionClient, spaceId: string) {
@@ -405,11 +438,7 @@ export async function assertInboundMainModel(
           ...(scope === "space" ? { spaceId } : {}),
           bot,
           space: {
-            OR: [
-              { policy: null },
-              { policy: { modelProvider: null } },
-              { policy: { modelId: null } },
-            ],
+            ...withoutModelLock,
             memberships: {
               some: {
                 userId,

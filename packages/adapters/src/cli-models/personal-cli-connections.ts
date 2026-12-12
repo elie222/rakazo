@@ -20,7 +20,7 @@ import { AcpSignInRequiredError, probeAcpAgent, raceAbort } from "../runtime/acp
 
 import { agentCli, connectableAgentClis, hasOwnerCliProfiles } from "./agent-clis.js";
 import {
-  checkOwnerProfileRoot,
+  checkOwnerSignInVolume,
   ownerCliHome,
   ownerCliProfileRoot,
   ownerProfileDirectory,
@@ -136,14 +136,20 @@ export async function signInOwnerCli(
   ) {
     throw new ConnectionSetupError("Personal CLI sign-in is unavailable.");
   }
+  await checkOwnerSignInVolume(root);
   const profileId = randomUUID();
   const cleanup = ownerCliCleanupJob(provider, ownerId, profileId);
   // Longer than the login session. Saving the credential cancels this in the same transaction.
   await deps.jobs.enqueue({ ...cleanup, availableAt: new Date(Date.now() + 24 * 60 * 60_000) });
-  const home = await ownerCliHome(root, provider, ownerId, profileId);
   const discard = () =>
-    bestEffort("remove unused personal CLI profile", finishOwnerCliCleanup(deps.jobs, cleanup));
+    bestEffort(
+      "remove unused personal CLI profile",
+      finishOwnerCliCleanup(deps.jobs, cleanup).catch(() =>
+        deps.jobs.enqueue({ ...cleanup, availableAt: new Date() }),
+      ),
+    );
   try {
+    const home = await ownerCliHome(root, provider, ownerId, profileId);
     await info.descriptor.signInOwner(home, authorize, signal);
     const models = await probeAcpAgent(info.descriptor.forOwnerHome(home), { signal });
     signal.throwIfAborted();
@@ -205,7 +211,7 @@ export async function personalCliCatalogEntries(deps: {
       const root = ownerCliProfileRoot();
       if (!root || (await modelCreditBillingEnabled(deps))) continue;
       try {
-        await checkOwnerProfileRoot(root);
+        await checkOwnerSignInVolume(root);
       } catch {
         // Do not fall back to the machine's own login for a broken owner volume.
         continue;

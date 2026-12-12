@@ -1,7 +1,7 @@
-import { chmod, mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentRunRequest, AgentRuntime } from "@rakazo/adapter-kit";
+import type { AgentRunRequest, AgentRuntime, JobPublisher } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +25,7 @@ import {
   personalCliCatalogEntries,
   probeOwnerCliModels,
   probePersonalCliModels,
+  signInOwnerCli,
 } from "./personal-cli-connections.js";
 import { cliModelRuntime } from "./runtime.js";
 
@@ -75,6 +76,8 @@ describe("personalCliCatalogEntries", () => {
         await chmod(root, 0o755);
         await expect(personalCliCatalogEntries(deps)).resolves.toEqual([]);
         await chmod(root, 0o700);
+        await expect(personalCliCatalogEntries(deps)).resolves.toEqual([]);
+        await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
         const entries = await personalCliCatalogEntries(deps);
         expect(entries).toEqual([
           expect.objectContaining({
@@ -224,13 +227,16 @@ describe("CLI stored model connection", () => {
     });
     const primary = row("primary");
     const other = row("other");
+    const host = row("host");
     const snapshot = (id: string) =>
       serializeModelSecret({ kind: "cli", profileId: id, enabledModelIds: [id] });
     const prisma = {
       userModelCredential: {
-        findFirst: async ({ where }: { where: { id: string } }) =>
-          where.id === primary.id ? { ...primary, userPreferences: [] } : null,
-        findMany: async () => [primary, other],
+        findFirst: async ({ where }: { where: { id: string } }) => {
+          const match = [primary, host].find((candidate) => candidate.id === where.id);
+          return match ? { ...match, userPreferences: [] } : null;
+        },
+        findMany: async () => [primary, other, host],
       },
       userModelPreference: {
         findMany: async () => [
@@ -240,7 +246,10 @@ describe("CLI stored model connection", () => {
       secret: {
         findFirst: async ({ where }: { where: { id: string } }) => ({
           id: where.id,
-          ciphertext: snapshot(where.id),
+          ciphertext:
+            where.id === host.id
+              ? serializeModelSecret({ kind: "cli", enabledModelIds: ["host-only"] })
+              : snapshot(where.id),
         }),
       },
     } as unknown as PrismaClient;
@@ -257,6 +266,9 @@ describe("CLI stored model connection", () => {
     expect((await resolve("other"))?.id).toBe(other.id);
     expect((await resolve("other", primary.id))?.id).toBe(primary.id);
     expect(await resolve("removed")).toBeNull();
+    // A stale personal catalog must not silently switch the funding account.
+    expect(await resolve("host-only")).toBeNull();
+    expect((await resolve("host-only", host.id))?.id).toBe(host.id);
     expect(
       modelCredentialDto({ ...primary, defaultModel: "other" }, snapshot(primary.id))
         .enabledModelIds,
@@ -371,6 +383,60 @@ describe("cliModelRuntime", () => {
 });
 
 it.skipIf(process.platform !== "linux")(
+  "never creates a profile on an empty unmounted path",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "profile-unmounted-"));
+    try {
+      await expect(
+        ownerCliHome(root, ANTIGRAVITY_CLI_PROVIDER_ID, "member", "profile"),
+      ).rejects.toThrow();
+      expect(await readdir(root)).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it.skipIf(process.platform !== "linux")(
+  "advances the same backup job immediately when an abandoned login cannot be removed",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "profile-discard-"));
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+    const provider = ANTIGRAVITY_CLI_PROVIDER_ID;
+    const descriptor = connectablePersonalCli(provider)!.descriptor;
+    const failure = new Error("fixture sign-in stopped");
+    const signIn = vi.spyOn(descriptor, "signInOwner").mockImplementation(async () => {
+      await chmod(root, 0o755);
+      throw failure;
+    });
+    const enqueue = vi.fn().mockResolvedValue(undefined);
+    const jobs = { enqueue, cancel: vi.fn() } as unknown as JobPublisher;
+    try {
+      await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
+      await expect(
+        signInOwnerCli(
+          provider,
+          "member",
+          { prisma: fakePrisma(2), jobs },
+          vi.fn(),
+          new AbortController().signal,
+        ),
+      ).rejects.toBe(failure);
+      expect(signIn).toHaveBeenCalledOnce();
+      expect(enqueue).toHaveBeenCalledTimes(2);
+      const [backup, immediate] = enqueue.mock.calls.map(([job]) => job);
+      expect(backup.availableAt.getTime()).toBeGreaterThan(Date.now());
+      expect(immediate).toMatchObject({ payload: backup.payload, replaceKey: backup.replaceKey });
+      expect(immediate.availableAt.getTime()).toBeLessThanOrEqual(Date.now());
+      expect(jobs.cancel).not.toHaveBeenCalled();
+    } finally {
+      signIn.mockRestore();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it.skipIf(process.platform !== "linux")(
   "refreshes only an existing owner's profile without starting another login",
   async () => {
     const root = await mkdtemp(join(tmpdir(), "rakazo-profile-refresh-"));
@@ -380,6 +446,7 @@ it.skipIf(process.platform !== "linux")(
     const probe = vi.fn(async () => models);
     const deps = { prisma: fakePrisma(2), probe };
     try {
+      await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
       await ownerCliHome(root, provider, "member", "profile");
       await expect(probeOwnerCliModels(provider, "member", "profile", deps)).resolves.toEqual(
         models,

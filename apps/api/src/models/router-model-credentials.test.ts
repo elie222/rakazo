@@ -228,6 +228,77 @@ describe("model credential persistence", () => {
     });
   });
 
+  it.skipIf(process.platform !== "linux")(
+    "protects a webhook's host connection during a same-model personal reconnect",
+    async () => {
+      const { deps, tx } = persistDeps();
+      const host = {
+        id: "host",
+        secretId: "host-key",
+        userId: actor.userId,
+        provider: profileProvider,
+        label: "fixture",
+      };
+      const update = vi.fn().mockResolvedValue(host);
+      const findFirst = vi.fn().mockResolvedValue({ id: "active" });
+      Object.assign(deps, { jobs: { cancelIn: vi.fn() } });
+      Object.assign(tx, {
+        $queryRaw: vi.fn().mockResolvedValue([]),
+        routine: { findFirst },
+        userVoiceCredential: { count: async () => 0 },
+      });
+      Object.assign(tx.userModelCredential, {
+        findFirst: async () => host,
+        update,
+        count: async () => 0,
+      });
+      Object.assign(tx.secret, {
+        findFirst: async () => ({ ciphertext: "snapshot" }),
+        create: async () => ({ id: "new" }),
+        deleteMany: vi.fn(),
+      });
+      const save = () =>
+        credentials.persistModelCredential(
+          deps,
+          actor,
+          {
+            provider: profileProvider,
+            credentialId: host.id,
+            modelId: "one",
+            makeDefault: false,
+            expectedSecret: { id: host.secretId, ciphertext: "snapshot" },
+            plaintext: JSON.stringify({
+              kind: "cli",
+              profileId: retiredProfile,
+              enabledModelIds: ["one"],
+            }),
+            claimCliProfileId: retiredProfile,
+          },
+          {} as never,
+        );
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        await expect(save()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+        expect(update).not.toHaveBeenCalled();
+        expect(findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              active: true,
+              userId: actor.userId,
+              modelProvider: null,
+              bot: expect.objectContaining({ modelCredentialId: host.id, archivedAt: null }),
+              OR: expect.arrayContaining([{ webhookEnabled: true }]),
+            }),
+          }),
+        );
+        findFirst.mockResolvedValueOnce(null);
+        await expect(save()).resolves.toMatchObject({ id: host.id });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("keeps the current login identity when selecting another offered CLI model", async () => {
     const { deps, upsert, tx } = persistDeps();
     const existing = {

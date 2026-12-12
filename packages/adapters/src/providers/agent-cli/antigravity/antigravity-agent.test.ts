@@ -72,6 +72,7 @@ describe("antigravityAgent", () => {
     "keeps each member's profile and keyring separate",
     async () => {
       const root = useTestHome();
+      mkdirSync(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
       const homes = await Promise.all(
         ["a", "b"].map((owner) => ownerCliHome(root, antigravityAgent.id, owner, "test-profile")),
       );

@@ -255,10 +255,11 @@ Install the official `agy` binary in the API and worker images or mount it on th
 absolute path in both services and set `RAKAZO_CLI_PROFILE_ROOT` to that directory.
 The directory must belong to the API and worker OS user with mode `0700`. Mount it under a path whose components cannot be replaced by other local users. In Kubernetes
 use a persistent volume accessible to every replica that delivers filesystem rename events across those replicas, so disconnecting also cancels an active turn. Keep the volume mounted while disconnecting members or deleting accounts.
-On an empty volume, create a private `.rakazo-cli-volume` directory (mode `0700`)
-inside the profile root, never under the unmounted path. Existing volumes get this
-marker when a profile is removed. Without it, cleanup retries a missing profile
-until the volume returns. Keep the volume out of bot computers
+Before enabling new sign-ins, create a private `.rakazo-cli-volume` directory
+(mode `0700`) inside the mounted profile root, including on existing volumes.
+Never create it under the unmounted path. Existing sign-ins remain readable during
+an upgrade. Without this marker new sign-ins are unavailable and cleanup retries
+a missing profile until the volume returns. Keep the volume out of bot computers
 and restrict access to backups, since the CLI stores Google sign-ins there.
 Leave model credit billing off. If a provider allowlist is configured, include `antigravity-cli`.
 
@@ -272,8 +273,10 @@ work requires an identifiable originating run.
 
 Choose a regular model for webhook, GitHub, chat and email triggers. With member
 profiles enabled, a provider choice can resolve to a member's login even when
-an older server login remains. Automatic team chat decisions also need a model
-that can run without a member's profile.
+an older server login remains. To keep using an eligible server login for a bot,
+select that connection explicitly. A missing personal model does not switch
+accounts automatically. Automatic team chat decisions also need a model that
+can run without a member's profile.
 
 ### Single-account host profile
 
