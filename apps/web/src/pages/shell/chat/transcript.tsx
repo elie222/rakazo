@@ -196,6 +196,7 @@ export const Transcript = memo(function Transcript({
   const heldAt = useRef<number | null>(null);
   const jumpScrolling = useRef(false);
   const autoScrolling = useRef(false);
+  const touchScrollTop = useRef<number | null>(null);
   const lastScrollTop = useRef<number | null>(null);
   // Where the chat stood when an upward wheel started over a Page preview, until we know which
   // of the two it scrolled.
@@ -657,9 +658,18 @@ export const Transcript = memo(function Transcript({
               return;
             pauseFollowing(event.currentTarget.scrollTop);
           }}
-          onTouchStart={(event) => pauseFollowing(event.currentTarget.scrollTop)}
-          onTouchEnd={followIfNearEnd}
-          onTouchCancel={followIfNearEnd}
+          onTouchStart={(event) => {
+            touchScrollTop.current = event.currentTarget.scrollTop;
+            pauseFollowing(event.currentTarget.scrollTop);
+          }}
+          onTouchEnd={(event) => {
+            // Horizontal swipes have no scrollend. A vertical fling needs to settle first.
+            if (
+              event.touches.length === 0 &&
+              touchScrollTop.current === event.currentTarget.scrollTop
+            )
+              followIfNearEnd();
+          }}
           onScrollEnd={() => {
             previewWheelTop.current = null;
             followIfNearEnd();
@@ -690,6 +700,7 @@ export const Transcript = memo(function Transcript({
             }
           }}
           onScroll={(event) => {
+            touchScrollTop.current = null;
             const top = event.currentTarget.scrollTop;
             const scrolledDown = transcriptMovedDown(lastScrollTop.current, top);
             const wheelTop = previewWheelTop.current;

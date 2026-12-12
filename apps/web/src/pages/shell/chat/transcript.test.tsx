@@ -586,31 +586,39 @@ it("keeps following until Page preview input scrolls the transcript", () => {
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 1_860, behavior: "auto" });
 });
 
-it.each(["mouse", "touch"])("resumes following near the end after %s input", (input) => {
-  const sent = history();
-  render(baseProps(sent));
-  render({ ...baseProps(sent), followRequest: 1 });
-  const { transcript, size, scrollTo } = measuredTranscript({ m5: 0 });
-  const reply = textMessage("m5", "bot", "Here are three cabins");
-  transcript.scrollTop = 1_000;
-  size.content = 1_530;
-  render({ ...baseProps([...sent, reply]), followRequest: 1 });
+it.each(["mouse", "touch", "fling"])(
+  "follows near the end only after %s input settles",
+  (input) => {
+    const sent = history();
+    render(baseProps(sent));
+    render({ ...baseProps(sent), followRequest: 1 });
+    const { transcript, size, scrollTo } = measuredTranscript({ m5: 0 });
+    const reply = textMessage("m5", "bot", "Here are three cabins");
+    transcript.scrollTop = 1_000;
+    size.content = 1_530;
+    render({ ...baseProps([...sent, reply]), followRequest: 1 });
 
-  act(() => {
-    transcript.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-    if (input === "touch") {
-      transcript.dispatchEvent(new TouchEvent("touchstart", { bubbles: true }));
-      transcript.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
-    } else document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-  });
-  scrollTo.mockClear();
-  size.content = 3_000;
-  render({
-    ...baseProps([...sent, { ...reply, blocks: [{ kind: "text", text: "Long" }] }]),
-    followRequest: 1,
-  });
-  expect(scrollTo).toHaveBeenLastCalledWith({ top: 3_000, behavior: "auto" });
-});
+    act(() => {
+      transcript.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      if (input !== "mouse") {
+        transcript.dispatchEvent(new TouchEvent("touchstart", { bubbles: true }));
+        if (input === "fling") {
+          transcript.scrollTop -= 20;
+          transcript.dispatchEvent(new Event("scroll"));
+        }
+        transcript.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
+      } else document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    scrollTo.mockClear();
+    size.content = 3_000;
+    render({
+      ...baseProps([...sent, { ...reply, blocks: [{ kind: "text", text: "Long" }] }]),
+      followRequest: 1,
+    });
+    if (input === "fling") expect(scrollTo).not.toHaveBeenCalled();
+    else expect(scrollTo).toHaveBeenLastCalledWith({ top: 3_000, behavior: "auto" });
+  },
+);
 
 it("holds the new reply, not older history that loads after the send", () => {
   const sent = history();

@@ -15,7 +15,7 @@ export function canSwipeToReply(message: Parameters<typeof canPinMessage>[0]) {
 export function createReplySwipe() {
   // Android Pressable can fire onPressIn again when the same finger slides back inside.
   // A rejected touch stays rejected until release or cancellation.
-  let start: Point | "rejected" | undefined;
+  let start: (Point & { distance: number }) | "rejected" | undefined;
   function cancel() {
     start = undefined;
   }
@@ -28,13 +28,21 @@ export function createReplySwipe() {
       start = "rejected";
       return 0;
     }
-    return dx > 10 ? Math.min(dx / REPLY_DISTANCE, 1) * REPLY_OFFSET : 0;
+    return dx > 10 ? Math.min(dx / start.distance, 1) * REPLY_OFFSET : 0;
   }
   return {
-    start(point: Point, count: number) {
+    start(point: Point, count: number, width: number) {
       // Leave the screen edge to back navigation and the chat drawer.
-      if (count !== 1) start = "rejected";
-      else start ??= point.pageX > 32 ? { pageX: point.pageX, pageY: point.pageY } : "rejected";
+      if (count !== 1 || point.pageX <= 32) {
+        start = "rejected";
+        return;
+      }
+      // Short sent bubbles sit near the right edge. Keep a deliberate drag even there.
+      start ??= {
+        pageX: point.pageX,
+        pageY: point.pageY,
+        distance: Math.max(24, Math.min(REPLY_DISTANCE, width - point.pageX - 8)),
+      };
     },
     move,
     cancel,

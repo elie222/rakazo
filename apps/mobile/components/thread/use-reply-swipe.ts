@@ -1,6 +1,7 @@
 import { createReplySwipe, REPLY_OFFSET } from "@rakazo/chat-ui/reply-swipe";
 import { useEffect, useMemo, useState } from "react";
 import type { GestureResponderEvent } from "react-native";
+import { Dimensions } from "react-native";
 import { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { hapticSelection } from "../../lib/native/haptics";
 
@@ -27,7 +28,7 @@ export function useReplySwipe(enabled: boolean, onReply: () => void) {
     armed: enabled && armed,
     onSwipeStart: enabled
       ? ({ nativeEvent }: GestureResponderEvent) => {
-          swipe.start(nativeEvent, nativeEvent.touches.length);
+          swipe.start(nativeEvent, nativeEvent.touches.length, Dimensions.get("window").width);
         }
       : undefined,
     handlers: enabled

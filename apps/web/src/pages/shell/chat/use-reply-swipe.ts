@@ -59,7 +59,7 @@ export function useReplySwipe(
           frame,
           travel: Math.max(0, Math.min(REPLY_OFFSET, edge - frame.getBoundingClientRect().right)),
         };
-        swipe.start(touch, event.touches.length);
+        swipe.start(touch, event.touches.length, window.innerWidth);
       },
       onTouchMove(event: TouchEvent<HTMLDivElement>) {
         const touch = event.touches[0];
