@@ -83,20 +83,26 @@ export async function loadBotMessageContext(
     (repliedTo.intent === undefined ||
       repliedTo.intent === "request" ||
       repliedTo.intent === "question");
+  const openRequest =
+    !repliesToOwnRequest &&
+    (context.intent === "result" || context.intent === "status") &&
+    source !== null
+      ? await findOpenRequestTo(prisma, source.threadId, context.fromBotId, {
+          beforeSeq: source.seq,
+        })
+      : "none";
   const reportUpdate =
     (context.intent === "result" || context.intent === "status") &&
-    (repliesToOwnRequest ||
-      // A late result may have no link or reply to an interim update. Keep it visible if
-      // it answers a request or when the available receipts cannot rule one out.
-      (source !== null &&
-        (await findOpenRequestTo(prisma, source.threadId, context.fromBotId, {
-          beforeSeq: source.seq,
-        })) !== "none"));
+    (repliesToOwnRequest || openRequest !== "none");
   const repliesToRequest = reportUpdate || (context.intent === "fyi" && repliesToOwnRequest);
+  // Conservative visibility treats an inconclusive receipt lookup ("unknown") as reportable,
+  // whereas explicit NO_RESPONSE silence only applies when a request match is confirmed.
+  const confirmedRequestReply = repliesToRequest && openRequest !== "unknown";
   return {
     ...context,
     repliesToRequest,
     repliesToOwnRequest,
+    confirmedRequestReply,
     repliesToOwnUpdate: isQuietPeerUpdate(repliedTo?.intent),
   };
 }
@@ -331,7 +337,7 @@ export async function messageBot(
             spaceId: run.spaceId,
             archivedAt: null,
           },
-          select: { id: true, conversationMode: true },
+          select: { id: true, conversationMode: true, replyMode: true },
         });
         if (!stillAddressable)
           return { ok: false as const, error: `${target.name} is no longer available` };
@@ -450,6 +456,7 @@ export async function messageBot(
             intent,
             inReplyTo,
             alwaysShown: openRequest === "unknown",
+            allowSilentRequestReply: stillAddressable.replyMode === "messages",
           });
           const recipient = {
             spaceId: run.spaceId,

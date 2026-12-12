@@ -143,6 +143,12 @@ export function buildBotMessageWakePrompt(args: {
   inReplyTo?: "request" | "message";
   /** Keep the reply visible when there is no local return path or the request history is incomplete. */
   alwaysShown?: boolean;
+  /**
+   * The recipient's owner opted it into messages mode (`replyMode === "messages"`), so a confirmed
+   * reply to its own request may end silently on exact `NO_RESPONSE` when the bot's instructions
+   * say not to surface the update.
+   */
+  allowSilentRequestReply?: boolean;
 }): string {
   const name = args.from.name.trim() || "bot";
   const id = args.from.id.trim();
@@ -158,7 +164,11 @@ export function buildBotMessageWakePrompt(args: {
   const action =
     intent === "result" || intent === "status" || intent === "fyi"
       ? relayUpdate
-        ? `This is ${updateLabel}${answersOwnRequest ? " for work you delegated" : ""}. Relay it to the user now, and include the actual substance — the real names, dates, numbers, and details ${safeName} sent — not just a note that ${updateLabel} arrived. A reply like "the summary came through" or "it's done" without repeating what it says is not acceptable. Do not stay silent and do not merely acknowledge it.`
+        ? `This is ${updateLabel}${answersOwnRequest ? " for work you delegated" : ""}. Relay it to the user now, and include the actual substance — the real names, dates, numbers, and details ${safeName} sent — not just a note that ${updateLabel} arrived. A reply like "the summary came through" or "it's done" without repeating what it says is not acceptable. ${
+            answersOwnRequest && !args.alwaysShown && args.allowSilentRequestReply === true
+              ? "If your instructions say not to surface this update to the user, reply exactly NO_RESPONSE with no tool calls; otherwise do not stay silent and do not merely acknowledge it."
+              : "Do not stay silent and do not merely acknowledge it."
+          }`
         : `This is ${updateLabel} you did not ask for, so it ends quietly. Act on it if it needs action. Your written reply does not reach ${safeName}: if it needs the outcome, send it with message_bot to bot_id ${safeId}. ${keepsShown} If there is nothing to do, reply exactly NO_RESPONSE. Do not send an acknowledgement.`
       : delegatedAnswerAction(
           intent,
