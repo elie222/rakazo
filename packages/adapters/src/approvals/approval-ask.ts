@@ -681,7 +681,11 @@ function skillManageCardLines(
           ? ` (replace the whole SKILL.md${renames})`
           : action === "patch" && op.replace_all === true && typeof op.old_string === "string"
             ? ` (replace all matches)${renames}`
-            : renames;
+            : action === "write_file" &&
+                typeof op.file_content === "string" &&
+                !op.file_content.trim()
+              ? " (blank content)"
+              : renames;
     actions.push(`${readableToolName(action)} ${target}${scope}`.replace(/[\r\n]+/g, " "));
     // Only the fields this action saves; the save ignores the rest.
     const content =
