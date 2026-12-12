@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
   download: vi.fn(),
   getArtifact: vi.fn(),
   listVersions: vi.fn(),
+  downloadBytes: vi.fn(),
   mimeType: "text/plain",
   fileUri: "file:///test",
   fileExists: true,
@@ -114,13 +115,16 @@ vi.mock("../../components/media/artifact-media-pager", () => ({
   },
 }));
 vi.mock("./artifact-open", () => ({
-  writeArtifactCacheFile: () => ({
+  artifactDetailFile: () => ({
+    create: () => {},
+    writeSync: () => {},
     text: async () => "text",
     uri: state.fileUri,
     exists: state.fileExists,
   }),
   shareLocalFile: vi.fn(),
 }));
+vi.mock("./artifact-bytes", () => ({ downloadArtifactBytes: state.downloadBytes }));
 vi.mock("./artifact-download", () => ({ downloadArtifactToDevice: state.download }));
 vi.mock("../layout/floating-header", () => ({ useFloatingHeaderInset: () => 0 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
@@ -158,6 +162,7 @@ beforeEach(() => {
   state.remove.mockReset();
   state.download.mockReset();
   state.getArtifact.mockReset();
+  state.downloadBytes.mockReset().mockResolvedValue(false);
   state.listVersions.mockReset().mockImplementation(async (id: string) => [{ id }]);
   state.getArtifact.mockImplementation(async (id: string) => ({
     id,
@@ -397,4 +402,19 @@ it("hides a removed artifact and disables actions from a previously opened menu"
   await act(async () => actions.find((action) => action.text === "Download")!.onPress());
   expect(state.getArtifact).toHaveBeenCalledOnce();
   expect(state.download).not.toHaveBeenCalled();
+});
+
+it("streams a listed file instead of reading it through the RPC", async () => {
+  state.listVersions.mockResolvedValue([{ id: "a", name: "a", mimeType: "application/pdf" }]);
+  state.downloadBytes.mockResolvedValue(true);
+  await render();
+  expect(state.downloadBytes).toHaveBeenCalledOnce();
+  expect(state.getArtifact).not.toHaveBeenCalled();
+});
+
+it("reads a listed file through the RPC when the server cannot stream it", async () => {
+  state.listVersions.mockResolvedValue([{ id: "a", name: "a", mimeType: "application/pdf" }]);
+  await render();
+  expect(state.downloadBytes).toHaveBeenCalledOnce();
+  expect(state.getArtifact).toHaveBeenCalledOnce();
 });
