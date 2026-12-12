@@ -682,7 +682,7 @@ export type ConnectedModelResolution = {
 
 /** Keep space/model ownership first, then use another connection that explicitly enables the id. */
 export async function findConnectedModelCredential(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "userModelCredential" | "userModelPreference" | "secret">,
   secretStore: Pick<SecretStore, "load">,
   actor: Pick<Actor, "userId" | "spaceId">,
   provider: string,

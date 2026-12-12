@@ -81,7 +81,6 @@ import {
   startModelConnect,
 } from "../models/model-connect-analytics.js";
 import {
-  assertReconnectModelPins,
   modelConnectionErrorMessage,
   modelConnectionTarget,
   persistModelCredential,
@@ -538,16 +537,6 @@ export function modelsRoutes(ctx: RouterContext) {
                           ...catalog,
                           ...retained.settings,
                         };
-                        if (current) {
-                          await assertReconnectModelPins(
-                            deps,
-                            actor,
-                            input,
-                            current,
-                            secret,
-                            modelId ?? "",
-                          );
-                        }
                         const saved = await persistModelCredential(
                           deps,
                           actor,

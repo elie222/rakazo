@@ -263,18 +263,20 @@ function isRepairingDroppedCliMain(
   );
 }
 
-export async function assertReconnectModelPins(
+async function assertReconnectModelPins(
   deps: RouterDeps,
   actor: Actor,
   input: { scope?: SettingsScope; makeDefault?: boolean },
   credential: { id: string; provider?: string },
   saved: ReturnType<typeof parseModelSecret>,
   modelId: string,
+  tx?: Prisma.TransactionClient,
 ) {
-  const target = await modelRoleTarget(deps.prisma, actor, input.scope);
+  const prisma = tx ?? deps.prisma;
+  const target = await modelRoleTarget(prisma, actor, input.scope);
   const mainRole =
     input.makeDefault === false && saved.kind === "cli"
-      ? await getModelRole(deps.prisma, target, "main")
+      ? await getModelRole(prisma, target, "main")
       : undefined;
   const repairingDroppedCliMain = isRepairingDroppedCliMain(
     mainRole?.primary,
@@ -287,7 +289,15 @@ export async function assertReconnectModelPins(
           spaceId: target.scope === "space" ? actor.spaceId : null,
         }
       : undefined;
-  await assertNoDanglingModelPins(deps, actor, credential, saved, modelId, replacingMainDefault);
+  await assertNoDanglingModelPins(
+    deps,
+    actor,
+    credential,
+    saved,
+    modelId,
+    replacingMainDefault,
+    tx,
+  );
 }
 
 async function writeModelCredential(
@@ -437,6 +447,19 @@ export async function persistModelCredential(
   const result = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       async (tx) => {
+        // A teammate can pin the old model while sign-in finishes. Check the
+        // replacement against the same snapshot on every transaction attempt.
+        if (input.claimCliProfileId && input.credentialId) {
+          await assertReconnectModelPins(
+            deps,
+            actor,
+            input,
+            { id: input.credentialId, provider: input.provider },
+            parseModelSecret(input.plaintext),
+            prepared.defaultModel ?? "",
+            tx,
+          );
+        }
         const saved = await writeModelCredential(tx, actor, input, prepared);
         if (input.claimCliProfileId)
           await deps.jobs.cancelIn(

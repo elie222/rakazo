@@ -15,7 +15,13 @@ import {
   usableModelId,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { modelCredentialProviderFilter, modelRoleTarget, runAsSystem } from "@rakazo/db";
+import type { Prisma } from "@rakazo/db";
+import {
+  modelCredentialProviderFilter,
+  modelRoleTarget,
+  runAsSystem,
+  runAsSystemInTransaction,
+} from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 
 /**
@@ -28,50 +34,53 @@ async function dynamicModelPins(
   modelId: string | { notIn: string[] },
   provider = OPENAI_COMPATIBLE_PROVIDER_ID,
   cliCredentialId?: string,
+  tx?: Prisma.TransactionClient,
 ) {
   const where = { userId: actor.userId, modelId };
   const pin = { spaceId: true, modelId: true } as const;
   const role = { modelId: true, role: true, position: true, credentialId: true } as const;
   // A connection is the account's, so its pins are checked in every Space it is used in.
-  const [bots, routines, accountRoles, spaceRoles] = await runAsSystem(
-    "model pins across the account's Spaces",
-    () =>
-      Promise.all([
-        deps.prisma.bot.findMany({
-          where: {
-            modelId,
-            archivedAt: null,
-            modelProvider: provider,
-            // A member may have pinned their own login to a bot a teammate created.
-            ...(cliCredentialId
-              ? {
-                  OR: [
-                    { userId: actor.userId },
-                    {
-                      modelCredentialId: cliCredentialId,
-                      space: { memberships: { some: { userId: actor.userId } } },
-                    },
-                  ],
-                }
-              : { userId: actor.userId }),
-          },
-          select: { ...pin, name: true, modelCredentialId: true },
-        }),
-        deps.prisma.routine.findMany({
-          where: { ...where, modelProvider: provider, bot: { archivedAt: null } },
-          select: { ...pin, name: true },
-        }),
-        deps.prisma.userModelRoleChoice.findMany({ where: { ...where, provider }, select: role }),
-        deps.prisma.spaceModelRoleChoice.findMany({
-          where: {
-            ...where,
-            provider,
-            spaceMember: { settingOverrides: { some: { setting: "models" } } },
-          },
-          select: { ...role, spaceId: true },
-        }),
-      ]),
-  );
+  const prisma = tx ?? deps.prisma;
+  const read = () =>
+    Promise.all([
+      prisma.bot.findMany({
+        where: {
+          modelId,
+          archivedAt: null,
+          modelProvider: provider,
+          // A member may have pinned their own login to a bot a teammate created.
+          ...(cliCredentialId
+            ? {
+                OR: [
+                  { userId: actor.userId },
+                  {
+                    modelCredentialId: cliCredentialId,
+                    space: { memberships: { some: { userId: actor.userId } } },
+                  },
+                ],
+              }
+            : { userId: actor.userId }),
+        },
+        select: { ...pin, name: true, modelCredentialId: true },
+      }),
+      prisma.routine.findMany({
+        where: { ...where, modelProvider: provider, bot: { archivedAt: null } },
+        select: { ...pin, name: true },
+      }),
+      prisma.userModelRoleChoice.findMany({ where: { ...where, provider }, select: role }),
+      prisma.spaceModelRoleChoice.findMany({
+        where: {
+          ...where,
+          provider,
+          spaceMember: { settingOverrides: { some: { setting: "models" } } },
+        },
+        select: { ...role, spaceId: true },
+      }),
+    ]);
+  const reason = "model pins across the account's Spaces";
+  const [bots, routines, accountRoles, spaceRoles] = tx
+    ? await runAsSystemInTransaction(tx, reason, read)
+    : await runAsSystem(reason, read);
   return {
     named: [
       ...bots.map(({ modelCredentialId, ...bot }) => ({ ...bot, credentialId: modelCredentialId })),
@@ -104,6 +113,7 @@ export async function assertNoDanglingModelPins(
   secret: ReturnType<typeof parseModelSecret>,
   actorDefault: string,
   replacingMainDefault?: { spaceId: string | null },
+  tx?: Prisma.TransactionClient,
 ) {
   const provider = connection.provider ?? OPENAI_COMPATIBLE_PROVIDER_ID;
   const stored =
@@ -116,6 +126,7 @@ export async function assertNoDanglingModelPins(
     { notIn: stored },
     provider,
     secret.kind === "cli" ? connection.id : undefined,
+    tx,
   );
   const pins = replacingMainDefault
     ? {
@@ -132,6 +143,7 @@ export async function assertNoDanglingModelPins(
     : rawPins;
   // The connection's own model is the account's, so it stays enabled in every Space.
   const defaultModel = usableModelId(actorDefault);
+  const prisma = tx ?? deps.prisma;
   const dangling = new Set<ModelPinRow>();
   for (const row of [...pins.named, ...pins.backups] as ModelPinRow[]) {
     if (!row.modelId || row.modelId === defaultModel) continue;
@@ -142,7 +154,7 @@ export async function assertNoDanglingModelPins(
     }
     // Which connection serves a model is the account's choice, the same in every Space.
     const selected = await findConnectedModelCredential(
-      deps.prisma,
+      prisma,
       deps.secrets,
       actor,
       provider,
@@ -153,7 +165,7 @@ export async function assertNoDanglingModelPins(
     // Reconnecting an unrelated login must not require repairing it first.
     if (!selected && secret.kind === "cli" && secret.profileId) {
       const current = await findConnectedModelCredential(
-        deps.prisma,
+        prisma,
         deps.secrets,
         actor,
         provider,

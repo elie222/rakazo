@@ -252,7 +252,8 @@ describe("model credential persistence", () => {
       Object.assign(deps, { jobs: { cancelIn: vi.fn() } });
       Object.assign(tx, {
         $queryRaw: vi.fn().mockResolvedValue([]),
-        routine: { findFirst },
+        routine: { findFirst, findMany: async () => [] },
+        bot: { findMany: async () => [] },
         userVoiceCredential: { count: async () => 0 },
       });
       Object.assign(tx.userModelCredential, {
@@ -312,6 +313,65 @@ describe("model credential persistence", () => {
       }
     },
   );
+
+  it("protects a shared bot pinned after sign-in began but before the replacement commits", async () => {
+    const { deps, tx } = persistDeps();
+    const login = {
+      id: "login",
+      provider: profileProvider,
+      secretId: "previous",
+      userId: actor.userId,
+      label: "fixture",
+    };
+    const update = vi.fn().mockResolvedValue(login);
+    const empty = { findMany: async () => [] };
+    // The initial view has no pin. A teammate selects the previous model before the write.
+    Object.assign(deps.prisma, { bot: empty, routine: empty });
+    Object.assign(deps, { jobs: { cancelIn: vi.fn(), enqueueIn: vi.fn() } });
+    Object.assign(tx, {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      bot: {
+        findMany: async () => [
+          { name: "Shared", spaceId: actor.spaceId, modelId: "old", modelCredentialId: login.id },
+        ],
+      },
+      routine: empty,
+      userVoiceCredential: { count: async () => 0 },
+    });
+    Object.assign(tx.userModelCredential, {
+      findFirst: async () => login,
+      update,
+      count: async () => 0,
+    });
+    Object.assign(tx.secret, {
+      findFirst: async () => ({ ciphertext: "snapshot" }),
+      create: async () => ({ id: "new" }),
+      deleteMany: vi.fn(),
+    });
+    await expect(
+      credentials.persistModelCredential(
+        deps,
+        actor,
+        {
+          provider: profileProvider,
+          credentialId: login.id,
+          modelId: "new",
+          makeDefault: false,
+          expectedSecret: { id: login.secretId, ciphertext: "snapshot" },
+          plaintext: JSON.stringify({
+            kind: "cli",
+            profileId: "replacement",
+            enabledModelIds: ["new"],
+          }),
+          claimCliProfileId: "replacement",
+          retireCliProfileId: retiredProfile,
+        },
+        {} as never,
+      ),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(update).not.toHaveBeenCalled();
+    expect(deps.jobs.enqueueIn).not.toHaveBeenCalled();
+  });
 
   it("keeps the current login identity when selecting another offered CLI model", async () => {
     const { deps, upsert, tx } = persistDeps();
