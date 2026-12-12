@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { deferred } from "@rakazo/core/test-async";
+import { toast } from "@rakazo/ui-web";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -9,6 +12,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <span>{children}</span>,
   useLinkFavicon: () => ({ icon: null, unusable: () => undefined }),
+}));
+vi.mock("../../lib/query/rpc", () => ({
+  rpc: {},
+  rpcForSpace: () => ({}),
+  createSpaceRpc: () => ({}),
+  selectedSpaceId: () => null,
 }));
 // A card's editor lists the vault's saved contacts; these cards need none.
 vi.mock("../vault/use-vault-contacts", () => ({ useVaultContacts: () => [] }));
@@ -129,4 +138,85 @@ it("announces a second failure in a row", async () => {
 
   expect(onAnswer).toHaveBeenCalledTimes(2);
   expect(alert()?.textContent).toBe("Could not submit this answer");
+});
+
+const codeCard: AskBlock = {
+  kind: "ask",
+  text: "Code for login.finch.example.test",
+  input: "secret",
+  purpose: "otp",
+  oneTimeCode: { origin: "https://login.finch.example.test" },
+  status: "pending",
+};
+
+it("offers a held texted code to the person, who uses it or turns it down", async () => {
+  const onCodeOffer = vi.fn(async () => undefined);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SecretAskCard
+          block={{
+            ...codeCard,
+            codeOffer: {
+              sender: "FinchBank",
+              site: "example.test",
+              receivedAt: "2026-12-01T10:00:00.000Z",
+            },
+          }}
+          canAnswer
+          canDismiss
+          onAnswer={async () => undefined}
+          onDismiss={async () => undefined}
+          onCodeOffer={onCodeOffer}
+        />
+      </QueryClientProvider>,
+    ),
+  );
+  expect(container.textContent).toContain("Use texts from FinchBank for example.test?");
+  // The code itself is never on the card.
+  await act(async () => button("Not now")!.click());
+  expect(onCodeOffer).toHaveBeenCalledWith(false);
+  await act(async () => button("Use")!.click());
+  expect(onCodeOffer).toHaveBeenLastCalledWith(true);
+});
+
+it("says why a Use tap failed after the offer has left the card", async () => {
+  const error = vi.spyOn(toast, "error");
+  const refused = deferred();
+  const offered = {
+    sender: "FinchBank",
+    site: "example.test",
+    receivedAt: "2026-12-01T10:00:00.000Z",
+  };
+  const show = (codeOffer?: typeof offered) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <SecretAskCard
+            block={{ ...codeCard, ...(codeOffer ? { codeOffer } : {}) }}
+            canAnswer
+            canDismiss
+            onAnswer={async () => undefined}
+            onDismiss={async () => undefined}
+            onCodeOffer={() => refused.promise}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+  await show(offered);
+  await act(async () => button("Use")!.click());
+  // The server drops the offer, and the card's update arrives before the refusal.
+  await show();
+  expect(container.textContent).not.toContain("Use texts from");
+  await act(async () => refused.reject(new Error("This code was not for this card")));
+  expect(error).toHaveBeenCalledTimes(1);
+});
+
+it("says where an answered code came from", async () => {
+  await render(async () => undefined, undefined, {
+    ...codeCard,
+    status: "answered",
+    filledFrom: { source: "text" },
+  });
+  expect(container.textContent).toContain("Filled from a text");
 });

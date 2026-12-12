@@ -32,6 +32,10 @@ export default function Labs() {
       title: t`Short texts`,
       detail: t`A bot setting to reply in a few short messages, like texting, with its working kept out of the chat`,
     },
+    texted_codes: {
+      title: t`Texted codes`,
+      detail: t`A device of yours sends in the codes texted to you when a bot signs in for you`,
+    },
   };
   const meRead = accountRpcQuery("me");
   const me = useScreenQuery(meRead).data;

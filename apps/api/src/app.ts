@@ -148,7 +148,7 @@ import { trackInFlightRequests } from "./http/in-flight-requests.js";
 import { mountApiRequestBodyLimits } from "./http/request-body-limit.js";
 import { mountRpcRoute } from "./http/rpc-route.js";
 import { mountScriptAssets } from "./http/script-assets.js";
-import { SYSTEM_CONTEXT_PATHS } from "./http/system-context-routes.js";
+import { mountSystemContextPaths } from "./http/system-context-routes.js";
 import { moveMcpArgsIntoSecrets } from "./integrations/mcp-args-migration.js";
 import {
   isPublicPluginSubmissionPath,
@@ -171,6 +171,7 @@ import type { SpaceDeletionDeps } from "./spaces/space-deletion.js";
 import { afterSpaceDeparture } from "./spaces/space-departure.js";
 import { cspReportRoutes } from "./telemetry/csp-report.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
+import { mountTextedCodeRoutes, startTextedCodeSweep } from "./texted-codes/texted-code-http.js";
 import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
@@ -639,7 +640,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           onEmailError,
         )
       : undefined;
-
   // Self-hosted deployments without billing keep every saved home.
   const onRetentionError = emailErrorLogger("saved home retention failed");
   const stopHomeRetention =
@@ -667,6 +667,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     }),
     (error) => getLogger().error("stalled organization deletion failed", error),
   );
+  const stopTextedCodeSweep = startTextedCodeSweep(prisma);
   const meetingRuntime = new PiAgentRuntime();
   const meetingMedia =
     meetingMediaConfig &&
@@ -818,9 +819,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountSharedPages(app, { prisma, artifacts }, requestClientIp);
   mountPageAppRoutes(app, { ...routerDeps, sessionActor }, requestClientIp);
   const auditAuthResponse = createAuthResponseAudit();
-  for (const [path, reason] of SYSTEM_CONTEXT_PATHS) {
-    app.use(path, (_c, next) => runAsSystem(reason, next));
-  }
+  mountSystemContextPaths(app);
+  mountTextedCodeRoutes(app, routerDeps);
   const departureDeps = { prisma, sandbox, home, dataDir: env.dataDir, jobs, events, meetings };
   directory?.mount(app, {
     ...departureDeps,
@@ -978,7 +978,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
         await stopHomeRetention?.();
-        await stopOrganizationDeletions();
+        await Promise.all([stopOrganizationDeletions(), stopTextedCodeSweep()]);
         await reconciler?.stop();
         await oauthTokenUpgrade;
         await mcpArgsMove;

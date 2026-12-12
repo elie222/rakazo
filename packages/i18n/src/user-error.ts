@@ -4,6 +4,7 @@ import {
   CONNECTOR_AUTH_UNAVAILABLE,
   isVoiceAccountErrorCode,
   MCP_OAUTH_CLIENT_REQUIRED,
+  textedCodeConflictOf,
 } from "@rakazo/contracts";
 import type { CredentialField } from "@rakazo/core";
 import {
@@ -34,6 +35,13 @@ export function errorText(error: unknown, fallback = t`Something went wrong. Try
     return t`This app needs its own sign-in setup to connect.`;
   if (errorCode(error) === MCP_OAUTH_CLIENT_REQUIRED) return t`Needs an OAuth client ID`;
   if (errorCode(error) === COMPUTER_RUNNING_ERROR) return t`Stop the computer first.`;
+  const textedCode = textedCodeConflictOf(errorCode(error));
+  if (textedCode === "rate")
+    return t`Texted codes are typed at most 6 times an hour. Type this code yourself.`;
+  if (textedCode === "disabled") return t`Texted codes are switched off. Type this code yourself.`;
+  if (textedCode === "stale" || textedCode === "gate")
+    return t`This code can no longer be typed for you. Type it yourself.`;
+  if (textedCode) return t`This card is no longer waiting for a code.`;
   return (
     voiceAccountErrorText(error) ??
     userErrorMessage(error, { fallback, offline: t`Could not reach the server` })

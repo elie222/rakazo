@@ -173,6 +173,7 @@ describe("finalizeRun", () => {
             { userId: "user-1", spaceId: "space-1", kind: "run-secret:run-1" },
             { userId: "user-1", spaceId: "space-1", kind: "run-code:run-1" },
             { userId: "user-1", spaceId: "space-1", kind: "run-code-spent:run-1" },
+            { userId: "user-1", spaceId: "space-1", kind: "run-code-offer:run-1" },
             { userId: "user-1", spaceId: "space-1", kind: { startsWith: "run-login:run-1:" } },
           ],
         },
@@ -4154,6 +4155,7 @@ describe("answerRunInput approvals", () => {
           findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
+        secret: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         task: { update: vi.fn().mockResolvedValue({ id: "task-1" }) },
         externalEffect: {
           findFirst: vi
@@ -4205,6 +4207,9 @@ describe("answerRunInput approvals", () => {
 
       expect(h.writer.withPrepared).not.toHaveBeenCalled();
       expect(h.writer.store).not.toHaveBeenCalled();
+      expect(h.tx.secret.deleteMany).toHaveBeenCalledWith({
+        where: { kind: "run-code-offer:run-1" },
+      });
       expect(h.tx.run.updateMany).toHaveBeenCalledWith({
         where: {
           id: "run-1",
@@ -6055,6 +6060,7 @@ describe("clearThread", () => {
           { userId: "user-1", spaceId: "workspace-1", kind: "run-secret:run-1" },
           { userId: "user-1", spaceId: "workspace-1", kind: "run-code:run-1" },
           { userId: "user-1", spaceId: "workspace-1", kind: "run-code-spent:run-1" },
+          { userId: "user-1", spaceId: "workspace-1", kind: "run-code-offer:run-1" },
           { userId: "user-1", spaceId: "workspace-1", kind: { startsWith: "run-login:run-1:" } },
         ],
       },

@@ -803,6 +803,14 @@ export const MessageView = memo(function MessageView({
                       onAnswer(message, text, fields, undefined, remember)
                     }
                     onDismiss={() => onAnswer(message, "", undefined, true)}
+                    onCodeOffer={(use) =>
+                      rpc.textedCodes.answerOffer({
+                        ...artifactTarget,
+                        runId: message.runId ?? "",
+                        messageId: message.id,
+                        use,
+                      })
+                    }
                     rpc={rpc}
                     onOpenAgentImport={onOpenAgentImport}
                     onOpenApprovalSettings={onOpenApprovalSettings}

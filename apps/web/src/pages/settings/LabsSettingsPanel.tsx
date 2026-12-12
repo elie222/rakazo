@@ -41,6 +41,10 @@ export function LabsSettingsPanel({
       title: t`Short texts`,
       description: t`A bot setting to reply in a few short messages, like texting, with its working kept out of the chat`,
     },
+    texted_codes: {
+      title: t`Texted codes`,
+      description: t`A device of yours sends in the codes texted to you when a bot signs in for you`,
+    },
   };
 
   return (

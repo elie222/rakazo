@@ -85,6 +85,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   signup_surveys: byUser,
   email_sends: byUser,
   trusted_link_sites: byUser,
+  texted_code_senders: byUser,
   user_model_credentials: byUser,
   user_voice_credentials: byUser,
   user_model_role_choices: byUser,
@@ -110,7 +111,8 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   secrets: {
     ...SHARED_ITEM,
-    user: `(${SHARED_ITEM.user}) OR id = ANY($4)`,
+    // A texted-code relay's key stays with the relay, which pairs again with the destination.
+    user: `(${SHARED_ITEM.user} AND kind <> 'texted-code-relay-key') OR id = ANY($4)`,
     secrets: [{ column: "ciphertext", recordId: rowId }],
   },
   space_keys: {
@@ -290,6 +292,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   oauthClientAssertion: { skip: SIGN_IN },
   rateLimit: { skip: TRANSIENT },
   push_registrations: { skip: DEVICE, count: OWN },
+  texted_code_relays: { skip: DEVICE, count: OWN },
   call_push_devices: { skip: DEVICE, count: OWN },
   work_activity_tokens: { skip: DEVICE, count: OWN },
   work_activity_start_tokens: { skip: DEVICE, count: OWN },
@@ -327,6 +330,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     ...leftWith(`"computerId" IN (${SPACE_COMPUTERS})`),
   },
   leases: { skip: TRANSIENT },
+  texted_code_uses: { skip: TRANSIENT },
+  texted_code_nonces: { skip: TRANSIENT },
+  run_login_fills: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
+  run_browser_acts: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   feedback_reports: {
     skip: "feedback was sent to the source's operator",
     ...leftWith(IN_SPACES),

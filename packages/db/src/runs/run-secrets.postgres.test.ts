@@ -5,6 +5,7 @@ import { asSystem } from "../database/row-security.js";
 import {
   deleteRunSecretsInTransaction,
   runCodeKind,
+  runCodeOfferKind,
   runHoldsOwnSecrets,
   runLoginKind,
   runSecretKind,
@@ -90,6 +91,7 @@ describePostgres("run secret cleanup (PostgreSQL)", () => {
       data: [
         { ...owner, kind: runLoginKind("run-login-holder", "example-login") },
         { ...owner, kind: runCodeKind("run-code-holder") },
+        { ...owner, kind: runCodeOfferKind("run-offer-holder") },
         { userId: otherId, spaceId, kind: runCodeKind("run-other-user") },
       ].map((row) => ({ ...row, ciphertext: "fake-ciphertext" })),
     });
@@ -97,6 +99,8 @@ describePostgres("run secret cleanup (PostgreSQL)", () => {
     const holds = (id: string) => runHoldsOwnSecrets(prisma, { id, ...owner });
     await expect(holds("run-login-holder")).resolves.toBe(true);
     await expect(holds("run-code-holder")).resolves.toBe(true);
+    // A texted code the card offers is the person's, so the run's wait stays open for them.
+    await expect(holds("run-offer-holder")).resolves.toBe(false);
     await expect(holds("run-other-user")).resolves.toBe(false);
     await expect(holds("run-login")).resolves.toBe(false);
   });
