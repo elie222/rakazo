@@ -68,9 +68,9 @@ it("shows a failed refresh as an alert that Android announces", async () => {
   await renderBoard("Try again.", 1);
 
   expect(host.querySelector('[role="alert"]')?.textContent).toBe(
-    "Could not refresh the board. Try again.",
+    "Could not refresh tasks. Try again.",
   );
-  expect(announce).toHaveBeenCalledExactlyOnceWith("Could not refresh the board. Try again.");
+  expect(announce).toHaveBeenCalledExactlyOnceWith("Could not refresh tasks. Try again.");
 });
 
 it("announces every failed refresh, even when the message repeats", async () => {
@@ -78,7 +78,7 @@ it("announces every failed refresh, even when the message repeats", async () => 
   await renderBoard("Try again.", 2);
 
   expect(announce).toHaveBeenCalledTimes(2);
-  expect(announce).toHaveBeenLastCalledWith("Could not refresh the board. Try again.");
+  expect(announce).toHaveBeenLastCalledWith("Could not refresh tasks. Try again.");
 });
 
 it("announces nothing while the board has no error", async () => {
@@ -93,5 +93,5 @@ it("announces an error once, when it appears rather than on every render", async
   await renderBoard("Try again.", 1);
   await renderBoard("Try again.", 1);
 
-  expect(announce).toHaveBeenCalledExactlyOnceWith("Could not refresh the board. Try again.");
+  expect(announce).toHaveBeenCalledExactlyOnceWith("Could not refresh tasks. Try again.");
 });

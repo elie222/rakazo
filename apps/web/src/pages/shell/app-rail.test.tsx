@@ -98,9 +98,9 @@ it("marks the section on screen", async () => {
   expect(current()).toBe("Chats");
   await render("/app/board", WORKSPACE_APPS);
   expect(host.textContent).toContain("board");
-  expect(current()).toBe("Board");
+  expect(current()).toBe("Tasks");
   await render("/app/board/", WORKSPACE_APPS);
-  expect(current()).toBe("Board");
+  expect(current()).toBe("Tasks");
   await render("/app/mail", WORKSPACE_APPS);
   expect(host.textContent).toContain("mail");
   expect(current()).toBe("Mail");

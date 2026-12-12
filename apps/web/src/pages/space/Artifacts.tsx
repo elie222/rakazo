@@ -61,6 +61,7 @@ import { IconTooltip } from "../../components/IconTooltip";
 import { VideoPreview } from "../../components/messages/ArtifactFileCard";
 import { PdfViewer } from "../../components/messages/PdfViewer";
 import { SandboxedHtmlViewer } from "../../components/messages/SandboxedHtmlViewer";
+import { TextArtifactPreview } from "../../components/messages/TextArtifactPreview";
 import { Notice } from "../../components/Notice";
 import { WindowChrome } from "../../components/WindowChrome";
 import { takeInitialBootstrap } from "../../lib/bootstrap";
@@ -1086,14 +1087,7 @@ function ArtifactPreview({
     case "text":
       return (
         <div className="h-full overflow-auto bg-background">
-          <pre
-            data-file-preview-body
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: Focus the file body for keyboard selection.
-            tabIndex={0}
-            className="px-8 py-10 font-mono text-body-sm leading-6 whitespace-pre-wrap break-words text-foreground"
-          >
-            {new TextDecoder("utf-8").decode(bytes)}
-          </pre>
+          <TextArtifactPreview text={new TextDecoder("utf-8").decode(bytes)} name={artifact.name} />
         </div>
       );
     case "pdf":

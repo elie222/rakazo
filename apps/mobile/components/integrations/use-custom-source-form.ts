@@ -116,7 +116,6 @@ export function useCustomSourceForm({
   const sourceError = add.error ? errorText(add.error, t`Could not add source`) : null;
 
   const addOptions: AddCustomOption[] = [
-    { id: "github", label: t`From GitHub`, kind: "github" },
     { id: "mcp", label: t`MCP server`, kind: "mcp" },
     { id: "api", label: "OpenAPI", kind: "api" },
     { id: "graphql", label: "GraphQL", kind: "graphql" },
@@ -126,6 +125,7 @@ export function useCustomSourceForm({
       kind: "mcp" as const,
       preset,
     })),
+    { id: "github", label: t`From GitHub`, kind: "github" },
   ];
 
   function closeAdding() {
