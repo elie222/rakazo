@@ -319,9 +319,8 @@ export async function saveInheritedTrigger<T>(
   );
 }
 
-const inboundFollowers = {
+const activeInbound = {
   active: true,
-  modelProvider: null,
   OR: [
     { webhookEnabled: true },
     { githubEnabled: true },
@@ -329,6 +328,32 @@ const inboundFollowers = {
     { emailSenders: { not: null } },
   ],
 } satisfies Prisma.RoutineWhereInput;
+
+const inboundFollowers = { ...activeInbound, modelProvider: null };
+
+/** Removing a policy exposes both explicit routine choices and inherited defaults. */
+export async function assertUnlockedInboundModels(tx: Prisma.TransactionClient, spaceId: string) {
+  if (!ownerCliProfilesEnabled()) return;
+  await runAsSystemInTransaction(
+    tx,
+    "check active inbound routines across the unlocked Space",
+    async () => {
+      const choices = await tx.routine.findMany({
+        where: { ...activeInbound, spaceId, bot: { archivedAt: null } },
+        distinct: ["userId", "botId", "modelProvider"],
+        select: { userId: true, modelProvider: true, bot: { select: { modelProvider: true } } },
+      });
+      for (const { userId, modelProvider, bot } of choices) {
+        const refusal = await inboundRoutineModelRefusal(
+          tx,
+          { spaceId, userId },
+          modelProvider ?? bot.modelProvider,
+        );
+        if (refusal) throw new ClientError("BAD_REQUEST", refusal);
+      }
+    },
+  );
+}
 
 /** A shared bot can have inbound routines owned by different members. */
 export async function assertInboundBotModel(

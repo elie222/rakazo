@@ -270,6 +270,11 @@ model connection to use Pi. Members using the same bot each need their own conne
 for its CLI model. After moving a Space to a different server, members must reconnect their CLI accounts there. A scheduled run uses its routine owner's connection and delegated
 work requires an identifiable originating run.
 
+Choose a regular model for webhook, GitHub, chat and email triggers. With member
+profiles enabled, a provider choice can resolve to a member's login even when
+an older server login remains. Automatic team chat decisions also need a model
+that can run without a member's profile.
+
 ### Single-account host profile
 
 What it needs:

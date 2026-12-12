@@ -1,9 +1,12 @@
+import { NO_SPACE_POLICY } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { saveSpacePolicy } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentModelDefaults, MemberMainModel } from "./model-roles.js";
 import {
   assertInboundBotModel,
   assertInheritedInboundModel,
+  assertUnlockedInboundModels,
   deploymentModelRole,
   effectiveApprovalModel,
   effectiveModelRole,
@@ -66,6 +69,58 @@ function roleClient(rows: RoleRow[]) {
     },
   } as unknown as PrismaClient;
 }
+
+it.skipIf(process.platform !== "linux")(
+  "refuses to remove a Space lock that keeps another member’s inbound routine on a regular model",
+  async () => {
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+    let locked = true;
+    const rows = [{ userId: "member", modelProvider: null, bot: { modelProvider: null } }];
+    const tx = {
+      $queryRaw: async () => [],
+      spaceMember: { findUnique: async () => ({ role: "owner" }) },
+      spacePolicy: {
+        findUnique: async () =>
+          locked
+            ? {
+                modelProvider: "regular",
+                modelId: "shared",
+                membersCreateBots: true,
+                restrictTools: false,
+              }
+            : null,
+        deleteMany: async () => {
+          locked = false;
+        },
+      },
+      routine: { findMany: async () => rows },
+      spaceSettingOverride: { findUnique: async () => null },
+      userModelRoleChoice: {
+        findMany: async () => [
+          { role: "main", provider: "antigravity-cli", modelId: "chosen", position: 0 },
+        ],
+      },
+      space: { findUnique: async () => null },
+      user: { findUnique: async () => null },
+      auditEvent: { createMany: async () => ({ count: 1 }) },
+    };
+    const prisma = {
+      $transaction: async (work: (db: typeof tx) => Promise<void>) => work(tx),
+    } as unknown as PrismaClient;
+    try {
+      await expect(
+        saveSpacePolicy(prisma, scope, NO_SPACE_POLICY, assertUnlockedInboundModels),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      locked = true;
+      rows.length = 0;
+      await expect(
+        saveSpacePolicy(prisma, scope, NO_SPACE_POLICY, assertUnlockedInboundModels),
+      ).resolves.toEqual(NO_SPACE_POLICY);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 it.skipIf(process.platform !== "linux")(
   "checks active inbound followers when setting or clearing a bot pin",

@@ -439,7 +439,9 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
       };
     }
     if (parsed.kind === "cli") {
-      if (!(parsed.enabledModelIds ?? []).includes(modelId)) return null;
+      // Ambient traffic has no member-authorized run. Never send it to the
+      // operator's login in place of a member's private profile.
+      if (parsed.profileId || !(parsed.enabledModelIds ?? []).includes(modelId)) return null;
       return {
         model: {
           provider,

@@ -85,6 +85,39 @@ describe("resumeRoutinesAfterRestore", () => {
     vi.useRealTimers();
   });
 
+  it.skipIf(process.platform !== "linux")(
+    "leaves an invalid inherited webhook paused without suppressing a timer on restore",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      const inbound = {
+        ...routine("inbound"),
+        webhookEnabled: true,
+        modelProvider: null,
+        bot: { modelProvider: null },
+      };
+      const timer = routine("timer");
+      const { deps, tx, enqueueIn } = fixture([inbound, timer]);
+      Object.assign(tx, {
+        spacePolicy: { findUnique: async () => null },
+        spaceMember: { findUnique: async () => null },
+        spaceSettingOverride: { findUnique: async () => null },
+        userModelRoleChoice: {
+          findMany: async () => [
+            { role: "main", provider: "antigravity-cli", modelId: "chosen", position: 0 },
+          ],
+        },
+      });
+      try {
+        await resumeRoutinesAfterRestore(deps, "user-1", ["bot-1"]);
+        expect(inbound).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
+        expect(timer.active).toBe(true);
+        expect(enqueueIn).toHaveBeenCalledOnce();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("turns a marked timer routine back on at its next occurrence, with its wakeup in the same transaction", async () => {
     const daily = routine("daily");
     const { deps, tx, lock, enqueueIn, publishSpaceChange } = fixture([daily]);
