@@ -9,7 +9,7 @@ export function workspaceAppLabel(id: WorkspaceAppId): string {
     case "calendar":
       return t`Calendar`;
     case "board":
-      return t`Board`;
+      return t`Tasks`;
     case "collections":
       return t`CRM`;
   }

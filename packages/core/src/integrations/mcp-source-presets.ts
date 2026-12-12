@@ -282,6 +282,13 @@ const SIGN_IN_PRESETS: PresetRow[] = [
     "Run web scrapers and automations",
   ],
   [
+    "dataforseo",
+    "DataForSEO",
+    "https://mcp.dataforseo.com/v3/mcp",
+    "https://dataforseo.com",
+    "Query SERP, keyword, backlink, and SEO data",
+  ],
+  [
     "inbox-zero",
     "Inbox Zero",
     "https://www.getinboxzero.com/mcp",
@@ -380,13 +387,19 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
   {
     id: "github",
     name: "GitHub",
-    description: "Read repositories, issues, and pull requests",
+    description: "Manage repositories, issues, and pull requests",
     logo: GITHUB_LOGO,
     site: "https://github.com",
-    url: "https://api.githubcopilot.com/mcp/readonly",
+    url: "https://api.githubcopilot.com/mcp/",
     featured: true,
     credentialHelpUrl:
-      "https://github.com/settings/personal-access-tokens/new?name=Rakazo&description=Read+repositories%2C+issues%2C+and+pull+requests&expires_in=90&contents=read&issues=read&pull_requests=read",
+      "https://github.com/settings/personal-access-tokens/new?name=Rakazo&description=Manage+repositories%2C+issues%2C+and+pull+requests&expires_in=90&contents=write&issues=write&pull_requests=write",
+    deviceFlow: {
+      authorizationEndpoint: "https://github.com/login/device/code",
+      tokenEndpoint: "https://github.com/login/oauth/access_token",
+      clientId: "Ov23li7QR4sqJttWagER",
+      scope: "repo read:org",
+    },
   },
   {
     id: "linear",
@@ -449,6 +462,16 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     description: "Run tools through your Executor server",
     site: "https://executor.sh",
     defaultUrl: "https://mcp.executor.sh/mcp",
+    signIn: true,
+  },
+  // Each user's T3 Code environment has its own /mcp URL (via T3 Connect or a private host).
+  {
+    id: "t3code",
+    name: "T3 Code",
+    description: "Run coding tasks in your T3 Code environment",
+    urlPlaceholder: "https://…/mcp",
+    connectHint:
+      "Copy the /mcp URL from T3 Code (Use T3 Code in another app) and choose Auto access when approving.",
     signIn: true,
   },
 ];

@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import {
   captureScreenshot,
@@ -10,8 +11,7 @@ import {
 
 const model = "e2e-long-model-name-for-composer-layout";
 
-test("the composer fits between open sidebars", async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1500, height: 700 });
+async function selectLongModel(page: Page) {
   await signup(page, `composer-layout-${Date.now()}@rakazo.test`, "password12", "Composer Layout");
   await completeOnboarding(page);
   await page.goto("/app");
@@ -41,12 +41,19 @@ test("the composer fits between open sidebars", async ({ page }, testInfo) => {
   const settings = await openUserSettings(page);
   await settings.getByTestId("composer-model-picker-toggle").click();
   await page.goto(`/app/${botId}`);
-  await openBotPanel(page);
   const composer = page.getByTestId("composer-bar");
   const picker = composer.getByRole("button", { name: /^Model/ });
   await picker.click();
   await page.getByRole("option", { name: model }).click({ timeout: 10_000 });
   await expect(picker).toContainText(model);
+  await expect(picker).toBeEnabled();
+  return { composer, picker };
+}
+
+test("the composer fits between open sidebars", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1500, height: 700 });
+  const { composer, picker } = await selectLongModel(page);
+  await openBotPanel(page);
   await page.setViewportSize({ width: 1000, height: 700 });
   await expect(page.getByTestId("bots-sidebar")).toHaveCSS("width", "316px");
   await expect(page.getByTestId("side-panel")).toHaveCSS("width", "364px");
@@ -79,4 +86,33 @@ test("the composer fits between open sidebars", async ({ page }, testInfo) => {
     }
   }
   await captureScreenshot(page, testInfo, "composer-between-sidebars");
+});
+
+test("the composer stays expanded with a long model label at phone width", async ({
+  page,
+}, testInfo) => {
+  const { composer, picker } = await selectLongModel(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(picker).toContainText(model);
+
+  const message = composer.getByRole("combobox", { name: /^Message/ });
+  const draft = "Please summarize the notes from today";
+  // Start with a wrapped draft, then edit near the one-line boundary.
+  await message.fill(`${draft} and include the decisions we made at the end.`);
+  await expect(composer).toHaveAttribute("data-expanded", "true");
+  const withExtraWord = `${draft} briefly`;
+  for (const value of [draft, withExtraWord, draft, withExtraWord, draft]) {
+    await message.fill(value);
+    const frames = await composer.evaluate(async (bar) => {
+      const samples = [];
+      for (let frame = 0; frame < 10; frame++) {
+        await new Promise(requestAnimationFrame);
+        samples.push(bar.getAttribute("data-expanded"));
+      }
+      return samples;
+    });
+    expect(frames).toEqual(Array(10).fill("true"));
+  }
+
+  await captureScreenshot(page, testInfo, "composer-long-model-label-phone");
 });

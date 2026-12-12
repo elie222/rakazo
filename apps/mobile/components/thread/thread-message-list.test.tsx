@@ -12,10 +12,11 @@ const native = vi.hoisted(() => ({
   os: "ios",
   flat: null as Record<string, unknown> | null,
   scroll: null as Record<string, unknown> | null,
+  scrollMounts: 0,
 }));
 
 vi.mock("react-native", async () => {
-  const { createElement } = await import("react");
+  const { createElement, useEffect } = await import("react");
   return {
     ActivityIndicator: () => null,
     FlatList: (props: Record<string, unknown>) => {
@@ -29,6 +30,9 @@ vi.mock("react-native", async () => {
     },
     ScrollView: (props: Record<string, unknown> & { children?: ReactNode }) => {
       native.scroll = props;
+      useEffect(() => {
+        native.scrollMounts += 1;
+      }, []);
       return createElement("div", { "data-list": "scroll" }, props.children);
     },
     StyleSheet: { create: <T,>(styles: T) => styles },
@@ -60,17 +64,24 @@ function flatten(style: unknown): Record<string, unknown> {
   return (style as Record<string, unknown>) ?? {};
 }
 
-function scroll(overrides: { showPinnedPage?: boolean; detached?: boolean } = {}) {
+function scroll(
+  overrides: {
+    showPinnedPage?: boolean;
+    detached?: boolean;
+    jumpTarget?: string | null;
+    pinnedTarget?: ThreadListScroll["pinnedTarget"];
+  } = {},
+) {
   return {
     helperViewport: { current: null },
     pinnedList: { current: null },
     list: { current: null },
     showPinnedPage: overrides.showPinnedPage ?? false,
-    pinnedTarget: null,
+    pinnedTarget: overrides.pinnedTarget ?? null,
     pinnedNewerCursor: null,
     behavior: { current: { onLayout: () => undefined, jumpToLatest: () => undefined } },
     state: { detached: overrides.detached ?? false, unread: false },
-    jumpTarget: null,
+    jumpTarget: overrides.jumpTarget ?? null,
     performScroll: () => undefined,
     follow: () => undefined,
     liveListHandlers: {},
@@ -109,6 +120,7 @@ beforeEach(() => {
   native.os = "ios";
   native.flat = null;
   native.scroll = null;
+  native.scrollMounts = 0;
   container = document.createElement("div");
   document.body.append(container);
 });
@@ -151,5 +163,55 @@ it("swaps the live list's side padding for Android's mirrored inverted list only
   );
   const pinned = flatten(native.scroll?.contentContainerStyle);
   expect(pinned).toMatchObject({ paddingStart: 60, paddingEnd: 28 });
+  await act(async () => root.unmount());
+});
+
+it("remounts the pinned list when re-jumping to the same message after dragging away", async () => {
+  const root = createRoot(container);
+  const pinned1 = {
+    botId: "bot-1",
+    messageId: "msg-1",
+    threadId: "t-1",
+    newerCursor: null,
+    jumpId: 1,
+  };
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          scroll: scroll({ showPinnedPage: true, jumpTarget: "msg-1", pinnedTarget: pinned1 }),
+        }),
+      ),
+    ),
+  );
+  expect(native.scrollMounts).toBe(1);
+
+  // Dragging away clears jumpTarget while keeping the same pinned occurrence mounted.
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          scroll: scroll({ showPinnedPage: true, jumpTarget: null, pinnedTarget: pinned1 }),
+        }),
+      ),
+    ),
+  );
+  expect(native.scrollMounts).toBe(1);
+
+  // Re-jumping to the same message gets a new jumpId so the row lays out and scrolls back.
+  const pinned2 = { ...pinned1, jumpId: 2 };
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          scroll: scroll({ showPinnedPage: true, jumpTarget: "msg-1", pinnedTarget: pinned2 }),
+        }),
+      ),
+    ),
+  );
+  expect(native.scrollMounts).toBe(2);
   await act(async () => root.unmount());
 });

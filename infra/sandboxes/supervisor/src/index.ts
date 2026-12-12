@@ -6,7 +6,7 @@ import { createRootLogger } from "@rakazo/logging/axiom";
 import { computerResourceLimits } from "./computer-spec.js";
 import { computerEgressSetting, screenNetworkMode } from "./context.js";
 import { ensureComputerEgress } from "./egress.js";
-import { reclaimIdleComputerNetworks } from "./networks.js";
+import { reclaimIdleComputerNetworks, watchWebPeerStarts } from "./networks.js";
 import { supervisorApp } from "./routes.js";
 
 export { supervisorApp };
@@ -25,6 +25,9 @@ async function startSupervisor() {
   }
   void reclaimIdleComputerNetworks().catch((error) => {
     logger.error("computer network reclaim failed", error);
+  });
+  void watchWebPeerStarts().catch((error) => {
+    logger.error("web container start watch failed", error);
   });
   const port = Number(process.env.SUPERVISOR_PORT ?? 7091);
   const hostname = process.env.SUPERVISOR_HOST ?? "127.0.0.1";

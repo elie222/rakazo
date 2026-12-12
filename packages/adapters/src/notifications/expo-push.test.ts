@@ -213,6 +213,7 @@ describe("expo push", () => {
           botId: "bot-1",
           threadId: "thread-1",
           groupId: "group-1",
+          messageId: "message-1",
         },
         "space-1",
         "delivery-1",
@@ -223,6 +224,7 @@ describe("expo push", () => {
       threadId: "thread-1",
       spaceId: "space-1",
       groupId: "group-1",
+      messageId: "message-1",
       deliveryId: "delivery-1",
     });
     expect(

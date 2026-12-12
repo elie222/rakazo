@@ -9,6 +9,8 @@ export type NativeInboxListProps<Item> = {
   /** Rows that make their own native row (chat rows with swipe actions, headings with a menu). */
   isNativeRow: (item: Item) => boolean;
   header?: ReactNode;
+  /** Change when the header's height changes so RNHostView remeasures it. */
+  headerKey?: string;
   /** Shown in place of the rows while there are none. */
   empty?: ReactNode;
   footer?: ReactNode;

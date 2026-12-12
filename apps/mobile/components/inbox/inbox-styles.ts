@@ -96,9 +96,11 @@ export function createInboxStyles() {
       paddingTop: 28,
     },
     newBot: {
-      alignItems: "center",
       paddingHorizontal: 20,
       paddingTop: 28,
+    },
+    newBotButton: {
+      minHeight: 48,
     },
     row: {
       flexDirection: "row",
@@ -219,11 +221,21 @@ export function createInboxStyles() {
     },
     spaceTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
     spaceTitle: {
-      // A long name truncates so the caret after it stays in view.
+      // A long name truncates to one line.
       flexShrink: 1,
       color: native.secondaryLabel,
       ...typeScale.secondary,
       writingDirection: "auto",
+    },
+    // The fold chevron sits at the row's end, apart from the name that selects the Space.
+    spaceFold: {
+      minWidth: 44,
+      minHeight: 44,
+      paddingTop: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "flex-end",
+      gap: 6,
     },
     spaceActions: {
       width: 44,
