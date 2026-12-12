@@ -2313,6 +2313,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       expect(destroy).toHaveBeenCalledWith(
         expect.objectContaining({ providerRef }),
         expect.anything(),
+        { requireRemoval: true },
       );
       await expect(db.bot.findUnique({ where: { id: bot.id } })).resolves.not.toBeNull();
       await expect(
