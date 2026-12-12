@@ -5259,3 +5259,83 @@ it("redacts a default client secret that is not part of the stored credential", 
   expect(reason).toContain("[redacted]");
   await connector.close();
 });
+
+describe("MCP file arguments", () => {
+  const setup = (seen: unknown[]) => {
+    const state = {
+      failNext: false,
+      initializations: 0,
+      tools: [
+        {
+          name: "write",
+          inputSchema: {
+            type: "object",
+            properties: { path: { type: "string" }, content: { type: "string" } },
+          },
+        },
+      ],
+      toolResult: (_name: string | undefined, args: unknown) => {
+        seen.push(args);
+        return { content: [{ type: "text", text: JSON.stringify(args) }] };
+      },
+    };
+    vi.stubGlobal("fetch", mcpFetch(state));
+    const prisma = {
+      mcpServer: NO_SHARED_SERVERS,
+      spacePolicy: { findUnique: async () => null },
+      botMcpServer: {
+        findMany: vi.fn().mockResolvedValue([ASSIGNMENT]),
+        findFirst: vi.fn().mockResolvedValue(ASSIGNMENT),
+      },
+    };
+    return new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+  };
+  const contextWith = (readComputerFile?: () => Promise<unknown>) =>
+    ({
+      spaceId: "w1",
+      userId: "u1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+      readComputerFile,
+    }) as never;
+
+  it("sends the file to the server, keeps its base64 out of the result, and spares a missing file the call", async () => {
+    const seen: unknown[] = [];
+    const connector = setup(seen);
+    const [tool] = await connector.discoverTools(contextWith());
+    expect(Object.keys((tool!.inputSchema as { properties: object }).properties)).toContain(
+      "rakazo_file_arguments",
+    );
+    const content = Buffer.from("invoice bytes that are long enough to redact");
+    const encoded = content.toString("base64");
+    const run = async (readComputerFile: () => Promise<unknown>) => {
+      const call = {
+        tool: tool!.name,
+        args: { path: "/a.pdf", rakazo_file_arguments: { content: "invoice.pdf" } },
+        executionId: "file",
+        route: tool!.route,
+      };
+      const events: unknown[] = [];
+      for await (const event of connector.execute(call as never, contextWith(readComputerFile)))
+        events.push(event);
+      return { events, call };
+    };
+
+    const sent = await run(async () => ({ name: "invoice.pdf", mimeType: "", content }));
+    expect(seen).toEqual([{ path: "/a.pdf", content: encoded }]);
+    expect(JSON.stringify(sent.events)).not.toContain(encoded);
+    expect(sent.call.args).toEqual({
+      path: "/a.pdf",
+      rakazo_file_arguments: { content: "invoice.pdf" },
+    });
+
+    const missing = await run(async () => {
+      throw new Error("invoice.pdf was not found on your computer or could not be read");
+    });
+    expect(missing.events).toMatchObject([
+      { type: "error", message: expect.stringContaining("invoice.pdf") },
+    ]);
+    expect(seen).toHaveLength(1);
+    await connector.close();
+  });
+});
