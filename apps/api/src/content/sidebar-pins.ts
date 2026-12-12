@@ -3,6 +3,7 @@ import { PageIconColorSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { isUniqueViolation, signalPage } from "@rakazo/db";
+import { requireSpaceMembership } from "./space-membership.js";
 
 const POSITION_STEP = 1024;
 export const MAX_SIDEBAR_PINS = 200;
@@ -92,14 +93,6 @@ class SidebarPinOrderError extends ClientError {
   constructor(message = "Invalid pin order") {
     super("BAD_REQUEST", message);
   }
-}
-
-async function requireSpaceMembership(prisma: PrismaClient, actor: Actor) {
-  const member = await prisma.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: actor.spaceId, userId: actor.userId } },
-    select: { userId: true },
-  });
-  if (!member) throw new ClientError("FORBIDDEN", "Not a member of this Space");
 }
 
 async function publishPinsChanged(

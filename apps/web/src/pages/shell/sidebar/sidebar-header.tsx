@@ -89,7 +89,13 @@ export function SidebarHeader({
       className={`app-drag flex items-center ${mini ? `flex-col gap-1 px-0 ${miniPadding}` : "justify-between px-3 pt-2 pb-2.5"}`}
     >
       <div className={`flex items-center ${mini ? "flex-col gap-2" : "gap-2"}`}>
-        {hasWindowChrome ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
+        {hasWindowChrome ? (
+          mini ? (
+            <WindowChrome className={rail ? "md:hidden" : undefined} />
+          ) : (
+            <WindowChrome besideRail={rail} />
+          )
+        ) : null}
         {toggle}
       </div>
       {/* Fits beside the macOS window controls at the narrowest sidebar width. */}

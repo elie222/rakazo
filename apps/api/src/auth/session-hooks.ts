@@ -33,7 +33,7 @@ export function accountDeletionHooks(
   const seatsAfterDeletion = new Map<string, string[]>();
   return {
     beforeDeleteUser: async (userId) => {
-      // Calendar cleanup and billing run under the Space claims, before content teardown.
+      // Calendar cleanup and billing run under the Space claims, before tearing down those Spaces.
       await deleteAccountContent({ ...spaceDeletion, events: deps.events, billing }, userId);
       await removePiUserSessions(dataDir, userId);
       await logged("push token removal failed", pushTokens.remove(userId));

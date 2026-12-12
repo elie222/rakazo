@@ -15,8 +15,17 @@ describe("onNotificationThreadOpened", () => {
     expect(listener).toHaveBeenNthCalledWith(1, { botId: "bot-1" });
     expect(listener).toHaveBeenNthCalledWith(2, { groupId: "group-1" });
 
+    notifyNotificationThreadOpened({
+      pathname: "/thread",
+      params: { botId: "bot-1", messageId: "msg-1", spaceId: "space-1" },
+    });
+    expect(listener).toHaveBeenNthCalledWith(3, {
+      botId: "bot-1",
+      messageId: "msg-1",
+      spaceId: "space-1",
+    });
     unsubscribe();
     notifyNotificationThreadOpened({ pathname: "/thread", params: { botId: "bot-2" } });
-    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenCalledTimes(3);
   });
 });

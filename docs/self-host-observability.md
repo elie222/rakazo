@@ -238,6 +238,56 @@ names are the literal keys in each line: `message`, `security.event.type`, `clie
 `user_agent.original`, `user.id`, and the `security.event.metadata` object. Tune the thresholds to
 your traffic.
 
+### Model credential reads
+
+The API and worker emit `model.credential.read` when they load stored model credentials.
+Successful reads use `info` and failed reads use `warn`. Set `LOG_LEVEL=info` (the default)
+or `debug` on both services for the alerts below. At `warn`, the logger drops successful
+reads before they reach the sink. At `error` or `off`, it drops both outcomes.
+
+These events go only to the log sink. Restrict access and keep record identifiers private.
+The read purpose and outcome describe secret storage access. A successful read says nothing
+about provider acceptance or charges. A connection can serve many requests, and some reads
+only check settings.
+
+Pickers can show saved settings without opening the key. After restoring a backup
+or changing `ENCRYPTION_KEY`, verify that a model request succeeds. A listed connection
+alone does not confirm that the service can decrypt it.
+
+Configure alerts in your sink for an unusual number of distinct records per account or
+a burst of failed reads. Start with your deployment's normal volume. Existing connections
+can cause a one-time increase when their owners first open settings after the upgrade.
+Monitor worker events without a user context separately by service.
+
+In the examples below, replace `<window>` with the time interval to evaluate. Set
+`<account_limit>` and `<service_limit>` to the number of distinct credentials normally
+read per account and per service for each purpose during that interval. Set
+`<failure_limit>` separately for failed attempts. Keep the chosen values in your
+monitoring system.
+
+```sql
+SELECT "user.id", "model.read_purpose", count(DISTINCT "model.record_id")
+FROM logs WHERE message = 'model.credential.read' AND "user.id" IS NOT NULL
+GROUP BY 1, 2, bucket(<window>) HAVING count(DISTINCT "model.record_id") > <account_limit>;
+
+SELECT "service.name", "model.read_purpose", count(DISTINCT "model.record_id")
+FROM logs WHERE message = 'model.credential.read' AND "user.id" IS NULL
+  AND "model.read_success" = true
+GROUP BY 1, 2, bucket(<window>) HAVING count(DISTINCT "model.record_id") > <service_limit>;
+
+SELECT "service.name", "model.read_purpose", count(*)
+FROM logs WHERE message = 'model.credential.read' AND "model.read_success" = false
+GROUP BY 1, 2, bucket(<window>) HAVING count(*) > <failure_limit>;
+```
+
+If a key may have been exposed, preserve the relevant events, isolate the affected workload
+and have the key owner revoke the key at the provider. Disconnecting it in Rakazo only stops
+future use through that connection. Check provider usage, notify affected owners, and replace
+the key after securing the workload. Verify the new connection and review any further alerts.
+For a subscription, revoke the provider authorization and sign in again.
+
+### Other alerts
+
 Sign-up bursts from one address:
 
 ```sql

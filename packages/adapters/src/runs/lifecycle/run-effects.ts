@@ -1,3 +1,4 @@
+import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { ScopedBatchAction } from "@rakazo/contracts";
 import { CATALOG_APPROVAL_TOOL } from "@rakazo/contracts";
 import type { ApprovalEffectStatus } from "@rakazo/core";
@@ -8,11 +9,14 @@ import {
 } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma } from "@rakazo/db";
 import { assertRunCanWriteHistory, RUN_TURN_CHECKPOINT_KIND } from "@rakazo/db";
+import type { BoundApprovalRoute } from "../../approvals/approval-effect.js";
 import {
+  approvalRoutesMatch,
   boundDirectApprovalDetails,
   catalogApprovalConnectorId,
   catalogApprovalDetails,
   catalogApprovalInnerArgs,
+  catalogApprovalMatchesLiveRoute,
   catalogExecuteToolName,
   catalogIdForRoute,
   claimApprovedEffect,
@@ -46,18 +50,34 @@ export function approvalReplayEffectToolName(
   return sameBoundResource && approvedName ? approvedName : liveName;
 }
 
+function boundRouteOf(route: ConnectorTool["route"]): BoundApprovalRoute | undefined {
+  if (!route?.resourceId || !route.connectorId || !route.toolName) return undefined;
+  return {
+    connectorId: route.connectorId,
+    resourceId: route.resourceId,
+    toolName: route.toolName,
+    resourceRevision: route.resourceRevision,
+    connectionId: route.connectionId,
+  };
+}
+
 export function buildApprovalContinuation(
   approvedEffects: readonly { kind: string; request: unknown }[],
   formatRequest: (request: unknown) => string,
-  options?: { exposedToolNames?: ReadonlySet<string> },
+  options?: {
+    exposedToolNames?: ReadonlySet<string>;
+    exposedTools?: readonly Pick<ConnectorTool, "name" | "route">[];
+  },
 ): string | undefined {
   if (approvedEffects.length === 0) return undefined;
+  const exposed =
+    options?.exposedToolNames ??
+    (options?.exposedTools ? new Set(options.exposedTools.map((tool) => tool.name)) : undefined);
   return [
     ...APPROVAL_CONTINUATION_LEAD,
     ...approvedEffects.map((effect) => {
       const catalog = catalogApprovalDetails(effect.request, CATALOG_APPROVAL_TOOL);
       if (catalog) {
-        const exposed = options?.exposedToolNames;
         const renamedMcpWrapper = catalogExecuteToolName("mcp");
         const wrapper =
           exposed &&
@@ -74,6 +94,12 @@ export function buildApprovalContinuation(
         if (exposed.has(effect.kind)) {
           return `${effect.kind}: ${formatRequest(innerArgs)}`;
         }
+        const liveMatch = options?.exposedTools?.find((tool) =>
+          catalogApprovalMatchesLiveRoute(catalog, boundRouteOf(tool.route)),
+        );
+        if (liveMatch) {
+          return `${liveMatch.name}: ${formatRequest(innerArgs)}`;
+        }
         const target = parseCatalogApprovalTarget(catalog.args);
         const connectorId = catalogApprovalConnectorId(catalog.toolName);
         const uniquified =
@@ -87,9 +113,17 @@ export function buildApprovalContinuation(
       }
       const bound = boundDirectApprovalDetails(effect.request, CATALOG_APPROVAL_TOOL);
       if (bound) {
-        const exposed = options?.exposedToolNames;
         if (!exposed || exposed.has(effect.kind)) {
           return `${effect.kind}: ${formatRequest(bound.args)}`;
+        }
+        // Prefer the live exposed tool matching this bound route (covers API/GraphQL operations
+        // whose exposed name differs from route.toolName).
+        const liveMatch = options?.exposedTools?.find((tool) => {
+          const live = boundRouteOf(tool.route);
+          return live ? approvalRoutesMatch(bound.route, live) : false;
+        });
+        if (liveMatch) {
+          return `${liveMatch.name}: ${formatRequest(bound.args)}`;
         }
         // Name collision uniquify can rename the direct tool while the catalog is still
         // small — prefer that exposed name over a catalog wrapper that does not exist yet.
@@ -107,9 +141,8 @@ export function buildApprovalContinuation(
             arguments: bound.args,
           })}`;
         }
-        return `${uniquified ?? effect.kind}: ${formatRequest(bound.args)}`;
+        return `${effect.kind}: ${formatRequest(bound.args)}`;
       }
-      const exposed = options?.exposedToolNames;
       return exposed && !exposed.has(effect.kind) && exposed.has(USE_TOOL)
         ? `${USE_TOOL}: ${formatRequest({ name: effect.kind, arguments: effect.request })}`
         : `${effect.kind}: ${formatRequest(effect.request)}`;

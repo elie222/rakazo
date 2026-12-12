@@ -71,7 +71,7 @@ export function NewTicketSheet({
       onCreated();
       onClose();
     },
-    onFailed: (cause) => Alert.alert(t`Could not create ticket`, errorText(cause, t`Try again.`)),
+    onFailed: (cause) => Alert.alert(t`Could not create task`, errorText(cause, t`Try again.`)),
   });
 
   const canSave = Boolean(title.trim() && resolvedOwner);
@@ -90,7 +90,7 @@ export function NewTicketSheet({
   return (
     <FormModalSheet
       visible={visible}
-      title={t`New ticket`}
+      title={t`New task`}
       confirmLabel={t`Create`}
       canConfirm={canSave}
       busy={create.pending}
@@ -126,7 +126,7 @@ export function NewTicketSheet({
           onRetry={() => void botsQuery.refetch()}
         />
       ) : bots.length === 0 ? (
-        <Text style={styles.note}>{t`Create a bot first to assign tickets.`}</Text>
+        <Text style={styles.note}>{t`Create a bot first to assign tasks.`}</Text>
       ) : (
         <SettingsGroup>
           <MenuPicker

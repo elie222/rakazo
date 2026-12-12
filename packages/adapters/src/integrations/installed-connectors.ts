@@ -25,6 +25,7 @@ import {
   readRemoteMcpResource,
 } from "../mcp/remote-mcp.js";
 import { localSchemaReference } from "../models/endpoints/openai-tool-parameters.js";
+import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
 import {
   CATALOG_EXECUTE,
   catalogEntries,
@@ -217,6 +218,12 @@ export class InstalledConnectorProvider implements ConnectorProvider {
     call: ConnectorCall,
     context: AdapterContext,
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
+    if (!call.route && call.tool.startsWith("installed__")) {
+      const entries = catalogEntries(await this.authorizedTools(context));
+      const entry = entries.find((candidate) => candidate.tool.name === call.tool);
+      if (!entry) return undefined;
+      return resolveCatalogCall({ ...call, args: { id: entry.id, arguments: call.args } }, entries);
+    }
     // Wrappers have no resourceId; real tools always do.
     if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
     return resolveCatalogCall(call, catalogEntries(await this.authorizedTools(context)));
@@ -244,7 +251,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       );
       tools.push(...groups.flat());
     }
-    return disambiguateInstalledToolNames(tools);
+    return disambiguateInstalledToolNames(tools, BUILTIN_AGENT_TOOL_NAMES);
   }
 
   private async discoverInstall(

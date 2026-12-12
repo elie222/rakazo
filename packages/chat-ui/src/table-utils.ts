@@ -1,6 +1,7 @@
 import { droppedTableHtmlText } from "@rakazo/contracts";
 import type { MarkdownCopy } from "./markdown-copy";
 import { defaultMarkdownCopy } from "./markdown-copy";
+import { tableTextDirection } from "./text-direction";
 
 /** Structural hast subset — avoids a direct @types/hast dependency. */
 export interface HastNode {
@@ -27,6 +28,8 @@ export type ExtractedTable = {
   minWidths: Record<number, string>;
   /** Content-derived React keys; stable across re-parses and sort order. */
   rowKeys: Map<string[], string>;
+  /** Reading direction derived from the table's header/body text. */
+  direction: "rtl" | "ltr";
 };
 
 export type TableSortDirection = "asc" | "desc";
@@ -73,6 +76,7 @@ export function extractTable(node: HastNode | undefined): ExtractedTable | null 
     numericColumns,
     minWidths: columnMinWidths(columns, rows),
     rowKeys,
+    direction: tableTextDirection(columns, rows),
   };
 }
 

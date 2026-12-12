@@ -32,7 +32,7 @@ export default function McpConsentPage({ email }: { email: string }) {
             </Trans>
           </p>
           <p className="mt-2 break-all text-center text-body-sm text-muted-foreground">{email}</p>
-          <FormActions className="mt-6">
+          <FormActions align="center" className="mt-6">
             <Button
               type="button"
               variant="outline"

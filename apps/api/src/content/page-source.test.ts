@@ -4,6 +4,7 @@ import type {
   ConnectorEvent,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
+import { InstalledConnectorProvider } from "@rakazo/adapters";
 import type { PageLiveBinding } from "@rakazo/contracts";
 import { PAGE_LIVE_RESULT_MAX_BYTES, PAGE_SOURCE_ERROR_CODES } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
@@ -101,6 +102,63 @@ describe("reading a live source", () => {
     expect(executed.every((run) => run.ctx.botId === undefined)).toBe(true);
     expect(executed[1]!.ctx.connectedConnections?.map((row) => row.id)).toEqual(["bob-0"]);
     expect(a.asOf).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("refreshes a live source bound to an installed tool whose name shares a built-in", async () => {
+    const makeInstall = (extraCount: number) => ({
+      id: "fastmail-1",
+      name: "Fastmail",
+      kind: "api",
+      source: "https://93.184.216.34",
+      secretId: null,
+      createdAt: new Date(0),
+      config: {
+        auth: { type: "none" },
+        operations: [
+          {
+            id: "read_email",
+            method: "GET",
+            path: "/messages",
+            inputSchema: { type: "object" },
+            readOnly: true,
+          },
+          ...Array.from({ length: extraCount }, (_, index) => ({
+            id: `extra_${index}`,
+            method: "GET",
+            path: `/extra/${index}`,
+            inputSchema: { type: "object" },
+            readOnly: true,
+          })),
+        ],
+      },
+    });
+    for (const extraCount of [0, 20]) {
+      const install = makeInstall(extraCount);
+      const fetch = vi.fn(async () => Response.json({ unread: 3 }));
+      const connector = new InstalledConnectorProvider(
+        {
+          spacePolicy: { findUnique: async () => null },
+          capabilityInstall: {
+            findMany: vi.fn().mockResolvedValue([install]),
+            findFirst: vi.fn().mockResolvedValue(install),
+          },
+        } as never,
+        {} as never,
+        { fetch },
+      );
+      const read = createPageSourceReader({
+        connector: connector as never,
+        binding: vi.fn(async () => ({ tool: "installed__fastmail-1__read_email", args: {} })),
+        context: vi.fn(async () => ({
+          connectedConnections: [
+            { id: "conn-1", connectorId: "installed", externalId: "fastmail", displayName: "Mail" },
+          ],
+        })),
+        rules: vi.fn(async () => []),
+      });
+      const result = await read(ALICE, INPUT);
+      expect(result.value).toEqual({ status: 200, data: { unread: 3 } });
+    }
   });
 
   it("answers not_connected, without running anything, for a viewer with no connected app", async () => {

@@ -21,7 +21,10 @@ import {
   catalogEntryFor,
   connectionForModelChoice,
   createModelRoleSettings,
+  modelDefaultThinkingLevel,
+  modelMark,
   modelRoleListPatch,
+  modelRoleThinkingPatch,
   modelSettingsEditable,
   modelThinkingLevels,
   organizationChoiceId,
@@ -35,19 +38,19 @@ import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
 import { Notice } from "../../components/Notice";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { spaceQueries, useSave } from "../../lib/query/query";
@@ -377,13 +380,7 @@ export function ModelRoleSettings({
       );
     });
   const setThinking = (target: ModelRoleChoice, level: ThinkingLevel | null) =>
-    save((current) => {
-      const withLevel = (item: ModelRoleChoice) =>
-        sameModelRoleChoice(item, target) ? { ...item, thinkingLevel: level } : item;
-      return current.primary && sameModelRoleChoice(current.primary, target)
-        ? { primary: withLevel(current.primary) }
-        : { backups: current.backups.map(withLevel) };
-    });
+    save((current) => modelRoleThinkingPatch(current, target, level));
   const setPrimary = (choice: ModelRoleChoice | null) =>
     save((current) => ({
       primary: choice,
@@ -468,6 +465,24 @@ export function ModelRoleSettings({
               trigger={rolePickerTrigger(
                 organizationId ? organizationName : defaultName,
                 organizationId ? organizationSource : deploymentSource,
+                organizationChoice || deployment ? (
+                  <ModelMarkIcon
+                    mark={modelMark(
+                      organizationChoice
+                        ? {
+                            provider: organizationChoice.provider,
+                            modelId: organizationChoice.modelId,
+                            modelLabel: organizationChoice.label,
+                          }
+                        : {
+                            provider: deployment?.provider,
+                            modelId: deployment?.modelId,
+                            modelLabel: defaultName,
+                          },
+                    )}
+                    className="size-4 shrink-0 text-foreground"
+                  />
+                ) : undefined,
               )}
               label={hideHeading && !organizationId ? defaultLabel : t`Change ${title}`}
               options={primaryOptions}
@@ -519,7 +534,19 @@ export function ModelRoleSettings({
           const name = modelLabel(choice);
           const offset = primary ? 0 : 1;
           const connection = connectionFor(choice);
-          const thinkingLevels = thinkingLevelsFor(choice);
+          const onLevels = thinkingLevelsFor(choice);
+          const defaultThinking = onLevels.length
+            ? modelDefaultThinkingLevel(connection, choice.modelId, onLevels)
+            : null;
+          const thinkingLevels: ThinkingLevel[] =
+            onLevels.length && defaultThinking === "off" ? ["off", ...onLevels] : onLevels;
+          const effectiveThinking = choice.thinkingLevel ?? defaultThinking;
+          const thinkingLabel = effectiveThinking ? thinkingLevelLabel(effectiveThinking) : "";
+          const mark = modelMark({
+            provider: choice.provider,
+            modelId: choice.modelId,
+            modelLabel: name,
+          });
           return (
             <li
               key={modelRoleChoiceKey(choice)}
@@ -555,7 +582,11 @@ export function ModelRoleSettings({
                 </>
               ) : null}
               <RoleModelPicker
-                trigger={rolePickerTrigger(name, providerName(choice))}
+                trigger={rolePickerTrigger(
+                  name,
+                  providerName(choice),
+                  <ModelMarkIcon mark={mark} className="size-4 shrink-0 text-foreground" />,
+                )}
                 label={t`Change ${name}`}
                 options={isPrimary ? primaryOptions : options}
                 current={choice}
@@ -577,10 +608,42 @@ export function ModelRoleSettings({
                 reopen={reopenFor(isPrimary ? "primary" : index)}
                 onReopened={() => setReopen(null)}
               />
-              {thinkingLevels.length && choice.thinkingLevel ? (
-                <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-body-sm text-muted-foreground">
-                  <Trans>Thinking: {thinkingLevelLabel(choice.thinkingLevel)}</Trans>
-                </span>
+              {thinkingLevels.length ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    aria-label={t`Thinking: ${thinkingLabel} (${name})`}
+                    disabled={busy}
+                    render={
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        className="shrink-0 rounded-full font-normal text-muted-foreground"
+                      />
+                    }
+                  >
+                    {thinkingLabel}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>
+                        <Trans>Thinking</Trans>
+                      </DropdownMenuLabel>
+                      <DropdownMenuRadioGroup
+                        value={effectiveThinking ?? ""}
+                        onValueChange={(value) => {
+                          const next = value as ThinkingLevel;
+                          void setThinking(choice, next === defaultThinking ? null : next);
+                        }}
+                      >
+                        {thinkingLevels.map((level) => (
+                          <DropdownMenuRadioItem key={level} value={level}>
+                            {thinkingLevelLabel(level)}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : null}
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -597,33 +660,6 @@ export function ModelRoleSettings({
                   <MoreHorizontal />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-[200px]">
-                  {thinkingLevels.length ? (
-                    <>
-                      <DropdownMenuSub>
-                        <DropdownMenuSubTrigger>
-                          <Trans>Thinking</Trans>
-                        </DropdownMenuSubTrigger>
-                        <DropdownMenuSubContent>
-                          <DropdownMenuRadioGroup
-                            value={choice.thinkingLevel ?? ""}
-                            onValueChange={(value) =>
-                              void setThinking(choice, (value || null) as ThinkingLevel | null)
-                            }
-                          >
-                            <DropdownMenuRadioItem value="">
-                              <Trans>Default</Trans>
-                            </DropdownMenuRadioItem>
-                            {thinkingLevels.map((level) => (
-                              <DropdownMenuRadioItem key={level} value={level}>
-                                {thinkingLevelLabel(level)}
-                              </DropdownMenuRadioItem>
-                            ))}
-                          </DropdownMenuRadioGroup>
-                        </DropdownMenuSubContent>
-                      </DropdownMenuSub>
-                      <DropdownMenuSeparator />
-                    </>
-                  ) : null}
                   {rows.length > 1 ? (
                     <>
                       <DropdownMenuItem

@@ -176,7 +176,7 @@ it("marks an mcp_preset card connected only once the preset endpoint is connecte
   await markAppConnected(deps, actor, "bot", "github", "mcp_preset");
   expect(tx.message.update).not.toHaveBeenCalled();
 
-  installs.push({ source: "https://api.githubcopilot.com/mcp/readonly", secretId: null });
+  installs.push({ source: "https://api.githubcopilot.com/mcp/", secretId: null });
   await markAppConnected(deps, actor, "bot", "github", "mcp_preset");
   expect(tx.message.update).not.toHaveBeenCalled();
 

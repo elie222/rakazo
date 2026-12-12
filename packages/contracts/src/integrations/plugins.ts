@@ -183,6 +183,13 @@ export const IntegrationClaimSchema = z.object({
 });
 export type IntegrationClaim = z.infer<typeof IntegrationClaimSchema>;
 
+export const ApprovedPluginActionSchema = z.object({
+  name: z.string().min(1),
+  description: z.string(),
+  readOnly: z.boolean(),
+});
+export type ApprovedPluginAction = z.infer<typeof ApprovedPluginActionSchema>;
+
 const ApprovedPluginListingSchema = z.object({
   slug: z.string(),
   name: z.string(),
@@ -192,6 +199,7 @@ const ApprovedPluginListingSchema = z.object({
   category: z.string().nullable(),
   hasConnector: z.boolean(),
   skillCount: z.number().int().nonnegative(),
+  actions: z.array(ApprovedPluginActionSchema).default([]),
 });
 export type ApprovedPluginListing = z.infer<typeof ApprovedPluginListingSchema>;
 

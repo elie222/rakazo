@@ -243,7 +243,10 @@ describe("handleIpc", () => {
     expect(names.filter((name) => ipcChannels[name].refused === REJECTS)).toEqual([
       "desktop.computer.requestAccess",
       "desktop.mcpBrowser.clear",
+      "desktop.mcpBrowser.open",
       "desktop.oauth.open",
+      "desktop.sso.open",
+      "desktop.sso.prepare",
       "desktop.setup.stack.start",
       "desktop.setup.stack.state",
       "desktop.setup.state",

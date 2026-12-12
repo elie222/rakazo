@@ -3,7 +3,7 @@ import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { fontWeight, MAX_FONT_SCALE, typeScale } from "@rakazo/ui-tokens";
 import type { ReactElement } from "react";
 import { useCallback, useContext, useMemo, useState } from "react";
-import { Platform } from "react-native";
+import { I18nManager, Platform } from "react-native";
 import type {
   LinkPillContent,
   MarkdownCodeBlock,
@@ -28,6 +28,7 @@ import {
 import { isMermaidFence } from "../mermaid";
 import { CodeFence, MermaidDiagramContext, MermaidFence, ProseFence } from "./code";
 import { RemoteMarkdownImage } from "./images";
+import { reorderRtlTables } from "./rtl-tables";
 import type { FenceStyles } from "./styles";
 
 const MONO_FONT = Platform.select({ ios: "Menlo", default: "monospace" });
@@ -275,12 +276,19 @@ export function NativeMarkdown({
     [mentionLink, onOpenPage, onOpenLink],
   );
 
+  // iOS lays table columns out left-to-right regardless of app direction; Android follows isRTL.
+  const nativeLayoutRtl = Platform.OS !== "ios" && I18nManager.isRTL;
+  const renderedMarkdown = useMemo(
+    () => reorderRtlTables(markdown, nativeLayoutRtl),
+    [markdown, nativeLayoutRtl],
+  );
+
   return (
     <EnrichedMarkdownText
       // A new resolver only applies to a fresh view, so allowing remote images remounts it.
       key={loadRemote ? "remote" : "local"}
       flavor="github"
-      markdown={markdown}
+      markdown={renderedMarkdown}
       markdownStyle={style}
       linkPillContent={pillContent}
       onLinksChange={setLinks}
