@@ -222,8 +222,10 @@ export async function loadRunHistoryMessages(
       sources.set(inbound.messageId, source?.clientNonce ?? null);
     }
     const roots = new Set(Array.from(sources, ([id, nonce]) => deliveryRoot(id, nonce)));
-    for (const { id, clientNonce } of recent) {
-      if (!sources.has(id) && roots.has(deliveryRoot(id, clientNonce))) siblingIds.add(id);
+    for (const { id, clientNonce, authorUserId } of recent) {
+      // Members can supply the same prefix. Webhook deliveries have no member author.
+      if (authorUserId || sources.has(id)) continue;
+      if (roots.has(deliveryRoot(id, clientNonce))) siblingIds.add(id);
     }
   }
   const recentIds = new Set(recent.map((message) => message.id));

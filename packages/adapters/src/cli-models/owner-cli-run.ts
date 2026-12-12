@@ -154,7 +154,9 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
           botId,
           id: origin.delegatedFromRunId,
           spaceId: origin.spaceId,
-          ...(spawn ? {} : { threadId: origin.threadId }),
+          // The cloud agent poller binds each follow-up to its exact reply run.
+          // That member can reply from a different chat with the same bot.
+          ...(spawn || origin.trigger === "cloud_agent" ? {} : { threadId: origin.threadId }),
         },
         select,
       });

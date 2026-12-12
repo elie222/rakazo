@@ -263,6 +263,39 @@ it("rechecks the routine and its owner, and rejects delegation without an origin
   expect(await ownerCliRun(db, request, run.userId)).toBe(false);
 });
 
+it("checks a cloud agent reply against its recorded parent even across chats", async () => {
+  const wake = {
+    ...run,
+    trigger: "cloud_agent",
+    threadId: request.threadId,
+    delegatedFromRunId: "reply",
+    clientNonce: "cloud-agent-wake-run:agent:1",
+  };
+  const reply = { ...run, id: "reply", threadId: "other-chat" };
+  const find = vi.fn(async ({ where }) => {
+    if (where.id === wake.id) return wake;
+    if (where.id !== reply.id || (where.threadId && where.threadId !== reply.threadId)) return null;
+    return reply;
+  });
+  const db = { run: { findFirst: find } } as unknown as PrismaClient;
+  expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  expect(find).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        id: reply.id,
+        botId: run.botId,
+        userId: run.userId,
+        spaceId: run.spaceId,
+      }),
+    }),
+  );
+  expect(await ownerCliRun(db, request, "other")).toBe(false);
+  for (const trigger of ["media", "phone_call", "purchase"]) {
+    find.mockResolvedValueOnce({ ...wake, trigger });
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  }
+});
+
 it.each(["media", "cloud_agent", "purchase", "phone_call"])(
   "follows only a verified %s completion origin",
   async (trigger) => {
@@ -389,7 +422,7 @@ it("authorizes a speech summary only for the requesting member and an available 
   expect(await ownerCliRun(db, summary, run.userId)).toBe(false);
 });
 
-it.each(["routine-once", "routine-timer"])(
+it.each(["routine-once", "routine-timer", "routine-watch"])(
   "keeps a completed %s authority only for its continuation",
   async (prefix) => {
     const wake = { ...run, trigger: "media", delegatedFromRunId: "launch" };

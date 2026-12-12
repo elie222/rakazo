@@ -31,6 +31,7 @@ import {
   findPendingRoutineTick,
   ONE_SHOT_NONCE_PREFIX,
   routineTimerNonce,
+  WATCH_NONCE_PREFIX,
 } from "../../routines/routine-coalescing.js";
 import {
   deleteEndedRoutine,
@@ -246,6 +247,11 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   const oneShot = routine.watch == null && isOneShotRoutineCrons(routine.crons);
   const timerTick = routine.watch == null && !oneShot;
   const timerNonce = timerTick ? routineTimerNonce(routine.id, scheduledFor) : undefined;
+  // Watches can retire while work they started is still running. Record the
+  // firing without making it eligible for timer catch-up.
+  const clientNonce =
+    timerNonce ??
+    `${oneShot ? ONE_SHOT_NONCE_PREFIX : WATCH_NONCE_PREFIX}${routine.id}:${scheduledFor}`;
   const claim = async (tx: Prisma.TransactionClient) => {
     if (!(await spaceTakesWork(tx, routine.spaceId))) return null;
     // The owner is part of the claim: a routine taken over mid-check runs as no one stale.
@@ -347,7 +353,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         status: "queued",
         trigger: "routine",
         routineId: routine.id,
-        clientNonce: oneShot ? `${ONE_SHOT_NONCE_PREFIX}${routine.id}:${scheduledFor}` : timerNonce,
+        clientNonce,
         ...routineRunModelPin(current),
       },
     });

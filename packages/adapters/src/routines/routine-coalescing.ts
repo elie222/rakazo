@@ -13,10 +13,15 @@ export function routineTestRunNonce(actor: Pick<Actor, "userId">, clientNonce: s
 /** The run outlives a spent one-shot routine. Only the scheduler issues this nonce. */
 export const ONE_SHOT_NONCE_PREFIX = "routine-once:";
 
+export const WATCH_NONCE_PREFIX = "routine-watch:";
 const TIMER_NONCE_PREFIX = "routine-timer:";
 /** Only the scheduler issues these, in the transaction that verifies the routine owner. */
 export function scheduledRunNonce(nonce: string | null) {
-  return nonce?.startsWith(ONE_SHOT_NONCE_PREFIX) || nonce?.startsWith(TIMER_NONCE_PREFIX);
+  return (
+    nonce?.startsWith(ONE_SHOT_NONCE_PREFIX) ||
+    nonce?.startsWith(TIMER_NONCE_PREFIX) ||
+    nonce?.startsWith(WATCH_NONCE_PREFIX)
+  );
 }
 
 /** Reserved provenance for recurring timer ticks; manual/event/retry runs never use it. */

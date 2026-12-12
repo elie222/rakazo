@@ -300,6 +300,43 @@ describe("loadRunHistoryMessages", () => {
     expect(history.filter((m) => !m.siblingDelivery).map((m) => m.id)).toEqual(["b2", "a2"]);
   });
 
+  it("keeps member input even when its caller-supplied key resembles a delivery group", async () => {
+    const member = {
+      id: "chat",
+      seq: 3,
+      role: "user",
+      authorUserId: "member",
+      clientNonce: "delivery-group:first:1",
+      blocks: [{ kind: "text", text: "Member input" }],
+    };
+    const recent = [
+      member,
+      {
+        id: "second",
+        seq: 2,
+        role: "user",
+        authorUserId: null,
+        clientNonce: "delivery-group:first:0",
+      },
+      { id: "first", seq: 1, role: "user", authorUserId: null, clientNonce: "webhook:event" },
+    ];
+    const prisma = {
+      message: { findMany: async () => recent },
+      steeringMessage: { findMany: async () => [] },
+    } as unknown as PrismaClient;
+    const history = await loadRunHistoryMessages(
+      prisma,
+      { id: "run", threadId: "thread", botId: "bot", userId: "owner" },
+      10,
+      undefined,
+      undefined,
+      { includeToolHistory: false, inboundSource: { runId: "run", messageId: "first" } },
+    );
+    expect(history[0]).toMatchObject(member);
+    expect(history[0]?.siblingDelivery).toBeFalsy();
+    expect(history[1]?.siblingDelivery).toBe(true);
+  });
+
   it.each(["first", "second", "third"])(
     "isolates %s from sibling delivery prompts",
     async (source) => {
