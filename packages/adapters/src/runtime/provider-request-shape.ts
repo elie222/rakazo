@@ -33,7 +33,13 @@ export interface ProviderRequestShape {
     /** Each list of tools the request declares, by where it sits: `tools` or `input.<index>`. */
     lists: { at: string; tools: string[] }[];
   };
-  messages?: { count: number; items: string[] };
+  messages?: {
+    count: number;
+    items: string[];
+    /** Encoded bytes by part type, or by entry type for an entry without parts. */
+    sizes: Record<string, { count: number; bytes: number }>;
+    largestBytes: number;
+  };
 }
 
 /** Content the summary describes by structure only. */
@@ -261,26 +267,52 @@ function describeToolLists(body: Record<string, unknown>): ProviderRequestShape[
   };
 }
 
+function partType(part: unknown): string {
+  const item = record(part);
+  if (!item) return typeof part === "string" ? "text" : "?";
+  // Parts without a type tag are named by their single content key, as in `{ text }`.
+  return token(item.type) ?? Object.keys(item).filter(Boolean).sort().join("|");
+}
+
 function partTypes(content: unknown): string {
   if (typeof content === "string") return "text";
   if (!Array.isArray(content)) return "";
-  return content
-    .map((part) => {
-      const item = record(part);
-      if (!item) return typeof part === "string" ? "text" : "?";
-      // Parts without a type tag are named by their single content key, as in `{ text }`.
-      return token(item.type) ?? Object.keys(item).filter(Boolean).sort().join("|");
-    })
-    .join("+");
+  return content.map(partType).join("+");
+}
+
+/** Chat and generate-content entries hold parts in `content`/`parts`, a Responses tool output in `output`. */
+function partsOf(item: Record<string, unknown>): unknown {
+  return item.content ?? item.parts ?? item.output;
+}
+
+function entryType(item: Record<string, unknown>): string {
+  const role = typeof item.role === "string" && ROLES.has(item.role) ? item.role : undefined;
+  return [role, token(item.type)].filter(Boolean).join("/") || "?";
 }
 
 function describeMessage(message: unknown): string {
   const item = record(message);
   if (!item) return typeof message === "string" ? "text" : "?";
-  const role = typeof item.role === "string" && ROLES.has(item.role) ? item.role : undefined;
-  const label = [role, token(item.type)].filter(Boolean).join("/") || "?";
-  const parts = partTypes(item.content ?? item.parts);
-  return parts ? `${label}:${parts}` : label;
+  const parts = partTypes(partsOf(item));
+  return parts ? `${entryType(item)}:${parts}` : entryType(item);
+}
+
+/** Where a large body's bytes sit, such as images, encrypted reasoning or tool output. */
+function messageSizes(messages: unknown[]) {
+  const sizes: Record<string, { count: number; bytes: number }> = {};
+  const add = (type: string, bytes: number) => {
+    const entry = sizes[type] ?? { count: 0, bytes: 0 };
+    sizes[type] = { count: entry.count + 1, bytes: entry.bytes + bytes };
+  };
+  let largestBytes = 0;
+  for (const message of messages) {
+    largestBytes = Math.max(largestBytes, byteLength(message));
+    const item = record(message);
+    const parts = item && partsOf(item);
+    if (Array.isArray(parts)) for (const part of parts) add(partType(part), byteLength(part));
+    else add(item ? entryType(item) : "?", byteLength(message));
+  }
+  return { sizes, largestBytes };
 }
 
 /** Runs of identical entries collapse to `entry x3`; long lists keep their newest entries. */
@@ -310,7 +342,11 @@ export function summarizeProviderRequest(payload: unknown): ProviderRequestShape
   if (tools) shape.tools = tools;
   const messages = [body.messages, body.input, body.contents].find(Array.isArray);
   if (messages)
-    shape.messages = { count: messages.length, items: compact(messages.map(describeMessage)) };
+    shape.messages = {
+      count: messages.length,
+      items: compact(messages.map(describeMessage)),
+      ...messageSizes(messages),
+    };
   return shape;
 }
 
