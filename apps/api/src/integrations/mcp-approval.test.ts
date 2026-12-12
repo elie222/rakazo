@@ -99,6 +99,7 @@ describe("resolveMcpApprovalCards", () => {
     });
     expect(tx.message.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
+        take: 100,
         where: {
           threadId: { in: ["group-thread"] },
           blocks: { array_contains: [{ kind: "mcp_approval" }] },
@@ -266,6 +267,7 @@ describe("resolveMcpApprovalCards", () => {
         ],
       },
       select: { id: true, botId: true },
+      orderBy: { id: "asc" },
     });
     expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "card-message" },
@@ -288,10 +290,10 @@ describe("resolveMcpApprovalCards", () => {
       blocks,
     });
     const cards = [
-      card("1", "second"),
       card("0", "new"),
       card("0", "theirs"),
       card("0", "old"),
+      card("1", "second"),
       card("100", "last"),
     ];
     tx.message.findMany.mockImplementation(async ({ where }) =>

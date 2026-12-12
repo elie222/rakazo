@@ -122,10 +122,12 @@ async function threadsForBot(
       ],
     },
     select: { id: true, botId: true },
+    orderBy: { id: "asc" },
   });
 }
 
 const APPROVAL_THREAD_BATCH_SIZE = 100;
+const APPROVAL_MESSAGE_PAGE_SIZE = 100;
 
 async function* approvalMessages(
   tx: Prisma.TransactionClient,
@@ -134,29 +136,29 @@ async function* approvalMessages(
 ) {
   for (let offset = 0; offset < threads.length; offset += APPROVAL_THREAD_BATCH_SIZE) {
     const batch = threads.slice(offset, offset + APPROVAL_THREAD_BATCH_SIZE);
-    const threadIds = batch.map(({ id }) => id);
-    const messages = await tx.message.findMany({
-      where: {
-        threadId: { in: threadIds },
-        blocks: { array_contains: [{ kind: "mcp_approval" }] },
-      },
-      select: { id: true, threadId: true, botId: true, runId: true, blocks: true },
-      orderBy: { createdAt: "desc" },
-    });
-    const byThread = new Map<string, typeof messages>();
-    for (const message of messages) {
-      const group = byThread.get(message.threadId);
-      if (group) group.push(message);
-      else byThread.set(message.threadId, [message]);
-    }
-    const runs = await otherMembersRunsInThreads(tx, threadIds, userId, messages);
-    const otherRunThreads = new Map(runs.map((run) => [run.id, run.threadId]));
-    for (const thread of batch) {
-      for (const message of byThread.get(thread.id) ?? []) {
+    const byId = new Map(batch.map((thread) => [thread.id, thread]));
+    const threadIds = [...byId.keys()];
+    let cursor: string | undefined;
+    do {
+      const messages = await tx.message.findMany({
+        where: {
+          threadId: { in: threadIds },
+          blocks: { array_contains: [{ kind: "mcp_approval" }] },
+        },
+        select: { id: true, threadId: true, botId: true, runId: true, blocks: true },
+        orderBy: [{ threadId: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+        take: APPROVAL_MESSAGE_PAGE_SIZE,
+        ...(cursor && { cursor: { id: cursor }, skip: 1 }),
+      });
+      const runs = await otherMembersRunsInThreads(tx, threadIds, userId, messages);
+      const otherRunThreads = new Map(runs.map((run) => [run.id, run.threadId]));
+      for (const message of messages) {
+        const thread = byId.get(message.threadId)!;
         const otherMember = message.runId && otherRunThreads.get(message.runId) === thread.id;
         yield { thread, message, otherMember };
       }
-    }
+      cursor = messages.length === APPROVAL_MESSAGE_PAGE_SIZE ? messages.at(-1)?.id : undefined;
+    } while (cursor);
   }
 }
 

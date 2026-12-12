@@ -170,15 +170,15 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
       });
     });
 
-  it("refuses a legacy decision on another member's card after 100 newer messages", async () => {
+  it("refuses a legacy decision on another member's card after a full page of newer approval cards", async () => {
     const { botId, serverId, threadId, cardRunId, cardId } = await reconnectCard();
     await runAsSystem("mcp approval fixture", () =>
       prisma.message.createMany({
         data: Array.from({ length: 100 }, (_, index) => ({
           threadId,
           seq: index + 1000,
-          role: "user",
-          blocks: [{ kind: "text", text: "Later message" }],
+          role: "bot",
+          blocks: [{ kind: "mcp_approval", name: "Other", serverId: "other", status: "pending" }],
         })),
       }),
     );
