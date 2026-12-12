@@ -18,6 +18,11 @@ export function runCodeKind(runId: string): string {
   return `run-code:${runId}`;
 }
 
+/** A texted code a code card offers the run's user, held until they use it or turn it down. */
+export function runCodeOfferKind(runId: string): string {
+  return `run-code-offer:${runId}`;
+}
+
 /**
  * A code the page took. It is never typed again, and stays only so the run keeps hiding it from
  * what the model reads.
@@ -45,6 +50,7 @@ function runSecretsWhere(runs: ReadonlyArray<{ id: string; userId: string; space
       { userId: run.userId, spaceId: run.spaceId, kind: runSecretKind(run.id) },
       { userId: run.userId, spaceId: run.spaceId, kind: runCodeKind(run.id) },
       { userId: run.userId, spaceId: run.spaceId, kind: runCodeSpentKind(run.id) },
+      { userId: run.userId, spaceId: run.spaceId, kind: runCodeOfferKind(run.id) },
       {
         userId: run.userId,
         spaceId: run.spaceId,
@@ -96,12 +102,18 @@ export async function clearEndedRunState(
   await deleteRunSecretsInTransaction(prisma, runs);
 }
 
-/** Whether a run still holds an answer, login or code it took only for itself. */
+/**
+ * Whether a run still holds an answer, login or code it took only for itself. A texted code a card
+ * offers is the person's to use or turn down, not the run's, so it never ends the wait.
+ */
 export async function runHoldsOwnSecrets(
   prisma: Pick<PrismaClient, "secret">,
   run: { id: string; userId: string; spaceId: string },
 ): Promise<boolean> {
   return Boolean(
-    await prisma.secret.findFirst({ where: runSecretsWhere([run]), select: { id: true } }),
+    await prisma.secret.findFirst({
+      where: { AND: [runSecretsWhere([run]), { kind: { not: runCodeOfferKind(run.id) } }] },
+      select: { id: true },
+    }),
   );
 }

@@ -691,8 +691,43 @@ describe("browser_act signs in with a login that asks first only as the user app
           } as never,
         ),
       );
-    return { db, secrets, used, approval, act, scope };
+    return { db, secrets, used, approval, act, scope, ctx };
   }
+
+  it("times a login for texted codes from when the computer is ready, on the run's computer", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { approval, act, ctx } = await signIn();
+      const fills: Array<{ filledAt: Date; computerId: string }> = [];
+      Object.assign(ctx.deps.prisma, {
+        textedCodeRelay: { findUnique: async () => ({ revokedAt: null }) },
+        user: { findUnique: async () => ({ labs: ["texted_codes"] }) },
+        runLoginFill: {
+          deleteMany: async () => ({ count: 0 }),
+          findMany: async () => [],
+          findFirst: async () => null,
+          create: async ({ data }: { data: (typeof fills)[number] }) => fills.push(data),
+        },
+        runBrowserAct: { deleteMany: async () => ({ count: 0 }) },
+      });
+      // A private chat's computer, which takes three minutes to be ready.
+      let ready = 0;
+      Object.assign(ctx.computer, {
+        stored: { id: "c-member" },
+        get: async () => {
+          vi.setSystemTime(Date.now() + 3 * 60_000);
+          ready = Date.now();
+          return computer;
+        },
+      });
+      expect(await act(["Email", "Password"], approval())).toContain('\\"ok\\":true');
+      expect(fills).toHaveLength(1);
+      expect(fills[0]!.filledAt.getTime()).toBeGreaterThanOrEqual(ready);
+      expect(fills[0]!.computerId).toBe("c-member");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("types every approved field of the call once approved, as one use", async () => {
     const { secrets, used, approval, act } = await signIn();

@@ -90,6 +90,7 @@ import { pinsRoutes } from "./routes/pins.js";
 import { routinesRoutes } from "./routes/routines.js";
 import { spacesRoutes } from "./routes/spaces.js";
 import { spendingLimitRoutes } from "./routes/spending-limit.js";
+import { textedCodeRoutes } from "./routes/texted-codes.js";
 import { threadsRoutes } from "./routes/threads.js";
 
 export { botIntroPrompt } from "./bots/hidden-turns.prompt.js";
@@ -277,6 +278,7 @@ export function createRouter(deps: RouterDeps) {
     ...paymentWalletRoutes(ctx),
     ...spendingLimitRoutes(ctx),
     ...credentialProviderRoutes(ctx),
+    ...textedCodeRoutes(ctx),
   });
 }
 

@@ -8,6 +8,7 @@ import { Button, FormActions, Input } from "@rakazo/ui-web";
 import { useState } from "react";
 import { useEventListener } from "../../lib/use-event-listener";
 import { BuiCard } from "../ai/primitives";
+import { TextedCodeOffer } from "../texted-codes/TextedCodeOffer";
 import { VaultTile } from "../vault/kinds";
 import { passwordManagerIgnore } from "../vault/password-manager-ignore";
 import { useVaultContacts } from "../vault/use-vault-contacts";
@@ -34,7 +35,14 @@ function CardEditor(props: Parameters<typeof VaultItemEditor>[0]) {
  * vault's own form; a code, key or variable is one field, typed right in the card. The value lives
  * only in this card's state and is cleared as soon as it is sent.
  */
-export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismiss }: AskCardProps) {
+export function SecretAskCard({
+  block,
+  canAnswer,
+  canDismiss,
+  onAnswer,
+  onDismiss,
+  onCodeOffer,
+}: AskCardProps) {
   const { t } = useLingui();
   const [answer, setAnswer] = useState("");
   const [accepted, setAccepted] = useState(false);
@@ -127,9 +135,11 @@ export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismis
 
   const status = shownDismissed
     ? t`Dismissed`
-    : shownRemembered === false || codeInput
-      ? t`Sent`
-      : t`Saved`;
+    : block.filledFrom
+      ? t`Filled from a text`
+      : shownRemembered === false || codeInput
+        ? t`Sent`
+        : t`Saved`;
   const destination = codeHost
     ? t`Only enter a code ${codeHost} sent you.`
     : form === "login" && block.credential
@@ -214,6 +224,9 @@ export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismis
       ) : null}
       {codeInput && block.detail ? (
         <div className="mt-2 break-words text-body-sm text-muted-foreground">{block.detail}</div>
+      ) : null}
+      {!answered && canAnswer && !ownerOnly && codeInput && onCodeOffer ? (
+        <TextedCodeOffer offer={block.codeOffer} onAnswer={onCodeOffer} />
       ) : null}
       {!answered && !canAnswer ? (
         <ChatCardStatus className="mt-2.5">

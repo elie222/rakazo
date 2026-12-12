@@ -1,4 +1,8 @@
-import { CONNECTOR_AUTH_UNAVAILABLE, MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import {
+  CONNECTOR_AUTH_UNAVAILABLE,
+  MCP_OAUTH_CLIENT_REQUIRED,
+  textedCodeConflictCode,
+} from "@rakazo/contracts";
 import { MODEL_IMAGE_INPUT_ERROR } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { authErrorText, errorText } from "./user-error.js";
@@ -63,4 +67,19 @@ it("asks for an OAuth client ID when the server cannot register one", () => {
     code: MCP_OAUTH_CLIENT_REQUIRED,
   });
   expect(errorText(error, "Could not sign in")).toBe("Needs an OAuth client ID");
+});
+
+it("says why a texted code could not be used, not that the card stopped waiting", () => {
+  const refused = (reason: Parameters<typeof textedCodeConflictCode>[0]) =>
+    errorText(
+      Object.assign(new Error("This card is no longer waiting for a code"), {
+        code: textedCodeConflictCode(reason),
+      }),
+    );
+  expect(refused("rate")).toBe(
+    "Texted codes are typed at most 6 times an hour. Type this code yourself.",
+  );
+  expect(refused("disabled")).toBe("Texted codes are switched off. Type this code yourself.");
+  expect(refused("gate")).toBe("This code can no longer be typed for you. Type it yourself.");
+  expect(refused("taken")).toBe("This card is no longer waiting for a code.");
 });

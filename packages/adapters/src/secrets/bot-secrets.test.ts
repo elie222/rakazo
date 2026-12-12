@@ -1514,6 +1514,7 @@ describe("saved website logins", () => {
       sites: ["https://login.example.test"],
       redactions: expect.arrayContaining(["fake-password-1", "fake-user@example.test"]),
       used: expect.objectContaining({ name: "site_login", kind: "login" }),
+      filled: { label: "Password", labels: ["Username", "Password"] },
     });
     expect(await resolveLoginFill({ runId: "run-1", ...input, field: "username" })).toMatchObject({
       text: "fake-user@example.test",

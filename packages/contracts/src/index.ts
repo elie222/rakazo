@@ -9,6 +9,7 @@ export * from "./account/preferences.js";
 export * from "./account/security-events.js";
 export * from "./account/signup-attribution.js";
 export * from "./account/space-availability.js";
+export * from "./account/texted-codes.js";
 export * from "./artifacts/artifacts.js";
 export * from "./artifacts/board.js";
 export * from "./artifacts/calendar.js";

@@ -156,6 +156,8 @@ export type AskCardProps = {
   onAnswer: (text: string, fields?: LoginFieldInput[], remember?: false) => Promise<void>;
   /** Turns down a secret request without a value. */
   onDismiss: () => Promise<void>;
+  /** Uses, or turns down, the texted code a code card's offer holds. */
+  onCodeOffer?: (use: boolean) => Promise<unknown>;
   /** The chat's space; Undo goes there even if another tab selects a different space. */
   rpc?: RpcClient;
   /** Opens the agent import, for the option a first bot's opening question offers. */

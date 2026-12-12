@@ -8,6 +8,7 @@ import {
   decodeContactSecret,
   decodeLoginSecret,
   OneTimeCodeTarget,
+  parseExternalLoginReference,
   sameLoginFieldLabel,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -48,7 +49,10 @@ import { openVaultValue } from "./vault-values.js";
  * The login field a fill names: by its label, or "username" and "password" for the first visible
  * and the first hidden field, as a login saved before fields existed was filled.
  */
-export function findLoginField(fields: readonly LoginField[], name: string) {
+export function findLoginField<Field extends Pick<LoginField, "label" | "hidden">>(
+  fields: readonly Field[],
+  name: string,
+): Field | undefined {
   const labelled = fields.find((field) => sameLoginFieldLabel(field.label, name));
   if (labelled) return labelled;
   const key = name.trim().toLowerCase();
@@ -152,6 +156,8 @@ export async function resolveLoginFill(input: {
       login?: { id: string; ciphertext: string };
       /** For a code: until when it is the authenticator's current one, in epoch milliseconds. */
       codeEnds?: number;
+      /** For a saved login's field: its label and every field label the login has, never a value. */
+      filled?: { label: string; labels: string[] };
     }
   | { error: string }
 > {
@@ -252,7 +258,15 @@ export async function resolveLoginFill(input: {
     });
     if (!provided) return { error: PROVIDER_FILL_FAILED };
     if ("error" in provided) return provided;
-    return { ...provided, sites, used };
+    // The provider's fields carry exactly the saved labels, or nothing was typed.
+    const reference = parseExternalLoginReference(plaintext);
+    const field = reference && findLoginField(reference.fields, input.field);
+    return {
+      ...provided,
+      sites,
+      used,
+      ...(field && { filled: filledLabels(field, reference.fields) }),
+    };
   }
   const { fields, otp } = runLogin ?? decodeLoginSecret(plaintext);
   const key = input.code && otp ? authenticatorKey(otp) : undefined;
@@ -281,7 +295,12 @@ export async function resolveLoginFill(input: {
     ...(row && { used: { id: row.id, name: row.name, spaceId: row.spaceId, kind: "login" } }),
     ...(row && input.code && { login: { id: row.id, ciphertext: row.ciphertext } }),
     ...(key && { codeEnds: totpCodeEnd(key, now) }),
+    ...(row && "label" in field && { filled: filledLabels(field, fields) }),
   };
+}
+
+function filledLabels(field: { label: string }, fields: ReadonlyArray<{ label: string }>) {
+  return { label: field.label, labels: fields.map((entry) => entry.label) };
 }
 
 /**

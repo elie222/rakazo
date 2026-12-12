@@ -38,6 +38,12 @@ export const SECURITY_EVENT_TYPES = [
   "organization.invitation.sent",
   "egress.refused",
   "rate_limit.hit",
+  "texted_code.filled",
+  "texted_code.offered",
+  "texted_code.sender.added",
+  "texted_code.sender.removed",
+  "texted_code.relay.paired",
+  "texted_code.relay.disconnected",
 ] as const;
 
 export const SecurityEventTypeSchema = z.enum(SECURITY_EVENT_TYPES);

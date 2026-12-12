@@ -141,6 +141,7 @@ function meDeps(labs: string[], deploymentLabs: string[] = []) {
     spaceSettingOverride: { findUnique: vi.fn(async () => null) },
     userModelRoleChoice: { findMany: vi.fn(async () => []) },
     deploymentSettings: { findUnique: vi.fn(async () => null) },
+    textedCodeRelay: { count: vi.fn(async () => 0) },
   };
   const deps = {
     prisma,
@@ -163,7 +164,7 @@ it.each([
   const { client } = meDeps(stored);
   await expect(client.me()).resolves.toMatchObject({
     labs,
-    labsAvailable: ["mail", "calendar", "board", "collections", "brief_updates"],
+    labsAvailable: ["mail", "calendar", "board", "collections", "brief_updates", "texted_codes"],
     ticketBoardEnabled,
   });
 });
@@ -172,7 +173,7 @@ it("reports a feature the deployment turns on as on and not switchable", async (
   const { client } = meDeps([], ["board"]);
   await expect(client.me()).resolves.toMatchObject({
     labs: ["board"],
-    labsAvailable: ["mail", "calendar", "collections", "brief_updates"],
+    labsAvailable: ["mail", "calendar", "collections", "brief_updates", "texted_codes"],
     ticketBoardEnabled: true,
   });
 });

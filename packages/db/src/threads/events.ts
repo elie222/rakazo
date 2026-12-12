@@ -19,6 +19,7 @@ import {
   splitToolHistory,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { publishCodeCard, watchCodeCards } from "../account/texted-codes.js";
 import { assertBotChatOpen } from "../bots/member-threads.js";
 import type { RosterChange } from "../bots/roster-changes.js";
 import {
@@ -127,6 +128,9 @@ export function transientRunEventsWhere(): Prisma.EventWhereInput {
 export interface ThreadEvents {
   notifyIncomingCalls?(userId: string): Promise<void>;
   followIncomingCalls?(userId: string, signal?: AbortSignal): AsyncGenerator<void>;
+  /** One of the person's runs opened a code card their texted-code relay may wait for. */
+  notifyCodeCard?(userId: string): Promise<void>;
+  watchCodeCards?(userId: string): ReturnType<typeof watchCodeCards>;
   publishChatAlert?(userId: string, alert: ChatAlert): Promise<void>;
   followChatAlerts?(
     userId: string,
@@ -288,6 +292,8 @@ export function createThreadEvents(
       await realtime?.publish(`incoming-calls:${userId}`, "");
     },
     followIncomingCalls: (userId, signal) => followIncomingCallSignals(realtime, userId, signal),
+    notifyCodeCard: (userId) => publishCodeCard(realtime, userId),
+    watchCodeCards: (userId) => watchCodeCards(realtime, userId),
     publishRosterChange: (change) => publishRosterChange(realtime, change),
     ...(realtime && {
       followRosterChanges: (userId, signal) =>

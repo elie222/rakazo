@@ -22,6 +22,7 @@ import {
   SectionHeading,
 } from "@rakazo/ui-web";
 import { Check, Copy, MoreHorizontal, Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
@@ -336,7 +337,16 @@ function ConnectionCard({
  * The pairing string, shown this once with a copy button; it can't be shown again. A copy made
  * here is cleared from the clipboard on Done or when the string goes away.
  */
-function PairingString({ text, onDone }: { text: string; onDone: () => void }) {
+export function PairingString({
+  text,
+  onDone,
+  hint,
+}: {
+  text: string;
+  onDone: () => void;
+  /** Where the string goes; a credential provider's pairing command unless given. */
+  hint?: ReactNode;
+}) {
   const { t } = useLingui();
   const [copied, copy] = useCopyText();
   const wrote = useRef(false);
@@ -354,7 +364,9 @@ function PairingString({ text, onDone }: { text: string; onDone: () => void }) {
       className="flex flex-col gap-2 border-t border-border px-3.5 py-2.5"
     >
       <p className="text-body-sm text-muted-foreground">
-        <Trans>Paste this into your provider's pairing command. It won't be shown again.</Trans>
+        {hint ?? (
+          <Trans>Paste this into your provider's pairing command. It won't be shown again.</Trans>
+        )}
       </p>
       <div className="flex items-start gap-2">
         <code
