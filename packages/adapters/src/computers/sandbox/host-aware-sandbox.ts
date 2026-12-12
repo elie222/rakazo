@@ -8,6 +8,7 @@ import type {
   ControlLeaseRef,
   PortableFile,
   ProcessEvent,
+  SandboxDestroyOptions,
   SandboxProvider,
   ScreenRequest,
   SecretStore,
@@ -360,7 +361,11 @@ export class HostAwareSandbox implements SandboxProvider {
     return this.route(computer).stop(computer, context, options);
   }
 
-  destroy(computer: ComputerRef, context: AdapterContext, options?: { discardUnsaved?: boolean }) {
+  async assertDestroyConnection(computer: ComputerRef, signal: AbortSignal) {
+    await this.route(computer).assertDestroyConnection?.(computer, signal);
+  }
+
+  destroy(computer: ComputerRef, context: AdapterContext, options?: SandboxDestroyOptions) {
     const provider = this.route(computer);
     return options
       ? provider.destroy(computer, context, options)
