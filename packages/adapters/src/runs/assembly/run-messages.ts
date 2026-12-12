@@ -2,6 +2,8 @@ import type { HistoryToolStep, MessageBlock } from "@rakazo/contracts";
 import {
   callIdFromClientNonce,
   isBackgroundRunTrigger,
+  REDACTED_MARKER,
+  redactedRanges,
   redactSecrets,
   splitToolHistory,
 } from "@rakazo/core";
@@ -55,13 +57,39 @@ function redactedArguments(json: string, secrets: string[]): string {
   }
 }
 
+/**
+ * Redacts text blocks as one text, so a secret split across a tool step is hidden in both
+ * blocks. The marker goes where the secret starts and the rest of it is dropped from the next block.
+ */
+function redactAcrossTexts(texts: string[], secrets: string[]): string[] {
+  const joined = texts.join("");
+  const ranges = redactedRanges(joined, secrets);
+  let blockStart = 0;
+  return texts.map((text) => {
+    const start = blockStart;
+    const end = start + text.length;
+    blockStart = end;
+    let output = "";
+    let offset = start;
+    for (const [from, to] of ranges) {
+      if (to <= start || from >= end) continue;
+      output += joined.slice(offset, Math.max(from, start));
+      if (from >= start) output += REDACTED_MARKER;
+      offset = Math.min(to, end);
+    }
+    return output + joined.slice(offset, end);
+  });
+}
+
 export function redactBlocks(blocks: MessageBlock[], secrets: string[]): MessageBlock[] {
+  const texts = redactAcrossTexts(
+    blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])),
+    secrets,
+  );
+  let nextText = 0;
   return blocks.map((block) => {
     if (block.kind === "text") {
-      return {
-        kind: "text" as const,
-        text: redactSecrets(block.text, secrets),
-      };
+      return { kind: "text" as const, text: texts[nextText++] ?? "" };
     }
     if (block.kind === "bot_message_sent" || block.kind === "bot_message_received") {
       return { ...block, text: redactSecrets(block.text, secrets) };

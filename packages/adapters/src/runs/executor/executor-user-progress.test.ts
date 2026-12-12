@@ -3087,6 +3087,28 @@ describe("text written before a step on a live voice call", () => {
     expect(speechFromBlocks(blocks).replace(/\s+/g, " ")).toBe(`${long} ${short}`);
   });
 
+  it("hides a secret split across a step in the reply and in the speech", async () => {
+    const { finalizeRun, append, messages } = await runTurn(
+      "Done.",
+      false,
+      ["The token is hunter", " abcxyz saved."],
+      ["hunter abcxyz"],
+      "fyi",
+      { sourceClientNonce: "call:call-1:abc" },
+    );
+    const blocks = blocksOf(finalizeRun);
+    const where = Object.entries({
+      events: append.mock.calls,
+      messages,
+      blocks,
+      speech: speechFromBlocks(blocks),
+    })
+      .filter(([, value]) => /abcxyz|hunter/.test(JSON.stringify(value)))
+      .map(([name]) => name);
+    expect(where).toEqual([]);
+    expect(speechFromBlocks(blocks).replace(/\s+/g, " ")).toContain("is [redacted] saved.");
+  });
+
   it("leaves the call-end wrap-up run unchanged", async () => {
     const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
       runtimeEvents: events,
