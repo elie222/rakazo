@@ -666,12 +666,13 @@ function skillManageCardLines(
             ? " (replace all matches)"
             : "";
     actions.push(`${readableToolName(action)} ${target}${scope}`.replace(/[\r\n]+/g, " "));
-    if (typeof op.content === "string" && op.content.trim()) {
-      previews.push(`Content for ${target}:\n${preview(op.content)}`);
+    // Only the fields this action saves; the save ignores the rest.
+    const content =
+      action === "write_file" ? op.file_content : action !== "remove_file" ? op.content : undefined;
+    if (typeof content === "string" && content.trim()) {
+      previews.push(`Content for ${target}:\n${preview(content)}`);
     }
-    if (typeof op.file_content === "string" && op.file_content.trim()) {
-      previews.push(`Content for ${target}:\n${preview(op.file_content)}`);
-    }
+    if (action !== "patch") continue;
     if (typeof op.old_string === "string") {
       previews.push(`Old text for ${target}:\n${preview(op.old_string)}`);
     }

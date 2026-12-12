@@ -281,6 +281,7 @@ describe("buildApprovalAskBlock", () => {
             action: "write_file",
             name: "Billing",
             file_path: "references/rates.md",
+            content: "ignored",
             file_content: "c",
           },
         ],
@@ -291,6 +292,7 @@ describe("buildApprovalAskBlock", () => {
     const detail = block.kind === "ask" ? (block.detail ?? "") : "";
     expect(detail).toContain('Old text for "Pricing" file "references/rates.md":\na');
     expect(detail).toContain('Content for "Billing" file "references/rates.md":\nc');
+    expect(detail).not.toContain("ignored");
   });
 
   it("spells out bidi controls in a skill name and its content", () => {
