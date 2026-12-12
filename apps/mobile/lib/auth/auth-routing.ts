@@ -20,6 +20,11 @@ export function replaceWithSignIn(
   router.replace(route);
 }
 
+/** A pairing link asks Settings to close. An editor can veto that dismissal to keep a draft. */
+export function pairingBlockedBySettings(stack: NavigationState) {
+  return stack.routes.some((route) => route.name === "(settings)");
+}
+
 /** Pairing changes the session. Back from a resumed share must land in the new inbox. */
 export function pairedSessionStack(stack: NavigationState, resumeShare: boolean) {
   // Removing a mounted picker cancels the share. Keep its key and let it close itself if expired.

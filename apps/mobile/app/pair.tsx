@@ -9,7 +9,7 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
 import { displaySavedServer } from "../lib/api/endpoint";
 import { errorText } from "../lib/api/user-error";
-import { pairedSessionStack } from "../lib/auth/auth-routing";
+import { pairedSessionStack, pairingBlockedBySettings } from "../lib/auth/auth-routing";
 import { pairWithDesktopServer } from "../lib/auth/phone-pairing";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { hasIncomingShare } from "../lib/composer/incoming-share";
@@ -83,6 +83,12 @@ export default function PairScreen() {
   const connect = useSave({
     save: async (target: { server: string; code: string }) => {
       setError(null);
+      const current = navigation.getState();
+      if (!current) return false;
+      if (pairingBlockedBySettings(current)) {
+        fail(t`Cancel pairing, finish your edits in Settings, then open the pairing link again.`);
+        return false;
+      }
       if (!(await confirmUnsentSendLoss("server-switch"))) {
         return false;
       }
@@ -105,7 +111,6 @@ export default function PairScreen() {
       if (!active.current) return;
       const stack = navigation.getState();
       if (!stack) return;
-      active.current = false;
       navigation.dispatch({
         ...CommonActions.reset(pairedSessionStack(stack, hasIncomingShare())),
         target: stack.key,
