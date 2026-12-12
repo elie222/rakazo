@@ -745,8 +745,40 @@ export async function resolveRunModel(
     userId: string;
     spaceId: string;
     botId?: string;
+    summaryOf?: { runId: string; threadId: string };
   },
 ): Promise<AgentRunRequest["model"]> {
+  const locked = (await readSpacePolicy(deps.prisma, scope.spaceId)).model;
+  if (scope.summaryOf) {
+    const { userId, spaceId, botId } = scope;
+    if (!botId) throw new Error(MISSING_MODEL_RUN_ERROR);
+    const source = await deps.prisma.run.findFirst({
+      where: {
+        userId,
+        spaceId,
+        botId,
+        threadId: scope.summaryOf.threadId,
+        id: scope.summaryOf.runId,
+        status: "completed",
+      },
+      select: { modelPinned: true, modelProvider: true, modelId: true, thinkingLevel: true },
+    });
+    if (!source) throw new Error(MISSING_MODEL_RUN_ERROR);
+    // A pinned event can run on a regular model even when the bot's login is personal.
+    // Resolve the pin strictly in the requester's account. Space policy still takes precedence.
+    if (!locked && source.modelPinned) {
+      if (!source.modelProvider || !source.modelId) throw new Error(MISSING_MODEL_RUN_ERROR);
+      return resolveConnectedRunModel(
+        deps,
+        scope,
+        source.modelProvider,
+        source.modelId,
+        undefined,
+        true,
+        source.thinkingLevel,
+      );
+    }
+  }
   // The bot's model is shared config; the credential that runs it stays the run user's.
   const saved = scope.botId
     ? await deps.prisma.bot.findFirst({
@@ -759,8 +791,6 @@ export async function resolveRunModel(
         },
       })
     : null;
-  // A model the Space locks wins here too, so background work reaches the same provider as turns.
-  const locked = (await readSpacePolicy(deps.prisma, scope.spaceId)).model;
   const override = locked
     ? {
         modelProvider: locked.provider,

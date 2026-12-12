@@ -1459,16 +1459,16 @@ export async function updateScheduleFromTool(
     nextRunAt?.getTime() !== existing.nextRunAt?.getTime();
 
   const expectedPrompt = editsPrompt ? existing.prompt : input.expected?.prompt;
-
-  // The owner is part of the write, so a routine that changed hands since the read is left alone.
-  // A name or prompt edit writes only those fields, so a run claimed meanwhile keeps its advance;
-  // a timing edit applies only if no run advanced the routine since the read.
+  // Recheck the model and triggers together on activation. A rename alone can race a run.
   const patch = {
     where: {
       ...scope,
       userId: existing.userId,
       id: existing.id,
       bot: { archivedAt: null },
+      ...(timingChanged || eventsChanged
+        ? { updatedAt: existing.updatedAt, modelProvider: existing.modelProvider }
+        : {}),
       ...(timingChanged ? { active: existing.active, nextRunAt: existing.nextRunAt } : {}),
       // A watch added since the read keeps its routine alongside the chat; a new interval applies
       // only to the watch it was read with.

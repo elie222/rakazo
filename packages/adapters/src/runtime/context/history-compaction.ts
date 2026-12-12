@@ -211,6 +211,7 @@ export interface CompactHistoryDeps {
     userId: string;
     spaceId: string;
     botId?: string;
+    summaryOf?: { runId: string; threadId: string };
   }) => Promise<AgentRunRequest["model"]>;
 }
 
@@ -410,7 +411,14 @@ export async function compactHistory(
     throw new Error("Approved model summaries require the metered model resolver");
   const model = resolveModel
     ? // Their credentials are only readable as them.
-      await runAsTenant({ spaceId, userId }, () => resolveModel({ userId, spaceId, botId }))
+      await runAsTenant({ spaceId, userId }, () =>
+        resolveModel({
+          userId,
+          spaceId,
+          botId,
+          ...(sourceRunId ? { summaryOf: { runId: sourceRunId, threadId } } : {}),
+        }),
+      )
     : deps.deploymentModelConfigured
       ? {
           // Provider must come from the same resolver as the key, not a hardcoded one.

@@ -743,6 +743,7 @@ describe("compactHistory", () => {
       userId: "user-2",
       spaceId: "workspace-1",
       botId: "bot-1",
+      summaryOf: { threadId: "thread-1", runId: "source" },
     });
     // The rest of the backlog is summarized at the same member's expense.
     expect(harness.jobs.enqueue).toHaveBeenCalledWith(

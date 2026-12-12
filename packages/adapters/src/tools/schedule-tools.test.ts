@@ -2790,6 +2790,38 @@ describe("schedule tools with events", () => {
     },
   );
 
+  it("cannot resume a webhook after the owner changed its model", async () => {
+    const row = {
+      ...deployRoutine,
+      active: false,
+      modelProvider: "fixture",
+      updatedAt: new Date("2026-01-01T00:00:00Z"),
+    };
+    const { updateDeps } = routineUpdateDeps(row);
+    const current = {
+      ...row,
+      modelProvider: "antigravity-cli",
+      updatedAt: new Date("2026-01-02T00:00:00Z"),
+    };
+    Object.assign(updateDeps.prisma.routine, {
+      updateMany: async ({ where }: { where: Partial<typeof row> }) => {
+        if (where.updatedAt && where.updatedAt !== current.updatedAt) return { count: 0 };
+        if (where.modelProvider && where.modelProvider !== current.modelProvider)
+          return { count: 0 };
+        current.active = true;
+        return { count: 1 };
+      },
+    });
+    const result = await updateScheduleFromTool(updateDeps, {
+      ...owner,
+      routineId: row.id,
+      schedule: {},
+      active: true,
+    });
+    expect(current.active).toBe(false);
+    expect(result).toHaveProperty("error");
+  });
+
   it("replaces a routine's events on update and keeps a routine with a trigger", async () => {
     const { updateDeps, updateMany } = routineUpdateDeps(deployRoutine);
     const update = (on: unknown) =>

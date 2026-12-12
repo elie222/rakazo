@@ -122,3 +122,65 @@ it("fails rather than reach another provider when the Space's locked model can't
   };
   await expect(resolveRunModel(deps, { ...owner, botId: "bot-a" })).rejects.toThrow();
 });
+
+it("summarizes a pinned inbound turn on its own model even when the bot uses a personal login", async () => {
+  const { deps } = fixture();
+  const source = {
+    modelProvider: provider,
+    modelId,
+    modelPinned: true,
+    trigger: "webhook",
+    thinkingLevel: null,
+  };
+  const findFirst = vi.fn<() => Promise<typeof source | null>>(async () => source);
+  const personal = {
+    id: "personal",
+    provider: "antigravity-cli",
+    secretId: "personal",
+    userId: member.userId,
+    userPreferences: [],
+  };
+  const load = deps.prisma.secret.findFirst;
+  Object.assign(deps.prisma.secret, {
+    findFirst: (args: { where: { id: string } }) =>
+      args.where.id === personal.id
+        ? {
+            ciphertext: serializeModelSecret({
+              kind: "cli",
+              profileId: "00000000-0000-4000-8000-000000000001",
+              enabledModelIds: ["personal"],
+            }),
+          }
+        : load(args),
+  });
+  Object.assign(deps.prisma.userModelCredential, {
+    findFirst: async ({ where }: { where: { id: string } }) =>
+      where.id === personal.id ? personal : null,
+  });
+  Object.assign(deps, { runtime: { describe: () => ({ capabilities: { scripted: false } }) } });
+  Object.assign(deps.prisma, {
+    run: { findFirst },
+    bot: {
+      findFirst: async () => ({
+        modelProvider: personal.provider,
+        modelId: "personal",
+        modelCredentialId: personal.id,
+      }),
+    },
+  });
+  const scope = { ...member, botId: "bot-a", summaryOf: { threadId: "thread", runId: "run" } };
+  await expect(resolveRunModel(deps, scope)).resolves.toMatchObject({
+    provider,
+    id: modelId,
+    apiKey: "fixture-key-connection-member",
+  });
+  expect(findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { ...member, botId: "bot-a", threadId: "thread", id: "run", status: "completed" },
+    }),
+  );
+  source.modelProvider = "missing";
+  await expect(resolveRunModel(deps, scope)).rejects.toThrow();
+  findFirst.mockResolvedValueOnce(null);
+  await expect(resolveRunModel(deps, scope)).rejects.toThrow();
+});
