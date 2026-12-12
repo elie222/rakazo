@@ -1,4 +1,4 @@
-import { BotSecretName, botSecretSubmissionSchema } from "@rakazo/contracts";
+import { BotSecretName, botInboundUrl, botSecretSubmissionSchema } from "@rakazo/contracts";
 import { createStreamingRedactor, displayName, redactSecrets } from "@rakazo/core";
 import { runCodeKind, runLoginKind, runSecretKind, spaceIsShared } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -12,6 +12,7 @@ import {
 import { providerLoginSaver } from "../../credential-providers/provider-login-save.js";
 import { refreshProviderLogins } from "../../credential-providers/provider-logins-sync.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
+import { loadOwnWebhookKey } from "../../routines/routine-triggers.js";
 import {
   allowPrivateHttpSecretOrigins,
   botSecretToolView,
@@ -126,6 +127,17 @@ export const secretTools: ToolHandlers = {
         allowPrivateEndpoint: deps.mcpAllowPrivateEndpoint === true,
         registerRedactions: (values) => addRunSecrets(ctx, values),
         recordUse: (item, site) => recordVaultUse(ctx, call.name, item, site),
+        ownWebhook: {
+          key: (signal) =>
+            loadOwnWebhookKey(
+              { prisma: deps.prisma, secretStore: deps.secretStore },
+              { spaceId: run.spaceId, userId: run.userId, botId: run.botId },
+              signal,
+            ),
+          url: deps.inboundOrigin
+            ? botInboundUrl(deps.inboundOrigin, run.botId, "webhook")
+            : undefined,
+        },
       });
       return call.finish(result);
     } catch {

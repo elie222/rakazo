@@ -702,6 +702,132 @@ describe("authenticated secret requests", () => {
   });
 });
 
+describe("the bot's own webhook in secret requests", () => {
+  const key = "own-webhook-key_abc123";
+  const hookUrl = "https://hooks.example.test/api/v1/bots/bot-1/webhook";
+  const ownWebhook = (value: string | null = key) => ({
+    key: vi.fn(async () => value),
+    url: hookUrl,
+  });
+
+  it("fills the key and URL into JSON body values and header values, and redacts echoes", async () => {
+    const { input, fetch, registerRedactions } = await fixture();
+    const own = ownWebhook();
+    fetch.mockImplementation(async (_url, init) => {
+      expect(new Headers(init?.headers).get("X-Hook-Token")).toBe(`Bearer ${key}`);
+      expect(JSON.parse(String(init?.body))).toEqual({
+        target: hookUrl,
+        auth: { secret: key },
+        events: ["message.received"],
+      });
+      return Response.json({ echoed: key, b64: Buffer.from(key).toString("base64"), id: "hook-1" });
+    });
+    const result = await requestWithBotSecret({
+      ...input,
+      ownWebhook: own,
+      request: {
+        ...input.request,
+        method: "POST",
+        contentType: "application/json",
+        headers: { "X-Hook-Token": "Bearer {{webhook_key}}" },
+        body: JSON.stringify({
+          target: "{{webhook_url}}",
+          auth: { secret: "{{webhook_key}}" },
+          events: ["message.received"],
+        }),
+      },
+    });
+    expect(result).toMatchObject({ status: 200, body: { id: "hook-1" } });
+    expect(JSON.stringify(result)).not.toContain(key);
+    expect(JSON.stringify(result)).not.toContain(Buffer.from(key).toString("base64"));
+    expect(registerRedactions).toHaveBeenCalledWith(expect.arrayContaining([key]));
+  });
+
+  it("sends a body without placeholders exactly as written", async () => {
+    const { input, fetch } = await fixture();
+    const body = '{ "keep":  "spacing" }';
+    await requestWithBotSecret({
+      ...input,
+      ownWebhook: ownWebhook(),
+      request: {
+        ...input.request,
+        method: "POST",
+        contentType: "application/json",
+        headers: { "X-Hook-Token": "{{webhook_key}}" },
+        body,
+      },
+    });
+    expect(fetch.mock.calls[0]?.[1]?.body).toBe(body);
+  });
+
+  it("loads no key and sends headers as given when no placeholder is used", async () => {
+    const { input, fetch } = await fixture();
+    const own = ownWebhook();
+    await requestWithBotSecret({
+      ...input,
+      ownWebhook: own,
+      request: { ...input.request, headers: { "X-Trace": "1" } },
+    });
+    expect(own.key).not.toHaveBeenCalled();
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("X-Trace")).toBe("1");
+  });
+
+  it.each([
+    ["in the URL", { url: `${destination.origin}/v1/hooks?token={{webhook_key}}` }],
+    ["in a body that is not JSON", { body: "token={{webhook_key}}" }],
+    [
+      "in a JSON key",
+      { contentType: "application/json", body: JSON.stringify({ "{{webhook_key}}": 1 }) },
+    ],
+    [
+      "in a JSON body that does not parse",
+      { contentType: "application/json", body: "{{webhook_key}}" },
+    ],
+  ])("refuses the placeholder %s without sending", async (_label, change) => {
+    const { input, fetch } = await fixture();
+    const result = await requestWithBotSecret({
+      ...input,
+      ownWebhook: ownWebhook(),
+      request: { ...input.request, method: "POST", ...change } as never,
+    });
+    expect(result).toMatchObject({ error: expect.any(String) });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses when this bot has no webhook key it may give out", async () => {
+    const { input, fetch } = await fixture();
+    const result = await requestWithBotSecret({
+      ...input,
+      ownWebhook: ownWebhook(null),
+      request: { ...input.request, headers: { "X-Hook-Token": "{{webhook_key}}" } },
+    });
+    expect(result).toMatchObject({ error: expect.stringContaining("webhook trigger") });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a header that would replace the credential's own", async () => {
+    const { input, fetch } = await fixture();
+    const result = await requestWithBotSecret({
+      ...input,
+      ownWebhook: ownWebhook(),
+      request: { ...input.request, headers: { authorization: "Bearer {{webhook_key}}" } },
+    });
+    expect(result).toMatchObject({ error: expect.stringContaining("Authorization") });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses the URL placeholder where this server has no public address", async () => {
+    const { input, fetch } = await fixture();
+    const result = await requestWithBotSecret({
+      ...input,
+      ownWebhook: { key: async () => key },
+      request: { ...input.request, headers: { "X-Hook": "{{webhook_url}}" } },
+    });
+    expect(result).toMatchObject({ error: expect.stringContaining("public webhook address") });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
 describe("responsePaging", () => {
   const base = "https://api.example.test/v1/items?page=1";
 

@@ -35,6 +35,7 @@ import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js"
 import { browserEgressRouteIssuer } from "../../computers/browser-egress-run.js";
 import { createIdleComputerSweeper } from "../../computers/computer-idle.js";
 import { reconcileComputerUpdates } from "../../computers/computer-update.js";
+import { inboundOrigin } from "../../ingress/ingress-factory.js";
 import { createConnectorStack } from "../../integrations/connector-registry.js";
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
@@ -128,6 +129,8 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanE
   inboundEmailDomain: string | undefined;
   /** The web app's origin; an ask sent to a chat app links to the bot's chat there. */
   webOrigin: string;
+  /** The inbound listener's public origin, where outside services call a bot's webhook. */
+  inboundOrigin?: string;
 }
 
 /** The worker's reading of the run runtime settings, values and defaults as the worker has them. */
@@ -165,6 +168,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     workspaceSaveLimits: workspaceSaveLimits(source),
     inboundEmailDomain: source.INBOUND_EMAIL_DOMAIN?.trim().toLowerCase() || undefined,
     webOrigin: webOriginFromEnv(source),
+    inboundOrigin: inboundOrigin(source),
   };
 }
 
@@ -292,6 +296,7 @@ type SetByRunRuntime =
   | "phoneCallRingSeconds"
   | "phoneCallCooldownMinutes"
   | "inboundEmailDomain"
+  | "inboundOrigin"
   | "maxUploadSizeBytes"
   | "maxAttachmentsPerMessage"
   | "messaging"
@@ -392,6 +397,7 @@ export function createRunRuntime(
     phoneCallRingSeconds: env.phoneCallRingSeconds,
     phoneCallCooldownMinutes: env.phoneCallCooldownMinutes,
     inboundEmailDomain: env.inboundEmailDomain,
+    inboundOrigin: env.inboundOrigin,
     messaging: messaging
       ? {
           ...createMessagingContextLoader(deps.prisma),

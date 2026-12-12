@@ -848,6 +848,17 @@ export const UNCHOSEN_ITEM_ANSWER =
  */
 export const FULL_VAULT_ANSWER = "Credential limit reached";
 
+/**
+ * Stand-ins a bot writes in a `secret_request` to link an outside service to its own webhook: the
+ * server puts in the address and the key, so the key never passes through the model.
+ */
+export const BOT_WEBHOOK_KEY_PLACEHOLDER = "{{webhook_key}}";
+export const BOT_WEBHOOK_URL_PLACEHOLDER = "{{webhook_url}}";
+
+/** Headers the transport or the credential owns. */
+const RESERVED_REQUEST_HEADERS =
+  /^(?:host|content-length|content-type|transfer-encoding|connection|keep-alive|upgrade|te|trailer|cookie|accept-encoding|expect|proxy-.*)$/i;
+
 export const SecretHttpRequest = z
   .object({
     name: BotSecretName,
@@ -857,6 +868,20 @@ export const SecretHttpRequest = z
     contentType: z
       .enum(["application/json", "application/x-www-form-urlencoded", "text/plain"])
       .default("application/json"),
+    /** Extra request headers; the credential's own header is set by the server. */
+    headers: z
+      .record(
+        z
+          .string()
+          .regex(/^[A-Za-z0-9-]{1,100}$/)
+          .refine(
+            (name) => !RESERVED_REQUEST_HEADERS.test(name),
+            "This header is set by the server",
+          ),
+        z.string().max(4_000),
+      )
+      .refine((headers) => Object.keys(headers).length <= 20, "At most 20 headers")
+      .optional(),
   })
   .refine(
     (request) => request.body === undefined || !["GET", "HEAD"].includes(request.method),

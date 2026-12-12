@@ -551,6 +551,46 @@ export async function resolveRoutineEvents(
 const WEBHOOK_KEY_KIND = "webhook";
 
 /**
+ * The bot's webhook key, for one of its runs to hand blindly to a service it links to its own
+ * webhook. Only the owner's runs get it, since deliveries run as the owner, and only while the bot
+ * has an active routine of theirs that a webhook or Git event starts. Null otherwise.
+ */
+export async function loadOwnWebhookKey(
+  deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
+  scope: { spaceId: string; userId: string; botId: string },
+  signal: AbortSignal,
+): Promise<string | null> {
+  const bot = await deps.prisma.bot.findFirst({
+    where: {
+      id: scope.botId,
+      spaceId: scope.spaceId,
+      userId: scope.userId,
+      archivedAt: null,
+      routines: {
+        some: {
+          userId: scope.userId,
+          active: true,
+          OR: [{ webhookEnabled: true }, { githubEnabled: true }],
+        },
+      },
+    },
+    select: { webhookSecretId: true },
+  });
+  if (!bot?.webhookSecretId) return null;
+  const secret = await deps.prisma.secret.findFirst({
+    where: {
+      id: bot.webhookSecretId,
+      kind: WEBHOOK_KEY_KIND,
+      userId: scope.userId,
+      spaceId: scope.spaceId,
+    },
+    select: { id: true, ciphertext: true },
+  });
+  if (!secret) return null;
+  return deps.secretStore.load(secret.ciphertext, { recordId: secret.id, signal });
+}
+
+/**
  * Store a new webhook key for the bot and return it. The key signs both its webhook and its Git
  * deliveries. `replace` rotates an existing key; without it, a bot that already has one keeps it
  * and nothing is returned, so a key in use elsewhere never changes under it. A key stored here
