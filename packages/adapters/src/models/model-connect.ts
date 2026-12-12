@@ -467,8 +467,8 @@ export function modelCredentialDto(
         ? {
             enabledModelIds: [
               ...new Set(
-                [row.defaultModel, ...parsed.enabledModelIds].filter((id): id is string =>
-                  Boolean(id?.trim()),
+                [parsed.profileId ? null : row.defaultModel, ...parsed.enabledModelIds].filter(
+                  (id): id is string => Boolean(id?.trim()),
                 ),
               ),
             ],

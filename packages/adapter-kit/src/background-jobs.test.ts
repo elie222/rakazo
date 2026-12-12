@@ -25,6 +25,17 @@ import {
   teamChatEngageJob,
 } from "./background-jobs.js";
 
+it("keeps single-profile cleanup distinct from account deletion", () => {
+  const name = "cli.profile.cleanup";
+  expect(parseBackgroundJob(name, { deletedUserId: "member" }).payload).toEqual({
+    deletedUserId: "member",
+  });
+  expect(() => parseBackgroundJob(name, { userId: "member" })).toThrow();
+  expect(() =>
+    parseBackgroundJob(name, { deletedUserId: "member", profileId: "invalid" }),
+  ).toThrow();
+});
+
 function handlers(): BackgroundJobHandlers {
   return {
     "run.continue": vi.fn(async () => undefined),

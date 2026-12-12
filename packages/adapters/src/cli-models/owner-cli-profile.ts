@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { existsSync, watch } from "node:fs";
-import { lstat, mkdir, rm } from "node:fs/promises";
+import { lstat, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { privateDirectory } from "./cli-process.js";
 
 const ownerDirectory = (root: string, ownerId: string) =>
   join(root, createHash("sha256").update(ownerId).digest("hex").slice(0, 32));
@@ -32,10 +33,10 @@ export async function checkOwnerProfileRoot(root: string) {
 
 export async function removeOwnerCliAccounts(ownerId: string) {
   const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
-  if (root && ownerId) {
-    await checkOwnerProfileRoot(root);
-    await rm(ownerDirectory(root, ownerId), { recursive: true, force: true });
-  }
+  if (!root || !ownerId)
+    throw new ConnectionSetupError("Mount the personal CLI volume to retire these profiles.");
+  await checkOwnerProfileRoot(root);
+  await rm(ownerDirectory(root, ownerId), { recursive: true, force: true });
 }
 
 export function ownerProfileDirectory(
@@ -73,24 +74,12 @@ export async function ownerCliHome(
   if (process.platform !== "linux" || !isAbsolute(root) || !ownerId || !profileId || !provider) {
     throw new ConnectionSetupError("Personal CLI profiles require a private Linux volume.");
   }
-  const uid = process.getuid?.();
-  async function checkDirectory(path: string) {
-    const info = await lstat(path);
-    if (!info.isDirectory() || info.uid !== uid || (info.mode & 0o077) !== 0) {
-      throw new ConnectionSetupError("The personal CLI volume must be private to the server.");
-    }
-  }
   await checkOwnerProfileRoot(root);
   const owner = ownerDirectory(root, ownerId);
   const home = ownerProfileDirectory(root, provider, ownerId, profileId);
   for (const directory of [owner, home, join(home, "run"), join(home, "tmp")]) {
-    if (create)
-      try {
-        await mkdir(directory, { mode: 0o700 });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      }
-    await checkDirectory(directory);
+    if (!(await privateDirectory(directory, create)))
+      throw new ConnectionSetupError("The personal CLI volume must be private to the server.");
   }
   return home;
 }

@@ -707,7 +707,26 @@ export async function findConnectedModelCredential(
       ? Promise.resolve(replacement.secret)
       : loadModelSecret(prisma, secretStore, actor.userId, credential.secretId, resolution.reads);
   const id = usableModelId(modelId);
-  if (!selected || provider !== OPENAI_COMPATIBLE_PROVIDER_ID || !id) return selected;
+  if (!selected || !id) return selected;
+  if (connectablePersonalCli(provider)?.descriptor.forOwnerHome) {
+    // An owned, explicitly pinned connection already returned above. Shared bots and
+    // routines can use another of this member's profiles that actually offers the model.
+    const offers = (secret: StoredModelSecret | undefined) =>
+      secret?.kind === "cli" && secret.profileId && secret.enabledModelIds?.includes(id);
+    const first = await readSecret(selected);
+    if (offers(first)) return selected;
+    const others = await prisma.userModelCredential.findMany({
+      where: { userId: actor.userId, provider, id: { not: selected.id } },
+      orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+    });
+    for (const other of others)
+      if (offers(await readSecret(other)))
+        return { ...other, defaultModel: null, thinkingLevel: null };
+    // Keep the host-login path separate. An unavailable personal model has no
+    // connection, even when a stale preference still names it.
+    return first?.kind === "cli" && first.profileId ? null : selected;
+  }
+  if (provider !== OPENAI_COMPATIBLE_PROVIDER_ID) return selected;
   if (selected.defaultModel === id) return selected;
   const secret = await readSecret(selected);
   const preferred = {
@@ -1133,7 +1152,7 @@ async function validateSelectedModelChoice(
       }
       const enabled = [
         ...new Set(
-          [credential.defaultModel, ...(secret.enabledModelIds ?? [])]
+          [secret.profileId ? null : credential.defaultModel, ...(secret.enabledModelIds ?? [])]
             .map((id) => usableModelId(id))
             .filter((id): id is string => id !== null),
         ),

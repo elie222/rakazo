@@ -12,7 +12,10 @@ import {
   secretValuesToRedact,
   serializeModelSecret,
 } from "../models/model-secret.js";
-import { validateModelAuthAvailability } from "../models/model-selection.js";
+import {
+  findConnectedModelCredential,
+  validateModelAuthAvailability,
+} from "../models/model-selection.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
 import { ownerCliHome } from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, PERSONAL_CLI_SHARED_REFUSAL } from "./personal-access.js";
@@ -196,6 +199,59 @@ describe("probePersonalCliModels", () => {
 });
 
 describe("CLI stored model connection", () => {
+  it("uses a matching personal catalog for shared bots and routines but respects an owned pin", async () => {
+    const actor = { userId: "member", spaceId: "space" };
+    const provider = ANTIGRAVITY_CLI_PROVIDER_ID;
+    const row = (id: string) => ({
+      id,
+      provider,
+      userId: actor.userId,
+      label: id,
+      secretId: id,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    });
+    const primary = row("primary");
+    const other = row("other");
+    const snapshot = (id: string) =>
+      serializeModelSecret({ kind: "cli", profileId: id, enabledModelIds: [id] });
+    const prisma = {
+      userModelCredential: {
+        findFirst: async ({ where }: { where: { id: string } }) =>
+          where.id === primary.id ? { ...primary, userPreferences: [] } : null,
+        findMany: async () => [primary, other],
+      },
+      userModelPreference: {
+        findMany: async () => [
+          { credential: primary, modelId: "other", thinkingLevel: null, updatedAt: new Date(0) },
+        ],
+      },
+      secret: {
+        findFirst: async ({ where }: { where: { id: string } }) => ({
+          id: where.id,
+          ciphertext: snapshot(where.id),
+        }),
+      },
+    } as unknown as PrismaClient;
+    const resolve = (model: string, preferredCredentialId?: string) =>
+      findConnectedModelCredential(
+        prisma,
+        { load: async (value) => value },
+        actor,
+        provider,
+        model,
+        { preferredCredentialId },
+      );
+    expect((await resolve("other", "foreign"))?.id).toBe(other.id);
+    expect((await resolve("other"))?.id).toBe(other.id);
+    expect((await resolve("other", primary.id))?.id).toBe(primary.id);
+    expect(await resolve("removed")).toBeNull();
+    expect(
+      modelCredentialDto({ ...primary, defaultModel: "other" }, snapshot(primary.id))
+        .enabledModelIds,
+    ).toEqual(["primary"]);
+  });
+
   it("stores no secrets, rejects API keys, and serializes enabled models", () => {
     expect(connectablePersonalCli(ANTIGRAVITY_CLI_PROVIDER_ID)).toBeDefined();
     expect(() =>

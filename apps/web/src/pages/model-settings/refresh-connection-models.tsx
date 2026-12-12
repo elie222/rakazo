@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCredential, SettingsScope } from "@rakazo/contracts";
+import { modelRefreshNotice } from "@rakazo/i18n/model-provider";
 import { Button } from "@rakazo/ui-web";
 import { useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -15,7 +16,7 @@ export function RefreshConnectionModels({
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
-  const [names, setNames] = useState<string[]>([]);
+  const [names, setNames] = useState<string[] | null>(null);
   const refresh = useSave({
     save: (_, rpc) =>
       rpc.models.refreshCliModels({
@@ -31,6 +32,7 @@ export function RefreshConnectionModels({
       queries.models.role.key(),
       queries.models.forRole.key(),
     ],
+    onFailed: () => setNames(null),
     onSaved: (result) => setNames(result.affectedNames),
   });
   return (
@@ -44,11 +46,7 @@ export function RefreshConnectionModels({
       >
         {refresh.pending ? <Trans>Checking…</Trans> : <Trans>Refresh models</Trans>}
       </Button>
-      {names.length ? (
-        <p role="status">
-          <Trans>Choose another model for {names.join(", ")}.</Trans>
-        </p>
-      ) : null}
+      {names && !refresh.pending ? <p role="status">{modelRefreshNotice(names)}</p> : null}
     </>
   );
 }

@@ -5,7 +5,9 @@ import type { TransactionalEmail } from "./notifications.js";
 
 export interface BackgroundJobPayloads {
   "run.continue": { runId: string };
-  "cli.profile.cleanup": { provider: string; userId: string; profileId: string };
+  "cli.profile.cleanup":
+    | { provider: string; userId: string; profileId: string }
+    | { deletedUserId: string };
   "page.revise": { requestId: string };
   /** Removes an installed page app whose token was never used: its install never finished. */
   "page.app-unused": { appId: string };
@@ -262,11 +264,14 @@ const lifecycleEmailPayload = z.object({
 });
 
 const payloadSchemas = {
-  "cli.profile.cleanup": z.object({
-    provider: z.string().min(1),
-    userId: z.string().min(1),
-    profileId: z.string().uuid(),
-  }),
+  "cli.profile.cleanup": z.union([
+    z.object({
+      provider: z.string().min(1),
+      userId: z.string().min(1),
+      profileId: z.string().uuid(),
+    }),
+    z.strictObject({ deletedUserId: z.string().min(1) }),
+  ]),
   "page.revise": z.object({ requestId: z.string().min(1) }),
   "page.app-unused": z.object({ appId: z.string().min(1) }),
   "run.continue": z.object({ runId: z.string().min(1) }),

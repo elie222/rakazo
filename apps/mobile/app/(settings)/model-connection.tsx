@@ -27,7 +27,7 @@ import {
   sanitizeModelConnectionError,
   savedCompatibleModelIds,
 } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { localizeModelEntry, modelRefreshNotice } from "@rakazo/i18n/model-provider";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -411,13 +411,19 @@ export default function ModelConnection() {
       ),
     onSaved: async (result, id) => {
       if (credentialIdRef.current !== id) return;
-      await load();
-      if (credentialIdRef.current !== id) return;
-      publishFeedback("connection", {
-        notice: result.affectedNames.length
-          ? t`Choose another model for ${ph({ names: result.affectedNames.join(", ") })}.`
-          : t`Saved.`,
-      });
+      const notice = modelRefreshNotice(result.affectedNames);
+      const reload = load();
+      const generation = loadGeneration.current;
+      const current = () => credentialIdRef.current === id && generation === loadGeneration.current;
+      try {
+        await reload;
+        if (current()) publishFeedback("connection", { notice });
+      } catch (error) {
+        if (current())
+          publishFeedback("connection", {
+            error: [notice, errorText(error, t`Could not load model settings`)].join(" "),
+          });
+      }
     },
     onFailed: (err) =>
       publishFeedback("connection", { error: errorText(err, t`Could not refresh models`) }),

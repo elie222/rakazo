@@ -248,6 +248,15 @@ export async function resolveMemberMainModel(
   return { ...primary, credential };
 }
 
+export function missingCliConnection(choice: ModelChoice | null, credential: ModelCredential) {
+  return !credential &&
+    choice?.modelProvider &&
+    usableModelId(choice.modelId) &&
+    agentCli(choice.modelProvider)?.forOwnerHome
+    ? "Connect your CLI account before running this bot."
+    : undefined;
+}
+
 /** Select configuration without loading secrets or applying a runtime-specific fallback. */
 export function selectConfiguredModel(input: {
   /** The bot's or the run's own model; null follows the main model. */
@@ -259,14 +268,8 @@ export function selectConfiguredModel(input: {
 }) {
   const { override: bot, overrideCredential, main } = input;
   const hasOverride = Boolean(bot?.modelProvider && usableModelId(bot.modelId));
-  if (
-    hasOverride &&
-    bot?.modelProvider &&
-    agentCli(bot.modelProvider)?.forOwnerHome &&
-    !overrideCredential
-  ) {
-    throw new UnavailableModelForAuthError("Connect your CLI account before running this bot.");
-  }
+  const refusal = missingCliConnection(bot, overrideCredential);
+  if (refusal) throw new UnavailableModelForAuthError(refusal);
   // A model runs on its own connection, or on the deployment's for its funded provider.
   const runnable = (
     provider: string | null | undefined,

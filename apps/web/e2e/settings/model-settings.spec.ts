@@ -909,8 +909,9 @@ test("refresh a personal connection and show the affected assignments", async ({
   );
   await page.route("**/rpc/models/refreshCliModels", (route) => {
     expect(route.request().postDataJSON().json).toMatchObject({ provider, credentialId });
+    const affectedNames = refreshed ? [] : ["Research bot", "Morning report"];
     refreshed = true;
-    return route.fulfill({ json: { json: { affectedNames: ["Research bot", "Morning report"] } } });
+    return route.fulfill({ json: { json: { affectedNames } } });
   });
   await openUserSettings(page, "models");
   await page.getByTestId("model-provider-personal-connection").getByRole("button").click();
@@ -919,4 +920,6 @@ test("refresh a personal connection and show the affected assignments", async ({
   await expect(panel.getByRole("status")).toContainText("Research bot, Morning report");
   await expect(panel.getByText("Updated model", { exact: true }).first()).toBeVisible();
   await captureScreenshot(page, testInfo, "personal-connection-refresh");
+  await panel.getByRole("button", { name: "Refresh models" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Saved.");
 });

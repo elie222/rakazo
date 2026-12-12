@@ -35,7 +35,6 @@ export function accountDeletionHooks(
     beforeDeleteUser: async (userId) => {
       // Calendar cleanup and billing run under the Space claims, before content teardown.
       await deleteAccountContent({ ...spaceDeletion, events: deps.events, billing }, userId);
-      await removeOwnerCliAccounts(userId);
       await removePiUserSessions(dataDir, userId);
       await logged("push token removal failed", pushTokens.remove(userId));
       // Before the rows go with the account, so its phones' cards end too.
@@ -45,6 +44,18 @@ export function accountDeletionHooks(
     },
     // Its memberships went with it, including its seat in an organization it co-owned.
     afterDeleteUser: async (userId) => {
+      if (process.env.RAKAZO_CLI_PROFILE_ROOT) {
+        await logged(
+          "queue personal CLI cleanup",
+          removeOwnerCliAccounts(userId).catch((error) => {
+            getLogger().error("personal CLI profile removal failed", error);
+            return spaceDeletion.jobs.enqueue({
+              name: "cli.profile.cleanup",
+              payload: { deletedUserId: userId },
+            });
+          }),
+        );
+      }
       const organizationIds = seatsAfterDeletion.get(userId) ?? [];
       seatsAfterDeletion.delete(userId);
       for (const organizationId of organizationIds)

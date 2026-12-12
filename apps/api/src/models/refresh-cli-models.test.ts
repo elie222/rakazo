@@ -1,0 +1,97 @@
+import { parseModelSecret, serializeModelSecret } from "@rakazo/adapters";
+import { expect, it, vi } from "vitest";
+import type { RouterDeps } from "../router.js";
+import { refreshCliModels } from "./refresh-cli-models.js";
+
+const probe = async () => ({ models: [{ id: "new", label: "New model" }] });
+
+const actor = {
+  userId: "member",
+  spaceId: "space",
+  email: "member@example.test",
+  isDeploymentOwner: false,
+};
+const input = { provider: "fixture", credentialId: "connection" };
+function fixture(profileId = "original") {
+  const credential = {
+    id: input.credentialId,
+    secretId: "stable",
+    provider: input.provider,
+    userId: actor.userId,
+    updatedAt: new Date(0),
+    createdAt: new Date(0),
+  };
+  const snapshot = (id: string) =>
+    serializeModelSecret({
+      kind: "cli",
+      profileId: id,
+      enabledModelIds: ["retired"],
+      maxTokens: 2048,
+    });
+  const update = vi.fn();
+  const tx = {
+    $executeRaw: vi.fn(),
+    secret: { findFirst: async () => ({ ciphertext: snapshot(profileId) }), update },
+  };
+  const bots = vi.fn(async () => [
+    { name: "Shared", modelId: "retired", modelCredentialId: "foreign" },
+  ]);
+  const prisma = {
+    $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
+    secret: { findFirstOrThrow: async () => ({ ciphertext: snapshot("original") }) },
+    userModelCredential: {
+      findFirst: async ({ where }: { where: { id: string } }) =>
+        where.id === credential.id ? credential : null,
+      findMany: async () => [credential],
+    },
+    userModelPreference: { findMany: async () => [] },
+    bot: { findMany: bots },
+    routine: { findMany: async () => [{ name: "Morning", modelId: "retired" }] },
+    userModelRoleChoice: {
+      findMany: async () => [
+        { role: "main", position: 0, modelId: "retired", credentialId: credential.id },
+      ],
+    },
+    spaceModelRoleChoice: { findMany: async () => [] },
+  };
+  const deps = {
+    prisma,
+    secrets: {
+      load: async (value: string) => value,
+      put: async (ciphertext: string) => ({ ciphertext }),
+    },
+  } as unknown as RouterDeps;
+  return { deps, update, bots };
+}
+
+it("refreshes the same secret without changing preferences or roles and reports shared assignments", async () => {
+  const { deps, update, bots } = fixture();
+  expect(await refreshCliModels(deps, actor, input, undefined, probe)).toEqual({
+    affectedNames: ["Account · main model", "Morning", "Shared"],
+  });
+  const { where, data } = update.mock.calls[0]![0];
+  expect(where).toEqual({ id: "stable" });
+  expect(parseModelSecret(data.ciphertext)).toMatchObject({
+    profileId: "original",
+    enabledModelIds: ["new"],
+    modelLabels: { new: "New model" },
+    maxTokens: 2048,
+  });
+  expect(bots).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        space: { memberships: { some: { userId: actor.userId } } },
+        modelProvider: input.provider,
+        modelId: { notIn: ["new"] },
+        archivedAt: null,
+      },
+    }),
+  );
+});
+it("cannot overwrite a replacement profile during refresh", async () => {
+  const { deps, update } = fixture("replacement");
+  await expect(refreshCliModels(deps, actor, input, undefined, probe)).rejects.toMatchObject({
+    kind: "CONFLICT",
+  });
+  expect(update).not.toHaveBeenCalled();
+});

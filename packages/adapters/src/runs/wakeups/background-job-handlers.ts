@@ -27,7 +27,10 @@ import { enrichLogContext, getLogger } from "@rakazo/logging";
 import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
 import { settleCallRequest } from "../../calls/call-request.js";
-import { removeOwnerCliProfile } from "../../cli-models/personal-cli-connections.js";
+import {
+  removeOwnerCliAccounts,
+  removeOwnerCliProfile,
+} from "../../cli-models/personal-cli-connections.js";
 import type {
   CloudAgentConnection,
   UserCloudAgents,
@@ -205,8 +208,19 @@ export function createBackgroundJobHandlers(deps: {
     )?.computer ?? null;
 
   return {
-    "cli.profile.cleanup": ({ provider, userId, profileId }) =>
-      removeOwnerCliProfile(provider, userId, profileId),
+    "cli.profile.cleanup": async (payload) => {
+      if ("deletedUserId" in payload) {
+        const user = await runAsSystem("check that the CLI owner was deleted", () =>
+          deps.prisma.user.findUnique({
+            where: { id: payload.deletedUserId },
+            select: { id: true },
+          }),
+        );
+        if (!user) await removeOwnerCliAccounts(payload.deletedUserId);
+        return;
+      }
+      await removeOwnerCliProfile(payload.provider, payload.userId, payload.profileId);
+    },
     "page.revise": async ({ requestId }, _execution, attempt) => {
       // The page's Space and the requester's both have to be running.
       const holdRevision = () =>

@@ -89,7 +89,7 @@ import {
   saveConnectionModelSettings,
   throwIfAborted,
 } from "../models/model-credentials.js";
-import { refreshCliModels } from "../models/refresh-cli-models.js";
+import { cliCatalog, refreshCliModels } from "../models/refresh-cli-models.js";
 import type { RouterContext } from "./context.js";
 import { organizationModelConnectionRoutes } from "./organization-model-connections.js";
 
@@ -433,7 +433,7 @@ export function modelsRoutes(ctx: RouterContext) {
         }
       }),
       refreshCliModels: authed.models.refreshCliModels.handler(({ context, input }) =>
-        refreshCliModels(deps, codexCatalog, context.actor, input, context.signal),
+        refreshCliModels(deps, context.actor, input, context.signal),
       ),
       probeCli: authed.models.probeCli.handler(async ({ context, input }) => {
         try {
@@ -501,7 +501,8 @@ export function modelsRoutes(ctx: RouterContext) {
                       signal,
                     );
                     signal.throwIfAborted();
-                    const ids = login.models.map((entry) => entry.id);
+                    const catalog = cliCatalog(login);
+                    const ids = catalog.enabledModelIds;
                     return async () => {
                       login.claim();
                       try {
@@ -531,10 +532,7 @@ export function modelsRoutes(ctx: RouterContext) {
                         const secret = {
                           kind: "cli" as const,
                           profileId: login.profileId,
-                          enabledModelIds: ids,
-                          modelLabels: Object.fromEntries(
-                            login.models.map((model) => [model.id, model.label]),
-                          ),
+                          ...catalog,
                           ...retained.settings,
                         };
                         if (current) {
@@ -569,6 +567,11 @@ export function modelsRoutes(ctx: RouterContext) {
                           },
                           codexCatalog,
                         );
+                        record(input.provider, {
+                          name: "model_connected",
+                          flow: signInFlow("auth-url"),
+                          durationMs: signInDurationMs(startedAt),
+                        });
                         if (retained.oldProfileId)
                           await bestEffort(
                             "remove replaced CLI profile",
