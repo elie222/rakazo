@@ -25,6 +25,7 @@ describe("pinPage realtime signal", () => {
       updatedAt: new Date(0),
     };
     const tx = {
+      $queryRaw: vi.fn(async () => [{ id: "page-1" }]),
       page: {
         findUniqueOrThrow: vi.fn(async () => row),
         updateMany: vi.fn(async () => ({ count: 1 })),

@@ -2,7 +2,7 @@ import type { Actor, SidebarPin, SidebarPinTarget } from "@rakazo/contracts";
 import { PageIconColorSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { isUniqueViolation, signalPage } from "@rakazo/db";
+import { isUniqueViolation, signalPage, signalPageUsers } from "@rakazo/db";
 import { requireSpaceMembership } from "./space-membership.js";
 
 const POSITION_STEP = 1024;
@@ -352,6 +352,8 @@ export async function reorderSidebarPins(
   });
 
   await publishPinsChanged(prisma, events, actor);
+  // Page lists put pinned pages in sidebar order.
+  if (events) await signalPageUsers(events, [actor.userId]);
   return reordered.flatMap((row) => {
     const pin = toSidebarPin(row);
     return pin ? [pin] : [];
