@@ -147,9 +147,13 @@ function validId(value: unknown): value is string {
 
 function decodeCursor(value: string): ListCursor {
   try {
-    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as ListCursor;
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as ListCursor & {
+      pinnedAt?: unknown;
+    };
     const pin = parsed.pin;
     const valid =
+      // compat-shim(after v0.27.0): a v0.27.0 cursor inside the pinned section has no pin to resume from.
+      (parsed.pinnedAt === undefined || parsed.pinnedAt === null) &&
       validId(parsed.id) &&
       !Number.isNaN(Date.parse(parsed.updatedAt)) &&
       (pin === undefined || (Number.isFinite(pin.position) && validId(pin.id)));
