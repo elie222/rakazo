@@ -123,6 +123,7 @@ export function usePaletteActions({
     ...settingsNavItems.map(({ id, label, icon }) => ({
       id: `settings-${id}`,
       label: t`Settings: ${label}`,
+      keywords: id === "computer" && phoneAccess ? [t`Pair phone`, t`Phone access`] : undefined,
       icon,
       onSelect: () => openSettings(id),
     })),

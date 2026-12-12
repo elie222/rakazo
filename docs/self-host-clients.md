@@ -91,8 +91,10 @@ On an always-on computer, you can explicitly turn on **Phone access** in desktop
 
 Once enabled, choose **Pair phone** to generate a single-use QR code and `rakazo://pair` link
 (valid for 5 minutes, hashed at rest, and scoped to your signed-in account). Scan the QR code on
-iOS or Android, or paste the link in **Pair with computer** on the sign-in screen, confirm the
-server address, and connect. You can disconnect individual phones from **Settings → Computers & phones**, or
+iOS or Android, or paste the link in **Pair with computer** on the sign-in screen. If a custom
+server is already selected, tap its address on sign-in to find **Pair with computer** on the
+**Server** screen. Confirm the server address and connect. You can disconnect individual phones
+from **Settings → Computers & phones**, or
 switch **Phone access** back to **Off** to revoke all paired phones and return the stack to
 loopback-only.
 
