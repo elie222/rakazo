@@ -28,6 +28,7 @@ import { deliverFinishedShells } from "../../computers/sandbox/shell-command-str
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
 import { automated } from "../../messaging/automated-messages.prompt.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
+import { withTurnMedia } from "../../models/endpoints/turn-media.js";
 import {
   CUT_REPLY_CONTINUATION_PROMPT,
   cutReplyAtLimitPrompt,
@@ -412,6 +413,19 @@ export class PiAgentRuntime implements AgentRuntime {
             ? `${prompt}\n\nAdditional user context:\n${initialSteering.map(text).join("\n")}`
             : prompt;
         const initialPrompt = promptWithSteering((item) => item.text);
+        const userPrompt = promptWithSteering(
+          (item) =>
+            item.origin === "user"
+              ? steeringText(item)
+              : midTaskMessageFromPrompt(steeringText(item), item.origin),
+          request.promptSpeaker
+            ? speakerText(request.promptSpeaker, request.prompt)
+            : request.prompt,
+        );
+        const media =
+          !restored && request.loadTurnMedia
+            ? withTurnMedia(request.loadTurnMedia, userPrompt, model, request.model.billing)
+            : undefined;
         const systemPrompt =
           restored?.systemPrompt ??
           (request.instructions ||
@@ -542,7 +556,12 @@ export class PiAgentRuntime implements AgentRuntime {
                     target.models,
                     target.model,
                     prepareContext(ctx, target, preparedOptions.maxTokens),
-                    preparedOptions,
+                    media &&
+                      sameModelTarget(target.config, request.model) &&
+                      target.config.baseUrl === request.model.baseUrl &&
+                      mode === "main"
+                      ? media(preparedOptions)
+                      : preparedOptions,
                     (event) => queue.push(event),
                     target.config.callObserver ?? this.modelCallObserver,
                     {
@@ -1344,18 +1363,7 @@ export class PiAgentRuntime implements AgentRuntime {
             }
           } else {
             // Only the person's messages go under their label; anyone else's is framed by origin.
-            await agent.prompt(
-              promptWithSteering(
-                (item) =>
-                  item.origin === "user"
-                    ? steeringText(item)
-                    : midTaskMessageFromPrompt(steeringText(item), item.origin),
-                request.promptSpeaker
-                  ? speakerText(request.promptSpeaker, request.prompt)
-                  : request.prompt,
-              ),
-              images?.length ? images : undefined,
-            );
+            await agent.prompt(userPrompt, images?.length ? images : undefined);
           }
         } finally {
           try {

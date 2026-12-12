@@ -1,5 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PiAgentRuntime } from "./pi-runtime.js";
 
 type WireMessage = { role: string; content: unknown };
@@ -65,7 +65,12 @@ async function wireBody(
   overrides: Partial<AgentRunRequest>,
 ) {
   let body:
-    | { messages: WireMessage[]; system?: unknown; tools?: Array<{ function: { name: string } }> }
+    | {
+        messages: WireMessage[];
+        input?: WireMessage[];
+        system?: unknown;
+        tools?: Array<{ function: { name: string } }>;
+      }
     | undefined;
   const runtime = new PiAgentRuntime({
     modelFetch: async (_input, init) => {
@@ -407,5 +412,90 @@ describe("history on the wire", () => {
     expect(results).toHaveLength(2);
     expect(results[0]).not.toContain("is not available to you now");
     expect(results[1]).toContain("[save_page is not available to you now.]");
+  });
+});
+
+describe("current-turn media on the wire", () => {
+  it("sends audio with the current prompt on a compatible Responses connection", async () => {
+    const loadTurnMedia = vi.fn(async () => [
+      { mimeType: "audio/mpeg", data: new Uint8Array([1, 2, 3]) },
+    ]);
+    const body = await wireBody(
+      { ...compatible, id: "gpt-6.3-astra", apiProtocol: "responses", billing: "custom_endpoint" },
+      () =>
+        new Response(
+          sse([
+            [
+              "response.created",
+              { type: "response.created", response: { id: "resp_fixture", status: "in_progress" } },
+            ],
+            ["response.output_text.delta", { type: "response.output_text.delta", delta: "Ok." }],
+            [
+              "response.completed",
+              {
+                type: "response.completed",
+                response: {
+                  id: "resp_fixture",
+                  status: "completed",
+                  output: [],
+                  usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+                },
+              },
+            ],
+          ]),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+      { history: directChat, prompt: "Listen.", loadTurnMedia, allowSilentEmpty: true },
+    );
+    const input = body.input ?? [];
+    expect(input.at(-1)).toMatchObject({
+      role: "user",
+      content: [
+        { type: "input_text", text: "Listen." },
+        { type: "input_audio", audio_url: "data:audio/mpeg;base64,AQID" },
+      ],
+    });
+    expect(JSON.stringify(input.slice(0, -1))).not.toContain("input_audio");
+    expect(loadTurnMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends inline video and sound to Gemini without creating remote files", async () => {
+    const body = await wireBody(
+      { provider: "google", id: "gemini-2.5-flash", apiKey: "fixture-key", billing: "api_key" },
+      () =>
+        new Response(
+          `data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text: "Ok." }] }, finishReason: "STOP" }] })}\n\n`,
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+      {
+        prompt: "Compare.",
+        loadTurnMedia: async () => [
+          { mimeType: "video/mp4", data: new Uint8Array([4, 5, 6]) },
+          { mimeType: "audio/wav", data: new Uint8Array([7, 8, 9]) },
+        ],
+      },
+    );
+    expect(body).toMatchObject({
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { text: "Compare." },
+            { inlineData: { mimeType: "video/mp4", data: "BAUG" } },
+            { inlineData: { mimeType: "audio/wav", data: "BwgJ" } },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("does not read media for Chat Completions even if the model name matches", async () => {
+    const loadTurnMedia = vi.fn(async () => []);
+    await wireBody(
+      { ...compatible, id: "gpt-6.3-astra", billing: "custom_endpoint" },
+      completionsReply,
+      { loadTurnMedia },
+    );
+    expect(loadTurnMedia).not.toHaveBeenCalled();
   });
 });

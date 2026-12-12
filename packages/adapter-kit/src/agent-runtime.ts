@@ -225,6 +225,10 @@ export interface AgentRunRequest {
     transcript?: string;
   }>;
   currentTurnImages?: AgentInputImage[];
+  /** Read original attachments only for a model that accepts their media types. */
+  loadTurnMedia?: (
+    mimeTypes: readonly string[],
+  ) => Promise<Array<{ mimeType: string; data: Uint8Array }>>;
   /** A confirmed image belongs to this run, including a resumed waiting-input reply. */
   currentRunRequiresImageInput?: boolean;
   /** Server verified legacy attachment bytes remain available to file tools. */

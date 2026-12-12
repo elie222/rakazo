@@ -188,6 +188,41 @@ function threadFileMetadata(
   };
 }
 
+/** Only the sending turn can offer these bytes. Never resolve paths on the computer. */
+export function turnMediaLoader(
+  deps: { prisma: PrismaClient; artifacts?: ArtifactStore; maxUploadSizeBytes?: number },
+  blocks: MessageBlock[] | undefined,
+  context: AdapterContext,
+) {
+  const store = deps.artifacts;
+  const files = attachmentBlocks(blocks).filter(
+    (block) =>
+      block.kind === "file" &&
+      (block.mimeType.startsWith("audio/") || block.mimeType.startsWith("video/")),
+  );
+  if (!store?.getBounded || !files.length) return undefined;
+  return async (mimeTypes: readonly string[]) => {
+    const selected = files.filter((file) => mimeTypes.includes(file.mimeType));
+    if (!selected.length || !store.getBounded) return [];
+    context.signal.throwIfAborted();
+    const rows = await attachedArtifacts(deps.prisma, selected, context);
+    // One normal upload's worth of data across the entire request, before base64 expansion.
+    let remaining = Math.min(deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_BYTES);
+    const media = [];
+    for (const file of selected) {
+      const row = rows.get(file.artifactId);
+      if (!row || row.mimeType !== file.mimeType || row.size <= 0 || row.size > remaining)
+        return [];
+      context.signal.throwIfAborted();
+      const data = await store.getBounded(row.storageKey, context, row.size);
+      if (data.byteLength !== row.size) return [];
+      remaining -= data.byteLength;
+      media.push({ mimeType: row.mimeType, data });
+    }
+    return media;
+  };
+}
+
 /** Resolve current attachments without reading their bytes or waking a computer. */
 export async function listCurrentTurnFiles(
   deps: { prisma: PrismaClient; maxUploadSizeBytes?: number },

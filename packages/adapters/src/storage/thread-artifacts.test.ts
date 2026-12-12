@@ -15,6 +15,7 @@ import {
   materializeCurrentTurnFiles,
   materializeEarlierFiles,
   materializeRecentThreadFiles,
+  turnMediaLoader,
 } from "./thread-artifacts.js";
 import {
   currentTurnFilesInstruction,
@@ -22,6 +23,49 @@ import {
 } from "./thread-artifacts.prompt.js";
 
 describe("current-turn thread files", () => {
+  it("reads only matching originals in this space, bounded by the stored size and the turn limit", async () => {
+    const audio = {
+      kind: "file",
+      name: "note.mp3",
+      artifactId: "a",
+      mimeType: "audio/mpeg",
+      size: 1,
+    } as const;
+    const video = { ...audio, name: "clip.mp4", artifactId: "b", mimeType: "video/mp4" };
+    const findMany = vi.fn().mockResolvedValue([
+      { id: "a", storageKey: "original", size: 3, mimeType: audio.mimeType },
+      { id: "b", storageKey: "clip", size: 2, mimeType: video.mimeType },
+    ]);
+    const data = new Uint8Array([1, 2, 3]);
+    const getBounded = vi.fn().mockResolvedValue(data);
+    const context = {
+      spaceId: "space",
+      userId: "user",
+      operationId: "op",
+      traceId: "trace",
+      signal: new AbortController().signal,
+    };
+    const load = turnMediaLoader(
+      {
+        prisma: { artifact: { findMany } } as unknown as PrismaClient,
+        artifacts: { getBounded } as unknown as ArtifactStore,
+        maxUploadSizeBytes: 4,
+      },
+      [audio, video],
+      context,
+    );
+    expect(findMany).not.toHaveBeenCalled();
+    expect(await load?.([audio.mimeType])).toEqual([{ mimeType: audio.mimeType, data }]);
+    expect(findMany).toHaveBeenCalledWith({ where: { spaceId: "space", id: { in: ["a"] } } });
+    expect(getBounded).toHaveBeenCalledWith("original", context, 3);
+    expect(await load?.([audio.mimeType, video.mimeType])).toEqual([]);
+    expect(getBounded).not.toHaveBeenCalledWith("clip", context, expect.anything());
+    findMany.mockResolvedValue([{ id: "a", storageKey: "wrong", size: 3, mimeType: "text/plain" }]);
+    getBounded.mockClear();
+    expect(await load?.([audio.mimeType])).toEqual([]);
+    expect(getBounded).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["reports\\draft.pdf", undefined, "draft.pdf"],
     ["reports/nested\\draft.pdf", undefined, "draft.pdf"],
