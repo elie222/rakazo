@@ -4,10 +4,10 @@ import type { LocalSignup } from "../this-computer/local-signup.js";
 import { applyLocalSignup } from "../this-computer/local-signup.js";
 import { serverHeadersFor } from "./setup-config.js";
 
-// Legacy installations may have several origins in Electron's default session.
 // Electron only retains one listener per session.
 type Owner = { setup: DesktopSetup; signup: LocalSignup; names: Set<string> };
-const owners = new WeakMap<Session, Map<number, Owner>>();
+type HeaderState = { windows: Map<number, Owner>; names: Set<string>; installed: boolean };
+const sessions = new WeakMap<Session, HeaderState>();
 export function installServerHeaders(
   value: Session,
   setup: DesktopSetup | null,
@@ -16,24 +16,26 @@ export function installServerHeaders(
 ) {
   if (!setup) return;
   const names = new Set(Object.keys(setup.headers ?? {}).map((name) => name.toLowerCase()));
-  const windows = owners.get(value) ?? new Map<number, Owner>();
-  owners.set(value, windows);
-  windows.set(appContentsId, { setup, signup, names });
-  if (signup || names.size) refreshHeaders(value, windows);
+  const state = sessions.get(value) ?? {
+    windows: new Map<number, Owner>(),
+    names: new Set<string>(),
+    installed: false,
+  };
+  sessions.set(value, state);
+  state.windows.set(appContentsId, { setup, signup, names });
+  // A native redirect may finish after the source closes. Retain only header
+  // names for stripping, never the closed window's credential values.
+  for (const name of names) state.names.add(name);
+  if (!state.installed && (signup || names.size)) {
+    installFilter(value, state);
+    state.installed = true;
+  }
   return () => {
-    windows.delete(appContentsId);
-    if (signup || names.size) refreshHeaders(value, windows);
+    state.windows.delete(appContentsId);
   };
 }
 
-function refreshHeaders(value: Session, windows: Map<number, Owner>) {
-  const active = [...windows.values()].filter(({ signup, names }) => signup || names.size);
-  if (active.length === 0) {
-    value.webRequest.onBeforeSendHeaders(null);
-    return;
-  }
-  const configs = active.map((owner) => owner.setup);
-  const allNames = new Set(active.flatMap(({ names }) => [...names]));
+function installFilter(value: Session, { windows, names: allNames }: HeaderState) {
   value.webRequest.onBeforeSendHeaders((details, callback) => {
     const requestHeaders = { ...details.requestHeaders };
     const owner = windows.get(details.webContentsId ?? -1);
@@ -41,9 +43,10 @@ function refreshHeaders(value: Session, windows: Map<number, Owner>) {
       (details.webContentsId === -1 || details.webContentsId === undefined) && !details.frame;
     // Two servers can use the same proxy header name. A redirected native
     // request may retain only a value configured for this exact destination.
-    const allowed = nativeRequest
-      ? configs.flatMap((config) => Object.entries(serverHeadersFor(details.url, config)))
-      : [];
+    const active = nativeRequest ? [...windows.values()] : [];
+    const allowed = active.flatMap(({ setup }) =>
+      Object.entries(serverHeadersFor(details.url, setup)),
+    );
     // Redirects keep their originating window. Only its overrides can be
     // inherited, so another window's overrides cannot erase browser defaults.
     const names = owner?.names ?? allNames;

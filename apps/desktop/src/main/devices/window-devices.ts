@@ -7,7 +7,7 @@ import { createUserDeviceAccess } from "./user-device.js";
 
 /** Focus decides who may start work. Each connection lives until its window closes. */
 export function createWindowDevices(
-  deps: Omit<Parameters<typeof createUserDeviceAccess>[0], "serverHeaders" | "fetch" | "isActive">,
+  deps: Omit<Parameters<typeof createUserDeviceAccess>[0], "serverHeaders" | "fetch">,
 ) {
   const connections = new Map<BrowserWindow, UserDeviceAccess>();
   return {
@@ -17,14 +17,19 @@ export function createWindowDevices(
       const existing = connections.get(win);
       if (existing) {
         // Sign-in may have finished while another server was selected.
-        void bestEffort("pair this window after sign-in", existing.pair());
+        if (desktop.userDevices !== existing)
+          void bestEffort("pair this window after sign-in", existing.pair());
         return existing;
       }
       const setup = desktop.currentSetup;
       const session = win.webContents.session;
       const access = createUserDeviceAccess({
         ...deps,
-        isActive: () => !desktop.quitting && desktop.mainWindow === win && !win.isDestroyed(),
+        isActive: () =>
+          !desktop.quitting &&
+          desktop.mainWindow === win &&
+          !win.isDestroyed() &&
+          (deps.isActive?.() ?? true),
         serverHeaders: (url) => serverHeadersFor(url, setup),
         fetch: (url, init) => session.fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
       });

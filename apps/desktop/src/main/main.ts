@@ -150,6 +150,7 @@ import {
   managedWindowOpen,
   notificationTarget,
   openServerUrls,
+  restoreServerWindow,
   selectServerWindow,
 } from "./windows/server-windows.js";
 import { registerWindowControls } from "./windows/window-controls.js";
@@ -444,6 +445,10 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
 let windowDevices: ReturnType<typeof createWindowDevices> | undefined;
 let refreshTray: (() => void) | undefined;
 function syncHostComputerAccess() {
+  if (isSetupSaveInProgress()) {
+    desktop.hostComputer?.pause();
+    return;
+  }
   const local =
     desktop.currentSetup?.mode === "new" &&
     desktop.mainWindow !== null &&
@@ -477,16 +482,9 @@ function abandonPendingAppSwitch(
   previousSetup: DesktopSetup | null,
   previousUrl: string | null,
 ): "restored" | "kept" {
-  const previous = desktop.replacedAppWindow;
-  desktop.replacedAppWindow = null;
-  if (previous !== null && !previous.isDestroyed()) {
-    const failed = desktop.mainWindow;
-    if (failed !== null && !failed.isDestroyed() && failed !== previous) failed.destroy();
-    desktop.mainWindow = previous;
-    desktop.currentSetup = previousSetup;
-    desktop.currentTargetUrl = previousUrl;
-    activateDesktopMonitoring(previousUrl ?? undefined, previous.webContents.session);
-    syncHostComputerAccess();
+  const previous = restoreServerWindow(previousSetup, previousUrl);
+  if (previous) {
+    activateDesktopMonitoring(desktop.currentTargetUrl ?? undefined, previous.webContents.session);
     abandonAppAppearance(previous.webContents);
     // If setup was already closed (e.g. during a slow write), make the restored
     // session visible — otherwise macOS can be left with no shown window.
@@ -663,6 +661,7 @@ app.whenReady().then(async () => {
       },
     });
   windowDevices = createWindowDevices({
+    isActive: () => !isSetupSaveInProgress(),
     userDataDir,
     cipher: deviceTokenCipher(),
     device: async () => ({

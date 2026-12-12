@@ -9,6 +9,7 @@ import {
   matchingServerWindow,
   notificationTarget,
   openServerUrls,
+  restoreServerWindow,
   selectServerWindow,
   warmWindows,
   windowForServer,
@@ -106,6 +107,25 @@ it("targets the original setup window after another server takes focus", () => {
   expect(owner.isDestroyed()).toBe(true);
   expect(other.isDestroyed()).toBe(false);
   expect(desktop.mainWindow).toBe(replacement);
+});
+
+it("discards an unsaved destination when the source closed and another server survives", () => {
+  const { open } = fixture();
+  const survivor = open("https://one.example", false);
+  const source = open("https://two.example", true);
+  const previousSetup = desktop.currentSetup;
+  const previousUrl = desktop.currentTargetUrl;
+  const unsaved = { destroy: vi.fn(), isDestroyed: () => false };
+  desktop.replacedAppWindow = source;
+  desktop.mainWindow = unsaved as unknown as BrowserWindow;
+  desktop.currentTargetUrl = "https://three.example";
+  desktop.currentSetup = { mode: "existing", serverUrl: desktop.currentTargetUrl };
+  source.destroy();
+  expect(restoreServerWindow(previousSetup, previousUrl)).toBe(survivor);
+  expect(unsaved.destroy).toHaveBeenCalledOnce();
+  expect(desktop.mainWindow).toBe(survivor);
+  expect(desktop.currentTargetUrl).toBe("https://one.example");
+  expect(desktop.savedServers.map((server) => server.serverUrl)).toEqual(["https://two.example"]);
 });
 
 it("keeps servers independent across focus, replacement and close", () => {

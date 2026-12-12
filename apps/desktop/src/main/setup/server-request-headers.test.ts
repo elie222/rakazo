@@ -71,7 +71,8 @@ describe("server header hook", () => {
     expect(send(7, setup.serverUrl)).toEqual({});
     expect(send(8, other.serverUrl)).toEqual(other.headers);
     closeSecond?.();
-    expect(register).toHaveBeenLastCalledWith(null);
+    expect(send(-1, "https://redirect.example", "other")).toEqual({});
+    expect(send(-1, setup.serverUrl, "fake-secret")).toEqual({});
   });
 
   it("scopes each request and redirected request to the exact origin and app", () => {

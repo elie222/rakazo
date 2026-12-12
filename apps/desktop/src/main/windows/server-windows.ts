@@ -78,6 +78,31 @@ export function commitServerWindow(
   }
 }
 
+/** Roll back to a surviving server if the user closed the source during persistence. */
+export function restoreServerWindow(
+  previousSetup: DesktopSetup | null,
+  previousUrl: string | null,
+) {
+  const previous = desktop.replacedAppWindow;
+  desktop.replacedAppWindow = null;
+  const failed = desktop.mainWindow;
+  const survivors = [...windows.keys()].filter((win) => win !== failed && !win.isDestroyed());
+  const restore =
+    previous && !previous.isDestroyed()
+      ? previous
+      : (survivors.find((win) => win.isFocused()) ?? survivors.at(-1));
+  if (!restore) return null;
+  if (failed && failed !== restore && !failed.isDestroyed()) failed.destroy();
+  desktop.currentSetup = previousSetup;
+  desktop.currentTargetUrl = previousUrl;
+  if (restore === previous) desktop.mainWindow = previous;
+  else {
+    desktop.mainWindow = null;
+    selectServerWindow(restore);
+  }
+  return restore;
+}
+
 /** Keep global actions bound to the focused server, falling back to the last one used. */
 export function selectServerWindow(owner?: BrowserWindow) {
   const live = [...windows.keys()].filter((win) => !win.isDestroyed());

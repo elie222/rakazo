@@ -4,7 +4,7 @@ import type { PageAppShell } from "../page-apps/app/page-app-shell.js";
 /**
  * The window whose own page may call a channel. Its main frame only, and for an app window
  * only while that frame shows the server the window was opened for. `appOrBackground`
- * accepts any committed server window for per-window tray data. `appOrReplaced` also
+ * accepts any committed server window for per-window data and continuing sign-ins. `appOrReplaced` also
  * takes the window a server switch is replacing: only for a channel whose handler acts on
  * the window that sent the call and on nothing else.
  */
@@ -122,8 +122,8 @@ export const ipcChannels = {
   "desktop.server.saved": appPage<NonNullable<Desktop["server"]["saved"]>>([]),
   "desktop.server.openWindow": appPage<NonNullable<Desktop["server"]["openWindow"]>>(undefined),
   "desktop.server.switch": appPage<NonNullable<Desktop["server"]["switch"]>>(undefined),
-  "desktop.sso.cancel": appPage<Desktop["sso"]["cancel"]>(undefined),
-  "desktop.sso.open": appPage<Desktop["sso"]["open"]>(REJECTS),
+  "desktop.sso.cancel": backgroundPage<Desktop["sso"]["cancel"]>(undefined),
+  "desktop.sso.open": backgroundPage<Desktop["sso"]["open"]>(REJECTS),
   "desktop.sso.prepare": appPage<Desktop["sso"]["prepare"]>(REJECTS),
   "desktop.speech.abort": appPage<Desktop["speech"]["abort"]>(undefined),
   "desktop.speech.start": appPage<Desktop["speech"]["start"]>(false),

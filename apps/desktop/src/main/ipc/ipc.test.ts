@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -6,6 +7,7 @@ import type { BrowserWindow, WebContents } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appWindowTargets, desktop } from "../desktop-state.js";
 import { reportDesktopError } from "../system/monitoring.js";
+import { commitServerWindow } from "../windows/server-windows.js";
 import type { IpcCaller } from "./ipc.js";
 import { handleIpc, sentFrom } from "./ipc.js";
 import type { IpcChannel, IpcChannelName } from "./ipc-channels.js";
@@ -123,6 +125,28 @@ describe("sentFrom", () => {
     expect(sentFrom("setup", setup.event)).toBe(true);
     expect(sentFrom("app", setup.event)).toBe(false);
     expect(sentFrom("setup", app.event)).toBe(false);
+  });
+
+  it("allows a committed background page to continue only its prepared sign-in", () => {
+    const { app } = open();
+    const events = Object.assign(new EventEmitter(), app.win);
+    desktop.mainWindow = events as unknown as BrowserWindow;
+    appWindowTargets.set(desktop.mainWindow, APP_URL);
+    commitServerWindow(
+      false,
+      () => {},
+      () => {},
+    );
+    desktop.mainWindow = fakeWindow("https://next.example.com").win;
+    try {
+      expect(sentFrom(ipcChannels["desktop.sso.prepare"].from, app.event)).toBe(false);
+      expect(sentFrom(ipcChannels["desktop.sso.open"].from, app.event)).toBe(true);
+      expect(sentFrom(ipcChannels["desktop.sso.cancel"].from, app.event)).toBe(true);
+      app.frame.url = "https://other.example.com";
+      expect(sentFrom(ipcChannels["desktop.sso.open"].from, app.event)).toBe(false);
+    } finally {
+      events.emit("closed");
+    }
   });
 
   it("refuses other windows, subframes and missing frames", () => {

@@ -90,7 +90,7 @@ import {
 export const PROBE_TIMEOUT_MS = 8_000;
 /** The server or the network refused the page; the setup window says so and the server logs its side. */
 export class ServerUnavailable extends Error {}
-const bundledRendererInstallations = new Set<string>();
+const bundledRendererInstallations = new Map<string, string>();
 const WARM_WINDOW_TTL_MS = warmWindowTtlMs(process.env.RAKAZO_WARM_WINDOW_TTL_MS);
 /** Test hook: how long a loaded page may take to mount the app before the server is rejected. */
 const appMountTimeout = Number(process.env.RAKAZO_APP_MOUNT_TIMEOUT_MS);
@@ -219,18 +219,16 @@ export async function resolveSessionForTarget(targetUrl: string) {
   if (existsSync(isolatedPartitionFlag(partition))) {
     return { partition, value: session.fromPartition(partition) };
   }
-  // Cookies ignore ports. Keep the running legacy profile on its original server
-  // and remember the other server's own partition even after either window closes.
+  // Domain cookies and packaged protocol handlers belong to the whole session.
+  // Reserve the legacy profile for one server, including while a switch is pending.
   const target = new URL(targetUrl);
-  const sharesCookies = openServerUrls().some((url) => {
-    const other = new URL(url);
-    return (
-      other.origin !== target.origin &&
-      other.hostname === target.hostname &&
-      windowForServer(url)?.webContents.session === session.defaultSession
-    );
-  });
-  if (sharesCookies) {
+  const overlay = bundledRendererInstallations.get(`default:${target.protocol}`);
+  const legacyInUse = openServerUrls().some(
+    (url) =>
+      new URL(url).origin !== target.origin &&
+      windowForServer(url)?.webContents.session === session.defaultSession,
+  );
+  if (legacyInUse || (overlay && overlay !== target.origin)) {
     await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
     return { partition, value: session.fromPartition(partition) };
   }
@@ -962,7 +960,7 @@ export async function installBundledRenderer(
     }
     return forward();
   });
-  bundledRendererInstallations.add(installationKey);
+  bundledRendererInstallations.set(installationKey, webUrl.origin);
   markOnce("rk:main:bundled-renderer-ready");
 }
 function oauthPopupWindowOptions(partition: string | null) {

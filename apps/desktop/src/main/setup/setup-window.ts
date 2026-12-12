@@ -317,6 +317,8 @@ export function registerSetupIpc({
       if (submitted && desktop.setupWindow === submitted) destroySetupWindow();
     };
     setupSaveInProgress = true;
+    // The selected window can lag behind focus while the switch owns desktop state.
+    syncHostComputerAccess();
     desktop.setupError = null;
     const previousSetup = desktop.currentSetup;
     const previousUrl = desktop.currentTargetUrl;
@@ -378,7 +380,6 @@ export function registerSetupIpc({
       const opened = await appOpener.open(openSetup.serverUrl, alongside ? "alongside" : "switch");
       if (!opened) {
         desktop.currentSetup = previousSetup;
-        syncHostComputerAccess();
         // The opener reports why through showSetupWindow; hand it to the page as this answer.
         const detail = desktop.setupError;
         desktop.setupError = null;
@@ -442,6 +443,7 @@ export function registerSetupIpc({
       // Focus events are deferred during the save, including when setup stays open on failure.
       if (desktop.setupWindow === null) onAppReadyCallback?.();
       else reconcileServerWindows();
+      syncHostComputerAccess();
     }
   }
 
