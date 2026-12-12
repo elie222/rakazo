@@ -41,6 +41,15 @@ it("shows all of a text file that fits, however many bytes its characters take",
   expect(await computePreview("text/markdown", file)).toEqual({ kind: "markdown", text });
 });
 
+it("leaves out an emoji the limit would split", async () => {
+  const start = "a".repeat(99_999);
+  const { file } = fileOf(`${start}😀`, MIB);
+  expect(await computePreview("text/markdown", file)).toEqual({
+    kind: "markdown",
+    text: `${start}\n…`,
+  });
+});
+
 it("previews a whole HTML page, but does not load one too large to show", async () => {
   const page = fileOf("a".repeat(10 * MIB), 10 * MIB);
   expect(await computePreview("text/html", page.file)).toMatchObject({ kind: "html" });
