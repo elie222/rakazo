@@ -14,6 +14,7 @@ import {
 } from "@rakazo/contracts";
 import {
   analyticsVisitorIdFromHeaders,
+  ClientError,
   displayName,
   emailAllowed,
   isMessagingEmail,
@@ -28,10 +29,8 @@ import type { PrismaClient, SecurityEventType } from "@rakazo/db";
 import {
   bootstrapUserSpace,
   clearAccountIdentity,
-  OwnedOrganizationHasMembersError,
   recordSecurityEvent,
   runAsSystem,
-  SpaceDeletionInProgressError,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
@@ -530,10 +529,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           try {
             await env.beforeDeleteUser?.(user.id);
           } catch (error) {
-            if (
-              error instanceof SpaceDeletionInProgressError ||
-              error instanceof OwnedOrganizationHasMembersError
-            )
+            if (error instanceof ClientError && error.kind === "CONFLICT")
               throw new APIError("CONFLICT", { message: error.message });
             throw error;
           }

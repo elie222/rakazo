@@ -74,7 +74,11 @@ export function createComputerAccessHandler(deps: {
     if (requesting || deps.isSwitching()) return false;
     requesting = true;
     try {
-      if (!(await desktop.localStack.matchesDesiredStack()) || !canGrant(event)) return false;
+      if (
+        !(await desktop.localStack.matchesDesiredStack({ forComputerAccess: true })) ||
+        !canGrant(event)
+      )
+        return false;
       if (desktop.hostComputer.isEnabled()) {
         await deps.persistHostChoice();
         return granted(event);

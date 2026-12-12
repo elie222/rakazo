@@ -7,6 +7,7 @@ import type {
   SandboxProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
+import { createAdapterContext } from "@rakazo/adapter-kit";
 import type { MessagingDelivery, MessagingInstallations, TeamChat } from "@rakazo/adapters";
 import {
   applyMessagingOutboundStatus,
@@ -168,6 +169,19 @@ export async function startMessagingRuntime({
         jobs,
         fetchThreadHistory: createMessagingTeamChatHistory(messaging),
         storeAttachment: stores.teamChat,
+        transcribe: inboundDeps.transcribe,
+        readAttachmentBytes: async ({ spaceId, userId, botId, artifactId, signal }) => {
+          const row = await prisma.artifact.findFirst({
+            where: { id: artifactId, spaceId, botId },
+            select: { storageKey: true },
+          });
+          return row
+            ? artifacts.get(row.storageKey, {
+                ...createAdapterContext({ spaceId, userId }, botId, `artifact-get:${artifactId}`),
+                ...(signal ? { signal } : {}),
+              })
+            : null;
+        },
         providerId: "slack",
         botId,
         workspaceId: installation?.workspaceId,

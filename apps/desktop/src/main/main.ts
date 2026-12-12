@@ -199,7 +199,7 @@ if (passkeyRpIds.length > 0) app.configureWebAuthn({ platformPasskeys: true });
 async function saveHostChoice(computerHost: "docker" | "this-mac") {
   const origin = new URL(desktop.localStack.webUrl()).origin;
   const token = await readStackToken(stackDir(app.getPath("userData")));
-  if (!token || !(await desktop.localStack.matchesDesiredStack()))
+  if (!token || !(await desktop.localStack.matchesDesiredStack({ forComputerAccess: true })))
     throw new Error(t("Local server is unavailable"));
   await saveLocalComputerHost({ origin, token }, computerHost, (input, init) =>
     net.fetch(input instanceof URL ? input.href : input, {

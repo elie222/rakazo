@@ -183,6 +183,8 @@ export const HI_MESSAGES: Record<string, string> = {
     "Rakazo सेवाएँ शुरू नहीं हुईं। नीचे दिया आउटपुट देखें, फिर से कोशिश करें।",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "स्टैक शुरू हो गया, लेकिन वेब ऐप ने जवाब नहीं दिया। फिर से कोशिश करें और नीचे दिया आउटपुट देखें।",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "जाँचें कि डेस्कटॉप ऐप के लोकल स्टैक की .env फ़ाइल पढ़ी जा सकती है और उसका आकार 4 MiB से ज़्यादा नहीं है। फिर से कोशिश करें।",
   "Could not prepare the local stack. Retry.": "लोकल स्टैक तैयार नहीं हो सका। फिर से कोशिश करें।",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "लोकल स्टैक रोका नहीं जा सका। देखें कि Docker चल रहा है, फिर से कोशिश करें।",

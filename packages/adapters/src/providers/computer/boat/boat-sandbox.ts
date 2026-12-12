@@ -20,6 +20,7 @@ import type {
   PageBrowserResult,
   PortableFile,
   ProcessEvent,
+  SandboxDestroyOptions,
   SandboxProvider,
   ScreenRequest,
   ScreenSession,
@@ -64,7 +65,11 @@ import {
   abortedCommandEvents,
   timedOutCommandEvents,
 } from "../../../computers/sandbox/sandbox-command-events.js";
-import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
+import {
+  isSandboxGoneError,
+  isSandboxNotFoundError,
+  SandboxConnectionRequiredError,
+} from "../../../computers/sandbox/sandbox-errors.js";
 import {
   shellExportScript,
   sourceEnvironmentCommand,
@@ -826,15 +831,36 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     }
   }
 
-  async destroy(computer: ComputerRef, _context: AdapterContext): Promise<void> {
+  async assertDestroyConnection(computer: ComputerRef, signal: AbortSignal): Promise<void> {
+    const result = await this.client
+      .get({ sandboxId: this.id(computer) }, { signal })
+      .catch((error: unknown) => {
+        // An expired workspace may still have a provider record. Strict deletion checks again.
+        if (isSandboxNotFoundError(error)) return null;
+        if (error instanceof BoatApiError && [401, 403].includes(error.response.status))
+          throw new SandboxConnectionRequiredError();
+        throw error;
+      });
+    const access = result?.sandbox?.access;
+    if (access === "use" || access === "view") throw new SandboxConnectionRequiredError();
+  }
+
+  async destroy(
+    computer: ComputerRef,
+    context: AdapterContext,
+    options?: SandboxDestroyOptions,
+  ): Promise<void> {
     const id = this.id(computer);
     try {
-      await this.client.deleteSandbox(id);
+      await this.client.deleteSandbox(
+        id,
+        options?.requireRemoval ? { signal: context.signal } : undefined,
+      );
     } catch (error) {
-      // Another API key created this sandbox, so this key can never delete it. Retrying cannot
-      // help, so the computer is removed here and the sandbox is left to its creator.
       if (!(error instanceof BoatApiError && error.code === "api_key_action_forbidden"))
         throw error;
+      if (options?.requireRemoval) throw new SandboxConnectionRequiredError();
+      // Reset can replace the computer and leave the sandbox to the key that created it.
       getLogger().warn("sandbox.destroy", { provider: "boat", outcome: "not_owned" });
     } finally {
       this.forget(id);

@@ -188,6 +188,8 @@ export const UK_MESSAGES: Record<string, string> = {
     "Служби Rakazo не запустилися. Перегляньте вивід нижче й повторіть.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Стек запустився, але вебзастосунок не відповів. Повторіть і перегляньте вивід нижче.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Перевірте, чи можна прочитати файл .env локального стека настільної програми та чи не перевищує його розмір 4 МіБ. Потім повторіть спробу.",
   "Could not prepare the local stack. Retry.": "Не вдалося підготувати локальний стек. Повторіть.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Не вдалося зупинити локальний стек. Перевірте, що Docker працює, і спробуйте ще раз.",

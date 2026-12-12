@@ -194,6 +194,8 @@ export const AR_MESSAGES: Record<string, string> = {
     "لم تبدأ خدمات Rakazo. راجع المخرجات أدناه، ثم أعد المحاولة.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "بدأ المكدس لكن تطبيق الويب لم يستجب. أعد المحاولة وراجع المخرجات أدناه.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "تأكد من إمكانية قراءة ملف ‎.env‎ للمكدس المحلي لتطبيق سطح المكتب ومن أن حجمه لا يتجاوز 4 MiB، ثم أعد المحاولة.",
   "Could not prepare the local stack. Retry.": "تعذّر تجهيز المكدس المحلي. أعد المحاولة.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "تعذّر إيقاف المكدس المحلي. تأكد من أن Docker قيد التشغيل، ثم حاول مرة أخرى.",
