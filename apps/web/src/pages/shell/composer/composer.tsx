@@ -269,10 +269,10 @@ const ComposerBody = memo(function Composer({
       // and send; an armed reply or an open page is context and still sends.
       const reviewFirst =
         startedWithDraft || compositionRef.current.text.trim().length > 0 || hasExtras;
-      if (!appendDictation(text) || reviewFirst) return;
-      const clientNonce = newClientId();
-      retryNonce.current = clientNonce;
+      if (!appendDictation(text)) return;
       queuedDictation.current = editRevision.current;
+      if (reviewFirst) return;
+      retryNonce.current = newClientId();
       setDictationSendDue(editRevision.current);
     },
   });
@@ -337,7 +337,7 @@ const ComposerBody = memo(function Composer({
   // send waits one render for the state appendDictation just queued.
   // The due send holds the edit revision the dictation left.
   const [dictationSendDue, setDictationSendDue] = useState<number | null>(null);
-  // The same due revision for send(), which reads it after its own await.
+  // A failed send can recover both automatic and review-only dictation.
   const queuedDictation = useRef<number | null>(null);
   // A dictation that finishes while an earlier send is in flight waits for it;
   // any edit in the meantime cancels the automatic send. It runs after the

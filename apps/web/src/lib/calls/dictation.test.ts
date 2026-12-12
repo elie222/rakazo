@@ -1878,51 +1878,55 @@ describe("Dictation web speech", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
-  it("submits retained speech when the microphone fails after fallback", async () => {
-    type ResultEvent = {
-      resultIndex: number;
-      results: ArrayLike<ArrayLike<{ transcript: string }>>;
-    };
-    const instances: FakeRecognition[] = [];
-    class FakeRecognition {
-      continuous = false;
-      interimResults = false;
-      lang = "";
-      onresult: ((event: ResultEvent) => void) | null = null;
-      onerror: ((event: { error?: string }) => void) | null = null;
-      onend: (() => void) | null = null;
-      start = vi.fn();
-      stop = vi.fn();
-      abort = vi.fn();
-      constructor() {
-        instances.push(this);
+  it.each(["Error", "NotAllowedError"])(
+    "submits retained speech on microphone fallback failure (%s)",
+    async (name) => {
+      type ResultEvent = {
+        resultIndex: number;
+        results: ArrayLike<ArrayLike<{ transcript: string }>>;
+      };
+      const instances: FakeRecognition[] = [];
+      class FakeRecognition {
+        continuous = false;
+        interimResults = false;
+        lang = "";
+        onresult: ((event: ResultEvent) => void) | null = null;
+        onerror: ((event: { error?: string }) => void) | null = null;
+        onend: (() => void) | null = null;
+        start = vi.fn();
+        stop = vi.fn();
+        abort = vi.fn();
+        constructor() {
+          instances.push(this);
+        }
       }
-    }
-    vi.stubGlobal("window", { SpeechRecognition: FakeRecognition });
-    vi.stubGlobal("navigator", {
-      mediaDevices: {
-        getUserMedia: vi.fn(async () => {
-          throw new Error("Microphone denied");
-        }),
-      },
-      language: "en-US",
-    });
+      vi.stubGlobal("window", { SpeechRecognition: FakeRecognition });
+      vi.stubGlobal("navigator", {
+        mediaDevices: {
+          getUserMedia: vi.fn(async () => {
+            throw Object.assign(new Error("Microphone denied"), { name });
+          }),
+        },
+        language: "en-US",
+      });
 
-    const onFinal = vi.fn();
-    const dictation = new Dictation();
-    await dictation.listen({ mode: "endpoint", transcribe: true, onFinal });
-    const rec = instances[0];
-    rec?.onresult?.({
-      resultIndex: 0,
-      results: [[{ transcript: "call me later" }]],
-    });
-    rec?.onerror?.({ error: "service-not-allowed" });
+      const onFinal = vi.fn();
+      const dictation = new Dictation();
+      await dictation.listen({ mode: "endpoint", transcribe: true, onFinal });
+      const rec = instances[0];
+      rec?.onresult?.({
+        resultIndex: 0,
+        results: [[{ transcript: "call me later" }]],
+      });
+      rec?.onerror?.({ error: "service-not-allowed" });
 
-    await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("call me later"));
-    expect(onFinal).toHaveBeenCalledOnce();
-    expect(dictation.state.status).toBe("idle");
-    expect(dictation.state.error).toBeUndefined();
-  });
+      await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("call me later"));
+      expect(onFinal).toHaveBeenCalledOnce();
+      expect(dictation.state.status).toBe("idle");
+      if (name === "NotAllowedError") expect(dictation.state.permissionDenied).toBe(true);
+      else expect(dictation.state.error).toBeUndefined();
+    },
+  );
 
   it("submits retained speech when transcription fails after fallback", async () => {
     type ResultEvent = {

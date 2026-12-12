@@ -99,9 +99,15 @@ describe("Speaker", () => {
     const second = speaker.queue("How are you?");
     await vi.waitFor(() => expect(spoken).toHaveLength(1));
     expect(spoken[0]).toMatchObject({ voice, lang: "en-US", text: "Hello there." });
-    spoken[0]?.onend?.(new Event("end") as SpeechSynthesisEvent);
-    await first;
-    await vi.waitFor(() => expect(spoken).toHaveLength(2));
+    speechRate.set(1.5);
+    try {
+      spoken[0]?.onend?.(new Event("end") as SpeechSynthesisEvent);
+      await first;
+      await vi.waitFor(() => expect(spoken).toHaveLength(2));
+      expect(spoken[1]?.rate).toBe(1.5);
+    } finally {
+      speechRate.set(1);
+    }
     const third = speaker.queue("Still here?");
     speaker.stop();
     await Promise.all([second, third]);

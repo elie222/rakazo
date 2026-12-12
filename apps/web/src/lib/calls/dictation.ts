@@ -212,6 +212,10 @@ export class Dictation {
   }
 
   stop(reason: "submit" | "cancel" | "replace" = "cancel") {
+    this.endSession(reason, IDLE);
+  }
+
+  private endSession(reason: "submit" | "cancel" | "replace", next: DictationSnapshot) {
     this.token += 1;
     this.transcribeAbort?.abort();
     this.transcribeAbort = null;
@@ -248,7 +252,7 @@ export class Dictation {
     this.endpointArmed = false;
     this.onFinal = null;
     this.mode = null;
-    if (this.snapshot.status !== "idle" || this.snapshot.error) this.set(IDLE);
+    if (this.snapshot.status !== "idle" || this.snapshot.error || next.error) this.set(next);
   }
 
   async listen(opts: {
@@ -455,13 +459,16 @@ export class Dictation {
   }
 
   private permissionDenied() {
-    this.set({
+    const prefix = normalizedTranscript(this.snapshot.transcript);
+    const onFinal = this.onFinal;
+    this.endSession("cancel", {
       ...IDLE,
       permissionDenied: true,
       error: desktopBridge()?.speech
         ? t`Allow Rakazo to use Speech Recognition and the microphone in System Settings.`
         : t`Allow microphone access in your device or browser settings.`,
     });
+    if (prefix) onFinal?.(prefix);
   }
 
   private async listenRecorder(

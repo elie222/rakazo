@@ -7,6 +7,7 @@ import {
 import {
   approvalCardExpires,
   BACKGROUND_HELPER_TRIGGER,
+  canRingUserFromTrigger,
   isBackgroundRunTrigger,
   isOwnerStartedRun,
   PERSON_RUN_TRIGGERS,
@@ -361,7 +362,7 @@ export function selectBuiltinToolsForRun(options: {
         !options.groupId &&
         !options.voiceCall &&
         !options.messagingChannelRun &&
-        !isBackgroundRunTrigger(options.trigger)) ||
+        canRingUserFromTrigger(options.trigger)) ||
         tool.name !== "call_user") &&
       (options.placeCallsEnabled || tool.name !== "place_call") &&
       (options.readPhoneCallsEnabled || tool.name !== "read_phone_call") &&

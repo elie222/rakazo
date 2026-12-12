@@ -5165,6 +5165,7 @@ describe("call_user availability", () => {
     expect(offered({ groupId: "group-1" })).toBe(false);
     expect(offered({ messagingChannelRun: true })).toBe(false);
     expect(offered({ trigger: "tickets" })).toBe(false);
+    expect(offered({ trigger: "webhook" })).toBe(false);
     expect(offered({ voiceCall: true })).toBe(false);
   });
 });

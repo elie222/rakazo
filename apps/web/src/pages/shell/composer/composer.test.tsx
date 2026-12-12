@@ -2033,39 +2033,44 @@ it("sends a dictation that finishes while an earlier send is in flight", async (
   }
 });
 
-it("keeps a dictation queued behind a send that fails with that send's words", async () => {
-  let finish!: Deferred<boolean>;
-  const onSend = vi.fn((_text: string) => {
-    finish = deferred();
-    return finish.promise;
-  });
-  let onFinal!: (text: string) => void;
-  const listen = vi.spyOn(dictation, "listen").mockImplementation(async (options) => {
-    onFinal = options.onFinal;
-  });
-  try {
-    const textarea = renderComposer(onSend, { phoneCallsEnabled: true });
-    const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
-    act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
-    act(() => onFinal("please book the flight"));
-    await act(async () => {});
-    rerenderComposer({ sending: true });
-    act(() => onFinal("and a hotel"));
-    await act(async () => {});
-    expect(onSend).toHaveBeenCalledTimes(1);
-    // The first send fails; the dictation queued behind it must not go out alone.
-    await act(async () => finish.resolve(false));
-    rerenderComposer({ sending: false });
-    await act(async () => {});
-    expect(onSend).toHaveBeenCalledTimes(1);
-    expect(textarea.value).toBe("please book the flight and a hotel");
-    expect(localStorage.getItem("rakazo.composerDraft.bot:bot-1")).toBe(
-      "please book the flight and a hotel",
-    );
-  } finally {
-    listen.mockRestore();
-  }
-});
+it.each([true, false])(
+  "recovers dictation behind a failed send (started with draft: %s)",
+  async (startedWithDraft) => {
+    let finish!: Deferred<boolean>;
+    const onSend = vi.fn((_text: string) => {
+      finish = deferred();
+      return finish.promise;
+    });
+    let onFinal!: (text: string) => void;
+    const listen = vi.spyOn(dictation, "listen").mockImplementation(async (options) => {
+      onFinal = options.onFinal;
+    });
+    try {
+      const textarea = renderComposer(onSend, { phoneCallsEnabled: true });
+      if (startedWithDraft) type(textarea, "please book the flight");
+      const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
+      act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+      if (startedWithDraft) pressEnter(textarea);
+      else act(() => onFinal("please book the flight"));
+      await act(async () => {});
+      rerenderComposer({ sending: true });
+      act(() => onFinal("and a hotel"));
+      await act(async () => {});
+      expect(onSend).toHaveBeenCalledTimes(1);
+      // The first send fails; the dictation queued behind it must not go out alone.
+      await act(async () => finish.resolve(false));
+      rerenderComposer({ sending: false });
+      await act(async () => {});
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(textarea.value).toBe("please book the flight and a hotel");
+      expect(localStorage.getItem("rakazo.composerDraft.bot:bot-1")).toBe(
+        "please book the flight and a hotel",
+      );
+    } finally {
+      listen.mockRestore();
+    }
+  },
+);
 
 it("keeps a newer draft typed after returning to the chat when the queued send fails", async () => {
   let finish!: Deferred<boolean>;
