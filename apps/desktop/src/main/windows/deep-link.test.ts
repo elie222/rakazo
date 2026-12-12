@@ -4,8 +4,10 @@ import type { BrowserWindow } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   extractDeepLinkFromArgv,
+  extractSsoLinkFromArgv,
   navigateWindowToDeepLink,
   parseDeepLink,
+  parseSsoLink,
   resolveDeepLinkTarget,
 } from "./deep-link.js";
 
@@ -86,6 +88,80 @@ describe("extractDeepLinkFromArgv", () => {
     expect(
       extractDeepLinkFromArgv(["Rakazo.exe", "--headless", "rakazo://billing", "https://x.test"]),
     ).toBeNull();
+  });
+});
+
+describe("parseSsoLink", () => {
+  it("reads the attempt, the page to open, the provider's refusal and the one-time code", () => {
+    expect(
+      parseSsoLink(
+        "rakazo://sso?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example%2Fapp&code=code_1",
+      ),
+    ).toEqual({
+      nonce: "6f1c",
+      returnTo: "https://rakazo.example/app",
+      error: null,
+      code: "code_1",
+    });
+    expect(
+      parseSsoLink(
+        "RAKAZO://SSO?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example%2Fsign-in&error=access_denied",
+      ),
+    ).toEqual({
+      nonce: "6f1c",
+      returnTo: "https://rakazo.example/sign-in",
+      error: "access_denied",
+      code: null,
+    });
+    // A code the server would not have issued is dropped, so the page lands without a session.
+    expect(
+      parseSsoLink(
+        "rakazo://sso?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example&code=has%20spaces",
+      ),
+    ).toMatchObject({ code: null });
+  });
+
+  it.each([
+    ["empty string", ""],
+    ["a bot deep link", "rakazo://app/bot-1"],
+    ["no nonce", "rakazo://sso?returnTo=https%3A%2F%2Frakazo.example"],
+    ["no page to open", "rakazo://sso?nonce=6f1c"],
+    [
+      "a nonce with other characters",
+      "rakazo://sso?nonce=6f%2Fc&returnTo=https%3A%2F%2Frakazo.example",
+    ],
+    ["a path under sso", "rakazo://sso/done?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example"],
+    ["a port", "rakazo://sso:8443?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example"],
+    ["credentials", "rakazo://u:p@sso?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example"],
+    ["leading whitespace", " rakazo://sso?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example"],
+  ])("rejects %s", (_label, input) => {
+    expect(parseSsoLink(input)).toBeNull();
+  });
+
+  it("is not a bot deep link", () => {
+    expect(
+      parseDeepLink("rakazo://sso?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example"),
+    ).toBeNull();
+  });
+});
+
+describe("extractSsoLinkFromArgv", () => {
+  it("picks the last valid sign-in return and ignores flags and bot links", () => {
+    expect(
+      extractSsoLinkFromArgv([
+        "Rakazo.exe",
+        "--flag=rakazo://sso?nonce=ignored&returnTo=https%3A%2F%2Frakazo.example",
+        "rakazo://app/bot-1",
+        "rakazo://sso?nonce=first&returnTo=https%3A%2F%2Frakazo.example",
+        "rakazo://sso?nonce=&returnTo=https%3A%2F%2Frakazo.example",
+      ]),
+    ).toEqual({
+      nonce: "first",
+      returnTo: "https://rakazo.example",
+      error: null,
+      code: null,
+    });
+    expect(extractSsoLinkFromArgv(["Rakazo.exe", "rakazo://app/bot-1"])).toBeNull();
   });
 });
 

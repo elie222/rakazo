@@ -19,19 +19,32 @@ vi.mock("../inbox/saved-chats", () => ({ liveSavedChatsScope: async () => ({}) }
 
 type JumpTarget = { botId?: string; groupId?: string; messageId: string };
 
-function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId" | "groupId") {
+function mountJumpProbe(
+  latest: MobileSnapshot | null,
+  page: unknown,
+  targetKey: "botId" | "groupId",
+  options: {
+    rpcImpl?: (method: string, input?: unknown) => Promise<unknown>;
+    savedFallback?: MobileSnapshot | null;
+  } = {},
+) {
   vi.mocked(rpc).mockImplementation(
-    async (method) => (method === "threads/get" ? structuredClone(latest) : page) as never,
+    (options.rpcImpl ??
+      (async (method: string) =>
+        method === "threads/get" ? structuredClone(latest) : page)) as never,
   );
   const probe = {
     jump: undefined as unknown as (target: JumpTarget) => Promise<void>,
     snapshot: null as MobileSnapshot | null,
+    showingSaved: false,
+    pinned: null as PinnedThreadWindow | null,
     expandedPeerMarkers: new Set<string>() as ReadonlySet<string>,
     anchor: new ThreadJumpAnchor(),
   };
 
   function Probe() {
     const [snap, setSnap] = useState<MobileSnapshot | null>(latest);
+    const [showingSaved, setShowingSaved] = useState(false);
     const [expandedPeerMarkers, setExpandedPeerMarkers] = useState<ReadonlySet<string>>(
       () => new Set(),
     );
@@ -42,6 +55,11 @@ function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId
     const pinnedAroundRef = useRef<PinnedThreadWindow | null>(null);
     const jumpScrollTarget = useRef<string | null>(null);
     const snapRef = useRef<MobileSnapshot | null>(latest);
+    const commitSnap = (next: MobileSnapshot | null) => {
+      snapRef.current = next;
+      const visible = withLiveStreamingProgress(next, false);
+      setSnap((previous) => reconcileVisibleThreadSnapshot(previous, visible));
+    };
     const jump = {
       pinnedAroundRef,
       jumpScrollTarget,
@@ -52,12 +70,7 @@ function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId
       snapRef,
       setThreadScrollState,
       // As the screen commits: an equal snapshot keeps the one already on screen.
-      commitSnap: (next: MobileSnapshot | null) => {
-        snapRef.current = next;
-        const visible = withLiveStreamingProgress(next, false);
-        setSnap((previous) => reconcileVisibleThreadSnapshot(previous, visible));
-      },
-      historyEpoch: useRef(0),
+      commitSnap,
       jumpGeneration: useRef(0),
       activeBotId: useRef(targetKey === "botId" ? "target-1" : undefined),
       activeGroupId: useRef(targetKey === "groupId" ? "target-1" : undefined),
@@ -65,10 +78,17 @@ function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId
       pinnedScrollMetrics: useRef({ offset: 0, viewport: 0, content: 0 }),
       snapshotOrigin: useRef(null),
       setExpandedPeerMarkers,
-      setShowingSaved: vi.fn(),
+      setShowingSaved,
+      showSavedFallback: () => {
+        if (!options.savedFallback || snapRef.current) return;
+        commitSnap(options.savedFallback);
+        setShowingSaved(true);
+      },
     };
     probe.jump = (target) => applyThreadMessageJump(jump, target);
     probe.snapshot = snap;
+    probe.showingSaved = showingSaved;
+    probe.pinned = pinnedAroundRef.current;
     probe.expandedPeerMarkers = expandedPeerMarkers;
     return (
       <div
@@ -133,6 +153,109 @@ describe("mobile search jump", () => {
       }
     },
   );
+
+  it.each(["botId", "groupId"] as const)(
+    "falls back to the live %s chat when the requested message no longer exists",
+    async (targetKey) => {
+      const latest: MobileSnapshot = {
+        threadId: "thread-1",
+        cursor: 1,
+        olderCursor: null,
+        run: null,
+        messages: [{ id: "latest", seq: 1, role: "user", blocks: [{ kind: "text", text: "Hi" }] }],
+      };
+      const page = { threadId: latest.threadId, olderCursor: null, messages: latest.messages };
+      const { probe, container, unmount } = mountJumpProbe(latest, page, targetKey);
+      try {
+        await act(() => probe.jump({ [targetKey]: "target-1", messageId: "deleted" }));
+        expect(probe.snapshot).toEqual(latest);
+        expect(probe.anchor.holds()).toBe(false);
+        expect(container.querySelector('[data-list="live"]')).not.toBeNull();
+      } finally {
+        unmount();
+      }
+    },
+  );
+
+  it("commits the live snapshot when threads/get succeeds but threads/messages fails", async () => {
+    const latest: MobileSnapshot = {
+      threadId: "thread-1",
+      cursor: 1,
+      olderCursor: null,
+      run: null,
+      messages: [{ id: "latest", seq: 1, role: "bot", blocks: [{ kind: "text", text: "Hi" }] }],
+    };
+    const { probe, container, unmount } = mountJumpProbe(null, null, "botId", {
+      rpcImpl: async (method) => {
+        if (method === "threads/get") return structuredClone(latest);
+        throw new Error("around lookup failed");
+      },
+    });
+    try {
+      probe.anchor.begin("msg-1");
+      await act(async () => {
+        await expect(probe.jump({ botId: "target-1", messageId: "msg-1" })).rejects.toThrow(
+          "around lookup failed",
+        );
+      });
+      expect(probe.snapshot).toEqual(latest);
+      expect(probe.showingSaved).toBe(false);
+      expect(probe.anchor.holds()).toBe(false);
+      expect(container.querySelector('[data-list="live"]')).not.toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
+  it("falls back to the saved snapshot when a newly opened notification jump fails offline", async () => {
+    const saved: MobileSnapshot = {
+      threadId: "thread-1",
+      cursor: 1,
+      olderCursor: null,
+      run: null,
+      messages: [{ id: "cached", seq: 1, role: "bot", blocks: [{ kind: "text", text: "Cached" }] }],
+    };
+    const { probe, container, unmount } = mountJumpProbe(null, null, "botId", {
+      rpcImpl: async () => {
+        throw new Error("offline");
+      },
+      savedFallback: saved,
+    });
+    try {
+      probe.anchor.begin("msg-1");
+      await act(async () => {
+        await expect(probe.jump({ botId: "target-1", messageId: "msg-1" })).rejects.toThrow(
+          "offline",
+        );
+      });
+      expect(probe.snapshot).toEqual(saved);
+      expect(probe.showingSaved).toBe(true);
+      expect(probe.anchor.holds()).toBe(false);
+      expect(container.querySelector('[data-list="live"]')).not.toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
+  it("gives each re-jump to the same message a distinct jumpId", async () => {
+    const latest: MobileSnapshot = {
+      threadId: "thread-1",
+      cursor: 1,
+      olderCursor: null,
+      run: null,
+      messages: [{ id: "msg-1", seq: 1, role: "bot", blocks: [{ kind: "text", text: "Hi" }] }],
+    };
+    const page = { threadId: latest.threadId, olderCursor: null, messages: latest.messages };
+    const { probe, unmount } = mountJumpProbe(latest, page, "botId");
+    try {
+      await act(() => probe.jump({ botId: "target-1", messageId: "msg-1" }));
+      const firstJumpId = probe.pinned?.jumpId;
+      await act(() => probe.jump({ botId: "target-1", messageId: "msg-1" }));
+      expect(probe.pinned?.jumpId).toBeGreaterThan(firstJumpId ?? 0);
+    } finally {
+      unmount();
+    }
+  });
 
   it("expands the peer marker a jumped-to reply folds under", async () => {
     const latest: MobileSnapshot = {

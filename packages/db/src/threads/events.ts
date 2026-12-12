@@ -185,6 +185,7 @@ export interface ClearThreadResult {
 
 export interface FinalizeRunResult {
   continuationRunId: string | null;
+  messageId?: string;
 }
 
 interface FinalizeRunBase {
@@ -835,7 +836,10 @@ export async function finalizeRun(
     "bot.id": input.botId,
   });
   void captureRunAnalytics(prisma, analytics, input.runId, `run.${input.outcome}`);
-  return { continuationRunId: committed.continuationRunId };
+  return {
+    continuationRunId: committed.continuationRunId,
+    ...(committed.messageId ? { messageId: committed.messageId } : {}),
+  };
 }
 
 /** Stamps one turn-level wall-clock duration on the final tool block. */
@@ -868,6 +872,7 @@ async function finalizeRunOnce(
   seq: number;
   continuationRunId: string | null;
   firstResponse: boolean;
+  messageId?: string;
 } | null> {
   await loadSpaceContentKeys(prisma, input.spaceId);
   const routineItems = await prepareRoutineItemCommit(
@@ -953,6 +958,7 @@ async function finalizeRunOnce(
       input.outcome === "completed" && input.transcript
         ? { steps: steps?.steps ?? [], transcript: input.transcript }
         : steps;
+    let messageId: string | undefined;
     if (replyBlocks.length > 0) {
       const message = await createThreadMessageInTransaction(tx, {
         threadId: input.threadId,
@@ -965,6 +971,7 @@ async function finalizeRunOnce(
           ? { markUnread: input.markUnread }
           : { clientNonce: partialReplyClientNonce(input.runId) }),
       });
+      messageId = message.id;
       const response = await appendEventInTransaction(tx, {
         spaceId: input.spaceId,
         threadId: input.threadId,
@@ -1009,7 +1016,13 @@ async function finalizeRunOnce(
     }
     const continuationRunId = await createPendingSteeringRun(tx, input);
     await tx.bot.update({ where: { id: input.botId }, data: { updatedAt: now } });
-    return { threadId: lastEvent.threadId, seq: lastEvent.seq, continuationRunId, firstResponse };
+    return {
+      threadId: lastEvent.threadId,
+      seq: lastEvent.seq,
+      continuationRunId,
+      firstResponse,
+      messageId,
+    };
   }, FINALIZE_TRANSACTION_OPTIONS);
 }
 

@@ -378,18 +378,16 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     await expect(main.getByTestId("model-role-row-1")).toContainText(LOCAL_MODEL_ID);
     const fallback = main.getByTestId("model-role-row-2");
     await expect(fallback).toContainText(SECOND_MODEL_ID);
-    await expect(fallback.getByText("Thinking: High", { exact: true })).toBeVisible();
-    await fallback.getByRole("button", { name: / options$/ }).click();
-    await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("menuitem", { name: "Thinking", exact: true })).toBeFocused();
-    await page.keyboard.press("ArrowRight");
+    const thinkingButton = fallback.getByRole("button", { name: /^Thinking: High \(/ });
+    await expect(thinkingButton).toHaveText("High");
+    await thinkingButton.click();
     const high = page.getByRole("menuitemradio", { name: "High", exact: true });
     await expect(high).toBeVisible();
     await expect(high).toBeChecked();
     await captureScreenshot(page, testInfo, "model-role-fallback-thinking");
 
     await page.getByRole("menuitemradio", { name: "Low", exact: true }).click();
-    await expect(fallback.getByText("Thinking: Low", { exact: true })).toBeVisible();
+    await expect(fallback.getByRole("button", { name: /^Thinking: Low \(/ })).toHaveText("Low");
     await expect
       .poll(async () => (await rpc<ModelRoleSettings>(page, "models/role", role)).backups)
       .toMatchObject([{ modelId: SECOND_MODEL_ID, thinkingLevel: "low" }]);
