@@ -241,11 +241,18 @@ your traffic.
 ### Model credential reads
 
 The API and worker emit `model.credential.read` when they load stored model credentials.
-Successful reads use info, failed reads use warn. These lines go to the log sink only.
-Restrict access to the sink and keep the record identifiers private. The read purpose and
-outcome describe secret storage access. A successful read says nothing about provider
-acceptance or charges. A connection can serve many requests, and some reads only check
-settings.
+Successful reads use `info` and failed reads use `warn`. Set `LOG_LEVEL=info` (the default)
+or `debug` on both services for the alerts below. At `warn`, the logger drops successful
+reads before they reach the sink. At `error` or `off`, it drops both outcomes.
+
+These events go only to the log sink. Restrict access and keep record identifiers private.
+The read purpose and outcome describe secret storage access. A successful read says nothing
+about provider acceptance or charges. A connection can serve many requests, and some reads
+only check settings.
+
+Pickers can show saved settings without opening the key. After restoring a backup
+or changing `ENCRYPTION_KEY`, verify that a model request succeeds. A listed connection
+alone does not confirm that the service can decrypt it.
 
 Configure alerts in your sink for an unusual number of distinct records per account or
 a burst of failed reads. Start with your deployment's normal volume. Existing connections

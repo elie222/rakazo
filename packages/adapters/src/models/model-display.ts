@@ -2,7 +2,7 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { ModelCredentialSchema, ModelSettingsSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { readJsonColumn } from "@rakazo/db";
+import { Prisma, readJsonColumn } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import * as z from "zod";
 import { credentialDigest } from "../secrets/credential-digest.js";
@@ -73,7 +73,7 @@ export function modelDisplay(
   });
 }
 
-type DisplayRow = { id: string; ciphertext: string; modelDisplay: unknown };
+type DisplayRow = { id: string; ciphertext: string; modelDisplay: Prisma.JsonValue };
 
 function readModelDisplay(row: DisplayRow) {
   if (!row.modelDisplay || !isSealedSecret(row.ciphertext)) return null;
@@ -106,11 +106,17 @@ export async function loadModelDetails(
   if (purpose === "selection") return parsed;
   const metadata = modelDisplay(parsed, row.ciphertext);
   if (!metadata) return parsed;
-  // A concurrent replacement or settings save wins.
+  // A concurrent replacement, settings save or repair wins.
   await bestEffort(
     "Save model display settings",
     prisma.secret.updateMany({
-      where: { id: row.id, userId, spaceId: null, ciphertext: row.ciphertext },
+      where: {
+        id: row.id,
+        userId,
+        spaceId: null,
+        ciphertext: row.ciphertext,
+        modelDisplay: { equals: row.modelDisplay ?? Prisma.AnyNull },
+      },
       data: { modelDisplay: metadata },
     }),
   );
