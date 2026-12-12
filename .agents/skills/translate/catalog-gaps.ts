@@ -128,10 +128,12 @@ export function findMismatches(po: string, sourceTranslations: Readonly<Record<s
 }
 
 const catalogPath = (locale: string) => join(LOCALES_DIR, locale, "messages.po");
-const targetLocales = () =>
-  readdirSync(LOCALES_DIR)
-    .filter((locale) => locale !== SOURCE_LOCALE)
+export function catalogLocales(directory: string) {
+  return readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
     .sort();
+}
 
 function main([command, ...args]: string[]) {
   if (command === "list" && args.length === 1) {
@@ -152,7 +154,10 @@ function main([command, ...args]: string[]) {
   if (command === "check") {
     const sourceTranslations = translationsOf(readFileSync(catalogPath(SOURCE_LOCALE), "utf8"));
     let failed = false;
-    for (const locale of args.length ? args : targetLocales()) {
+    const locales = args.length
+      ? args
+      : catalogLocales(LOCALES_DIR).filter((locale) => locale !== SOURCE_LOCALE);
+    for (const locale of locales) {
       const po = readFileSync(catalogPath(locale), "utf8");
       const gaps = listGaps(po).length;
       const mismatches = findMismatches(po, sourceTranslations);
