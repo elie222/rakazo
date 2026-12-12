@@ -47,6 +47,7 @@ export const PAGE_KIT_COMPONENTS = [
   "SourceStamp",
   "Button",
   "ReplyButton",
+  "RunRoutineButton",
   "CopyButton",
   "LinkButton",
   "TextLink",

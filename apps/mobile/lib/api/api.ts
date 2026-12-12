@@ -2,11 +2,9 @@ import { t } from "@lingui/core/macro";
 import type { RpcInput, RpcOutput, RpcPath, ThreadSnapshot } from "@rakazo/contracts";
 import { CLIENT_UPDATE_REQUIRED_STATUS, parseServerHeaders } from "@rakazo/contracts";
 import {
-  aiConsentTargets,
   aiDataUsesForProcedure,
   cancelResponseBody,
   displayIdentityResult,
-  ensureAiDataConsent,
   isServerUnreachable,
   isUnreachableStatus,
   MAX_RPC_RESPONSE_BYTES,
@@ -25,10 +23,10 @@ import {
 } from "../bots/logo-avatar-activity";
 import { resumeLiveNotifications } from "../notifications/live-notifications";
 import { reportMobileError } from "../platform/monitoring";
-import { promptAiConsent, promptPageRevisionConsent } from "../settings/ai-consent";
 import { clearUnsentSends } from "../thread/send/thread-feedback";
 import type { EndpointResult } from "./endpoint";
 import { defaultApiBase, normalizeApiBase } from "./endpoint";
+import { ensureMobileRequestConsent } from "./request-consent";
 import { fetchServer } from "./server-headers";
 import { forgetServerSession, noteSessionAccount } from "./server-sessions";
 import {
@@ -198,8 +196,9 @@ export function subscribeAiConsentGranted(listener: () => void): () => void {
 export async function allowPromptedAiConsent(
   input: RpcInput<"aiConsent/allow">,
   requestContext?: ApiRequestContext,
+  signal?: AbortSignal,
 ): Promise<void> {
-  await rpc("aiConsent/allow", input, { requestContext });
+  await rpc("aiConsent/allow", input, { requestContext, signal });
   for (const listener of aiConsentListeners) listener();
 }
 /** Pins a request to the current server and session, and to a Space (the selected one by default). */
@@ -695,35 +694,17 @@ async function request(
   const uses = aiDataUsesForProcedure(proc, body);
   const consentContext =
     options.requestContext ?? (uses.length ? await captureApiRequestContext() : undefined);
-  for (const consentTarget of aiConsentTargets(body, proc)) {
-    await ensureAiDataConsent({
-      uses,
-      status: () =>
-        rpc("aiConsent/status", { uses, ...consentTarget }, { requestContext: consentContext }),
-      prompt: consentTarget.pageId ? promptPageRevisionConsent : promptAiConsent,
-      allow: (input) =>
-        allowPromptedAiConsent(
-          consentTarget.pageId
-            ? { ...input, pageId: consentTarget.pageId }
-            : consentTarget.settingsScope
-              ? { ...input, settingsScope: consentTarget.settingsScope }
-              : input,
-          consentContext,
-        ),
-      decline: (input) =>
-        rpc(
-          "aiConsent/decline",
-          {
-            ...input,
-            botId: consentTarget.botId,
-            groupId: consentTarget.groupId,
-            routineId: consentTarget.routineId,
-          },
-          { requestContext: consentContext },
-        ),
-      coalesceKey: consentContext ? aiConsentCoalesceKey(consentContext) : undefined,
-    });
-  }
+  const consentSignal = proc === "routines/runFromPage" ? options.signal : undefined;
+  await ensureMobileRequestConsent(
+    rpc,
+    allowPromptedAiConsent,
+    proc,
+    body,
+    uses,
+    consentContext,
+    consentSignal,
+    consentContext ? aiConsentCoalesceKey(consentContext) : undefined,
+  );
   // Abort with an explicit reason so every consumer of the signal (the fetch, the bounded body
   // read, and nested recovery calls that share this signal) reports the same cause.
   const controller = new AbortController();

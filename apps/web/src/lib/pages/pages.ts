@@ -155,6 +155,8 @@ export function usePageDocument(
   ask = false,
   /** The host answers live source reads as the person viewing; without it a page shows snapshots. */
   live = false,
+  runRoutine = false,
+  routineVersion?: number,
 ): { document: string | null; failed: boolean; retry: () => void } {
   const { t, i18n } = useLingui();
   const theme = useAppTheme();
@@ -182,6 +184,7 @@ export function usePageDocument(
             touch,
             reply,
             ask,
+            runRoutine,
             live,
             bottomInset,
             review,
@@ -193,6 +196,7 @@ export function usePageDocument(
     [
       runtime.data,
       code,
+      routineVersion,
       images,
       theme,
       errorTitle,
@@ -200,6 +204,7 @@ export function usePageDocument(
       touch,
       reply,
       ask,
+      runRoutine,
       live,
       bottomInset,
       review,

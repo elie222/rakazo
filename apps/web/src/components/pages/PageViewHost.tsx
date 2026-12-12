@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { PageVisibility } from "@rakazo/contracts";
-import { pageReviewPath } from "@rakazo/contracts";
+import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageSquare } from "lucide-react";
@@ -26,6 +26,7 @@ import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
 import { PageView } from "./PageView";
 import { SharePopover } from "./SharePopover";
+import { usePageRoutineAction } from "./use-page-routine-action";
 
 const COARSE = "(pointer: coarse)";
 /** A tablet: the page is a sheet over the chat, with the chat's composer docked over it. */
@@ -87,6 +88,11 @@ function OpenPage({
     page.data?.abilities.includes("ask") === true &&
     pageAskChat(page.data) !== null;
   const readSource = usePageSourceReader(rpc, pageId === null ? undefined : page.data);
+  // Keep the iframe document unchanged while it animates out after browser Back.
+  // Loading a new srcdoc during Back can consume the Forward history entry.
+  const canRunRoutine = !!page.data && pageOffersRoutine(page.data);
+  const routineVersion = canRunRoutine ? page.data?.version : undefined;
+  const routineAction = usePageRoutineAction(rpc, pageId, routineVersion);
   const viewer = usePageDocument(
     content,
     sheet ? "background" : "card",
@@ -97,6 +103,8 @@ function OpenPage({
     savedState,
     askChat,
     true,
+    canRunRoutine,
+    routineVersion,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const link = useQuery({
@@ -206,11 +214,18 @@ function OpenPage({
               if (pageId) rename.run(title);
             }
       }
-      composer={<div ref={setDockNode} />}
+      composer={
+        <>
+          <div ref={setDockNode} />
+          {routineAction.dialog}
+        </>
+      }
       onReply={session.offerReply}
       onAsk={
         data && askChat ? (text) => askPageBot(rpc, data, text, asking.current?.signal) : undefined
       }
+      onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
+      routineVersion={routineVersion}
       onSource={readSource}
       onSaveState={savedState ? readerState.save : undefined}
       share={

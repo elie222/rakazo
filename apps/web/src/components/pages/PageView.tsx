@@ -30,6 +30,8 @@ export function PageView({
   composer,
   onReply,
   onAsk,
+  onRunRoutine,
+  routineVersion,
   onSource,
   onSections,
   onSaveState,
@@ -50,6 +52,8 @@ export function PageView({
   onReply?: (text: unknown) => void;
   /** Sends a page's question to its bot and resolves with the answer. */
   onAsk?: (text: string) => Promise<string | null>;
+  routineVersion?: number;
+  onRunRoutine?: (id: string) => void;
   /** Reads one of the page's live sources as the person viewing it. */
   onSource?: ComponentProps<typeof PageDrawing>["onSource"];
   onSections?: (sections: PageSectionAnchor[]) => void;
@@ -63,7 +67,7 @@ export function PageView({
 }) {
   const { t } = useLingui();
   const closeButton = useRef<HTMLButtonElement>(null);
-  const drawing = usePageDrawing(document, notice === null);
+  const drawing = usePageDrawing(document, notice === null, routineVersion);
   // In the macOS app the window controls sit in the top-left corner over a full-window page, so
   // its top row starts below them, as the main window's rows do.
   const macChrome = !compact && windowChromeKind(desktopBridge()) === "darwin";
@@ -182,6 +186,8 @@ export function PageView({
                 title={title}
                 onReply={onReply}
                 onAsk={onAsk}
+                onRunRoutine={onRunRoutine}
+                routineVersion={routineVersion}
                 onSource={onSource}
                 onSections={onSections}
                 onSaveState={onSaveState}
