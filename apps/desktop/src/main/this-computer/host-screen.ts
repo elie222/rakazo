@@ -66,7 +66,7 @@ export const SCREEN_DRIVER_RELEASES = {
 } satisfies Partial<Record<NodeJS.Platform, ScreenDriverRelease>>;
 
 /** The screen driver this platform runs, if it has one. */
-export function screenDriverRelease(platform: NodeJS.Platform): ScreenDriverRelease | undefined {
+function screenDriverRelease(platform: NodeJS.Platform): ScreenDriverRelease | undefined {
   return platform === "darwin" || platform === "win32"
     ? SCREEN_DRIVER_RELEASES[platform]
     : undefined;
@@ -156,6 +156,20 @@ async function renameSoon(from: string, to: string) {
       await sleep(100);
     }
   }
+}
+
+// Element numbers refer to the driver's last observation of a native window.
+// Share the installer, but keep each connection's snapshots private.
+export function desktopScreenFactory(
+  options: Omit<Parameters<typeof createDesktopHostScreen>[0], "driver" | "home"> & {
+    dir: string;
+    fetch: (url: string) => Promise<Response>;
+  },
+) {
+  const { dir, fetch, ...screen } = options;
+  const release = screenDriverRelease(screen.platform);
+  const driver = release && screenDriverInstaller({ dir, fetch, release });
+  return (home: string) => driver && createDesktopHostScreen({ ...screen, driver, home });
 }
 
 /** Screen control for this Mac or Windows PC, or undefined on other platforms. */

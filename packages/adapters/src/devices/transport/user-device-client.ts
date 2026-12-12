@@ -1,6 +1,7 @@
 import type { BrowserEgressConsentProof } from "@rakazo/contracts";
 import { BROWSER_EGRESS_DESKTOP_PATH, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
+import { bestEffort } from "@rakazo/logging";
 import WebSocket, { createWebSocketStream } from "ws";
 import {
   BrowserEgressRefusedError,
@@ -42,7 +43,7 @@ export interface UserDeviceClientOptions {
   serverHeaders?: (url: string) => Record<string, string>;
   token: string;
   root: string;
-  /** Drives this computer's apps. Owned by the caller, which closes it. */
+  /** Drives this computer's apps. Dedicated to this client and closed with it. */
   screen?: HostScreen;
   /** The server revoked the device or rejected its token. The client has already stopped. */
   onRevoked: (reason?: UserDeviceRevokeReason) => void;
@@ -120,6 +121,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     clearTimeout(reconnectTimer);
     runner.close();
     socket?.terminate();
+    if (options.screen) void bestEffort("close the device screen driver", options.screen.close());
   }
 
   function cancelAll() {

@@ -175,6 +175,17 @@ describe("desktop tray quick ask", () => {
     expect(second.webContents.send).toHaveBeenCalledWith("desktop.tray.openBot", bot.id);
   });
 
+  it("removes recent bots when the last hidden server window expires", () => {
+    const last = testWindow();
+    desktop.mainWindow = last.browserWindow;
+    registerTray()();
+    handler("desktop.tray.setRecentBots")({ sender: last.webContents } as never, [bot]);
+    expect(menuItems()[1]?.label).toBe("Design");
+    desktop.mainWindow = null;
+    last.webContents.emit("destroyed");
+    expect(menuItems().some(({ label }) => label === "Design")).toBe(false);
+  });
+
   it("ignores stale menu actions from a replaced window and keeps its replacement's rows", () => {
     registerTray()();
     const previous = testWindow();

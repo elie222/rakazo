@@ -22,6 +22,7 @@ export function createBadgeHandler(setBadgeCount: (count: number) => boolean) {
             // Platforms without badges have nothing to clear.
           }
         };
+        sender.on("did-navigate", () => clear(false));
         sender.on("render-process-gone", () => clear(false));
         sender.once("destroyed", () => clear(true));
       }

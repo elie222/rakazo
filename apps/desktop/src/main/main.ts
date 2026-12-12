@@ -90,11 +90,7 @@ import {
 } from "./this-computer/docker-move.js";
 import { prepareHostComputer } from "./this-computer/host-computer.js";
 import type { ScreenPermissionApi } from "./this-computer/host-screen.js";
-import {
-  createDesktopHostScreen,
-  screenDriverInstaller,
-  screenDriverRelease,
-} from "./this-computer/host-screen.js";
+import { desktopScreenFactory } from "./this-computer/host-screen.js";
 import {
   createLocalComputerChoice,
   saveLocalComputerHost,
@@ -614,7 +610,6 @@ app.whenReady().then(async () => {
   );
   followUpdateState(() => installApplicationMenu());
   desktop.desktopUpdater.subscribe((update) => prefetchForUpdate(desktop.localStack, update));
-  const screenDriver = screenDriverRelease(process.platform);
   const screenPermissions: ScreenPermissionApi = {
     isTrustedAccessibilityClient: (prompt) =>
       systemPreferences.isTrustedAccessibilityClient(prompt),
@@ -661,28 +656,23 @@ app.whenReady().then(async () => {
       app.quit();
     },
   });
-  hostScreen =
-    screenDriver &&
-    createDesktopHostScreen({
-      platform: process.platform,
-      driver: screenDriverInstaller({
-        dir: path.join(userDataDir, "screen-driver", "bin"),
-        fetch: (url) => net.fetch(url),
-        release: screenDriver,
-      }),
-      home: path.join(userDataDir, "screen-driver", "home"),
-      permissions: screenPermissions,
-      locked: () => powerMonitor.getSystemIdleState(1) === "locked",
-      fitImage: (png, maxDimension) => {
-        const image = nativeImage.createFromBuffer(png);
-        const { width, height } = image.getSize();
-        if (!width || !height) return undefined;
-        const fitted = image.resize(
-          width >= height ? { width: maxDimension } : { height: maxDimension },
-        );
-        return { png: fitted.toPNG(), ...fitted.getSize() };
-      },
-    });
+  const createScreen = desktopScreenFactory({
+    platform: process.platform,
+    dir: path.join(userDataDir, "screen-driver", "bin"),
+    fetch: (url) => net.fetch(url),
+    permissions: screenPermissions,
+    locked: () => powerMonitor.getSystemIdleState(1) === "locked",
+    fitImage: (png, maxDimension) => {
+      const image = nativeImage.createFromBuffer(png);
+      const { width, height } = image.getSize();
+      if (!width || !height) return undefined;
+      const fitted = image.resize(
+        width >= height ? { width: maxDimension } : { height: maxDimension },
+      );
+      return { png: fitted.toPNG(), ...fitted.getSize() };
+    },
+  });
+  hostScreen = createScreen(path.join(userDataDir, "screen-driver", "home"));
   windowDevices = createWindowDevices({
     isActive: () => !isSetupSaveInProgress(),
     userDataDir,
@@ -695,14 +685,16 @@ app.whenReady().then(async () => {
     confirm: (host) => confirmRemoteComputerAccess(host),
     confirmBrowserEgress,
     prepareAccess: prepareComputerAccess,
-    connect: (origin, token, events) =>
-      startUserDeviceClient({
+    connect: (origin, token, events) => {
+      const root = remoteComputerRoot(userDataDir, origin);
+      return startUserDeviceClient({
         serverUrl: origin,
         token,
-        root: remoteComputerRoot(userDataDir, origin),
-        screen: hostScreen,
+        root,
+        screen: createScreen(path.join(root, "screen-driver")),
         ...events,
-      }),
+      });
+    },
   });
   ({ setup: desktop.currentSetup, servers: desktop.savedServers } =
     await readSavedSetup(userDataDir));

@@ -48,6 +48,17 @@ describe("desktop badge handler", () => {
     expect(setBadgeCount.mock.calls).toEqual([[4], [6], [2], [5], [2]]);
   });
 
+  it("drops only the navigating server's count when sign-out replaces its document", () => {
+    const { event, handle, setBadgeCount } = setup();
+    const contents = event.sender as unknown as EventEmitter;
+    handle(event, 5);
+    handle({ sender: new EventEmitter() as unknown as WebContents }, 2);
+    contents.emit("did-navigate-in-page");
+    expect(setBadgeCount).toHaveBeenLastCalledWith(7);
+    contents.emit("did-navigate");
+    expect(setBadgeCount).toHaveBeenLastCalledWith(2);
+  });
+
   it("combines open windows and removes only the closed window’s count", () => {
     const { event, handle, setBadgeCount } = setup();
     expect(handle(event, 5)).toBe(true);

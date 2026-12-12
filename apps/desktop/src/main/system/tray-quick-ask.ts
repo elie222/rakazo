@@ -214,7 +214,7 @@ export function registerDesktopTrayQuickAsk(
     if (!recentByWindow.has(sender)) {
       const clear = () => {
         recentByWindow.set(sender, []);
-        if (currentContents() === sender) refreshMenu();
+        if (!desktop.quitting) refreshMenu();
       };
       sender.on("did-navigate", clear);
       sender.on("render-process-gone", clear);
