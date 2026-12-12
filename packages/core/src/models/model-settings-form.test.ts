@@ -387,6 +387,35 @@ describe("connection-specific live capabilities", () => {
   });
 });
 
+describe("modelThinkingLevels", () => {
+  it("offers a CLI connection's model the levels the CLI listed for it", () => {
+    const cli = credential({
+      provider: "antigravity-cli",
+      modelThinkingLevels: { "gemini-4-neon": ["low", "high"] },
+    });
+    expect(modelThinkingLevels(cli, { thinkingLevels: ["medium"] }, "gemini-4-neon")).toEqual([
+      "low",
+      "high",
+    ]);
+    expect(modelThinkingLevels(cli, undefined, "gemini-pro-orchestrator")).toEqual([]);
+    const levels = modelSettingsThinkingLevels(cli, undefined, "gemini-4-neon");
+    expect(levels).toEqual(["low", "high"]);
+    expect(modelSettingsFields({}, undefined, { level: "medium", levels }).thinkingLevel).toBe(
+      "high",
+    );
+    expect(
+      modelSettingsFields({ reasoning: false }, undefined, { level: "medium", levels })
+        .thinkingLevel,
+    ).toBe("high");
+    expect(modelSettingsThinkingLevels(cli, undefined, "gemini-pro-orchestrator")).toEqual(["off"]);
+    const savedOff = {
+      ...cli,
+      modelSettings: { "gemini-4-neon": { thinkingLevel: "off" as const } },
+    };
+    expect(modelDefaultThinkingLevel(savedOff, "gemini-4-neon", levels)).toBe("low");
+  });
+});
+
 describe("newestModelsFirst", () => {
   it("orders by the version in each id, keeping the catalog's order on ties", () => {
     const ids = [

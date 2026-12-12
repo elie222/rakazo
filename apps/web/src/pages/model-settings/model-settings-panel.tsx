@@ -33,7 +33,7 @@ export function ModelSettingsPanel({
 }) {
   const { t } = useLingui();
   const provider = credential.provider;
-  const thinkingLevels = modelSettingsThinkingLevels(credential, entry);
+  const thinkingLevels = modelSettingsThinkingLevels(credential, entry, modelId);
   const own = credentialModelSettings(credential, modelId);
   const saved = modelSettingsFields(own, entry, {
     level: modelDefaultThinkingLevel(credential, modelId),

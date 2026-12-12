@@ -207,6 +207,48 @@ describe("acpAgentRuntime", () => {
     });
   });
 
+  it("rounds the thinking level as the pickers do, and runs on when the agent refuses it", async () => {
+    const levels = () =>
+      requests("session/set_config_option")
+        .map((entry) => entry.params as { configId: string; value: string })
+        .filter((params) => params.configId === "effort")
+        .map((params) => params.value);
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const turn = (thinkingLevel?: "minimal" | "high") =>
+      collect(
+        runtime,
+        request({ model: { provider: "fake-agent", id: "fake/large", thinkingLevel } }),
+      );
+
+    await turn();
+    await turn("minimal");
+    expect(levels()).toEqual([]);
+    expect((await turn("high")).error).toBeUndefined();
+    expect(levels()).toEqual(["xhigh"]);
+
+    const listing = descriptor({ modelThinkingLevels: () => ({}) });
+    await collect(
+      acpAgentRuntime(fallback, listing, { accessCheck: allowed }),
+      request({ model: { provider: "fake-agent", id: "fake/large" } }),
+    );
+    expect(levels()).toEqual(["xhigh", "xhigh"]);
+  });
+
+  it("opens the session again when it first lists no models", async () => {
+    const runtime = acpAgentRuntime(
+      fallback,
+      descriptor({ modelsLoadLate: true, sessionMeta: () => ({ fake: { coldStart: true } }) }),
+      { accessCheck: allowed },
+    );
+
+    const { error } = await collect(runtime, request());
+
+    expect(error).toBeUndefined();
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/delete")).toHaveLength(1);
+    expect(requests("session/prompt")).toHaveLength(1);
+  });
+
   it("refuses a model the agent does not offer", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
 
@@ -1010,6 +1052,20 @@ describe("probeAcpAgent", () => {
     expect(requests("initialize")).toHaveLength(1);
     expect(requests("session/new")).toHaveLength(1);
     expect(requests("session/prompt")).toHaveLength(0);
+  });
+
+  it("opens another session when the first one lists no models", async () => {
+    const result = await probeAcpAgent(
+      descriptor({ modelsLoadLate: true, sessionMeta: () => ({ fake: { coldStart: true } }) }),
+    );
+
+    expect(result.defaultModelId).toBe("fake/default");
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/delete")).toHaveLength(2);
+    // A CLI that does not declare it fails at once.
+    await expect(
+      probeAcpAgent(descriptor({ sessionMeta: () => ({ fake: { coldStart: true } }) })),
+    ).rejects.toThrow("offers no model choice");
   });
 
   it("reports a missing binary with the descriptor's install message", async () => {

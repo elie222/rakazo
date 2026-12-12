@@ -46,6 +46,16 @@ function parsedListedModels(value: unknown): Record<string, ListedModelDetails> 
   return listed;
 }
 
+function parsedThinkingLevels(value: unknown): Record<string, ThinkingLevel[]> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const levels: Record<string, ThinkingLevel[]> = Object.create(null);
+  for (const [modelId, listed] of Object.entries(value)) {
+    const parsed = ThinkingLevelSchema.array().safeParse(listed);
+    if (modelId.trim() && parsed.success && parsed.data.length > 0) levels[modelId] = parsed.data;
+  }
+  return Object.keys(levels).length > 0 ? levels : undefined;
+}
+
 function serializedModelSettings(secret: StoredModelSettings): StoredModelSettings {
   return parsedModelSettings(secret.models);
 }
@@ -110,6 +120,8 @@ export type StoredModelSecret =
       kind: "cli";
       maxTokens?: number;
       enabledModelIds?: string[];
+      /** The thinking levels each model offers, as the CLI listed them when last checked. */
+      thinkingLevels?: Record<string, ThinkingLevel[]>;
     } & StoredModelLimits &
       StoredModelSettings);
 
@@ -233,10 +245,12 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
   if (parsed.kind === "cli") {
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
     const enabledModelIds = parsedModelIds(parsed.enabledModelIds);
+    const thinkingLevels = parsedThinkingLevels(parsed.thinkingLevels);
     return {
       kind: "cli",
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds ? { enabledModelIds } : {}),
+      ...(thinkingLevels ? { thinkingLevels } : {}),
       ...modelLimits(parsed),
       ...parsedModelSettings(parsed.models),
     };
@@ -293,6 +307,9 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       kind: "cli",
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
       ...(secret.enabledModelIds !== undefined ? { enabledModelIds: secret.enabledModelIds } : {}),
+      ...(secret.thinkingLevels
+        ? { thinkingLevels: parsedThinkingLevels(secret.thinkingLevels) }
+        : {}),
       ...modelLimits(secret as unknown as Record<string, unknown>),
       ...serializedModelSettings(secret),
     });

@@ -50,6 +50,8 @@ export type BuildModelConnectOptions = {
   allowPrivateEndpoint?: boolean;
   /** What the server's model list says now; left out to keep what it said before. */
   listedModels?: Record<string, ListedModelDetails>;
+  /** The levels a CLI lists for each model now; left out to keep what it listed before. */
+  thinkingLevels?: Record<string, ThinkingLevel[]>;
 };
 
 /** Reuse saved probe headers only for the endpoint they were saved for. */
@@ -209,6 +211,7 @@ export function buildModelConnectPlaintext(
       : input.modelId?.trim()
         ? [input.modelId.trim()]
         : undefined;
+    const thinkingLevels = options?.thinkingLevels ?? cliPrevious?.thinkingLevels;
     const cliLimits = {
       ...(input.cacheCapabilities !== undefined || cliPrevious?.cacheCapabilities !== undefined
         ? { cacheCapabilities: input.cacheCapabilities ?? cliPrevious?.cacheCapabilities }
@@ -219,6 +222,7 @@ export function buildModelConnectPlaintext(
       kind: "cli",
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds !== undefined ? { enabledModelIds } : {}),
+      ...(thinkingLevels ? { thinkingLevels } : {}),
       ...cliLimits,
       ...(cliPrevious?.models ? { models: cliPrevious.models } : {}),
     });
@@ -271,6 +275,7 @@ export function buildModelConnectPlaintext(
       ...(previous.enabledModelIds !== undefined
         ? { enabledModelIds: previous.enabledModelIds }
         : {}),
+      ...(previous.thinkingLevels ? { thinkingLevels: previous.thinkingLevels } : {}),
       ...limits,
       ...models,
     };
@@ -463,6 +468,9 @@ export function modelCredentialDto(
               ),
             ],
           }
+        : {}),
+      ...(parsed.kind === "cli" && parsed.thinkingLevels
+        ? { modelThinkingLevels: parsed.thinkingLevels }
         : {}),
       ...(parsed.models ? { modelSettings: parsed.models } : {}),
     };

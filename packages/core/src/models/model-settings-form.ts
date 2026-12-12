@@ -221,14 +221,19 @@ function savedModelSettings(credential: SettingsCredential, modelId: string): Mo
 }
 
 /**
- * The efforts a model offers. An OpenAI-compatible model offers its endpoint's once its own
- * settings say it thinks; any other model offers the catalog's.
+ * The efforts a model offers. A CLI connection's model offers the ones the CLI listed; an
+ * OpenAI-compatible model offers its endpoint's once its own settings say it thinks; any other
+ * model offers the catalog's.
  */
 export function modelThinkingLevels(
-  credential: (SettingsCredential & Pick<ModelCredential, "apiProtocol">) | undefined,
+  credential:
+    | (SettingsCredential & Pick<ModelCredential, "apiProtocol" | "modelThinkingLevels">)
+    | undefined,
   entry: Pick<ModelCatalogEntry, "thinkingLevels" | "defaultCapabilities"> | undefined,
   modelId: string | null | undefined,
 ): ThinkingLevel[] {
+  const listed = modelId ? credential?.modelThinkingLevels?.[modelId] : undefined;
+  if (listed) return listed;
   if (credential && modelId && entry?.defaultCapabilities) {
     const reasoning =
       credentialModelSettings(credential, modelId).reasoning ?? entry.defaultCapabilities.reasoning;
@@ -242,13 +247,20 @@ export function modelThinkingLevels(
 }
 
 /**
- * The levels a model's settings may pick for it to think at, "off" first: the ones a listed model
- * borrows from the catalog, else the ones its live entry offers, else its endpoint's.
+ * The levels a model's settings may pick for it to think at: the ones a CLI lists for its model,
+ * else "off" first and the ones a listed model borrows from the catalog, the ones its live entry
+ * offers, or its endpoint's.
  */
 export function modelSettingsThinkingLevels(
-  credential: Pick<ModelCredential, "apiProtocol">,
+  credential: Pick<ModelCredential, "apiProtocol" | "modelThinkingLevels">,
   entry: Pick<ModelCatalogEntry, "defaultCapabilities" | "thinkingLevels"> | undefined,
+  modelId?: string,
 ): ThinkingLevel[] {
+  // A CLI that lists levels offers a model those, as it cannot stop thinking, and only off for a
+  // model it lists none for.
+  if (modelId && credential.modelThinkingLevels) {
+    return credential.modelThinkingLevels[modelId] ?? ["off"];
+  }
   const levels =
     (entry?.defaultCapabilities
       ? entry.defaultCapabilities.thinkingLevels
@@ -276,14 +288,19 @@ export function savedThinkingLevel(
  * `levels` when given, as the runtime does.
  */
 export function modelDefaultThinkingLevel(
-  credential: (SettingsCredential & Pick<ModelCredential, "modelId" | "thinkingLevel">) | undefined,
+  credential:
+    | (SettingsCredential &
+        Pick<ModelCredential, "modelId" | "thinkingLevel" | "modelThinkingLevels">)
+    | undefined,
   modelId: string | null | undefined,
   levels?: readonly ThinkingLevel[],
 ): ThinkingLevel {
   const own = credential && modelId ? credentialModelSettings(credential, modelId) : undefined;
   const level =
     savedThinkingLevel(own?.thinkingLevel, credential, modelId) ?? DEFAULT_THINKING_LEVEL;
-  return (clampCatalogThinkingLevel(level, levels) as ThinkingLevel | null) ?? level;
+  // A CLI's listed model cannot stop thinking, so a saved off runs at its lowest level.
+  const listed = modelId ? credential?.modelThinkingLevels?.[modelId] : undefined;
+  return (clampCatalogThinkingLevel(level, levels) as ThinkingLevel | null) ?? listed?.[0] ?? level;
 }
 
 /**
@@ -298,7 +315,12 @@ export function modelSettingsFields(
     level: DEFAULT_THINKING_LEVEL,
   },
 ): ModelSettingsFields {
-  const reasoning = settings.reasoning ?? (entry?.defaultCapabilities ?? entry)?.reasoning ?? false;
+  // Levels without off are ones the model always thinks at, whatever was saved before.
+  const alwaysThinks =
+    thinking.levels !== undefined && thinking.levels.length > 0 && !thinking.levels.includes("off");
+  const reasoning =
+    alwaysThinks ||
+    (settings.reasoning ?? (entry?.defaultCapabilities ?? entry)?.reasoning ?? false);
   const level = clampCatalogThinkingLevel(
     settings.thinkingLevel ?? thinking.level,
     thinking.levels,

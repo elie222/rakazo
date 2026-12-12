@@ -1,4 +1,5 @@
 import type { AgentRunRequest, AgentRuntime } from "@rakazo/adapter-kit";
+import type { ThinkingLevel } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -208,6 +209,32 @@ describe("CLI stored model connection", () => {
       enabledModelIds: ["gemini-3-pro", "gemini-3-flash"],
     });
   });
+});
+
+it("keeps the thinking levels the CLI listed for each model until it lists them again", () => {
+  const listed: Record<string, ThinkingLevel[]> = { "gemini-3-pro": ["low", "high"] };
+  const first = buildModelConnectPlaintext(
+    {
+      provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+      cli: true,
+      modelId: "gemini-3-pro",
+      enabledModelIds: ["gemini-3-pro", "gemini-3-flash"],
+    },
+    undefined,
+    { thinkingLevels: { ...listed, "gemini-3-flash": ["huge" as ThinkingLevel] } },
+  );
+  const again = buildModelConnectPlaintext(
+    { provider: ANTIGRAVITY_CLI_PROVIDER_ID, cli: true, modelId: "gemini-3-flash" },
+    first,
+  );
+
+  expect(parseModelSecret(again)).toMatchObject({ thinkingLevels: listed });
+  expect(
+    modelCredentialDto(
+      { id: "cred-1", provider: ANTIGRAVITY_CLI_PROVIDER_ID, label: "Gemini (Antigravity CLI)" },
+      again,
+    ),
+  ).toMatchObject({ modelThinkingLevels: listed });
 });
 
 describe("cliModelRuntime", () => {
