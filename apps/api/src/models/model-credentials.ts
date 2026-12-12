@@ -632,7 +632,8 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
             // Explicit key replacement must still succeed when the prior ciphertext is
             // unreadable. Omitting visionModelIds keeps a partial one-model list from
             // wiping other enabled models.
-            if (input.apiKey === undefined && !cliInfo) throw error;
+            if (cliInfo && error instanceof SecretStoreUnavailableError) throw error;
+            if (!cliInfo && input.apiKey === undefined) throw error;
             if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
               omitVisionModelIds = true;
             }
@@ -641,9 +642,11 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
       }
       const options = { omitVisionModelIds, allowPrivateEndpoint: mayUsePrivateEndpoint(deps) };
       if (cliInfo) {
-        const previous = previousPlaintext && parseModelSecret(previousPlaintext);
-        const storedProfile =
-          previous && previous.kind === "cli" && previous.profileId ? previous : undefined;
+        const signInAgain = "Sign in again to refresh the models on your CLI account.";
+        const previous = previousPlaintext ? parseModelSecret(previousPlaintext) : undefined;
+        // Only a new connection or a verified host login may probe the server account.
+        if (credential && previous?.kind !== "cli") throw new ConnectionSetupError(signInAgain);
+        const storedProfile = previous?.kind === "cli" && previous.profileId ? previous : undefined;
         if (
           storedProfile &&
           (input.maxTokens !== undefined ||
@@ -664,10 +667,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
             );
         const offeredIds =
           probed?.models.map((model) => model.id) ?? storedProfile?.enabledModelIds ?? [];
-        if (!offeredIds.length)
-          throw new ConnectionSetupError(
-            "Sign in again to refresh the models on your CLI account.",
-          );
+        if (!offeredIds.length) throw new ConnectionSetupError(signInAgain);
         const requested = usableModelId(input.modelId);
         if (requested && !offeredIds.includes(requested)) {
           throw new ConnectionSetupError(
@@ -751,6 +751,10 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         }
       }
     } catch (error) {
+      if (error instanceof SecretStoreUnavailableError)
+        throw new ClientError("SERVICE_UNAVAILABLE", "Service Unavailable", undefined, {
+          cause: error,
+        });
       throw new ORPCError("BAD_REQUEST", {
         message: modelConnectionErrorMessage(error, "Invalid model connection", ...attempted),
       });

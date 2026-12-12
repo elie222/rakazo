@@ -948,7 +948,10 @@ export default function ModelConnection() {
                 <NativeActionButton
                   label={refreshModels.pending ? t`Checking…` : t`Refresh models`}
                   disabled={busy || refreshModels.pending}
-                  onPress={() => refreshModels.run(credential.id)}
+                  onPress={() => {
+                    clearFeedback();
+                    refreshModels.run(credential.id);
+                  }}
                   prominence="secondary"
                 />
               ) : null}

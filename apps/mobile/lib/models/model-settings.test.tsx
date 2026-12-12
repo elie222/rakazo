@@ -181,6 +181,7 @@ vi.mock("../api/api", () => ({
         headerNames: ["x-session"],
       };
     }
+    if (procedure === "models/refreshCliModels") return { affectedNames: ["Fixture assignment"] };
     if (procedure === "models/forRole") return saved.roleCatalog;
     if (procedure === "models/list")
       return [
@@ -191,6 +192,17 @@ vi.mock("../api/api", () => ({
           endpointPresets: [{ name: "Ollama Cloud", baseUrl: "https://ollama.com/v1" }],
         },
         { provider: "anthropic", providerName: "Anthropic", id: "claude-fixture", label: "Claude" },
+        ...saved.extraCredentials
+          .filter((item) => item.canRefreshModels)
+          .map((item) => ({
+            provider: item.provider,
+            providerName: item.label,
+            id: item.modelId,
+            label: "Local",
+            auth: "oauth",
+            signIn: "auth-url",
+            cliRuntime: true,
+          })),
         // Deployment-funded models still leave room for a personal key.
         {
           provider: "openrouter",
@@ -1218,6 +1230,41 @@ it("searches discovered models without losing the selected default", async () =>
   expect(container.textContent).toContain("found-0");
   expect(field("found-0")?.checked).toBe(true);
   expect(field("found-1")?.checked).toBe(true);
+});
+
+it("clears the last model refresh result while the next check runs", async () => {
+  const credential = {
+    id: "refreshable",
+    provider: "fixture-cli",
+    label: "Personal",
+    modelId: "local",
+    hasKey: false,
+    isDefault: false,
+    canRefreshModels: true,
+    modelSettingsReadOnly: true,
+    authKind: "cli" as const,
+  };
+  saved.extraCredentials = [credential];
+  await remount(() =>
+    renderConnection({ provider: credential.provider, credentialId: credential.id }),
+  );
+  const refresh = () =>
+    [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Refresh models",
+    )!;
+  await act(async () => refresh().click());
+  expect(container.textContent).toContain("Fixture assignment");
+  const release = deferred();
+  saved.held = release.promise;
+  try {
+    await act(async () => refresh().click());
+    expect(container.textContent).toContain("Checking…");
+    expect(container.textContent).not.toContain("Fixture assignment");
+  } finally {
+    saved.held = null;
+    await act(async () => release.resolve());
+  }
+  expect(container.textContent).toContain("Fixture assignment");
 });
 
 describe("connection success with a failed refresh", () => {
