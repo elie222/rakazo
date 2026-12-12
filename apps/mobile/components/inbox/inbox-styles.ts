@@ -3,6 +3,13 @@ import { StyleSheet } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { native } from "../../lib/native/native";
 
+export const PINNED_TILE_COLUMNS = 3;
+export const PINNED_TILES_PADDING = { horizontal: 8, vertical: 12 };
+
+export function pinnedTileWidth(rowWidth: number) {
+  return Math.floor((rowWidth - 2 * PINNED_TILES_PADDING.horizontal) / PINNED_TILE_COLUMNS);
+}
+
 export const INBOX_ROW = { padding: 16, gap: 12, avatarSize: 62 };
 export const COMPACT_INBOX_ROW = { padding: 12, gap: 10 };
 // Drops the Android create menu below the header pill; the trigger's negative margin keeps the layout.
@@ -120,9 +127,8 @@ export function createInboxStyles() {
       flexWrap: "wrap",
       // A short last row sits centred under the full one.
       justifyContent: "center",
-      paddingHorizontal: 8,
-      paddingTop: 12,
-      paddingBottom: 12,
+      paddingHorizontal: PINNED_TILES_PADDING.horizontal,
+      paddingVertical: PINNED_TILES_PADDING.vertical,
     },
     pinnedTile: {
       alignItems: "center",
