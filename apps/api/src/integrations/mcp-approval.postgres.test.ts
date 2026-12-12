@@ -4,6 +4,7 @@ import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   createDb,
+  createThreadEvents,
   createThreadMessageInTransaction,
   runAsSystem,
   runAsTenant,
@@ -12,6 +13,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { revertConnectedMcpApprovals } from "./mcp-approval.js";
 
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 
@@ -169,6 +171,60 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
         return block?.kind === "mcp_approval" ? block.status : undefined;
       });
     });
+
+  it("reaches later chats when retention deletes the preceding page of unrelated cards", async () => {
+    const { botId, serverId, cardId, cardRunId } = await reconnectCard();
+    const first = `0-${botId}`;
+    await runAsSystem("mcp approval fixture", async () => {
+      await prisma.thread.create({ data: { id: first, botId, spaceId, userId: askerId } });
+      await prisma.message.createMany({
+        data: Array.from({ length: 100 }, (_, seq) => ({
+          threadId: first,
+          seq,
+          role: "bot",
+          runId: cardRunId,
+          blocks: [{ kind: "mcp_approval", name: "Other", serverId: "other", status: "pending" }],
+        })),
+      });
+    });
+    let pages = 0;
+    let ownerReads = 0;
+    const pruning = prisma.$extends({
+      query: {
+        message: {
+          async findMany({ args, query }) {
+            const rows = await query(args);
+            if (++pages === 1) {
+              await runAsSystem("history retention", () =>
+                prisma.message.deleteMany({ where: { threadId: first } }),
+              );
+            }
+            return rows;
+          },
+        },
+        run: {
+          findMany({ args, query }) {
+            ownerReads++;
+            return query(args);
+          },
+        },
+      },
+    }) as PrismaClient;
+    const actor = member(askerId);
+    await runAsTenant(actor, () =>
+      pruning.$transaction((tx) =>
+        revertConnectedMcpApprovals(
+          { prisma, events: createThreadEvents(prisma) },
+          actor,
+          { botId, serverId, status: "dismissed" },
+          tx,
+        ),
+      ),
+    );
+    expect(await statuses([cardId])).toEqual(["dismissed"]);
+    expect(pages).toBe(2);
+    expect(ownerReads).toBe(1);
+  });
 
   it("refuses a legacy decision on another member's card after a full page of newer approval cards", async () => {
     const { botId, serverId, threadId, cardRunId, cardId } = await reconnectCard();

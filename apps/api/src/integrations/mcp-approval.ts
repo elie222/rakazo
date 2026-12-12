@@ -133,32 +133,65 @@ async function* approvalMessages(
   tx: Prisma.TransactionClient,
   threads: ApprovalThread[],
   userId: string,
+  input: { botId?: string; serverId: string },
 ) {
   for (let offset = 0; offset < threads.length; offset += APPROVAL_THREAD_BATCH_SIZE) {
     const batch = threads.slice(offset, offset + APPROVAL_THREAD_BATCH_SIZE);
     const byId = new Map(batch.map((thread) => [thread.id, thread]));
     const threadIds = [...byId.keys()];
-    let cursor: string | undefined;
+    let after: Prisma.MessageWhereInput | undefined;
     do {
       const messages = await tx.message.findMany({
         where: {
           threadId: { in: threadIds },
           blocks: { array_contains: [{ kind: "mcp_approval" }] },
+          ...after,
         },
-        select: { id: true, threadId: true, botId: true, runId: true, blocks: true },
+        select: {
+          id: true,
+          threadId: true,
+          createdAt: true,
+          botId: true,
+          runId: true,
+          blocks: true,
+        },
         orderBy: [{ threadId: "asc" }, { createdAt: "desc" }, { id: "desc" }],
-        take: APPROVAL_MESSAGE_PAGE_SIZE,
-        ...(cursor && { cursor: { id: cursor }, skip: 1 }),
+        take: APPROVAL_MESSAGE_PAGE_SIZE + 1,
       });
-      const runs = await otherMembersRunsInThreads(tx, threadIds, userId, messages);
-      const otherRunThreads = new Map(runs.map((run) => [run.id, run.threadId]));
-      for (const message of messages) {
-        const thread = byId.get(message.threadId)!;
-        const otherMember = message.runId && otherRunThreads.get(message.runId) === thread.id;
-        yield { thread, message, otherMember };
+      after = undefined;
+      if (messages.length > APPROVAL_MESSAGE_PAGE_SIZE) {
+        messages.pop();
+        // Retention may delete the boundary message between reads in an assignment transaction.
+        const { threadId, createdAt, id } = messages.at(-1)!;
+        after = {
+          OR: [
+            { threadId: { gt: threadId } },
+            { threadId, createdAt: { lt: createdAt } },
+            { threadId, createdAt, id: { lt: id } },
+          ],
+        };
       }
-      cursor = messages.length === APPROVAL_MESSAGE_PAGE_SIZE ? messages.at(-1)?.id : undefined;
-    } while (cursor);
+      const candidates = messages.flatMap((message) => {
+        if (message.botId && message.botId !== input.botId) return [];
+        const { blocks, intact } = readMessageBlocks(message);
+        const matching = blocks.filter((block): block is ApprovalBlock =>
+          isApproval(block, input.serverId),
+        );
+        return intact && !matching.length ? [] : [{ message, matching, intact }];
+      });
+      const runs = await otherMembersRunsInThreads(
+        tx,
+        threadIds,
+        userId,
+        candidates.map(({ message }) => message),
+      );
+      const otherRunThreads = new Map(runs.map((run) => [run.id, run.threadId]));
+      for (const candidate of candidates) {
+        const { threadId, runId } = candidate.message;
+        const otherMember = runId && otherRunThreads.get(runId) === threadId;
+        yield { ...candidate, thread: byId.get(threadId)!, otherMember };
+      }
+    } while (after);
   }
 }
 
@@ -180,22 +213,16 @@ async function rewriteCards(
   let othersOpenCards = false;
   let dismissed = false;
   let connected = false;
-  for await (const { thread, message, otherMember } of approvalMessages(
+  for await (const { thread, message, matching, intact, otherMember } of approvalMessages(
     tx,
     threads,
     actor.userId,
+    input,
   )) {
-    if (message.botId && message.botId !== input.botId) continue;
-    const { blocks, intact } = readMessageBlocks(message);
     if (otherMember) {
-      if (!intact || blocks.some((block) => isApproval(block, input.serverId) && selectable(block)))
-        othersOpenCards = true;
+      if (!intact || matching.some(selectable)) othersOpenCards = true;
       continue;
     }
-    const matching = blocks.filter((block): block is ApprovalBlock =>
-      isApproval(block, input.serverId),
-    );
-    if (matching.length === 0) continue;
     for (const block of matching) {
       if (block.status === "dismissed") dismissed = true;
       else if (block.status === "connected") connected = true;

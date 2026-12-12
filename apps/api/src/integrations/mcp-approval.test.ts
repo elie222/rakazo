@@ -99,7 +99,7 @@ describe("resolveMcpApprovalCards", () => {
     });
     expect(tx.message.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        take: 100,
+        take: 101,
         where: {
           threadId: { in: ["group-thread"] },
           blocks: { array_contains: [{ kind: "mcp_approval" }] },
