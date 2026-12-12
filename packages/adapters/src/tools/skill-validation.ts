@@ -25,7 +25,7 @@ export function rejectInvalidSkillFields(name: string, description: string): str
   if (!name) return "Skill name is required.";
   if (!description) return "Skill description is required.";
   // The name is one line on every card and catalog entry, so a break in it would forge another.
-  if (/[\r\n]/.test(name)) return "Skill name must be one line.";
+  if (/[\r\n\u0085\u2028\u2029]/.test(name)) return "Skill name must be one line.";
   const marks = rejectDirectionMarks(name);
   if (marks) return marks;
   if (name.length > MAX_SKILL_NAME_CHARS) {

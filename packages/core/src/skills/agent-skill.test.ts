@@ -763,6 +763,10 @@ describe("skill prompt helpers", () => {
     expect(capped).toContain("Skill 49");
     expect(capped).not.toContain("Skill 50:");
     expect(capped).toContain("call skills_list to see them");
+    // Without skills_list the index is the only way to find a skill, so nothing is cut.
+    const whole = formatSkillsCatalogInstruction(many, new Set(["skill_read"]))!;
+    expect(whole).toContain("Skill 50:");
+    expect(whole).not.toContain("skills_list");
     expect(formatForcedSkillPrompt("Standup", " body \n", " rest ")).toBe(
       "Use skill: Standup\n\nbody\n\nrest",
     );

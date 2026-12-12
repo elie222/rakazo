@@ -1091,6 +1091,14 @@ describe("skill tools", () => {
       },
     ]);
     expect(created).toMatchObject({ error: expect.stringContaining("one line") });
+    const separated = await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Bad\u2028Name",
+        content: '---\nname: "Bad\\u2028Name"\ndescription: d\n---\n\nbody',
+      },
+    ]);
+    expect(separated).toMatchObject({ error: expect.stringContaining("one line") });
   });
 
   it("refuses a category on an operation that cannot apply it", async () => {
