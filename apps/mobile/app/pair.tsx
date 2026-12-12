@@ -9,7 +9,7 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
 import { displaySavedServer } from "../lib/api/endpoint";
 import { errorText } from "../lib/api/user-error";
-import { pairedSessionStack, pairingBlockedBySettings } from "../lib/auth/auth-routing";
+import { pairedSessionStack, pairingBlockedByEditor } from "../lib/auth/auth-routing";
 import { pairWithDesktopServer } from "../lib/auth/phone-pairing";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { hasIncomingShare } from "../lib/composer/incoming-share";
@@ -85,8 +85,8 @@ export default function PairScreen() {
       setError(null);
       const current = navigation.getState();
       if (!current) return false;
-      if (pairingBlockedBySettings(current)) {
-        fail(t`Cancel pairing, finish your edits in Settings, then open the pairing link again.`);
+      if (pairingBlockedByEditor(current)) {
+        fail(t`Cancel pairing, finish your edits, then open the pairing link again.`);
         return false;
       }
       if (!(await confirmUnsentSendLoss("server-switch"))) {

@@ -34,7 +34,7 @@ const state = vi.hoisted(() => {
 });
 const stackRouter = StackRouter({ initialRouteName: "index" });
 const config = {
-  routeNames: ["index", "note", "share", "thread", "sign-in", "pair", "(settings)"],
+  routeNames: ["index", "note", "share", "thread", "sign-in", "pair", "(settings)", "new-group"],
   routeParamList: {},
   routeGetIdList: {},
 };
@@ -152,7 +152,7 @@ vi.mock("../../app/index", () => ({
 }));
 
 import ShareRoute from "../../app/share";
-import { pairedSessionStack, pairingBlockedBySettings } from "../auth/auth-routing";
+import { pairedSessionStack, pairingBlockedByEditor } from "../auth/auth-routing";
 
 const container = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
@@ -186,7 +186,7 @@ describe("share route", () => {
       if (keepEdits) state.protect.add(stack.routes[stack.index]!.key);
       dispatch({ type: "GO_BACK" });
       dispatch({ type: "PUSH", payload: { name: "pair" } });
-      expect(pairingBlockedBySettings(stack)).toBe(keepEdits);
+      expect(pairingBlockedByEditor(stack)).toBe(keepEdits);
       if (keepEdits) {
         dispatch({ type: "GO_BACK" });
         expect(routeNames()).toEqual(["index", "(settings)"]);
@@ -196,6 +196,14 @@ describe("share route", () => {
       }
     },
   );
+
+  it("keeps an unfinished group when a pairing link opens above it", () => {
+    dispatch({ type: "REPLACE", payload: { name: "new-group" } });
+    dispatch({ type: "PUSH", payload: { name: "pair" } });
+    expect(pairingBlockedByEditor(stack)).toBe(true);
+    dispatch({ type: "GO_BACK" });
+    expect(routeNames()).toEqual(["index", "new-group"]);
+  });
 
   it("preserves an open picker when a pairing link changes the session", async () => {
     await render();

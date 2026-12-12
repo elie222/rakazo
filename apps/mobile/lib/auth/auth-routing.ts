@@ -20,9 +20,9 @@ export function replaceWithSignIn(
   router.replace(route);
 }
 
-/** A pairing link asks Settings to close. An editor can veto that dismissal to keep a draft. */
-export function pairingBlockedBySettings(stack: NavigationState) {
-  return stack.routes.some((route) => route.name === "(settings)");
+/** A session reset would discard creation forms and any Settings editor that vetoed dismissal. */
+export function pairingBlockedByEditor(stack: NavigationState) {
+  return stack.routes.some((route) => route.name === "(settings)" || route.name.startsWith("new-"));
 }
 
 /** Pairing changes the session. Back from a resumed share must land in the new inbox. */
