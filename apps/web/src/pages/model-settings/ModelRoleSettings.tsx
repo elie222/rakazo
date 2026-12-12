@@ -49,7 +49,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
 import { Notice } from "../../components/Notice";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
@@ -277,13 +277,23 @@ export function ModelRoleSettings({
     loading: organizationUnknown,
   } = organizationModelRoleState(role, scope, overridesQuery.data, organizationQuery.data);
   // Another session can replace the organization selection and the saved main model in one save.
+  // Connections also change which models a role can run, so the cached catalogue is dropped
+  // when they do; reopening the screen on its own keeps it.
+  const connected = useRef(credentials);
   useEffect(() => {
+    if (connected.current !== credentials) {
+      connected.current = credentials;
+      void queryClient.invalidateQueries({
+        queryKey: spaceQueries(userId, spaceId).models.forRole.key(),
+      });
+    }
     void controller.load();
   }, [controller, credentials, organizationId]);
-  // A retry from another role can restore the catalogue for a row that failed.
+  // A retry from another role can restore the catalogue for a row that failed. A catalogue-only
+  // failure leaves the settings editable, so the error alone marks the row stale.
   useEffect(() => {
-    if (catalogUpdatedAt && catalogueFailed() && controller.snapshot().stale)
-      void controller.load();
+    const { stale, error } = controller.snapshot();
+    if (catalogUpdatedAt && catalogueFailed() && (stale || error)) void controller.load();
   }, [controller, catalogUpdatedAt, catalogueFailed]);
   const organizationOptions: RoleModelOption[] = organizationConnections.map((connection) => ({
     provider: connection.provider,
