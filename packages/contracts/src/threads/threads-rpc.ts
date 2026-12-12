@@ -242,7 +242,13 @@ export const threadsRpc = {
       .output(z.object({ ok: z.literal(true) })),
     /** `unreadAfterSeq`: the seq read up to before this call, null when nothing was unread. */
     markRead: oc
-      .input(threadTarget)
+      .input(
+        threadTarget.safeExtend({
+          // Highest sequence the client has actually rendered. Caps the advance so a cached
+          // transcript cannot acknowledge unseen messages (rakazo#8449); omitted reads to latest.
+          displayedSeq: z.number().int().nonnegative().optional(),
+        }),
+      )
       .output(z.object({ ok: z.literal(true), unreadAfterSeq: z.number().int().nullable() })),
     /** With `messageId`, the chat reads as unread from that message: the next open puts New above it. */
     markUnread: oc

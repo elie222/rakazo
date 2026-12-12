@@ -4,6 +4,8 @@ import appConfig from "../../../app.config";
 
 beforeEach(() => {
   vi.stubEnv("EAS_BUILD_PROFILE", "production");
+  vi.stubEnv("CONFIGURATION", undefined);
+  vi.stubEnv("PLATFORM_NAME", undefined);
   vi.stubEnv("EXPO_PUBLIC_API_URL", "https://app.example.com");
   vi.stubEnv("RAKAZO_IOS_BUNDLE_ID", undefined);
   vi.stubEnv("RAKAZO_APPLE_TEAM_ID", undefined);
@@ -342,5 +344,96 @@ describe("mobile app config", () => {
     expect(() => appConfig(context(config))).toThrow(
       "RAKAZO_EXPO_PROJECT_ID must be an Expo project ID.",
     );
+  });
+
+  describe("physical-device API URL guard", () => {
+    it.each([
+      {
+        label: "EAS production environment",
+        env: { EAS_BUILD_PROFILE: "production" },
+      },
+      {
+        label: "EAS preview environment",
+        env: { EAS_BUILD_PROFILE: "preview" },
+      },
+      {
+        label: "EAS android-apk environment",
+        env: { EAS_BUILD_PROFILE: "android-apk" },
+      },
+      {
+        label: "EAS diagnostic environment",
+        env: { EAS_BUILD_PROFILE: "diagnostic" },
+      },
+      {
+        label: "Xcode iOS device Release build",
+        env: { EAS_BUILD_PROFILE: undefined, CONFIGURATION: "Release", PLATFORM_NAME: "iphoneos" },
+      },
+    ])("requires a reachable https:// API URL for $label", ({ label, env }) => {
+      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+
+      vi.stubEnv("EXPO_PUBLIC_API_URL", undefined);
+      expect(() => appConfig(context(config))).toThrow(label);
+
+      vi.stubEnv("EXPO_PUBLIC_API_URL", "http://127.0.0.1:3100");
+      expect(() => appConfig(context(config))).toThrow("must use HTTPS");
+
+      vi.stubEnv("EXPO_PUBLIC_API_URL", "https:app.example.com");
+      expect(() => appConfig(context(config))).toThrow("must be a valid https:// URL.");
+
+      vi.stubEnv("EXPO_PUBLIC_API_URL", "https://localhost:3100");
+      expect(() => appConfig(context(config))).toThrow("localhost or a loopback address");
+
+      vi.stubEnv("EXPO_PUBLIC_API_URL", "https://app.example.com");
+      expect(() => appConfig(context(config))).not.toThrow();
+    });
+
+    it.each([
+      "https://localhost",
+      "https://localhost:3100",
+      "https://localhost.",
+      "https://api.localhost:3100",
+      "https://127.0.0.1:3100",
+      "https://127.0.0.2",
+      "https://[::1]:3100",
+      "https://[::ffff:127.0.0.1]",
+      "https://0.0.0.0:3100",
+      "https://[::]:3100",
+      "https://[::ffff:0.0.0.0]",
+    ])("rejects loopback API URL %s for device builds", (url) => {
+      vi.stubEnv("EXPO_PUBLIC_API_URL", url);
+      expect(() => appConfig(context(config))).toThrow("localhost or a loopback address");
+    });
+
+    it.each([
+      "https:app.example.com",
+      "https:/app.example.com",
+      "https:///app.example.com",
+      "https:\\\\app.example.com",
+      " https://app.example.com ",
+    ])("rejects non-explicit HTTPS URL spelling %s", (url) => {
+      vi.stubEnv("EXPO_PUBLIC_API_URL", url);
+      expect(() => appConfig(context(config))).toThrow("must be a valid https:// URL.");
+    });
+
+    it("allows Release iOS Simulator and Debug builds without a remote HTTPS API URL", () => {
+      vi.stubEnv("EAS_BUILD_PROFILE", undefined);
+      vi.stubEnv("GOOGLE_SERVICES_JSON", undefined);
+
+      // Unsigned iOS Simulator CI builds Release with no API URL.
+      vi.stubEnv("CONFIGURATION", "Release");
+      vi.stubEnv("PLATFORM_NAME", "iphonesimulator");
+      vi.stubEnv("EXPO_PUBLIC_API_URL", undefined);
+      expect(appConfig(context(config))).toBe(config);
+
+      // Local Release simulator benchmarks target a loopback HTTP API.
+      vi.stubEnv("EXPO_PUBLIC_API_URL", "http://127.0.0.1:3120");
+      expect(appConfig(context(config))).toBe(config);
+
+      // Debug builds on physical devices remain open for local development.
+      vi.stubEnv("CONFIGURATION", "Debug");
+      vi.stubEnv("PLATFORM_NAME", "iphoneos");
+      vi.stubEnv("EXPO_PUBLIC_API_URL", undefined);
+      expect(appConfig(context(config))).toBe(config);
+    });
   });
 });

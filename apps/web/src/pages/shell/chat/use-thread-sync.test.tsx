@@ -910,3 +910,70 @@ it.each([false, true])(
     act(() => root.unmount());
   },
 );
+
+it("skips threads.get on revisit when threads.head matches the cached snapshot cursor", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(runThreadSubscription).mockClear();
+  const cached = {
+    botId: "bot-1",
+    threadId: "thread-1",
+    cursor: 42,
+    messages: [],
+    olderCursor: null,
+    run: null,
+  } as unknown as ThreadSnapshot;
+  vi.mocked(queryClient.getQueryData).mockReturnValueOnce(cached);
+  const get = vi.fn();
+  const head = vi.fn(async () => ({ threadId: "thread-1", cursor: 42 }));
+  const commitSnapshot = vi.fn();
+  const input = syncInput({ inGroup: false, get, commitSnapshot });
+  input.active = { ...input.active!, threadId: "thread-1" };
+  input.rpc = { threads: { get, head } } as never;
+
+  function Probe() {
+    useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe)));
+  const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+  const initial = await subscription.loadInitial();
+  expect(head).toHaveBeenCalledTimes(1);
+  expect(get).not.toHaveBeenCalled();
+  expect(initial).toBe(cached);
+  act(() => root.unmount());
+});
+
+it("refetches threads.get on revisit when threads.head has moved ahead of the cache", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(runThreadSubscription).mockClear();
+  const cached = {
+    botId: "bot-1",
+    threadId: "thread-1",
+    cursor: 42,
+    messages: [],
+    olderCursor: null,
+    run: null,
+  } as unknown as ThreadSnapshot;
+  const fresh = { ...cached, cursor: 45 } as unknown as ThreadSnapshot;
+  vi.mocked(queryClient.getQueryData).mockReturnValueOnce(cached);
+  const get = vi.fn(async () => fresh);
+  const head = vi.fn(async () => ({ threadId: "thread-1", cursor: 45 }));
+  const commitSnapshot = vi.fn();
+  const input = syncInput({ inGroup: false, get, commitSnapshot });
+  input.active = { ...input.active!, threadId: "thread-1" };
+  input.rpc = { threads: { get, head } } as never;
+
+  function Probe() {
+    useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe)));
+  const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+  const initial = await subscription.loadInitial();
+  expect(head).toHaveBeenCalledTimes(1);
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(initial).toBe(fresh);
+  act(() => root.unmount());
+});

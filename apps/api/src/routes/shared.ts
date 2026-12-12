@@ -221,6 +221,8 @@ export async function botsRunOwnModels(deps: RouterDeps, actor: Actor, botIds: s
 }
 
 export const THREAD_MESSAGE_PAGE_SIZE = 100;
+/** Smaller first page so opening a chat ships only the latest turns; scrolling loads 100-row pages. */
+export const THREAD_INITIAL_PAGE_SIZE = 40;
 
 /** Silence longer than this on a thread stream is indistinguishable from a dead socket. */
 export const HEARTBEAT_MS = 20_000;
