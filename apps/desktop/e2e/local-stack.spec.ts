@@ -10,9 +10,8 @@ import type { RakazoDesktop } from "@rakazo/contracts";
 import { prepareHostComputer } from "../src/main/this-computer/host-computer.js";
 import {
   hostConfigIdentity,
-  STACK_ENV_FILE,
   STACK_HOST_CONFIG_FILE,
-} from "../src/main/this-computer/local-stack.js";
+} from "../src/main/this-computer/stack-config.js";
 import { shownWindow } from "./shown-window.js";
 
 const APP_MARKER = "Local Rakazo stack ready";
@@ -404,7 +403,7 @@ async function seedSavedStack() {
   const stackDir = path.join(userData, "stack");
   await mkdir(stackDir, { recursive: true });
   const host = await prepareHostComputer(userData, "docker");
-  await writeFile(path.join(stackDir, STACK_ENV_FILE), "", { mode: 0o600 });
+  await writeFile(path.join(stackDir, ".env"), "", { mode: 0o600 });
   await writeFile(
     path.join(stackDir, STACK_HOST_CONFIG_FILE),
     hostConfigIdentity(host.connection, new Map()),

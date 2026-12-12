@@ -17,7 +17,6 @@ import type { StackAliasDeps } from "./local-stack.js";
 import {
   allocateLoopbackPort,
   defaultSleep,
-  desktopServerEnv,
   ensureStackEnv,
   ensureStackToken,
   initialStackState,
@@ -52,6 +51,7 @@ import {
 import type { ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
 import { Service, spawnProcess } from "./native-stack-processes.js";
 import { nativePhoneAccessMatches, resolveNativePhoneAccessEnv } from "./phone-access.js";
+import { desktopServerEnv } from "./stack-config.js";
 
 /** Phases between `up-start` and a stop or failure, while the stack runs or restarts. */
 const ACTIVE_PHASES = new Set<DesktopLocalStackPhase>(["starting", "waiting-healthy", "ready"]);

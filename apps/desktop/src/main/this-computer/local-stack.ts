@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { copyFile, lstat, mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
@@ -21,6 +20,7 @@ import {
   readPhoneAccessConfig,
   recordAppliedLanBind,
 } from "./phone-access.js";
+import { desktopServerEnv, hostConfigIdentity, STACK_HOST_CONFIG_FILE } from "./stack-config.js";
 
 export const STACK_DIR_NAME = "stack";
 export const STACK_PROJECT_NAME = "rakazo-desktop";
@@ -28,32 +28,11 @@ export const STACK_COMPOSE_FILE = "docker-compose.images.yml";
 export const STACK_ENV_TEMPLATE = ".env.images.example";
 export const STACK_ENV_FILE = ".env";
 export const STACK_WEB_URL_FILE = ".desktop-web-url";
-export const STACK_HOST_CONFIG_FILE = ".desktop-host-config";
 const STACK_PHONE_ACCESS_APPLIED_FILE = ".desktop-phone-access-applied";
 export const STACK_TOKEN_FILE = ".desktop-stack-token";
 export const STACK_OUTPUT_LINES = 20;
 export const STACK_HEALTH_TIMEOUT_MS = 120_000;
 export const COMPOSE_WAIT_TIMEOUT_S = 300;
-
-export function desktopServerEnv(stackEnv: ReadonlyMap<string, string>) {
-  return {
-    PHONE_CALLS_ENABLED: stackEnv.get("PHONE_CALLS_ENABLED") ?? "true",
-    // Content stays on this computer, under its own disk encryption; a lost key
-    // would otherwise lose every conversation. Existing ciphertext still reads.
-    CONTENT_ENCRYPTION: "off",
-    // The owner can use model and tool servers on this computer.
-    MCP_ALLOW_PRIVATE_ENDPOINT: "true",
-  };
-}
-
-export function hostConfigIdentity(
-  host: LocalStackDeps["hostComputer"],
-  env: ReadonlyMap<string, string>,
-) {
-  return createHash("sha256")
-    .update(JSON.stringify({ host, server: desktopServerEnv(env) }))
-    .digest("hex");
-}
 
 export async function readStackWebUrl(dir: string, fallback: string): Promise<string> {
   const raw = await readPrivateFile(path.join(dir, STACK_WEB_URL_FILE), 128);
