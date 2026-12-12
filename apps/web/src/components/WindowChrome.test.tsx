@@ -42,6 +42,14 @@ it("reserves 72px for the macOS traffic lights and forwards the class name", () 
   expect(spacer?.classList).toContain("md:hidden");
 });
 
+it("omits the inline width for macOS when rendered inside the narrow rail", () => {
+  window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
+  act(() => root.render(<WindowChrome className="mb-2" inRail />));
+  const spacer = host.querySelector<HTMLDivElement>('div.app-drag[aria-hidden="true"]');
+  expect(spacer?.style.width).toBe("");
+  expect(spacer?.classList).toContain("mb-2");
+});
+
 it("reserves only the macOS traffic light overflow beside the narrow rail from md up", () => {
   window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
   act(() => root.render(<WindowChrome besideRail />));

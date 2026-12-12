@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Organization } from "../../lib/spaces/organizations";
-import { AppRailLayout } from "./app-rail";
+import { AppRailLayout, isWideAppRail } from "./app-rail";
 import { SidebarHeader } from "./sidebar/sidebar-header";
 
 const organizations = vi.hoisted(() => ({
@@ -166,6 +166,7 @@ it.each([
 
 it("clears the macOS window controls at the top of the narrow rail", async () => {
   window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
+  expect(isWideAppRail()).toBe(false);
   await render("/app", WORKSPACE_APPS);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
   expect(rail.classList).toContain("w-13");
@@ -177,6 +178,7 @@ it("clears the macOS window controls at the top of the narrow rail", async () =>
 
 it("widens the rail to fit frameless desktop window controls", async () => {
   window.rakazoDesktop = { platform: "linux" } as RakazoDesktop;
+  expect(isWideAppRail()).toBe(true);
   await render("/app", WORKSPACE_APPS);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
   expect(rail.classList).toContain("w-18");

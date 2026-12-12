@@ -13,6 +13,7 @@ function chromeClass(base: string, className?: string) {
 export function WindowChrome({
   className,
   besideRail = false,
+  inRail = false,
 }: {
   className?: string;
   /**
@@ -21,12 +22,20 @@ export function WindowChrome({
    * full spacer below md where the rail is hidden.
    */
   besideRail?: boolean;
+  /**
+   * True inside the narrow app rail. On macOS, reserve only the vertical height of the traffic
+   * lights without the 72px width so the spacer does not overflow the 52px rail.
+   */
+  inRail?: boolean;
 }) {
   const { t } = useLingui();
   const desktop = desktopBridge();
   const kind = windowChromeKind(desktop);
   if (kind === "none") return null;
   if (kind === "darwin") {
+    if (inRail) {
+      return <div className={chromeClass("app-drag h-3 shrink-0", className)} aria-hidden="true" />;
+    }
     if (besideRail) {
       return (
         <>
