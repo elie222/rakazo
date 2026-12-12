@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-import type { CapabilityInstall } from "@rakazo/contracts";
-import type { ReactNode } from "react";
+import type { CapabilityInstall, ConnectionCatalogItem } from "@rakazo/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -9,7 +8,6 @@ import type { TileContext } from "./parts";
 import type { PluginConnections } from "./use-plugin-connections";
 
 vi.mock("./parts", () => ({
-  CatalogTile: () => null,
   ConnectionStatus: () => null,
   ConnectorIcon: () => null,
   ViewTitle: () => null,
@@ -24,29 +22,6 @@ vi.mock("../../components/integrations/space-availability", () => ({
   AvailabilityControl: () => null,
   AvailabilityLabel: () => null,
 }));
-vi.mock("@rakazo/ui-web", async () => {
-  const { createElement } = await import("react");
-  return {
-    Button: ({
-      children,
-      onClick,
-      disabled,
-      type,
-      "aria-describedby": describedBy,
-    }: {
-      children?: ReactNode;
-      onClick?: () => void;
-      disabled?: boolean;
-      type?: "button" | "submit";
-      "aria-describedby"?: string;
-    }) =>
-      createElement(
-        "button",
-        { type: type ?? "button", onClick, disabled, "aria-describedby": describedBy },
-        children,
-      ),
-  };
-});
 
 function source(id: string, name: string): CapabilityInstall {
   return {
@@ -111,4 +86,150 @@ it("names each Remove button after the source it removes", () => {
     return document.getElementById(id)?.textContent;
   });
   expect(described).toEqual(["Billing API", "Docs GraphQL"]);
+});
+
+it("lets connected apps open, manage, and remove from Your apps without an Added button", async () => {
+  const item = {
+    connectorId: "composio",
+    slug: "postiz",
+    name: "Postiz",
+    logo: null,
+    connected: true,
+    noAuth: false,
+  } as ConnectionCatalogItem;
+  const onOpenApp = vi.fn();
+  const onOpenDetail = vi.fn();
+  const uninstall = vi.fn();
+  const state = {
+    mcpError: null,
+    mcpQuery: { refetch: vi.fn() },
+    sources: [],
+    connections: [],
+    pending: null,
+    refresh: vi.fn(),
+    uninstall,
+  } as unknown as PluginConnections;
+  const tileContext = {
+    connections: state,
+    pluginForApp: new Map(),
+    onOpenApp,
+    onOpenDetail,
+  } as unknown as TileContext;
+
+  await act(async () => {
+    root.render(
+      <ManageView
+        state={state}
+        tileContext={tileContext}
+        connectedItems={[item]}
+        connectorInstalls={[]}
+        standaloneServers={[]}
+        appCount={1}
+        sourceError={null}
+        confirmingSource={null}
+        onRemoveSource={vi.fn()}
+        installedSelection={vi.fn()}
+        pluginServers={() => []}
+        onOpenPlugin={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    );
+  });
+
+  const buttons = [...host.querySelectorAll("button")];
+  expect(buttons.some((button) => button.textContent === "Added")).toBe(false);
+  await act(async () => {
+    buttons.find((button) => button.textContent === "Postiz")?.click();
+  });
+  expect(onOpenApp).toHaveBeenCalledWith(item);
+
+  const actionsTrigger = host.querySelector<HTMLButtonElement>(
+    'button[aria-label="Actions for Postiz"]',
+  );
+  expect(actionsTrigger).not.toBeNull();
+  await act(async () => {
+    actionsTrigger?.click();
+  });
+  const menuItems = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  expect(menuItems().map((el) => el.textContent)).toEqual(["Manage", "Remove"]);
+  await act(async () => {
+    menuItems()
+      .find((el) => el.textContent === "Manage")
+      ?.click();
+  });
+  expect(onOpenDetail).toHaveBeenCalledWith(item);
+
+  await act(async () => {
+    actionsTrigger?.click();
+  });
+  const removeItem = menuItems().find((el) => el.textContent === "Remove");
+  expect(removeItem?.dataset.variant).toBe("destructive");
+  await act(async () => {
+    removeItem?.click();
+  });
+  expect(uninstall).toHaveBeenCalledWith(item);
+});
+
+it("disables Remove for other connected apps while another uninstall is pending", async () => {
+  const first = {
+    connectorId: "composio",
+    slug: "screenshotone",
+    name: "ScreenshotOne",
+    logo: null,
+    connected: true,
+    noAuth: false,
+  } as ConnectionCatalogItem;
+  const second = {
+    connectorId: "composio",
+    slug: "postiz",
+    name: "Postiz",
+    logo: null,
+    connected: true,
+    noAuth: false,
+  } as ConnectionCatalogItem;
+  const state = {
+    mcpError: null,
+    mcpQuery: { refetch: vi.fn() },
+    sources: [],
+    connections: [],
+    pending: "uninstall:composio:screenshotone",
+    refresh: vi.fn(),
+    uninstall: vi.fn(),
+  } as unknown as PluginConnections;
+  const tileContext = {
+    connections: state,
+    pluginForApp: new Map(),
+    onOpenApp: vi.fn(),
+    onOpenDetail: vi.fn(),
+  } as unknown as TileContext;
+
+  await act(async () => {
+    root.render(
+      <ManageView
+        state={state}
+        tileContext={tileContext}
+        connectedItems={[first, second]}
+        connectorInstalls={[]}
+        standaloneServers={[]}
+        appCount={2}
+        sourceError={null}
+        confirmingSource={null}
+        onRemoveSource={vi.fn()}
+        installedSelection={vi.fn()}
+        pluginServers={() => []}
+        onOpenPlugin={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    );
+  });
+
+  expect(host.textContent).toContain("Removing…");
+  const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Actions for Postiz"]');
+  await act(async () => {
+    trigger?.click();
+  });
+  const removeItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (el) => el.textContent === "Remove",
+  );
+  expect(removeItem?.getAttribute("aria-disabled")).toBe("true");
 });

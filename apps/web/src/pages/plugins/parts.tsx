@@ -178,7 +178,7 @@ function CatalogActions({
   context: TileContext;
 }) {
   const { t } = useLingui();
-  const { connections, onOpenDetail } = context;
+  const { connections, onOpenApp, onOpenDetail } = context;
   const key = catalogItemKey(item);
   const connected = connections.itemConnected(item);
   const connecting = connections.pending === key;
@@ -188,10 +188,11 @@ function CatalogActions({
         type="button"
         variant="secondary"
         size="sm"
+        aria-label={connecting ? undefined : t`Added: ${label}`}
         disabled={connecting}
         onClick={(event) => {
           event.stopPropagation();
-          onOpenDetail(item);
+          onOpenApp(item);
         }}
       >
         {connecting ? <Trans>Adding…</Trans> : <Trans>Added</Trans>}

@@ -444,7 +444,7 @@ export function PluginDetail({
     if (managed)
       return managed.connected ? (
         <Button variant="secondary" disabled={busy} onClick={managed.onManage}>
-          <Trans>Added</Trans>
+          <Trans>Manage</Trans>
         </Button>
       ) : (
         <Button
