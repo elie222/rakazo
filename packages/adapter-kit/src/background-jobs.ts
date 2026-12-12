@@ -146,6 +146,7 @@ export interface BackgroundJobPayloads {
   "computer.member-cleanup": { spaceId: string; userId: string; computerId: string };
   /** Backup for answering one inbound team-chat message, and the end of its routine routing. */
   "team_chat.engage": { externalMessageId: string };
+  "space_event.deliver": { eventId: string };
   /** Decide whether a conversation's unanswered team-chat messages need the bot. */
   "team_chat.ambient": { conversationId: string };
   /** Reconcile durable remote-agent intent; scope is loaded from the database. */
@@ -397,6 +398,7 @@ const payloadSchemas = {
     computerId: z.string().min(1),
   }),
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
+  "space_event.deliver": z.object({ eventId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
   "meeting.calendar-sync": z.object({ connectionId: z.string().min(1) }),

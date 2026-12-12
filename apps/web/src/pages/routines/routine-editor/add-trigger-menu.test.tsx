@@ -18,6 +18,7 @@ it.each([
   ["Microsoft Teams message", { messageProvider: "teams" }],
   ["Git event", { githubEnabled: true }],
   ["Webhook", { webhookEnabled: true }],
+  ["Bot event", { spaceEvents: [{ botId: "", topic: "", where: {}, field: "", values: "" }] }],
 ])(
   "turns Use my computer off when %s is added, since the server refuses it then",
   async (label, added) => {
@@ -33,6 +34,7 @@ it.each([
           fieldId="routine"
           messageProviders={["slack", "teams"]}
           emailAvailable
+          eventsAvailable
           webhookConfigured
           onEnsureWebhook={async () => undefined}
         />,
@@ -62,6 +64,7 @@ it("offers one disabled chat message trigger when no chat app is enabled", async
         fieldId="routine"
         messageProviders={[]}
         emailAvailable
+        eventsAvailable={false}
         webhookConfigured
         onEnsureWebhook={async () => undefined}
       />,

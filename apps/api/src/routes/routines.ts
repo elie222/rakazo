@@ -22,6 +22,7 @@ import {
   routineNoticeTarget,
   runBeforeEnd,
   stableStringify,
+  storedBotEvents,
   validateMcpRoutineEvent,
   validateRoutineWatch,
   wakeRun,
@@ -48,12 +49,15 @@ import {
   memberVisibleWhere,
   Prisma,
   routineActorVisibleWhere,
+  spaceEventDetail,
+  spaceEventSources,
 } from "@rakazo/db";
 import { assertRoutineModel } from "../bots/model-pins.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
 import { listRoutineRuns } from "../routines/routine-runs.js";
 import {
   assertRoutineSchedule,
+  assertSpaceEventTriggers,
   createRoutineTestRun,
   findRoutineTestRun,
   listRoutinesDto,
@@ -67,6 +71,12 @@ import {
 } from "../routines/routines.js";
 import { stopThreadRuns } from "../threads/thread-stop.js";
 import type { RouterContext } from "./context.js";
+
+class SpaceEventNotFoundError extends ClientError {
+  constructor() {
+    super("NOT_FOUND", "Event not found");
+  }
+}
 
 /** A watch the caller wrote that cannot be checked is theirs to fix; anything else is a fault. */
 async function assertRoutineWatch(
@@ -150,7 +160,7 @@ export function routinesRoutes(ctx: RouterContext) {
     if (refused === "event_routines") {
       throw new ClientError(
         "BAD_REQUEST",
-        "A bot with webhook, email, git or chat app triggers can't use your computer.",
+        "A bot with webhook, email, git, chat app or bot event triggers can't use your computer.",
       );
     }
     if (refused === "text_changed") {
@@ -175,6 +185,21 @@ export function routinesRoutes(ctx: RouterContext) {
         return readMcpEvents(() =>
           mcpEvents.types({ ...context.actor, botId: input.botId }, input.serverId),
         );
+      }),
+      spaceEventSources: authed.routines.spaceEventSources.handler(async ({ context, input }) => {
+        const bot = await repos.getBot(context.actor, input.botId);
+        if (bot.userId !== context.actor.userId) return [];
+        return spaceEventSources(deps.prisma, context.actor);
+      }),
+      spaceEvent: authed.routines.spaceEvent.handler(async ({ context, input }) => {
+        const bot = await repos.getBot(context.actor, input.botId);
+        // Only the bots' creator owns an event and every routine it reached.
+        const detail =
+          bot.userId === context.actor.userId
+            ? await spaceEventDetail(deps.prisma, context.actor, input.eventId)
+            : null;
+        if (!detail) throw new SpaceEventNotFoundError();
+        return detail;
       }),
       listForMentions: authed.routines.listForMentions.handler(async ({ context, input }) => {
         const { actor } = context;
@@ -270,6 +295,9 @@ export function routinesRoutes(ctx: RouterContext) {
         if (input.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
+        await assertSpaceEventTriggers(deps.prisma, context.actor, bot, input.spaceEvents, {
+          deploymentLabs: deps.env.deploymentLabs,
+        });
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
         const data = routineRowData(
           context.actor,
@@ -281,7 +309,7 @@ export function routinesRoutes(ctx: RouterContext) {
           {
             ...data,
             watch: input.watch,
-            events: hasRoutineEvents(input),
+            events: hasRoutineEvents(input) || input.spaceEvents.length > 0,
           },
           { end: true, nextRun: true },
         );
@@ -340,6 +368,14 @@ export function routinesRoutes(ctx: RouterContext) {
         if (input.emailSenders && input.emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
+        const spaceEvents = input.spaceEvents ?? storedBotEvents(existing);
+        if (input.spaceEvents) {
+          await assertSpaceEventTriggers(deps.prisma, context.actor, bot, input.spaceEvents, {
+            deploymentLabs: deps.env.deploymentLabs,
+            saved: storedBotEvents(existing),
+          });
+        }
+        const listensForEvents = spaceEvents.length > 0;
         const previousWatch = parseRoutineWatch(existing.watch);
         const watch = input.watch === undefined ? previousWatch : input.watch;
         const triggers = {
@@ -414,6 +450,7 @@ export function routinesRoutes(ctx: RouterContext) {
           !githubEnabled &&
           !messageProvider &&
           !emailSenders &&
+          !listensForEvents &&
           !watch &&
           !keepsUnreadableWatch
         ) {
@@ -500,12 +537,9 @@ export function routinesRoutes(ctx: RouterContext) {
             crons,
             watch: keepsUnreadableWatch ? existing.watch : watch,
             nextRunAt,
-            events: hasRoutineEvents({
-              webhookEnabled,
-              githubEnabled,
-              messageProvider,
-              emailSenders,
-            }),
+            events:
+              hasRoutineEvents({ webhookEnabled, githubEnabled, messageProvider, emailSenders }) ||
+              listensForEvents,
           },
           {
             end: input.endsAt !== undefined && endChanged,
@@ -527,7 +561,11 @@ export function routinesRoutes(ctx: RouterContext) {
                   watch,
                   botUserId: bot.userId,
                   eventTriggered: Boolean(
-                    webhookEnabled || githubEnabled || messageProvider || emailSenders,
+                    webhookEnabled ||
+                      githubEnabled ||
+                      messageProvider ||
+                      emailSenders ||
+                      listensForEvents,
                   ),
                 })
               : null;
@@ -576,6 +614,7 @@ export function routinesRoutes(ctx: RouterContext) {
               messageProvider: input.messageProvider,
               emailSenders: input.emailSenders,
               eventFilters: eventFilters as Prisma.InputJsonValue | undefined,
+              spaceEvents: input.spaceEvents as Prisma.InputJsonValue | undefined,
               ...(touchesModel ? { modelProvider, modelId, thinkingLevel } : {}),
               // Changing an MCP watch's interval preserves its subscription cursor.
               ...(input.watch === undefined

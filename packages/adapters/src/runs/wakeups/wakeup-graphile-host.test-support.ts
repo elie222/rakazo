@@ -34,6 +34,7 @@ export function handlers(): BackgroundJobHandlers {
     "computer.machine-cleanup": vi.fn(async () => undefined),
     "computer.member-cleanup": vi.fn(async () => undefined),
     "team_chat.engage": vi.fn(async () => undefined),
+    "space_event.deliver": vi.fn(async () => undefined),
     "team_chat.ambient": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),
     "meeting.calendar-sync": vi.fn(async () => undefined),

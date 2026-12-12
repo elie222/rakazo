@@ -103,6 +103,7 @@ function Host({ messages }: { messages: ThreadMessage[] }) {
       onReact={react}
       onJumpToMessage={reply}
       onOpenPeerMessages={peer}
+      onOpenBotEvent={reply}
       peerBot={peer}
       onRefresh={refresh}
       onBotChanged={refresh}

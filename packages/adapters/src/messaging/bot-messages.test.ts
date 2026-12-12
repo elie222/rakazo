@@ -1587,6 +1587,26 @@ describe("messaging another bot", () => {
     );
   });
 
+  it("counts on from the hop of a bot event that started the run", async () => {
+    const harness = deps({ hopBlocks: [{ kind: "delivery", hop: 3 }] });
+    const sent = await messageBot(
+      harness.deps,
+      { ...run, sourceMessageId: "message-source" },
+      sender,
+      { bot_id: "bot-target", message: "the disk is full" },
+    );
+    expect(sent.ok).toBe(true);
+    expect(harness.tx.message.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          blocks: expect.arrayContaining([
+            expect.objectContaining({ kind: "bot_message_received", hop: 4 }),
+          ]),
+        }),
+      }),
+    );
+  });
+
   it("keeps a person-started chain going", async () => {
     const harness = deps({
       hopBlocks: [

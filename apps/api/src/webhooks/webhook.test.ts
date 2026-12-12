@@ -3,6 +3,7 @@ import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   ComposedSecretStore,
   EncryptedSecretStore,
+  formatUntrustedDeliveryPayload,
   GithubWebhookEmulator,
   InfisicalSecretStore,
 } from "@rakazo/adapters";
@@ -19,7 +20,6 @@ import { githubRoutineEvent } from "./github-webhook.js";
 import type { WebhookDeps } from "./webhook.js";
 import {
   formatGithubEventPrompt,
-  formatUntrustedDeliveryPayload,
   formatWebhookPrompt,
   hasValidGithubSignature,
   mountWebhookHttpRoutes,

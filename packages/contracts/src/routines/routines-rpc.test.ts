@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AccountExportRecordSchema } from "../account/account-export.js";
 import { appContract } from "../rpc/app-contract.js";
+import { SpaceEventTopicSchema } from "../spaces/space-events.js";
 import {
   CreateRoutineInput,
   ROUTINE_EVENT_FILTER_NEEDS_TRACK,
@@ -130,5 +131,29 @@ describe("the conditions that limit which events start a routine", () => {
       path: ["eventFilters", "email"],
     });
     expect(CreateRoutineInput.parse(webhook).eventFilters).toEqual({});
+  });
+});
+
+describe("bot event triggers", () => {
+  const create = { botId: "bot-1", name: "On disk", prompt: "Report", crons: [] };
+  const listen = { botId: "bot-2", topic: "server.disk.measured" };
+
+  it("starts a routine on its own and lowers the topic's capitals", () => {
+    expect(
+      CreateRoutineInput.parse({
+        ...create,
+        spaceEvents: [{ ...listen, topic: "Server.Disk.Measured" }],
+      }).spaceEvents,
+    ).toEqual([listen]);
+    expect(CreateRoutineInput.safeParse(create).success).toBe(false);
+  });
+
+  it("refuses short or odd topics and the same event twice", () => {
+    for (const topic of ["disk.measured", "server.disk-space.measured"]) {
+      expect(SpaceEventTopicSchema.safeParse(topic).success, topic).toBe(false);
+    }
+    expect(CreateRoutineInput.safeParse({ ...create, spaceEvents: [listen, listen] }).success).toBe(
+      false,
+    );
   });
 });

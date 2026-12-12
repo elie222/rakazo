@@ -1,9 +1,9 @@
+import { formatUntrustedDeliveryPayload } from "@rakazo/adapters";
 import { describe, expect, it } from "vitest";
 import { formatGithubEventPrompt } from "../webhooks/github-webhook.js";
 import {
   formatMessagingEventPrompt,
   formatRoutineEmailPrompt,
-  formatUntrustedDeliveryPayload,
   formatWebhookPrompt,
   ownerEmailPrompt,
 } from "./inbound-delivery.prompt.js";

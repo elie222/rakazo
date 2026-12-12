@@ -80,6 +80,7 @@ function renderView(
         onAnswer={vi.fn()}
         onOpenBot={vi.fn()}
         onOpenPeerMessages={vi.fn()}
+        onOpenBotEvent={vi.fn()}
         peerBot={existingBot}
         onRefresh={vi.fn()}
         onBotChanged={vi.fn()}
@@ -215,6 +216,7 @@ it("keeps an edit made after a save when the saved status arrives late", async (
         onAnswer={vi.fn()}
         onOpenBot={vi.fn()}
         onOpenPeerMessages={vi.fn()}
+        onOpenBotEvent={vi.fn()}
         peerBot={existingBot}
         onRefresh={() => Promise.reject(new Error("offline"))}
         onBotChanged={vi.fn()}
@@ -393,6 +395,7 @@ it("opens one counted peer line without an inline reply toggle", () => {
         direction: "sent",
       },
       onOpenPeerMessages: open,
+      onOpenBotEvent: vi.fn(),
     },
   );
   const line = container.querySelector<HTMLButtonElement>('[data-testid="peer-receipt-chip"]');

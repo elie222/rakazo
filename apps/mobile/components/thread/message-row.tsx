@@ -51,6 +51,7 @@ import { BotAvatar } from "../bots/bot-avatar";
 import { presentMessageMenu } from "../messages/message-action-menu";
 import { MessageContextMenu } from "../messages/message-context-menu";
 import { NativeSymbol } from "../native/native-symbol";
+import { botEventBlock, EventReceiptLine } from "./event-receipt-line";
 import type { MessageActionProps } from "./message-bubble";
 import { MessageBubble } from "./message-bubble";
 import { QuoteLines, ReplyLine } from "./reply-line";
@@ -493,6 +494,7 @@ export const MessageRow = memo(function MessageRow({
     [message],
   );
   const quotesOnly = ownMessage !== message && ownMessage.blocks.length === 0;
+  const botEvent = botEventBlock(message.blocks);
   const layout = messageRowLayout(message.blocks, { activityBotId, inGroup, columnWidth });
   const choosable = selecting && canSelectMessage(message);
   const selectionInset = choosable ? 30 : 0;
@@ -576,6 +578,8 @@ export const MessageRow = memo(function MessageRow({
                 onJump={actions.jump}
                 onLongPress={actionProps.onLongPress}
               />
+            ) : botEvent ? (
+              <EventReceiptLine block={botEvent} actionProps={actionProps} />
             ) : (
               <ThreadReadOnlyContext.Provider value={readOnly}>
                 <MessageBubble

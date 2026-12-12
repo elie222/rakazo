@@ -112,6 +112,8 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   channel_message: conversation,
   bot_message_sent: conversation,
   bot_message_received: conversation,
+  bot_event_sent: (block) => [titled("⚡", block.event)],
+  bot_event_received: (block) => [titled("⚡", block.event)],
   handoff: conversation,
   subagent: conversation,
   ask: askLines,
