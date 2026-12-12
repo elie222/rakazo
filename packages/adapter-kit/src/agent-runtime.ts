@@ -225,6 +225,8 @@ export interface AgentRunRequest {
     transcript?: string;
   }>;
   currentTurnImages?: AgentInputImage[];
+  /** An explicit request to temporarily host one video on this model connection. */
+  allowHostedVideo?: boolean;
   /** Read original attachments only for a model that accepts their media types. */
   loadTurnMedia?: (
     mimeTypes: readonly string[],

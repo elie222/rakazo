@@ -15,6 +15,7 @@ import {
   materializeCurrentTurnFiles,
   materializeEarlierFiles,
   materializeRecentThreadFiles,
+  requestsVideoUpload,
   turnMediaLoader,
 } from "./thread-artifacts.js";
 import {
@@ -23,6 +24,23 @@ import {
 } from "./thread-artifacts.prompt.js";
 
 describe("current-turn thread files", () => {
+  it("requires the sender to opt in before hosting a single video", () => {
+    const clip = {
+      kind: "file",
+      name: "clip.mp4",
+      artifactId: "v",
+      mimeType: "video/mp4",
+      size: 1,
+    } as const;
+    const directive = { kind: "text", text: "/upload-video describe the ending" } as const;
+    expect(requestsVideoUpload([clip, directive])).toBe(true);
+    expect(requestsVideoUpload([clip])).toBe(false);
+    expect(requestsVideoUpload([clip, { kind: "text", text: "What is /upload-video?" }])).toBe(
+      false,
+    );
+    expect(requestsVideoUpload([directive, clip, clip])).toBe(false);
+  });
+
   it("reads only matching originals in this space, bounded by the stored size and the turn limit", async () => {
     const audio = {
       kind: "file",

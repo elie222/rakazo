@@ -57,6 +57,7 @@ import { attachRejectedRequests, rejectedRequestsOf } from "../provider-request-
 import { fallbackSystemPrompt } from "../runtime.prompt.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
 import { withModelServerCheck } from "./models/pi-model-server-check.js";
+import { turnVideo } from "./models/pi-turn-video.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
 import {
   buildTurnCheckpoint,
@@ -238,6 +239,7 @@ export class PiAgentRuntime implements AgentRuntime {
     signal.addEventListener("abort", stopThinking, { once: true });
 
     const work = withPiTelemetry(request, async (span) => {
+      let video: ReturnType<typeof turnVideo>;
       let trackedBudget: ToolCallBudget | undefined;
       let yielded = false;
       let handBackFailed = false;
@@ -422,9 +424,23 @@ export class PiAgentRuntime implements AgentRuntime {
             ? speakerText(request.promptSpeaker, request.prompt)
             : request.prompt,
         );
+        if (
+          !restored &&
+          request.loadTurnMedia &&
+          request.allowHostedVideo &&
+          model.api === "openai-responses"
+        ) {
+          video = turnVideo(request.model, model.baseUrl, signal, this.modelFetch);
+        }
         const media =
           !restored && request.loadTurnMedia
-            ? withTurnMedia(request.loadTurnMedia, userPrompt, model, request.model.billing)
+            ? withTurnMedia(
+                request.loadTurnMedia,
+                userPrompt,
+                model,
+                request.model.billing,
+                video?.upload,
+              )
             : undefined;
         const systemPrompt =
           restored?.systemPrompt ??
@@ -1543,6 +1559,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 : attachRejectedRequests(new Error(message), rejectedRequestsOf(error) ?? []),
         );
       } finally {
+        await video?.dispose();
         stopThinking();
         signal.removeEventListener("abort", stopThinking);
         queue.close();

@@ -6,7 +6,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
-import { turnMediaLoader } from "../../storage/thread-artifacts.js";
+import { requestsVideoUpload, turnMediaLoader } from "../../storage/thread-artifacts.js";
 import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { promptVersion } from "../assembly/prompt-version.js";
@@ -272,6 +272,7 @@ function modelTurnRequest(
       .join("\n\n"),
     history: runtimeHistory,
     currentTurnImages,
+    allowHostedVideo: ownerStartedRun && requestsVideoUpload(turnBlocks),
     loadTurnMedia:
       run.trigger === "user" && !turnCheckpoint && !turn.records.conversationThread.groupId
         ? turnMediaLoader(deps, turnBlocks, context)

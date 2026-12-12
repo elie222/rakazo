@@ -188,6 +188,15 @@ function threadFileMetadata(
   };
 }
 
+/** Hosting differs from inline input. Only the sender's own leading directive opts in. */
+export function requestsVideoUpload(blocks: MessageBlock[] | undefined): boolean {
+  const text = blocks?.find((block) => block.kind === "text");
+  return (
+    /^\/upload-video(?:\s|$)/.test(text?.text ?? "") &&
+    attachmentBlocks(blocks).filter((file) => file.mimeType.startsWith("video/")).length === 1
+  );
+}
+
 /** Only the sending turn can offer these bytes. Never resolve paths on the computer. */
 export function turnMediaLoader(
   deps: { prisma: PrismaClient; artifacts?: ArtifactStore; maxUploadSizeBytes?: number },

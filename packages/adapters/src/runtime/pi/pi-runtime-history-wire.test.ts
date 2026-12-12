@@ -63,6 +63,7 @@ async function wireBody(
   model: AgentRunRequest["model"],
   reply: () => Response,
   overrides: Partial<AgentRunRequest>,
+  files?: (url: URL, init?: RequestInit) => Response,
 ) {
   let body:
     | {
@@ -74,6 +75,8 @@ async function wireBody(
     | undefined;
   const runtime = new PiAgentRuntime({
     modelFetch: async (_input, init) => {
+      const url = new URL(_input instanceof Request ? _input.url : String(_input));
+      if (files && url.pathname.includes("/files")) return files(url, init);
       body = JSON.parse(String(init?.body));
       return reply();
     },
@@ -415,38 +418,134 @@ describe("history on the wire", () => {
   });
 });
 
+const responsesReply = () =>
+  new Response(
+    sse([
+      [
+        "response.created",
+        { type: "response.created", response: { id: "resp_fixture", status: "in_progress" } },
+      ],
+      ["response.output_text.delta", { type: "response.output_text.delta", delta: "Ok." }],
+      [
+        "response.completed",
+        {
+          type: "response.completed",
+          response: {
+            id: "resp_fixture",
+            status: "completed",
+            output: [],
+            usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+          },
+        },
+      ],
+    ]),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+const astra = {
+  ...compatible,
+  id: "gpt-6.3-astra",
+  apiProtocol: "responses",
+  billing: "custom_endpoint",
+} as const;
+
 describe("current-turn media on the wire", () => {
+  it("hosts a requested MP4 on the same Responses endpoint and deletes it after the turn", async () => {
+    const calls: string[] = [];
+    const body = await wireBody(
+      astra,
+      responsesReply,
+      {
+        allowHostedVideo: true,
+        allowSilentEmpty: true,
+        prompt: "/upload-video Watch.",
+        loadTurnMedia: async () => [{ mimeType: "video/mp4", data: new Uint8Array([4, 5]) }],
+      },
+      (url, init) => {
+        calls.push(`${init?.method} ${url.pathname}`);
+        if (init?.method === "DELETE") return Response.json({ deleted: true });
+        const form = init?.body as FormData;
+        const file = form.get("file") as File;
+        calls.push(
+          `${file.type} ${file.size} ${form.get("purpose")} ${form.get("expires_after[seconds]")}`,
+        );
+        return Response.json({ id: "file-clip", filename: file.name, purpose: "user_data" });
+      },
+    );
+    expect(calls).toEqual([
+      "POST /v1/files",
+      "video/mp4 2 user_data 3600",
+      "DELETE /v1/files/file-clip",
+    ]);
+    expect(body.tools).toContainEqual({ type: "video_read", execution: "server" });
+    expect(body.input?.at(-1)?.content).toContainEqual({
+      type: "input_video_reference",
+      execution: "server",
+      file_id: "file-clip",
+    });
+  });
+
+  it.each(["unsupported", "malformed", "disconnected"])(
+    "keeps audio without a dangling video when Files is %s",
+    async (failure) => {
+      const files = vi.fn((_url: URL, init?: RequestInit) => {
+        if (failure === "disconnected") throw new TypeError("connection closed");
+        if (failure === "unsupported") return new Response(null, { status: 404 });
+        const form = init?.body as FormData;
+        const file = form.get("file") as File;
+        return Response.json({
+          id: "file-clip/../unrelated",
+          filename: file.name,
+          purpose: "user_data",
+        });
+      });
+      const body = await wireBody(
+        astra,
+        responsesReply,
+        {
+          allowHostedVideo: true,
+          allowSilentEmpty: true,
+          loadTurnMedia: async () => [
+            { mimeType: "video/mp4", data: new Uint8Array([1]) },
+            { mimeType: "audio/wav", data: new Uint8Array([2]) },
+          ],
+        },
+        files,
+      );
+      expect(files).toHaveBeenCalledTimes(1);
+      expect(body.input?.at(-1)?.content).toEqual([
+        expect.objectContaining({ type: "input_text" }),
+        expect.objectContaining({ type: "input_audio" }),
+      ]);
+      expect(JSON.stringify(body)).not.toContain("video_read");
+    },
+  );
+
+  it.each([
+    [false, false],
+    [true, true],
+  ])(
+    "does not request MP4 with opt-in %s and zero retention %s",
+    async (allowHostedVideo, zeroDataRetention) => {
+      const loadTurnMedia = vi.fn(async () => []);
+      await wireBody({ ...astra, zeroDataRetention }, responsesReply, {
+        allowHostedVideo,
+        loadTurnMedia,
+        allowSilentEmpty: true,
+      });
+      expect(loadTurnMedia).toHaveBeenCalledWith(["audio/mpeg", "audio/wav"]);
+    },
+  );
+
   it("sends audio with the current prompt on a compatible Responses connection", async () => {
     const loadTurnMedia = vi.fn(async () => [
       { mimeType: "audio/mpeg", data: new Uint8Array([1, 2, 3]) },
     ]);
-    const body = await wireBody(
-      { ...compatible, id: "gpt-6.3-astra", apiProtocol: "responses", billing: "custom_endpoint" },
-      () =>
-        new Response(
-          sse([
-            [
-              "response.created",
-              { type: "response.created", response: { id: "resp_fixture", status: "in_progress" } },
-            ],
-            ["response.output_text.delta", { type: "response.output_text.delta", delta: "Ok." }],
-            [
-              "response.completed",
-              {
-                type: "response.completed",
-                response: {
-                  id: "resp_fixture",
-                  status: "completed",
-                  output: [],
-                  usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-                },
-              },
-            ],
-          ]),
-          { headers: { "content-type": "text/event-stream" } },
-        ),
-      { history: directChat, prompt: "Listen.", loadTurnMedia, allowSilentEmpty: true },
-    );
+    const body = await wireBody(astra, responsesReply, {
+      history: directChat,
+      prompt: "Listen.",
+      loadTurnMedia,
+      allowSilentEmpty: true,
+    });
     const input = body.input ?? [];
     expect(input.at(-1)).toMatchObject({
       role: "user",

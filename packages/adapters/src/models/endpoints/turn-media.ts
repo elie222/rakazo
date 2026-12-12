@@ -13,6 +13,7 @@ export function withTurnMedia(
   prompt: string,
   model: Pick<Model<Api>, "api" | "provider" | "id">,
   billing: ModelBilling | undefined,
+  upload?: (data: Uint8Array) => Promise<string | undefined>,
 ) {
   const responses =
     model.api === "openai-responses" &&
@@ -28,13 +29,25 @@ export function withTurnMedia(
 
   // Stateless tool continuations replay the same parts, without reading the files again.
   const encode = async () => {
-    const files = await load(responses ? audio : geminiMedia);
-    return files.map(({ mimeType, data }) => {
+    const files = await load(responses ? (upload ? [...audio, "video/mp4"] : audio) : geminiMedia);
+    const parts: Record<string, unknown>[] = [];
+    for (const { mimeType, data } of files) {
+      if (responses && mimeType === "video/mp4") {
+        const id = await upload?.(data).catch(() => {
+          getLogger().warn("Video upload interrupted; keeping the original attachment");
+          return undefined;
+        });
+        if (id) parts.push({ type: "input_video_reference", execution: "server", file_id: id });
+        continue;
+      }
       const base64 = Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64");
-      return responses
-        ? { type: "input_audio", audio_url: `data:${mimeType};base64,${base64}` }
-        : { inlineData: { mimeType, data: base64 } };
-    });
+      parts.push(
+        responses
+          ? { type: "input_audio", audio_url: `data:${mimeType};base64,${base64}` }
+          : { inlineData: { mimeType, data: base64 } },
+      );
+    }
+    return parts;
   };
   let encoded: ReturnType<typeof encode> | undefined;
   return (options: SimpleStreamOptions): SimpleStreamOptions => ({
@@ -62,8 +75,15 @@ export function withTurnMedia(
       const parts = await encoded;
       options.signal?.throwIfAborted();
       if (!parts.length) return replacement;
+      const video = parts.some((part) => part.type === "input_video_reference");
       return {
         ...body,
+        ...(video && {
+          tools: [
+            ...(Array.isArray(body.tools) ? body.tools : []),
+            { type: "video_read", execution: "server" },
+          ],
+        }),
         [responses ? "input" : "contents"]: messages.map((item) =>
           item === matches[0] ? { ...item, [key]: [...item[key], ...parts] } : item,
         ),
