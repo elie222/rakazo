@@ -208,8 +208,20 @@ export function PluginRow({
 
 function sourceHref(source: string, sha: string | undefined): string | null {
   const [repo = "", subdir] = source.split("#");
-  if (!/^https?:\/\//i.test(repo)) return null;
-  return subdir ? `${repo}/tree/${sha ?? "HEAD"}/${subdir}` : repo;
+  let url: URL;
+  try {
+    url = new URL(repo);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (!subdir) return url.href;
+  const base = url.href.replace(/\/+$/, "");
+  const encodedSubdir = subdir
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+  return `${base}/tree/${encodeURIComponent(sha ?? "HEAD")}/${encodedSubdir}`;
 }
 
 const SKILLS_SHOWN = 5;

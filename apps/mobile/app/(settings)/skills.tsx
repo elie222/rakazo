@@ -90,7 +90,8 @@ export default function SkillsScreen() {
     ? filterSkillDirectoryResults(directory.data?.results ?? [], localSources)
     : [];
   const waitingForDirectory =
-    directorySearch.eligible && (!directorySearch.requested || directory.isFetching);
+    directorySearch.eligible &&
+    (!directorySearch.requested || directory.isPending || directory.isFetching);
   const skillSets = installs.filter((install) => pluginSkillCount(install) !== 0);
   const installedSkillSources = new Set(skillSets.map((row) => row.source.toLowerCase()));
   const browsePacks = browseSkillPacks(packs, installedSkillSources, query);

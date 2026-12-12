@@ -84,7 +84,8 @@ export function SkillsDialog({
     ? filterSkillDirectoryResults(directory.data?.results ?? [], localSources)
     : [];
   const waitingForDirectory =
-    directorySearch.eligible && (!directorySearch.requested || directory.isFetching);
+    directorySearch.eligible &&
+    (!directorySearch.requested || directory.isPending || directory.isFetching);
   const pluginInstalls = (installs.data ?? []).filter((row) => row.kind === "plugin");
   const skillSets = pluginInstalls.filter((row) => pluginSkillCount(row) !== 0);
   const installedSkillSources = new Set(skillSets.map((row) => row.source.toLowerCase()));
