@@ -12,7 +12,9 @@ import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
   instructionUpdateDiff,
+  isSavedContextWriteTool,
   messagingProviderName,
+  parseSkillMd,
   redactSecrets,
   SITE_SENDING_TOOLS,
   sanitizeMessagingLabel,
@@ -24,6 +26,7 @@ import {
   USER_COMPUTER_SCREEN_TOOLS,
   userComputerAppName,
 } from "../computers/host/user-computer-tools.js";
+import { MAX_SKILL_CONTENT_CHARS } from "../tools/skill-tools.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -51,6 +54,10 @@ export function approvalDetailLength(toolName: string): number {
   if (toolName === "set_child_instructions")
     return BOT_INSTRUCTIONS_MAX_LENGTH + MAX_APPROVAL_SUMMARY_LENGTH;
   if (toolName === "update_bot") return TEAM_CHAT_RULES_MAX_LENGTH + MAX_APPROVAL_DETAIL_LENGTH;
+  // A saved memory or skill is approved with all the text it will persist, plus room for the
+  // other fields and for redaction markers longer than what they replace.
+  if (isSavedContextWriteTool(toolName))
+    return MAX_SKILL_CONTENT_CHARS + MAX_APPROVAL_DETAIL_LENGTH;
   return MAX_APPROVAL_DETAIL_LENGTH;
 }
 
@@ -259,7 +266,7 @@ export function buildApprovalAskBlock(
     scopePreview,
   );
   const safeDetail = detail
-    ? truncate(redactSecrets(detail, secrets), MAX_APPROVAL_DETAIL_LENGTH)
+    ? truncate(redactSecrets(detail, secrets), approvalDetailLength(toolName))
     : undefined;
   const fullScopeShown = !scopePreview || safeDetail?.startsWith(scopePreview);
   return {
@@ -361,7 +368,10 @@ function describeApprovalAction(
   if (toolName === "attach_file" && args.screenshot === true) {
     return "sharing a screenshot of the bot's full display in this chat";
   }
-  const target = webFetchSite(toolName, args) ?? pickScopeLabel(args);
+  // A save's scope comes from the run, not its arguments, so they cannot name one on the card.
+  const target =
+    webFetchSite(toolName, args) ??
+    (isSavedContextWriteTool(toolName) ? undefined : pickScopeLabel(args));
   const action = readableToolName(redactSecrets(toolName, secrets));
   return target ? `${action} → ${target}` : action;
 }
@@ -390,9 +400,8 @@ function formatApprovalDetail(
       secrets,
       toolName === "attach_file" && args.screenshot === true
         ? ["name", "description"]
-        : SITE_SENDING_TOOLS.has(toolName)
-          ? ["url", "method", "headers", "body"]
-          : undefined,
+        : (skillSaveKeys(toolName, args) ??
+            (SITE_SENDING_TOOLS.has(toolName) ? ["url", "method", "headers", "body"] : undefined)),
     );
   const value = batch ? args[batch.items] : undefined;
   const items = Array.isArray(value) ? value : batch?.acceptsSingle ? [value] : undefined;
@@ -450,11 +459,42 @@ function formatApprovalDetail(
     }
     if (groups.length) lines.push([...groups, ...later].join("\n\n"));
   } else {
-    const { first, last } = shown(args);
+    const { first, last } = shown(skillSaveValues(toolName, args) ?? args);
     lines.push(...first, ...last);
   }
   if (lines.length === 0) return undefined;
   return lines.join("\n");
+}
+
+/**
+ * Only the arguments a skill save reads, so text it ignores cannot push what it persists past the
+ * card's length limit: a full SKILL.md replaces the separate name, description and body.
+ */
+function skillSaveKeys(toolName: string, args: Record<string, unknown>): string[] | undefined {
+  const full = typeof args.content === "string" && args.content.trim() !== "";
+  if (toolName === "skill_create")
+    return full ? [SAVED_AS, "content"] : ["name", "description", "body"];
+  if (toolName === "skill_update")
+    return full ? ["name", SAVED_AS, "content"] : ["name", "newName", "description", "body"];
+  return undefined;
+}
+
+const SAVED_AS = "saved as";
+
+/**
+ * A full SKILL.md is shown with the name and description the save reads from it, since a document
+ * can repeat a field and only one value is kept. An empty body clears the skill's steps, which an
+ * omitted line would hide.
+ */
+function skillSaveValues(toolName: string, args: Record<string, unknown>) {
+  if (toolName !== "skill_create" && toolName !== "skill_update") return undefined;
+  if (typeof args.content === "string" && args.content.trim()) {
+    const parsed = parseSkillMd(args.content);
+    return "error" in parsed
+      ? args
+      : { ...args, [SAVED_AS]: `${parsed.name}: ${parsed.description}` };
+  }
+  return toolName === "skill_update" && args.body === "" ? { ...args, body: "(cleared)" } : args;
 }
 
 /** Longer text goes below the short values, so recipients and places always come first. */

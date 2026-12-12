@@ -409,3 +409,111 @@ describe("history on the wire", () => {
     expect(results[1]).toContain("[save_page is not available to you now.]");
   });
 });
+
+describe("skill nudge on the wire", () => {
+  const weather = {
+    name: "get_weather",
+    description: "Get the weather.",
+    inputSchema: { type: "object", properties: { city: { type: "string" } } },
+  };
+  const skill = {
+    name: "skill_update",
+    description: "Save a reusable procedure.",
+    inputSchema: { type: "object", properties: { name: { type: "string" } } },
+  };
+
+  const toolCallReply = (call: number) =>
+    new Response(
+      `data: ${JSON.stringify({
+        id: "fixture",
+        choices: [
+          {
+            index: 0,
+            delta: {
+              role: "assistant",
+              tool_calls: [
+                {
+                  index: 0,
+                  id: `call-${call}`,
+                  type: "function",
+                  function: { name: "get_weather", arguments: '{"city":"Paris"}' },
+                },
+              ],
+            },
+            finish_reason: "tool_calls",
+          },
+        ],
+      })}\n\ndata: [DONE]\n\n`,
+      { headers: { "content-type": "text/event-stream" } },
+    );
+
+  /** Runs a turn where the model calls a tool for each scripted step, then answers. */
+  async function nudgeRequests(
+    steps: number,
+    overrides: Partial<AgentRunRequest> = {},
+  ): Promise<Array<{ messages: WireMessage[] }>> {
+    const bodies: Array<{ messages: WireMessage[] }> = [];
+    let calls = 0;
+    const runtime = new PiAgentRuntime({
+      modelFetch: async (_input, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        calls += 1;
+        return calls <= steps ? toolCallReply(calls) : completionsReply();
+      },
+    });
+    for await (const _event of runtime.run(
+      {
+        botId: "bot",
+        threadId: "thread",
+        runId: `run-${Math.random()}`,
+        prompt: "Plan the trip.",
+        instructions: "Answer briefly.",
+        history: [],
+        tools: [weather, skill],
+        model: compatible,
+        executeTool: async () => ({ content: [{ type: "text", text: "sunny" }] }),
+        ...overrides,
+      },
+      {
+        operationId: "nudge-test",
+        traceId: "nudge-test",
+        spaceId: "space",
+        userId: "user",
+        signal: new AbortController().signal,
+      },
+    )) {
+      // exhaust runtime
+    }
+    return bodies;
+  }
+
+  const nudged = (body: { messages: WireMessage[] }) =>
+    JSON.stringify(body.messages).includes("reusable, generic procedure");
+
+  it("reminds the model after ten tool calls, not before", async () => {
+    const bodies = await nudgeRequests(10);
+
+    expect(bodies.map(nudged).slice(0, 10)).toEqual(Array(10).fill(false));
+    expect(nudged(bodies[10]!)).toBe(true);
+  });
+
+  it("stops at two reminders in one run", async () => {
+    const bodies = await nudgeRequests(22);
+    const reminders = (body: { messages: WireMessage[] }) =>
+      JSON.stringify(body.messages).split("reusable, generic procedure").length - 1;
+
+    expect(reminders(bodies.at(-1)!)).toBe(2);
+  });
+
+  it("stays quiet when the run cannot save skills", async () => {
+    const bodies = await nudgeRequests(10, { tools: [weather] });
+
+    expect(bodies.some(nudged)).toBe(false);
+  });
+
+  it("stays quiet in a run that must end silently", async () => {
+    const bodies = await nudgeRequests(10, { allowSilentEmpty: true });
+
+    expect(bodies.some(nudged)).toBe(false);
+  });
+});

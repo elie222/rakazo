@@ -30,7 +30,7 @@ export const SKILL_TOOL_NAMES = new Set([
 ]);
 
 /** Match CreateAgentSkillInput / UpdateAgentSkillInput / parseSkillMd bounds. */
-const MAX_SKILL_CONTENT_CHARS = 100_000;
+export const MAX_SKILL_CONTENT_CHARS = 100_000;
 const MAX_SKILL_NAME_CHARS = 80;
 const MAX_SKILL_DESCRIPTION_CHARS = 2000;
 
@@ -265,6 +265,33 @@ async function findOwnedSkill(prisma: PrismaClient, owner: SkillOwner, input: Sk
   return matchSkill(await listVisibleSkillRecords(prisma, owner), input);
 }
 
+/**
+ * A write's approval card names the skill by the name sent with its id, so a write whose name
+ * and id disagree is refused rather than applied to a skill the card did not show.
+ */
+function writeTargetMismatch(skill: SkillKey, input: SkillLookup): { error: string } | undefined {
+  if (!input.skillId || !input.name?.trim()) return undefined;
+  // Exact, not normalized: two stored spellings can normalize alike yet be different skills.
+  if (skill.name.trim().toLowerCase() === input.name.trim().toLowerCase()) return undefined;
+  return { error: `skillId names "${skill.name}", not "${input.name.trim()}".` };
+}
+
+/** Names the skill an update chooses by id, so its approval card shows the target. */
+export async function withSkillTargetName(
+  prisma: PrismaClient,
+  owner: SkillOwner,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (!args.skillId || (typeof args.name === "string" && args.name.trim())) return args;
+  // Names only: a builtin is read-only, so an update never targets one.
+  const keys = await prisma.agentSkill.findMany({
+    ...(await visibleSkillListQuery(prisma, owner)),
+    select: { id: true, name: true },
+  });
+  const skill = matchSkill(keys, { skillId: String(args.skillId) });
+  return skill ? { ...args, name: skill.name } : args;
+}
+
 async function findPersonalSkillName(prisma: PrismaClient, owner: SkillOwner, name: string) {
   const [rows, hidden] = await Promise.all([
     prisma.agentSkill.findMany({
@@ -358,6 +385,9 @@ export async function skillCreateFromTool(
   let description = "";
   let content = "";
   if (input.content?.trim()) {
+    // Checked as sent too: its approval card shows the text as sent, within this limit.
+    const oversized = rejectOversizedContent(input.content);
+    if (oversized) return { error: oversized };
     const parsed = parseSkillMd(input.content);
     if ("error" in parsed) return { error: parsed.error };
     name = parsed.name;
@@ -424,6 +454,8 @@ export async function skillUpdateFromTool(
     name: input.name,
   });
   if (!existing) return { error: "Skill not found." };
+  const mismatch = writeTargetMismatch(existing, input);
+  if (mismatch) return mismatch;
   if (existing.readOnly || existing.source !== "user" || existing.id.startsWith("builtin:")) {
     return { error: "Builtin and plugin skills are read-only." };
   }
@@ -433,6 +465,9 @@ export async function skillUpdateFromTool(
   let nextDescription = existing.description;
 
   if (input.content?.trim()) {
+    // Checked as sent too: its approval card shows the text as sent, within this limit.
+    const oversized = rejectOversizedContent(input.content);
+    if (oversized) return { error: oversized };
     const parsed = parseSkillMd(input.content);
     if ("error" in parsed) return { error: parsed.error };
     nextName = parsed.name;
@@ -534,6 +569,8 @@ export async function skillDeleteFromTool(
 ): Promise<Record<string, unknown>> {
   const existing = await findOwnedSkill(prisma, owner, input);
   if (!existing) return { error: "Skill not found." };
+  const mismatch = writeTargetMismatch(existing, input);
+  if (mismatch) return mismatch;
   if (existing.readOnly || existing.source !== "user" || existing.id.startsWith("builtin:")) {
     return { error: "Builtin and plugin skills are read-only." };
   }

@@ -52,6 +52,18 @@ describe("turn checkpoint", () => {
     expect(JSON.stringify(restored.messages)).not.toContain("synthetic thought");
     expect(JSON.stringify(restored.messages)).toContain("pending");
   });
+  it("keeps skill reminder counters for a resumed run", () => {
+    const withNudge = {
+      ...checkpoint,
+      skillNudge: { toolCallsSinceSkill: 3, nudgesSent: 1 },
+    };
+    const restored = restoreTurnCheckpoint(serializeTurnCheckpoint(withNudge), {
+      provider: "fixture",
+      id: "first",
+    });
+    expect(restored.skillNudge).toEqual({ toolCallsSinceSkill: 3, nudgesSent: 1 });
+  });
+
   it("replaces an expired recovery reference while keeping the connector preview", () => {
     const result: Message = {
       role: "toolResult",

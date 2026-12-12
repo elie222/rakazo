@@ -1,6 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import { SKILL_NUDGE_PROMPT } from "../../runs/assembly/skill-nudge.prompt.js";
 import { withoutSavedToolEvidence } from "../../runs/turn/turn-checkpoint.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import { RECALLED_MEMORY_LEAD } from "../context/runtime-context.prompt.js";
@@ -25,6 +26,10 @@ const MAX_TRANSCRIPT_CHARS = 256_000;
 type Part = Exclude<Message["content"], string>[number];
 
 type Tagged = Message & { rakazoHistory?: true; rakazoMessageId?: string };
+
+function isSkillNudge(message: Message): boolean {
+  return message.role === "user" && message.content === SKILL_NUDGE_PROMPT;
+}
 
 function isRecall(message: Tagged): boolean {
   const content = message.content;
@@ -79,7 +84,12 @@ export function captureTurnTranscript(
   if (start < 0) return undefined;
   const promptAt = start;
   if (start > 0 && isRecall(tagged[start - 1]!)) start -= 1;
-  const messages = [...sent.slice(start), reply].map(sentForm);
+  // The reminder is guidance for this turn only; replaying it would tell a later run to save a
+  // skill for work it has not done. Dropping it from a stored turn would also break the signed
+  // reasoning generated after it, so such a turn is replayed from its stored reply instead.
+  const turn = sent.slice(start);
+  if (turn.some(isSkillNudge)) return undefined;
+  const messages = [...turn, reply].map(sentForm);
   const hasImage = messages.some(
     (message) =>
       typeof message.content !== "string" && message.content.some((part) => part.type === "image"),

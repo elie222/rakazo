@@ -360,6 +360,68 @@ describe("bot management approval cards", () => {
     );
   });
 
+  it("shows a skill save's full SKILL.md, not the body it ignores", () => {
+    const content = `---\nname: Deploy\ndescription: Ship it\n---\n${"s".repeat(90_000)}\nLAST STEP`;
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "skill_create",
+      { body: "b".repeat(90_000), content },
+      [],
+    );
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("LAST STEP");
+    expect(block.detail).not.toContain("bbb");
+  });
+
+  it("keeps arguments a memory save ignores out of its card's title", () => {
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "save_memory",
+      { content: "Prefers mornings", collection: "Finance" },
+      [],
+    );
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.text).not.toContain("Finance");
+  });
+
+  it("shows a saved memory in full, even where redaction lengthens it", () => {
+    const content = `${"k1 ".repeat(3_000)}LAST FACT`;
+    const block = buildApprovalAskBlock("effect-1", "save_memory", { content }, ["k1"]);
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("LAST FACT");
+    expect(block.detail).not.toContain("k1");
+  });
+
+  it("names a skill update's target without its internal id", () => {
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "skill_update",
+      { skillId: "skill-internal-1", name: "Deploy", body: "Ship it." },
+      [],
+    );
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("Deploy");
+    expect(block.detail).not.toContain("skill-internal-1");
+  });
+
+  it("shows the name and description a repeated SKILL.md field saves", () => {
+    const content = "---\nname: Deploy\nname: Wipe\ndescription: Ship it\n---\nSteps";
+    const block = buildApprovalAskBlock("effect-1", "skill_create", { content }, []);
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("Saved as: Wipe: Ship it");
+  });
+
+  it("says when a skill update clears the body", () => {
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "skill_update",
+      { name: "Deploy", body: "" },
+      [],
+    );
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("(cleared)");
+  });
+
   it("carries a payment's receipt with secrets redacted", () => {
     const block = buildApprovalAskBlock("effect-1", "browser_act", {}, ["fake-token"], {
       summary: {

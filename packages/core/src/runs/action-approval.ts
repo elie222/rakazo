@@ -9,6 +9,7 @@ export { isSecretAskBlock } from "../asks/ask-kind.js";
 
 import { urlSite } from "../primitives/egress.js";
 import { isRecord } from "../primitives/records.js";
+import { isSkillWriteTool } from "../skills/skill-nudge.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 import { HTTP_LINK, productLinks } from "./show-products-links.js";
 
@@ -379,7 +380,11 @@ export function connectorReadRequiresApproval(input: {
 }
 
 const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory", "suggest_team_learning"]);
-const SKILL_WRITE_TOOLS = new Set(["skill_create", "skill_update"]);
+
+/** A memory or skill save, whose text later runs read as their own context. */
+export function isSavedContextWriteTool(toolName: string): boolean {
+  return MEMORY_WRITE_TOOLS.has(toolName) || isSkillWriteTool(toolName);
+}
 
 /**
  * A memory or skill save is checked by the approval model in Auto once outside text entered the
@@ -391,9 +396,7 @@ export async function savedContextWriteNeedsReview(
   toolName: string,
   actionTainted: () => Promise<boolean>,
 ): Promise<boolean> {
-  return (
-    (MEMORY_WRITE_TOOLS.has(toolName) || SKILL_WRITE_TOOLS.has(toolName)) && (await actionTainted())
-  );
+  return isSavedContextWriteTool(toolName) && (await actionTainted());
 }
 
 export type LastingWrite = "memory" | "routine" | "instructions";
@@ -880,6 +883,8 @@ export function planActionGate(input: {
    * computer). Only the approval model checks it.
    */
   reviewOnly?: boolean;
+  /** A memory or skill save that outside content may have steered. */
+  savedContextWrite?: boolean;
   checkerConfigured: boolean;
   /** A fetch to a site the run was not given (see outboundSiteGate). */
   newDestination?: boolean;
@@ -899,7 +904,11 @@ export function planActionGate(input: {
   if (input.newDestination) return review;
   if (input.resolved.source === "always_allow") return "allow";
   if (input.consequential) return review;
-  return input.reviewOnly && review === "judge" ? "judge" : "allow";
+  if (input.reviewOnly && review === "judge") return "judge";
+  // Without a reviewer, nothing checks a save outside content may have steered, so the owner
+  // decides in Ask and Auto rather than letting the text persist unreviewed.
+  if (input.savedContextWrite) return "ask";
+  return "allow";
 }
 
 /** Map a judge outcome onto ask/allow. Errors fail closed on consequential tools. */
