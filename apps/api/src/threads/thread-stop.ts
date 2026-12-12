@@ -11,10 +11,12 @@ import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   cancelRunsInTransaction,
+  capturePeerApprovalNotices,
   clearEndedRunState,
   conversationRunsWhere,
   createThreadMessageInTransaction,
   expireComputerExecutionLeases,
+  settleCancelledApprovalNotices,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   transientRunEventsWhere,
 } from "@rakazo/db";
@@ -112,6 +114,7 @@ export function cancelThreadRuns(
           select: stopRunSelect,
         });
     const ids = cancelled.map((run) => run.id);
+    const cancelledPeerNotices = await capturePeerApprovalNotices(tx, cancelled);
     if (!routineRun) await clearEndedRunState(tx, ids);
     if (!scope) {
       await tx.steeringMessage.deleteMany({
@@ -204,6 +207,7 @@ export function cancelThreadRuns(
       leases,
       eventSeq,
       stoppedHelpers: cancelled.filter((run) => run.trigger === BACKGROUND_HELPER_TRIGGER),
+      cancelledPeerNotices,
     };
   };
 }
@@ -223,6 +227,7 @@ export async function finishThreadStop(
     leases,
     eventSeq,
     stoppedHelpers,
+    cancelledPeerNotices,
   }: Awaited<ReturnType<ReturnType<typeof cancelThreadRuns>>>,
 ) {
   if (eventSeq !== null) {
@@ -230,6 +235,13 @@ export async function finishThreadStop(
     await deps.events.notify(target.threadId, eventSeq);
   }
   if (runIds.length > 0) await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
+  await settleCancelledApprovalNotices(
+    deps.prisma,
+    (threadId, seq) => deps.events.notify(threadId, seq),
+    appendEventInTransaction,
+    actor.spaceId,
+    cancelledPeerNotices,
+  );
   for (const helper of stoppedHelpers) {
     await returnHelperOutcome(deps, helper, { status: "stopped", text: "" }).catch((error) => {
       getLogger().error("stopped helper card", error);

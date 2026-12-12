@@ -7,6 +7,7 @@ import type {
   LoginFieldInput,
   MessageBlock,
   MessageReaction,
+  PeerApprovalNotice,
   ThreadMessage,
 } from "@rakazo/contracts";
 import { consecutiveImageRun } from "@rakazo/contracts";
@@ -28,6 +29,7 @@ import { CollaborationMarker } from "../../../components/ai/CollaborationMarker"
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
 import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard";
+import type { AskBlock } from "../../../components/messages/AskCard";
 import { AskCard } from "../../../components/messages/AskCard";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
 import { McpAppCard } from "../../../components/messages/McpAppCard";
@@ -74,6 +76,21 @@ import {
 import { MessageHoverActions } from "./message-hover-actions";
 import { ProductsBlockView } from "./products-block";
 import { RoutineEventRow } from "./routine-event-row";
+
+/** Another bot's approval card, drawn as an ask card so it answers the same way. */
+function peerApprovalAskBlock(approval: PeerApprovalNotice): AskBlock {
+  return {
+    kind: "ask",
+    text: approval.title,
+    ...(approval.detail ? { detail: approval.detail } : {}),
+    ...(approval.detailFormat ? { detailFormat: approval.detailFormat } : {}),
+    approvalEffectId: approval.runId,
+    actions: approval.actions,
+    status: approval.status,
+    ...(approval.answer ? { answer: approval.answer } : {}),
+    ...(approval.expired ? { expired: true as const } : {}),
+  };
+}
 
 export const MessageView = memo(function MessageView({
   artifactTarget,
@@ -455,13 +472,16 @@ export const MessageView = memo(function MessageView({
             const peer = peerExchange?.peerBotName ?? (sent ? block.toBotName : block.fromBotName);
             const peerBotId = sent ? block.toBotId : block.fromBotId;
             const count = peerExchange?.count ?? 1;
+            const approval = block.kind === "bot_message_received" ? block.approval : undefined;
             const label =
               count > 1
                 ? t`${plural(count, { one: `# message with ${peer}`, other: `# messages with ${peer}` })}`
                 : sent
                   ? t`Messaged ${peer}`
-                  : t`Message from ${peer}`;
-            return (
+                  : approval
+                    ? t`${peer} needs your approval`
+                    : t`Message from ${peer}`;
+            const marker = (
               <CollaborationMarker
                 key={i}
                 peerName={peer}
@@ -471,6 +491,28 @@ export const MessageView = memo(function MessageView({
                 label={label}
                 onClick={() => onOpenPeerMessages({ peerBotId, peerBotName: peer })}
               />
+            );
+            if (!approval) return marker;
+            return (
+              <div key={i} className="flex w-full min-w-0 flex-col gap-2">
+                {marker}
+                <AskCard
+                  block={peerApprovalAskBlock(approval)}
+                  canAnswer={approval.status === "pending" && approval.userId === meId}
+                  canDismiss={false}
+                  onAnswer={async (answer) => {
+                    // Answers the card in the chat of the bot that is paused on it.
+                    await rpc.threads.answer({
+                      botId: approval.botId,
+                      runId: approval.runId,
+                      messageId: approval.messageId,
+                      answer,
+                    });
+                  }}
+                  onDismiss={async () => {}}
+                  rpc={rpc}
+                />
+              </div>
             );
           }
           if (block.kind === "channel_message") {
