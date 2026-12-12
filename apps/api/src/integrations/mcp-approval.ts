@@ -234,7 +234,12 @@ async function rewriteCards(
         : block,
     );
     if (!next) continue;
-    await tx.message.update({ where: { id: message.id }, data: { blocks: next.stored } });
+    // Retention can remove a selected card before the assignment transaction reaches it.
+    const { count } = await tx.message.updateMany({
+      where: { id: message.id },
+      data: { blocks: next.stored },
+    });
+    if (!count) continue;
     flipped += 1;
     const eventBotId = message.botId ?? thread.botId ?? input.botId;
     if (!eventBotId) continue;

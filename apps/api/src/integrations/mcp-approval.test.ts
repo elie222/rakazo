@@ -25,7 +25,7 @@ function fixture(blocks: unknown[]) {
           { id: "card-message", threadId: "group-thread", botId: "bot", blocks },
         ],
       ),
-      update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
   };
   const deps = {
@@ -62,7 +62,7 @@ describe("resolveMcpApprovalCards", () => {
       status: "connected",
       threadId: "group-thread",
     });
-    expect(tx.message.update).toHaveBeenCalledWith({
+    expect(tx.message.updateMany).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: {
         blocks: [
@@ -106,7 +106,7 @@ describe("resolveMcpApprovalCards", () => {
         },
       }),
     );
-    expect(tx.message.update).toHaveBeenCalledWith({
+    expect(tx.message.updateMany).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: { blocks: [{ ...blocks[0], status: "dismissed" }] },
     });
@@ -135,7 +135,7 @@ describe("resolveMcpApprovalCards", () => {
       select: { id: true, botId: true },
     });
     expect(deps.prisma.bot.findFirst).toHaveBeenCalled();
-    expect(tx.message.update).toHaveBeenCalledWith({
+    expect(tx.message.updateMany).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: { blocks: [{ ...blocks[0], status: "connected" }] },
     });
@@ -149,7 +149,7 @@ describe("resolveMcpApprovalCards", () => {
       serverId: "srv-a",
       status: "connected",
     });
-    expect(tx.message.update).not.toHaveBeenCalled();
+    expect(tx.message.updateMany).not.toHaveBeenCalled();
   });
 
   it("writes the assignment in the same transaction when a card connects", async () => {
@@ -165,7 +165,7 @@ describe("resolveMcpApprovalCards", () => {
       ),
     ).resolves.toBe("saved");
     expect(effect).toHaveBeenCalledWith(tx, { assign: true, resolved: true });
-    expect(tx.message.update).toHaveBeenCalledWith({
+    expect(tx.message.updateMany).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: { blocks: [{ ...blocks[0], status: "connected" }] },
     });
@@ -182,7 +182,7 @@ describe("resolveMcpApprovalCards", () => {
       effect,
     );
     expect(effect).toHaveBeenCalledWith(tx, { assign: false, resolved: false });
-    expect(tx.message.update).not.toHaveBeenCalled();
+    expect(tx.message.updateMany).not.toHaveBeenCalled();
   });
 
   it("refuses a dismissal without a thread when only another member has an open card", async () => {
@@ -199,7 +199,7 @@ describe("resolveMcpApprovalCards", () => {
         status: "dismissed",
       }),
     ).rejects.toThrow("Only the person who asked can answer this card.");
-    expect(tx.message.update).not.toHaveBeenCalled();
+    expect(tx.message.updateMany).not.toHaveBeenCalled();
   });
 
   it("refuses a legacy approval when a teammate's card message lost a block", async () => {
@@ -239,7 +239,7 @@ describe("resolveMcpApprovalCards", () => {
       ),
     ).resolves.toBe("saved");
     expect(effect).toHaveBeenCalledWith(tx, { assign: true, resolved: true });
-    expect(tx.message.update).toHaveBeenCalledWith({
+    expect(tx.message.updateMany).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: { blocks: [{ ...blocks[0], status: "connected" }] },
     });
@@ -269,7 +269,7 @@ describe("resolveMcpApprovalCards", () => {
       select: { id: true, botId: true },
       orderBy: { id: "asc" },
     });
-    expect(tx.message.update).toHaveBeenCalledWith({
+    expect(tx.message.updateMany).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: {
         blocks: [{ ...blocks[0], status: "pending" }, blocks[1], blocks[2]],
@@ -307,13 +307,37 @@ describe("resolveMcpApprovalCards", () => {
     });
     expect(tx.message.findMany).toHaveBeenCalledTimes(2);
     expect(tx.run.findMany).toHaveBeenCalledTimes(2);
-    expect(tx.message.update.mock.calls.map(([query]) => query.where.id)).toEqual([
+    expect(tx.message.updateMany.mock.calls.map(([query]) => query.where.id)).toEqual([
       "new",
       "old",
       "second",
       "last",
     ]);
     expect(events.map((event) => event.threadId)).toEqual(["0", "0", "1", "100"]);
+  });
+
+  it("skips owner reads across pages of unrelated approvals in a long chat", async () => {
+    const blocks = [{ kind: "mcp_approval", name: "B", serverId: "srv-b", status: "connected" }];
+    const { deps, actor, tx } = fixture(blocks);
+    const cards = Array.from({ length: 101 }, (_, index) => ({
+      id: String(index),
+      threadId: "group-thread",
+      botId: "bot",
+      runId: String(index),
+      blocks,
+      createdAt: new Date(2026, 0, 1, 0, 0, 101 - index),
+    }));
+    tx.message.findMany
+      .mockResolvedValueOnce(cards.slice())
+      .mockResolvedValueOnce(cards.slice(100));
+    await revertConnectedMcpApprovals(deps, actor, {
+      botId: "bot",
+      serverId: "srv-a",
+      status: "pending",
+    });
+    expect(tx.message.findMany).toHaveBeenCalledTimes(2);
+    expect(tx.run.findMany).not.toHaveBeenCalled();
+    expect(tx.message.updateMany).not.toHaveBeenCalled();
   });
 
   it("does not reset another bot's card in a shared group", async () => {
@@ -327,7 +351,7 @@ describe("resolveMcpApprovalCards", () => {
       serverId: "srv-a",
       status: "pending",
     });
-    expect(tx.message.update).not.toHaveBeenCalled();
+    expect(tx.message.updateMany).not.toHaveBeenCalled();
   });
 
   it("does not repaint another bot's direct chat when the bot has left", async () => {
@@ -341,7 +365,7 @@ describe("resolveMcpApprovalCards", () => {
       status: "dismissed",
       threadId: "other-thread",
     });
-    expect(tx.message.update).not.toHaveBeenCalled();
+    expect(tx.message.updateMany).not.toHaveBeenCalled();
   });
 
   it("leaves a card for another member's server to that member", async () => {
@@ -359,7 +383,7 @@ describe("resolveMcpApprovalCards", () => {
       select: { id: true },
     });
     expect(deps.prisma.thread.findMany).not.toHaveBeenCalled();
-    expect(tx.message.update).not.toHaveBeenCalled();
+    expect(tx.message.updateMany).not.toHaveBeenCalled();
   });
 });
 

@@ -172,8 +172,8 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
       });
     });
 
-  it("reaches later chats when retention deletes the preceding page of unrelated cards", async () => {
-    const { botId, serverId, cardId, cardRunId } = await reconnectCard();
+  it("commits assignment removal and repaints surviving cards when retention deletes the first page", async () => {
+    const { botId, serverId, cardId, cardRunId, threadId } = await reconnectCard();
     const first = `0-${botId}`;
     await runAsSystem("mcp approval fixture", async () => {
       await prisma.thread.create({ data: { id: first, botId, spaceId, userId: askerId } });
@@ -182,8 +182,15 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
           threadId: first,
           seq,
           role: "bot",
-          runId: cardRunId,
-          blocks: [{ kind: "mcp_approval", name: "Other", serverId: "other", status: "pending" }],
+          runId: seq === 0 ? null : cardRunId,
+          blocks: [
+            {
+              kind: "mcp_approval",
+              name: "Tracker",
+              serverId: seq === 0 ? serverId : "other",
+              status: "pending",
+            },
+          ],
         })),
       });
     });
@@ -211,16 +218,23 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
       },
     }) as PrismaClient;
     const actor = member(askerId);
-    await runAsTenant(actor, () =>
-      pruning.$transaction((tx) =>
-        revertConnectedMcpApprovals(
+    const events = await runAsTenant(actor, () =>
+      pruning.$transaction(async (tx) => {
+        await tx.botMcpServer.deleteMany({ where: { botId, serverId } });
+        return revertConnectedMcpApprovals(
           { prisma, events: createThreadEvents(prisma) },
           actor,
           { botId, serverId, status: "dismissed" },
           tx,
-        ),
-      ),
+        );
+      }),
     );
+    expect(events.map((event) => event.threadId)).toEqual([threadId]);
+    expect(
+      await runAsSystem("mcp approval fixture", () =>
+        prisma.botMcpServer.count({ where: { botId, serverId } }),
+      ),
+    ).toBe(0);
     expect(await statuses([cardId])).toEqual(["dismissed"]);
     expect(pages).toBe(2);
     expect(ownerReads).toBe(1);
