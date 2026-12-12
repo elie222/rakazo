@@ -485,17 +485,30 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     expect(sent()).toHaveLength(1);
   });
 
-  it("leaves a warning pending if the recipient lease expires during delivery", async () => {
-    vi.spyOn(email, "send").mockImplementationOnce(async () => {
+  it("keeps the retry delay if the recipient lease expires after delivery", async () => {
+    const deliver = email.send.bind(email);
+    vi.spyOn(email, "send").mockImplementationOnce(async (message) => {
+      await deliver(message);
       await expireRecipientLease();
     });
     await sweep();
+    expect(sent()).toHaveLength(1);
     expect(
       await system.homeDeletionNotice.findUniqueOrThrow({ where: { computerId: id } }),
     ).toMatchObject({ warnedAt: null, deleteAfter: null });
     expect(errors).toEqual([expect.any(LeaseLostError)]);
     await sweep();
     expect(sent()).toHaveLength(1);
+    travel(1);
+    await advanceRetryByOneDay();
+    await sweep();
+    expect(sent()).toHaveLength(2);
+    expect(
+      await system.homeDeletionNotice.findUniqueOrThrow({ where: { computerId: id } }),
+    ).toMatchObject({
+      warnedAt: new Date(now),
+      deleteAfter: deletionDates(new Date(now)).deleteAfter,
+    });
   });
 
   it("never deletes without a delivered warning", async () => {

@@ -337,8 +337,8 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
             return count ? until : null;
           });
           if (!claim) return;
-          const finish = (homeNoticeRetryAfter: Date | null) =>
-            prisma.user.updateMany({
+          const finish = (db: Db, homeNoticeRetryAfter: Date | null) =>
+            db.user.updateMany({
               where: { id: owner.userId, email: user.email, homeNoticeRetryAfter: claim },
               data: { homeNoticeRetryAfter },
             });
@@ -347,16 +347,17 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
             await deps.email.send(message);
           } catch (error) {
             await finish(
+              prisma,
               error instanceof EmailRecipientRejectedError
                 ? addDays(await databaseNow(prisma), 1)
                 : null,
             );
             throw error;
           }
-          if (!(await finish(null)).count) return;
           await underLease(async (tx) => {
             await assertLeaseHeld(tx, recipient);
             recipient.signal.throwIfAborted();
+            if (!(await finish(tx, null)).count) return;
             await tx.homeDeletionNotice.updateMany({
               where: { computerId: { in: due }, warnedAt: null },
               data: { warnedAt: sentAt, deleteAfter },
