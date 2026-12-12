@@ -186,6 +186,10 @@ export function fakePurchasePrisma(fixture: {
         return row;
       },
     },
+    externalEffect: {
+      findUnique: async ({ where }: { where: { idempotencyKey: string } }) =>
+        where.idempotencyKey === "op-1" ? { runId: "launch" } : null,
+    },
     run: {
       findFirst: async ({ where }: { where: Row }) =>
         runs.find((row) => matches(row, where)) ?? null,

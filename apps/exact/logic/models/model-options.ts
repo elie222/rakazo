@@ -11,6 +11,7 @@ import {
   modelDefaultThinkingLevel,
   modelHasOwnSettings,
   modelSettingsDefaults,
+  modelSettingsEditable,
   modelSettingsFields,
   modelSettingsRequest,
   modelSettingsThinkingLevels,
@@ -47,6 +48,7 @@ async function read(store: Store, credentialId: string, modelId: string) {
   const credential = credentials.find((entry) => entry.id === credentialId);
   if (!credential || !modelId || !connectionServesModel(credential, catalog, modelId)) return null;
   const entry = catalogEntryFor(catalog, credential.provider, modelId);
+  if (!modelSettingsEditable(credential, entry, modelId)) return null;
   const levels = modelSettingsThinkingLevels(credential, entry);
   const own = credentialModelSettings(credential, modelId);
   const saved = modelSettingsFields(own, entry, {

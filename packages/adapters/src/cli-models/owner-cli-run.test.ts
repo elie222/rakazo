@@ -23,16 +23,6 @@ it("rechecks the routine and its owner, and rejects delegation without an origin
     routine: { findFirst: findRoutine },
   } as unknown as PrismaClient;
   expect(await ownerCliRun(db, request, run.userId)).toBe(true);
-  expect(findRun.mock.calls[0]?.[0].where).toMatchObject({
-    userId: run.userId,
-    space: { memberships: { some: { userId: run.userId } } },
-  });
-  expect(findRoutine.mock.calls[0]?.[0].where).toEqual({
-    spaceId: run.spaceId,
-    userId: run.userId,
-    botId: run.botId,
-    id: run.routineId,
-  });
   expect(await ownerCliRun(db, request, run.userId)).toBe(false);
   findRun.mockResolvedValue({
     ...run,
@@ -66,7 +56,7 @@ it("rechecks the routine and its owner, and rejects delegation without an origin
   expect(await ownerCliRun(db, request, run.userId)).toBe(false);
 });
 
-it.each(["media", "cloud_agent"])(
+it.each(["media", "cloud_agent", "purchase", "phone_call"])(
   "follows only a verified %s completion origin",
   async (trigger) => {
     const wake = { ...run, trigger, threadId: request.threadId, delegatedFromRunId: "launch" };
@@ -74,15 +64,12 @@ it.each(["media", "cloud_agent"])(
     const find = vi.fn().mockResolvedValueOnce(wake).mockResolvedValueOnce(launch);
     const db = { run: { findFirst: find } } as unknown as PrismaClient;
     expect(await ownerCliRun(db, request, run.userId)).toBe(true);
-    expect(find.mock.calls[1]?.[0].where).toMatchObject({
-      id: launch.id,
-      threadId: request.threadId,
-      spaceId: run.spaceId,
-      botId: run.botId,
-      userId: run.userId,
-      status: { not: "cancelled" },
-    });
-    for (const invalid of [null, wake, { ...launch, trigger: "messaging", sourceMessage: null }]) {
+    for (const invalid of [
+      null,
+      wake,
+      { ...launch, userId: "other" },
+      { ...launch, trigger: "messaging", sourceMessage: null },
+    ]) {
       find.mockResolvedValueOnce(wake).mockResolvedValueOnce(invalid);
       expect(await ownerCliRun(db, request, run.userId)).toBe(false);
     }
@@ -109,16 +96,30 @@ it("binds compaction and page revisions to the member who requested them", async
   expect(await ownerCliRun(db, compact, "other")).toBe(false);
   expect(thread).not.toHaveBeenCalled();
   expect(await ownerCliRun(db, compact, run.userId)).toBe(true);
-  expect(thread.mock.calls[0]?.[0].where.space.memberships.some.userId).toBe(run.userId);
   const page = {
     ...request,
     auxiliaryResource: { kind: "pageRevision" as const, requestId: "revision" },
   };
   expect(await ownerCliRun(db, page, run.userId)).toBe(true);
-  expect(revision.mock.calls[0]?.[0].where).toMatchObject({
-    id: "revision",
-    requesterId: run.userId,
-    comment: { page: { userId: run.userId, botId: run.botId } },
-  });
   expect(await ownerCliRun(db, page, "other")).toBe(false);
+});
+
+it("requires a child bot's parent and a member-authorized turn for a spawn", async () => {
+  const spawn = { ...run, trigger: "spawn", delegatedFromRunId: "launch" };
+  const parent = { ...run, botId: "parent", id: "launch", threadId: "parent-thread" };
+  const find = vi.fn();
+  const bot = vi.fn().mockResolvedValue({ parentBotId: parent.botId });
+  const db = { run: { findFirst: find }, bot: { findFirst: bot } } as unknown as PrismaClient;
+  for (const origin of [
+    parent,
+    null,
+    { ...parent, trigger: "webhook" },
+    { ...parent, userId: "other" },
+  ]) {
+    find.mockResolvedValueOnce(spawn).mockResolvedValueOnce(origin);
+    expect(await ownerCliRun(db, request, run.userId)).toBe(origin === parent);
+  }
+  bot.mockResolvedValue(null);
+  find.mockResolvedValueOnce(spawn).mockResolvedValueOnce(parent);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
 });

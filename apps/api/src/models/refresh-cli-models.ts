@@ -37,6 +37,7 @@ export async function refreshCliModels(
   const secret = parseModelSecret(await deps.secrets.load(row.ciphertext, credential.secretId));
   if (secret.kind !== "cli" || !secret.profileId)
     throw new ClientError("BAD_REQUEST", "This connection has no personal CLI profile.");
+  const previousIds = new Set(secret.enabledModelIds);
   const result = await probe(
     provider,
     actor.userId,
@@ -72,9 +73,13 @@ export async function refreshCliModels(
     deps.secrets,
     actor,
     credential.secretId,
-    (current) => {
+    (current, ciphertext) => {
       signal?.throwIfAborted();
-      if (current.kind !== "cli" || current.profileId !== secret.profileId)
+      if (
+        ciphertext !== row.ciphertext ||
+        current.kind !== "cli" ||
+        current.profileId !== secret.profileId
+      )
         throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
       return { ...current, ...catalog };
     },
@@ -85,7 +90,7 @@ export async function refreshCliModels(
     "signal refreshed CLI models",
     deps.events?.publishSpaceChange?.(accountPreferencesChangesScope(actor.userId), "preferences"),
   );
-  // Recompute on every refresh so an unresolved assignment remains visible on a second visit.
+  // Explicit pins remain broken until repaired. Unbound choices must have lost service here.
   const where = {
     space: { memberships: { some: { userId: actor.userId } } },
     modelProvider: provider,
@@ -128,7 +133,7 @@ export async function refreshCliModels(
   const selected = new Map<string, boolean>();
   async function usesConnection(modelId: string | null, bound?: string | null) {
     if (bound === credentialId) return true;
-    if (!modelId) return false;
+    if (!modelId || !previousIds.has(modelId)) return false;
     const key = JSON.stringify([modelId, bound]);
     if (!selected.has(key)) {
       const choice = await findConnectedModelCredential(

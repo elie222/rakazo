@@ -301,10 +301,12 @@ export const connectionSources: Pick<
           ? models.map((entry) => ({ key: entry.id, title: entry.label }))
           : [],
       ownModels: credential
-        ? connectionModels(credential, catalog).map((model) => ({
-            key: modelRef(model.id),
-            title: model.label,
-          }))
+        ? connectionModels(credential, catalog)
+            .filter((model) => !model.readOnly)
+            .map((model) => ({
+              key: modelRef(model.id),
+              title: model.label,
+            }))
         : [],
     };
   },

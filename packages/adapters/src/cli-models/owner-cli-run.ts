@@ -58,14 +58,27 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
     seen.add(origin.id);
     if (isDelegatedRun(origin.trigger)) {
       origin = await loadRunOrigin(prisma, origin);
-    } else if (origin.trigger === "cloud_agent" || origin.trigger === "media") {
+    } else if (
+      ["cloud_agent", "media", "phone_call", "purchase", "spawn"].includes(origin.trigger)
+    ) {
       if (!origin.delegatedFromRunId) return false;
+      const spawn = origin.trigger === "spawn";
+      const parent = spawn
+        ? await prisma.bot.findFirst({
+            where: { id: origin.botId, spaceId: origin.spaceId },
+            select: { parentBotId: true },
+          })
+        : null;
+      const botId = spawn ? parent?.parentBotId : origin.botId;
+      if (!botId) return false;
       origin = await prisma.run.findFirst({
         where: {
-          ...scope,
+          userId: ownerId,
+          space,
+          botId,
           id: origin.delegatedFromRunId,
           spaceId: origin.spaceId,
-          threadId: origin.threadId,
+          ...(spawn ? {} : { threadId: origin.threadId }),
           status: { not: "cancelled" },
         },
         select,

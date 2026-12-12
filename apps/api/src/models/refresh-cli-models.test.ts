@@ -12,7 +12,7 @@ const actor = {
   isDeploymentOwner: false,
 };
 const input = { provider: "fixture", credentialId: "connection" };
-function fixture(profileId = "original") {
+function fixture(profileId = "original", lockedModels = ["retired"]) {
   const credential = {
     id: input.credentialId,
     secretId: "stable",
@@ -21,17 +21,17 @@ function fixture(profileId = "original") {
     updatedAt: new Date(0),
     createdAt: new Date(0),
   };
-  const snapshot = (id: string) =>
+  const snapshot = (id: string, enabledModelIds = ["retired"]) =>
     serializeModelSecret({
       kind: "cli",
       profileId: id,
-      enabledModelIds: ["retired"],
+      enabledModelIds,
       maxTokens: 2048,
     });
   const update = vi.fn();
   const tx = {
     $executeRaw: vi.fn(),
-    secret: { findFirst: async () => ({ ciphertext: snapshot(profileId) }), update },
+    secret: { findFirst: async () => ({ ciphertext: snapshot(profileId, lockedModels) }), update },
   };
   const bots = vi.fn(async () => [
     { name: "Shared", modelId: "retired", modelCredentialId: "foreign" },
@@ -46,7 +46,12 @@ function fixture(profileId = "original") {
     },
     userModelPreference: { findMany: async () => [] },
     bot: { findMany: bots },
-    routine: { findMany: async () => [{ name: "Morning", modelId: "retired" }] },
+    routine: {
+      findMany: async () => [
+        { name: "Morning", modelId: "retired" },
+        { name: "Unrelated", modelId: "never-offered" },
+      ],
+    },
     userModelRoleChoice: {
       findMany: async () => [
         { role: "main", position: 0, modelId: "retired", credentialId: credential.id },
@@ -90,6 +95,14 @@ it("refreshes the same secret without changing preferences or roles and reports 
 });
 it("cannot overwrite a replacement profile during refresh", async () => {
   const { deps, update } = fixture("replacement");
+  await expect(refreshCliModels(deps, actor, input, undefined, probe)).rejects.toMatchObject({
+    kind: "CONFLICT",
+  });
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("rejects an older probe after another refresh of the same profile commits", async () => {
+  const { deps, update } = fixture("original", ["newer"]);
   await expect(refreshCliModels(deps, actor, input, undefined, probe)).rejects.toMatchObject({
     kind: "CONFLICT",
   });

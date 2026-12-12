@@ -88,6 +88,7 @@ describe("pollPurchase", () => {
     expect(env.runs).toEqual([
       expect.objectContaining({
         trigger: "purchase",
+        delegatedFromRunId: "launch",
         status: "queued",
         clientNonce: "purchase-wake:purchase-1:approved",
       }),

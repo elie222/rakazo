@@ -49,7 +49,7 @@ import {
   Prisma,
   routineActorVisibleWhere,
 } from "@rakazo/db";
-import { assertRoutineModel } from "../bots/model-pins.js";
+import { assertRoutineModel, assertRoutineTriggers } from "../bots/model-pins.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
 import { listRoutineRuns } from "../routines/routine-runs.js";
 import {
@@ -270,6 +270,7 @@ export function routinesRoutes(ctx: RouterContext) {
         if (input.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
+        assertRoutineTriggers(input.modelProvider, input);
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
         const data = routineRowData(
           context.actor,
@@ -385,6 +386,14 @@ export function routinesRoutes(ctx: RouterContext) {
               ? null
               : existing.thinkingLevel
             : input.thinkingLevel;
+        if (
+          modelChanged ||
+          input.messageProvider !== undefined ||
+          input.webhookEnabled !== undefined ||
+          input.githubEnabled !== undefined ||
+          input.emailSenders !== undefined
+        )
+          assertRoutineTriggers(modelProvider, triggers);
         if (modelChanged) {
           await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog);
         }

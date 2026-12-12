@@ -1,7 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
-import { assertRoutineModel } from "./model-pins.js";
+import { assertRoutineModel, assertRoutineTriggers } from "./model-pins.js";
 
 const actor = { userId: "user-fixture", spaceId: "space-fixture" } as Actor;
 const savedAllowlist = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
@@ -42,4 +42,19 @@ describe("a routine's model pin", () => {
       assertRoutineModel(deps, actor, { modelProvider: null, modelId: null }, {} as never),
     ).resolves.toBeUndefined();
   });
+});
+
+it("keeps personal routine pins limited to triggers that can act for the owner", () => {
+  for (const triggers of [
+    { webhookEnabled: true },
+    { githubEnabled: true },
+    { emailSenders: "*" },
+    { messageProvider: "chat" },
+  ]) {
+    expect(() => assertRoutineTriggers("antigravity-cli", triggers)).toThrow(
+      "Choose a different model",
+    );
+    expect(() => assertRoutineTriggers(null, triggers)).not.toThrow();
+  }
+  expect(() => assertRoutineTriggers("antigravity-cli", {})).not.toThrow();
 });

@@ -237,6 +237,29 @@ export async function modelDisconnectPreview(
 }
 
 /** A routine may only name a model the space has connected. */
+export function assertRoutineTriggers(
+  modelProvider: string | null | undefined,
+  triggers: {
+    messageProvider?: string | null;
+    webhookEnabled?: boolean;
+    githubEnabled?: boolean;
+    emailSenders?: string | null;
+  },
+) {
+  if (
+    modelProvider &&
+    (triggers.messageProvider ||
+      triggers.webhookEnabled ||
+      triggers.githubEnabled ||
+      triggers.emailSenders) &&
+    connectablePersonalCli(modelProvider)
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Choose a different model for webhook, GitHub, chat or email triggers.",
+    });
+  }
+}
+
 export async function assertRoutineModel(
   deps: RouterDeps,
   actor: Actor,
