@@ -240,7 +240,7 @@ export async function modelDisconnectPreview(
 
 export async function assertRoutineTriggers(
   prisma: RouterDeps["prisma"],
-  actor: Actor,
+  owner: Pick<Actor, "spaceId" | "userId">,
   modelProvider: string | null | undefined,
   triggers: {
     messageProvider?: string | null;
@@ -256,7 +256,7 @@ export async function assertRoutineTriggers(
     !triggers.emailSenders
   )
     return;
-  const refusal = await inboundRoutineModelRefusal(prisma, actor, modelProvider);
+  const refusal = await inboundRoutineModelRefusal(prisma, owner, modelProvider);
   if (refusal) throw new ClientError("BAD_REQUEST", refusal);
 }
 

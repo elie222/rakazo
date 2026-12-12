@@ -401,7 +401,7 @@ export function routinesRoutes(ctx: RouterContext) {
         )
           await assertRoutineTriggers(
             deps.prisma,
-            context.actor,
+            existing,
             modelProvider ?? bot.modelProvider,
             triggers,
           );

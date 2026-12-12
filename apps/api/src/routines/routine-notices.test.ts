@@ -1,4 +1,5 @@
 import { createRouterClient } from "@orpc/server";
+import { currentDbContext } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const adapters = vi.hoisted(() => ({
@@ -40,7 +41,7 @@ const routine = {
   updatedAt: new Date("2026-09-01T00:00:00.000Z"),
 };
 
-function client(saved: Record<string, unknown> = routine) {
+function client(saved: Record<string, unknown> = routine, mainModel = () => "other") {
   const write = vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
     ...saved,
     ...Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)),
@@ -67,7 +68,14 @@ function client(saved: Record<string, unknown> = routine) {
             { userId: "user-1", member: { user: { name: "Riley", email: "riley@example.test" } } },
           ]),
         },
-        userModelPreference: { findMany: vi.fn(async () => []) },
+        userModelPreference: {
+          findMany: vi.fn(async () => []),
+          findFirst: async () => ({
+            isDefault: true,
+            modelId: "sample",
+            credential: { provider: mainModel() },
+          }),
+        },
       },
       env: { sandboxProvider: "fake" },
       events: { append: vi.fn(async () => undefined) },
@@ -101,6 +109,29 @@ describe("routine rows from the routines API", () => {
     });
     expect(JSON.stringify(adapters.postRoutineNotice.mock.calls)).not.toContain("SECRET PROMPT");
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "checks the routine owner's settings when another member resumes it",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        const saved = { ...routine, userId: "owner", active: false, webhookEnabled: true };
+        const resume = (provider: string) =>
+          client(saved, () => {
+            expect(currentDbContext()).toEqual({
+              kind: "tenant",
+              spaceId: saved.spaceId,
+              userId: saved.userId,
+            });
+            return provider;
+          }).routines.update({ routineId: saved.id, active: true });
+        await expect(resume("antigravity-cli")).rejects.toThrow("Choose a different model");
+        await expect(resume("other")).resolves.toMatchObject({ active: true });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it("passes the saved routine's state, which decides whether its row offers the key", async () => {
     await client({ ...routine, webhookEnabled: true }).routines.update({

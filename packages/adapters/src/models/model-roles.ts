@@ -14,6 +14,7 @@ import {
   organizationForMember,
   organizationModelConnectionIn,
   runAsSystem,
+  runAsTenant,
 } from "@rakazo/db";
 import {
   isAutoReviewCheckerConfigured,
@@ -233,9 +234,12 @@ export async function inboundRoutineModelRefusal(
   provider?: string | null,
 ) {
   if (provider || !ownerCliProfilesEnabled()) return inboundModelRefusal(provider);
-  if (await memberOrganizationMainModel(prisma, scope)) return;
-  const { primary } = await appliedModelRole(prisma, scope, "main");
-  if (!primary?.creditOfferingId) return inboundModelRefusal(primary?.provider);
+  // Another member can resume a shared routine. Its owner's settings are private to that tenant.
+  return runAsTenant(scope, async () => {
+    if (await memberOrganizationMainModel(prisma, scope)) return;
+    const { primary } = await appliedModelRole(prisma, scope, "main");
+    if (!primary?.creditOfferingId) return inboundModelRefusal(primary?.provider);
+  });
 }
 
 /** The member's main model and the connection that serves it, resolved as validation does. */

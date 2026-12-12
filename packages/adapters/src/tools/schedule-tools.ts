@@ -1350,12 +1350,12 @@ export async function updateScheduleFromTool(
   if (input.on === undefined && input.active === true && hasRoutineEvents(events)) {
     const bot = await deps.prisma.bot.findFirst({
       where: { id: input.botId, spaceId: input.spaceId, archivedAt: null },
-      select: { modelProvider: true, userId: true },
+      select: { modelProvider: true },
     });
     if (!bot) return { error: "Bot not found." };
     const refusal = await inboundRoutineModelRefusal(
       deps.prisma,
-      { spaceId: input.spaceId, userId: bot.userId },
+      existing,
       existing.modelProvider ?? bot.modelProvider,
     );
     if (refusal) return { error: refusal };
