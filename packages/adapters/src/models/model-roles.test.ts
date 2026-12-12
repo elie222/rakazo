@@ -5,6 +5,7 @@ import {
   deploymentModelRole,
   effectiveApprovalModel,
   effectiveModelRole,
+  missingCliConnection,
   resolveMemberMainModel,
   selectConfiguredModel,
 } from "./model-roles.js";
@@ -608,4 +609,16 @@ it("skips a cheaper offering whose provider the deployment does not allow", () =
   expect(
     deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
   ).toEqual({ provider: "allowed-provider", modelId: "mid-model" });
+});
+
+it("preserves deployment fallback unless member profiles are enabled", () => {
+  const choice = { modelProvider: "antigravity-cli", modelId: "fixture", thinkingLevel: null };
+  try {
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", undefined);
+    expect(missingCliConnection(choice, null)).toBeUndefined();
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+    if (process.platform === "linux") expect(missingCliConnection(choice, null)).toBeTruthy();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

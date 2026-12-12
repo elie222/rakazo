@@ -16,6 +16,7 @@ import {
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { Prisma, runAsSystem, runAsSystemInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { inboundModelRefusal } from "../cli-models/agent-clis.js";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
 import {
@@ -340,7 +341,14 @@ const ONE_SHOT_FIELDS = ["runAt", "delayMinutes", "delaySeconds"] as const;
  */
 async function routineEventsFor(
   deps: Pick<ScheduleToolDeps, "prisma" | "inboundEmailDomain">,
-  input: { spaceId: string; botId: string; userId: string; on: unknown; oneShot: boolean },
+  input: {
+    spaceId: string;
+    botId: string;
+    userId: string;
+    on: unknown;
+    oneShot: boolean;
+    modelProvider?: string | null;
+  },
 ): Promise<{ ok: true; events: RoutineEvents } | { error: string }> {
   if (input.on === undefined) return { ok: true, events: NO_ROUTINE_EVENTS };
   const parsed = toolEventsFromArg(input.on);
@@ -350,9 +358,11 @@ async function routineEventsFor(
   if (input.oneShot) return { error: "A one-time schedule takes no events (on)." };
   const bot = await deps.prisma.bot.findFirst({
     where: { id: input.botId, spaceId: input.spaceId, archivedAt: null },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, modelProvider: true },
   });
   if (!bot) return { error: "Bot not found." };
+  const refusal = inboundModelRefusal(input.modelProvider ?? bot.modelProvider);
+  if (refusal) return { error: refusal };
   return resolveRoutineEvents(deps, bot, input.userId, parsed.on);
 }
 
@@ -1324,6 +1334,7 @@ export async function updateScheduleFromTool(
       botId: input.botId,
       userId: input.userId,
       on: input.on,
+      modelProvider: existing.modelProvider,
       oneShot: isOneShotRoutineCrons(crons),
     });
     if ("error" in resolved) return { error: resolved.error };

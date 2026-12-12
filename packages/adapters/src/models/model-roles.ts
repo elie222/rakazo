@@ -19,7 +19,7 @@ import {
   isAutoReviewCheckerConfigured,
   resolveAutoReviewChecker,
 } from "../approvals/auto-review.js";
-import { agentCli } from "../cli-models/agent-clis.js";
+import { hasOwnerCliProfiles } from "../cli-models/agent-clis.js";
 import {
   approvedModelCreditOffering,
   cheapestModelCreditOffering,
@@ -252,7 +252,7 @@ export function missingCliConnection(choice: ModelChoice | null, credential: Mod
   return !credential &&
     choice?.modelProvider &&
     usableModelId(choice.modelId) &&
-    agentCli(choice.modelProvider)?.forOwnerHome
+    hasOwnerCliProfiles(choice.modelProvider)
     ? "Connect your CLI account before running this bot."
     : undefined;
 }

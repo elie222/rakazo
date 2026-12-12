@@ -7,6 +7,7 @@ const actor = { userId: "user-fixture", spaceId: "space-fixture" } as Actor;
 const savedAllowlist = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   if (savedAllowlist === undefined) delete process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
   else process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
 });
@@ -45,6 +46,10 @@ describe("a routine's model pin", () => {
 });
 
 it("keeps personal routine pins limited to triggers that can act for the owner", () => {
+  vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", undefined);
+  expect(() => assertRoutineTriggers("antigravity-cli", { webhookEnabled: true })).not.toThrow();
+  vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+  if (process.platform !== "linux") return;
   for (const triggers of [
     { webhookEnabled: true },
     { githubEnabled: true },

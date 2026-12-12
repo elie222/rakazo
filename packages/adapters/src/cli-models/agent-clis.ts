@@ -21,6 +21,13 @@ export function hasOwnerCliProfiles(provider: string): boolean {
   );
 }
 
+/** Inbound deliveries cannot spend a member's personal plan. */
+export function inboundModelRefusal(provider?: string | null) {
+  return provider && hasOwnerCliProfiles(provider)
+    ? "Choose a different model for webhook, GitHub, chat or email triggers."
+    : undefined;
+}
+
 /** Agent CLIs that also support ordinary personal connections in Settings → Models. */
 export function connectableAgentClis(): readonly AcpAgentDescriptor[] {
   return agentClis.filter(

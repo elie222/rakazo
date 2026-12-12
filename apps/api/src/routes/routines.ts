@@ -270,7 +270,7 @@ export function routinesRoutes(ctx: RouterContext) {
         if (input.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
-        assertRoutineTriggers(input.modelProvider, input);
+        assertRoutineTriggers(input.modelProvider ?? bot.modelProvider, input);
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
         const data = routineRowData(
           context.actor,
@@ -388,12 +388,13 @@ export function routinesRoutes(ctx: RouterContext) {
             : input.thinkingLevel;
         if (
           modelChanged ||
+          input.active === true ||
           input.messageProvider !== undefined ||
           input.webhookEnabled !== undefined ||
           input.githubEnabled !== undefined ||
           input.emailSenders !== undefined
         )
-          assertRoutineTriggers(modelProvider, triggers);
+          assertRoutineTriggers(modelProvider ?? bot.modelProvider, triggers);
         if (modelChanged) {
           await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog);
         }

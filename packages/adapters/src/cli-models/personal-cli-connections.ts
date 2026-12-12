@@ -22,6 +22,7 @@ import { agentCli, connectableAgentClis, hasOwnerCliProfiles } from "./agent-cli
 import { checkOwnerProfileRoot, ownerCliHome, ownerProfileDirectory } from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, personalCliAccessCheck } from "./personal-access.js";
 
+export { inboundModelRefusal } from "./agent-clis.js";
 export { removeOwnerCliAccounts } from "./owner-cli-profile.js";
 export { hasOwnerCliProfiles };
 

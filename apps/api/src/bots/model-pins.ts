@@ -5,6 +5,7 @@ import {
   assertPersonalCliAvailable,
   connectablePersonalCli,
   findConnectedModelCredential,
+  inboundModelRefusal,
   validateConnectedModelChoice,
 } from "@rakazo/adapters";
 import type { Actor, ModelDisconnectPreview } from "@rakazo/contracts";
@@ -248,18 +249,14 @@ export function assertRoutineTriggers(
   },
 ) {
   if (
-    modelProvider &&
-    (triggers.messageProvider ||
-      triggers.webhookEnabled ||
-      triggers.githubEnabled ||
-      triggers.emailSenders) &&
-    connectablePersonalCli(modelProvider)
-  ) {
-    throw new ClientError(
-      "BAD_REQUEST",
-      "Choose a different model for webhook, GitHub, chat or email triggers.",
-    );
-  }
+    !triggers.messageProvider &&
+    !triggers.webhookEnabled &&
+    !triggers.githubEnabled &&
+    !triggers.emailSenders
+  )
+    return;
+  const refusal = inboundModelRefusal(modelProvider);
+  if (refusal) throw new ClientError("BAD_REQUEST", refusal);
 }
 
 export async function assertRoutineModel(
