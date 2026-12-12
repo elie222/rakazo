@@ -204,6 +204,8 @@ export const ES_MESSAGES: Record<string, string> = {
     "Los servicios de Rakazo no se iniciaron. Revisa la salida de abajo y vuelve a intentarlo.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "El stack se inició, pero la app web no respondió. Vuelve a intentarlo y revisa la salida de abajo.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Comprueba que se pueda leer el archivo .env del stack local de la aplicación de escritorio y que no supere los 4 MiB. Luego vuelve a intentarlo.",
   "Could not prepare the local stack. Retry.":
     "No se pudo preparar el stack local. Vuelve a intentarlo.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
