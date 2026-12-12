@@ -51,8 +51,10 @@ it("checks the inherited main model only for inbound triggers, respecting Space 
   const main = (provider: string) => [{ position: 0, role: "main", provider, modelId: "sample" }];
   const override = vi.fn().mockResolvedValue(null);
   const organization = vi.fn().mockResolvedValue(null);
+  const credentials = vi.fn().mockResolvedValue([{ provider: "other" }]);
   const prisma = {
     spaceMember: { findUnique: organization },
+    userModelCredential: { findMany: credentials },
     spaceSettingOverride: { findUnique: override },
     userModelRoleChoice: { findMany: async () => main(personal) },
     spaceModelRoleChoice: { findMany: async () => main("other") },
@@ -72,6 +74,8 @@ it("checks the inherited main model only for inbound triggers, respecting Space 
     await expect(check(null, events)).rejects.toThrow("Choose a different model");
     await expect(check("other", events)).resolves.toBeUndefined();
   }
+  credentials.mockResolvedValueOnce([]);
+  await expect(check("other", trigger)).rejects.toThrow("Choose a different model");
   await expect(check(null, {})).resolves.toBeUndefined();
   override.mockResolvedValue({ setting: "models" });
   await expect(check(null, trigger)).resolves.toBeUndefined();
