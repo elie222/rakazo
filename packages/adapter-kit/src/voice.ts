@@ -124,6 +124,8 @@ export interface VoiceConversationRequest {
   voiceId: string;
   offerSdp: string;
   instructions: string;
+  /** An opening line to communicate once the provider session is attached. */
+  greeting?: string;
 }
 
 export interface VoiceConversation {

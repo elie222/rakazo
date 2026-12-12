@@ -12,7 +12,13 @@ import { ExpectedTurnFailure, microphonePermission } from "../voice/voice-clip";
 import { liveCallAudio } from "./live-call-audio";
 
 export function conversationalCall(
-  input: { botId: string; expectedThreadId: string; model: string; callId: string },
+  input: {
+    botId: string;
+    expectedThreadId: string;
+    model: string;
+    callId: string;
+    greeting?: boolean;
+  },
   context: () => Promise<ApiRequestContext>,
   event: (event: VoiceConversationEvent) => void,
   error: (error: unknown) => void,
@@ -122,6 +128,7 @@ export function conversationalCall(
           expectedThreadId: input.expectedThreadId,
           model: input.model,
           offerSdp,
+          greeting: input.greeting,
         },
         signal,
         requestContext,

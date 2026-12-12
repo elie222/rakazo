@@ -181,7 +181,13 @@ export async function* pageSourceTicks(
 }
 /** The authenticated server owns Live delegation. Only SDP and normalized events reach this client. */
 export async function* voiceConversationEvents(
-  input: { botId: string; expectedThreadId: string; model: string; offerSdp: string },
+  input: {
+    botId: string;
+    expectedThreadId: string;
+    model: string;
+    offerSdp: string;
+    greeting?: boolean;
+  },
   signal: AbortSignal,
   context: ApiRequestContext,
 ): AsyncGenerator<VoiceConversationEvent> {

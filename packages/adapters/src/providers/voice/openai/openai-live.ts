@@ -215,6 +215,16 @@ export async function openOpenAILiveSession(
       await close();
       throw new Error("Call cancelled.");
     }
+    // WebRTC creation already starts Live; attaching sideband needs no session.start or replay.
+    if (request.greeting)
+      for (const part of commentaryChunks(request.greeting))
+        socket.send(
+          JSON.stringify({
+            type: "session.commentary.append",
+            delegation_id: null,
+            content: part,
+          }),
+        );
   } catch (error) {
     await close();
     throw error;

@@ -3395,11 +3395,12 @@ describe("mobile call on a session change", () => {
 });
 
 describe("mobile Live call lifecycle", () => {
-  function liveCall() {
+  function liveCall(greeting = true) {
     const fake = fakes();
     const track = { enabled: true, stop: vi.fn() };
     const release = vi.fn();
     const ready = deferred();
+    let requestedGreeting: boolean | undefined;
     let running: Promise<void> | undefined;
     startCall(
       {
@@ -3407,11 +3408,12 @@ describe("mobile Live call lifecycle", () => {
         botName: "Ada",
         threadId: "thread-1",
         model: "fixture-live",
-        greeting: "Classic greeting",
+        greeting: greeting ? "Classic greeting" : undefined,
       },
       {
         ...fake.deps,
-        conversation: (_input, event, error) => {
+        conversation: (input, event, error) => {
+          requestedGreeting = input.greeting;
           const media = createVoiceMedia({
             microphone: async () => ({ getTracks: () => [track], release }),
             peer: () => ({
@@ -3463,6 +3465,7 @@ describe("mobile Live call lifecycle", () => {
       track,
       release,
       ready,
+      greeting: () => requestedGreeting,
       finish: async () => {
         endCall();
         await running;
@@ -3470,29 +3473,33 @@ describe("mobile Live call lifecycle", () => {
     };
   }
 
-  it("keeps simultaneous speech independent of classic recording, playback and hang-up RPCs", async () => {
-    const call = liveCall();
-    try {
-      expect(getSnapshot()?.phase).toBe("connecting");
-      await call.ready.promise;
-      expect(getSnapshot()?.exchanges.map((row) => row.role)).toEqual(["bot", "user"]);
-      expect(call.track.enabled).toBe(true);
-      call.fake.replyWith("task-result", "A background result", "run");
-      expect(call.fake.spoken).toEqual([]);
-      expect(call.fake.recordings).toEqual([]);
-      expect(call.fake.send).not.toHaveBeenCalled();
-      toggleMute();
-      expect(call.track.enabled).toBe(false);
-      toggleMute();
-      expect(call.track.enabled).toBe(true);
-    } finally {
-      await call.finish();
-    }
-    expect(call.track.stop).toHaveBeenCalledOnce();
-    expect(call.release).toHaveBeenCalledOnce();
-    expect(call.fake.closeCall).not.toHaveBeenCalled();
-    expect(call.fake.unwatch).toHaveBeenCalledOnce();
-  });
+  it.each([true, false])(
+    "keeps simultaneous speech independent of classic playback with greeting %s",
+    async (greeting) => {
+      const call = liveCall(greeting);
+      try {
+        expect(getSnapshot()?.phase).toBe("connecting");
+        await call.ready.promise;
+        expect(call.greeting()).toBe(greeting);
+        expect(getSnapshot()?.exchanges.map((row) => row.role)).toEqual(["bot", "user"]);
+        expect(call.track.enabled).toBe(true);
+        call.fake.replyWith("task-result", "A background result", "run");
+        expect(call.fake.spoken).toEqual([]);
+        expect(call.fake.recordings).toEqual([]);
+        expect(call.fake.send).not.toHaveBeenCalled();
+        toggleMute();
+        expect(call.track.enabled).toBe(false);
+        toggleMute();
+        expect(call.track.enabled).toBe(true);
+      } finally {
+        await call.finish();
+      }
+      expect(call.track.stop).toHaveBeenCalledOnce();
+      expect(call.release).toHaveBeenCalledOnce();
+      expect(call.fake.closeCall).not.toHaveBeenCalled();
+      expect(call.fake.unwatch).toHaveBeenCalledOnce();
+    },
+  );
 
   it.each(["opt-out", "session-change", "secret-entry"] as const)(
     "ends native capture on %s",

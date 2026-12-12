@@ -55,7 +55,13 @@ export type DictationHandlers = {
 /** Everything that touches the device or the server, so the loop stays testable. */
 export type CallDeps = {
   conversation?: (
-    input: { botId: string; expectedThreadId: string; model: string; callId: string },
+    input: {
+      botId: string;
+      expectedThreadId: string;
+      model: string;
+      callId: string;
+      greeting?: boolean;
+    },
     event: (event: VoiceConversationEvent) => void,
     error: (error: unknown) => void,
   ) => ReturnType<typeof createVoiceMedia>;
@@ -308,6 +314,7 @@ export function startCall(
         expectedThreadId: call.threadId,
         model: call.model,
         callId: startedCallId,
+        greeting: call.greeting !== undefined,
       },
       (event) => {
         if (!state || callId !== startedCallId) return;

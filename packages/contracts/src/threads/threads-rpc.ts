@@ -166,6 +166,7 @@ export const threadsRpc = {
           expectedThreadId: Id,
           model: z.string().min(1).max(100),
           offerSdp: z.string().min(1).max(65536),
+          greeting: z.boolean().optional(),
         }),
       )
       .output(eventIterator(VoiceConversationEventSchema)),
