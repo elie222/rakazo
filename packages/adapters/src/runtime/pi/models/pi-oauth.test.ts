@@ -2484,6 +2484,48 @@ describe("PiOAuthLogins across API processes", () => {
     vi.useRealTimers();
   });
 
+  it("releases a subscription that finishes opening after the CLI failed", async () => {
+    vi.useFakeTimers();
+    const fixture = handoffStore();
+    const realtime = new InMemoryRealtimeFanout();
+    const subscribed = deferred<void>();
+    const resume = deferred<void>();
+    const exit = deferred<never>();
+    const stop = vi.fn(async () => {});
+    vi.spyOn(realtime, "subscribe").mockImplementation(async () => {
+      subscribed.resolve();
+      await resume.promise;
+      return stop;
+    });
+    const { logins } = apiProcess({ ...fixture.store!, realtime });
+    try {
+      const starting = logins.begin({
+        ...member,
+        provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+        persist: vi.fn(),
+        cliLogin: async (authorize) => {
+          void authorize("https://example.test/sign-in").catch(() => {});
+          return exit.promise;
+        },
+      });
+      await subscribed.promise;
+      exit.reject(new Error("CLI stopped"));
+      await vi.advanceTimersByTimeAsync(0);
+      resume.resolve();
+      const { loginId } = await starting;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fixture.rows.get(loginId)?.status).toBe("failed");
+      const update = vi.mocked(fixture.store!.prisma.modelOAuthSession.updateMany);
+      update.mockClear();
+      await vi.advanceTimersByTimeAsync(SIGN_IN_LEASE_RENEW_MS * 2);
+      expect(update).not.toHaveBeenCalled();
+      expect(stop).toHaveBeenCalledOnce();
+    } finally {
+      await logins.abortAll();
+      await realtime.close();
+    }
+  });
+
   it("delivers a CLI login code to its owner on another API process", async () => {
     const fixture = handoffStore();
     const realtime = new InMemoryRealtimeFanout();

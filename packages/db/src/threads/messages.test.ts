@@ -292,7 +292,10 @@ describe("loadRunHistoryMessages", () => {
         undefined,
         { includeToolHistory: false, inboundSourceMessageId: source },
       );
-      expect(history.map((message) => message.id)).toEqual([source, "older", "chat"]);
+      expect(history.map((message) => message.seq)).toEqual([4, 3, 2, 1, 0]);
+      expect(
+        history.filter((message) => !message.siblingDelivery).map((message) => message.id),
+      ).toEqual([source, "older", "chat"]);
     },
   );
 

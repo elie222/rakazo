@@ -528,7 +528,8 @@ export class PiOAuthLogins<T = unknown> {
       });
     });
     session.stored = true;
-    if (input.cliLogin && handoff.realtime) {
+    const pending = () => this.pending.get(session.id) === session && session.state === "pending";
+    if (input.cliLogin && handoff.realtime && pending()) {
       session.stopCliSubscription = await handoff.realtime.subscribe(
         cliSignInTopic(session.id),
         () => {
@@ -536,7 +537,10 @@ export class PiOAuthLogins<T = unknown> {
         },
       );
     }
-    if (mode === "device-code" || input.cliLogin) this.holdLease(session);
+    // The CLI may have exited or been cancelled while subscribe was opening. Its
+    // earlier teardown could not close a subscription that had not returned yet.
+    if (!pending()) this.releaseLease(session);
+    else if (mode === "device-code" || input.cliLogin) this.holdLease(session);
     // Cancelled, replaced or disconnected while saving: no process may resume it.
     if (this.pending.get(session.id) !== session) {
       await this.forgetRow(session, { ended: session.stoppedAs ?? "cancelled" });

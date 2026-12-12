@@ -170,7 +170,7 @@ export async function loadRunHistoryMessages(
         }
       : {}),
   };
-  let recent = includeToolHistory
+  const recent = includeToolHistory
     ? await prisma.message.findMany({
         where: recentWhere,
         orderBy: { seq: "desc" },
@@ -192,7 +192,9 @@ export async function loadRunHistoryMessages(
         includeToolHistory,
       })
     : [];
-  // Parallel turns commit together. Only the group's own instructions belong in its history.
+  // Keep the sequence numbers of other groups for the summary coverage check. Their
+  // prompts and attachments must not become inputs to this turn.
+  const siblingIds = new Set<string>();
   const sourceId = options?.inboundSourceMessageId;
   if (sourceId) {
     const source =
@@ -206,10 +208,10 @@ export async function loadRunHistoryMessages(
       ? (nonce.split(":")[1] ?? sourceId)
       : sourceId;
     const prefix = deliveryGroupPrefix(firstId);
-    recent = recent.filter(
-      ({ id, clientNonce }) =>
-        id === sourceId || (id !== firstId && !clientNonce?.startsWith(prefix)),
-    );
+    for (const { id, clientNonce } of recent) {
+      if (id !== sourceId && (id === firstId || clientNonce?.startsWith(prefix)))
+        siblingIds.add(id);
+    }
   }
   const recentIds = new Set(recent.map((message) => message.id));
   const messages = [...recent, ...earlier.filter((message) => !recentIds.has(message.id))]
@@ -217,6 +219,7 @@ export async function loadRunHistoryMessages(
     // What a message replied to may be anyone's, so a routine reads no reply targets.
     .map((message) => ({
       ...message,
+      ...(siblingIds.has(message.id) ? { siblingDelivery: true, blocks: [] } : {}),
       ...(routine
         ? { replyToMessageId: null, replyQuote: null, replyQuotes: null, replyTo: null }
         : {}),
