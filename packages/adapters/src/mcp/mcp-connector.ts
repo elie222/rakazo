@@ -28,6 +28,7 @@ import {
   resolveMcpOAuthEnv,
   resolveMcpOAuthFileTemplate,
 } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { personalOrOrganizationItemIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -56,7 +57,12 @@ import {
 } from "../tools/lazy-tool-catalog.js";
 import type { McpToolOutcome } from "./mcp-action-approval.js";
 import { lookupMcpApprovalActions, McpApprovalConnectionChanged } from "./mcp-action-approval.js";
-import { mcpToolAppResourceUri, readMcpApp } from "./mcp-app.js";
+import {
+  mcpAppViewResult,
+  mcpToolAppResourceUri,
+  mcpToolVisibleToApp,
+  readMcpApp,
+} from "./mcp-app.js";
 import { closeMcpResource } from "./mcp-close.js";
 import {
   mcpCatalogGroups,
@@ -95,6 +101,19 @@ import {
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { ConnectorRedirectError, isMcpSessionGoneError } from "./remote-mcp.js";
+
+/** A card's tool call this host will not make: the server, the tool or a Block rule refuses it. */
+export class McpAppToolRefusedError extends ClientError {
+  constructor(message = "This app can't call that tool here.") {
+    super("FORBIDDEN", message);
+    this.name = "McpAppToolRefusedError";
+  }
+}
+
+/** A call that failed on the way, as the tool result the card reads. */
+function mcpAppToolError(message: string) {
+  return { content: [{ type: "text", text: message }], isError: true };
+}
 
 /** A probe's health plus, when the server answered, the tools it listed under their approval names. */
 export type McpServerProbe = McpServerHealthUpdate & {
@@ -821,7 +840,74 @@ export class McpConnector implements ConnectorProvider {
         ),
       secrets,
     );
-    if (app) yield { type: "app", app };
+    // The card may call tools on this server, and only this one: its id goes with the app.
+    if (app) yield { type: "app", app: { ...app, serverId: server.id } };
+  }
+
+  /**
+   * A call an app card makes on its own server (MCP Apps `tools/call`), as `context.userId`. The
+   * server must still be assigned to `context.botId` for them, the server must let its app call the
+   * tool, a tool the model also sees must be one the bot may use, a call without a gesture may only
+   * read (the server marks the tool `readOnlyHint`), a batch tool is refused (its rules apply per
+   * action, which only the bot's own call checks), and `decide` (the person's approval rules) gets
+   * the last word: Block refuses, and Ask needs the click a read-only call can do without. The
+   * result comes back redacted, sized for the card.
+   */
+  async callAppTool(
+    call: { serverId: string; toolName: string; args: Record<string, unknown>; gesture: boolean },
+    context: AdapterContext,
+    decide: (
+      approvalName: string,
+      readOnly: boolean | undefined,
+    ) => Promise<"allow" | "ask" | "deny">,
+  ): Promise<Record<string, unknown>> {
+    const assignment = await currentMcpAssignment(this.prisma, call.serverId, context);
+    if (!assignment) throw new McpAppToolRefusedError("This app's server isn't available here.");
+    const { server } = assignment;
+    let listed: Awaited<ReturnType<McpSession["listTools"]>>;
+    let peer: string | undefined;
+    let entry: SessionEntry | undefined;
+    try {
+      listed = await this.withSession(server, context, (session) => {
+        entry = this.sessions.get(this.sessionKey(server, context));
+        peer = session.client.getServerVersion()?.name;
+        return session.listTools({ signal: context.signal });
+      });
+    } catch (error) {
+      // Read the material now, so redaction also covers a token renewed during the listing.
+      const secrets = [
+        ...(entry?.material ? this.oauthSecrets(entry.material) : []),
+        ...(entry?.launchSecrets ?? []),
+      ];
+      return mcpAppToolError(sanitizeConnectorError(error, secrets));
+    }
+    const modelTool = listed.tools.find((tool) => tool.name === call.toolName);
+    const tool = modelTool ?? listed.appTools?.find((entry) => entry.name === call.toolName);
+    if (
+      !tool ||
+      !mcpToolVisibleToApp(tool) ||
+      (modelTool && !mcpToolAllowed(assignment, tool.name))
+    )
+      throw new McpAppToolRefusedError();
+    const endpoint = server.transport === "stdio" ? undefined : server.endpoint;
+    // A continuation can confirm a different action every time, whatever the server says.
+    const { readOnly, batch } = {
+      ...mcpToolFields(tool, endpoint, { peer }),
+      ...mcpContinuationApproval(tool.name),
+    };
+    if (batch) throw new McpAppToolRefusedError();
+    if (!call.gesture && readOnly !== true)
+      throw new McpAppToolRefusedError("This action needs a click or tap in the card first.");
+    const decision = await decide(mcpToolName(server.slug, tool.name), readOnly);
+    if (decision === "deny")
+      throw new McpAppToolRefusedError("A Block rule stops this app's action.");
+    if (decision === "ask" && !call.gesture)
+      throw new McpAppToolRefusedError("This action needs a click or tap in the card first.");
+    const outcome = await this.invokeMcpTool(server, context, (session) =>
+      session.callTool(tool.name, call.args, { signal: context.signal }),
+    );
+    if ("error" in outcome) return mcpAppToolError(outcome.error);
+    return mcpAppViewResult(redactConnectorPayload(outcome.result, outcome.secrets));
   }
 
   private async invokeMcpTool(

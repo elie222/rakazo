@@ -595,7 +595,7 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "app") {
             return (
               <div key={i} className="flex justify-start">
-                <McpAppCard block={block} target={artifactTarget} />
+                <McpAppCard block={block} messageId={message.id} target={artifactTarget} />
               </div>
             );
           }

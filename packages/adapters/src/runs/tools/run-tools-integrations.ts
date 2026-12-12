@@ -144,6 +144,7 @@ async function showConnectorApp(
         toolResult: mcpAppViewResult(redactConnectorPayload(result, ctx.secrets)),
         ...(app.csp.connectDomains || app.csp.resourceDomains ? { csp: app.csp } : {}),
         ...(app.prefersBorder !== undefined ? { prefersBorder: app.prefersBorder } : {}),
+        ...(app.serverId ? { serverId: app.serverId } : {}),
       },
     ]);
   } catch (error) {
