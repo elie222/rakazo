@@ -5,7 +5,7 @@ Talk to your bots instead of typing, have them read replies aloud, or call them.
 On mobile, [call a bot](#call-a-bot) with your connected voice or the voice included with
 your server, when available. If neither is ready, tap **Open Voice** to set one up.
 
-On Mac and supported browsers, calls can use built-in speech without a voice API key.
+On Mac and supported browsers, you can start calls using built-in speech without a voice API key.
 Allow microphone and speech recognition access when prompted. Your browser or operating
 system may process speech online. The bot still receives the transcript.
 
@@ -68,13 +68,13 @@ During a call you can
 transcript stays in the chat afterwards.
 
 To switch languages during a call, turn on **Detect call language automatically** in
-**Settings → Voice**. This setting applies on this device, to a call in progress from your next
-turn. It uses the configured transcription provider instead of the device or browser recognizer
+**Settings → Voice**. On calls with provider transcription, this takes effect on the next turn.
+It uses the configured transcription provider instead of the device or browser recognizer
 and asks before sharing audio. Supported languages and any charges depend on the provider.
 
-Bots can call you too: ask "call me at 5 to go over the day", or a bot may call when you've missed
-the same reminder several times. You'll see that the bot is calling you; answer or **Decline**. A
-missed call shows **Call back** in the chat.
+To receive calls from bots, connect a voice provider in **Settings → Voice**. Built-in speech alone
+supports calls you start. Once connected, try asking “Call me at 5 to go over the day.” You can
+answer or **Decline**. A missed call shows **Call back** in the chat.
 
 ## Have a bot phone a business
 

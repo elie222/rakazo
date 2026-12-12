@@ -83,8 +83,9 @@ The app checks for updates and downloads them in the background. When one is rea
 
 ## Calls and dictation
 
-**This computer** enables in-app calls with bots, including incoming calls. Choose **Start voice chat** in a
-bot chat. On Mac, [calls](./voice-and-calls.md#call-a-bot) can use the Mac’s speech recognition
+**This computer** enables in-app calls with bots. Choose **Start voice chat** in a bot chat.
+To receive calls from bots, connect a voice provider in **Settings → Voice**.
+On Mac, [calls you start](./voice-and-calls.md#call-a-bot) can use the Mac’s speech recognition
 and installed voices without a voice API key, even when the server runs in Docker. To disable calls, set
 `PHONE_CALLS_ENABLED=false` in the desktop stack’s `.env` and restart the server.
 

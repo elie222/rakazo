@@ -201,25 +201,34 @@ describe("call session", () => {
     }
   });
 
-  it("keeps device recognition when automatic detection is enabled mid-call", async () => {
-    await answeredCall({
-      botId: "call-bot",
-      botName: "Ada",
-      transcribe: false,
-      deviceVoice: {} as SpeechSynthesisVoice,
-    });
-    try {
-      callAutoLanguage.set(true);
-      await heard("");
-      expect(listen).toHaveBeenCalledTimes(2);
-      expect(listen).toHaveBeenLastCalledWith(expect.not.objectContaining({ autoLanguage: true }));
-    } finally {
-      callAutoLanguage.set(false);
-    }
-  });
+  it.each([false, true])(
+    "keeps device recognition when detection changes before or during a call (initial auto: %s)",
+    async (autoLanguage) => {
+      await answeredCall({
+        botId: "call-bot",
+        botName: "Ada",
+        transcribe: false,
+        deviceVoice: {} as SpeechSynthesisVoice,
+        autoLanguage,
+      });
+      try {
+        expect(listen).toHaveBeenLastCalledWith(
+          expect.not.objectContaining({ autoLanguage: true }),
+        );
+        callAutoLanguage.set(true);
+        await heard("");
+        expect(listen).toHaveBeenCalledTimes(2);
+        expect(listen).toHaveBeenLastCalledWith(
+          expect.not.objectContaining({ autoLanguage: true }),
+        );
+      } finally {
+        callAutoLanguage.set(false);
+      }
+    },
+  );
 
-  it("listens again when the language choice that stopped the microphone is switched back", async () => {
-    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+  it("recovers from an unsupported language choice when transcription availability was unknown", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada" });
     const watcher = vi.mocked(dictation.subscribe).mock.calls.at(-1)?.[0];
     try {
       callAutoLanguage.set(true);
