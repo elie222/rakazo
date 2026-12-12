@@ -8,9 +8,9 @@ import {
   withSecretPersistence,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { buildSkillMd } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { createDb, runAsSystem, runAsTenant } from "@rakazo/db";
+import { buildSkillMd, pollUntil } from "@rakazo/core";
+import type { Prisma, PrismaClient } from "@rakazo/db";
+import { createDb, lockOwner, lockSpacePolicy, runAsSystem, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAgentSkillsService } from "../bots/agent-skills.js";
 import type { RouterDeps } from "../router.js";
@@ -176,6 +176,109 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
       await secrets.close();
     }),
   );
+
+  // Commit only once the second connection has reached the advisory lock.
+  async function whileSaving(
+    write: (tx: Prisma.TransactionClient) => Promise<void>,
+    save: () => Promise<unknown>,
+  ) {
+    const { result } = await runAsSystem("hold connector policy or endpoint lock", () =>
+      prisma.$transaction(async (tx) => {
+        await write(tx);
+        const result = save();
+        result.catch(() => undefined);
+        await pollUntil(
+          async () => {
+            const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
+            SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted AND locktype='advisory'
+              AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`;
+            return row?.waiting === true;
+          },
+          { intervalMs: 20, timeoutMs: 3000, waitingFor: "connector save to reach the lock" },
+        );
+        return { result };
+      }),
+    );
+    return result;
+  }
+
+  it("checks a restriction committed while a member adds a plugin connector", async () => {
+    const rpc = client(teammate);
+    const install = await runAsTenant(teammate, async () =>
+      rpc.capabilities.install({
+        kind: "plugin",
+        ...(await input()),
+        pluginParts: ["skills"],
+      }),
+    );
+    try {
+      await expect(
+        whileSaving(
+          async (tx) => {
+            await lockSpacePolicy(tx, teammate.spaceId, true);
+            await tx.spacePolicy.create({
+              data: { spaceId: teammate.spaceId, restrictTools: true, allowedTools: [] },
+            });
+          },
+          () =>
+            runAsTenant(teammate, () =>
+              rpc.capabilities.pluginParts({ id: install.id, parts: ["skills", "connector"] }),
+            ),
+        ),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    } finally {
+      await runAsSystem("remove test policy", () =>
+        prisma.spacePolicy.deleteMany({ where: { spaceId: teammate.spaceId } }),
+      );
+      await runAsTenant(teammate, () => rpc.capabilities.remove({ id: install.id }));
+    }
+  });
+
+  it("rejects an organization endpoint claimed while editing another connector", async () => {
+    const config = {
+      slug: "original",
+      name: "Original",
+      transport: "streamable_http" as const,
+      endpoint: "https://claimed.example.test/",
+      headers: {},
+    };
+    const server = await runAsSystem("organization connector", () =>
+      prisma.mcpServer.create({
+        data: {
+          organizationId,
+          slug: config.slug,
+          name: config.name,
+          transport: config.transport,
+          endpoint: "https://original.example.test/",
+        },
+      }),
+    );
+    try {
+      await expect(
+        whileSaving(
+          async (tx) => {
+            await lockOwner(tx, organizationId, "mcp-endpoints");
+            await tx.mcpServer.create({
+              data: {
+                organizationId,
+                slug: "claimed",
+                name: "Claimed",
+                transport: config.transport,
+                endpoint: "https://claimed.example.test",
+              },
+            });
+          },
+          () => runAsTenant(actor, () => client().mcp.servers.update({ id: server.id, config })),
+        ),
+      ).rejects.toMatchObject({ code: "MCP_SERVER_IN_ORGANIZATION" });
+    } finally {
+      await runAsSystem("remove test connectors", () =>
+        prisma.mcpServer.deleteMany({
+          where: { organizationId, slug: { in: ["original", "claimed"] } },
+        }),
+      );
+    }
+  });
 
   describe("personal and organization installs of the same plugin", () => {
     let personalId: string;

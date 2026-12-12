@@ -51,6 +51,10 @@ async function dismissMcpServerApprovals(
     after = page.at(-1)!.id;
   }
   if (!cards.length) return [];
+  // Personal approvals take a shared server lock before the chat. Delete in the same order.
+  if (!organizationId)
+    await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ANY(${[...serverIds]}::text[])
+      AND "userId" = ${scope.userId} ORDER BY id FOR NO KEY UPDATE`;
   await lockApprovalMessages(tx, cards);
   const seqs: Array<{ threadId: string; seq: number }> = [];
   for (let offset = 0; offset < cards.length; offset += CARD_PAGE_SIZE) {

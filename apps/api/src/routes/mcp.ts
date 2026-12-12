@@ -32,6 +32,7 @@ import {
   personalOrOrganizationItemIn,
   serverSecretIn,
   serverSecretOwner,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
   withMcpApprovalTransaction,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -329,7 +330,8 @@ export function mcpRoutes(ctx: RouterContext) {
         material,
       });
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, written, () =>
-        withMcpApprovalTransaction(deps.prisma, async (tx) => {
+        // Read committed sees the previous advisory lock holder’s policy, names and endpoints.
+        deps.prisma.$transaction(async (tx) => {
           // A rename claims a name; availability changes take that lock before the secret,
           // so this takes it first too and the two can never wait on each other.
           if (config.slug !== existing.slug && !existing.organizationId)
@@ -447,7 +449,7 @@ export function mcpRoutes(ctx: RouterContext) {
               ? await chooseMcpServerBots(tx, actor, existing.id, access.botIds)
               : [];
           return { updated, seqs, moved };
-        }),
+        }, THREAD_LOCK_TRANSACTION_OPTIONS),
       ).catch((error: unknown) => {
         // An organization's names are held by its index, so a rename onto one fails there.
         if (isUniqueViolation(error))

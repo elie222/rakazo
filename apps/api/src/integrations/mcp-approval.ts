@@ -160,6 +160,7 @@ async function* approvalMessages(
   threads: ApprovalThread[],
   userId: string,
   input: { botId?: string; serverId: string; status: ApprovalBlock["status"] },
+  selectable: (block: ApprovalBlock) => boolean,
 ) {
   for (let offset = 0; offset < threads.length; offset += APPROVAL_THREAD_BATCH_SIZE) {
     const batch = threads.slice(offset, offset + APPROVAL_THREAD_BATCH_SIZE);
@@ -189,30 +190,47 @@ async function* approvalMessages(
           ],
         };
       }
-      const candidates = messages.filter((message) => {
-        if (message.botId && message.botId !== input.botId) return false;
+      const inspect = (message: (typeof messages)[number]) => {
         const { blocks, intact } = readMessageBlocks(message);
-        if (input.status === "pending")
-          return blocks.some(
-            (block) => isApproval(block, input.serverId) && block.status === "connected",
-          );
-        return !intact || blocks.some((block) => isApproval(block, input.serverId));
-      });
+        const matching = blocks.filter((block) => isApproval(block, input.serverId));
+        return { message, matching, intact, thread: byId.get(message.threadId)! };
+      };
+      const candidates = messages
+        .filter((message) => !message.botId || message.botId === input.botId)
+        .map(inspect)
+        .filter(({ matching, intact }) =>
+          input.status === "pending" ? matching.some(selectable) : !intact || matching.length > 0,
+        );
       if (!candidates.length) continue;
 
-      const where = await lockApprovalMessages(tx, candidates);
-      const current = await tx.message.findMany({ where, ...approvalRead });
-      const runs = await otherMembersRunsInThreads(tx, where.threadId.in, userId, current);
+      const runs = await otherMembersRunsInThreads(
+        tx,
+        threadIds,
+        userId,
+        candidates.map((card) => card.message),
+      );
       const otherRunThreads = new Map(runs.map((run) => [run.id, run.threadId]));
+      const writes = new Map<string, (typeof messages)[number]>();
+      for (const card of candidates) {
+        const { message } = card;
+        const otherMember =
+          !!message.runId && otherRunThreads.get(message.runId) === message.threadId;
+        if (otherMember || !card.matching.some(selectable)) yield { ...card, otherMember };
+        else writes.set(message.id, message);
+      }
+      if (!writes.size) continue;
+      const where = await lockApprovalMessages(tx, [...writes.values()]);
+      const current = await tx.message.findMany({ where, ...approvalRead });
       for (const message of current) {
-        if (message.botId && message.botId !== input.botId) continue;
-        const { blocks, intact } = readMessageBlocks(message);
-        const matching = blocks.filter((block): block is ApprovalBlock =>
-          isApproval(block, input.serverId),
-        );
-        const { threadId, runId } = message;
-        const otherMember = runId && otherRunThreads.get(runId) === threadId;
-        yield { message, matching, intact, thread: byId.get(threadId)!, otherMember };
+        const original = writes.get(message.id);
+        if (
+          !original ||
+          message.threadId !== original.threadId ||
+          message.runId !== original.runId ||
+          message.botId !== original.botId
+        )
+          continue;
+        yield { ...inspect(message), otherMember: false };
       }
     } while (after);
   }
@@ -241,6 +259,7 @@ async function rewriteCards(
     threads,
     actor.userId,
     input,
+    selectable,
   )) {
     if (otherMember) {
       if (!intact || matching.some(selectable)) othersOpenCards = true;
@@ -329,6 +348,10 @@ export async function resolveMcpApprovalCards<T>(
     input.status === "connected" && input.threadId === undefined && input.messageId === undefined;
   const threads = await threadsForDecision(deps, actor, input);
   const committed = await withMcpApprovalTransaction(deps.prisma, async (tx) => {
+    // A personal settings edit updates the server before reading assignments. Take the
+    // same row first so approval cannot connect a card between that scan and removal.
+    if (input.status === "connected")
+      await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${input.serverId} AND "userId" = ${actor.userId} FOR SHARE`;
     const selectable = settingsApproval
       ? (block: ApprovalBlock) => block.status !== "connected"
       : isOpen;

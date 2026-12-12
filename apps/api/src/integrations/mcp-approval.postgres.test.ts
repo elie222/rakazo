@@ -83,15 +83,15 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     }),
   );
 
-  /** A group chat where the asker's run lost the organization's server to an expired sign-in. */
-  function reconnectCard() {
+  /** A group chat where the asker's run lost a server to an expired sign-in. */
+  function reconnectCard(owner: "organization" | "personal" = "organization") {
     return runAsSystem("mcp approval fixture", async () => {
       const bot = await prisma.bot.create({
         data: { spaceId, userId: askerId, name: "Helper", color: "ink" },
       });
       const server = await prisma.mcpServer.create({
         data: {
-          organizationId,
+          ...(owner === "personal" ? { userId: askerId, spaceId } : { organizationId }),
           slug: `tracker-${bot.id}`,
           name: "Tracker",
           transport: "streamable_http",
@@ -183,6 +183,43 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
         >`SELECT id FROM threads WHERE id = ANY(${ids}::text[]) FOR NO KEY UPDATE SKIP LOCKED`,
     );
   }
+
+  it("keeps chats writable when settings approval finds only connected or teammate cards", async () => {
+    const chat = await reconnectCard("personal");
+    const teammate = await reconnectCard();
+    await runAsSystem("mcp approval fixture", async () => {
+      await prisma.message.update({
+        where: { id: chat.cardId },
+        data: { blocks: [{ kind: "mcp_approval", serverId: chat.serverId, status: "connected" }] },
+      });
+      await cardFrom({ ...chat, threadId: teammate.threadId }, otherId, "pending");
+    });
+    const ids = [chat.threadId, teammate.threadId];
+    const writer = prisma.$extends({
+      query: {
+        botMcpServer: {
+          async upsert({ args, query }) {
+            expect(await unlockedThreads(ids)).toHaveLength(2);
+            // A simultaneous settings edit must wait on the server, even with no chat writes.
+            const available = await runAsSystem(
+              "probe server lock",
+              () =>
+                prisma.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${chat.serverId} FOR NO KEY UPDATE SKIP LOCKED`,
+            );
+            expect(available).toEqual([]);
+            return query(args);
+          },
+        },
+      },
+    }) as PrismaClient;
+    const actor = member(askerId);
+    await runAsTenant(actor, () =>
+      client(actor, { enqueue: vi.fn() }, writer).mcp.assignments.approve({
+        botId: chat.botId,
+        serverId: chat.serverId,
+      }),
+    );
+  });
 
   it("leaves pending chats available and locks all connected chats before the first rewrite", async () => {
     const pending = await reconnectCard();
