@@ -32,7 +32,17 @@ export async function loadMessagePage(
   around?: { messageId?: string; seq?: number },
   includePeerRuns = false,
   includePeerReceipts = false,
+  bounded = false,
 ): Promise<ThreadMessagePage> {
+  if (bounded)
+    return loadBoundedOlderPage(
+      prisma,
+      threadId,
+      before,
+      pageSize,
+      includePeerRuns,
+      includePeerReceipts,
+    );
   if (around) {
     let targetSeq = around.seq;
     if (targetSeq === undefined && around.messageId) {
@@ -116,6 +126,75 @@ export async function loadMessagePage(
     carriedReceipts.push(...pageMessages.reverse());
     cursor = pageRows[0]?.seq;
   }
+}
+
+/** Loads the current rows named by a change event, in message order. */
+export async function loadMessagesByIds(
+  prisma: MessageDb,
+  threadId: string,
+  messageIds: string[],
+): Promise<ThreadMessage[]> {
+  if (messageIds.length === 0) return [];
+  const rows = await prisma.message.findMany({
+    where: { threadId, id: { in: messageIds } },
+    orderBy: { seq: "asc" },
+  });
+  return toThreadMessages(prisma, await withoutPeerRunMessages(prisma, rows));
+}
+
+/** The bounded mode of loadMessagePage: one ordinary page, no receipt carry. */
+async function loadBoundedOlderPage(
+  prisma: MessageDb,
+  threadId: string,
+  before: number | undefined,
+  pageSize: number,
+  includePeerRuns = false,
+  includePeerReceipts = false,
+): Promise<ThreadMessagePage> {
+  const rows = await prisma.message.findMany({
+    where: { threadId, ...(before === undefined ? {} : { seq: { lt: before } }) },
+    orderBy: { seq: "desc" },
+    take: pageSize + 1,
+  });
+  const hasOlder = rows.length > pageSize;
+  const pageRows = rows.slice(0, pageSize).reverse();
+  const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
+  const projected = includePeerReceipts
+    ? visibleRows
+    : visibleRows.filter((row) => !isPeerReceiptBlocks(storedMessageBlocks(row)));
+  return {
+    threadId,
+    messages: await toThreadMessages(prisma, projected),
+    olderCursor: hasOlder ? (pageRows[0]?.seq ?? null) : null,
+  };
+}
+
+export async function loadNewerMessagePage(
+  prisma: MessageDb,
+  threadId: string,
+  after: number,
+  pageSize: number,
+  includePeerRuns = false,
+  includePeerReceipts = false,
+): Promise<ThreadMessagePage> {
+  const rows = await prisma.message.findMany({
+    where: { threadId, seq: { gt: after } },
+    orderBy: { seq: "asc" },
+    take: pageSize + 1,
+  });
+  const hasNewer = rows.length > pageSize;
+  const pageRows = rows.slice(0, pageSize);
+  const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
+  const projected = includePeerReceipts
+    ? visibleRows
+    : visibleRows.filter((row) => !isPeerReceiptBlocks(storedMessageBlocks(row)));
+  const lastSeq = pageRows.at(-1)?.seq;
+  return {
+    threadId,
+    messages: await toThreadMessages(prisma, projected),
+    olderCursor: null,
+    newerCursor: hasNewer && lastSeq !== undefined ? lastSeq : null,
+  };
 }
 
 /** The thread's messages with a card a waiting run still needs answered, oldest first. */

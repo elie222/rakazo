@@ -26,6 +26,72 @@ client repeats are already in the chat.
 A turn that needs you, such as an approval or a question, waits with status `needs_input`. Answer a
 question with a follow-up message; approve or decline an action in the app.
 
+## Chat history
+
+`GET /api/v1/spaces/<spaceId>/bots/<botId>/messages` returns the conversation the key's person sees
+with the bot, oldest message first. It is the read side of the chat the API already writes to: use
+it to render history in your own chat module, resume after reconnecting, hand a conversation to a
+person, or export it.
+
+The default page is the newest. Use `before` with the `next_cursor` from an older page to backfill;
+do not send `before` and `after` together. `limit` is 1–100 (default 50). Store `latest_cursor` from
+the first page: it is a change cursor. Pass it as `after` to receive messages created or updated
+since, including a chart that became an image at the same message sequence. Merge results by message
+`id`, because an updated message can appear again. If `reset` is true, the conversation was cleared
+after the cursor: discard local messages before merging that page. `after` pages also return
+`latest_cursor`; store it for the next sync. `latest_cursor` is null on `before` pages and when no
+conversation exists, so `after` requires the change cursor from `latest_cursor`, not a message
+`next_cursor`.
+
+```sh
+curl -s "https://rakazo.example.com/api/v1/spaces/<spaceId>/bots/<botId>/messages?limit=50" \
+  -H "Authorization: Bearer $RAKAZO_API_KEY"
+```
+
+```json
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "msg_…",
+      "object": "message",
+      "role": "user",
+      "text": "Where is my order?",
+      "created_at": "2026-12-11T09:30:00.000Z",
+      "task_id": null,
+      "sender": { "type": "person", "id": "usr_…", "name": "Ada", "self": true },
+      "attachments": []
+    },
+    {
+      "id": "msg_…",
+      "object": "message",
+      "role": "assistant",
+      "text": "It shipped yesterday.",
+      "created_at": "2026-12-11T09:30:04.000Z",
+      "task_id": "task_…",
+      "sender": { "type": "bot", "id": "bot_…", "name": "Support" },
+      "attachments": [
+        { "id": "att_…", "name": "tracking.pdf", "content_type": "application/pdf", "size": 18240 }
+      ]
+    }
+  ],
+  "has_more": true,
+  "next_cursor": "…",
+  "latest_cursor": "…",
+  "reset": false
+}
+```
+
+A shared bot returns its shared conversation; a private bot returns the key person's private one.
+`sender.self` marks a message from that person. `task_id` links an assistant message to
+`GET /api/v1/tasks/<id>` for task status. Attachments carry metadata only; API-key downloads are
+not available yet.
+
+System prompts, hidden instructions, tool calls and their payloads, reasoning, bot secrets, email
+addresses and other members' private conversations are never returned. The endpoint rechecks that
+the key's person belongs to the Space and can use the bot on every request, so one tenant's key
+cannot read another tenant's conversation. The existing per-key rate limit applies.
+
 ## OpenAI-compatible endpoint
 
 `https://rakazo.example.com/api/v1/openapi.json` describes these endpoints and the task API for

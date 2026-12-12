@@ -49,6 +49,7 @@ import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
   createThreadRunClassifier,
   loadMessagePage,
+  loadNewerMessagePage,
   loadWaitingAskMessages,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
@@ -249,11 +250,21 @@ export function threadsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
           includeArchived: true,
         });
+        const pageSize = input.limit ?? THREAD_MESSAGE_PAGE_SIZE;
+        if (input.after !== undefined)
+          return loadNewerMessagePage(
+            deps.prisma,
+            target.threadId,
+            input.after,
+            pageSize,
+            input.includePeerRuns,
+            input.includePeerReceipts,
+          );
         return loadMessagePage(
           deps.prisma,
           target.threadId,
           input.before,
-          THREAD_MESSAGE_PAGE_SIZE,
+          pageSize,
           input.around,
           input.includePeerRuns,
           input.includePeerReceipts,
