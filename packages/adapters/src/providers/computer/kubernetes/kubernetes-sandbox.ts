@@ -16,6 +16,7 @@ import type {
   PageBrowserCommand,
   PageBrowserResult,
 } from "@rakazo/adapter-kit";
+import { SandboxUnresponsiveError } from "@rakazo/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { bestEffort } from "@rakazo/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
@@ -297,7 +298,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
 
     // Keep an unmounted live pod until the normal checkpoint and stop save its files.
     // The next fresh pod will mount that saved home.
-    if (pod && isTerminalPod(pod)) {
+    if (pod && (isTerminalPod(pod) || containerExited(pod))) {
       await this.deletePod(podName);
       await this.waitForDeletion(podName, context.signal);
       pod = undefined;
@@ -358,7 +359,9 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
     if (computer.kind !== "kubernetes") return false;
     const pod = await this.readPod(this.podId(computer), context.signal);
-    return pod?.status?.phase === "Running" && !pod.metadata?.deletionTimestamp;
+    return (
+      pod?.status?.phase === "Running" && !pod.metadata?.deletionTimestamp && !containerExited(pod)
+    );
   }
 
   async hasMountedHome(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
@@ -620,10 +623,14 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     let socket: ExecSocket | undefined;
     const stdout = new PassThrough();
     const stderr = tty ? undefined : new PassThrough();
+    const probe = new AbortController();
     const channel = new RawExecChannel(
       signal,
       timeoutMs,
-      () => socket?.close(),
+      () => {
+        probe.abort();
+        socket?.close();
+      },
       (paused) => setStdoutPressure(paused, stdout, socket),
     );
     stdout.on("data", (data: Buffer) => channel.push({ type: "stdout", data: Buffer.from(data) }));
@@ -635,12 +642,15 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     // Abort, timeout and failure have already ended the channel and do not wait here.
     let terminalCode: number | undefined;
     let terminalIsStatus = false;
+    let streamsFlushed = false;
+    let closedEarly: ExecClosedEarlyError | undefined;
     const finishWhenFlushed = (code: number, fromStatus: boolean) => {
       if (channel.done) return;
       if (terminalCode !== undefined) {
         if (fromStatus && !terminalIsStatus) {
           terminalCode = code;
           terminalIsStatus = true;
+          if (streamsFlushed) channel.finish(code);
         }
         return;
       }
@@ -651,9 +661,25 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       for (const stream of streams) {
         if (!stream.destroyed && !stream.writableEnded) stream.end();
       }
-      void Promise.all(streams.map((stream) => whenStreamRead(stream))).then(() => {
-        if (!channel.done && terminalCode !== undefined) channel.finish(terminalCode);
-      });
+      void Promise.all(streams.map((stream) => whenStreamRead(stream)))
+        .then(async () => {
+          streamsFlushed = true;
+          if (channel.done || terminalCode === undefined) return;
+          if (!terminalIsStatus && closedEarly) {
+            const failure = await this.execFailure(computer, closedEarly, probe.signal);
+            // Cancellation or a status received during the pod read can finish the channel.
+            if (channel.done) return;
+            if (failure !== closedEarly) {
+              fail(failure);
+              return;
+            }
+            if (stderr) {
+              channel.push({ type: "stderr", data: Buffer.from(`${closedEarly.message}\n`) });
+            }
+          }
+          channel.finish(terminalCode);
+        })
+        .catch(fail);
     };
     // A failing input stream (for example a workspace iterator that throws)
     // would otherwise leave the exec waiting for input until the timeout.
@@ -690,13 +716,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
               if (channel.stdoutPaused) connected.pause();
               connected.onclose = (event) => {
                 if (channel.done || terminalCode !== undefined) return;
-                if (stderr && !stderr.destroyed && !stderr.writableEnded) {
-                  const code = event?.code === undefined ? "" : ` (close code ${event.code})`;
-                  const reason = event?.reason ? `: ${event.reason}` : "";
-                  stderr.write(
-                    `Kubernetes exec connection closed before the command reported a status${code}${reason}\n`,
-                  );
-                }
+                closedEarly = new ExecClosedEarlyError(event?.code, event?.reason);
                 finishWhenFlushed(1, false);
               };
               connected.onerror = (event) => fail(execSocketError(event));
@@ -704,30 +724,20 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
                 releaseStdin = pumpExecStdin(stdin, stdinSink, connected, () => channel.done, fail);
               }
             },
-            (event) => fail(execSocketError(event)),
+            async (event) => {
+              if (channel.done) return;
+              fail(await this.execFailure(computer, execSocketError(event), probe.signal));
+            },
           ),
           channel.settled,
         ]);
       }
       yield* channel.drain();
-      const { failure } = channel;
-      if (failure) {
-        if (failure instanceof Error && /Unexpected server response: 404\b/.test(failure.message)) {
-          let pod: V1Pod | undefined;
-          try {
-            pod = await this.readPod(this.podId(computer), signal);
-          } catch {
-            throw failure;
-          }
-          if (!pod || isTerminalPod(pod) || pod.metadata?.deletionTimestamp) {
-            throw computerGoneError("Kubernetes", this.podId(computer), failure);
-          }
-        }
-        throw failure;
-      }
+      if (channel.failure) throw channel.failure;
     } finally {
       releaseStdin?.();
       channel.close();
+      probe.abort();
       socket?.close();
       stdin?.destroy();
       if (stdinSink && !stdinSink.destroyed) stdinSink.destroy();
@@ -735,6 +745,65 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       stderr?.destroy();
     }
   }
+
+  /**
+   * A pod that is missing, finished, deleting, or whose computer container exited is gone, so
+   * the caller replaces it. A refused upgrade (5xx) on a live or unreadable pod is an outage.
+   */
+  private async execFailure(
+    computer: ComputerRef,
+    failure: unknown,
+    signal: AbortSignal,
+  ): Promise<unknown> {
+    const status = execRefusalStatus(failure);
+    const outage = status !== undefined && status >= 500;
+    if (
+      signal.aborted ||
+      (status !== 404 && !outage && !(failure instanceof ExecClosedEarlyError))
+    ) {
+      return failure;
+    }
+    let pod: V1Pod | undefined;
+    try {
+      pod = await this.readPod(this.podId(computer), signal);
+    } catch {
+      return outage && !signal.aborted ? unresponsive(failure) : failure;
+    }
+    if (!pod || isTerminalPod(pod) || pod.metadata?.deletionTimestamp || containerExited(pod)) {
+      return computerGoneError("Kubernetes", this.podId(computer), failure);
+    }
+    return outage ? unresponsive(failure) : failure;
+  }
+}
+
+/** The exec connection closed before the command reported a status. */
+class ExecClosedEarlyError extends Error {
+  constructor(code: number | undefined, reason: string | undefined) {
+    const closed = code === undefined ? "" : ` (close code ${code})`;
+    super(
+      `Kubernetes exec connection closed before the command reported a status${closed}${reason ? `: ${reason}` : ""}`,
+    );
+    this.name = "ExecClosedEarlyError";
+  }
+}
+
+/** The HTTP status the API server refused the exec upgrade with. */
+function execRefusalStatus(failure: unknown): number | undefined {
+  if (!(failure instanceof Error)) return undefined;
+  const match = /^Unexpected server response: (\d{3})\b/.exec(failure.message);
+  return match ? Number(match[1]) : undefined;
+}
+
+/** Keeps the transport's message so logs read the same. */
+function unresponsive(failure: unknown): SandboxUnresponsiveError {
+  const message = failure instanceof Error ? failure.message : "Kubernetes exec failed";
+  return new SandboxUnresponsiveError(message, { cause: failure });
+}
+
+/** Pods run with restartPolicy Never, so an exited computer container never runs again. */
+function containerExited(pod: V1Pod): boolean {
+  const container = pod.status?.containerStatuses?.find((entry) => entry.name === CONTAINER_NAME);
+  return container?.state?.terminated !== undefined;
 }
 
 /** A socket reports failure with an event whose fields are not enumerable, so it logs as `{}`. */
