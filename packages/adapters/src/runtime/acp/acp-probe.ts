@@ -8,6 +8,8 @@ import { cliEnv } from "../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
 
+export class AcpSignInRequiredError extends ConnectionSetupError {}
+
 const PROTOCOL_VERSION = 1;
 const AUTH_REQUIRED = -32000;
 const PROBE_TIMEOUT_MS = 20_000;
@@ -33,6 +35,7 @@ export async function probeAcpAgent(
       !options.signal?.aborted
         ? `${descriptor.label} did not respond in time. Try again.`
         : `Could not verify ${descriptor.label}. Try again.`,
+      { cause: signal.reason },
     );
   let stopAgent: (() => void) | undefined;
   try {
@@ -72,13 +75,14 @@ export async function probeAcpAgent(
         Promise.race([
           work.catch((error: unknown) => {
             if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
-              throw new ConnectionSetupError(descriptor.notInstalled);
+              throw new ConnectionSetupError(descriptor.notInstalled, { cause: error });
             }
             if (error instanceof AcpRequestError && error.code === AUTH_REQUIRED) {
-              throw new ConnectionSetupError(
+              throw new AcpSignInRequiredError(
                 descriptor.signIn
                   ? `${descriptor.label} is not signed in. ${descriptor.signIn}`
                   : `${descriptor.label} is not signed in.`,
+                { cause: error },
               );
             }
             throw error instanceof ConnectionSetupError
@@ -87,7 +91,7 @@ export async function probeAcpAgent(
           }),
           agent.exited.then((reason): never => {
             if ((reason as NodeJS.ErrnoException).code === "ENOENT") {
-              throw new ConnectionSetupError(descriptor.notInstalled);
+              throw new ConnectionSetupError(descriptor.notInstalled, { cause: reason });
             }
             if (!stopping && !loggedStderr) {
               const stderr = agent.stderrTail();

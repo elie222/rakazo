@@ -337,7 +337,7 @@ export async function updateStoredModelSecret(
   secretStore: Pick<SecretStore, "load" | "put">,
   scope: { userId: string; spaceId: string },
   secretId: string,
-  update: (secret: StoredModelSecret) => StoredModelSecret | null,
+  update: (secret: StoredModelSecret, ciphertext: string) => StoredModelSecret | null,
 ): Promise<boolean> {
   return withModelCredentialLock(secretId, () =>
     holdSecretNotifications(() =>
@@ -350,7 +350,10 @@ export async function updateStoredModelSecret(
             select: { ciphertext: true },
           });
           if (!row) return false;
-          const next = update(parseModelSecret(await secretStore.load(row.ciphertext, secretId)));
+          const next = update(
+            parseModelSecret(await secretStore.load(row.ciphertext, secretId)),
+            row.ciphertext,
+          );
           if (next)
             await persistStoredModelSecret(
               tx,

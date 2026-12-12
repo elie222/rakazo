@@ -1,8 +1,14 @@
-import type { AgentRuntime } from "@rakazo/adapter-kit";
+import type { AgentRunRequest, AgentRuntime } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { runAsTenant } from "@rakazo/db";
+import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 import type { RunRuntimeEnv } from "../runs/assembly/run-runtime.js";
+import type { AcpConnection } from "../runtime/acp/acp-connection.js";
 import { acpAgentRuntime } from "../runtime/acp/acp-runtime.js";
 import { connectableAgentClis } from "./agent-clis.js";
+import { ownerCliHome, ownerCliProfileRoot, watchOwnerProfile } from "./owner-cli-profile.js";
+import { ownerCliRun } from "./owner-cli-run.js";
 import { personalCliAccessCheck } from "./personal-access.js";
 import type { PersonalCliHostCheck } from "./personal-cli-connections.js";
 import { isPersonalCliHostEligible, personalCliHostRefusal } from "./personal-cli-connections.js";
@@ -26,9 +32,78 @@ export function cliModelRuntime(
   }
   if (!deps.billingEnabled && typeof deps.prisma.user?.count === "function") {
     for (const descriptor of connectableAgentClis()) {
-      if (descriptor.id === wrappedDeploymentProvider) continue;
+      if (descriptor.id === wrappedDeploymentProvider && !descriptor.forOwnerHome) continue;
+      const ownerAgent = async (request: AgentRunRequest, controller: AbortController) => {
+        const model = request.model;
+        const root = ownerCliProfileRoot();
+        const profile = model.cliProfile;
+        if (
+          !root ||
+          !profile ||
+          !model.connectionId ||
+          !descriptor.forOwnerHome ||
+          (await modelCreditBillingEnabled(deps))
+        ) {
+          throw new ClientError("FORBIDDEN", "Your personal CLI connection is unavailable.");
+        }
+        const currentCredential = () =>
+          deps.prisma.userModelCredential.findFirst({
+            where: {
+              id: model.connectionId,
+              userId: profile.ownerId,
+              provider: descriptor.id,
+              secretId: profile.secretId,
+              user: { deactivatedAt: null },
+            },
+            select: { id: true },
+          });
+
+        const resource = request.auxiliaryResource;
+        const auxiliary =
+          resource?.kind === "compaction" || resource?.kind === "speechSummary" ? resource : null;
+        if (auxiliary && auxiliary.requesterId !== profile.ownerId)
+          throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+        const asOwner = <T>(fn: () => Promise<T>) =>
+          auxiliary
+            ? runAsTenant({ userId: profile.ownerId, spaceId: auxiliary.spaceId }, fn)
+            : fn();
+        const allowed = await asOwner(
+          async () =>
+            (await currentCredential()) && ownerCliRun(deps.prisma, request, profile.ownerId),
+        );
+        if (!allowed) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+        const home = await ownerCliHome(
+          root,
+          descriptor.id,
+          profile.ownerId,
+          profile.profileId,
+          false,
+        );
+        watchOwnerProfile(home, controller, () =>
+          asOwner(async () => Boolean(await currentCredential())),
+        );
+        return {
+          descriptor: descriptor.forOwnerHome(home),
+          // Disconnect and replacement take an exclusive lock. Cover just the synchronous
+          // spawn, never an exchange with the CLI or a model call.
+          start: (open: () => AcpConnection) =>
+            asOwner(() =>
+              deps.prisma.$transaction(async (tx) => {
+                const [current] = await tx.$queryRaw<Array<{ id: string }>>`SELECT c.id
+                  FROM user_model_credentials c JOIN "user" u ON u.id = c."userId"
+                  WHERE c.id = ${model.connectionId} AND c."userId" = ${profile.ownerId}
+                    AND c.provider = ${descriptor.id} AND c."secretId" = ${profile.secretId}
+                    AND u."deactivatedAt" IS NULL FOR SHARE OF c, u`;
+                if (!current) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                return open();
+              }),
+            ),
+        };
+      };
       wrapped = acpAgentRuntime(wrapped, descriptor, {
+        ownerAgent,
         accessCheck: async () => {
+          if (descriptor.id === wrappedDeploymentProvider) return accessCheck();
           if (!hostEligible()) {
             return personalCliHostRefusal(descriptor);
           }

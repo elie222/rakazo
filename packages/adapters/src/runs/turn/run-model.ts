@@ -1,3 +1,7 @@
+import { modelCreditBillingEnabled } from "../../model-credits/billing-enabled.js";
+
+export { modelCreditBillingEnabled } from "../../model-credits/billing-enabled.js";
+
 import type {
   AgentModelOAuthCredential,
   AgentRunRequest,
@@ -168,20 +172,6 @@ function assertCompatibleModelEnabled(
     }
     return;
   }
-}
-
-export async function modelCreditBillingEnabled(
-  deps: Pick<ExecutorDeps, "prisma" | "billingEnabled">,
-): Promise<boolean> {
-  if (deps.billingEnabled !== undefined) return deps.billingEnabled;
-  return (
-    (
-      await deps.prisma.deploymentSettings.findUnique({
-        where: { id: "default" },
-        select: { modelCreditsEnabled: true },
-      })
-    )?.modelCreditsEnabled === true
-  );
 }
 
 export async function resolveModelKey(...args: Parameters<typeof resolveModelKeyMaterial>) {
@@ -423,6 +413,7 @@ async function resolveModelKeyMaterial(
   ownCredential?: true;
   /** The connection runs through a personal local CLI rather than an API key or OAuth token. */
   cliConnection?: true;
+  cliProfile?: AgentRunRequest["model"]["cliProfile"];
   billing?: ModelBilling;
   redact: string[];
 }> {
@@ -528,6 +519,15 @@ async function resolveModelKeyMaterial(
         retireOAuth: retire,
         ownCredential: true,
         ...(resolved.secret.kind === "cli" ? { cliConnection: true as const } : {}),
+        ...(resolved.secret.kind === "cli" && resolved.secret.profileId
+          ? {
+              cliProfile: {
+                ownerId: userId,
+                profileId: resolved.secret.profileId,
+                secretId: credential.secretId,
+              },
+            }
+          : {}),
         billing: modelBilling({ secret: resolved.secret }),
         redact: [...secretValuesToRedact(resolved.secret), resolved.apiKey].filter(
           (value): value is string => Boolean(value),
@@ -573,6 +573,7 @@ export function resolvedModelRunFields(
 ): Omit<AgentRunRequest["model"], "provider" | "id"> {
   return {
     connectionId: resolved.connectionId,
+    ...(resolved.cliProfile ? { cliProfile: resolved.cliProfile } : {}),
     billing: resolved.billing,
     apiKey: resolved.oauth ? undefined : resolved.apiKey,
     callObserver: resolved.callObserver,

@@ -27,6 +27,10 @@ import { enrichLogContext, getLogger } from "@rakazo/logging";
 import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
 import { settleCallRequest } from "../../calls/call-request.js";
+import {
+  removeOwnerCliAccounts,
+  removeOwnerCliProfile,
+} from "../../cli-models/personal-cli-connections.js";
 import type {
   CloudAgentConnection,
   UserCloudAgents,
@@ -204,6 +208,25 @@ export function createBackgroundJobHandlers(deps: {
     )?.computer ?? null;
 
   return {
+    "cli.profile.cleanup": async (payload) => {
+      if ("deletedUserId" in payload) {
+        const user = await runAsSystem("check that the CLI owner was deleted", () =>
+          deps.prisma.user.findUnique({
+            where: { id: payload.deletedUserId },
+            select: { id: true },
+          }),
+        );
+        // A slow deletion may still be committing. Use the job's bounded retry policy.
+        if (user) throw new Error("CLI owner has not been deleted");
+      }
+      try {
+        if ("deletedUserId" in payload) await removeOwnerCliAccounts(payload.deletedUserId);
+        else await removeOwnerCliProfile(payload.provider, payload.userId, payload.profileId);
+      } catch (cause) {
+        // This job may be the only remaining reference to a retired login.
+        throw new RetryJobLaterError(10 * 60_000, { held: true, cause });
+      }
+    },
     "page.revise": async ({ requestId }, _execution, attempt) => {
       // The page's Space and the requester's both have to be running.
       const holdRevision = () =>
@@ -519,6 +542,7 @@ export function createBackgroundJobHandlers(deps: {
         },
         payload.threadId,
         payload.userId,
+        payload.sourceRunId,
       );
     }),
     "memory.purge-history": asOwner(

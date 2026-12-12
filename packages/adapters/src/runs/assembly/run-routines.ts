@@ -27,7 +27,11 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { routineRunModelPin } from "../../models/model-selection.js";
 import { protectedComputerLifecycleRefusal } from "../../providers/computer/desktop/desktop-command-guard.js";
-import { findPendingRoutineTick, routineTimerNonce } from "../../routines/routine-coalescing.js";
+import {
+  findPendingRoutineTick,
+  ONE_SHOT_NONCE_PREFIX,
+  routineTimerNonce,
+} from "../../routines/routine-coalescing.js";
 import {
   deleteEndedRoutine,
   deleteSpentRoutine,
@@ -239,7 +243,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     spaceId: routine.spaceId,
     userId: routine.userId,
   });
-  const timerTick = routine.watch == null && !isOneShotRoutineCrons(routine.crons);
+  const oneShot = routine.watch == null && isOneShotRoutineCrons(routine.crons);
+  const timerTick = routine.watch == null && !oneShot;
   const timerNonce = timerTick ? routineTimerNonce(routine.id, scheduledFor) : undefined;
   const claim = async (tx: Prisma.TransactionClient) => {
     if (!(await spaceTakesWork(tx, routine.spaceId))) return null;
@@ -342,7 +347,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         status: "queued",
         trigger: "routine",
         routineId: routine.id,
-        clientNonce: timerNonce,
+        clientNonce: oneShot ? `${ONE_SHOT_NONCE_PREFIX}${routine.id}:${scheduledFor}` : timerNonce,
         ...routineRunModelPin(current),
       },
     });

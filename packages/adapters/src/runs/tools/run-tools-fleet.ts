@@ -1,4 +1,5 @@
 import { BotSettingsValuesSchema } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import {
   appendEventInTransaction,
   canManageBotConversationMode,
@@ -29,6 +30,7 @@ import {
   ignoredFieldsNote,
   parseBotSettingsPatch,
 } from "../../bots/update-bot-patch.js";
+import { assertInboundBotModel } from "../../models/model-roles.js";
 import {
   createChildRoutine,
   createFleetGroup,
@@ -417,6 +419,7 @@ export const fleetTools: ToolHandlers = {
     if (settingsChanged || Object.keys(workSettings.patch).length) {
       try {
         await commitBotUpdate({
+          checkInboundModel: assertInboundBotModel,
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),
           spaceId: run.spaceId,
@@ -427,6 +430,7 @@ export const fleetTools: ToolHandlers = {
           data: { ...settings.data, ...botSettingsData(workSettings.patch) },
         });
       } catch (error) {
+        if (error instanceof ClientError) return call.finish({ error: error.message });
         if (!isRecordNotFound(error)) throw error;
         return call.finish({ error: "Your settings changed meanwhile; read them and try again." });
       }

@@ -3,7 +3,6 @@ import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { InboundSource } from "@rakazo/adapters";
 import {
   inboundDeliveryClientNonce,
-  inboundRoutineModelPin,
   isLinkedChat,
   isOwnerChat,
   isPermanentDecryptFailure,
@@ -14,7 +13,7 @@ import {
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
-import { inboundRoutineBlock, jsonEventField } from "@rakazo/core";
+import { groupByRoutineModel, inboundRoutineBlock, jsonEventField } from "@rakazo/core";
 import type { Prisma, PrismaClient, SendUserMessageInput } from "@rakazo/db";
 import {
   accountDeactivated,
@@ -28,22 +27,12 @@ export const WEBHOOK_MAX_BODY_BYTES = 64 * 1024;
 export const WEBHOOK_SECRET_KIND = "webhook";
 
 export type WebhookEvents = {
-  sendUserMessage(input: {
-    spaceId: string;
-    threadId: string;
-    botId: string;
-    userId: string;
-    blocks: MessageBlock[];
-    prompt: string;
-    trigger: "webhook";
-    clientNonce?: string;
-    allowParallelRun?: boolean;
-    modelPin?: {
-      modelProvider: string;
-      modelId: string;
-      thinkingLevel: string | null;
-    };
-  }): Promise<{ messageId: string; runId: string | null; seq: number }>;
+  sendUserMessage(input: SendUserMessageInput & { trigger: "webhook" }): Promise<{
+    messageId: string;
+    runId: string | null;
+    seq: number;
+    additionalRunIds?: string[];
+  }>;
 };
 
 export type WebhookDeps = {
@@ -356,50 +345,46 @@ export async function deliverWebhookEvent(
         (routine.memberUserId === memberUserId && memberUserId === owner.userId),
     );
     if (input.routines.length && !routines.length) return null;
-    const promptText =
-      routines.length > 0
-        ? [
-            ...routines.map(inboundRoutineBlock),
-            "",
-            input.source === "github"
-              ? "Inbound GitHub event metadata:"
-              : input.source === "messaging"
-                ? "Inbound messaging event:"
-                : input.source === "email"
-                  ? "Inbound email:"
-                  : "Inbound webhook payload:",
-            input.prompt,
-          ].join("\n")
-        : input.prompt;
-
+    const groups = routines.length ? groupByRoutineModel(routines) : [[]];
+    const turns = groups.map(
+      (group): Pick<SendUserMessageInput, "blocks" | "prompt" | "modelPin"> => {
+        const first = group[0];
+        const prompt = first
+          ? [
+              ...group.map(inboundRoutineBlock),
+              "",
+              input.source === "github"
+                ? "Inbound GitHub event metadata:"
+                : input.source === "messaging"
+                  ? "Inbound messaging event:"
+                  : input.source === "email"
+                    ? "Inbound email:"
+                    : "Inbound webhook payload:",
+              input.prompt,
+            ].join("\n")
+          : input.prompt;
+        return {
+          blocks: [
+            { kind: "delivery" },
+            { kind: "text", text: prompt },
+            ...(input.attachmentBlocks ?? []),
+          ],
+          prompt,
+          ...(first?.modelProvider && first.modelId
+            ? {
+                modelPin: {
+                  modelProvider: first.modelProvider,
+                  modelId: first.modelId,
+                  thinkingLevel: first.thinkingLevel ?? null,
+                },
+              }
+            : {}),
+        };
+      },
+    );
     const clientNonce = input.idempotencyKey
       ? inboundDeliveryClientNonce(input.source, target.bot.id, input.idempotencyKey)
       : undefined;
-    const pin = inboundRoutineModelPin(routines);
-
-    const message: Omit<Parameters<WebhookEvents["sendUserMessage"]>[0], "threadId"> = {
-      spaceId: target.bot.spaceId,
-      botId: target.bot.id,
-      userId: target.bot.userId,
-      blocks: [
-        { kind: "delivery" },
-        { kind: "text", text: promptText },
-        ...(input.attachmentBlocks ?? []),
-      ],
-      prompt: promptText,
-      trigger: "webhook",
-      clientNonce,
-      ...(input.allowParallelRun ? { allowParallelRun: true } : {}),
-      ...(pin.modelProvider && pin.modelId
-        ? {
-            modelPin: {
-              modelProvider: pin.modelProvider,
-              modelId: pin.modelId,
-              thinkingLevel: pin.thinkingLevel ?? null,
-            },
-          }
-        : {}),
-    };
     const privateOnly = routines.some((routine) => routine.memberUserId != null);
     const claim: SendUserMessageInput["claim"] =
       input.ownerChat || privateOnly
@@ -410,7 +395,16 @@ export async function deliverWebhookEvent(
             return input.claim ? input.claim(tx, sent) : true;
           }
         : input.claim;
-    return deps.events.sendUserMessage({ ...message, threadId, ...(claim ? { claim } : {}) });
+    return deps.events.sendUserMessage({
+      ...owner,
+      threadId,
+      trigger: "webhook",
+      clientNonce,
+      ...turns[0]!,
+      ...(turns.length > 1 ? { additionalDeliveries: turns.slice(1) } : {}),
+      ...(input.allowParallelRun ? { allowParallelRun: true } : {}),
+      ...(claim ? { claim } : {}),
+    });
   };
   // A retry after a mode switch reaches the owner's other chat, where its nonce is new.
   if (input.idempotencyKey && deps.prisma) {
@@ -440,7 +434,9 @@ export async function deliverWebhookEvent(
 
   if (!sent) return { ok: true as const, ignored: true as const };
   if (sent.runId) {
-    await wakeRun(deps.jobs, sent.runId);
+    await Promise.all(
+      [sent.runId, ...(sent.additionalRunIds ?? [])].map((id) => wakeRun(deps.jobs, id)),
+    );
   }
 
   return { ok: true as const, messageId: sent.messageId, runId: sent.runId, seq: sent.seq };

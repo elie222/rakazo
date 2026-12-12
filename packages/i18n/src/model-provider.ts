@@ -1,4 +1,5 @@
 import { i18n } from "@lingui/core";
+import { ph, t } from "@lingui/core/macro";
 import type { ModelCatalogEntry } from "@rakazo/contracts";
 import { organizationModelProviders, providerDisplayName } from "@rakazo/contracts";
 import { popularModelProvidersFirst } from "@rakazo/core";
@@ -23,7 +24,9 @@ export function organizationProviderChoices(catalog: readonly ModelCatalogEntry[
     popularModelProvidersFirst(
       [
         ...new Map(
-          catalog.filter((entry) => entry.auth !== "cli").map((entry) => [entry.provider, entry]),
+          catalog
+            .filter((entry) => !entry.cliRuntime && entry.auth !== "cli")
+            .map((entry) => [entry.provider, entry]),
         ).values(),
       ].map((entry) => ({
         id: entry.provider,
@@ -33,4 +36,10 @@ export function organizationProviderChoices(catalog: readonly ModelCatalogEntry[
       (entry) => entry.name,
     ),
   );
+}
+
+export function modelRefreshNotice(affectedNames: string[]) {
+  return affectedNames.length
+    ? t`Choose another model for ${ph({ names: affectedNames.join(", ") })}.`
+    : t`Saved.`;
 }

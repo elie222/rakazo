@@ -5,11 +5,29 @@ import { kimiCodeAgent } from "../providers/agent-cli/kimi-code/kimi-code-agent.
 import { openCodeAgent } from "../providers/agent-cli/opencode/opencode-agent.js";
 import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
 
+import { ownerCliProfileRoot } from "./owner-cli-profile.js";
+
 /** The agent CLIs a deployment model can run on, each described by its own provider. */
 const agentClis: readonly AcpAgentDescriptor[] = [openCodeAgent, antigravityAgent, kimiCodeAgent];
 
 export function agentCli(provider: string): AcpAgentDescriptor | undefined {
   return agentClis.find((descriptor) => descriptor.id === provider);
+}
+
+/** An operator explicitly mounts private, persistent profiles on every server process. */
+export function ownerCliProfilesEnabled(): boolean {
+  return process.platform === "linux" && Boolean(ownerCliProfileRoot());
+}
+
+export function hasOwnerCliProfiles(provider: string): boolean {
+  return ownerCliProfilesEnabled() && Boolean(agentCli(provider)?.forOwnerHome);
+}
+
+/** Inbound deliveries cannot spend a member's personal plan. */
+export function inboundModelRefusal(provider?: string | null) {
+  return provider && hasOwnerCliProfiles(provider)
+    ? "Choose a different model for webhook, GitHub, chat or email triggers."
+    : undefined;
 }
 
 /** Agent CLIs that also support ordinary personal connections in Settings → Models. */

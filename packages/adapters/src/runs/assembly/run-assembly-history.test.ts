@@ -1,3 +1,5 @@
+import type { PrismaClient } from "@rakazo/db";
+import { loadRunHistoryMessages } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
 import { readThreadHistory } from "./run-assembly-history.js";
 
@@ -39,6 +41,47 @@ async function routineHistory(messages: ReturnType<typeof reply>[], cursor: numb
   );
   return { ...compactedHistory, includeSemanticRecall: threadContext.includeSemanticRecall };
 }
+
+it("keeps the chat summary while excluding another delivery group's prompt", async () => {
+  const rows = [
+    { ...reply(3, "own", false, "user"), clientNonce: "delivery-group:message-2:0" },
+    { ...reply(2, "sibling", false, "user"), clientNonce: "webhook:event" },
+    reply(1, "covered"),
+  ];
+  const run = {
+    id: "turn",
+    trigger: "webhook",
+    threadId: "thread",
+    botId: "bot",
+    userId: "owner",
+    sourceMessageId: "message-3",
+  };
+  const prisma = {
+    message: { findMany: async () => rows },
+    steeringMessage: { findMany: async () => [] },
+  } as unknown as PrismaClient;
+  const messages = await loadRunHistoryMessages(prisma, run, 10, undefined, undefined, {
+    includeToolHistory: false,
+    inboundSource: { runId: run.id, messageId: run.sourceMessageId },
+  });
+  const { compactedHistory } = await readThreadHistory(
+    { deps: { prisma }, run } as unknown as ReadHistoryInput[0],
+    {
+      records: {
+        bot: { id: run.botId },
+        messages,
+        historyReach: "all",
+        thread: {
+          id: run.threadId,
+          historyCompactionSummary: "Earlier context",
+          historyCompactedUpToSeq: 1,
+        },
+      } as unknown as ReadHistoryInput[1]["records"],
+    },
+  );
+  expect(compactedHistory.summary).toBe("Earlier context");
+  expect(compactedHistory.history.map(({ id }) => id)).toEqual([run.sourceMessageId]);
+});
 
 describe("routine history alongside chat", () => {
   it("clips oversized chat replies and earlier results", async () => {

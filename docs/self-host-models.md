@@ -240,13 +240,37 @@ connection in **Settings → Models**.
 
 ## Antigravity CLI
 
-A server that only you use can run its bots through Google's official Antigravity CLI (`agy`), so
+A self-hosted server can run individual bots through Google's official Antigravity CLI (`agy`), so
 a Google plan that covers Antigravity works for your bots. For each turn Rakazo starts `agy acp`
 on the server and talks to it over the Agent Client Protocol, as described for
 [OpenCode](#opencode-cli): the CLI runs the bot's turn with Rakazo's tools and approvals, and
 Rakazo keeps the chat and memory. Every session turns off all of the CLI's built-in tools, and a
 turn in which it tries to use one is stopped. The CLI adds the bot's instructions to its own
 system prompt rather than replacing it. Rakazo never reads or refreshes your Google sign-in.
+
+### Separate member accounts on a shared Linux server
+
+Install the official `agy` binary in the API and worker images or mount it on their
+`PATH`. Use the same version in both. Mount private persistent storage at the same
+absolute path in both services and set `RAKAZO_CLI_PROFILE_ROOT` to that directory.
+The directory must belong to the API and worker OS user with mode `0700`. Mount it under a path whose components cannot be replaced by other local users. In Kubernetes
+use a persistent volume accessible to every replica that delivers filesystem rename events across those replicas, so disconnecting also cancels an active turn. Keep the volume mounted while disconnecting members or deleting accounts.
+On an empty volume, create a private `.rakazo-cli-volume` directory (mode `0700`)
+inside the profile root, never under the unmounted path. Existing volumes get this
+marker when a profile is removed. Without it, cleanup retries a missing profile
+until the volume returns. Keep the volume out of bot computers
+and restrict access to backups, since the CLI stores Google sign-ins there.
+Leave model credit billing off. If a provider allowlist is configured, include `antigravity-cli`.
+
+Each member opens **Settings → Models → Add provider → Gemini (Antigravity CLI)**,
+opens the Google sign-in link, and pastes the authorization code into Rakazo.
+Rakazo asks the signed-in CLI which models the account can run. In the bot's model
+settings choose a model on that connection to use Antigravity. Choose a regular
+model connection to use Pi. Members using the same bot each need their own connection
+for its CLI model. After moving a Space to a different server, members must reconnect their CLI accounts there. A scheduled run uses its routine owner's connection and delegated
+work requires an identifiable originating run.
+
+### Single-account host profile
 
 What it needs:
 

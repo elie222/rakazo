@@ -209,7 +209,9 @@ export function connectedBackupOptions(
     if (
       isCli &&
       !catalog.some(
-        (candidate) => candidate.provider === credential.provider && candidate.auth === "cli",
+        (candidate) =>
+          candidate.provider === credential.provider &&
+          (candidate.cliRuntime || candidate.auth === "cli"),
       )
     )
       continue;
@@ -230,7 +232,9 @@ export function connectedBackupOptions(
       options.push({
         provider: credential.provider,
         modelId,
-        label: entry && !entry.placeholder ? entry.label : modelId,
+        label:
+          credential.modelLabels?.[modelId] ??
+          (entry && !entry.placeholder ? entry.label : modelId),
         providerName,
         credentialId: credential.id,
         connectionName: connectionDisplayName(credential, providerName),
@@ -247,7 +251,9 @@ export function filterRoleConnectProviders<T extends { id: string; auth?: string
 ): T[] {
   if (includeCli) return [...providers];
   const cliProviders = new Set(
-    catalog.filter((entry) => entry.auth === "cli").map((entry) => entry.provider),
+    catalog
+      .filter((entry) => entry.cliRuntime || entry.auth === "cli")
+      .map((entry) => entry.provider),
   );
   return providers.filter((provider) => provider.auth !== "cli" && !cliProviders.has(provider.id));
 }

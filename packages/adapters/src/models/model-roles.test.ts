@@ -2,9 +2,13 @@ import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentModelDefaults, MemberMainModel } from "./model-roles.js";
 import {
+  assertInboundBotModel,
+  assertInheritedInboundModel,
   deploymentModelRole,
   effectiveApprovalModel,
   effectiveModelRole,
+  inboundRoutineModelRefusal,
+  missingCliConnection,
   resolveMemberMainModel,
   selectConfiguredModel,
 } from "./model-roles.js";
@@ -62,6 +66,71 @@ function roleClient(rows: RoleRow[]) {
     },
   } as unknown as PrismaClient;
 }
+
+it.skipIf(process.platform !== "linux")(
+  "checks active inbound followers when setting or clearing a bot pin",
+  async () => {
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+    const personal = "antigravity-cli";
+    const target = { botId: "bot", spaceId: scope.spaceId };
+    const owners = vi.fn().mockResolvedValue([{ userId: "member" }]);
+    const credentials = vi.fn().mockResolvedValue([]);
+    const main = vi
+      .fn()
+      .mockResolvedValue([{ role: "main", provider: personal, modelId: "chosen", position: 0 }]);
+    const organization = vi.fn().mockResolvedValue(null);
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      routine: { findMany: owners, findFirst: vi.fn().mockResolvedValue({ id: "active" }) },
+      userModelCredential: { findMany: credentials },
+      spacePolicy: { findUnique: async () => null },
+      spaceMember: { findUnique: organization },
+      spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
+      userModelRoleChoice: { findMany: main },
+    } as unknown as PrismaClient;
+    try {
+      // Another member's bot setting cannot supply this owner's connection.
+      expect(await inboundRoutineModelRefusal(tx, scope, "other")).toBeDefined();
+      await expect(assertInboundBotModel(tx, target, "other")).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+      expect(credentials).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: "member" } }),
+      );
+      credentials.mockResolvedValue([{ provider: "other" }]);
+      await expect(assertInboundBotModel(tx, target, "other")).resolves.toBeUndefined();
+      expect(await inboundRoutineModelRefusal(tx, scope, "other")).toBeUndefined();
+      await expect(assertInboundBotModel(tx, target, personal)).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+      expect(owners).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ ...target, active: true, modelProvider: null }),
+        }),
+      );
+      await expect(assertInboundBotModel(tx, target, null)).rejects.toThrow(
+        "Choose a different model",
+      );
+      expect(main).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: "member", role: "main" } }),
+      );
+      await expect(assertInheritedInboundModel(tx, scope)).rejects.toThrow(
+        "Choose a different model",
+      );
+      organization.mockResolvedValue({
+        organizationModelConnectionId: "shared",
+        organizationModelProvider: "other",
+        organizationModelId: "shared",
+      });
+      await expect(assertInboundBotModel(tx, target, null)).resolves.toBeUndefined();
+      await expect(assertInheritedInboundModel(tx, scope)).resolves.toBeUndefined();
+      owners.mockResolvedValue([]);
+      await expect(assertInboundBotModel(tx, target, personal)).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 describe("configured model selection", () => {
   it.each<{
@@ -608,4 +677,16 @@ it("skips a cheaper offering whose provider the deployment does not allow", () =
   expect(
     deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
   ).toEqual({ provider: "allowed-provider", modelId: "mid-model" });
+});
+
+it("preserves deployment fallback unless member profiles are enabled", () => {
+  const choice = { modelProvider: "antigravity-cli", modelId: "fixture", thinkingLevel: null };
+  try {
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", undefined);
+    expect(missingCliConnection(choice, null)).toBeUndefined();
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+    if (process.platform === "linux") expect(missingCliConnection(choice, null)).toBeTruthy();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

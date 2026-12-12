@@ -2521,6 +2521,35 @@ describe("schedule tools with events", () => {
     return { deps, create, enqueue, put, key, notices };
   }
 
+  it.skipIf(process.platform !== "linux")(
+    "refuses a webhook inheriting a personal main model before creating its key",
+    async () => {
+      const { deps, create, put } = eventDeps();
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        Object.assign(deps.prisma, {
+          spacePolicy: { findUnique: async () => null },
+          spaceMember: { findUnique: async () => null },
+          spaceSettingOverride: { findUnique: async () => null },
+          userModelRoleChoice: {
+            findMany: async () => [
+              { position: 0, role: "main", provider: "antigravity-cli", modelId: "sample" },
+            ],
+          },
+        });
+        const result = await createScheduleFromTool(deps, {
+          ...owner,
+          ...scheduleCreateFields({ name: "Hook", prompt: "Check", on: { webhook: true } }),
+        });
+        expect(result).toEqual({ error: expect.stringContaining("Choose a different model") });
+        expect(put).not.toHaveBeenCalled();
+        expect(create).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("refuses an end on a routine events start, before making its webhook key", async () => {
     const { deps, create, put } = eventDeps();
     const result = await createScheduleFromTool(deps, {

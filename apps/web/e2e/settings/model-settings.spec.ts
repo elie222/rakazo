@@ -859,3 +859,69 @@ test("a pasted-code sign-in opens its page from a click and then takes the code"
   await expect(next).toBeDisabled();
   await captureScreenshot(page, testInfo, "onboarding-paste-code-sign-in");
 });
+
+test("refresh a personal connection and show the affected assignments", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `refresh-${Date.now()}@rakazo.test`, "password12", "Model Preview");
+  await completeOnboarding(page);
+  let refreshed = false;
+  const provider = "fixture-cli";
+  const credentialId = "personal-connection";
+  await page.route("**/rpc/models/list", (route) =>
+    route.fulfill({
+      json: {
+        json: [
+          {
+            provider,
+            providerName: "Personal CLI",
+            id: provider,
+            label: "Personal CLI",
+            auth: "oauth",
+            subscription: true,
+            placeholder: true,
+            cliRuntime: true,
+            signIn: "auth-url",
+            billing: "subscription",
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/rpc/models/credentials", (route) =>
+    route.fulfill({
+      json: {
+        json: [
+          {
+            provider,
+            id: credentialId,
+            label: "Personal CLI",
+            authKind: "cli",
+            canRefreshModels: true,
+            modelSettingsReadOnly: true,
+            modelLabels: { "updated-model": "Updated model", "previous-model": "Previous model" },
+            enabledModelIds: [refreshed ? "updated-model" : "previous-model"],
+            isDefault: false,
+            hasKey: false,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/rpc/models/refreshCliModels", (route) => {
+    expect(route.request().postDataJSON().json).toMatchObject({ provider, credentialId });
+    const affectedNames = refreshed ? [] : ["Research bot", "Morning report"];
+    refreshed = true;
+    return route.fulfill({ json: { json: { affectedNames } } });
+  });
+  await openUserSettings(page, "models");
+  await page.getByTestId("model-provider-personal-connection").getByRole("button").click();
+  const panel = page.getByTestId("model-provider-page");
+  await panel.getByRole("button", { name: "Refresh models" }).click();
+  await expect(panel.getByRole("status")).toContainText("Research bot, Morning report");
+  await expect(panel.getByText("Updated model", { exact: true }).first()).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Updated model" })).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "personal-connection-refresh");
+  await panel.getByRole("button", { name: "Refresh models" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Saved.");
+});

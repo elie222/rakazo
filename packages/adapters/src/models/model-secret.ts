@@ -1,5 +1,6 @@
 import type { OAuthCredential } from "@earendil-works/pi-ai";
-import type { ModelBilling } from "@rakazo/adapter-kit";
+import type { ModelBilling, SecretStore } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type {
   ModelApiProtocol,
   ModelContextLimits,
@@ -11,10 +12,12 @@ import {
   MAX_MODEL_MAX_TOKENS,
   ModelApiProtocolSchema,
   ModelContextLimitsSchema,
+  ModelCredentialSchema,
   ModelSettingsSchema,
   parseModelHeaders,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
+import { z } from "zod";
 import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
 import { listedDetails } from "./endpoints/listed-model-details.js";
 
@@ -108,6 +111,8 @@ export type StoredModelSecret =
       StoredModelSettings)
   | ({
       kind: "cli";
+      profileId?: string;
+      modelLabels?: Record<string, string>;
       maxTokens?: number;
       enabledModelIds?: string[];
     } & StoredModelLimits &
@@ -148,6 +153,25 @@ function parsedModelIds(value: unknown): string[] | undefined {
         (modelId): modelId is string => typeof modelId === "string" && modelId.trim().length > 0,
       )
     : undefined;
+}
+
+/** A host login has no profile (null). Damaged records (undefined) still need pin checks. */
+export async function savedCliProfileId(
+  secrets: Partial<Pick<SecretStore, "load">> | undefined,
+  ciphertext: string,
+  secretId: string,
+) {
+  if (!secrets?.load) throw new SecretStoreUnavailableError();
+  try {
+    const secret = parseModelSecret(await secrets.load(ciphertext, secretId));
+    // The cleanup job accepts only the UUID generated for an owner sign-in.
+    if (secret.kind === "cli")
+      return secret.profileId ? z.uuid().safeParse(secret.profileId).data : null;
+  } catch (error) {
+    // A temporary outage must not discard the only reference to a recoverable login.
+    if (error instanceof SecretStoreUnavailableError) throw error;
+  }
+  return undefined;
 }
 
 export function parseModelSecret(plaintext: string): StoredModelSecret {
@@ -231,10 +255,18 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
     };
   }
   if (parsed.kind === "cli") {
+    if (
+      parsed.profileId !== undefined &&
+      (typeof parsed.profileId !== "string" || !parsed.profileId)
+    ) {
+      throw new Error(CORRUPT_MODEL_SECRET_MESSAGE);
+    }
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
     const enabledModelIds = parsedModelIds(parsed.enabledModelIds);
     return {
       kind: "cli",
+      modelLabels: ModelCredentialSchema.shape.modelLabels.safeParse(parsed.modelLabels).data,
+      ...(parsed.profileId ? { profileId: parsed.profileId } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds ? { enabledModelIds } : {}),
       ...modelLimits(parsed),
@@ -291,6 +323,8 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
   if (secret.kind === "cli") {
     return JSON.stringify({
       kind: "cli",
+      modelLabels: secret.modelLabels,
+      ...(secret.profileId ? { profileId: secret.profileId } : {}),
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
       ...(secret.enabledModelIds !== undefined ? { enabledModelIds: secret.enabledModelIds } : {}),
       ...modelLimits(secret as unknown as Record<string, unknown>),

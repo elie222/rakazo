@@ -72,6 +72,7 @@ import {
   assertRunCanWriteHistory,
   assertRunIsCancelled,
   createThreadMessageInTransaction,
+  deliveryGroupPrefix,
   loadMessageAuthor,
   partialReplyClientNonce,
   RunHistoryWriteError,
@@ -237,7 +238,9 @@ export interface SendUserMessageInput {
   createRun?: boolean;
   /** When true, start a new run even if the bot is already busy (team-chat delivery). */
   allowParallelRun?: boolean;
-  /** Model every routine in an inbound delivery agreed on. */
+  /** Other model groups share this delivery's nonce, claim and transaction. */
+  additionalDeliveries?: Pick<SendUserMessageInput, "blocks" | "prompt" | "modelPin">[];
+  /** The model for this group of inbound routines. */
   modelPin?: {
     modelProvider: string;
     modelId: string;
@@ -263,6 +266,7 @@ export class SendClaimLostError extends Error {
 }
 
 export interface SendUserMessageResult {
+  additionalRunIds?: string[];
   messageId: string;
   seq: number;
   taskId: string | null;
@@ -500,10 +504,26 @@ export async function sendUserMessage(
     const run =
       created ??
       (message.runId ? await prisma.run.findUnique({ where: { id: message.runId } }) : null);
+    // The API may have stopped after committing all the turns but before waking them.
+    const siblings =
+      input.trigger === "webhook"
+        ? await prisma.run.findMany({
+            where: {
+              threadId: input.threadId,
+              botId: input.botId,
+              userId: input.userId,
+              status: "queued",
+              trigger: "webhook",
+              sourceMessage: { clientNonce: { startsWith: deliveryGroupPrefix(message.id) } },
+            },
+            select: { id: true },
+          })
+        : [];
     return {
       messageId: message.id,
       seq: message.seq,
       taskId: created?.taskId ?? null,
+      ...(siblings.length ? { additionalRunIds: siblings.map(({ id }) => id) } : {}),
       runId: run?.id ?? null,
     };
   };
@@ -511,8 +531,8 @@ export async function sendUserMessage(
   if (existing) return existing;
 
   await loadSpaceContentKeys(prisma, input.spaceId);
-  const commit = () =>
-    prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+  const sendMessageInTransaction =
+    (tx: Prisma.TransactionClient) => async (input: SendUserMessageInput) => {
       // Webhooks, texts and other bots can reach a Space until its teardown finishes; one being
       // deleted takes no new turns. A transcript copy that starts none is still kept.
       if (input.createRun !== false && !(await spaceTakesWork(tx, input.spaceId)))
@@ -683,6 +703,28 @@ export async function sendUserMessage(
         },
       });
       return { message, task, run, busy, event };
+    };
+  const commit = () =>
+    prisma.$transaction(async (tx) => {
+      const send = sendMessageInTransaction(tx);
+      const first = await send(input);
+      const additionalRunIds: string[] = [];
+      let last = first;
+      // Only the first message claims the event. On replay all its groups already committed.
+      for (const [index, delivery] of (input.additionalDeliveries ?? []).entries()) {
+        last = await send({
+          spaceId: input.spaceId,
+          botId: input.botId,
+          threadId: input.threadId,
+          userId: input.userId,
+          trigger: "webhook",
+          allowParallelRun: input.allowParallelRun,
+          clientNonce: `${deliveryGroupPrefix(first.message.id)}${index}`,
+          ...delivery,
+        });
+        if (last.run) additionalRunIds.push(last.run.id);
+      }
+      return { ...first, event: last.event, additionalRunIds };
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
   const committed = await commit().catch(async (error) => {
     const winner = await replay();
@@ -705,6 +747,7 @@ export async function sendUserMessage(
     seq: committed.message.seq,
     taskId: committed.task?.id ?? null,
     runId: committed.run?.id ?? committed.busy?.id ?? null,
+    ...(committed.additionalRunIds.length ? { additionalRunIds: committed.additionalRunIds } : {}),
   };
 }
 

@@ -110,18 +110,24 @@ function isPrivateDirectory(info: Stats): boolean {
   );
 }
 
+export async function privateDirectory(profile: string, create: boolean) {
+  if (create) {
+    try {
+      await mkdir(profile, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+  return isPrivateDirectory(await lstat(profile));
+}
+
 /**
  * A CLI's own profile in this OS user's home, created private when missing. One that someone else
  * can open, or that redirects elsewhere, is refused, since it holds the CLI's sign-in.
  */
 export async function privateProfile(name: string, label: string): Promise<string> {
   const profile = join(homedir(), name);
-  try {
-    await mkdir(profile, { mode: 0o700 });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-  }
-  if (!isPrivateDirectory(await lstat(profile))) {
+  if (!(await privateDirectory(profile, true))) {
     throw new Error(
       `Make ${name} in the Rakazo worker's home a private directory before using ${label}.`,
     );

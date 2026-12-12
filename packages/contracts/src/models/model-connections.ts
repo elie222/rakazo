@@ -131,6 +131,9 @@ export const ModelApiProtocolSchema = z.enum(MODEL_API_PROTOCOLS.map(({ key }) =
 export type ModelApiProtocol = z.infer<typeof ModelApiProtocolSchema>;
 
 export const ModelCredentialSchema = z.object({
+  modelLabels: z.record(z.string(), z.string()).optional(),
+  canRefreshModels: z.boolean().optional(),
+  modelSettingsReadOnly: z.boolean().optional(),
   preserveModelOrder: z.boolean().optional(),
   /** Computed space preference order; credentials themselves remain newest first. */
   preferenceRank: z.number().int().nonnegative().optional(),
@@ -489,6 +492,8 @@ export const ModelCatalogEntrySchema = z.object({
   label: z.string(),
   billing: z.string(),
   auth: z.enum(["api-key", "oauth", "both", "cli"]).optional(),
+  /** The model executes in a personal CLI, independent of its sign-in method. */
+  cliRuntime: z.boolean().optional(),
   oauthLabel: z.string().optional(),
   authHint: z.string().optional(),
   subscription: z.boolean().optional(),

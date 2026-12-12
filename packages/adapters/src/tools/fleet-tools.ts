@@ -44,6 +44,7 @@ import { argumentGiven, parseUpdateBotPatch } from "../bots/update-bot-patch.js"
 import { stopCancelledGroupRuns } from "../computers/computer-idle.js";
 import { asRecord } from "../integrations/connector-http.js";
 import { resolveModelChoice } from "../models/model-choice.js";
+import { assertInboundBotModel } from "../models/model-roles.js";
 import type { BotModelChangeDeps } from "../models/model-selection.js";
 import { validateBotModelChange } from "../models/model-selection.js";
 import { routineEndInZone } from "../routines/routine-end.js";
@@ -992,6 +993,7 @@ export async function setChildBotModel(
   const next = locked ? { provider: null, model: null } : validated;
   try {
     await commitBotUpdate({
+      checkInboundModel: assertInboundBotModel,
       prisma: deps.prisma,
       notify: (threadId, seq) => deps.events.notify(threadId, seq),
       spaceId: run.spaceId,

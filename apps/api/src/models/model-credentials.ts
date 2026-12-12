@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { CodexLiveCatalog } from "@rakazo/adapters";
 import {
+  assertInboundMainModel,
   assertModelProviderAllowed,
   buildModelConnectPlaintext,
   CHATGPT_OAUTH_PROVIDER,
@@ -16,6 +17,7 @@ import {
   listPiCatalog,
   liveCatalogEntry,
   modelCredentialDto,
+  ownerCliCleanupJob,
   parseModelSecret,
   prepareAllowedThinkingLevels as prepareModelThinkingLevels,
   probeOpenAiCompatibleModelDetails,
@@ -23,6 +25,7 @@ import {
   providerCatalogCache,
   releaseRoutineBackoffs,
   resolveCodexOAuthDefaultModel,
+  savedCliProfileId,
   updateStoredModelSecret,
   validateModelAuthAvailability,
   verifyCatalogProviderApiKey,
@@ -46,6 +49,7 @@ import {
   usableModelId,
 } from "@rakazo/contracts";
 import {
+  ClientError,
   catalogEntryFor,
   clampCatalogThinkingLevel,
   isAbortError,
@@ -60,6 +64,7 @@ import {
   modelRoleTarget,
   Prisma,
   runAsSystem,
+  runAsSystemInTransaction,
   saveModelPreference,
   withTransactionRetry,
   writeModelRole,
@@ -141,6 +146,8 @@ type ModelCredentialInput = {
   /** Becomes the main model only while there is none. */
   keepExistingDefault?: boolean;
   /** The stored copy whose settings this replacement preserves. */
+  retireCliProfileId?: string;
+  claimCliProfileId?: string;
   expectedSecret?: { id: string; ciphertext: string | null };
 };
 
@@ -190,13 +197,23 @@ export async function prepareModelCredential(
           defaultModel,
         ).allowed
       : await allowedThinkingLevels(deps, actor, input.provider, defaultModel);
-  const stored = await deps.secrets.put(input.plaintext, {
-    operationId: "cred",
-    traceId: "cred",
-    spaceId: actor.spaceId,
-    userId: actor.userId,
-    signal: input.signal ?? new AbortController().signal,
-  });
+  // Selecting another model on a saved login does not issue a new sign-in.
+  // The write still compares the source snapshot before reusing its secret.
+  const previous = input.expectedSecret;
+  const stored =
+    input.credentialId &&
+    previous?.ciphertext &&
+    parsedSecret.kind === "cli" &&
+    parsedSecret.profileId &&
+    !input.claimCliProfileId
+      ? { id: previous.id, ciphertext: previous.ciphertext, reuse: true }
+      : await deps.secrets.put(input.plaintext, {
+          operationId: "cred",
+          traceId: "cred",
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          signal: input.signal ?? new AbortController().signal,
+        });
   return { stored, defaultModel, allowedThinking };
 }
 
@@ -225,6 +242,33 @@ function isRepairingDroppedCliMain(
     mainPrimary?.credentialId === credentialId &&
     !(secret.enabledModelIds ?? []).includes(mainPrimary.modelId)
   );
+}
+
+export async function assertReconnectModelPins(
+  deps: RouterDeps,
+  actor: Actor,
+  input: { scope?: SettingsScope; makeDefault?: boolean },
+  credential: { id: string; provider?: string },
+  saved: ReturnType<typeof parseModelSecret>,
+  modelId: string,
+) {
+  const target = await modelRoleTarget(deps.prisma, actor, input.scope);
+  const mainRole =
+    input.makeDefault === false && saved.kind === "cli"
+      ? await getModelRole(deps.prisma, target, "main")
+      : undefined;
+  const repairingDroppedCliMain = isRepairingDroppedCliMain(
+    mainRole?.primary,
+    credential.id,
+    saved,
+  );
+  const replacingMainDefault =
+    input.makeDefault !== false || repairingDroppedCliMain
+      ? {
+          spaceId: target.scope === "space" ? actor.spaceId : null,
+        }
+      : undefined;
+  await assertNoDanglingModelPins(deps, actor, credential, saved, modelId, replacingMainDefault);
 }
 
 async function writeModelCredential(
@@ -259,15 +303,18 @@ async function writeModelCredential(
       throw new ORPCError("CONFLICT", { message: "Model credentials changed; retry." });
   }
   throwIfAborted(input.signal);
-  const secret = await tx.secret.create({
-    data: {
-      id: stored.id,
-      userId: actor.userId,
-      spaceId: null,
-      kind: "model",
-      ciphertext: stored.ciphertext,
-    },
-  });
+  const secret =
+    "reuse" in stored
+      ? stored
+      : await tx.secret.create({
+          data: {
+            id: stored.id,
+            userId: actor.userId,
+            spaceId: null,
+            kind: "model",
+            ciphertext: stored.ciphertext,
+          },
+        });
   throwIfAborted(input.signal);
   const credential = !existing
     ? await tx.userModelCredential.create({
@@ -320,20 +367,20 @@ async function writeModelCredential(
     Boolean(defaultModel) &&
     (!input.keepExistingDefault || !mainRole.primary || repairingDroppedCliMain);
   // A main-model connect keeps the effort its model already had.
-  const ownThinking = becomesMain
-    ? ((
-        await writeModelRole(tx, target, "main", {
-          primary: {
-            provider: input.provider,
-            modelId: defaultModel!,
-            thinkingLevel: thinkingLevel as ThinkingLevel | null | undefined,
-            credentialId: credential.id,
-          },
-        })
-      ).primary?.thinkingLevel ?? null)
-    : (thinkingLevel ?? null);
+  let ownThinking = thinkingLevel ?? null;
+  if (becomesMain) {
+    const primary = {
+      provider: input.provider,
+      modelId: defaultModel!,
+      thinkingLevel: thinkingLevel as ThinkingLevel | null | undefined,
+      credentialId: credential.id,
+    };
+    await assertInboundMainModel(tx, target, primary);
+    const saved = await writeModelRole(tx, target, "main", { primary });
+    ownThinking = saved.primary?.thinkingLevel ?? null;
+  }
   // The connection's own model; a save for another purpose keeps the one running chat.
-  // For CLI refreshes that keep the active main model, still sync the preference so a retired
+  // For CLI reconnects that keep the active main model, still sync the preference so a retired
   // earlier model is never left stored on the connection.
   if (becomesMain || !runsMain) {
     await saveModelPreference(tx, actor, credential.id, defaultModel, ownThinking);
@@ -347,7 +394,7 @@ async function writeModelCredential(
     );
   }
   throwIfAborted(input.signal);
-  if (existing) {
+  if (existing && existing.secretId !== secret.id) {
     await deleteUnreferencedCredentialSecret(tx, {
       credentialKind: "model",
       credentialId: existing.id,
@@ -367,11 +414,32 @@ export async function persistModelCredential(
   const prepared = await prepareModelCredential(deps, actor, input, codexCatalog);
   throwIfAborted(input.signal);
   const cred = await withTransactionRetry(() =>
-    deps.prisma.$transaction((tx) => writeModelCredential(tx, actor, input, prepared), {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-    }),
+    deps.prisma.$transaction(
+      async (tx) => {
+        const saved = await writeModelCredential(tx, actor, input, prepared);
+        if (input.claimCliProfileId)
+          await deps.jobs.cancelIn(
+            tx,
+            ownerCliCleanupJob(input.provider, actor.userId, input.claimCliProfileId).replaceKey,
+          );
+        if (input.retireCliProfileId)
+          await deps.jobs.enqueueIn(
+            tx,
+            ownerCliCleanupJob(input.provider, actor.userId, input.retireCliProfileId),
+          );
+        return saved;
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
+    ),
   );
   (deps.providerCatalog ?? providerCatalogCache).invalidate(canonicalPiProviderId(input.provider));
+  releaseHeldModelRoutines(deps, actor);
+  return modelCredentialDto(cred, input.plaintext);
+}
+
+export function releaseHeldModelRoutines(deps: RouterDeps, actor: Actor) {
   // The connection is the account's, so the routines it held are released in every Space.
   // Not awaited: the save is done, and an account with many held routines must not wait on them.
   void bestEffort(
@@ -383,7 +451,6 @@ export async function persistModelCredential(
       ),
     ),
   );
-  return modelCredentialDto(cred, input.plaintext);
 }
 
 /** One model's settings on one of the member's connections. */
@@ -404,6 +471,8 @@ export async function saveConnectionModelSettings(
     actor,
     credential.secretId,
     (secret) => {
+      if (secret.kind === "cli" && secret.profileId && Object.keys(input.settings).length)
+        throw new ClientError("BAD_REQUEST", "This connection manages its own model settings.");
       // Clearing a model's settings always works, even after the model left the connection.
       if (
         Object.keys(input.settings).length > 0 &&
@@ -445,17 +514,29 @@ export async function prepareModelReconnectSettings(
   actor: Actor,
   credential: { secretId: string } | null,
 ) {
-  if (!credential) return { settings: {}, expectedSecret: undefined };
+  if (!credential) return { settings: {}, expectedSecret: undefined, oldProfileId: undefined };
   const row = await deps.prisma.secret.findFirst({
     where: { id: credential.secretId, userId: actor.userId, spaceId: null },
     select: { ciphertext: true },
   });
-  let settings: ReturnType<typeof keptModelSettings> = {};
+  let settings: ReturnType<typeof keptModelSettings> &
+    Pick<
+      Extract<ReturnType<typeof parseModelSecret>, { kind: "cli" }>,
+      "contextWindow" | "cacheCapabilities"
+    > = {};
+  let oldProfileId: string | undefined;
   if (row) {
     try {
-      settings = keptModelSettings(
-        parseModelSecret(await deps.secrets.load(row.ciphertext, credential.secretId)),
+      const previous = parseModelSecret(
+        await deps.secrets.load(row.ciphertext, credential.secretId),
       );
+      settings = keptModelSettings(previous);
+      if (previous.kind === "cli") {
+        oldProfileId = previous.profileId;
+        if (previous.contextWindow !== undefined) settings.contextWindow = previous.contextWindow;
+        if (previous.cacheCapabilities !== undefined)
+          settings.cacheCapabilities = previous.cacheCapabilities;
+      }
     } catch (error) {
       // An outage must not replace settings it could not read; a corrupt copy has none to keep.
       if (error instanceof SecretStoreUnavailableError) throw error;
@@ -463,6 +544,7 @@ export async function prepareModelReconnectSettings(
   }
   return {
     settings,
+    oldProfileId,
     expectedSecret: { id: credential.secretId, ciphertext: row?.ciphertext ?? null },
   };
 }
@@ -550,7 +632,8 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
             // Explicit key replacement must still succeed when the prior ciphertext is
             // unreadable. Omitting visionModelIds keeps a partial one-model list from
             // wiping other enabled models.
-            if (input.apiKey === undefined && !cliInfo) throw error;
+            if (cliInfo && error instanceof SecretStoreUnavailableError) throw error;
+            if (!cliInfo && input.apiKey === undefined) throw error;
             if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
               omitVisionModelIds = true;
             }
@@ -559,23 +642,39 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
       }
       const options = { omitVisionModelIds, allowPrivateEndpoint: mayUsePrivateEndpoint(deps) };
       if (cliInfo) {
-        const probed = await probePersonalCliModels(
-          input.provider,
-          {
-            prisma: deps.prisma,
-            billingEnabled: deps.billing?.modelCreditsEnabled,
-            ...deps.personalCli,
-          },
-          signal,
-        );
-        const offeredIds = probed.models.map((model) => model.id);
+        const signInAgain = "Sign in again to refresh the models on your CLI account.";
+        const previous = previousPlaintext ? parseModelSecret(previousPlaintext) : undefined;
+        // Only a new connection or a verified host login may probe the server account.
+        if (credential && previous?.kind !== "cli") throw new ConnectionSetupError(signInAgain);
+        const storedProfile = previous?.kind === "cli" && previous.profileId ? previous : undefined;
+        if (
+          storedProfile &&
+          (input.maxTokens !== undefined ||
+            input.contextWindow !== undefined ||
+            input.cacheCapabilities !== undefined)
+        )
+          throw new ConnectionSetupError("This connection manages its own model settings.");
+        const probed = storedProfile
+          ? undefined
+          : await probePersonalCliModels(
+              input.provider,
+              {
+                prisma: deps.prisma,
+                billingEnabled: deps.billing?.modelCreditsEnabled,
+                ...deps.personalCli,
+              },
+              signal,
+            );
+        const offeredIds =
+          probed?.models.map((model) => model.id) ?? storedProfile?.enabledModelIds ?? [];
+        if (!offeredIds.length) throw new ConnectionSetupError(signInAgain);
         const requested = usableModelId(input.modelId);
         if (requested && !offeredIds.includes(requested)) {
           throw new ConnectionSetupError(
             `${cliInfo.descriptor.label} on this server has no model "${requested}".`,
           );
         }
-        resolvedModelId = requested ?? probed.defaultModelId ?? offeredIds[0];
+        resolvedModelId = requested ?? probed?.defaultModelId ?? offeredIds[0];
         resolvedLabel = input.label ?? cliInfo.connection.displayName;
         plaintext = buildModelConnectPlaintext(
           {
@@ -652,6 +751,10 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         }
       }
     } catch (error) {
+      if (error instanceof SecretStoreUnavailableError)
+        throw new ClientError("SERVICE_UNAVAILABLE", "Service Unavailable", undefined, {
+          cause: error,
+        });
       throw new ORPCError("BAD_REQUEST", {
         message: modelConnectionErrorMessage(error, "Invalid model connection", ...attempted),
       });
@@ -662,29 +765,13 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
       // the same connection are rejected when their source secret changes.
       const saved = parseModelSecret(plaintext);
       if (credential) {
-        const target = await modelRoleTarget(deps.prisma, actor, input.scope);
-        const mainRole =
-          input.makeDefault === false && saved.kind === "cli"
-            ? await getModelRole(deps.prisma, target, "main")
-            : undefined;
-        const repairingDroppedCliMain = isRepairingDroppedCliMain(
-          mainRole?.primary,
-          credential.id,
-          saved,
-        );
-        const replacingMainDefault =
-          input.makeDefault !== false || repairingDroppedCliMain
-            ? {
-                spaceId: target.scope === "space" ? actor.spaceId : null,
-              }
-            : undefined;
-        await assertNoDanglingModelPins(
+        await assertReconnectModelPins(
           deps,
           actor,
+          input,
           credential,
           saved,
           resolvedModelId ?? "",
-          replacingMainDefault,
         );
       }
     }
@@ -729,4 +816,57 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
     );
   };
   return { verifyModelConnection, connectModelCredential };
+}
+
+/** Check personal funding pins and record cleanup in the same serializable delete. */
+export async function prepareCliDisconnect(
+  deps: RouterDeps,
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  provider: string,
+  existing: { id: string; secretId: string }[],
+) {
+  // A disconnected volume does not turn a previously saved profile into a host login.
+  if (!connectablePersonalCli(provider)?.descriptor.forOwnerHome) return [];
+  const secrets = await tx.secret.findMany({
+    where: { userId: actor.userId, spaceId: null, id: { in: existing.map((row) => row.secretId) } },
+    select: { id: true, ciphertext: true },
+  });
+  const bySecret = new Map(secrets.map((row) => [row.id, row.ciphertext]));
+  const personalIds: string[] = [];
+  const jobs = [];
+  for (const { id, secretId } of existing) {
+    const ciphertext = bySecret.get(secretId);
+    const profileId =
+      ciphertext === undefined
+        ? undefined
+        : await savedCliProfileId(deps.secrets, ciphertext, secretId);
+    if (profileId === null) continue;
+    personalIds.push(id);
+    if (profileId) jobs.push(ownerCliCleanupJob(provider, actor.userId, profileId));
+  }
+  if (!personalIds.length) return [];
+  // ON DELETE SET NULL would turn an explicit funding choice into automatic selection.
+  await runAsSystemInTransaction(
+    tx,
+    "check personal model pins across the member's Spaces",
+    async () => {
+      const pinned = await tx.bot.findFirst({
+        where: {
+          archivedAt: null,
+          modelCredentialId: { in: personalIds },
+          space: { memberships: { some: { userId: actor.userId } } },
+        },
+        select: { name: true },
+        orderBy: { id: "asc" },
+      });
+      if (pinned)
+        throw new ClientError(
+          "CONFLICT",
+          `Choose another model connection for ${pinned.name} before disconnecting.`,
+        );
+    },
+  );
+  for (const job of jobs) await deps.jobs.enqueueIn(tx, job);
+  return jobs;
 }

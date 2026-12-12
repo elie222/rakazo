@@ -280,7 +280,13 @@ export async function loadRunRecords(
             earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
           }
         : undefined,
-      { includeToolHistory: mayReplayToolHistory },
+      {
+        includeToolHistory: mayReplayToolHistory,
+        inboundSource:
+          conversationRun.trigger === "webhook" && conversationRun.sourceMessageId
+            ? { runId: conversationRun.id, messageId: conversationRun.sourceMessageId }
+            : undefined,
+      },
     ),
     run.trigger === "bot_message"
       ? loadBotMessageContext(deps.prisma, run.sourceMessageId)

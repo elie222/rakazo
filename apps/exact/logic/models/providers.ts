@@ -20,7 +20,7 @@ const PRESET = ".";
 export function connectableProviders(catalog: readonly ModelCatalogEntry[]): Connectable[] {
   const grouped = new Map<string, Connectable>();
   for (const entry of catalog) {
-    if (entry.auth === "cli" || grouped.has(entry.provider)) continue;
+    if (entry.cliRuntime || entry.auth === "cli" || grouped.has(entry.provider)) continue;
     grouped.set(entry.provider, {
       key: modelRef(entry.provider),
       provider: entry.provider,

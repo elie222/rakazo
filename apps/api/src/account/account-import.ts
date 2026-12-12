@@ -10,6 +10,7 @@ import type { AdapterContext, RealtimeFanout } from "@rakazo/adapter-kit";
 import {
   carriedBotModelPin,
   carriedRoutineModelPin,
+  inboundModelRefusal,
   ObjectStorageUnavailableError,
   resolveBotWorkspacePath,
 } from "@rakazo/adapters";
@@ -903,7 +904,9 @@ class AccountImporter implements ArchiveSink {
                 ? { watch: record.eventFilters.watch }
                 : {}),
             },
-            ...carriedRoutineModelPin(record),
+            ...(record.messageProvider && inboundModelRefusal(record.modelProvider)
+              ? {}
+              : carriedRoutineModelPin(record)),
             watch: jsonValue(record.watch),
             endsAt: record.endsAt ? new Date(record.endsAt) : null,
             createdAt: new Date(record.createdAt),

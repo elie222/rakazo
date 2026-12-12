@@ -27,7 +27,7 @@ import {
   sanitizeModelConnectionError,
   savedCompatibleModelIds,
 } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { localizeModelEntry, modelRefreshNotice } from "@rakazo/i18n/model-provider";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -67,6 +67,7 @@ import { useConfirmModelDisconnect } from "../../lib/models/model-disconnect";
 import { analyticsClient } from "../../lib/native/analytics-surface";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { useSave } from "../../lib/query/query";
 import { ACCOUNT_SETTINGS, settingsRpc } from "../../lib/query/settings-target";
 
 type ModelSelection = {
@@ -399,6 +400,34 @@ export default function ModelConnection() {
       modelConnectionFormSecrets({ apiKey, headerRows }),
     );
   }
+
+  const refreshModels = useSave({
+    target,
+    save: (id: string, send) =>
+      send(
+        "models/refreshCliModels",
+        { provider, credentialId: id, scope: target.scope },
+        { timeoutMs: MODEL_CONNECT_TIMEOUT_MS },
+      ),
+    onSaved: async (result, id) => {
+      if (credentialIdRef.current !== id) return;
+      const notice = modelRefreshNotice(result.affectedNames);
+      const reload = load();
+      const generation = loadGeneration.current;
+      const current = () => credentialIdRef.current === id && generation === loadGeneration.current;
+      try {
+        await reload;
+        if (current()) publishFeedback("connection", { notice });
+      } catch (error) {
+        if (current())
+          publishFeedback("connection", {
+            error: [notice, errorText(error, t`Could not load model settings`)].join(" "),
+          });
+      }
+    },
+    onFailed: (err) =>
+      publishFeedback("connection", { error: errorText(err, t`Could not refresh models`) }),
+  });
 
   async function disconnectCredential() {
     if (!credential) return;
@@ -915,6 +944,17 @@ export default function ModelConnection() {
           ) : credential ? (
             <>
               {provider === me?.hostCredentialProvider ? serverCredentialsNote : null}
+              {credential.canRefreshModels ? (
+                <NativeActionButton
+                  label={refreshModels.pending ? t`Checking…` : t`Refresh models`}
+                  disabled={busy || refreshModels.pending}
+                  onPress={() => {
+                    clearFeedback();
+                    refreshModels.run(credential.id);
+                  }}
+                  prominence="secondary"
+                />
+              ) : null}
               {catalogConnectionControls}
               {feedbackAnchor === "connection" ? feedback : null}
               {modelList}

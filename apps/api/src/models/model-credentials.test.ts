@@ -1,3 +1,4 @@
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type * as Adapters from "@rakazo/adapters";
 import type { CodexLiveCatalog } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
@@ -242,3 +243,86 @@ describe("model provider allowlist", () => {
     ).rejects.toThrow("This model provider is not allowed on this server.");
   });
 });
+
+it.each(["unreadable", "missing", "wrong kind", "outage"])(
+  "never probes the host login when a saved CLI connection is %s",
+  async (failure) => {
+    const saved = {
+      id: "fixture",
+      userId: "member",
+      provider: "antigravity-cli",
+      secretId: "secret",
+    };
+    const probe = vi.fn(async () => ({ models: [{ id: "model" }], defaultModelId: "model" }));
+    const deps = {
+      env: {},
+      prisma: {
+        user: { count: async () => 1 },
+        deploymentSettings: { findUnique: async () => null },
+        userModelCredential: { findFirst: async () => saved },
+        secret: {
+          findFirst: async () => (failure === "missing" ? null : { ciphertext: "fixture" }),
+        },
+      },
+      personalCli: { hostEligible: () => true, probe },
+      secrets: {
+        load: async () => {
+          if (failure === "outage") throw new SecretStoreUnavailableError();
+          if (failure === "unreadable") throw new Error("cannot decrypt");
+          return "fixture-key";
+        },
+      },
+    } as unknown as RouterDeps;
+    const connector = createModelConnector(deps, {} as CodexLiveCatalog);
+    await expect(
+      connector.verifyModelConnection(
+        { userId: "member", spaceId: "space" } as Actor,
+        ModelConnectInputSchema.parse({
+          provider: saved.provider,
+          credentialId: saved.id,
+          modelId: "model",
+          cli: true,
+        }),
+        undefined,
+      ),
+    ).rejects.toMatchObject({ code: failure === "outage" ? "SERVICE_UNAVAILABLE" : "BAD_REQUEST" });
+    expect(probe).not.toHaveBeenCalled();
+  },
+);
+
+it.each([{ maxTokens: 4096 }, { contextWindow: 65536 }])(
+  "refuses legacy personal CLI limits %o",
+  async (limits) => {
+    const saved = {
+      id: "fixture",
+      userId: "member",
+      provider: "antigravity-cli",
+      secretId: "secret",
+    };
+    const deps = {
+      env: {},
+      prisma: {
+        userModelCredential: { findFirst: async () => saved },
+        secret: { findFirst: async () => ({ ciphertext: "fixture" }) },
+      },
+      secrets: {
+        load: async () =>
+          JSON.stringify({ kind: "cli", profileId: "profile", enabledModelIds: ["model"] }),
+      },
+    } as unknown as RouterDeps;
+    const connector = createModelConnector(deps, {} as CodexLiveCatalog);
+    await expect(
+      connector.verifyModelConnection(
+        { userId: "member", spaceId: "space" } as Actor,
+        ModelConnectInputSchema.parse({
+          provider: saved.provider,
+          credentialId: saved.id,
+          modelId: "model",
+          cli: true,
+          ...limits,
+        }),
+        undefined,
+      ),
+    ).rejects.toThrow("This connection manages its own model settings.");
+  },
+);

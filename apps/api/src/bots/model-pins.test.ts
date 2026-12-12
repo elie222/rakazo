@@ -1,12 +1,13 @@
 import type { Actor } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
-import { assertRoutineModel } from "./model-pins.js";
+import { assertRoutineModel, assertRoutineTriggers } from "./model-pins.js";
 
 const actor = { userId: "user-fixture", spaceId: "space-fixture" } as Actor;
 const savedAllowlist = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   if (savedAllowlist === undefined) delete process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
   else process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
 });
@@ -42,4 +43,56 @@ describe("a routine's model pin", () => {
       assertRoutineModel(deps, actor, { modelProvider: null, modelId: null }, {} as never),
     ).resolves.toBeUndefined();
   });
+});
+
+it("checks the inherited main model only for inbound triggers, respecting Space and bot overrides", async () => {
+  const personal = "antigravity-cli";
+  const trigger = { webhookEnabled: true };
+  const main = (provider: string) => [{ position: 0, role: "main", provider, modelId: "sample" }];
+  const policy = vi.fn().mockResolvedValue(null);
+  const override = vi.fn().mockResolvedValue(null);
+  const organization = vi.fn().mockResolvedValue(null);
+  const credentials = vi.fn().mockResolvedValue([{ provider: "other" }]);
+  const prisma = {
+    spacePolicy: { findUnique: policy },
+    spaceMember: { findUnique: organization },
+    userModelCredential: { findMany: credentials },
+    spaceSettingOverride: { findUnique: override },
+    userModelRoleChoice: { findMany: async () => main(personal) },
+    spaceModelRoleChoice: { findMany: async () => main("other") },
+  } as unknown as RouterDeps["prisma"];
+  const check = (provider: string | null, events: Parameters<typeof assertRoutineTriggers>[3]) =>
+    assertRoutineTriggers(prisma, actor, provider, events);
+  vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", undefined);
+  await expect(check(personal, trigger)).resolves.toBeUndefined();
+  vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+  if (process.platform !== "linux") return;
+  policy.mockResolvedValue({ modelProvider: "locked", modelId: "model" });
+  await expect(check(null, trigger)).resolves.toBeUndefined();
+  await expect(check(personal, trigger)).resolves.toBeUndefined();
+  policy.mockResolvedValue({ modelProvider: personal, modelId: "model" });
+  await expect(check("other", trigger)).rejects.toThrow("Choose a different model");
+  policy.mockResolvedValue(null);
+  for (const events of [
+    trigger,
+    { githubEnabled: true },
+    { emailSenders: "*" },
+    { messageProvider: "chat" },
+  ]) {
+    await expect(check(null, events)).rejects.toThrow("Choose a different model");
+    await expect(check("other", events)).resolves.toBeUndefined();
+  }
+  credentials.mockResolvedValueOnce([]);
+  await expect(check("other", trigger)).rejects.toThrow("Choose a different model");
+  await expect(check(null, {})).resolves.toBeUndefined();
+  override.mockResolvedValue({ setting: "models" });
+  await expect(check(null, trigger)).resolves.toBeUndefined();
+  await expect(check(personal, trigger)).rejects.toThrow("Choose a different model");
+  override.mockResolvedValue(null);
+  organization.mockResolvedValue({
+    organizationModelConnectionId: "connection",
+    organizationModelProvider: "other",
+    organizationModelId: "model",
+  });
+  await expect(check(null, trigger)).resolves.toBeUndefined();
 });

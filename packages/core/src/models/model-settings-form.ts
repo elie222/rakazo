@@ -85,13 +85,20 @@ export function modelHasOwnSettings(
 }
 
 /** One model a connection runs, with the settings saved for it. */
-export type ConnectionModel = { id: string; label: string; settings?: ModelSettings };
+export type ConnectionModel = {
+  id: string;
+  label: string;
+  readOnly?: boolean;
+  settings?: ModelSettings;
+};
 
 type ListedCredential = Pick<
   ModelCredential,
   | "id"
   | "provider"
   | "authKind"
+  | "modelLabels"
+  | "modelSettingsReadOnly"
   | "modelId"
   | "enabledModelIds"
   | "modelSettings"
@@ -107,7 +114,7 @@ type ListedEntry = Pick<
 function servedModels(credential: ListedCredential, catalog: readonly ListedEntry[]) {
   return credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID || credential.authKind === "cli"
     ? (credential.enabledModelIds ?? (credential.modelId ? [credential.modelId] : [])).map(
-        (id) => ({ id, label: id, entry: undefined }),
+        (id) => ({ id, label: credential.modelLabels?.[id] ?? id, entry: undefined }),
       )
     : catalog
         .filter(
@@ -134,10 +141,14 @@ export function connectionServesModel(
  * own limits or the connection-wide ones saved before models had their own.
  */
 export function modelSettingsEditable(
-  credential: Pick<ModelCredential, "provider" | "modelSettings" | "maxTokens" | "contextWindow">,
+  credential: Pick<
+    ModelCredential,
+    "provider" | "modelSettings" | "maxTokens" | "contextWindow" | "modelSettingsReadOnly"
+  >,
   entry: Pick<ModelCatalogEntry, "live"> | undefined,
   modelId: string,
 ): boolean {
+  if (credential.modelSettingsReadOnly) return false;
   return (
     credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID ||
     entry?.live === true ||
@@ -155,6 +166,12 @@ export function connectionModels(
   credential: ListedCredential,
   catalog: readonly ListedEntry[],
 ): ConnectionModel[] {
+  if (credential.modelSettingsReadOnly)
+    return servedModels(credential, catalog).map(({ id, label }) => ({
+      id,
+      label,
+      readOnly: true,
+    }));
   const models = servedModels(credential, catalog)
     .filter((model) => modelSettingsEditable(credential, model.entry, model.id))
     .map(({ id, label }) => ({

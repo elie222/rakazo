@@ -12,10 +12,11 @@ import type {
   AgentRuntime,
   AgentRuntimeEvent,
 } from "@rakazo/adapter-kit";
-import { abortableDelay, pollUntil } from "@rakazo/core";
+import { abortableDelay, ClientError, pollUntil } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { isTerminatingReplyResult, terminatingReplyText } from "../../approvals/approval-effect.js";
 import { cliEnv, privateFolder } from "../../cli-models/cli-process.js";
+import { ProfileWatchError } from "../../cli-models/owner-cli-profile.js";
 import type { PersonalCliAccessCheck } from "../../cli-models/personal-access.js";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { agentCliModelSeesImages } from "../../models/model-vision.js";
@@ -76,8 +77,14 @@ let toolHostModels: Models | undefined;
 
 type Update = Record<string, unknown>;
 
+interface OwnerAgent {
+  descriptor: AcpAgentDescriptor;
+  start: (open: () => AcpConnection) => Promise<AcpConnection>;
+}
+
 interface AcpAgentRuntimeOptions {
   accessCheck?: PersonalCliAccessCheck;
+  ownerAgent?: (request: AgentRunRequest, controller: AbortController) => Promise<OwnerAgent>;
 }
 
 /**
@@ -110,7 +117,19 @@ export function acpAgentRuntime(
       const signal = context?.signal
         ? AbortSignal.any([context.signal, controller.signal])
         : controller.signal;
-      const turn = runAcpTurn(descriptor, request, context, signal, queue.push, options).then(
+      let authorized = !request.model.cliProfile;
+      const turn = runAcpTurn(
+        descriptor,
+        request,
+        context,
+        signal,
+        queue.push,
+        options,
+        controller,
+        () => {
+          authorized = true;
+        },
+      ).then(
         () => queue.close(),
         (error: unknown) => queue.fail(error instanceof Error ? error : new Error(String(error))),
       );
@@ -138,6 +157,9 @@ export function acpAgentRuntime(
         started ||
         context?.signal?.aborted ||
         failure instanceof OwnToolUseError ||
+        failure instanceof ClientError ||
+        !authorized ||
+        controller.signal.reason instanceof ClientError ||
         !backup ||
         !request.resolveFallbackModel
       ) {
@@ -171,11 +193,21 @@ async function runAcpTurn(
   signal: AbortSignal,
   push: (event: AgentRuntimeEvent) => void,
   options: AcpAgentRuntimeOptions,
+  controller: AbortController,
+  onAuthorized: () => void,
 ): Promise<void> {
-  const refusal = options.accessCheck
-    ? await options.accessCheck()
-    : `${descriptor.label} runs only inside the Rakazo API and worker.`;
-  if (refusal) throw new Error(refusal);
+  let owner: OwnerAgent | undefined;
+  if (request.model.cliProfile) {
+    if (!options.ownerAgent) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+    owner = await options.ownerAgent(request, controller);
+    descriptor = owner.descriptor;
+    onAuthorized();
+  } else {
+    const refusal = options.accessCheck
+      ? await options.accessCheck()
+      : `${descriptor.label} runs only inside the Rakazo API and worker.`;
+    if (refusal) throw new Error(refusal);
+  }
   signal.throwIfAborted();
 
   // A helper call (a summary, a check, a page revision, a meeting answer) is not a chat turn: it
@@ -184,18 +216,24 @@ async function runAcpTurn(
   const oneShot =
     request.tools.length === 0 ||
     (request.usageOperationKind !== "answer" && request.usageOperationKind !== "subagent");
-  const chatKey = sessionKey(descriptor.id, request.botId, request.threadId);
+  // The same bot and thread can run against different personal connections.
+  const accountScope = JSON.stringify([
+    descriptor.id,
+    request.model.connectionId ?? null,
+    request.model.cliProfile?.profileId ?? null,
+  ]);
+  const chatKey = sessionKey(accountScope, request.botId, request.threadId);
   // A routine beside the chat reads only its recent messages, so it neither needs nor grows the
   // chat's session. It keeps one of its own for its run only while it waits for approval.
   const besideChat = request.recentRoutineHistory === true;
   let routineSession: AgentSession | undefined;
   let waitsForApproval = () => false;
   const key = besideChat
-    ? sessionKey(descriptor.id, request.botId, `${request.threadId}:${request.runId}`)
+    ? sessionKey(accountScope, request.botId, `${request.threadId}:${request.runId}`)
     : chatKey;
   const cwd = join(
     agentFolder(),
-    createHash("sha256").update(`${descriptor.id}\0${request.botId}`).digest("hex").slice(0, 24),
+    createHash("sha256").update(`${accountScope}\0${request.botId}`).digest("hex").slice(0, 24),
   );
   await mkdir(cwd, { recursive: true, mode: 0o700 });
   const files = await mkdtemp(join(tmpdir(), "rakazo-agent-cli-turn-"));
@@ -379,8 +417,8 @@ async function runAcpTurn(
       toolServer: ACP_TOOL_SERVER,
       env: cliEnv(process.env),
     });
-    signal.throwIfAborted();
-    const agent = startAcpAgent(
+    const spawn = startAcpAgent.bind(
+      null,
       descriptor.command,
       launch.args,
       { cwd, env: launch.env },
@@ -435,7 +473,14 @@ async function runAcpTurn(
         },
       },
     );
-    connection = agent;
+    const open = () => {
+      signal.throwIfAborted();
+      // Keep the handle for cleanup even if the authorization transaction cannot commit.
+      connection = spawn();
+      return connection;
+    };
+    connection = owner ? await owner.start(open) : open();
+    const agent = connection;
     const step = <T>(work: Promise<T>) =>
       awaitStep(work, agent, signal, descriptor, () => ({
         quiet: toolsRunning === 0,
@@ -527,7 +572,7 @@ async function runAcpTurn(
       request,
       current,
       fresh,
-      includeOwnReplies || besideChat,
+      includeOwnReplies || besideChat || Boolean(request.model.cliProfile),
       seesImages && takesImages,
     );
     if (turn.leftOut) {
@@ -628,21 +673,18 @@ async function runAcpTurn(
     // Helpers read the answer from here.
     push(replyText.trim() ? { type: "done", text: replyText } : { type: "done" });
   } catch (error) {
-    if (error instanceof TurnAborted || (signal.aborted && !violation)) {
-      // Stopped before the CLI said anything about the new message: it may never have received
-      // it, so the next turn starts over from the chat rather than skip what it was sent.
-      if (ownsChatSession && sentPrompt && !promptHeard) {
-        forgetSession(key);
-        droppedSession = true;
-      }
-      return;
-    }
-    // A failed turn may have left the session short of what it was sent, so the next turn
-    // starts over from the chat. A helper never used the chat's session.
-    if (ownsChatSession && sentPrompt) {
+    const reason = controller.signal.reason;
+    const profileFailure = reason instanceof ClientError || reason instanceof ProfileWatchError;
+    const stopped =
+      !profileFailure && (error instanceof TurnAborted || (signal.aborted && !violation));
+    // Only a clean stop after the agent heard the prompt can keep the chat's session.
+    // On a monitor failure the session's record of sent context may be ahead of the CLI.
+    if (ownsChatSession && sentPrompt && (!stopped || !promptHeard)) {
       forgetSession(key);
       droppedSession = true;
     }
+    if (profileFailure) throw reason;
+    if (stopped) return;
     if (violation) throw violation;
     if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
       throw new Error(descriptor.notInstalled);

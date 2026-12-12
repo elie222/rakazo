@@ -1,0 +1,379 @@
+import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import { expect, it, vi } from "vitest";
+import { ownerCliRun } from "./owner-cli-run.js";
+
+const request = { runId: "run", botId: "bot", threadId: "thread" } as AgentRunRequest;
+const run = {
+  id: request.runId,
+  spaceId: "space",
+  botId: request.botId,
+  userId: "member",
+  sourceMessage: { role: "user", authorUserId: "member" },
+  trigger: "user",
+  routineId: "routine",
+};
+
+it("requires a live owner assignment for a personal ticket turn", async () => {
+  const ticket = vi.fn().mockResolvedValue({ status: "todo" });
+  const source = {
+    ...run,
+    trigger: "tickets",
+    routineId: null,
+    sourceMessage: null,
+    threadId: request.threadId,
+    taskId: "task",
+    clientNonce: "owner-ticket:task:ticket",
+  };
+  const find = vi.fn().mockResolvedValue(source);
+  const db = { run: { findFirst: find }, ticket: { findFirst: ticket } } as unknown as PrismaClient;
+  expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  expect(ticket).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        id: "ticket",
+        spaceId: run.spaceId,
+        archivedAt: null,
+        assigneeBot: expect.objectContaining({
+          id: run.botId,
+          userId: run.userId,
+          archivedAt: null,
+        }),
+      }),
+    }),
+  );
+  ticket.mockResolvedValueOnce({ status: "done" }).mockResolvedValueOnce(null);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  for (const clientNonce of [null, "owner-ticket:other-task:ticket"]) {
+    find.mockResolvedValueOnce({ ...source, clientNonce });
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  }
+  expect(ticket).toHaveBeenCalledTimes(3);
+});
+
+it("does not treat a shared bot's daily check-in flag as owner authorization", async () => {
+  const origin = {
+    ...run,
+    trigger: "routine",
+    routineId: null,
+    sourceMessage: null,
+    clientNonce: "strategic-initiative:bot:123",
+    status: "running",
+    threadId: request.threadId,
+  };
+  const db = {
+    run: { findFirst: async () => origin },
+    bot: { findFirst: async () => ({ id: run.botId, userId: run.userId, dailyCheckIns: true }) },
+  } as unknown as PrismaClient;
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+});
+
+it("follows an in-group handoff back to the member who authorized its source", async () => {
+  const source = {
+    ...run,
+    id: "source",
+    botId: "sender",
+    threadId: request.threadId,
+    status: "running",
+  };
+  const next = {
+    ...run,
+    threadId: request.threadId,
+    trigger: "follow_up",
+    sourceMessageId: "handoff",
+    sourceMessage: { role: "bot", authorUserId: null },
+  };
+  const block = {
+    kind: "handoff",
+    fromBotId: source.botId,
+    toBotId: next.botId,
+    text: "Continue",
+    hop: 1,
+  };
+  const message = {
+    botId: source.botId,
+    runId: source.id,
+    clientNonce: "group-handoff:source",
+    blocks: [block],
+  };
+  const find = vi.fn();
+  const read = vi.fn().mockResolvedValue(message);
+  const db = { run: { findFirst: find }, message: { findFirst: read } } as unknown as PrismaClient;
+  find.mockResolvedValueOnce(next).mockResolvedValueOnce(source);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  expect(find).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        id: source.id,
+        userId: run.userId,
+        botId: source.botId,
+        spaceId: next.spaceId,
+        threadId: next.threadId,
+        status: { in: ["running", "completed"] },
+      }),
+    }),
+  );
+  for (const invalid of [
+    null,
+    next,
+    { ...source, trigger: "webhook" },
+    { ...source, userId: "other" },
+    { ...source, sourceMessage: { role: "user", authorUserId: "other" } },
+  ]) {
+    find.mockResolvedValueOnce(next).mockResolvedValueOnce(invalid);
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  }
+  for (const invalid of [
+    null,
+    { ...message, runId: null },
+    { ...message, clientNonce: "other" },
+    { ...message, blocks: [{ ...block, toBotId: "other" }] },
+    { ...message, blocks: [{ ...block, fromBotId: "other" }] },
+  ]) {
+    read.mockResolvedValueOnce(invalid);
+    find.mockResolvedValueOnce(next).mockResolvedValue(source);
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  }
+});
+
+it("authorizes unread schedule handovers only through the matching completed run", async () => {
+  const requeued = {
+    ...run,
+    trigger: "routine",
+    routineId: null,
+    sourceMessageId: "handover",
+    threadId: request.threadId,
+    status: "running",
+    clientNonce: null,
+  };
+  const original = {
+    ...requeued,
+    id: "scheduled",
+    status: "completed",
+    clientNonce: "routine-once:fixture",
+  };
+  const find = vi.fn().mockResolvedValueOnce(requeued).mockResolvedValueOnce(original);
+  const db = { run: { findFirst: find } } as unknown as PrismaClient;
+  expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  expect(find).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        sourceMessageId: "handover",
+        userId: run.userId,
+        botId: run.botId,
+        spaceId: run.spaceId,
+        threadId: request.threadId,
+        trigger: "routine",
+        status: "completed",
+      }),
+    }),
+  );
+  for (const source of [null, { ...original, clientNonce: "strategic-initiative:bot:123" }]) {
+    find.mockResolvedValueOnce(requeued).mockResolvedValueOnce(source);
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  }
+});
+
+it("rechecks the routine and its owner, and rejects delegation without an origin", async () => {
+  const findRun = vi.fn().mockResolvedValue({ ...run, trigger: "routine" });
+  const findRoutine = vi.fn().mockResolvedValueOnce({ id: run.routineId }).mockResolvedValue(null);
+  const db = {
+    run: { findFirst: findRun },
+    routine: { findFirst: findRoutine },
+  } as unknown as PrismaClient;
+  expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  findRun.mockResolvedValue({
+    ...run,
+    trigger: BACKGROUND_HELPER_TRIGGER,
+    delegatedFromRunId: null,
+  });
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  for (const trigger of ["messaging", "reaction"]) {
+    findRun.mockResolvedValue({ ...run, trigger });
+    expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+    findRun.mockResolvedValue({ ...run, trigger, sourceMessage: null });
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  }
+  findRun.mockResolvedValue({
+    ...run,
+    trigger: "follow_up",
+    sourceMessage: { role: "bot", authorUserId: null },
+  });
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  for (const trigger of ["created", "skill"]) {
+    findRun.mockResolvedValue({ ...run, trigger, sourceMessage: null });
+    expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  }
+  findRun.mockResolvedValue({ ...run, trigger: "call_end", sourceMessage: null });
+  expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  findRun.mockResolvedValue({
+    ...run,
+    trigger: "call_end",
+    sourceMessage: { authorUserId: "other" },
+  });
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+});
+
+it.each(["media", "cloud_agent", "purchase", "phone_call"])(
+  "follows only a verified %s completion origin",
+  async (trigger) => {
+    const wake = { ...run, trigger, threadId: request.threadId, delegatedFromRunId: "launch" };
+    const launch = { ...run, id: "launch" };
+    const find = vi.fn().mockResolvedValueOnce(wake).mockResolvedValueOnce(launch);
+    const db = { run: { findFirst: find } } as unknown as PrismaClient;
+    expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+    for (const invalid of [
+      null,
+      wake,
+      { ...launch, userId: "other" },
+      { ...launch, trigger: "messaging", sourceMessage: null },
+    ]) {
+      find.mockResolvedValueOnce(wake).mockResolvedValueOnce(invalid);
+      expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+    }
+    find.mockResolvedValueOnce({ ...wake, delegatedFromRunId: null });
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  },
+);
+
+it("binds compaction and page revisions to the member who requested them", async () => {
+  const thread = vi.fn().mockResolvedValue({ id: request.threadId });
+  const revision = vi.fn().mockResolvedValueOnce({ id: "revision" }).mockResolvedValue(null);
+  const db = {
+    run: {
+      findFirst: vi
+        .fn()
+        .mockResolvedValueOnce(run)
+        .mockResolvedValueOnce({ ...run, trigger: "webhook" }),
+    },
+    thread: { findFirst: thread },
+    pageRevisionRequest: { findFirst: revision },
+  } as unknown as PrismaClient;
+  const compact = {
+    ...request,
+    auxiliaryResource: {
+      kind: "compaction" as const,
+      sourceRunId: "source",
+      requesterId: run.userId,
+      spaceId: run.spaceId,
+    },
+  };
+  expect(await ownerCliRun(db, compact, "other")).toBe(false);
+  expect(thread).not.toHaveBeenCalled();
+  expect(await ownerCliRun(db, compact, run.userId)).toBe(true);
+  expect(await ownerCliRun(db, compact, run.userId)).toBe(false);
+  expect(
+    await ownerCliRun(
+      db,
+      { ...compact, auxiliaryResource: { ...compact.auxiliaryResource, sourceRunId: undefined } },
+      run.userId,
+    ),
+  ).toBe(false);
+  const page = {
+    ...request,
+    auxiliaryResource: { kind: "pageRevision" as const, requestId: "revision" },
+  };
+  expect(await ownerCliRun(db, page, run.userId)).toBe(true);
+  expect(await ownerCliRun(db, page, "other")).toBe(false);
+});
+
+it("requires a child bot's parent and a member-authorized turn for a spawn", async () => {
+  const spawn = { ...run, trigger: "spawn", delegatedFromRunId: "launch" };
+  const parent = { ...run, botId: "parent", id: "launch", threadId: "parent-thread" };
+  const find = vi.fn();
+  const bot = vi.fn().mockResolvedValue({ parentBotId: parent.botId });
+  const db = { run: { findFirst: find }, bot: { findFirst: bot } } as unknown as PrismaClient;
+  for (const origin of [
+    parent,
+    null,
+    { ...parent, trigger: "webhook" },
+    { ...parent, userId: "other" },
+  ]) {
+    find.mockResolvedValueOnce(spawn).mockResolvedValueOnce(origin);
+    expect(await ownerCliRun(db, request, run.userId)).toBe(origin === parent);
+  }
+  bot.mockResolvedValue(null);
+  find.mockResolvedValueOnce(spawn).mockResolvedValueOnce(parent);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+});
+
+it("authorizes a speech summary only for the requesting member and an available bot", async () => {
+  const summary = {
+    ...request,
+    auxiliaryResource: {
+      kind: "speechSummary" as const,
+      requesterId: run.userId,
+      spaceId: run.spaceId,
+    },
+  };
+  const bot = vi.fn().mockResolvedValue({ id: request.botId });
+  const db = { bot: { findFirst: bot } } as unknown as PrismaClient;
+  expect(await ownerCliRun(db, summary, "other")).toBe(false);
+  expect(await ownerCliRun(db, summary, run.userId)).toBe(true);
+  bot.mockResolvedValue(null);
+  expect(await ownerCliRun(db, summary, run.userId)).toBe(false);
+});
+
+it.each(["routine-once", "routine-timer"])(
+  "keeps a completed %s authority only for its continuation",
+  async (prefix) => {
+    const wake = { ...run, trigger: "media", delegatedFromRunId: "launch" };
+    const once = {
+      ...run,
+      id: "launch",
+      trigger: "routine",
+      routineId: null,
+      status: "completed",
+      clientNonce: `${prefix}:fixture:2026-01-01T00:00:00Z`,
+    };
+    const find = vi.fn();
+    const db = { run: { findFirst: find } } as unknown as PrismaClient;
+    for (const source of [
+      once,
+      { ...once, status: "failed" },
+      { ...once, clientNonce: null },
+      { ...once, userId: "other" },
+    ]) {
+      find.mockResolvedValueOnce(wake).mockResolvedValueOnce(source);
+      expect(await ownerCliRun(db, request, run.userId)).toBe(source === once);
+    }
+    find.mockResolvedValueOnce({ ...once, id: request.runId });
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  },
+);
+it.each([true, false])(
+  "recognizes a cancelled source only after a typed reply (%s)",
+  async (typed) => {
+    const wake = { ...run, trigger: "cloud_agent", delegatedFromRunId: "launch" };
+    const find = vi
+      .fn()
+      .mockResolvedValueOnce(wake)
+      .mockResolvedValueOnce({
+        ...run,
+        id: "launch",
+        threadId: request.threadId,
+        status: "cancelled",
+      });
+    const db = {
+      run: { findFirst: find },
+      message: {
+        findMany: async () => [
+          {
+            id: "ask",
+            blocks: [
+              {
+                kind: "ask",
+                status: "answered",
+                ...(typed ? { answerMessageId: "answer" } : { answer: "deny" }),
+              },
+            ],
+          },
+        ],
+      },
+    } as unknown as PrismaClient;
+    expect(await ownerCliRun(db, request, run.userId)).toBe(typed);
+  },
+);

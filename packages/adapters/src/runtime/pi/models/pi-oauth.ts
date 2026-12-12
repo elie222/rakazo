@@ -1,15 +1,17 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { AuthInteraction, Credential, OAuthCredential } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import type { SecretStore } from "@rakazo/adapter-kit";
+import type { RealtimeFanout, SecretStore } from "@rakazo/adapter-kit";
 import type { ModelOAuthBegin, ModelSignInCancelReason, SettingsScope } from "@rakazo/contracts";
 import { retry } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { runAsSystem, runAsTenant } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import { agentCli } from "../../../cli-models/agent-clis.js";
 import { ModelProviderNotAllowedError } from "../../../models/model-provider-allowlist.js";
 import type { ModelProviderDefinition } from "../../../models/model-provider-registry.js";
 import { modelProviders } from "../../../models/model-provider-registry.js";
+import { cliSignInTopic, readCliSignInCode, sendCliSignInCode } from "./cli-sign-in-code.js";
 import { logModelSignIn } from "./model-sign-in-log.js";
 import { createManualAnthropicOAuthLogin } from "./pi-anthropic-oauth.js";
 import { createChatGptDeviceCodeLogin } from "./pi-chatgpt-device-code.js";
@@ -132,6 +134,10 @@ export class ModelSignInError extends Error {
 type SignInActor = { userId: string; spaceId: string };
 
 type BeginInput<T> = SignInActor & {
+  cliLogin?: (
+    authorize: (url: string) => Promise<string>,
+    signal: AbortSignal,
+  ) => Promise<() => Promise<T>>;
   provider: string;
   persist: PiOAuthPersist<T>;
   credentialId?: string | null;
@@ -149,7 +155,7 @@ type BeginInput<T> = SignInActor & {
 /** What another API process needs to finish a sign-in that hands back a code. */
 type HandedOffSignIn = Omit<
   BeginInput<unknown>,
-  "userId" | "spaceId" | "signal" | "persist" | "measure"
+  "userId" | "spaceId" | "signal" | "persist" | "measure" | "cliLogin"
 > & {
   verifier: string;
 };
@@ -158,6 +164,7 @@ type HandedOffSignIn = Omit<
  *  cancel one, and a pasted code can be exchanged by whichever process receives it.
  *  Without it sign-ins live in this process only. */
 export type PiOAuthHandoffStore = {
+  realtime?: RealtimeFanout;
   prisma: Pick<PrismaClient, "modelOAuthSession">;
   secrets: Pick<SecretStore, "put" | "load">;
 };
@@ -188,6 +195,7 @@ type Session<T> = {
   /** Resolves once begin or resume has stored the sign-in's row, or found it cannot. */
   setup: ReturnType<typeof deferred<void>>;
   finishing?: Promise<void>;
+  stopCliSubscription?: () => Promise<void>;
   // auth-url flows: resolves the runtime's "paste the redirect URL" prompt.
   submitCode?: (input: string) => void;
   codeSubmitted?: boolean;
@@ -229,7 +237,9 @@ export class PiOAuthLogins<T = unknown> {
     // The pasted code can reach another API process (a deploy replaces this one), which
     // then needs this verifier to exchange it.
     const verifier =
-      this.handoff && SUBSCRIPTION_SIGN_IN_PROVIDERS[input.provider]?.mode === "auth-url"
+      !input.cliLogin &&
+      this.handoff &&
+      SUBSCRIPTION_SIGN_IN_PROVIDERS[input.provider]?.mode === "auth-url"
         ? randomBytes(32).toString("base64url")
         : undefined;
     const started = await this.start(input, randomUUID(), verifier);
@@ -256,7 +266,7 @@ export class PiOAuthLogins<T = unknown> {
     /** When the link was issued, for a sign-in another process began. */
     issuedAt?: Date,
   ): Promise<PiOAuthBegin> {
-    if (!SUBSCRIPTION_SIGN_IN_PROVIDERS[input.provider]) {
+    if (!input.cliLogin && !SUBSCRIPTION_SIGN_IN_PROVIDERS[input.provider]) {
       throw new Error(
         "In-app subscription sign-in is only available for ChatGPT Plus/Pro, Claude Pro/Max, GitHub Copilot, and SuperGrok.",
       );
@@ -296,69 +306,81 @@ export class PiOAuthLogins<T = unknown> {
       logModelSignIn(session, issuedAt ? "resumed" : "started");
       const signInStarted = deferred<PiOAuthStarted>();
 
-      const done = this.loginFn(
-        input.provider,
-        "oauth",
-        {
-          signal: abort.signal,
-          async prompt(prompt) {
-            if (prompt.type === "select") {
-              const option = prompt.options.find((entry) => entry.id === "device_code");
-              if (!option) {
-                throw new Error("Device-code sign-in is not available for this provider.");
+      const interaction: AuthInteraction = {
+        signal: abort.signal,
+        async prompt(prompt) {
+          if (prompt.type === "select") {
+            const option = prompt.options.find((entry) => entry.id === "device_code");
+            if (!option) {
+              throw new Error("Device-code sign-in is not available for this provider.");
+            }
+            return option.id;
+          }
+          if (prompt.type === "manual_code") {
+            return new Promise<string>((resolve, reject) => {
+              const signal = prompt.signal
+                ? AbortSignal.any([abort.signal, prompt.signal])
+                : abort.signal;
+              const onAbort = () => {
+                session.submitCode = undefined;
+                reject(signal.reason ?? new Error("Sign-in cancelled."));
+              };
+              if (signal.aborted) {
+                onAbort();
+                return;
               }
-              return option.id;
-            }
-            if (prompt.type === "manual_code") {
-              return new Promise<string>((resolve, reject) => {
-                const signal = prompt.signal
-                  ? AbortSignal.any([abort.signal, prompt.signal])
-                  : abort.signal;
-                const onAbort = () => {
-                  session.submitCode = undefined;
-                  reject(signal.reason ?? new Error("Sign-in cancelled."));
-                };
-                if (signal.aborted) {
-                  onAbort();
-                  return;
-                }
-                session.submitCode = (code) => {
-                  signal.removeEventListener("abort", onAbort);
-                  session.submitCode = undefined;
-                  resolve(code);
-                };
-                signal.addEventListener("abort", onAbort, { once: true });
-              });
-            }
-            // Copilot asks for a GitHub Enterprise host first. Blank is github.com.
-            if (prompt.type === "text") return "";
-            throw new Error("Unexpected subscription login prompt.");
-          },
-          notify(event) {
-            if (event.type === "device_code") {
-              session.mode = "device-code";
-              session.startedAt = issuedAt ?? new Date();
-              signInStarted.resolve({
-                mode: "device-code",
-                userCode: event.userCode,
-                verificationUri: httpsAuthorizationUrl(event.verificationUri),
-                expiresInSeconds: event.expiresInSeconds ?? 15 * 60,
-              });
-            }
-            if (event.type === "auth_url") {
-              session.mode = "auth-url";
-              session.startedAt = issuedAt ?? new Date();
-              signInStarted.resolve({
-                mode: "auth-url",
-                verificationUri: httpsAuthorizationUrl(event.url),
-                expiresInSeconds: PASTED_CODE_TTL_SECONDS,
-              });
-            }
-          },
+              session.submitCode = (code) => {
+                signal.removeEventListener("abort", onAbort);
+                session.submitCode = undefined;
+                resolve(code);
+              };
+              signal.addEventListener("abort", onAbort, { once: true });
+            });
+          }
+          // Copilot asks for a GitHub Enterprise host first. Blank is github.com.
+          if (prompt.type === "text") return "";
+          throw new Error("Unexpected subscription login prompt.");
         },
-        { codePage: input.codePage, verifier },
-      ).then(
+        notify(event) {
+          if (event.type === "device_code") {
+            session.mode = "device-code";
+            session.startedAt = issuedAt ?? new Date();
+            signInStarted.resolve({
+              mode: "device-code",
+              userCode: event.userCode,
+              verificationUri: httpsAuthorizationUrl(event.verificationUri),
+              expiresInSeconds: event.expiresInSeconds ?? 15 * 60,
+            });
+          }
+          if (event.type === "auth_url") {
+            session.mode = "auth-url";
+            session.startedAt = issuedAt ?? new Date();
+            signInStarted.resolve({
+              mode: "auth-url",
+              verificationUri: httpsAuthorizationUrl(event.url),
+              expiresInSeconds: PASTED_CODE_TTL_SECONDS,
+            });
+          }
+        },
+      };
+      const signIn = input.cliLogin
+        ? input.cliLogin(async (url) => {
+            interaction.notify({ type: "auth_url", url });
+            return interaction.prompt({
+              type: "manual_code",
+              message: "Paste the authorization code.",
+            });
+          }, abort.signal)
+        : this.loginFn(input.provider, "oauth", interaction, {
+            codePage: input.codePage,
+            verifier,
+          });
+      const done = signIn.then(
         (credential) => {
+          if (typeof credential === "function") {
+            void this.finalize(session, credential);
+            return;
+          }
           if (!isOAuthCredential(credential)) {
             throw new Error("Subscription sign-in did not return an OAuth credential.");
           }
@@ -491,7 +513,7 @@ export class PiOAuthLogins<T = unknown> {
           scope: session.scope,
           ciphertext,
           // A pasted-code sign-in has no owner until a process receives its code.
-          leaseExpiresAt: mode === "device-code" ? leaseEnd() : null,
+          leaseExpiresAt: mode === "device-code" || input.cliLogin ? leaseEnd() : null,
           surface: session.measure?.surface ?? null,
           connectNumber: session.measure?.attempt ?? null,
         },
@@ -506,7 +528,19 @@ export class PiOAuthLogins<T = unknown> {
       });
     });
     session.stored = true;
-    if (mode === "device-code") this.holdLease(session);
+    const pending = () => this.pending.get(session.id) === session && session.state === "pending";
+    if (input.cliLogin && handoff.realtime && pending()) {
+      session.stopCliSubscription = await handoff.realtime.subscribe(
+        cliSignInTopic(session.id),
+        () => {
+          void bestEffort("receive personal CLI sign-in", this.receiveCliCode(session));
+        },
+      );
+    }
+    // The CLI may have exited or been cancelled while subscribe was opening. Its
+    // earlier teardown could not close a subscription that had not returned yet.
+    if (!pending()) this.releaseLease(session);
+    else if (mode === "device-code" || input.cliLogin) this.holdLease(session);
     // Cancelled, replaced or disconnected while saving: no process may resume it.
     if (this.pending.get(session.id) !== session) {
       await this.forgetRow(session, { ended: session.stoppedAs ?? "cancelled" });
@@ -521,6 +555,13 @@ export class PiOAuthLogins<T = unknown> {
   ): Promise<{ ok: true }> {
     const normalizedCode = code.trim();
     let session = this.ownSession(loginId, actor);
+    if (
+      !session &&
+      normalizedCode &&
+      this.handoff?.realtime &&
+      (await sendCliSignInCode(this.handoff, { ...actor, id: loginId }, normalizedCode))
+    )
+      return { ok: true };
     if (!session && normalizedCode) session = await this.resume(loginId, actor, persist);
     if (!session) {
       const outcome = await this.outcome(loginId, actor);
@@ -544,6 +585,15 @@ export class PiOAuthLogins<T = unknown> {
     logModelSignIn(session, "code_submitted");
     resolve(normalizedCode);
     return { ok: true };
+  }
+
+  private async receiveCliCode(session: Session<T>) {
+    if (!session.submitCode || session.codeSubmitted || !this.handoff) return;
+    const code = await readCliSignInCode(this.handoff, session);
+    if (code && !session.codeSubmitted && session.state === "pending") {
+      session.codeSubmitted = true;
+      session.submitCode?.(code);
+    }
   }
 
   /** Take over a sign-in another API process started, once, within its lifetime. */
@@ -614,6 +664,9 @@ export class PiOAuthLogins<T = unknown> {
   }
 
   private releaseLease(session: Session<T>): void {
+    if (session.stopCliSubscription)
+      void bestEffort("end personal CLI sign-in subscription", session.stopCliSubscription());
+    session.stopCliSubscription = undefined;
     if (session.lease) clearInterval(session.lease);
     session.lease = undefined;
   }
@@ -629,6 +682,7 @@ export class PiOAuthLogins<T = unknown> {
         }),
       );
       // Cancelled, replaced or disconnected on another process.
+      if (renewed.count && session.stopCliSubscription) await this.receiveCliCode(session);
       if (renewed.count === 0 && session.state === "pending") {
         logModelSignIn(session, "handoff_lost");
         session.abort.abort(new Error("Sign-in cancelled."));
@@ -641,7 +695,10 @@ export class PiOAuthLogins<T = unknown> {
     }
   }
 
-  private async finalize(session: Session<T>, credential: OAuthCredential): Promise<void> {
+  private async finalize(
+    session: Session<T>,
+    credential: OAuthCredential | (() => Promise<T>),
+  ): Promise<void> {
     await session.setup.promise;
     if (this.pending.get(session.id) !== session || session.state !== "pending") return;
     // The state transition is synchronous, so cancel either wins before this claim or waits
@@ -661,20 +718,22 @@ export class PiOAuthLogins<T = unknown> {
       logModelSignIn(session, "saving");
       // The request that started the sign-in may be long gone; save as its member.
       const value = await runAsTenant({ userId: session.userId, spaceId: session.spaceId }, () =>
-        session.persist({
-          credential,
-          provider: session.provider,
-          credentialId: session.credentialId,
-          modelId: session.modelId,
-          thinkingLevel: session.thinkingLevel,
-          makeDefault: session.makeDefault,
-          settingsScope: session.settingsScope,
-          label: session.label,
-          mode: session.mode,
-          startedAt: session.startedAt,
-          measure: session.measure,
-          signal: session.abort.signal,
-        }),
+        typeof credential === "function"
+          ? credential()
+          : session.persist({
+              credential,
+              provider: session.provider,
+              credentialId: session.credentialId,
+              modelId: session.modelId,
+              thinkingLevel: session.thinkingLevel,
+              makeDefault: session.makeDefault,
+              settingsScope: session.settingsScope,
+              label: session.label,
+              mode: session.mode,
+              startedAt: session.startedAt,
+              measure: session.measure,
+              signal: session.abort.signal,
+            }),
       );
       session.result = value;
       session.state = "connected";
@@ -749,7 +808,12 @@ export class PiOAuthLogins<T = unknown> {
             handoff.prisma.modelOAuthSession.updateMany({
               // A pasted code another process received is that process's to finish.
               where: owned ? { ...rowOf(session), status: "pending" } : unclaimedRow(session),
-              data: { status: "failed", error: SIGN_IN_EXPIRED, leaseExpiresAt: null },
+              data: {
+                status: "failed",
+                error: SIGN_IN_EXPIRED,
+                ...(agentCli(session.provider)?.signInOwner ? { ciphertext: null } : {}),
+                leaseExpiresAt: null,
+              },
             }),
           ),
         {
@@ -838,7 +902,11 @@ export class PiOAuthLogins<T = unknown> {
     const marked = await runAsTenant({ userId: session.userId, spaceId: session.spaceId }, () =>
       handoff.prisma.modelOAuthSession.updateMany({
         where: { ...rowOf(session), status: "pending" },
-        data: { status: "saving", leaseExpiresAt: leaseEnd() },
+        data: {
+          status: "saving",
+          ...(agentCli(session.provider)?.signInOwner ? { ciphertext: null } : {}),
+          leaseExpiresAt: leaseEnd(),
+        },
       }),
     );
     return marked.count === 1;
@@ -862,7 +930,11 @@ export class PiOAuthLogins<T = unknown> {
           () =>
             handoff.prisma.modelOAuthSession.updateMany({
               where: { ...rowOf(session), ...(from ? { status: from } : {}) },
-              data: { ...outcome, leaseExpiresAt: null },
+              data: {
+                ...outcome,
+                ...(agentCli(session.provider)?.signInOwner ? { ciphertext: null } : {}),
+                leaseExpiresAt: null,
+              },
             }),
         );
         // No row: another process cancelled or replaced the sign-in, and reported that.
@@ -1019,7 +1091,14 @@ export class PiOAuthLogins<T = unknown> {
     }
     if (!this.handoff) return session !== undefined;
     const ref = { id: loginId, userId: actor.userId, spaceId: actor.spaceId };
-    const marked = await markLeft(this.handoff.prisma, ref, !session);
+    const marked = await markLeft(
+      this.handoff.prisma,
+      ref,
+      !session,
+      Object.keys(SUBSCRIPTION_SIGN_IN_PROVIDERS).filter(
+        (id) => SUBSCRIPTION_SIGN_IN_PROVIDERS[id]?.mode === "device-code",
+      ),
+    );
     return session !== undefined || marked;
   }
 

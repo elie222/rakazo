@@ -254,6 +254,7 @@ export async function createTicket(
     ticketId: row.id,
     assigneeBotId: row.assigneeBotId,
     wakeAssignee: row.assigneeBotId !== input.botId,
+    ...(input.botId === undefined ? { assignedByUserId: input.userId } : {}),
   });
   return { ticket: toTicketDto(row, board.ticketPrefix) };
 }
@@ -327,6 +328,7 @@ export async function updateTicket(
     ticketId: result.row.id,
     assigneeBotId: result.row.assigneeBotId,
     wakeAssignee,
+    ...(input.botId === undefined && wakeAssignee ? { assignedByUserId: input.userId } : {}),
   });
   return { ticket: toTicketDto(result.row, board.ticketPrefix) };
 }

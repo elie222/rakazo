@@ -5,6 +5,7 @@ import {
   assertPersonalCliAvailable,
   connectablePersonalCli,
   findConnectedModelCredential,
+  inboundRoutineModelRefusal,
   validateConnectedModelChoice,
 } from "@rakazo/adapters";
 import type { Actor, ModelDisconnectPreview } from "@rakazo/contracts";
@@ -13,6 +14,7 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   usableModelId,
 } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { modelCredentialProviderFilter, modelRoleTarget, runAsSystem } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 
@@ -236,7 +238,28 @@ export async function modelDisconnectPreview(
   };
 }
 
-/** A routine may only name a model the space has connected. */
+export async function assertRoutineTriggers(
+  prisma: RouterDeps["prisma"],
+  owner: Pick<Actor, "spaceId" | "userId">,
+  modelProvider: string | null | undefined,
+  triggers: {
+    messageProvider?: string | null;
+    webhookEnabled?: boolean;
+    githubEnabled?: boolean;
+    emailSenders?: string | null;
+  },
+) {
+  if (
+    !triggers.messageProvider &&
+    !triggers.webhookEnabled &&
+    !triggers.githubEnabled &&
+    !triggers.emailSenders
+  )
+    return;
+  const refusal = await inboundRoutineModelRefusal(prisma, owner, modelProvider);
+  if (refusal) throw new ClientError("BAD_REQUEST", refusal);
+}
+
 export async function assertRoutineModel(
   deps: RouterDeps,
   actor: Actor,
@@ -246,11 +269,15 @@ export async function assertRoutineModel(
   if (!model.modelProvider || !model.modelId) return;
   assertModelProviderAllowed(model.modelProvider);
   if (connectablePersonalCli(model.modelProvider)) {
-    await assertPersonalCliAvailable(model.modelProvider, {
-      prisma: deps.prisma,
-      billingEnabled: deps.billing?.modelCreditsEnabled,
-      ...deps.personalCli,
-    });
+    await assertPersonalCliAvailable(
+      model.modelProvider,
+      {
+        prisma: deps.prisma,
+        billingEnabled: deps.billing?.modelCreditsEnabled,
+        ...deps.personalCli,
+      },
+      "selection",
+    );
   }
   const message = await validateConnectedModelChoice(
     deps.prisma,

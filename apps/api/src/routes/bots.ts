@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import {
   accountVaultSpaces,
   archiveBot,
+  assertInboundBotModel,
   carriedBotModelPin,
   defaultVaultItemTitle,
   forgetBotSecret,
@@ -435,6 +436,7 @@ export function botsRoutes(ctx: RouterContext) {
               }
             : undefined;
         const updated = await commitBotUpdate({
+          checkInboundModel: assertInboundBotModel,
           onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
           actor: context.actor,
           prisma: deps.prisma,

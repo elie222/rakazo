@@ -86,6 +86,7 @@ postgres("phone calls (PostgreSQL)", () => {
       durationSeconds: 42,
     });
     const wake = await wakes(run);
+    expect(wake[0]?.delegatedFromRunId).toBe(run.id);
     expect(wake).toHaveLength(1);
     expect(wake[0]?.task?.prompt).toContain("to Corner Bistro ended (completed)");
     expect(jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), phoneCallRecoverJobKey(callId));

@@ -538,7 +538,6 @@
   "packages/adapters/src/runtime/pi/models/pi-local-provider.ts:localVisionModelIds",
   "packages/adapters/src/runtime/pi/models/pi-oauth.ts:PiOAuthComplete",
   "packages/adapters/src/runtime/pi/models/pi-oauth.ts:PiOAuthFinish",
-  "packages/adapters/src/runtime/pi/models/pi-oauth.ts:PiOAuthHandoffStore",
   "packages/adapters/src/runtime/pi/models/pi-oauth.ts:SUBSCRIPTION_SIGN_IN_PROVIDERS",
   "packages/adapters/src/runtime/pi/models/pi-openai-compatible-provider.ts:OpenAiCompatibleConnectInput",
   "packages/adapters/src/runtime/pi/models/pi-openai-compatible-provider.ts:OpenAiCompatibleModelsResponse",

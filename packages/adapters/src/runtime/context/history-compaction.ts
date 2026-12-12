@@ -218,6 +218,7 @@ export async function compactHistory(
   deps: CompactHistoryDeps,
   threadId: string,
   requesterId?: string,
+  sourceRunId?: string,
 ): Promise<void> {
   const thread = await deps.prisma.thread.findUniqueOrThrow({ where: { id: threadId } });
   const botId = thread.botId ?? thread.memberBotId;
@@ -441,6 +442,7 @@ export async function compactHistory(
       botId,
       threadId,
       runId: `compact:${threadId}:${fromSeqExclusive}`,
+      auxiliaryResource: { kind: "compaction", requesterId: userId, spaceId, sourceRunId },
       usageOperationKind: "compaction",
       onUsage: async (event) => {
         await recordUsage(deps.prisma, event, {
@@ -610,6 +612,6 @@ export async function compactHistory(
       COMPACTION_BATCH_SIZE,
     )
   ) {
-    await deps.jobs.enqueue(historyCompactJob(threadId, requesterId));
+    await deps.jobs.enqueue(historyCompactJob(threadId, requesterId, sourceRunId));
   }
 }

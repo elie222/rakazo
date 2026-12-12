@@ -101,6 +101,14 @@ function afterCompactionCursorSql(threadId: string): Prisma.Sql {
   ), -1)`;
 }
 
+/** Extra model groups are keyed to the first message, even for an event without a replay key. */
+const DELIVERY_GROUP = "delivery-group:";
+export const deliveryGroupPrefix = (firstId: string) => `${DELIVERY_GROUP}${firstId}:`;
+
+function deliveryRoot(id: string, nonce: string | null | undefined) {
+  return nonce?.startsWith(DELIVERY_GROUP) ? (nonce.split(":")[1] ?? id) : id;
+}
+
 /**
  * Group turns use channel inputs and their own outputs, never private thread history.
  * `steeringMessages` is non-empty for a message still waiting for its own run, which the caller
@@ -124,6 +132,7 @@ export async function loadRunHistoryMessages(
      * already knows this run will not replay earlier tool calls. Defaults to `true`.
      */
     includeToolHistory?: boolean;
+    inboundSource?: { runId: string; messageId: string };
   },
 ) {
   const includeToolHistory = options?.includeToolHistory ?? true;
@@ -187,12 +196,43 @@ export async function loadRunHistoryMessages(
         includeToolHistory,
       })
     : [];
+  // Keep the sequence numbers of other groups for the summary coverage check. Their
+  // prompts and attachments must not become inputs to this turn.
+  const siblingIds = new Set<string>();
+  const inbound = options?.inboundSource;
+  if (inbound) {
+    // A continuation can cover multiple deliveries. Each has its own sibling groups.
+    const queued = await prisma.steeringMessage.findMany({
+      where: {
+        runId: inbound.runId,
+        botId: run.botId,
+        userId: run.userId,
+        originTrigger: "webhook",
+      },
+      select: { message: { select: { id: true, clientNonce: true } } },
+    });
+    const sources = new Map(queued.map(({ message }) => [message.id, message.clientNonce]));
+    if (!sources.has(inbound.messageId)) {
+      const source =
+        recent.find(({ id }) => id === inbound.messageId) ??
+        (await prisma.message.findUnique({
+          where: { id: inbound.messageId, threadId: run.threadId },
+          select: { clientNonce: true },
+        }));
+      sources.set(inbound.messageId, source?.clientNonce ?? null);
+    }
+    const roots = new Set(Array.from(sources, ([id, nonce]) => deliveryRoot(id, nonce)));
+    for (const { id, clientNonce } of recent) {
+      if (!sources.has(id) && roots.has(deliveryRoot(id, clientNonce))) siblingIds.add(id);
+    }
+  }
   const recentIds = new Set(recent.map((message) => message.id));
   const messages = [...recent, ...earlier.filter((message) => !recentIds.has(message.id))]
     .sort((left, right) => right.seq - left.seq)
     // What a message replied to may be anyone's, so a routine reads no reply targets.
     .map((message) => ({
       ...message,
+      ...(siblingIds.has(message.id) ? { siblingDelivery: true, blocks: [] } : {}),
       ...(routine
         ? { replyToMessageId: null, replyQuote: null, replyQuotes: null, replyTo: null }
         : {}),

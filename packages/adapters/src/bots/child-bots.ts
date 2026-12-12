@@ -217,6 +217,7 @@ async function ensureSpawnRun(
           userId: input.userId,
           status: "queued",
           trigger: "spawn",
+          delegatedFromRunId: input.sourceRunId,
           clientNonce,
         },
       });

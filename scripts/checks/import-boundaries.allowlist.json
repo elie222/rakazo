@@ -3,11 +3,7 @@
     "packages/testkit/src/runtime/pi-image-file.postgres.test.ts -> ../../../../apps/api/src/app.ts"
   ],
   "cycle": [
-    "packages/adapters/src/cli-models/personal-access.ts -> packages/adapters/src/runs/turn/run-model.ts",
-    "packages/adapters/src/cli-models/personal-cli-connections.ts -> packages/adapters/src/cli-models/personal-access.ts",
     "packages/adapters/src/models/model-connect.ts -> packages/adapters/src/models/model-selection.ts",
-    "packages/adapters/src/models/model-roles.ts -> packages/adapters/src/models/model-selection.ts",
-    "packages/adapters/src/models/model-selection.ts -> packages/adapters/src/cli-models/personal-cli-connections.ts",
     "packages/adapters/src/models/model-selection.ts -> packages/adapters/src/models/model-connect.ts",
     "packages/adapters/src/network/local-service-endpoint.ts -> packages/adapters/src/providers/memory/serenity/serenity-memory-provider.ts",
     "packages/adapters/src/payments/purchase-gate.ts -> packages/adapters/src/tools/fleet-tools.ts",
@@ -27,8 +23,6 @@
     "packages/adapters/src/runs/lifecycle/run-lifecycle.ts -> packages/adapters/src/tasks/background-helpers.ts",
     "packages/adapters/src/runs/tools/run-tool-selection.ts -> packages/adapters/src/runs/tools/run-tools-user-computer.ts",
     "packages/adapters/src/runs/tools/run-tools-user-computer.ts -> packages/adapters/src/runs/assembly/run-context.ts",
-    "packages/adapters/src/runs/turn/run-model.ts -> packages/adapters/src/models/model-roles.ts",
-    "packages/adapters/src/runs/turn/run-model.ts -> packages/adapters/src/models/model-selection.ts",
     "packages/adapters/src/runtime/pi/tools/pi-runtime-tools.ts -> packages/adapters/src/runtime/pi/tools/pi-runtime-use-tool.ts",
     "packages/adapters/src/runtime/pi/tools/pi-runtime-tools.ts -> packages/adapters/src/tools/builtin-tool-bridge.ts",
     "packages/adapters/src/runtime/pi/tools/pi-runtime-use-tool.ts -> packages/adapters/src/tools/builtin-tool-bridge.ts",

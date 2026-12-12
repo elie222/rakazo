@@ -148,6 +148,10 @@ async function settle(
         status: "queued",
       },
     });
+    const effect = await tx.externalEffect.findUnique({
+      where: { idempotencyKey: purchase.operationKey, spaceId: purchase.spaceId },
+      select: { runId: true },
+    });
     const run = await tx.run.create({
       data: {
         spaceId: purchase.spaceId,
@@ -157,6 +161,7 @@ async function settle(
         taskId: task.id,
         status: "queued",
         trigger: "purchase",
+        delegatedFromRunId: effect?.runId ?? null,
         clientNonce,
       },
     });

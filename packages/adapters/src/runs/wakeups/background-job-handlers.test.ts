@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type {
   AgentHomeStore,
   AgentRuntime,
@@ -13,6 +16,7 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { currentDbContext } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
+import { ownerProfileDirectory } from "../../cli-models/owner-cli-profile.js";
 import type * as ComputerControl from "../../computers/screens/computer-control.js";
 import { expireComputerControl } from "../../computers/screens/computer-control.js";
 import {
@@ -42,6 +46,59 @@ const owner = { spaceId: "space-1", userId: "user-1" };
 const owned = () => ({ findUnique: vi.fn(async () => owner) });
 const unpaused = () => ({ findUnique: vi.fn(async () => ({ pausedAt: null })) });
 const missing = () => ({ findUnique: vi.fn(async () => null) });
+
+it.skipIf(process.platform !== "linux")(
+  "keeps a retired profile queued while its volume is unavailable and removes it after recovery",
+  async () => {
+    const work = await mkdtemp(join(tmpdir(), "cli-cleanup-"));
+    const root = join(work, "profiles");
+    const offline = join(work, "offline");
+    const profile = { provider: "test-cli", userId: "test-owner", profileId: "retired" };
+    const retired = ownerProfileDirectory(
+      root,
+      profile.provider,
+      profile.userId,
+      profile.profileId,
+    );
+    const current = ownerProfileDirectory(root, profile.provider, profile.userId, "current");
+    const user = { findUnique: vi.fn().mockResolvedValue(null) };
+    const cleanup = createBackgroundJobHandlers({
+      prisma: { user },
+    } as unknown as Parameters<typeof createBackgroundJobHandlers>[0])["cli.profile.cleanup"];
+    const account = { deletedUserId: profile.userId };
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+    try {
+      await mkdir(root, { mode: 0o700 });
+      await mkdir(retired, { recursive: true });
+      await mkdir(current, { recursive: true });
+      await writeFile(join(retired, "login"), "fake login");
+      await rename(root, offline);
+      await expect(cleanup(profile, undefined, { number: 25, max: 25 })).rejects.toMatchObject({
+        held: true,
+      });
+      await expect(cleanup(account)).rejects.toMatchObject({ held: true });
+      // An unmount can expose the private but empty directory beneath the volume.
+      await mkdir(root, { mode: 0o700 });
+      await expect(cleanup(profile)).rejects.toMatchObject({ held: true });
+      await expect(cleanup(account)).rejects.toMatchObject({ held: true });
+      await rename(offline, root);
+      await expect(cleanup(profile)).resolves.toBeUndefined();
+      // A retry after removal but before job acknowledgement is idempotent.
+      await expect(cleanup(profile)).resolves.toBeUndefined();
+      user.findUnique.mockResolvedValue({ id: profile.userId });
+      await expect(cleanup(account)).rejects.toThrow("CLI owner has not been deleted");
+      await expect(stat(retired)).rejects.toMatchObject({ code: "ENOENT" });
+      expect((await stat(current)).isDirectory()).toBe(true);
+      user.findUnique.mockResolvedValue(null);
+      await expect(cleanup(account)).resolves.toBeUndefined();
+      await expect(stat(current)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(cleanup(account)).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(work, { recursive: true, force: true });
+    }
+  },
+);
 
 it("runs post-clear memory purge as its captured tenant after source rows are deleted", async () => {
   const purgeHistory = vi.fn(async () => {
@@ -184,7 +241,11 @@ describe("createBackgroundJobHandlers", () => {
       deploymentModelConfigured: true,
     });
 
-    await handlers["history.compact"]({ threadId: "thread-1", userId: "user-1" });
+    await handlers["history.compact"]({
+      threadId: "thread-1",
+      userId: "user-1",
+      sourceRunId: "source",
+    });
 
     expect(compactHistory).toHaveBeenCalledWith(
       {
@@ -198,6 +259,7 @@ describe("createBackgroundJobHandlers", () => {
       },
       "thread-1",
       "user-1",
+      "source",
     );
   });
 

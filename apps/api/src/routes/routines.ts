@@ -21,6 +21,7 @@ import {
   routineEndInZone,
   routineNoticeTarget,
   runBeforeEnd,
+  saveInheritedTrigger,
   stableStringify,
   validateMcpRoutineEvent,
   validateRoutineWatch,
@@ -49,7 +50,7 @@ import {
   Prisma,
   routineActorVisibleWhere,
 } from "@rakazo/db";
-import { assertRoutineModel } from "../bots/model-pins.js";
+import { assertRoutineModel, assertRoutineTriggers } from "../bots/model-pins.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
 import { listRoutineRuns } from "../routines/routine-runs.js";
 import {
@@ -270,6 +271,12 @@ export function routinesRoutes(ctx: RouterContext) {
         if (input.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
+        await assertRoutineTriggers(
+          deps.prisma,
+          context.actor,
+          input.modelProvider ?? bot.modelProvider,
+          input,
+        );
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
         const data = routineRowData(
           context.actor,
@@ -286,7 +293,13 @@ export function routinesRoutes(ctx: RouterContext) {
           { end: true, nextRun: true },
         );
         if (endError) throw new ClientError("BAD_REQUEST", endError);
-        const row = await deps.prisma.routine.create({ data });
+        const row = await saveInheritedTrigger(
+          deps.prisma,
+          !input.modelProvider && hasRoutineEvents(input)
+            ? { ...context.actor, botId: bot.id }
+            : null,
+          (tx) => tx.routine.create({ data }),
+        );
         await announceRoutine(context.actor, bot, row);
         await postRoutineNotice(deps, {
           ...routineNoticeTarget(row),
@@ -385,6 +398,20 @@ export function routinesRoutes(ctx: RouterContext) {
               ? null
               : existing.thinkingLevel
             : input.thinkingLevel;
+        if (
+          modelChanged ||
+          input.active === true ||
+          input.messageProvider !== undefined ||
+          input.webhookEnabled !== undefined ||
+          input.githubEnabled !== undefined ||
+          input.emailSenders !== undefined
+        )
+          await assertRoutineTriggers(
+            deps.prisma,
+            existing,
+            modelProvider ?? bot.modelProvider,
+            triggers,
+          );
         if (modelChanged) {
           await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog);
         }
@@ -602,7 +629,11 @@ export function routinesRoutes(ctx: RouterContext) {
                 await tx.$executeRaw`UPDATE "routines" SET "computerPromptHash" = NULL WHERE "id" = ${existing.id}`;
                 return writeRoutine(tx);
               })
-            : writeRoutine(deps.prisma);
+            : saveInheritedTrigger(
+                deps.prisma,
+                active && !modelProvider && hasRoutineEvents(triggers) ? existing : null,
+                writeRoutine,
+              );
         const row = await write.catch(async (error: unknown) => {
           if (isRecordNotFound(error)) {
             if (

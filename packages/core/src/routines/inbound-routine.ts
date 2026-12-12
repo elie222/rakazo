@@ -7,6 +7,26 @@ import { ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contracts";
 
 export type InboundRoutine = { name: string; prompt: string };
 
+/** A turn has one model. Keep inherited choices separate from every explicit pin. */
+export function groupByRoutineModel<
+  T extends {
+    modelProvider: string | null;
+    modelId: string | null;
+    thinkingLevel: string | null;
+  },
+>(items: readonly T[]): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const { modelProvider, modelId, thinkingLevel } = item;
+    const key =
+      modelProvider && modelId ? JSON.stringify([modelProvider, modelId, thinkingLevel]) : "";
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  return [...groups.values()];
+}
+
 /** How an inbound delivery (webhook, GitHub, messaging) quotes a routine it runs. */
 export function inboundRoutineBlock(routine: InboundRoutine): string {
   return `Run routine "${routine.name}":\n${routine.prompt.trim()}`;

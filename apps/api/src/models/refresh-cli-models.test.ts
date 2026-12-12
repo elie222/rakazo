@@ -1,0 +1,166 @@
+import { parseModelSecret, serializeModelSecret } from "@rakazo/adapters";
+import { ClientError } from "@rakazo/core";
+import { expect, it, vi } from "vitest";
+import type { RouterDeps } from "../router.js";
+import { refreshCliModels } from "./refresh-cli-models.js";
+
+const probe = async () => ({ models: [{ id: "new", label: "New model" }] });
+
+const actor = {
+  userId: "member",
+  spaceId: "space",
+  email: "member@example.test",
+  isDeploymentOwner: false,
+};
+const input = { provider: "fixture", credentialId: "connection" };
+function fixture(profileId = "original", lockedModels = ["retired"]) {
+  const credential = {
+    id: input.credentialId,
+    secretId: "stable",
+    provider: input.provider,
+    userId: actor.userId,
+    updatedAt: new Date(0),
+    createdAt: new Date(0),
+  };
+  const snapshot = (id: string, enabledModelIds = ["retired"]) =>
+    serializeModelSecret({
+      kind: "cli",
+      profileId: id,
+      enabledModelIds,
+      maxTokens: 2048,
+    });
+  const update = vi.fn();
+  const tx = {
+    $executeRaw: vi.fn(),
+    secret: { findFirst: async () => ({ ciphertext: snapshot(profileId, lockedModels) }), update },
+  };
+  const bots = vi.fn(async () => [
+    { name: "Shared", modelId: "retired", modelCredentialId: "foreign" },
+  ]);
+  const held = vi.fn(async () => []);
+  const prisma = {
+    $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
+    secret: { findFirstOrThrow: async () => ({ ciphertext: snapshot("original") }) },
+    userModelCredential: {
+      findFirst: async ({ where }: { where: { id: string } }) =>
+        where.id === credential.id ? credential : null,
+      findMany: async () => [credential],
+    },
+    userModelPreference: { findMany: async () => [] },
+    bot: { findMany: bots },
+    routine: {
+      findMany: async ({ where }: { where: { accountFailures?: unknown } }) =>
+        where.accountFailures
+          ? held()
+          : [
+              { name: "Morning", modelId: "retired" },
+              {
+                name: "Inherited",
+                modelId: null,
+                bot: { modelId: "retired", modelCredentialId: null },
+              },
+              {
+                name: "Pinned",
+                modelId: null,
+                bot: { modelId: "retired", modelCredentialId: credential.id },
+              },
+              { name: "Unrelated", modelId: "never-offered" },
+            ],
+    },
+    userModelRoleChoice: {
+      findMany: async () => [
+        { role: "main", position: 0, modelId: "retired", credentialId: credential.id },
+      ],
+    },
+    spaceModelRoleChoice: { findMany: async () => [] },
+  };
+  const deps = {
+    prisma,
+    secrets: {
+      load: async (value: string) => value,
+      put: async (ciphertext: string) => ({ ciphertext }),
+    },
+  } as unknown as RouterDeps;
+  return { deps, update, bots, held };
+}
+
+it("refreshes the same secret without changing preferences or roles and reports shared assignments", async () => {
+  const { deps, update, bots, held } = fixture();
+  expect(await refreshCliModels(deps, actor, input, undefined, probe)).toEqual({
+    affectedNames: ["Account · main model", "Inherited", "Morning", "Pinned", "Shared"],
+  });
+  expect(held).toHaveBeenCalledOnce();
+  const { where, data } = update.mock.calls[0]![0];
+  expect(where).toEqual({ id: "stable" });
+  expect(parseModelSecret(data.ciphertext)).toMatchObject({
+    profileId: "original",
+    enabledModelIds: ["new"],
+    modelLabels: { new: "New model" },
+    maxTokens: 2048,
+  });
+  expect(bots).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        space: { memberships: { some: { userId: actor.userId } } },
+        modelProvider: input.provider,
+        modelId: { notIn: ["new"] },
+        archivedAt: null,
+      },
+    }),
+  );
+});
+it("cannot overwrite a replacement profile during refresh", async () => {
+  const { deps, update } = fixture("replacement");
+  await expect(refreshCliModels(deps, actor, input, undefined, probe)).rejects.toMatchObject({
+    kind: "CONFLICT",
+  });
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("rejects an older probe after another refresh of the same profile commits", async () => {
+  const { deps, update } = fixture("original", ["newer"]);
+  await expect(refreshCliModels(deps, actor, input, undefined, probe)).rejects.toMatchObject({
+    kind: "CONFLICT",
+  });
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("keeps the server refusal when a provider is no longer allowed", async () => {
+  const { deps, update } = fixture();
+  const refusal = new ClientError("BAD_REQUEST", "Provider disabled", "model_provider_not_allowed");
+  await expect(
+    refreshCliModels(deps, actor, input, undefined, async () => {
+      throw refusal;
+    }),
+  ).rejects.toBe(refusal);
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("preserves repair advice if an assignment lookup fails and the member retries", async () => {
+  const { deps, bots, update, held } = fixture();
+  bots.mockRejectedValueOnce(new Error("unavailable"));
+  await expect(refreshCliModels(deps, actor, input, undefined, probe)).rejects.toThrow(
+    "unavailable",
+  );
+  expect(update).not.toHaveBeenCalled();
+  expect(held).not.toHaveBeenCalled();
+  const result = await refreshCliModels(deps, actor, input, undefined, probe);
+  expect(result.affectedNames).toEqual(expect.arrayContaining(["Inherited", "Morning", "Shared"]));
+  expect(update).toHaveBeenCalledOnce();
+});
+
+it("returns reconnect advice but keeps unexpected probe output private", async () => {
+  const { deps, update } = fixture();
+  const hint = "Sign in again to refresh the models on your CLI account.";
+  await expect(
+    refreshCliModels(deps, actor, input, undefined, async () => {
+      throw new ClientError("BAD_REQUEST", hint);
+    }),
+  ).rejects.toThrow(hint);
+  await expect(
+    refreshCliModels(deps, actor, input, undefined, async () => {
+      throw new Error("private output");
+    }),
+  ).rejects.toThrow("Could not refresh models from this CLI account.");
+  expect(update).not.toHaveBeenCalled();
+});

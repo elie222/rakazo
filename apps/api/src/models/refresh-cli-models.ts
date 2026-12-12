@@ -1,0 +1,196 @@
+import {
+  findConnectedModelCredential,
+  parseModelSecret,
+  probeOwnerCliModels,
+  providerCatalogCache,
+  updateStoredModelSecret,
+} from "@rakazo/adapters";
+import type { Actor, SettingsScope } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
+import { accountPreferencesChangesScope, runAsSystem } from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import type { RouterDeps } from "../router.js";
+import { modelConnectionTarget, releaseHeldModelRoutines } from "./model-credentials.js";
+
+export function cliCatalog({ models }: Awaited<ReturnType<typeof probeOwnerCliModels>>) {
+  if (!models.length) throw new ClientError("BAD_REQUEST", "This CLI account returned no models.");
+  return {
+    enabledModelIds: models.map(({ id }) => id),
+    modelLabels: Object.fromEntries(models.map(({ id, label }) => [id, label])),
+  };
+}
+
+export async function refreshCliModels(
+  deps: RouterDeps,
+  actor: Actor,
+  input: { provider: string; credentialId: string; scope?: SettingsScope },
+  signal?: AbortSignal,
+  probe = probeOwnerCliModels,
+) {
+  const { credentialId, provider } = input;
+  const credential = await modelConnectionTarget(deps, actor, provider, credentialId);
+  if (!credential) throw new ClientError("NOT_FOUND", "Connection not found");
+  const row = await deps.prisma.secret.findFirstOrThrow({
+    where: { id: credential.secretId, userId: actor.userId, spaceId: null },
+    select: { ciphertext: true },
+  });
+  const secret = parseModelSecret(await deps.secrets.load(row.ciphertext, credential.secretId));
+  if (secret.kind !== "cli" || !secret.profileId)
+    throw new ClientError("BAD_REQUEST", "This connection has no personal CLI profile.");
+  const previousIds = new Set(secret.enabledModelIds);
+  const result = await probe(
+    provider,
+    actor.userId,
+    secret.profileId,
+    {
+      prisma: deps.prisma,
+      billingEnabled: deps.billing?.modelCreditsEnabled,
+      ...deps.personalCli,
+    },
+    signal,
+  ).catch((error: unknown) => {
+    signal?.throwIfAborted();
+    if (error instanceof ClientError) throw error;
+    // CLI output and filesystem paths can contain private account data.
+    const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+    getLogger().warn("Personal CLI model probe failed", {
+      provider,
+      cause: cause instanceof Error ? cause.name : "unknown",
+      code: (cause as NodeJS.ErrnoException | null)?.code,
+    });
+    throw new ClientError(
+      "BAD_REQUEST",
+      "Could not refresh models from this CLI account.",
+      "BAD_REQUEST",
+      { cause: error },
+    );
+  });
+  const catalog = cliCatalog(result);
+  const ids = catalog.enabledModelIds;
+  // Resolve against the proposed catalog before committing. A failed lookup can be
+  // retried against the same previous list without losing unbound repair notices.
+  const replacement = { credentialId, secret: { ...secret, ...catalog } };
+  // Explicit pins remain broken until repaired. Unbound choices must have lost service here.
+  const where = {
+    space: { memberships: { some: { userId: actor.userId } } },
+    modelProvider: provider,
+    modelId: { notIn: ids },
+  };
+  const roleWhere = {
+    userId: actor.userId,
+    provider,
+    modelId: { notIn: ids },
+    creditOfferingId: null,
+    OR: [{ credentialId }, { credentialId: null }],
+  };
+  const roleSelect = { role: true, position: true, modelId: true, credentialId: true } as const;
+  const [bots, routines, accountRoles, spaceRoles] = await runAsSystem(
+    "list member's affected model assignments",
+    () =>
+      Promise.all([
+        deps.prisma.bot.findMany({
+          where: {
+            ...where,
+            archivedAt: null,
+          },
+          select: { name: true, modelId: true, modelCredentialId: true },
+        }),
+        deps.prisma.routine.findMany({
+          where: {
+            userId: actor.userId,
+            space: where.space,
+            bot: { archivedAt: null },
+            OR: [
+              { modelProvider: provider, modelId: where.modelId },
+              {
+                modelProvider: null,
+                modelId: null,
+                bot: { modelProvider: provider, modelId: where.modelId },
+              },
+            ],
+          },
+          select: {
+            name: true,
+            modelId: true,
+            bot: { select: { modelId: true, modelCredentialId: true } },
+          },
+        }),
+        deps.prisma.userModelRoleChoice.findMany({ where: roleWhere, select: roleSelect }),
+        deps.prisma.spaceModelRoleChoice.findMany({
+          where: {
+            ...roleWhere,
+            spaceMember: { settingOverrides: { some: { setting: "models" } } },
+          },
+          select: { ...roleSelect, spaceMember: { select: { space: { select: { name: true } } } } },
+        }),
+      ]),
+  );
+  const names = new Set<string>();
+  const selected = new Map<string, boolean>();
+  async function usesConnection(modelId: string | null, bound?: string | null) {
+    if (bound === credentialId) return true;
+    if (!modelId || !previousIds.has(modelId)) return false;
+    const key = JSON.stringify([modelId, bound]);
+    if (!selected.has(key)) {
+      const choice = await findConnectedModelCredential(
+        deps.prisma,
+        deps.secrets,
+        actor,
+        provider,
+        modelId,
+        { preferredCredentialId: bound, replacement },
+      );
+      selected.set(key, !choice || choice.id === credentialId);
+    }
+    return selected.get(key);
+  }
+  for (const bot of bots)
+    if (await usesConnection(bot.modelId, bot.modelCredentialId)) names.add(bot.name);
+  for (const routine of routines) {
+    const affected =
+      routine.modelId === null
+        ? await usesConnection(routine.bot.modelId, routine.bot.modelCredentialId)
+        : await usesConnection(routine.modelId);
+    if (affected) names.add(routine.name);
+  }
+  for (const choice of [...spaceRoles, ...accountRoles]) {
+    if (!(await usesConnection(choice.modelId, choice.credentialId))) continue;
+    const scope =
+      "spaceMember" in choice
+        ? (choice as (typeof spaceRoles)[number]).spaceMember.space.name
+        : "Account";
+    const purpose =
+      choice.role === "approval"
+        ? "approval model"
+        : choice.role === "computer"
+          ? "computer model"
+          : "main model";
+    names.add(`${scope} · ${purpose}${choice.position ? ` (backup ${choice.position})` : ""}`);
+  }
+  // Refresh only the snapshot. Reconnecting would rotate the secret, reorder preferences
+  // and repair the main role before the member could see which choices need attention.
+  const updated = await updateStoredModelSecret(
+    deps.prisma,
+    deps.secrets,
+    actor,
+    credential.secretId,
+    (current, ciphertext) => {
+      signal?.throwIfAborted();
+      if (
+        ciphertext !== row.ciphertext ||
+        current.kind !== "cli" ||
+        current.profileId !== secret.profileId
+      )
+        throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
+      return { ...current, ...catalog };
+    },
+  );
+  if (!updated) throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
+  (deps.providerCatalog ?? providerCatalogCache).invalidate(provider);
+  releaseHeldModelRoutines(deps, actor);
+  await bestEffort(
+    "signal refreshed CLI models",
+    deps.events?.publishSpaceChange?.(accountPreferencesChangesScope(actor.userId), "preferences"),
+  );
+  return { affectedNames: [...names].sort() };
+}

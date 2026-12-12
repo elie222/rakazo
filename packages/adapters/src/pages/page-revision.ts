@@ -295,6 +295,7 @@ async function generateDraft(
   for await (const event of deps.runtime.run(
     {
       botId: scope.botId,
+      auxiliaryResource: { kind: "pageRevision", requestId },
       threadId: id,
       runId: id,
       model,

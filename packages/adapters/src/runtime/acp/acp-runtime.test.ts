@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import type { watch } from "node:fs";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,11 +12,13 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
   internalAgentToolResult,
 } from "../../approvals/approval-effect.js";
+import { ProfileWatchError, watchOwnerProfile } from "../../cli-models/owner-cli-profile.js";
 import { antigravityAgent } from "../../providers/agent-cli/antigravity/antigravity-agent.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
 import { toolCallBudgetExceededMessage } from "../pi/tools/pi-runtime-tools.js";
@@ -217,6 +221,19 @@ describe("acpAgentRuntime", () => {
 
     expect(error?.message).toContain('no model "fake/missing"');
     expect(requests("session/prompt")).toHaveLength(0);
+  });
+
+  it("separates sessions and working folders when a bot switches connections", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const { threadId, model } = request();
+    for (const connectionId of ["first", "second", "first"]) {
+      const turn = await collect(runtime, request({ threadId, model: { ...model, connectionId } }));
+      expect(turn.error).toBeUndefined();
+    }
+    const folders = requests("session/new").map((event) => (event.params as { cwd: string }).cwd);
+    expect(folders).toHaveLength(2);
+    expect(folders[0]).not.toBe(folders[1]);
+    expect(requests("session/resume")).toHaveLength(1);
   });
 
   it("starts a new session with the chat so far, and continues it with only what is new", async () => {
@@ -583,6 +600,110 @@ describe("acpAgentRuntime", () => {
     expect(requests("session/delete")).toHaveLength(1);
     expect(requests("session/resume")).toHaveLength(1);
   });
+
+  it("does not launch or spend a backup when the sign-in was revoked during setup", async () => {
+    const start = vi.fn(async () => {
+      throw new ClientError("FORBIDDEN", "Revoked");
+    });
+    const runtime = acpAgentRuntime(fallback, descriptor(), {
+      ownerAgent: async () => ({ descriptor: descriptor(), start }),
+    });
+    const resolveFallbackModel = vi.fn();
+    const { error } = await collect(
+      runtime,
+      request({
+        model: {
+          ...request().model,
+          cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+        },
+        fallbackModels: [{ provider: "other", id: "backup" }],
+        resolveFallbackModel,
+      }),
+    );
+    expect(start).toHaveBeenCalledOnce();
+    expect(error).toMatchObject({ code: "FORBIDDEN" });
+    expect(requests("initialize")).toHaveLength(0);
+    expect(resolveFallbackModel).not.toHaveBeenCalled();
+  });
+
+  it("revokes an active credential even when its profile never leaves disk", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const current = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+    const subscribe = () => new EventEmitter();
+    try {
+      watchOwnerProfile(dir, controller, current, subscribe as unknown as typeof watch);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(controller.signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(controller.signal.reason).toBeInstanceOf(ClientError);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(current).toHaveBeenCalledTimes(2);
+    } finally {
+      controller.abort();
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts the chat over after its profile monitor fails during a prompt", async () => {
+    let monitor: AbortController | undefined;
+    const runtime = acpAgentRuntime(fallback, descriptor(), {
+      ownerAgent: async (_request, controller) => {
+        monitor = controller;
+        return { descriptor: descriptor(), start: async (open) => open() };
+      },
+    });
+    const threadId = randomUUID();
+    const model = {
+      ...request().model,
+      cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+    };
+    const executeTool = vi.fn(async () => ({ ok: true }));
+    const pending = collect(runtime, request({ threadId, model, prompt: "note", executeTool }));
+    await vi.waitFor(() => expect(executeTool).toHaveBeenCalled());
+    monitor?.abort(new ProfileWatchError());
+    expect((await pending).error).toBeInstanceOf(ProfileWatchError);
+    const next = await collect(runtime, request({ threadId, model }));
+    expect(next.error).toBeUndefined();
+    expect(requests("session/resume")).toHaveLength(0);
+    expect(requests("session/new")).toHaveLength(2);
+  });
+
+  it.each(["startup", "event", "removed"])(
+    "distinguishes profile monitor failure from removal (%s)",
+    async (mode) => {
+      const runtime = acpAgentRuntime(fallback, descriptor(), {
+        ownerAgent: async (_request, controller) => {
+          const emitter = new EventEmitter();
+          const subscribe = () => {
+            if (mode === "startup") throw new Error("resource limit");
+            return emitter;
+          };
+          watchOwnerProfile(
+            mode === "removed" ? join(tmpdir(), randomUUID()) : tmpdir(),
+            controller,
+            async () => true,
+            subscribe as unknown as typeof watch,
+          );
+          if (mode === "event") emitter.emit("error", new Error("monitor unavailable"));
+          return { descriptor: descriptor(), start: async (open) => open() };
+        },
+      });
+      const { text, error } = await collect(
+        runtime,
+        request({
+          model: {
+            ...request().model,
+            cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+          },
+          fallbackModels: [{ provider: "openrouter", id: "some/backup" }],
+          resolveFallbackModel: async (provider, id) => ({ provider, id }),
+        }),
+      );
+      if (mode === "removed") expect(error?.message).toContain("disconnected");
+      else expect(text).toBe("from the fallback");
+    },
+  );
 
   it("moves a turn the agent failed to the person's backup model", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });

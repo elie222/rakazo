@@ -1,3 +1,6 @@
+import { chmod, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AgentRunRequest, AgentRuntime } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -9,12 +12,18 @@ import {
   secretValuesToRedact,
   serializeModelSecret,
 } from "../models/model-secret.js";
-import { validateModelAuthAvailability } from "../models/model-selection.js";
+import {
+  findConnectedModelCredential,
+  validateModelAuthAvailability,
+} from "../models/model-selection.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
+import { AcpSignInRequiredError } from "../runtime/acp/acp-probe.js";
+import { ownerCliHome } from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, PERSONAL_CLI_SHARED_REFUSAL } from "./personal-access.js";
 import {
   connectablePersonalCli,
   personalCliCatalogEntries,
+  probeOwnerCliModels,
   probePersonalCliModels,
 } from "./personal-cli-connections.js";
 import { cliModelRuntime } from "./runtime.js";
@@ -53,6 +62,39 @@ describe("personalCliCatalogEntries", () => {
       }),
     ]);
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "offers browser sign-in on an opted-in shared host while refusing a host-profile probe",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "profile-catalog-"));
+      const deps = { prisma: fakePrisma(2), hostEligible: () => false };
+      try {
+        vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", join(root, "missing"));
+        await expect(personalCliCatalogEntries(deps)).resolves.toEqual([]);
+        vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+        await chmod(root, 0o755);
+        await expect(personalCliCatalogEntries(deps)).resolves.toEqual([]);
+        await chmod(root, 0o700);
+        const entries = await personalCliCatalogEntries(deps);
+        expect(entries).toEqual([
+          expect.objectContaining({
+            provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+            signIn: "auth-url",
+            auth: "oauth",
+          }),
+        ]);
+        expect(entries[0]?.cliSetup).toBeUndefined();
+        await expect(probePersonalCliModels(ANTIGRAVITY_CLI_PROVIDER_ID, deps)).rejects.toThrow(
+          PERSONAL_CLI_SHARED_REFUSAL,
+        );
+        await expect(
+          personalCliCatalogEntries({ ...deps, prisma: fakePrisma(2, true) }),
+        ).resolves.toEqual([]);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("stays unavailable on hosted Rakazo, multi-user servers, Docker containers, or when excluded by allowlist", async () => {
     expect(
@@ -168,6 +210,59 @@ describe("probePersonalCliModels", () => {
 });
 
 describe("CLI stored model connection", () => {
+  it("uses a matching personal catalog for shared bots and routines but respects an owned pin", async () => {
+    const actor = { userId: "member", spaceId: "space" };
+    const provider = ANTIGRAVITY_CLI_PROVIDER_ID;
+    const row = (id: string) => ({
+      id,
+      provider,
+      userId: actor.userId,
+      label: id,
+      secretId: id,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    });
+    const primary = row("primary");
+    const other = row("other");
+    const snapshot = (id: string) =>
+      serializeModelSecret({ kind: "cli", profileId: id, enabledModelIds: [id] });
+    const prisma = {
+      userModelCredential: {
+        findFirst: async ({ where }: { where: { id: string } }) =>
+          where.id === primary.id ? { ...primary, userPreferences: [] } : null,
+        findMany: async () => [primary, other],
+      },
+      userModelPreference: {
+        findMany: async () => [
+          { credential: primary, modelId: "other", thinkingLevel: null, updatedAt: new Date(0) },
+        ],
+      },
+      secret: {
+        findFirst: async ({ where }: { where: { id: string } }) => ({
+          id: where.id,
+          ciphertext: snapshot(where.id),
+        }),
+      },
+    } as unknown as PrismaClient;
+    const resolve = (model: string, preferredCredentialId?: string) =>
+      findConnectedModelCredential(
+        prisma,
+        { load: async (value) => value },
+        actor,
+        provider,
+        model,
+        { preferredCredentialId },
+      );
+    expect((await resolve("other", "foreign"))?.id).toBe(other.id);
+    expect((await resolve("other"))?.id).toBe(other.id);
+    expect((await resolve("other", primary.id))?.id).toBe(primary.id);
+    expect(await resolve("removed")).toBeNull();
+    expect(
+      modelCredentialDto({ ...primary, defaultModel: "other" }, snapshot(primary.id))
+        .enabledModelIds,
+    ).toEqual(["primary"]);
+  });
+
   it("stores no secrets, rejects API keys, and serializes enabled models", () => {
     expect(connectablePersonalCli(ANTIGRAVITY_CLI_PROVIDER_ID)).toBeDefined();
     expect(() =>
@@ -274,3 +369,34 @@ describe("cliModelRuntime", () => {
     ).toBe("Choose a model offered by this local CLI connection.");
   });
 });
+
+it.skipIf(process.platform !== "linux")(
+  "refreshes only an existing owner's profile without starting another login",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "rakazo-profile-refresh-"));
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+    const provider = ANTIGRAVITY_CLI_PROVIDER_ID;
+    const models = { models: [{ id: "new-choice", label: "New choice" }] };
+    const probe = vi.fn(async () => models);
+    const deps = { prisma: fakePrisma(2), probe };
+    try {
+      await ownerCliHome(root, provider, "member", "profile");
+      await expect(probeOwnerCliModels(provider, "member", "profile", deps)).resolves.toEqual(
+        models,
+      );
+      await expect(
+        probeOwnerCliModels(provider, "other-member", "profile", deps),
+      ).rejects.toThrow();
+      await expect(probeOwnerCliModels(provider, "member", "retired", deps)).rejects.toThrow(
+        "Sign in again",
+      );
+      expect(probe).toHaveBeenCalledTimes(1);
+      probe.mockRejectedValueOnce(new AcpSignInRequiredError("private diagnostics"));
+      await expect(probeOwnerCliModels(provider, "member", "profile", deps)).rejects.toThrow(
+        "Sign in again",
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

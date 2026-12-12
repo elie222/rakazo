@@ -128,7 +128,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
             | "assistant"
             | "system",
           ...(speaker ? { speaker } : {}),
-          waiting: m.steeringMessages.length > 0,
+          waiting: m.siblingDelivery || m.steeringMessages.length > 0,
           content: boundedReplay ? clipRoutineReplay(content) : content,
           ...(segments
             ? { segments: partial ? [...segments, { text: PARTIAL_REPLY_NOTE }] : segments }
@@ -203,7 +203,7 @@ export async function loadTurnContext(
     }),
   );
   const historyMessages = messages
-    .filter((message) => message.steeringMessages.length === 0)
+    .filter((message) => !message.siblingDelivery && message.steeringMessages.length === 0)
     .map((message) => ({
       id: message.id,
       role: message.role,
