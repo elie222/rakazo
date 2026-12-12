@@ -180,6 +180,15 @@ it("runs what waits on a finished dictation after its words land", async () => {
   expect(then).toHaveBeenCalledTimes(1);
 });
 
+it("waits for an in-flight transcription when finish is called while transcribing", async () => {
+  const pending = await stopDuringTranscription();
+  const then = vi.fn(() => expect(words).toEqual([{ text: "send it", final: true }]));
+  act(() => finish(then));
+  expect(then).not.toHaveBeenCalled();
+  await finishTranscription(pending, "send it");
+  expect(then).toHaveBeenCalledTimes(1);
+});
+
 it("runs what waits on a dictation finished before the mic opens, and stops the setup", async () => {
   const consent = deferred<void>();
   vi.mocked(ensureVoiceConsent).mockReturnValueOnce(consent.promise);
