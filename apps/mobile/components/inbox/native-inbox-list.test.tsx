@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { act, useContext } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NativeListRowContext } from "../native/native-list-row";
+import { ChatTileMenu, PinnedTileLayout } from "./chat-tile-menu.ios";
 import type { OpenSwipe } from "./inbox-swipe-context";
 import { InboxSwipeContext } from "./inbox-swipe-context";
 import { NativeInboxList } from "./native-inbox-list.ios";
@@ -36,12 +37,19 @@ vi.mock("@expo/ui/swift-ui", () => {
       </div>
     );
   return {
+    ContextMenu: Object.assign(box("ContextMenu"), {
+      Trigger: box("Trigger"),
+      Items: box("Items"),
+      Preview: box("Preview"),
+    }),
     Group: box("Group"),
+    HStack: box("HStack"),
     Host: box("Host"),
     List: box("List"),
     RNHostView: box("RNHostView"),
     Rectangle: box("Rectangle"),
     Spacer: box("Spacer"),
+    VStack: box("VStack"),
   };
 });
 vi.mock("@expo/ui/swift-ui/modifiers", () => {
@@ -50,27 +58,33 @@ vi.mock("@expo/ui/swift-ui/modifiers", () => {
       swift.geometry.push(value as (frame: { width: number }) => void);
     return { name, value };
   };
-  return Object.fromEntries(
-    [
-      "foregroundStyle",
-      "frame",
-      "ignoreSafeArea",
-      "listRowBackground",
-      "listRowInsets",
-      "listRowSeparator",
-      "listSectionMargins",
-      "listStyle",
-      "onAppear",
-      "onDisappear",
-      "onGeometryChange",
-      "onScrollPhaseChange",
-      "refreshable",
-      "scrollContentBackground",
-    ].map((name) => [name, modifier(name)]),
-  );
+  return {
+    ...Object.fromEntries(
+      [
+        "contentShape",
+        "foregroundStyle",
+        "frame",
+        "ignoreSafeArea",
+        "listRowBackground",
+        "listRowInsets",
+        "listRowSeparator",
+        "listSectionMargins",
+        "listStyle",
+        "onAppear",
+        "onDisappear",
+        "onGeometryChange",
+        "onScrollPhaseChange",
+        "padding",
+        "refreshable",
+        "scrollContentBackground",
+      ].map((name) => [name, modifier(name)]),
+    ),
+    shapes: { roundedRectangle: () => ({}) },
+  };
 });
 vi.mock("react-native", () => ({
   findNodeHandle: () => 1,
+  StyleSheet: { create: (styles: unknown) => styles },
   View: ({ children, style }: { children?: ReactNode; style?: { width?: number } }) => (
     <div data-ui="View" data-width={style?.width}>
       {children}
@@ -84,6 +98,7 @@ vi.mock("../../lib/layout/floating-header", () => ({
   useFloatingHeaderInset: () => 0,
   useTopBarInset: () => 0,
 }));
+vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../../lib/native/native", () => ({
   native: { page: "page" },
   useResolvedAppearance: () => "light",
@@ -96,6 +111,8 @@ vi.mock("../../lib/native/native-list-scroll", () => ({
     return Promise.resolve(true);
   },
 }));
+vi.mock("./chat-menu-items.ios", () => ({ ChatMenuItems: () => null }));
+vi.mock("./inbox-chat-preview", () => ({ InboxChatPreview: () => null }));
 vi.mock("./unread-jump-overlay", () => ({
   UnreadJumpOverlay: (props: NonNullable<typeof swift.overlay>) => {
     swift.overlay = props;
@@ -135,6 +152,7 @@ afterEach(() => vi.unstubAllGlobals());
 function render(
   data: Item[],
   extra: {
+    renderItem?: (args: { item: Item }) => ReactElement;
     empty?: ReactNode;
     header?: ReactNode;
     signals?: Array<{ unread: number; attention: number }>;
@@ -148,7 +166,7 @@ function render(
       <NativeInboxList<Item>
         data={data}
         keyExtractor={(item) => item.key}
-        renderItem={({ item }) => <Row item={item} />}
+        renderItem={extra.renderItem ?? (({ item }) => <Row item={item} />)}
         isNativeRow={(item) => item.swipe}
         header={extra.header}
         empty={extra.empty}
@@ -191,6 +209,39 @@ it("puts chat rows in the list as rows and hosts every other row's content", () 
     "listRowInsets listRowSeparator listRowBackground onAppear onDisappear",
   );
   expect(container.querySelector("[data-footer]")).not.toBeNull();
+  act(() => root.unmount());
+});
+
+it("places pinned tile menus in the native list with only the tile content hosted in React Native", () => {
+  const action = vi.fn();
+  const root = render([{ key: "pinned", swipe: true }], {
+    renderItem: () => (
+      <PinnedTileLayout
+        renderTiles={(width) => [
+          <ChatTileMenu
+            key="pinned-chat"
+            pinned
+            unread={false}
+            sections={[]}
+            preview={{ title: "Pinned chat", avatar: <span /> }}
+            onAction={action}
+            onOrganize={action}
+            onEditSection={action}
+          >
+            <span data-tile-width={width} />
+          </ChatTileMenu>,
+        ]}
+      />
+    ),
+  });
+  const menu = container.querySelector('[data-ui="ContextMenu"]')!;
+  expect(menu.closest('[data-ui="List"]')).not.toBeNull();
+  expect(menu.parentElement?.closest('[data-ui="RNHostView"], [data-ui="Host"]')).toBe(
+    menu.closest('[data-ui="List"]')?.closest('[data-ui="Host"]'),
+  );
+  expect(
+    menu.querySelector('[data-ui="Trigger"] [data-ui="RNHostView"] [data-tile-width="115"]'),
+  ).not.toBeNull();
   act(() => root.unmount());
 });
 

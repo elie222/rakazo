@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CURATED_SKILL_PACKS } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { BUILTIN_AGENT_SKILLS } from "../tools/builtin-skills.prompt.js";
@@ -1186,5 +1187,38 @@ describe("example plugins", () => {
     expect(plugin.mcpServers.map((s) => s.name)).toEqual(servers);
     const builtins = BUILTIN_AGENT_SKILLS.map((s) => s.name.toLowerCase());
     expect(plugin.skills.some((s) => builtins.includes(s.name))).toBe(false);
+  });
+});
+
+describe("bundled curated skill packs", () => {
+  const bundled = CURATED_SKILL_PACKS.filter((entry) =>
+    entry.source.startsWith("rakazo://skills/"),
+  );
+
+  it("previews every bundled pack offline and enforces SHA pins", async () => {
+    expect(bundled.map((entry) => entry.name)).toEqual(["find-skills", "find-a-domain"]);
+    const fetcher = vi.fn();
+    for (const entry of bundled) {
+      const preview = await previewPluginInstall({ source: entry.source, fetcher });
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(preview.skills).toHaveLength(1);
+      expect(preview.skills[0]?.name).toBe(entry.displayName);
+      expect(preview.skipped).toEqual([]);
+      expect(preview.builtinNames).toEqual([]);
+      expect(preview.resolvedSha).toMatch(/^[a-f0-9]{40}$/);
+
+      const pinned = await previewPluginInstall({
+        source: `${entry.source}@${preview.resolvedSha}`,
+        fetcher,
+      });
+      expect(pinned.digest).toBe(preview.digest);
+
+      await expect(
+        previewPluginInstall({ source: `${entry.source}@${"0".repeat(40)}`, fetcher }),
+      ).rejects.toThrow("Plugin commit SHA did not match the requested pin");
+    }
+    await expect(
+      previewPluginInstall({ source: "rakazo://skills/does-not-exist", fetcher }),
+    ).rejects.toThrow('Unknown bundled skill pack "does-not-exist"');
   });
 });

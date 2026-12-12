@@ -5,6 +5,7 @@ import {
   createPluginMarketplace,
   installsInPart,
   isTransientFetchError,
+  paidServicesProviderId,
   pluginPreviewDto,
   pluginSourceErrorMessage,
   prepareApiInstall,
@@ -35,7 +36,10 @@ import {
   spaceAvailability,
 } from "@rakazo/db";
 import { requireAdmin } from "../auth/admins.js";
-import { searchIntegrationCatalog } from "../integrations/integration-catalog.js";
+import {
+  PUBLIC_INTEGRATION_CATALOG_URL,
+  searchIntegrationCatalog,
+} from "../integrations/integration-catalog.js";
 import type { DeviceFlowPreset } from "../integrations/mcp-device-flow.js";
 import { beginMcpDeviceFlow, pollMcpDeviceFlow } from "../integrations/mcp-device-flow.js";
 import { assertMcpRemoteEndpoint, mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
@@ -109,11 +113,14 @@ export function capabilitiesRoutes(ctx: RouterContext) {
     if (organizationId) await onOrganizationChange(organizationId);
     for (const event of notify) await deps.events.notify(event.threadId, event.seq);
   };
-  const availableSourcePresets = async () =>
-    mcpSourcePresetsFor(
+  const availableSourcePresets = async () => {
+    const configured = (await deps.integrationSettings?.configuredIds()) ?? [];
+    const paidProvider = paidServicesProviderId();
+    return mcpSourcePresetsFor(
       deps.env.webOrigin,
-      (await deps.integrationSettings?.configuredIds()) ?? [],
+      paidProvider ? [...configured, paidProvider] : configured,
     );
+  };
 
   const persistCapabilityInstall = async (
     actor: Actor,
@@ -314,7 +321,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
       catalogSearch: authed.capabilities.catalogSearch.handler(async ({ context, input }) => {
         const baseUrl =
           deps.env.integrationsCatalogUrl ??
-          (input.usePublicCatalog ? "https://integrations.sh" : undefined);
+          (input.usePublicCatalog ? PUBLIC_INTEGRATION_CATALOG_URL : undefined);
         if (!baseUrl) return { enabled: false, results: [] };
         const results = await searchIntegrationCatalog({
           baseUrl,

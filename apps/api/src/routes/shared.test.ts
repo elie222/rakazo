@@ -1,9 +1,10 @@
 import { getEventListeners } from "node:events";
+import { queryObjects } from "node:v8";
 import { IDLE_TIMEOUT_MS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HEARTBEAT, HEARTBEAT_MS, withHeartbeats } from "./shared.js";
+import { HEARTBEAT, HEARTBEAT_MS, mergeStreams, withHeartbeats } from "./shared.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -226,5 +227,55 @@ describe("withHeartbeats", () => {
 
     await expect(stream.next()).resolves.toEqual({ done: false, value: "keep" });
     await expect(stream.next()).resolves.toEqual({ done: true, value: undefined });
+  });
+});
+
+describe("mergeStreams", () => {
+  it("releases delivered notifications while a sibling read stays pending", async () => {
+    class Notification {
+      constructor(readonly index: number) {}
+    }
+    const release = deferred();
+    async function* quiet() {
+      await release.promise;
+      yield "awake";
+    }
+    async function* busy() {
+      for (let i = 0; i < 50; i++) yield new Notification(i);
+    }
+    const stream = mergeStreams(quiet(), busy());
+    try {
+      for (let i = 0; i < 50; i++) {
+        expect(await stream.next()).toEqual({ done: false, value: { index: i } });
+      }
+      // The generator can still hold the current frame and one prefetched frame.
+      expect(queryObjects(Notification)).toBeLessThanOrEqual(2);
+    } finally {
+      release.resolve();
+      await stream.return(undefined);
+    }
+  });
+
+  it("propagates an error while paused and closes the other source", async () => {
+    const failure = deferred();
+    const closed = vi.fn();
+    async function* failing() {
+      await failure.promise;
+      yield "unreachable";
+    }
+    async function* busy() {
+      try {
+        yield "first";
+        yield "second";
+      } finally {
+        closed();
+      }
+    }
+    const stream = mergeStreams(busy(), failing());
+    expect((await stream.next()).value).toBe("first");
+    failure.reject(new Error("read failed"));
+    expect((await stream.next()).value).toBe("second");
+    await expect(stream.next()).rejects.toThrow("read failed");
+    expect(closed).toHaveBeenCalledOnce();
   });
 });
