@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useLinkPrompt } from "@rakazo/chat-ui/web";
+import { useLinkFavicon, useLinkPrompt } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
   appConnectedInput,
@@ -17,7 +17,6 @@ import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
 import { ErrorNotice } from "../../../components/ErrorNotice";
-import { PluginLogo } from "../../../components/integrations/plugin-marketplace";
 import { OptionRow } from "../../../components/messages/OptionRow";
 import { useCopyText } from "../../../lib/copy-text";
 import { connectMcpEndpoint, connectMcpOauth } from "../../../lib/integrations/mcp-connect";
@@ -146,6 +145,36 @@ function OnboardingFocusOptionLabel({
     default:
       return label;
   }
+}
+
+function AppConnectLogo({
+  name,
+  logo,
+  site,
+}: {
+  name: string;
+  logo?: string | null;
+  site?: string | null;
+}) {
+  const [logoFailed, setLogoFailed] = useState(false);
+  const useLogo = Boolean(logo) && !logoFailed;
+  const favicon = useLinkFavicon(!useLogo ? (site ?? "") : "");
+  const src = useLogo ? logo : favicon.icon;
+  return src ? (
+    <img
+      src={src}
+      alt=""
+      onError={() => (useLogo ? setLogoFailed(true) : favicon.unusable())}
+      className="h-10 w-10 shrink-0 rounded-xl border border-border/60 bg-favicon-plate object-contain p-1.5"
+    />
+  ) : (
+    <span
+      aria-hidden="true"
+      className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent text-body font-semibold text-foreground"
+    >
+      {Array.from(name)[0]?.toUpperCase()}
+    </span>
+  );
 }
 
 export function AppConnectCard({
@@ -314,7 +343,7 @@ export function AppConnectCard({
       className="w-full max-w-[440px] px-4 py-3.5"
     >
       <div className="flex items-center gap-3.5">
-        <PluginLogo name={block.name} logo={block.logo} site={preset?.site} />
+        <AppConnectLogo name={block.name} logo={block.logo} site={preset?.site} />
         <span className="min-w-0 flex-1">
           <span className="block text-body-lg font-medium text-foreground">{block.name}</span>
           <span className="block truncate text-body-sm text-muted-foreground">
