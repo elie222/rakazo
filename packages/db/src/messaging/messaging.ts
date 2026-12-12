@@ -482,31 +482,45 @@ export async function teamChatRunFromOwner(
   const senders = [waking, ...batch];
   if (senders.some((sender) => sender.senderIsBot)) return false;
   const addresses = [...new Set(senders.map((sender) => sender.senderId))];
+  const owner = await ownerSenderAddresses(prisma, { ...conversation, addresses });
+  return addresses.every((address) => owner.has(address));
+}
+
+/**
+ * The sender addresses among `addresses` that are a bot's owner in a workspace: the person who
+ * installed the workspace for that bot, or a sender the owner linked to their own account.
+ * Without `botId`, the installer counts for any bot of theirs, as for proving who clicked.
+ */
+export async function ownerSenderAddresses(
+  prisma: PrismaClient,
+  input: {
+    provider: string;
+    workspaceId: string | undefined;
+    userId: string;
+    botId?: string;
+    addresses: string[];
+  },
+): Promise<Set<string>> {
   const [installation, identities] = await Promise.all([
-    prisma.messagingInstallation.findUnique({
-      where: {
-        provider_workspaceId: {
-          provider: conversation.provider,
-          workspaceId: conversation.workspaceId,
-        },
-      },
-      select: { ownerAddress: true, userId: true, botId: true },
-    }),
+    input.workspaceId
+      ? prisma.messagingInstallation.findUnique({
+          where: {
+            provider_workspaceId: { provider: input.provider, workspaceId: input.workspaceId },
+          },
+          select: { ownerAddress: true, userId: true, botId: true },
+        })
+      : null,
     prisma.messagingIdentity.findMany({
-      where: {
-        provider: conversation.provider,
-        address: { in: addresses },
-        userId: conversation.userId,
-      },
+      where: { provider: input.provider, address: { in: input.addresses }, userId: input.userId },
       select: { address: true },
     }),
   ]);
   const owner = new Set(identities.map((identity) => identity.address));
   if (
     installation?.ownerAddress &&
-    installation.userId === conversation.userId &&
-    installation.botId === conversation.botId
+    installation.userId === input.userId &&
+    (input.botId === undefined || installation.botId === input.botId)
   )
     owner.add(installation.ownerAddress);
-  return addresses.every((address) => owner.has(address));
+  return new Set(input.addresses.filter((address) => owner.has(address)));
 }
