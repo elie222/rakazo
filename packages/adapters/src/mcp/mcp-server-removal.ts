@@ -1,13 +1,12 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
   changeMessageBlocks,
   IsolationError,
   lockApprovalMessages,
   organizationItemIn,
+  Prisma,
   runAsSystemInTransaction,
-  storedMessageBlocks,
 } from "@rakazo/db";
 
 type OwnerScope = { spaceId: string; userId: string };
@@ -27,29 +26,21 @@ async function dismissMcpServerApprovals(
   serverIds: Set<string>,
   organizationId?: string,
 ): Promise<Array<{ threadId: string; seq: number }>> {
-  const where = {
-    thread: organizationId ? { space: { organizationId } } : { spaceId: scope.spaceId },
-    OR: [...serverIds].map((serverId) => ({
-      blocks: { array_contains: [{ kind: "mcp_approval", serverId }] },
-    })),
-  };
-  // Keep only identifiers across pages. All servers must share one ordered lock pass.
-  const cards: { id: string; threadId: string }[] = [];
-  let after: string | undefined;
-  for (;;) {
-    const page = await tx.message.findMany({
-      where: { ...where, ...(after && { id: { gt: after } }) },
-      select: { id: true, threadId: true, blocks: true },
-      orderBy: { id: "asc" },
-      take: CARD_PAGE_SIZE,
-    });
-    for (const message of page) {
-      if (storedMessageBlocks(message).some((block) => needsDismissal(block, serverIds)))
-        cards.push({ id: message.id, threadId: message.threadId });
-    }
-    if (page.length < CARD_PAGE_SIZE) break;
-    after = page.at(-1)!.id;
-  }
+  const inScope = organizationId
+    ? Prisma.sql`t."spaceId" IN (SELECT id FROM spaces WHERE "organizationId" = ${organizationId})`
+    : Prisma.sql`t."spaceId" = ${scope.spaceId}`;
+  // Match the partial approval index, then check all three fields on the same block.
+  // A missing status is a legacy open card. Only IDs are needed for the ordered lock pass.
+  const cards = await tx.$queryRaw<{ id: string; threadId: string }[]>`
+    SELECT m.id, m."threadId" FROM messages m JOIN threads t ON t.id = m."threadId"
+    WHERE ${inScope} AND m.blocks @> '[{"kind":"mcp_approval"}]'::jsonb
+      AND EXISTS (
+        SELECT FROM jsonb_array_elements(
+          CASE WHEN jsonb_typeof(m.blocks) = 'array' THEN m.blocks ELSE '[]'::jsonb END
+        ) AS block
+        WHERE block->>'kind' = 'mcp_approval' AND block->>'serverId' = ANY(${[...serverIds]}::text[])
+          AND block->>'status' IS DISTINCT FROM 'dismissed'
+      )`;
   if (!cards.length) return [];
   // Personal approvals take a shared server lock before the chat. Delete in the same order.
   if (!organizationId)
@@ -61,7 +52,7 @@ async function dismissMcpServerApprovals(
     const batch = cards.slice(offset, offset + CARD_PAGE_SIZE);
     const messages = await tx.message.findMany({
       where: {
-        ...where,
+        thread: organizationId ? { space: { organizationId } } : { spaceId: scope.spaceId },
         id: { in: batch.map((card) => card.id) },
         threadId: { in: batch.map((card) => card.threadId) },
       },

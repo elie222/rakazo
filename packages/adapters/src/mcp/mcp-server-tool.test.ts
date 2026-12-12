@@ -126,7 +126,7 @@ describe("removeMcpServerFromTool", () => {
   function fixture(servers: Array<{ id: string; name: string; slug: string; transport: string }>) {
     const tx = {
       spacePolicy: { findUnique: async () => null },
-      message: { findMany: vi.fn(async () => []), update: vi.fn() },
+      $queryRaw: vi.fn(async () => []),
       mcpServer: { delete: vi.fn() },
       secret: { deleteMany: vi.fn() },
     };

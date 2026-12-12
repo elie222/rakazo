@@ -254,6 +254,47 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     expect(await statuses(chats.map((chat) => chat.cardId))).toEqual(["pending", "pending"]);
   });
 
+  it("reads only the surviving legacy card body across pages of dismissed history", async () => {
+    const { serverId, threadId, cardId } = await reconnectCard();
+    await runAsSystem("mcp approval fixture", async () => {
+      await prisma.$executeRaw`INSERT INTO messages (id, "threadId", seq, role, blocks)
+        SELECT 'closed-' || ${threadId}::text || i::text, ${threadId}, i, 'bot',
+          jsonb_build_array(jsonb_build_object('kind', 'mcp_approval', 'serverId', ${serverId}::text, 'status', 'dismissed'),
+            jsonb_build_object('kind', 'mcp_approval', 'serverId', 'other', 'status', 'pending'))
+        FROM generate_series(1000, 1100) AS i`;
+      await prisma.message.update({
+        where: { id: cardId },
+        data: {
+          blocks: [
+            { kind: "mcp_approval", serverId, status: "dismissed" },
+            { kind: "mcp_approval", serverId },
+          ],
+        },
+      });
+    });
+    let bodiesRead = 0;
+    const writer = prisma.$extends({
+      query: {
+        message: {
+          async findMany({ args, query }) {
+            const rows = await query(args);
+            if (args.select?.blocks) bodiesRead += rows.length;
+            return rows;
+          },
+        },
+      },
+    }) as PrismaClient;
+    const events = await runAsSystem("mcp approval fixture", () =>
+      withMcpApprovalTransaction(writer, (tx) =>
+        removeMcpServersInTransaction(tx, member(askerId), [
+          { id: serverId, organizationId, secretId: null },
+        ]),
+      ),
+    );
+    expect(events).toHaveLength(1);
+    expect(bodiesRead).toBe(1);
+  });
+
   it("locks all plugin chats before the first dismissal and skips dismissed chats", async () => {
     const chats = [await reconnectCard(), await reconnectCard()];
     const closed = await reconnectCard();

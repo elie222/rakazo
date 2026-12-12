@@ -8,22 +8,6 @@ vi.mock("@rakazo/db", async (original) => ({
   appendEventInTransaction: vi.fn(async () => ({ seq: 7 })),
 }));
 
-/** PostgreSQL jsonb `@>` containment, which Prisma `array_contains` compiles to. */
-function jsonContains(value: unknown, needle: unknown): boolean {
-  if (Array.isArray(needle)) {
-    return (
-      Array.isArray(value) &&
-      needle.every((item) => value.some((candidate) => jsonContains(candidate, item)))
-    );
-  }
-  if (needle !== null && typeof needle === "object") {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-    const record = value as Record<string, unknown>;
-    return Object.entries(needle).every(([key, item]) => jsonContains(record[key], item));
-  }
-  return value === needle;
-}
-
 describe("removeMcpServersInTransaction", () => {
   it("dismisses the server's cards, then deletes it and its credential", async () => {
     const blocks = [
@@ -39,30 +23,11 @@ describe("removeMcpServersInTransaction", () => {
         thread: { botId: "bot" },
         blocks,
       },
-      {
-        id: "mention",
-        botId: "bot",
-        threadId: "group-thread",
-        thread: { botId: "bot" },
-        blocks: [{ kind: "text", text: "server srv-a is gone" }],
-      },
-      {
-        id: "other-server",
-        botId: "bot",
-        threadId: "group-thread",
-        thread: { botId: "bot" },
-        blocks: [{ kind: "mcp_approval", name: "B", serverId: "srv-b", status: "connected" }],
-      },
     ];
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn().mockResolvedValueOnce([{ id: "card-message", threadId: "group-thread" }]),
       message: {
-        findMany: vi.fn(
-          async (query: { where: { OR: { blocks: { array_contains: unknown } }[] } }) =>
-            rows.filter((row) =>
-              query.where.OR.some(({ blocks }) => jsonContains(row.blocks, blocks.array_contains)),
-            ),
-        ),
+        findMany: vi.fn().mockResolvedValue(rows),
         update: vi.fn(),
       },
       mcpServer: { delete: vi.fn() },
