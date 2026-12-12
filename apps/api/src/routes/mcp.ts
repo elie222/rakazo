@@ -35,7 +35,6 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
-import type { ThreadSeq } from "../integrations/mcp-approval.js";
 import {
   checkMcpSignInCard,
   queueMcpConnectedRun,
@@ -136,20 +135,6 @@ export function mcpRoutes(ctx: RouterContext) {
     return mcpAssignmentDto(row.assignment);
   }
 
-  async function reopenRemovedCards(
-    tx: Prisma.TransactionClient,
-    actor: Actor,
-    removed: { botId: string; serverId: string }[],
-  ) {
-    // Two removals can change different cards in the same message in this transaction.
-    const updates: ThreadSeq[][] = [];
-    for (const assignment of removed) {
-      const input = { ...assignment, status: "pending" } as const;
-      updates.push(await revertConnectedMcpApprovals(onboardingDeps, actor, input, tx));
-    }
-    return updates.flat();
-  }
-
   /** Leaves the server with `botIds` alone among the member's active bots, reopening the cards
    * of any bot that loses it; returns those cards' events to send once the write commits. */
   async function chooseMcpServerBots(
@@ -175,13 +160,17 @@ export function mcpRoutes(ctx: RouterContext) {
     });
     // A bot named in the choice is never removed, even one restored since the read above.
     const removed = previous.map((row) => row.botId).filter((botId) => !requested.includes(botId));
+    const seqs = await revertConnectedMcpApprovals(
+      tx,
+      actor,
+      removed.map((botId) => ({ botId, serverId })),
+    );
     await tx.botMcpServer.deleteMany({ where: { ...owner, serverId, botId: { in: removed } } });
     await tx.botMcpServer.createMany({
       data: chosen.map((botId) => ({ ...owner, botId, serverId })),
       skipDuplicates: true,
     });
-    const assignments = removed.map((botId) => ({ botId, serverId }));
-    return reopenRemovedCards(tx, actor, assignments);
+    return seqs;
   }
 
   /** Adds a server for every bot, or for `botIds` alone when given, in one transaction; or,
@@ -868,6 +857,11 @@ export function mcpRoutes(ctx: RouterContext) {
             const removed = previous
               .map((row) => row.serverId)
               .filter((serverId) => !nextIds.has(serverId));
+            const seqs = await revertConnectedMcpApprovals(
+              tx,
+              context.actor,
+              removed.map((serverId) => ({ botId: bot.id, serverId })),
+            );
             await tx.botMcpServer.deleteMany({
               where: {
                 botId: bot.id,
@@ -886,11 +880,6 @@ export function mcpRoutes(ctx: RouterContext) {
                   allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
                 })),
               });
-            const seqs = await reopenRemovedCards(
-              tx,
-              context.actor,
-              removed.map((serverId) => ({ botId: bot.id, serverId })),
-            );
             const rows = await tx.botMcpServer.findMany({
               where: {
                 botId: bot.id,

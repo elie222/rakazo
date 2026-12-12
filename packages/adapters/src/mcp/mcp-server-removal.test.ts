@@ -55,6 +55,7 @@ describe("removeMcpServerInTransaction", () => {
       },
     ];
     const tx = {
+      $queryRaw: vi.fn(),
       message: {
         findMany: vi.fn(async (query: { where: { blocks: { array_contains: unknown } } }) =>
           rows.filter((row) => jsonContains(row.blocks, query.where.blocks.array_contains)),

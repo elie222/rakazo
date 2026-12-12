@@ -44,7 +44,13 @@ function fixture(blocks: unknown[]) {
     email: "user@rakazo.test",
     isDeploymentOwner: true,
   };
-  return { deps, actor, tx };
+  const remove = () =>
+    revertConnectedMcpApprovals(
+      { ...tx, thread: deps.prisma.thread } as unknown as db.Prisma.TransactionClient,
+      actor,
+      [{ botId: "bot", serverId: "srv-a" }],
+    );
+  return { deps, actor, tx, remove };
 }
 
 describe("resolveMcpApprovalCards", () => {
@@ -252,24 +258,8 @@ describe("resolveMcpApprovalCards", () => {
       { kind: "mcp_approval", name: "B", serverId: "srv-b", status: "connected" },
       { kind: "mcp_approval", name: "C", serverId: "srv-a", status: "dismissed" },
     ];
-    const { deps, actor, tx } = fixture(blocks);
-    await revertConnectedMcpApprovals(deps, actor, {
-      botId: "bot",
-      serverId: "srv-a",
-      status: "pending",
-    });
-    expect(deps.prisma.thread.findMany).toHaveBeenCalledWith({
-      where: {
-        spaceId: "space",
-        OR: [
-          { botId: "bot" },
-          { memberBotId: "bot", memberUserId: "user" },
-          { groupId: { not: null }, messages: { some: { botId: "bot" } } },
-        ],
-      },
-      select: { id: true, botId: true },
-      orderBy: { id: "asc" },
-    });
+    const { remove, tx } = fixture(blocks);
+    await remove();
     expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: {
@@ -280,7 +270,7 @@ describe("resolveMcpApprovalCards", () => {
 
   it("batches chat reads and repaints in thread order, skipping other members' cards", async () => {
     const blocks = [{ kind: "mcp_approval", name: "A", serverId: "srv-a", status: "connected" }];
-    const { deps, actor, tx } = fixture(blocks);
+    const { deps, remove, tx } = fixture(blocks);
     const threads = Array.from({ length: 101 }, (_, i) => ({ id: String(i), botId: "bot" }));
     deps.prisma.thread.findMany = vi.fn().mockResolvedValue(threads);
     const card = (threadId: string, id: string) => ({
@@ -301,11 +291,7 @@ describe("resolveMcpApprovalCards", () => {
       cards.filter(({ threadId }) => where.threadId.in.includes(threadId)),
     );
     tx.run.findMany.mockResolvedValueOnce([{ id: "theirs", threadId: "0" }]);
-    const events = await revertConnectedMcpApprovals(deps, actor, {
-      botId: "bot",
-      serverId: "srv-a",
-      status: "pending",
-    });
+    const events = await remove();
     expect(tx.message.findMany).toHaveBeenCalledTimes(4);
     expect(tx.run.findMany).toHaveBeenCalledTimes(2);
     expect(tx.message.update.mock.calls.map(([query]) => query.where.id)).toEqual([
@@ -319,7 +305,7 @@ describe("resolveMcpApprovalCards", () => {
 
   it("skips owner reads across pages of unrelated approvals in a long chat", async () => {
     const blocks = [{ kind: "mcp_approval", name: "B", serverId: "srv-b", status: "connected" }];
-    const { deps, actor, tx } = fixture(blocks);
+    const { remove, tx } = fixture(blocks);
     const cards = Array.from({ length: 101 }, (_, index) => ({
       id: String(index),
       threadId: "group-thread",
@@ -331,11 +317,7 @@ describe("resolveMcpApprovalCards", () => {
     tx.message.findMany
       .mockResolvedValueOnce(cards.slice())
       .mockResolvedValueOnce(cards.slice(100));
-    await revertConnectedMcpApprovals(deps, actor, {
-      botId: "bot",
-      serverId: "srv-a",
-      status: "pending",
-    });
+    await remove();
     expect(tx.message.findMany).toHaveBeenCalledTimes(2);
     expect(tx.run.findMany).not.toHaveBeenCalled();
     expect(tx.message.update).not.toHaveBeenCalled();
@@ -343,15 +325,11 @@ describe("resolveMcpApprovalCards", () => {
 
   it("does not reset another bot's card in a shared group", async () => {
     const blocks = [{ kind: "mcp_approval", name: "A", serverId: "srv-a", status: "connected" }];
-    const { deps, actor, tx } = fixture(blocks);
+    const { remove, tx } = fixture(blocks);
     tx.message.findMany.mockResolvedValue([
       { id: "card-message", threadId: "group-thread", botId: "other-bot", blocks },
     ]);
-    await revertConnectedMcpApprovals(deps, actor, {
-      botId: "bot",
-      serverId: "srv-a",
-      status: "pending",
-    });
+    await remove();
     expect(tx.message.update).not.toHaveBeenCalled();
   });
 

@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
+import { removeMcpServerInTransaction } from "@rakazo/adapters";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   createDb,
-  createThreadEvents,
   createThreadMessageInTransaction,
   runAsSystem,
   runAsTenant,
@@ -31,10 +31,10 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     email: `${userId}@example.test`,
     isDeploymentOwner: false,
   });
-  const client = (actor: Actor, jobs: { enqueue: () => Promise<void> }) =>
+  const client = (actor: Actor, jobs: { enqueue: () => Promise<void> }, database = prisma) =>
     createRouterClient(
       createRouter({
-        prisma,
+        prisma: database,
         events: { notify: vi.fn() },
         jobs,
         env: { webOrigin: "http://localhost:5173", defaultProvider: "fake", defaultModel: "fake" },
@@ -172,16 +172,89 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
       });
     });
 
+  // A separate connection can claim only threads the writer has not locked yet.
+  function unlockedThreads(ids: string[]) {
+    return runAsSystem(
+      "probe approval locks",
+      () =>
+        prisma.$queryRaw<
+          { id: string }[]
+        >`SELECT id FROM threads WHERE id = ANY(${ids}::text[]) FOR NO KEY UPDATE SKIP LOCKED`,
+    );
+  }
+
+  it("leaves pending chats available and locks all connected chats before the first rewrite", async () => {
+    const pending = await reconnectCard();
+    const chats = [await reconnectCard(), await reconnectCard()];
+    const ids = [pending.threadId, ...chats.map((chat) => chat.threadId)];
+    await runAsSystem("mcp approval fixture", async () => {
+      for (const { cardId, serverId } of chats) {
+        await prisma.message.update({
+          where: { id: cardId },
+          data: {
+            blocks: [{ kind: "mcp_approval", name: "Tracker", serverId, status: "connected" }],
+          },
+        });
+      }
+    });
+    const writer = prisma.$extends({
+      query: {
+        message: {
+          async update({ args, query }) {
+            expect(await unlockedThreads(ids)).toEqual([{ id: pending.threadId }]);
+            return query(args);
+          },
+        },
+      },
+    }) as PrismaClient;
+    const actor = member(askerId);
+    const events = await runAsTenant(actor, () =>
+      writer.$transaction((tx) => revertConnectedMcpApprovals(tx, actor, [pending, ...chats])),
+    );
+    expect(events).toHaveLength(2);
+    expect(await statuses(chats.map((chat) => chat.cardId))).toEqual(["pending", "pending"]);
+  });
+
+  it("holds the chat before server deletion updates a pending message", async () => {
+    const { serverId, threadId, cardId } = await reconnectCard();
+    const writer = prisma.$extends({
+      query: {
+        message: {
+          async update({ args, query }) {
+            expect(await unlockedThreads([threadId])).toEqual([]);
+            return query(args);
+          },
+        },
+      },
+    }) as PrismaClient;
+    await runAsSystem("mcp approval fixture", () =>
+      writer.$transaction((tx) =>
+        removeMcpServerInTransaction(tx, member(askerId), {
+          id: serverId,
+          organizationId,
+          secretId: null,
+        }),
+      ),
+    );
+    expect(await statuses([cardId])).toEqual(["dismissed"]);
+  });
+
   it("commits assignment removal and repaints surviving cards when retention deletes the first page", async () => {
     const { botId, serverId, cardId, cardRunId, threadId } = await reconnectCard();
     const first = `0-${botId}`;
     await runAsSystem("mcp approval fixture", async () => {
       await prisma.thread.create({ data: { id: first, botId, spaceId, userId: askerId } });
+      await prisma.message.update({
+        where: { id: cardId },
+        data: {
+          blocks: [{ kind: "mcp_approval", name: "Tracker", serverId, status: "connected" }],
+        },
+      });
       // Legacy plaintext with no cached encryption context.
       await prisma.$executeRaw`INSERT INTO messages (id, "threadId", seq, role, blocks, "runId")
         SELECT ${first} || i::text, ${first}, i, 'bot',
           jsonb_build_array(jsonb_build_object('kind', 'mcp_approval', 'name', 'Tracker',
-            'serverId', CASE WHEN i = 0 THEN ${serverId}::text ELSE 'other' END, 'status', 'pending')),
+            'serverId', CASE WHEN i = 0 THEN ${serverId}::text ELSE 'other' END, 'status', 'connected')),
           CASE WHEN i = 0 THEN NULL ELSE ${cardRunId}::text END
         FROM generate_series(0, 99) AS i`;
     });
@@ -211,13 +284,9 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     const actor = member(askerId);
     const events = await runAsTenant(actor, () =>
       pruning.$transaction(async (tx) => {
+        const seqs = await revertConnectedMcpApprovals(tx, actor, [{ botId, serverId }]);
         await tx.botMcpServer.deleteMany({ where: { botId, serverId } });
-        return revertConnectedMcpApprovals(
-          { prisma, events: createThreadEvents(prisma) },
-          actor,
-          { botId, serverId, status: "dismissed" },
-          tx,
-        );
+        return seqs;
       }),
     );
     expect(events.map((event) => event.threadId)).toEqual([threadId]);
@@ -226,13 +295,13 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
         prisma.botMcpServer.count({ where: { botId, serverId } }),
       ),
     ).toBe(0);
-    expect(await statuses([cardId])).toEqual(["dismissed"]);
+    expect(await statuses([cardId])).toEqual(["pending"]);
     expect(pages).toBe(2);
     expect(ownerReads).toBe(1);
   });
 
   it("preserves a dismissal committed after assignment removal read the card", async () => {
-    const { botId, serverId, cardId } = await reconnectCard();
+    const { botId, serverId, cardId, threadId } = await reconnectCard();
     const connected = { kind: "mcp_approval", name: "Tracker", serverId, status: "connected" };
     const other = { kind: "mcp_approval", name: "Other", serverId: "other" };
     const setCards = (status: string) =>
@@ -245,6 +314,12 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     await setCards("pending");
     const concurrent = prisma.$extends({
       query: {
+        botMcpServer: {
+          async deleteMany({ args, query }) {
+            expect(await unlockedThreads([threadId])).toEqual([]);
+            return query(args);
+          },
+        },
         message: {
           async findMany({ args, query }) {
             const rows = await query(args);
@@ -256,14 +331,10 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     }) as PrismaClient;
     const actor = member(askerId);
     await runAsTenant(actor, () =>
-      concurrent.$transaction((tx) =>
-        revertConnectedMcpApprovals(
-          { prisma, events: createThreadEvents(prisma) },
-          actor,
-          { botId, serverId, status: "pending" },
-          tx,
-        ),
-      ),
+      client(actor, { enqueue: vi.fn() }, concurrent).mcp.assignments.replace({
+        botId,
+        assignments: [],
+      }),
     );
     const stored = await runAsSystem("mcp approval fixture", () =>
       prisma.message.findUniqueOrThrow({ where: { id: cardId }, select: { blocks: true } }),

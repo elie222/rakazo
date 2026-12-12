@@ -3,6 +3,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
   changeMessageBlocks,
+  lockApprovalMessages,
   organizationItemIn,
   runAsSystemInTransaction,
 } from "@rakazo/db";
@@ -21,11 +22,16 @@ export async function dismissMcpServerApprovals(
   serverId: string,
   organizationId?: string,
 ): Promise<Array<{ threadId: string; seq: number }>> {
+  const where = {
+    thread: organizationId ? { space: { organizationId } } : { spaceId: scope.spaceId },
+    blocks: { array_contains: [{ kind: "mcp_approval", serverId }] },
+  };
+  const cards = await tx.message.findMany({ where, select: { id: true, threadId: true } });
+  if (!cards.length) return [];
+  const locked = await lockApprovalMessages(tx, cards);
   const messages = await tx.message.findMany({
-    where: {
-      thread: organizationId ? { space: { organizationId } } : { spaceId: scope.spaceId },
-      blocks: { array_contains: [{ kind: "mcp_approval", serverId }] },
-    },
+    where: { ...where, ...locked },
+    orderBy: [{ threadId: "asc" }, { id: "asc" }],
     select: {
       id: true,
       botId: true,
