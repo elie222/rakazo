@@ -207,32 +207,31 @@ describe("acpAgentRuntime", () => {
     });
   });
 
-  it("runs the model at the closest thinking level it offers", async () => {
+  it("rounds the thinking level as the pickers do, and runs on when the agent refuses it", async () => {
     const levels = () =>
       requests("session/set_config_option")
         .map((entry) => entry.params as { configId: string; value: string })
         .filter((params) => params.configId === "effort")
         .map((params) => params.value);
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const turn = (thinkingLevel?: "minimal" | "high") =>
+      collect(
+        runtime,
+        request({ model: { provider: "fake-agent", id: "fake/large", thinkingLevel } }),
+      );
 
-    await collect(runtime, request({ model: { provider: "fake-agent", id: "fake/large" } }));
+    await turn();
+    await turn("minimal");
     expect(levels()).toEqual([]);
-    await collect(
-      runtime,
-      request({ model: { provider: "fake-agent", id: "fake/large", thinkingLevel: "xhigh" } }),
-    );
-    await collect(
-      runtime,
-      request({ model: { provider: "fake-agent", id: "fake/large", thinkingLevel: "minimal" } }),
-    );
-    expect(levels()).toEqual(["low"]);
+    expect((await turn("high")).error).toBeUndefined();
+    expect(levels()).toEqual(["xhigh"]);
 
     const listing = descriptor({ modelThinkingLevels: () => ({}) });
     await collect(
       acpAgentRuntime(fallback, listing, { accessCheck: allowed }),
       request({ model: { provider: "fake-agent", id: "fake/large" } }),
     );
-    expect(levels()).toEqual(["low", "medium"]);
+    expect(levels()).toEqual(["xhigh", "xhigh"]);
   });
 
   it("opens the session again when it first lists no models", async () => {
@@ -246,6 +245,7 @@ describe("acpAgentRuntime", () => {
 
     expect(error).toBeUndefined();
     expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/delete")).toHaveLength(1);
     expect(requests("session/prompt")).toHaveLength(1);
   });
 
@@ -1061,6 +1061,7 @@ describe("probeAcpAgent", () => {
 
     expect(result.defaultModelId).toBe("fake/default");
     expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/delete")).toHaveLength(2);
   });
 
   it("reports a missing binary with the descriptor's install message", async () => {

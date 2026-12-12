@@ -398,6 +398,11 @@ describe("modelThinkingLevels", () => {
       "high",
     ]);
     expect(modelThinkingLevels(cli, undefined, "gemini-pro-orchestrator")).toEqual([]);
+    const levels = modelSettingsThinkingLevels(cli, undefined, "gemini-4-neon");
+    expect(levels).toEqual(["low", "high"]);
+    expect(modelSettingsFields({}, undefined, { level: "medium", levels }).thinkingLevel).toBe(
+      "high",
+    );
   });
 });
 

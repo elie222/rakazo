@@ -144,7 +144,12 @@ export async function probeAcpAgent(
         }),
       );
     const opened = await raceAbort(
-      openWithModelChoice(openSession, descriptor, signal),
+      openWithModelChoice(
+        openSession,
+        descriptor,
+        signal,
+        endSession ? (sessionId) => agent.request(endSession, { sessionId }) : undefined,
+      ),
       signal,
       abortError,
     );

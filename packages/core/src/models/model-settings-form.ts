@@ -247,13 +247,18 @@ export function modelThinkingLevels(
 }
 
 /**
- * The levels a model's settings may pick for it to think at, "off" first: the ones a listed model
- * borrows from the catalog, else the ones its live entry offers, else its endpoint's.
+ * The levels a model's settings may pick for it to think at: the ones a CLI lists for its model,
+ * else "off" first and the ones a listed model borrows from the catalog, the ones its live entry
+ * offers, or its endpoint's.
  */
 export function modelSettingsThinkingLevels(
-  credential: Pick<ModelCredential, "apiProtocol">,
+  credential: Pick<ModelCredential, "apiProtocol" | "modelThinkingLevels">,
   entry: Pick<ModelCatalogEntry, "defaultCapabilities" | "thinkingLevels"> | undefined,
+  modelId?: string,
 ): ThinkingLevel[] {
+  // A CLI that lists a model's levels cannot turn its thinking off.
+  const listed = modelId ? credential.modelThinkingLevels?.[modelId] : undefined;
+  if (listed) return listed;
   const levels =
     (entry?.defaultCapabilities
       ? entry.defaultCapabilities.thinkingLevels
@@ -303,7 +308,13 @@ export function modelSettingsFields(
     level: DEFAULT_THINKING_LEVEL,
   },
 ): ModelSettingsFields {
-  const reasoning = settings.reasoning ?? (entry?.defaultCapabilities ?? entry)?.reasoning ?? false;
+  const reasoning =
+    settings.reasoning ??
+    (entry?.defaultCapabilities ?? entry)?.reasoning ??
+    // Levels without off are ones the model always thinks at.
+    (thinking.levels !== undefined &&
+      thinking.levels.length > 0 &&
+      !thinking.levels.includes("off"));
   const level = clampCatalogThinkingLevel(
     settings.thinkingLevel ?? thinking.level,
     thinking.levels,

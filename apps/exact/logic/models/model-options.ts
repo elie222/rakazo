@@ -47,7 +47,7 @@ async function read(store: Store, credentialId: string, modelId: string) {
   const credential = credentials.find((entry) => entry.id === credentialId);
   if (!credential || !modelId || !connectionServesModel(credential, catalog, modelId)) return null;
   const entry = catalogEntryFor(catalog, credential.provider, modelId);
-  const levels = modelSettingsThinkingLevels(credential, entry);
+  const levels = modelSettingsThinkingLevels(credential, entry, modelId);
   const own = credentialModelSettings(credential, modelId);
   const saved = modelSettingsFields(own, entry, {
     level: modelDefaultThinkingLevel(credential, modelId),

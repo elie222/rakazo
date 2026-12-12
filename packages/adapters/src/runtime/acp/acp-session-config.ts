@@ -1,9 +1,10 @@
 import type { ThinkingLevel } from "@rakazo/contracts";
 import { ThinkingLevelSchema } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { clampCatalogThinkingLevel, retry } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import type { AcpConnection } from "./acp-connection.js";
+import { AcpRequestError } from "./acp-connection.js";
 
 type Update = Record<string, unknown>;
 
@@ -19,19 +20,23 @@ class NoModelChoice extends Error {
 /**
  * Opens a session again, with backoff, while it comes without a model choice, and gives back the
  * last answer when every try lacks one. Antigravity answers so while its backend fails to load the
- * account, and a later session loads it again.
+ * account, and a later session loads it again. `close` ends each session given up on.
  */
 export async function openWithModelChoice(
   open: () => Promise<Update>,
   descriptor: Pick<AcpAgentDescriptor, "id">,
   signal: AbortSignal,
+  close?: (sessionId: string) => Promise<unknown>,
 ): Promise<Update> {
   try {
     return await retry(
       async () => {
         const opened = await open();
-        if (!modelChoice(opened)) throw new NoModelChoice(opened);
-        return opened;
+        if (modelChoice(opened)) return opened;
+        if (close && typeof opened.sessionId === "string") {
+          await bestEffort("Close a session that listed no models", close(opened.sessionId));
+        }
+        throw new NoModelChoice(opened);
       },
       {
         attempts: MODEL_CHOICE_TRIES,
@@ -51,9 +56,10 @@ export async function openWithModelChoice(
   }
 }
 
-export function modelChoice(opened: Update): Update | undefined {
-  const options = Array.isArray(opened.configOptions) ? (opened.configOptions as Update[]) : [];
-  return options.find((option) => option.category === "model" || option.id === "model");
+export function modelChoice(state: Update | undefined): Update | undefined {
+  return configOptions(state).find(
+    (option) => option.category === "model" || option.id === "model",
+  );
 }
 
 /**
@@ -69,7 +75,7 @@ export async function selectModel(
   step: <T>(work: Promise<T>) => Promise<T>,
 ): Promise<Update[]> {
   const options = configOptions(opened);
-  const choice = options.find((option) => option.category === "model" || option.id === "model");
+  const choice = modelChoice(opened);
   // Running on whatever the CLI defaults to would spend the plan on a model nobody chose.
   if (!choice) throw new Error(`${descriptor.label} offers no model choice for its sessions.`);
   if (choice.currentValue === modelId) return options;
@@ -86,9 +92,9 @@ export async function selectModel(
       value: modelId,
     }),
   );
-  // The answer holds every setting, including the levels the new model offers.
-  const next = configOptions(changed);
-  return next.length ? next : options;
+  // The answer holds every setting, including the levels the new model offers; the previous
+  // model's would not apply.
+  return configOptions(changed);
 }
 
 function configOptions(state: Update | undefined): Update[] {
@@ -96,8 +102,9 @@ function configOptions(state: Update | undefined): Update[] {
 }
 
 /**
- * Runs the session at the highest level its model offers up to the one asked for, else its
- * lowest. A model with no level choice, or a CLI that refuses the level, keeps its own.
+ * Runs the session at the level its model offers closest to the one asked for, as the pickers
+ * round it, else its lowest. A model with no level choice, or a CLI that refuses the level, keeps
+ * its own.
  */
 export async function selectThinkingLevel(
   agent: AcpConnection,
@@ -109,15 +116,21 @@ export async function selectThinkingLevel(
   const choice = options.find((option) => option.category === "thought_level");
   if (!level || !choice) return;
   const offered = new Set(flattenValues(choice.options));
-  const order = ThinkingLevelSchema.options;
-  const levels = order.filter((known) => offered.has(known));
-  const value =
-    levels.filter((known) => order.indexOf(known) <= order.indexOf(level)).at(-1) ?? levels[0];
+  const levels = ThinkingLevelSchema.options.filter((known) => offered.has(known));
+  const value = clampCatalogThinkingLevel(level, levels) ?? levels[0];
   if (!value || value === choice.currentValue) return;
-  await bestEffort(
-    "Set the agent CLI's thinking level",
-    step(agent.request("session/set_config_option", { sessionId, configId: choice.id, value })),
-  );
+  try {
+    await step(
+      agent.request("session/set_config_option", { sessionId, configId: choice.id, value }),
+    );
+  } catch (error) {
+    // Only a refusal leaves the turn running; a stopped turn or a lost CLI ends it.
+    if (!(error instanceof AcpRequestError)) throw error;
+    getLogger().warn("The agent CLI refused the thinking level", {
+      level: value,
+      error: error.message,
+    });
+  }
 }
 
 function flattenValues(options: unknown): string[] {

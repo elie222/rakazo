@@ -261,7 +261,10 @@ async function handle(message) {
       servers.set(params.sessionId, params.mcpServers[0]);
       return { configOptions: [modelOption("fake/large")] };
     case "session/set_config_option":
-      // The large model offers three thinking levels; the default offers none.
+      // The large model offers two thinking levels and refuses the higher one; the default offers none.
+      if (params.configId === "effort") {
+        throw Object.assign(new Error("Level not available"), { code: -32602 });
+      }
       return params.configId === "model" && params.value === "fake/large"
         ? {
             configOptions: [
@@ -269,8 +272,8 @@ async function handle(message) {
               {
                 id: "effort",
                 category: "thought_level",
-                currentValue: "high",
-                options: ["low", "medium", "high"].map((value) => ({ value })),
+                currentValue: "low",
+                options: ["low", "xhigh"].map((value) => ({ value })),
               },
             ],
           }

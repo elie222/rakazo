@@ -505,10 +505,12 @@ async function runAcpTurn(
     }
     if (known && !session) forgetSession(key);
     if (!session) {
+      const end = endSession;
       opened = await openWithModelChoice(
         () => step(agent.request<Update>("session/new", { cwd, mcpServers, ...sessionParams })),
         descriptor,
         signal,
+        end ? (id) => agent.request(end, { sessionId: id }) : undefined,
       );
       if (typeof opened.sessionId !== "string") {
         throw new Error(`${descriptor.label} did not start a session.`);

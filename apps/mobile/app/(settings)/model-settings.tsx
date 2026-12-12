@@ -159,7 +159,7 @@ function ModelSettingsForm(route: ModelRoute) {
 
   function settingsForm(shown: NonNullable<ModelRead>) {
     const { credential } = shown;
-    const thinkingLevels = modelSettingsThinkingLevels(credential, shown.entry);
+    const thinkingLevels = modelSettingsThinkingLevels(credential, shown.entry, modelId);
     const own = credentialModelSettings(credential, modelId);
     const saved = modelSettingsFields(own, shown.entry, {
       level: modelDefaultThinkingLevel(credential, modelId),
