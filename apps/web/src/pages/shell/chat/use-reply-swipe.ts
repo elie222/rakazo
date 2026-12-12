@@ -1,11 +1,14 @@
 import { canSwipeToReply, createReplySwipe, REPLY_OFFSET } from "@rakazo/chat-ui/reply-swipe";
 import type { ThreadMessage } from "@rakazo/contracts";
-import type { TouchEvent } from "react";
-import { useMemo } from "react";
+import type { RefObject, TouchEvent } from "react";
+import { useMemo, useRef } from "react";
+import { isPendingSendMessage } from "../../../lib/composer/pending-send";
+import { useEventListener } from "../../../lib/use-event-listener";
 
 function ownsTouch(target: EventTarget, frame: HTMLElement) {
   if (
     !(target instanceof Element) ||
+    !frame.contains(target) ||
     target.closest("button, a, input, textarea, select, [contenteditable]")
   )
     return true;
@@ -16,25 +19,53 @@ function ownsTouch(target: EventTarget, frame: HTMLElement) {
   return false;
 }
 
-export function useReplySwipe(onReply: (message: ThreadMessage) => void) {
+export function useReplySwipe(
+  scrollRef: RefObject<HTMLDivElement | null>,
+  onReply: (message: ThreadMessage) => void,
+) {
+  const active = useRef<{ frame: HTMLDivElement; travel: number } | null>(null);
   function showDistance(frame: HTMLDivElement, distance: number) {
-    frame.style.translate = distance ? `${distance}px` : "";
+    if (active.current?.frame !== frame) return;
+    frame.style.translate = distance
+      ? `${(distance * active.current.travel) / REPLY_OFFSET}px`
+      : "";
     frame.toggleAttribute("data-reply-ready", distance >= REPLY_OFFSET);
   }
   const swipe = useMemo(createReplySwipe, []);
+  function reset() {
+    swipe.cancel();
+    if (active.current) showDistance(active.current.frame, 0);
+    active.current = null;
+  }
+  // A second finger may land outside the bubble, even outside the transcript.
+  useEventListener(
+    document,
+    "touchstart",
+    (event) => {
+      if (event.touches.length > 1) reset();
+    },
+    true,
+  );
   return (message: ThreadMessage) => {
-    if (!canSwipeToReply(message)) return;
+    if (isPendingSendMessage(message) || !canSwipeToReply(message)) return;
     return {
       onTouchStart(event: TouchEvent<HTMLDivElement>) {
         const touch = event.touches[0];
         if (
+          event.touches.length !== 1 ||
           !touch ||
           ownsTouch(event.target, event.currentTarget) ||
           window.getSelection()?.isCollapsed === false
         ) {
-          swipe.cancel();
+          reset();
           return;
         }
+        const frame = event.currentTarget;
+        const edge = scrollRef.current?.getBoundingClientRect().right ?? window.innerWidth;
+        active.current = {
+          frame,
+          travel: Math.max(0, Math.min(REPLY_OFFSET, edge - frame.getBoundingClientRect().right)),
+        };
         swipe.start(touch, event.touches.length);
       },
       onTouchMove(event: TouchEvent<HTMLDivElement>) {
@@ -43,20 +74,17 @@ export function useReplySwipe(onReply: (message: ThreadMessage) => void) {
         const distance = touch ? swipe.move(touch) : 0;
         showDistance(event.currentTarget, distance);
       },
-      onTouchCancel(event: TouchEvent<HTMLDivElement>) {
-        swipe.cancel();
-        showDistance(event.currentTarget, 0);
-      },
+      onTouchCancel: reset,
       onTouchEnd(event: TouchEvent<HTMLDivElement>) {
-        showDistance(event.currentTarget, 0);
+        if (active.current?.frame !== event.currentTarget) return;
         const touch = event.changedTouches[0];
-        if (
+        const reply =
           touch &&
           swipe.end(touch) &&
           event.touches.length === 0 &&
-          window.getSelection()?.isCollapsed !== false
-        )
-          onReply(message);
+          window.getSelection()?.isCollapsed !== false;
+        reset();
+        if (reply) onReply(message);
       },
     };
   };

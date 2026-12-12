@@ -10,6 +10,7 @@ import { Transcript } from "./transcript";
 const messageRenders = vi.hoisted(() => new Map<string, number>());
 
 vi.mock("./message-view", async () => {
+  const { createPortal } = await import("react-dom");
   const { createElement, memo } = await import("react");
   return {
     MessageView: memo(function MessageView({
@@ -23,6 +24,8 @@ vi.mock("./message-view", async () => {
       return createElement("div", {
         "data-testid": `message-${message.id}`,
         "data-separate-answer": separateAnswers ? "linked" : undefined,
+        children:
+          message.id === "second" ? createPortal(<div data-testid="popup" />, document.body) : null,
       });
     }),
   };
@@ -238,7 +241,9 @@ it("animates a reaction that lands while the chat is open, not the ones already 
 it("replies to the swiped message on release and leaves controls alone", () => {
   const target = message("second", "Reply here");
   const reply = vi.fn();
-  act(() => root.render(<Host messages={[message("first", "Earlier"), target]} onReply={reply} />));
+  act(() =>
+    root.render(<Host messages={[message("pending:first", "Sending"), target]} onReply={reply} />),
+  );
   const bubble = container.querySelector('[data-testid="message-second"]')!;
   const button = document.createElement("button");
   bubble.append(button);
@@ -252,8 +257,20 @@ it("replies to the swiped message on release and leaves controls alone", () => {
       }),
     );
   }
-  touch(button, "touchstart", 100);
-  touch(button, "touchend", 170);
+  for (const node of [
+    button,
+    document.querySelector('[data-testid="popup"]')!,
+    container.querySelector('[data-testid="message-pending:first"]')!,
+  ]) {
+    touch(node, "touchstart", 100);
+    touch(node, "touchend", 170);
+  }
+  touch(bubble, "touchstart", 100);
+  touch(bubble, "touchmove", 170);
+  document.body.dispatchEvent(
+    new TouchEvent("touchstart", { bubbles: true, touches: [{}, {}] as Touch[] }),
+  );
+  touch(bubble, "touchend", 170);
   touch(bubble, "touchstart", 100);
   touch(bubble, "touchmove", 170);
   expect(reply).not.toHaveBeenCalled();

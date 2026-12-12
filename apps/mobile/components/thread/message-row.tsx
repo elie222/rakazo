@@ -592,6 +592,8 @@ export const MessageRow = memo(function MessageRow({
             colorScheme={colorScheme}
             onAction={onMenuAction}
             onLongPress={actionProps.onLongPress}
+            onSwipeStart={swipe.onSwipeStart}
+            onSwipeCancel={swipe.handlers?.onTouchCancel}
             onDoubleTap={inlineControls ? undefined : likeMessage}
           >
             {quotesOnly && message.replyQuotes ? (
@@ -627,7 +629,7 @@ export const MessageRow = memo(function MessageRow({
                   peerExchange={peerExchange}
                   onOpenPeerChat={actions.openPeerChat}
                   actionProps={actionProps}
-                  doubleTapSurface={Boolean(likeMessage)}
+                  doubleTapSurface={Boolean(likeMessage || swipe.onSwipeStart)}
                   onHelperToggle={actions.helperToggle}
                   userBubble={userBubble}
                 />

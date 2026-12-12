@@ -25,11 +25,13 @@ export function useReplySwipe(enabled: boolean, onReply: () => void) {
   return {
     style,
     armed: enabled && armed,
+    onSwipeStart: enabled
+      ? ({ nativeEvent }: GestureResponderEvent) => {
+          swipe.start(nativeEvent, nativeEvent.touches.length);
+        }
+      : undefined,
     handlers: enabled
       ? {
-          onTouchStart({ nativeEvent }: GestureResponderEvent) {
-            swipe.start(nativeEvent, nativeEvent.touches.length);
-          },
           onTouchMove({ nativeEvent }: GestureResponderEvent) {
             if (nativeEvent.touches.length !== 1) return reset();
             const distance = swipe.move(nativeEvent);

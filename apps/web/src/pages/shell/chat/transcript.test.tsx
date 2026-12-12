@@ -586,7 +586,7 @@ it("keeps following until Page preview input scrolls the transcript", () => {
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 1_860, behavior: "auto" });
 });
 
-it("lets a tap at a held reply near the end resume following", () => {
+it.each(["mouse", "touch"])("resumes following near the end after %s input", (input) => {
   const sent = history();
   render(baseProps(sent));
   render({ ...baseProps(sent), followRequest: 1 });
@@ -598,7 +598,10 @@ it("lets a tap at a held reply near the end resume following", () => {
 
   act(() => {
     transcript.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    if (input === "touch") {
+      transcript.dispatchEvent(new TouchEvent("touchstart", { bubbles: true }));
+      transcript.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
+    } else document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   });
   scrollTo.mockClear();
   size.content = 3_000;

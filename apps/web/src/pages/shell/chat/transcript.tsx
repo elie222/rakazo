@@ -187,7 +187,7 @@ export const Transcript = memo(function Transcript({
   rpc: ReturnType<typeof createSpaceRpc>;
 }) {
   const { t } = useLingui();
-  const replySwipe = useReplySwipe(onReply);
+  const replySwipe = useReplySwipe(scrollRef, onReply);
   const [atEnd, setAtEnd] = useState(true);
   const following = useRef(true);
   // The messages loaded when the reader last sent: following stops at the first reply row after them.
@@ -658,6 +658,8 @@ export const Transcript = memo(function Transcript({
             pauseFollowing(event.currentTarget.scrollTop);
           }}
           onTouchStart={(event) => pauseFollowing(event.currentTarget.scrollTop)}
+          onTouchEnd={followIfNearEnd}
+          onTouchCancel={followIfNearEnd}
           onScrollEnd={() => {
             previewWheelTop.current = null;
             followIfNearEnd();
