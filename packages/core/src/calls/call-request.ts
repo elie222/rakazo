@@ -1,11 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { isBackgroundRunTrigger } from "../runs/run-state.js";
 import { CALL_CLIENT_NONCE_PREFIX } from "./call-nonce.js";
-
-/** A webhook payload can come from a third party and must never initiate a ring. */
-export function canRingUserFromTrigger(trigger: string) {
-  return trigger !== "webhook" && !isBackgroundRunTrigger(trigger);
-}
 
 /** Server settings shared by the API and worker. Calls require an explicit opt-in. */
 export function phoneCallSettings(source: Record<string, string | undefined> = {}) {

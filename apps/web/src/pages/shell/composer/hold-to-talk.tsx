@@ -29,7 +29,7 @@ export function useHoldToTalk({
   transcribe?: boolean;
   hasDraft?: boolean;
   disabled?: boolean;
-  onText: (text: string, startedWithDraft: boolean) => void;
+  onText: (text: string, reviewRequired: boolean) => void;
 }) {
   const { t } = useLingui();
   const hint = hasDraft ? t`Hold to add to your draft` : t`Hold to talk, release to send`;
@@ -65,6 +65,8 @@ export function useHoldToTalk({
         setTranscribing(false);
         setLift(0);
         if (snapshot.error) showNotice(snapshot.error);
+        if (snapshot.permissionDenied && snapshot.transcript)
+          onTextRef.current(snapshot.transcript, true);
       }),
     [showNotice],
   );

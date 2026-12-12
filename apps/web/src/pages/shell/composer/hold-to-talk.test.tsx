@@ -149,6 +149,22 @@ describe("hold to talk", () => {
     expect(onText).toHaveBeenCalledWith("review this", true);
   });
 
+  it("puts interrupted words in an empty draft even after the user releases the mic", () => {
+    const mic = button("Hold to talk");
+    pointer(mic, "pointerdown");
+    act(() =>
+      emit({
+        status: "idle",
+        transcript: "unfinished words",
+        permissionDenied: true,
+        error: "Denied",
+      }),
+    );
+    pointer(mic, "pointerup");
+    expect(onText).toHaveBeenCalledExactlyOnceWith("unfinished words", true);
+    expect(dictation.submitHold).not.toHaveBeenCalled();
+  });
+
   it("discards a locked recording", () => {
     const mic = button("Hold to talk");
     pointer(mic, "pointerdown", 400);

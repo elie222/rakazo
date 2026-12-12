@@ -7,7 +7,6 @@ import {
 import {
   approvalCardExpires,
   BACKGROUND_HELPER_TRIGGER,
-  canRingUserFromTrigger,
   isBackgroundRunTrigger,
   isOwnerStartedRun,
   PERSON_RUN_TRIGGERS,
@@ -357,12 +356,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
       (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&
-      // Already on a call, or reached through a messaging channel that cannot ring.
-      ((options.phoneCallsEnabled &&
-        !options.groupId &&
-        !options.voiceCall &&
-        !options.messagingChannelRun &&
-        canRingUserFromTrigger(options.trigger)) ||
+      ((options.phoneCallsEnabled && ownChatRun && !options.voiceCall) ||
         tool.name !== "call_user") &&
       (options.placeCallsEnabled || tool.name !== "place_call") &&
       (options.readPhoneCallsEnabled || tool.name !== "read_phone_call") &&

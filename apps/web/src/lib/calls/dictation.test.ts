@@ -2247,6 +2247,20 @@ describe("Dictation web speech", () => {
     expect(dictation.recording).toBe(true);
   });
 
+  it("keeps interrupted hold speech for review without submitting it", async () => {
+    const dictation = new Dictation();
+    const onFinal = vi.fn();
+    await dictation.listen({ mode: "hold", onFinal });
+    said(instances[0], "unfinished words");
+    instances[0]?.onerror?.({ error: "not-allowed" });
+    expect(dictation.state).toMatchObject({
+      status: "idle",
+      permissionDenied: true,
+      transcript: "unfinished words",
+    });
+    expect(onFinal).not.toHaveBeenCalled();
+  });
+
   it("keeps a Web Speech permission error when no server fallback applies", async () => {
     const instances: Array<{
       onerror: ((event: { error?: string }) => void) | null;

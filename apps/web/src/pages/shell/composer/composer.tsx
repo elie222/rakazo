@@ -262,13 +262,13 @@ const ComposerBody = memo(function Composer({
     hasDraft,
     transcribe: dictationTranscribe,
     disabled: disabled || onCall || !phoneCallsEnabled,
-    onText: (text, startedWithDraft) => {
+    onText: (text, reviewRequired) => {
       // Dictation rides the typed-message path: the words land in the draft and
       // the normal send carries them, with its nonce, edit guards and recovery.
       // Words added to a draft, a skill or attachments wait for the user to review
       // and send; an armed reply or an open page is context and still sends.
       const reviewFirst =
-        startedWithDraft || compositionRef.current.text.trim().length > 0 || hasExtras;
+        reviewRequired || compositionRef.current.text.trim().length > 0 || hasExtras;
       if (!appendDictation(text)) return;
       queuedDictation.current = editRevision.current;
       if (reviewFirst) return;

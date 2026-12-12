@@ -5151,14 +5151,14 @@ describe("call_user availability", () => {
   const options = {
     graphicalToolsAllowed: false,
     groupId: null,
-    trigger: "user_message",
+    trigger: "user",
     semanticMemoryEnabled: false,
     messagingChannelRun: false,
     phoneCallsEnabled: true,
   };
   const offered = (patch = {}) =>
     selectBuiltinToolsForRun({ ...options, ...patch }).some((tool) => tool.name === "call_user");
-  it("requires the server flag and a private non-ticket turn", () => {
+  it("requires the server flag and a private owner-started turn", () => {
     expect(offered()).toBe(true);
     expect(offered({ phoneCallsEnabled: false })).toBe(false);
     expect(offered({ phoneCallsEnabled: undefined })).toBe(false);
@@ -5166,6 +5166,10 @@ describe("call_user availability", () => {
     expect(offered({ messagingChannelRun: true })).toBe(false);
     expect(offered({ trigger: "tickets" })).toBe(false);
     expect(offered({ trigger: "webhook" })).toBe(false);
+    expect(offered({ trigger: "bot_message" })).toBe(false);
+    expect(offered({ trigger: "routine" })).toBe(true);
+    expect(offered({ trigger: "follow_up", followUpFromUser: false })).toBe(false);
+    expect(offered({ trigger: "follow_up", followUpFromUser: true })).toBe(true);
     expect(offered({ voiceCall: true })).toBe(false);
   });
 });

@@ -460,15 +460,17 @@ export class Dictation {
 
   private permissionDenied() {
     const prefix = normalizedTranscript(this.snapshot.transcript);
+    const hold = this.mode === "hold";
     const onFinal = this.onFinal;
     this.endSession("cancel", {
       ...IDLE,
+      transcript: hold ? prefix : "",
       permissionDenied: true,
       error: desktopBridge()?.speech
         ? t`Allow Rakazo to use Speech Recognition and the microphone in System Settings.`
         : t`Allow microphone access in your device or browser settings.`,
     });
-    if (prefix) onFinal?.(prefix);
+    if (!hold && prefix) onFinal?.(prefix);
   }
 
   private async listenRecorder(
