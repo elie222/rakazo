@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import type { Deferred } from "../primitives/async.test-support.js";
+import { deferred, flush } from "../primitives/async.test-support.js";
 import {
   createMcpAppHost,
   MCP_APP_SHELL_HTML,
@@ -7,6 +9,7 @@ import {
   mcpAppDocument,
   mcpAppDomains,
   mcpAppMessageText,
+  mcpAppModelContext,
   mcpAppShellDocument,
 } from "./mcp-app.js";
 
@@ -190,6 +193,146 @@ describe("MCP app host", () => {
     },
   );
 
+  it("calls a tool on the app's server, saying whether a gesture covers the call", async () => {
+    const calls: Array<[string, Record<string, unknown>, boolean]> = [];
+    const callTool = async (name: string, args: Record<string, unknown>, gesture: boolean) => {
+      calls.push([name, args, gesture]);
+      if (name === "blocked") throw new Error("A Block rule stops this app's action.");
+      return { content: [{ type: "text", text: "Approved" }] };
+    };
+    let allow = false;
+    const sent: Array<Record<string, unknown>> = [];
+    const session = createMcpAppHost({
+      input: {},
+      result: { content: [] },
+      hostContext: {},
+      send: (message) => sent.push(message as Record<string, unknown>),
+      allowAction: () => allow,
+      openLink: () => {},
+      offerMessage: () => {},
+      onHeight: () => {},
+      callTool,
+    });
+    session.receive({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
+    expect(sent[0]).toMatchObject({ result: { hostCapabilities: { serverTools: {} } } });
+    session.receive({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "status" } });
+    session.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+
+    session.receive({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "status" } });
+    allow = true;
+    session.receive({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: 7 } });
+    const approve = { name: "approve", arguments: { token: "t" } };
+    session.receive({ jsonrpc: "2.0", id: 4, method: "tools/call", params: approve });
+    session.receive({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "blocked" } });
+    await flush();
+    expect(calls).toEqual([
+      ["status", {}, false],
+      ["approve", { token: "t" }, true],
+      ["blocked", {}, true],
+    ]);
+    const approved = { content: [{ type: "text", text: "Approved" }] };
+    expect(sent.filter((message) => "id" in message).slice(1)).toEqual([
+      { jsonrpc: "2.0", id: 6, error: { code: -32000, message: "Tool call before initialize" } },
+      { jsonrpc: "2.0", id: 3, error: { code: -32602, message: "Invalid tool call" } },
+      { jsonrpc: "2.0", id: 2, result: approved },
+      { jsonrpc: "2.0", id: 4, result: approved },
+      {
+        jsonrpc: "2.0",
+        id: 5,
+        error: { code: -32000, message: "A Block rule stops this app's action." },
+      },
+    ]);
+  });
+
+  it("answers no tool call once torn down after it started, for the frame may show another document", async () => {
+    const calls = [deferred<Record<string, unknown>>(), deferred<Record<string, unknown>>()];
+    const pending: Array<Deferred<Record<string, unknown>>> = [];
+    const sent: Array<Record<string, unknown>> = [];
+    const session = createMcpAppHost({
+      input: {},
+      result: { content: [] },
+      hostContext: {},
+      send: (message) => sent.push(message as Record<string, unknown>),
+      allowAction: () => true,
+      openLink: () => {},
+      offerMessage: () => {},
+      onHeight: () => {},
+      callTool: () => {
+        const next = calls.shift();
+        if (!next) throw new Error("unexpected call");
+        pending.push(next);
+        return next.promise;
+      },
+    });
+    // Torn down before the view starts, as React's strict mode does, it still answers.
+    session.teardown();
+    session.receive({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
+    session.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+    session.receive({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "approve" } });
+    pending[0]?.resolve({ content: [] });
+    await flush();
+    expect(sent.filter((message) => message.id === 2)).toHaveLength(1);
+
+    session.receive({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "approve" } });
+    session.teardown();
+    pending[1]?.resolve({ content: [] });
+    await flush();
+    expect(sent.filter((message) => message.id === 3)).toEqual([]);
+  });
+
+  it("limits the calls a view makes without a gesture", async () => {
+    const pending: Array<Deferred<Record<string, unknown>>> = [];
+    const gestures: boolean[] = [];
+    let allow = false;
+    const sent: Array<Record<string, unknown>> = [];
+    const session = createMcpAppHost({
+      input: {},
+      result: { content: [] },
+      hostContext: {},
+      send: (message) => sent.push(message as Record<string, unknown>),
+      allowAction: () => allow,
+      openLink: () => {},
+      offerMessage: () => {},
+      onHeight: () => {},
+      callTool: (_name, _args, gesture) => {
+        gestures.push(gesture);
+        const call = deferred<Record<string, unknown>>();
+        pending.push(call);
+        return call.promise;
+      },
+    });
+    session.receive({ jsonrpc: "2.0", id: 0, method: "ui/initialize", params: {} });
+    session.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+    sent.length = 0;
+    const status = (id: number) =>
+      session.receive({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "status" } });
+    const tooMany = (id: number) => ({
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32000, message: "Too many tool calls" },
+    });
+
+    status(1);
+    status(2);
+    status(3);
+    allow = true;
+    status(4);
+    expect(gestures).toEqual([false, false, true]);
+    expect(sent).toEqual([tooMany(3)]);
+
+    allow = false;
+    for (const call of pending) call.resolve({ content: [] });
+    await flush();
+    for (let id = 5; id < 13; id += 1) {
+      status(id);
+      for (const call of pending) call.resolve({ content: [] });
+      await flush();
+    }
+    status(13);
+    expect(gestures.filter((gesture) => !gesture)).toHaveLength(10);
+    expect(sent.at(-1)).toEqual(tooMany(13));
+  });
+
   it("opens a web link and offers a message only when a gesture vouches for it", () => {
     const allowed = host(true);
     allowed.session.receive({
@@ -278,6 +421,109 @@ describe("MCP app host", () => {
     session.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
     session.teardown();
     expect(sent.at(-1)).toMatchObject({ method: "ui/resource-teardown", params: {} });
+  });
+});
+
+describe("MCP app model context", () => {
+  function host(keep: (context: string) => Promise<void>) {
+    const sent: Array<Record<string, unknown>> = [];
+    const allowAction = vi.fn(() => false);
+    const updateModelContext = vi.fn(keep);
+    const session = createMcpAppHost({
+      input: {},
+      result: {},
+      hostContext: {},
+      send: (message) => sent.push(message as Record<string, unknown>),
+      allowAction,
+      openLink: vi.fn(),
+      offerMessage: vi.fn(),
+      updateModelContext,
+      onHeight: vi.fn(),
+    });
+    return { session, sent, allowAction, updateModelContext };
+  }
+  const update = (id: number, params: unknown) => ({
+    jsonrpc: "2.0",
+    id,
+    method: "ui/update-model-context",
+    params,
+  });
+
+  it("keeps what the view says without a gesture, says so at initialize and skips a repeat", async () => {
+    const { session, sent, allowAction, updateModelContext } = host(async () => undefined);
+    session.receive({ jsonrpc: "2.0", id: 0, method: "ui/initialize", params: {} });
+    expect(sent[0]).toMatchObject({
+      result: { hostCapabilities: { updateModelContext: { text: {}, structuredContent: {} } } },
+    });
+    const params = {
+      content: [{ type: "text", text: " Approved the job. " }],
+      structuredContent: { jobId: "job-7" },
+    };
+    session.receive(update(1, params));
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    session.receive(update(2, params));
+    expect(updateModelContext.mock.calls).toEqual([['Approved the job.\n{"jobId":"job-7"}']]);
+    expect(sent.slice(1)).toEqual([
+      { jsonrpc: "2.0", id: 1, result: {} },
+      { jsonrpc: "2.0", id: 2, result: {} },
+    ]);
+    expect(allowAction).not.toHaveBeenCalled();
+  });
+
+  it("refuses malformed or oversized context, and says when it could not be kept", async () => {
+    const { session, sent, updateModelContext } = host(async () => {
+      throw new Error("offline");
+    });
+    session.receive(update(1, { content: "not blocks" }));
+    session.receive(update(2, { content: [{ type: "text", text: "x".repeat(4_001) }] }));
+    session.receive(update(3, { structuredContent: ["not", "an", "object"] }));
+    expect(updateModelContext).not.toHaveBeenCalled();
+    session.receive(update(4, { content: [{ type: "text", text: "ok" }] }));
+    await vi.waitFor(() => expect(sent).toHaveLength(4));
+    expect(sent.map((message) => (message.error as { message?: string })?.message)).toEqual([
+      "Invalid content format",
+      "Invalid content format",
+      "Invalid content format",
+      "Context update denied",
+    ]);
+  });
+
+  it("saves one update at a time, and only the newest of those that waited", async () => {
+    const saves = [deferred(), deferred()];
+    const { session, sent, updateModelContext } = host(
+      () => saves[updateModelContext.mock.calls.length - 1]!.promise,
+    );
+    const text = (value: string) => ({ content: [{ type: "text", text: value }] });
+    session.receive(update(1, text("one")));
+    session.receive(update(2, text("two")));
+    session.receive(update(3, text("three")));
+    expect(updateModelContext.mock.calls).toEqual([["one"]]);
+    expect(sent).toEqual([{ jsonrpc: "2.0", id: 2, result: {} }]);
+    saves[0]!.resolve();
+    await vi.waitFor(() => expect(updateModelContext).toHaveBeenCalledTimes(2));
+    expect(updateModelContext.mock.calls[1]).toEqual(["three"]);
+    saves[1]!.resolve();
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent.map((message) => message.id)).toEqual([2, 1, 3]);
+  });
+
+  it("keeps a context saved after teardown but answers no one", async () => {
+    const save = deferred();
+    const { session, sent, updateModelContext } = host(() => save.promise);
+    session.receive({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
+    session.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+    sent.length = 0;
+    session.receive(update(2, { content: [{ type: "text", text: "Job job-7 started." }] }));
+    session.teardown();
+    save.resolve();
+    await flush();
+    expect(updateModelContext).toHaveBeenCalledWith("Job job-7 started.");
+    expect(sent.filter((message) => message.id === 2)).toEqual([]);
+  });
+
+  it("clears the context when the view sends nothing", () => {
+    expect(mcpAppModelContext({})).toBe("");
+    expect(mcpAppModelContext({ content: [{ type: "image", data: "abc" }] })).toBe("");
   });
 });
 

@@ -50,6 +50,7 @@ import {
 } from "../../devices/execution/device-invocations.js";
 import { retryConnectionCleanup } from "../../integrations/connection-cleanup.js";
 import type { ConnectorRegistry } from "../../integrations/connector-registry.js";
+import { recordAppCardCheck } from "../../mcp/mcp-app-follow-up.js";
 import { pollMediaVideo } from "../../media/media-video-poll.js";
 import {
   abandonRetainedConversation,
@@ -494,6 +495,9 @@ export function createBackgroundJobHandlers(deps: {
     }),
     "media.poll": spaceWork(mediaJob, async (payload) => {
       await pollMediaVideo(deps, payload);
+    }),
+    "app_card.check": spaceWork(run, async (payload) => {
+      await recordAppCardCheck(deps, payload);
     }),
     // A receipt belongs to a device's push token, not to a Space.
     "push.receipt": async (payload) => {

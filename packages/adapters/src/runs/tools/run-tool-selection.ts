@@ -18,6 +18,7 @@ import {
   connectCredentialProxyTool,
 } from "../../credential-proxy/credential-proxy.tool-definition.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { CHECK_BACK_LATER } from "../../mcp/mcp-app-follow-up.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { selectMemoryTools } from "../../memory/memory-tools.js";
 import {
@@ -244,6 +245,8 @@ export function selectBuiltinToolsForRun(options: {
   messagingChannelRun: boolean;
   /** Hanging up is only offered to a turn the caller spoke on a live call. */
   voiceCall?: boolean;
+  /** A turn an app card's action started (see isAppCardCheckRun): it may check back later. */
+  appCardCheck?: boolean;
   /** Built-in names this bot turned off. Unknown names are ignored. */
   disabledBuiltinTools?: readonly string[];
   fleetManagement?: boolean;
@@ -355,6 +358,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.userComputer || options.userComputerScreen || tool.name !== "user_computer_list") &&
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
+      (options.appCardCheck || tool.name !== CHECK_BACK_LATER) &&
       (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&
       // Already on a call, or reached through a messaging channel that cannot ring.
       ((options.phoneCallsEnabled &&

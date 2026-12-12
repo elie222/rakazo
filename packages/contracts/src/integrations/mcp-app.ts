@@ -15,6 +15,8 @@ export const MCP_APP_ARGUMENTS_MAX_BYTES = 64_000;
 /** How long the bot's turn waits for an app after its call returned. */
 export const MCP_APP_READ_TIMEOUT_MS = 10_000;
 export const MCP_APP_DOMAINS_MAX = 32;
+/** What an app card may tell the bot about itself (`ui/update-model-context`), as stored text. */
+export const MCP_APP_CONTEXT_MAX_LENGTH = 4_000;
 
 const Domains = z.array(z.string().max(256)).max(MCP_APP_DOMAINS_MAX);
 

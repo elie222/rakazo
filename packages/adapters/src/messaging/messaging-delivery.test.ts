@@ -26,6 +26,7 @@ import type { Prisma, PrismaClient } from "@rakazo/db";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
 import type { Adapter } from "chat";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { startAppCardFollowUp } from "../mcp/mcp-app-follow-up.js";
 import { SlackInstallProvider } from "../providers/messaging/slack/slack-install-provider.js";
 import { slackOutbound } from "../providers/messaging/slack/slack-messaging.js";
 import { telegramOutbound } from "../providers/messaging/telegram/telegram-messaging.js";
@@ -1519,6 +1520,97 @@ describe("deliverRun to a 1:1 chat", () => {
 
     expect(t.sendToThread).not.toHaveBeenCalled();
     expect(t.world.outbound.map((row) => row.status)).toEqual(["failed", "failed"]);
+  });
+});
+
+describe("app card follow-up delivery", () => {
+  it("posts what a card action's turn found in the Slack thread the card's request came from", async () => {
+    // The turn as a person's Approve in the card's web view records it.
+    const recorded: Array<Record<string, unknown>> = [];
+    const tx = {
+      $queryRaw: vi.fn(async () => []),
+      message: {
+        findFirst: vi.fn(async () => ({
+          id: "card",
+          botId: "bot-1",
+          runId: "parent",
+          blocks: [
+            {
+              kind: "app",
+              artifactId: "html",
+              server: "Clips",
+              tool: "quote_video",
+              toolArguments: {},
+              toolResult: {},
+            },
+          ],
+        })),
+      },
+      run: {
+        findFirst: vi.fn(async () => ({
+          id: "parent",
+          trigger: "messaging",
+          delegatedFromRunId: null,
+          sourceMessage: { id: "request" },
+        })),
+        findUnique: vi.fn(async () => null),
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          recorded.push(data);
+          return { id: "run-1" };
+        }),
+      },
+      task: { create: vi.fn(async () => ({ id: "task" })) },
+      spaceMember: { findUnique: vi.fn(async () => ({ id: "membership" })) },
+      bot: { findFirst: vi.fn(async () => ({ id: "bot-1" })) },
+      thread: { findUnique: vi.fn(async () => ({ group: null })) },
+    };
+    await startAppCardFollowUp(
+      {
+        prisma: { $transaction: async (work: (client: typeof tx) => unknown) => work(tx) },
+      } as never,
+      {
+        spaceId: "ws-1",
+        userId: "user-1",
+        threadId: "thread-1",
+        messageId: "card",
+        artifactId: "html",
+        actionId: "click-1",
+        tool: "approve_video",
+        readOnly: false,
+        result: { content: [{ type: "text", text: "Started job 7." }] },
+      },
+    );
+
+    const t = setup();
+    addRun(t.world, { replies: [text("result-message", "Your video is ready.")] });
+    Object.assign(t.world.runs[0]!, recorded[0], { status: "completed", sourceMessageId: null });
+    Object.assign(t.prisma.run, {
+      findFirst: vi.fn(async () => ({
+        id: "parent",
+        botId: "bot-1",
+        spaceId: "ws-1",
+        userId: "user-1",
+        trigger: "messaging",
+        threadId: "thread-1",
+        status: "completed",
+        thread: { externalConversationId: "conv-1" },
+        sourceMessage: { blocks: [{ kind: "text", text: "Make me a short video" }] },
+      })),
+    });
+    t.world.externalMessages.push({
+      id: "em-1",
+      runId: "parent",
+      kind: "direct",
+      status: "delivered",
+      replyThreadId: "1700.1",
+      externalConversation: { id: "conv-1", provider: "slack", conversationId: "slack:C1" },
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual(["Your video is ready."]);
+    expect(t.world.outbound.map((row) => row.threadId)).toEqual([
+      expect.stringContaining("1700.1"),
+    ]);
   });
 });
 

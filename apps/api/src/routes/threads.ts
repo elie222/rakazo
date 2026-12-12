@@ -5,11 +5,14 @@ import {
   finishNativeCalendar,
   nativeCalendarDeviceDigest,
   pendingNativeCalendar,
+  saveAppCardContext,
   settleCallRequest,
+  startAppCardFollowUp,
   wakeRun,
 } from "@rakazo/adapters";
 import type { Actor, CardAnswer } from "@rakazo/contracts";
 import { FIRST_BOT_SPAWN_KEY, sendHasContent } from "@rakazo/contracts";
+import type { ActionApprovalRule } from "@rakazo/core";
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
@@ -27,6 +30,7 @@ import {
   createThreadMessageInTransaction,
   IsolationError,
   isUniqueViolation,
+  listApprovalRules,
   loadMessageAuthor,
   lockSpaceGroup,
   storedMessageBlocks,
@@ -42,6 +46,7 @@ import {
   routineTestRunNonce,
   routineTestTarget,
 } from "../routines/routines.js";
+import { callAppTool } from "../threads/app-tool-call.js";
 import { exportChat } from "../threads/chat-export.js";
 import { assertShownThread } from "../threads/chat-moved.js";
 import { skipThreadImage } from "../threads/thread-images.js";
@@ -752,6 +757,16 @@ export function threadsRoutes(ctx: RouterContext) {
         assertShownThread(target, input.expectedThreadId);
         return answerCard(context.actor, target.threadId, input);
       }),
+      updateAppContext: authed.threads.updateAppContext.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        await saveAppCardContext(deps, context.actor, {
+          threadId: target.threadId,
+          messageId: input.messageId,
+          artifactId: input.artifactId,
+          context: input.context,
+        });
+        return { ok: true as const };
+      }),
       answerToolQuestion: authed.threads.answerToolQuestion.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         const committed = await answerToolQuestion(deps.prisma, {
@@ -766,6 +781,20 @@ export function threadsRoutes(ctx: RouterContext) {
         // The answer is saved: a missed signal only delays it to the waiting call's re-read.
         if (committed) await deps.events.notify(committed.threadId, committed.seq);
         return { ok: true as const };
+      }),
+      callAppTool: authed.threads.callAppTool.handler(async ({ context, input, signal }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        return callAppTool(
+          {
+            ...deps,
+            rules: async (viewer) =>
+              (await listApprovalRules(deps.prisma, viewer)) as ActionApprovalRule[],
+            followUp: (followUp) => startAppCardFollowUp(deps, followUp),
+          },
+          context.actor,
+          { ...input, threadId: target.threadId },
+          signal,
+        );
       }),
       markRead: authed.threads.markRead.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);

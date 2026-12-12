@@ -205,7 +205,9 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
         />
       );
     if (first.kind === "app")
-      return <McpAppCard key={`app-${index}`} block={first} target={target} />;
+      return (
+        <McpAppCard key={`app-${index}`} block={first} messageId={message.id} target={target} />
+      );
     return isSpecialMessageBlock(first) ? (
       <SpecialMessageCard
         key={first.kind === "subagent" ? first.agentId : `${first.kind}-${index}`}

@@ -3,6 +3,7 @@ import {
   expandSkillReferencesInPrompt,
   formatSkillRunPrompt,
   formatSkillsCatalogInstruction,
+  HELPER_RESULT_TRIGGER,
   promptInvokesSkill,
   redactSecrets,
   renderBotDirectory,
@@ -354,12 +355,17 @@ export async function buildTurnPrompt(
   );
   const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
   const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
-  const taskPrompt = expandSkillReferencesInPrompt(
-    [task.prompt, attachedFilesPrompt, missingImagesInstruction].filter(Boolean).join("\n\n"),
-    runAgentSkills,
-  );
+  const fullTaskPrompt = [task.prompt, attachedFilesPrompt, missingImagesInstruction]
+    .filter(Boolean)
+    .join("\n\n");
+  // A returned result is a helper's or an app's text, never a person asking for a skill.
+  const taskMayNameSkills = run.trigger !== HELPER_RESULT_TRIGGER;
+  const taskPrompt = taskMayNameSkills
+    ? expandSkillReferencesInPrompt(fullTaskPrompt, runAgentSkills)
+    : fullTaskPrompt;
   const invokedSkill = runSavedSkills.find(
     (skill) =>
+      taskMayNameSkills &&
       // Taught skills are the space's. Only a person's own message may pull in one someone
       // else taught; any other run, a routine included, follows only those its own person taught.
       ((ownerStartedRun && run.trigger !== "routine") || skill.userId === run.userId) &&

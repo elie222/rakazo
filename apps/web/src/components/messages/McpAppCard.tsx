@@ -17,6 +17,7 @@ import { offerComposerText } from "../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import { fetchArtifactBytes } from "../../lib/pages/artifact-open";
 import { useAppTheme, useMedia } from "../../lib/pages/pages";
+import { rpc } from "../../lib/query/rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { BuiCard } from "../ai/primitives";
 
@@ -34,11 +35,20 @@ async function fetchAppHtml(target: ArtifactTarget, artifactId: string): Promise
 /**
  * An MCP server's app for one tool call, drawn in the sandboxed shell at MCP_APP_VIEWER_PATH:
  * opaque origin, no app cookies or storage, and only the domains it declared that this host
- * allows. It gets the call's arguments and result and can ask for two things, each right after
- * the person clicked or typed in it: open a link (through the usual confirm), and put text in
- * the composer. It cannot call tools.
+ * allows. It gets the call's arguments and result. Right after the person clicked or typed in it,
+ * it can open a link (through the usual confirm) or put text in the composer. It can call a tool on
+ * its own server, which the server checks: one that changes things only after a click. It can also
+ * tell the bot about itself at any time, which the bot's follow-up of such a call reads.
  */
-export function McpAppCard({ block, target }: { block: AppBlock; target: ArtifactTarget }) {
+export function McpAppCard({
+  block,
+  messageId,
+  target,
+}: {
+  block: AppBlock;
+  messageId: string;
+  target: ArtifactTarget;
+}) {
   const { i18n } = useLingui();
   const theme = useAppTheme();
   const touch = useMedia("(pointer: coarse)");
@@ -86,6 +96,8 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
   openRef.current = open;
   const draftKey = useRef(composerDraftKey(target));
   draftKey.current = composerDraftKey(target);
+  const callTarget = useRef({ ...target, messageId, artifactId: block.artifactId });
+  callTarget.current = { ...target, messageId, artifactId: block.artifactId };
 
   // Drawn only near the screen: a long chat of apps should not run them all at once.
   useEffect(() => {
@@ -127,6 +139,13 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
       },
       openLink: (url) => openRef.current(url),
       offerMessage: (text) => offerComposerText(draftKey.current, text),
+      callTool: latest.current.serverId
+        ? (name, args, gesture) =>
+            rpc.threads.callAppTool({ ...callTarget.current, name, arguments: args, gesture })
+        : undefined,
+      updateModelContext: async (context) => {
+        await rpc.threads.updateAppContext({ ...callTarget.current, context });
+      },
       // An app with nothing to show asks for no height: its card folds away but keeps running, in
       // case the app grows again.
       onHeight: (next) => {

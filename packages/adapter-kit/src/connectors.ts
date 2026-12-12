@@ -98,6 +98,8 @@ export interface ConnectorApp {
   html: string;
   csp: { connectDomains?: string[]; resourceDomains?: string[] };
   prefersBorder?: boolean;
+  /** The MCP server the app may call tools on, when this host can make those calls. */
+  serverId?: string;
 }
 
 export type ConnectorEvent =

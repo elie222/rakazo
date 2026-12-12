@@ -4,6 +4,10 @@ import { IncomingBotCallSchema } from "../bots/bot.js";
 import { LOGIN_FIELD_LIMIT, LoginFieldInput } from "../bots/bot-secrets.js";
 import { Id } from "../ids.js";
 import {
+  MCP_APP_ARGUMENTS_MAX_BYTES,
+  MCP_APP_CONTEXT_MAX_LENGTH,
+} from "../integrations/mcp-app.js";
+import {
   TOOL_QUESTION_FIELDS_MAX,
   ToolQuestionValueSchema,
 } from "../integrations/tool-question.js";
@@ -227,6 +231,19 @@ export const threadsRpc = {
           .refine(answersOrDismisses, ANSWERS_OR_DISMISSES),
       )
       .output(z.object({ ok: z.literal(true) })),
+    /**
+     * What an app card last told the bot about itself (MCP Apps `ui/update-model-context`); empty
+     * clears it. Only the run's own user's card may.
+     */
+    updateAppContext: oc
+      .input(
+        threadTarget.safeExtend({
+          messageId: Id,
+          artifactId: Id,
+          context: z.string().max(MCP_APP_CONTEXT_MAX_LENGTH),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
     /** Answers a tool's question card while its call waits; only the run's own user may. */
     answerToolQuestion: oc
       .input(
@@ -240,6 +257,30 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
+    /**
+     * A tool call an app card made on its own server (MCP Apps `tools/call`) right after the person
+     * used the card. Only the run's own user may; answers the tool's result, as the card reads it.
+     */
+    callAppTool: oc
+      .input(
+        threadTarget.safeExtend({
+          messageId: Id,
+          /** The card making the call, as its block names its document. */
+          artifactId: Id,
+          name: z.string().min(1).max(200),
+          arguments: z
+            .record(z.string(), z.unknown())
+            .refine(
+              (args) =>
+                new TextEncoder().encode(JSON.stringify(args)).length <=
+                MCP_APP_ARGUMENTS_MAX_BYTES,
+              "The tool's arguments are too large",
+            ),
+          /** Whether a fresh click or tap in the card covers the call. */
+          gesture: z.boolean(),
+        }),
+      )
+      .output(z.record(z.string(), z.unknown())),
     /** `unreadAfterSeq`: the seq read up to before this call, null when nothing was unread. */
     markRead: oc
       .input(
