@@ -13,6 +13,7 @@ import {
   connectionToolActionLabel,
   instructionUpdateDiff,
   messagingProviderName,
+  parseSkillMd,
   redactSecrets,
   SITE_SENDING_TOOLS,
   sanitizeMessagingLabel,
@@ -657,14 +658,30 @@ function skillManageCardLines(
     const target = filePath ? `${name} file ${quoted(filePath)}` : name;
     // The whole category, as it will be saved; validation caps it at 80 characters.
     const category = typeof op.category === "string" ? quoted(op.category.trim()) : "";
+    // A rename also rewrites the routines that mention the skill, so the action line says so.
+    const parsed =
+      action === "patch" && typeof op.content === "string" ? parseSkillMd(op.content) : undefined;
+    const newName =
+      parsed && !("error" in parsed) && typeof parsed.frontmatter.name === "string"
+        ? parsed.frontmatter.name.trim()
+        : "";
+    const renames =
+      newName && newName !== (typeof op.name === "string" ? op.name.trim() : "")
+        ? `, rename to ${quoted(newName)}`
+        : action === "patch" &&
+            !filePath &&
+            typeof op.new_string === "string" &&
+            /^\s*name\s*:/m.test(op.new_string)
+          ? " (may rename the skill)"
+          : "";
     const scope =
       action === "create" && category
         ? ` (category: ${category})`
         : action === "patch" && typeof op.content === "string"
-          ? " (replace the whole SKILL.md)"
+          ? ` (replace the whole SKILL.md${renames})`
           : action === "patch" && op.replace_all === true && typeof op.old_string === "string"
-            ? " (replace all matches)"
-            : "";
+            ? ` (replace all matches)${renames}`
+            : renames;
     actions.push(`${readableToolName(action)} ${target}${scope}`.replace(/[\r\n]+/g, " "));
     // Only the fields this action saves; the save ignores the rest.
     const content =

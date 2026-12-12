@@ -51,7 +51,13 @@ export async function skillsListFromTool(
     skills,
     ...(next < matched.length
       ? {
-          hint: skillListPageHint(start, next, matched.length, category?.trim() || undefined),
+          hint: skillListPageHint(
+            start,
+            next,
+            matched.length,
+            // As matched, so a filter padded with whitespace cannot crowd the hint out.
+            category?.replace(/\s+/g, " ").trim() || undefined,
+          ),
         }
       : {}),
   };
