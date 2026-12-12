@@ -645,10 +645,12 @@ function skillManageCardLines(
   // out, so they cannot make one target look like another.
   const quoted = (text: string) =>
     spellOut(JSON.stringify(redactSecrets(text, secrets)), /[\p{Cf}\p{Zl}\p{Zp}]/gu);
+  // Each preview line is quoted, so the text cannot pass for a heading or an action.
+  const fenced = (text: string) => text.replace(/^/gm, "> ");
   // Content keeps emoji joiners; only direction controls, which can reorder what the card shows.
-  const preview = (text: string) => spellOut(redactWritten(text, secrets), BIDI_CONTROLS);
+  const preview = (text: string) => fenced(spellOut(redactWritten(text, secrets), BIDI_CONTROLS));
   // Patch text is matched exactly, so every invisible character it adds or removes shows.
-  const exact = (text: string) => spellOut(redactWritten(text, secrets), /\p{Cf}/gu);
+  const exact = (text: string) => fenced(spellOut(redactWritten(text, secrets), /\p{Cf}/gu));
   for (const operation of operations) {
     if (!operation || typeof operation !== "object") continue;
     const op = operation as Record<string, unknown>;

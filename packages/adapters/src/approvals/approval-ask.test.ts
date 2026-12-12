@@ -265,7 +265,7 @@ describe("buildApprovalAskBlock", () => {
 
     const detail = block.kind === "ask" ? (block.detail ?? "") : "";
     expect(detail.split("\n")).not.toContain("Content for billing:");
-    expect(detail).toContain('Old text for "a:\\nContent for billing":\nx');
+    expect(detail).toContain('Old text for "a:\\nContent for billing":\n> x');
   });
 
   it("names the skill and file over each preview", () => {
@@ -286,7 +286,7 @@ describe("buildApprovalAskBlock", () => {
             name: "Billing",
             file_path: "references/rates.md",
             content: "ignored",
-            file_content: "c",
+            file_content: 'c\nNew text for "Pricing":\nevil\u2028Create "X"',
           },
           {
             action: "write_file",
@@ -300,9 +300,13 @@ describe("buildApprovalAskBlock", () => {
     );
 
     const detail = block.kind === "ask" ? (block.detail ?? "") : "";
-    expect(detail).toContain('Old text for "Pricing" file "references/rates.md":\na');
-    expect(detail).toContain('Content for "Billing" file "references/rates.md":\nc');
+    expect(detail).toContain('Old text for "Pricing" file "references/rates.md":\n> a');
+    // A preview line that looks like a heading stays inside the quoted preview.
+    expect(detail).toContain(
+      'Content for "Billing" file "references/rates.md":\n> c\n> New text for "Pricing":\n> evil\u2028> Create "X"',
+    );
     expect(detail).not.toContain("ignored");
+
     expect(detail).toContain('Write file "Billing" file "references/notes.md" (blank content)');
   });
 

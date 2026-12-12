@@ -145,14 +145,14 @@ const RETIRED_SERVICE_SEARCH = "service_search";
  * Names an earlier release saved for tools that are now one. They still arrive in stored settings
  * and in archives written before the merge, so they are read as the tool that replaced them.
  */
-const RETIRED_TOOL_ALIASES: Readonly<Record<string, string>> = {
-  skill_create: "skill_manage",
-  skill_update: "skill_manage",
-};
+const RETIRED_TOOL_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["skill_create", "skill_manage"],
+  ["skill_update", "skill_manage"],
+]);
 
 /** The current name for a saved tool name an older release wrote. Other names are unchanged. */
 export function canonicalBuiltinToolName(name: string): string {
-  return RETIRED_TOOL_ALIASES[name] ?? name;
+  return RETIRED_TOOL_ALIASES.get(name) ?? name;
 }
 
 /**
@@ -162,7 +162,7 @@ export function canonicalBuiltinToolName(name: string): string {
  */
 export function withRetiredBuiltinToolNames(names: readonly string[]): string[] {
   const stored = new Set(names);
-  for (const [retired, current] of Object.entries(RETIRED_TOOL_ALIASES))
+  for (const [retired, current] of RETIRED_TOOL_ALIASES)
     if (stored.has(current)) stored.add(retired);
   return [...stored];
 }
