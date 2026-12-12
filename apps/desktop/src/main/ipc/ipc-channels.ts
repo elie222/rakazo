@@ -86,6 +86,7 @@ type Desktop = { [Key in keyof RakazoDesktop]-?: NonNullable<RakazoDesktop[Key]>
 export const ipcChannels = {
   "desktop.appIcon.get": appPageLive<Desktop["appIcon"]["get"]>(),
   "desktop.appIcon.set": appPage<Desktop["appIcon"]["set"]>(false),
+  "desktop.appearance.set": appPage<Desktop["appearance"]["set"]>(undefined),
   "desktop.badge.set": appPage<Desktop["badge"]["set"]>(false),
   "desktop.bots.quitAndStop": appPage<Desktop["bots"]["quitAndStop"]>(undefined),
   "desktop.bots.quitAndStopAvailable": appPage<Desktop["bots"]["quitAndStopAvailable"]>(false),

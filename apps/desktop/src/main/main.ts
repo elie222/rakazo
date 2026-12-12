@@ -127,15 +127,19 @@ import { verifyDownloadedLinuxUpdate } from "./updates/linux-update-signature.js
 import { applicationMenuInstaller, followUpdateState, installUpdate } from "./windows/app-menu.js";
 import { createAppOpener } from "./windows/app-opener.js";
 import {
+  abandonAppAppearance,
+  commitAppAppearance,
   createWindow,
   installBundledRenderer,
   markOnce,
   PROBE_TIMEOUT_MS,
+  pendingAppAppearanceSave,
   probeDocument,
   remoteServerOrigin,
   resolveSessionForTarget,
   ServerUnavailable,
   sessionLoading,
+  startAppAppearance,
   startAppIcon,
 } from "./windows/app-window.js";
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
@@ -322,13 +326,6 @@ async function probeManagedStack(
     return null;
   }
 }
-/**
- * Failures raised here carry their translated detail; any other is a network error. Their
- * messages stay English for error reports.
- */
-function openFailureDetail(error: unknown): string {
-  return errorDetail(error) ?? probeFailureMessage(error);
-}
 function activateDesktopMonitoring(url: string | undefined, targetSession?: Session) {
   if (monitoringTargetUrl === url && monitoringSession === targetSession) return;
   stopMonitoringSession?.();
@@ -418,15 +415,10 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
     // On launch the window stays up: the web app shows its own loading, reconnecting or error
     // screen and recovers from it. Switching to a server that is not ready keeps the previous one.
     const state = await created.loaded;
-    if (switching && state === "pending") {
+    if (switching && (state === "pending" || state === "failed")) {
+      const reason = "The server page did not become ready.";
       throw withDetail(
-        new ServerUnavailable("The server page did not become ready."),
-        t("The server page did not become ready."),
-      );
-    }
-    if (switching && state === "failed") {
-      throw withDetail(
-        new Error("The server page did not become ready."),
+        state === "pending" ? new ServerUnavailable(reason) : new Error(reason),
         t("The server page did not become ready."),
       );
     }
@@ -447,13 +439,18 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
       desktop.mainWindow = previous;
       restoreLocalSignup(previous);
     }
+    abandonAppAppearance(
+      previous !== null && !previous.isDestroyed() ? previous.webContents : null,
+    );
     // Closing the window while it loads is the user leaving, not a failure to explain.
     if (closed) return false;
     // Show the setup window BEFORE destroying the failed one: on Windows/Linux,
     // destroying the last window fires "window-all-closed" -> app.quit() before
     // showSetupWindow() runs, so the app silently exits instead of showing this error.
     showSetupWindow(
-      t("Could not open that server. {detail}", { detail: openFailureDetail(error) }),
+      t("Could not open that server. {detail}", {
+        detail: errorDetail(error) ?? probeFailureMessage(error),
+      }),
     );
     if (win !== null && !win.isDestroyed()) win.destroy();
     return false;
@@ -472,6 +469,7 @@ function syncHostComputerAccess() {
 /** Drop the previous app window after the new server is opened and persisted. */
 function commitPendingAppSwitch() {
   syncHostComputerAccess();
+  void commitAppAppearance();
   const previous = desktop.replacedAppWindow;
   desktop.replacedAppWindow = null;
   if (previous !== null && !previous.isDestroyed() && previous !== desktop.mainWindow)
@@ -497,6 +495,7 @@ function abandonPendingAppSwitch(
     desktop.currentTargetUrl = previousUrl;
     activateDesktopMonitoring(previousUrl ?? undefined, previous.webContents.session);
     syncHostComputerAccess();
+    abandonAppAppearance(previous.webContents);
     // If setup was already closed (e.g. during a slow write), make the restored
     // session visible — otherwise macOS can be left with no shown window.
     if (desktop.setupWindow === null || desktop.setupWindow.isDestroyed()) {
@@ -532,6 +531,7 @@ async function recoverFromCrashedSave(
     if (desktop.mainWindow !== null && !desktop.mainWindow.isDestroyed())
       desktop.mainWindow.destroy();
     desktop.mainWindow = null;
+    abandonAppAppearance(null);
     desktop.currentSetup = previousSetup;
     configureHeaderSession(undefined);
     desktop.currentTargetUrl = previousUrl;
@@ -585,6 +585,7 @@ app.whenReady().then(async () => {
     await readUiLocale(userDataDir),
     app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
   );
+  await startAppAppearance(userDataDir);
   desktop.desktopUpdater = new DesktopUpdateController(
     updaterEnvironment,
     // Loaded only when a packaged build actually checks for updates.
@@ -966,6 +967,7 @@ app.on("before-quit", (event) => {
   desktop.quitting = true;
   // A stop from a server switch must settle before the updater can take over the quit.
   const waiting =
+    pendingAppAppearanceSave() ??
     leftBehindStopSettled() ??
     desktop.desktopUpdater?.installBeforeQuit() ??
     (desktop.localStack instanceof NativeStackController

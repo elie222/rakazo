@@ -58,6 +58,7 @@ describe("desktop preload bridge", () => {
     expect(bridge.platform).toBe("linux");
     expect(Object.keys(bridge).sort()).toEqual([
       "appIcon",
+      "appearance",
       "badge",
       "bots",
       "clipboard",
@@ -89,6 +90,8 @@ describe("desktop preload bridge", () => {
     await bridge.appIcon!.get();
     await bridge.appIcon!.set("cap");
     expect(invoke).toHaveBeenCalledWith("desktop.appIcon.set", "cap");
+    await bridge.appearance!.set("dark");
+    expect(invoke).toHaveBeenCalledWith("desktop.appearance.set", "dark");
 
     expect(Object.keys(bridge.badge!)).toEqual(["set"]);
     await bridge.badge!.set(7);
@@ -126,6 +129,7 @@ describe("desktop preload bridge", () => {
     expect(invoke.mock.calls.map(([channel]) => channel)).toEqual([
       "desktop.appIcon.get",
       "desktop.appIcon.set",
+      "desktop.appearance.set",
       "desktop.badge.set",
       "desktop.clipboard.write",
       "desktop.device.state",
