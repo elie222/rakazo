@@ -8,6 +8,8 @@ import { MCP_OAUTH_CHANNEL } from "./mcp-oauth-channel";
 export { MCP_OAUTH_CHANNEL } from "./mcp-oauth-channel";
 
 const MCP_OAUTH_TIMEOUT_MS = 2 * 60 * 1000;
+/** Re-enable retry in the UI if a system-browser sign-in has not returned quickly. */
+const SYSTEM_BROWSER_SLOW_MS = 5_000;
 /** The main process closes a captured popup just before its message reaches us. */
 const CAPTURE_GRACE_MS = 500;
 
@@ -49,6 +51,7 @@ export async function connectMcpOauth(
   /** The Space the sign-in is for; unset follows the selected one. */
   spaceId?: string | null,
   card?: { botId: string; threadId: string; messageId: string },
+  options?: { signal?: AbortSignal; onSlow?: () => void },
 ): Promise<McpOauthResult> {
   const client = spaceId === undefined ? rpc : createSpaceRpc(spaceId);
   const started = await client.mcp.oauth.begin({
@@ -59,7 +62,7 @@ export async function connectMcpOauth(
     capturesLoopback: capturesLoopback(),
   });
   if (started.status !== "authorization_required") return started.status;
-  return await signIn(serverId, started, client, spaceId);
+  return await signIn(serverId, started, client, spaceId, options);
 }
 
 /** Adds a remote MCP server by URL, or reuses the one already added, and signs in to it. The
@@ -69,8 +72,10 @@ export async function connectMcpEndpoint(input: {
   endpoint: string;
   botId?: string;
   spaceId?: string | null;
+  signal?: AbortSignal;
+  onSlow?: () => void;
 }): Promise<McpOauthResult> {
-  const { spaceId, ...rest } = input;
+  const { spaceId, signal, onSlow, ...rest } = input;
   const client = spaceId === undefined ? rpc : createSpaceRpc(spaceId);
   const { server, signIn: started } = await client.mcp.servers.connect({
     ...rest,
@@ -79,7 +84,7 @@ export async function connectMcpEndpoint(input: {
     capturesLoopback: capturesLoopback(),
   });
   if (started.status !== "authorization_required") return started.status;
-  return await signIn(server.id, started, client, spaceId ?? selectedSpaceId());
+  return await signIn(server.id, started, client, spaceId ?? selectedSpaceId(), { signal, onSlow });
 }
 
 async function signIn(
@@ -87,6 +92,7 @@ async function signIn(
   started: { sessionId: string; authorizationUrl: string },
   client: RpcClient = rpc,
   spaceId: string | null = selectedSpaceId(),
+  options?: { signal?: AbortSignal; onSlow?: () => void },
 ): Promise<McpOauthResult> {
   const browser = desktopBridge()?.mcpBrowser;
   if (browser?.open) {
@@ -95,6 +101,7 @@ async function signIn(
       serverId,
       started,
       client,
+      options,
     );
   }
   return await signInInPopup(serverId, started, client, spaceId);
@@ -111,21 +118,32 @@ async function signInInSystemBrowser(
   serverId: string,
   started: { sessionId: string; authorizationUrl: string },
   client: RpcClient,
+  options?: { signal?: AbortSignal; onSlow?: () => void },
 ): Promise<McpOauthResult> {
+  if (options?.signal?.aborted) return "cancelled";
   return await new Promise<McpOauthResult>((resolve, reject) => {
     const channel = new BroadcastChannel(MCP_OAUTH_CHANNEL);
     let settled = false;
     let captured = false;
+    const onAbort = () => finish("cancelled");
     const finish = (result: McpOauthResult | Error) => {
       if (settled) return;
       settled = true;
       window.clearTimeout(timeoutTimer);
+      window.clearTimeout(slowTimer);
+      options?.signal?.removeEventListener("abort", onAbort);
       channel.close();
       releaseCallback();
       if (!captured) void browser.cancel?.(started.sessionId);
       if (result instanceof Error) reject(result);
       else resolve(result);
     };
+    options?.signal?.addEventListener("abort", onAbort, { once: true });
+    const slowTimer = options?.onSlow
+      ? window.setTimeout(() => {
+          if (!settled && !captured) options.onSlow?.();
+        }, SYSTEM_BROWSER_SLOW_MS)
+      : 0;
     const timeoutTimer = window.setTimeout(() => {
       finish("cancelled");
     }, MCP_OAUTH_TIMEOUT_MS);
@@ -134,6 +152,7 @@ async function signInInSystemBrowser(
       if (captured) return;
       captured = true;
       window.clearTimeout(timeoutTimer);
+      window.clearTimeout(slowTimer);
       if (callback.code === null) return finish("cancelled");
       void client.mcp.oauth
         .complete({ sessionId: started.sessionId, code: callback.code, state: started.sessionId })
