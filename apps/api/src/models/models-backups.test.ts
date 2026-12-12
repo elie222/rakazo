@@ -596,18 +596,24 @@ describe("role-based model settings API", () => {
       );
       vi.mocked(deps.secrets.load).mockRejectedValue(new SecretStoreUnavailableError());
       for (const procedure of ["models/role", "models/setRole"]) {
+        warn.mockClear();
         const { response } = await call(procedure, {
           role: "approval",
           ...(procedure === "models/setRole" ? { primary: null, backups: [] } : {}),
         });
         expect(response.status).toBe(200);
         expect((await response.json()).json.deploymentPrimary).toBeNull();
+        expect(warn).toHaveBeenCalledTimes(2);
+        expect(warn).toHaveBeenCalledWith("model.credential.read", {
+          "model.record_id": "secret-one",
+          "model.read_purpose": "selection",
+          "model.read_success": false,
+        });
+        expect(warn).toHaveBeenCalledWith("best effort failed: read approval model default", {
+          error: expect.any(SecretStoreUnavailableError),
+        });
       }
       expect(roles().filter((row) => row.role === "approval")).toEqual([]);
-      expect(warn).toHaveBeenCalledTimes(2);
-      expect(warn).toHaveBeenCalledWith("best effort failed: read approval model default", {
-        error: expect.any(SecretStoreUnavailableError),
-      });
     });
   });
 
