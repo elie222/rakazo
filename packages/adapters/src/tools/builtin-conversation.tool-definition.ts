@@ -322,7 +322,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "add_mcp_server",
     description:
-      "Connect a remote MCP tool server to this Space when the user asks you to add one and provides the details (URL, optional token/headers). The server is created immediately and an approval card appears in the chat; its tools reach you once the user approves it there. Do not invent endpoints; only use details the user provided. Local (stdio) servers can only be added by an admin in Settings.",
+      "Connect a remote MCP tool server to this Space when the user asks you to add one and provides the details (URL, optional token/headers) or find_tool returned an official server. The server is created immediately and an approval card appears in the chat; its tools reach you once the user approves it there. Do not invent endpoints; only use details the user provided or find_tool returned. Local (stdio) servers can only be added by an admin in Settings.",
     inputSchema: {
       type: "object",
       properties: {

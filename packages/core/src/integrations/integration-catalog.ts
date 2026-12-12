@@ -58,20 +58,43 @@ export type CatalogMcpServer = {
   auth: IntegrationCatalogSurface["auth"];
 };
 
+function stripTrailingDots(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 46) end--;
+  return end === value.length ? value : value.slice(0, end);
+}
+
+/** True when `source` is hosted on `domain` or one of its subdomains, so the app author controls it. */
+export function isFirstPartyCatalogHost(source: string, domain: string): boolean {
+  const normalizedDomain = stripTrailingDots(domain.trim().toLowerCase());
+  if (!normalizedDomain.includes(".")) return false;
+  let hostname: string;
+  try {
+    const url = new URL(source);
+    if (url.protocol !== "https:") return false;
+    hostname = stripTrailingDots(url.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+  return hostname === normalizedDomain || hostname.endsWith(`.${normalizedDomain}`);
+}
+
 export function catalogMcpServers(
   results: readonly IntegrationCatalogResult[],
   {
     signInOnly = false,
     excludedNames = [],
-  }: { signInOnly?: boolean; excludedNames?: readonly string[] } = {},
+    firstPartyOnly = false,
+  }: { signInOnly?: boolean; excludedNames?: readonly string[]; firstPartyOnly?: boolean } = {},
 ): CatalogMcpServer[] {
   const excluded = new Set(excludedNames.map((name) => name.toLowerCase()));
   const servers = new Map<string, CatalogMcpServer>();
-  for (const { name, surfaces } of results) {
+  for (const { domain, name, surfaces } of results) {
     if (excluded.has(name.toLowerCase())) continue;
     for (const { kind, source, auth } of surfaces) {
       if (kind !== "mcp" || !source?.startsWith("https://")) continue;
       if (!McpRemoteEndpointSchema.safeParse(source).success || servers.has(source)) continue;
+      if (firstPartyOnly && !isFirstPartyCatalogHost(source, domain)) continue;
       if (signInOnly && (auth?.type === "bearer" || auth?.type === "header")) continue;
       if (auth?.type === "header" && !auth.headerName) continue;
       servers.set(source, { name, source, auth });
@@ -117,6 +140,9 @@ export function addedMcpEndpoints(
     ...servers.map(({ endpoint }) => endpoint).filter((endpoint) => endpoint !== null),
   ]);
 }
+
+/** Debounce before auto-searching the public MCP directory when local catalogs have no match. */
+export const PUBLIC_MCP_SEARCH_DEBOUNCE_MS = 300;
 
 export function publicMcpCatalogQuery(value: string, requestedQuery: string | null) {
   const query = value.trim();
