@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Security
 
 - **Self-host:** Node.js is updated to 24.24.0 for the December 2026 security release, and the supported minimum is raised to the patched 24.x and 26.x lines.
-- **Self-host:** `CREDENTIAL_PROXY_BASE_URL` must be HTTPS or a local address unless `CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP=true` is set. See [credential proxy](docs/self-host-credential-proxy.md).
+- **Self-host:** `CREDENTIAL_PROXY_BASE_URL` must be HTTPS or a loopback address (this machine) unless `CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP=true` is set. See [credential proxy](docs/self-host-credential-proxy.md).
 - Links drawn inside charts and product cards pass the same web address check as ordinary Markdown links.
 - Plugin submissions refuse MCP server URLs that carry credentials in the query string.
 - `RAKAZO_NAV_LINKS` paths refuse percent-encoded double slashes and backslashes.
