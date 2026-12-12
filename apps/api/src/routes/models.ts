@@ -6,6 +6,7 @@ import {
 } from "@rakazo/adapter-kit";
 import type { CatalogReads, PiOAuthPersist } from "@rakazo/adapters";
 import {
+  assertInboundMainModel,
   assertModelProviderAllowed,
   assertPersonalCliAvailable,
   compatibleEndpointPreset,
@@ -235,6 +236,7 @@ export function modelsRoutes(ctx: RouterContext) {
           },
           role,
           { primary, backups },
+          (tx, target, choice) => assertInboundMainModel(tx, target, choice, true),
         );
         // The save may have replaced this Space's organization model.
         if (role === "main" && primary !== undefined)
@@ -837,14 +839,15 @@ export function modelsRoutes(ctx: RouterContext) {
                 }
                 thinkingLevel = clampCatalogThinkingLevel(thinkingLevel, thinking.allowed);
               }
-              await writeModelRole(tx, await modelRoleTarget(tx, context.actor), "main", {
-                primary: {
-                  provider: input.provider,
-                  modelId,
-                  thinkingLevel: thinkingLevel as ThinkingLevel | null,
-                  credentialId,
-                },
-              });
+              const target = await modelRoleTarget(tx, context.actor);
+              const primary = {
+                provider: input.provider,
+                modelId,
+                thinkingLevel: thinkingLevel as ThinkingLevel | null,
+                credentialId,
+              };
+              await assertInboundMainModel(tx, target, primary);
+              await writeModelRole(tx, target, "main", { primary });
               // Older apps edit one model per connection here, so it becomes the connection's own.
               await saveModelPreference(tx, context.actor, credentialId, modelId, thinkingLevel);
             },

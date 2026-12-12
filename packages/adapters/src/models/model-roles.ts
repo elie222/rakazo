@@ -7,13 +7,15 @@ import type {
   SettingsScope,
 } from "@rakazo/contracts";
 import { backupChoiceKey, modelRoleConnectionId, usableModelId } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import { ClientError } from "@rakazo/core";
+import type { ModelRoleTarget, Prisma, PrismaClient } from "@rakazo/db";
 import {
   appliedModelRole,
   holdsUnspentCreditGrant,
   organizationForMember,
   organizationModelConnectionIn,
   runAsSystem,
+  runAsSystemInTransaction,
   runAsTenant,
 } from "@rakazo/db";
 import {
@@ -201,7 +203,7 @@ export async function selectedOrganizationModelConnection(
 
 /** The member's explicit organization selection, before checking connection access. */
 export async function memberOrganizationMainModel(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "spaceMember">,
   scope: { userId: string; spaceId: string },
 ): Promise<MemberMainModel | null> {
   const organization = await prisma.spaceMember.findUnique({
@@ -229,7 +231,7 @@ export async function memberOrganizationMainModel(
 
 /** Check the same Space and account precedence as a turn without loading any secrets. */
 export async function inboundRoutineModelRefusal(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   scope: { userId: string; spaceId: string },
   provider?: string | null,
 ) {
@@ -240,6 +242,102 @@ export async function inboundRoutineModelRefusal(
     const { primary } = await appliedModelRole(prisma, scope, "main");
     if (!primary?.creditOfferingId) return inboundModelRefusal(primary?.provider);
   });
+}
+
+const inboundFollowers = {
+  active: true,
+  modelProvider: null,
+  OR: [
+    { webhookEnabled: true },
+    { githubEnabled: true },
+    { messageProvider: { not: null } },
+    { emailSenders: { not: null } },
+  ],
+} satisfies Prisma.RoutineWhereInput;
+
+/** A shared bot can have inbound routines owned by different members. */
+export async function assertInboundBotModel(
+  tx: Prisma.TransactionClient,
+  bot: { spaceId: string; botId: string },
+  provider: string | null,
+) {
+  if (!ownerCliProfilesEnabled() || (provider && !inboundModelRefusal(provider))) return;
+  const { spaceId, botId } = bot;
+  await runAsSystemInTransaction(
+    tx,
+    "check the members whose inbound routines follow this bot",
+    async () => {
+      const owners = await tx.routine.findMany({
+        where: { ...inboundFollowers, spaceId, botId },
+        distinct: ["userId"],
+        select: { userId: true },
+      });
+      for (const { userId } of owners) {
+        const refusal = await inboundRoutineModelRefusal(tx, { spaceId, userId }, provider);
+        if (refusal) throw new ClientError("BAD_REQUEST", refusal);
+      }
+    },
+  );
+}
+
+/** Only Spaces using this copy of the member's models inherit the new primary. */
+export async function assertInboundMainModel(
+  tx: Prisma.TransactionClient,
+  target: ModelRoleTarget,
+  primary: ModelRoleChoice,
+  replaceOrganization = false,
+) {
+  const refusal = !primary.creditOfferingId && inboundModelRefusal(primary.provider);
+  if (!refusal) return;
+  const { userId, spaceId, scope } = target;
+  const override = { setting: "models" };
+  const routines = await runAsSystemInTransaction(
+    tx,
+    "check active triggers using the member's main model across Spaces",
+    () =>
+      tx.routine.findMany({
+        where: {
+          ...inboundFollowers,
+          userId,
+          ...(scope === "space" ? { spaceId } : {}),
+          bot: { modelProvider: null, archivedAt: null },
+          space: {
+            memberships: {
+              some: {
+                userId,
+                settingOverrides: scope === "space" ? { some: override } : { none: override },
+                OR: [
+                  { organizationModelConnectionId: null },
+                  ...(replaceOrganization ? [{ spaceId }] : []),
+                ],
+              },
+            },
+          },
+        },
+        select: { id: true },
+        take: 1,
+      }),
+  );
+  if (routines.length) throw new ClientError("BAD_REQUEST", refusal);
+}
+
+/** Dropping a Space or organization choice can expose an existing personal default. */
+export async function assertInheritedInboundModel(
+  tx: Prisma.TransactionClient,
+  owner: { spaceId: string; userId: string },
+) {
+  const refusal = await inboundRoutineModelRefusal(tx, owner);
+  if (!refusal) return;
+  const follows = await tx.routine.findFirst({
+    where: {
+      ...inboundFollowers,
+      userId: owner.userId,
+      spaceId: owner.spaceId,
+      bot: { modelProvider: null, archivedAt: null },
+    },
+    select: { id: true },
+  });
+  if (follows) throw new ClientError("BAD_REQUEST", refusal);
 }
 
 /** The member's main model and the connection that serves it, resolved as validation does. */

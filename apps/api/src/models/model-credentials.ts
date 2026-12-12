@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { CodexLiveCatalog } from "@rakazo/adapters";
 import {
+  assertInboundMainModel,
   assertModelProviderAllowed,
   buildModelConnectPlaintext,
   CHATGPT_OAUTH_PROVIDER,
@@ -353,18 +354,18 @@ async function writeModelCredential(
     Boolean(defaultModel) &&
     (!input.keepExistingDefault || !mainRole.primary || repairingDroppedCliMain);
   // A main-model connect keeps the effort its model already had.
-  const ownThinking = becomesMain
-    ? ((
-        await writeModelRole(tx, target, "main", {
-          primary: {
-            provider: input.provider,
-            modelId: defaultModel!,
-            thinkingLevel: thinkingLevel as ThinkingLevel | null | undefined,
-            credentialId: credential.id,
-          },
-        })
-      ).primary?.thinkingLevel ?? null)
-    : (thinkingLevel ?? null);
+  let ownThinking = thinkingLevel ?? null;
+  if (becomesMain) {
+    const primary = {
+      provider: input.provider,
+      modelId: defaultModel!,
+      thinkingLevel: thinkingLevel as ThinkingLevel | null | undefined,
+      credentialId: credential.id,
+    };
+    await assertInboundMainModel(tx, target, primary);
+    const saved = await writeModelRole(tx, target, "main", { primary });
+    ownThinking = saved.primary?.thinkingLevel ?? null;
+  }
   // The connection's own model; a save for another purpose keeps the one running chat.
   // For CLI reconnects that keep the active main model, still sync the preference so a retired
   // earlier model is never left stored on the connection.

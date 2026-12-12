@@ -51,6 +51,67 @@ describe("model backup settings API", () => {
     expect((await read.response.json()).json).toMatchObject({ primary, deploymentPrimary: null });
   });
 
+  it.skipIf(process.platform !== "linux")(
+    "refuses a personal main model while an active inbound routine inherits it",
+    async () => {
+      const provider = "antigravity-cli";
+      const modelId = "fixture-model";
+      const { call, deps, prisma, roles, userModelRoleChoice } = setup({
+        credentialProvider: provider,
+      });
+      const previous = {
+        userId: owner.userId,
+        role: "main",
+        position: 0,
+        provider: availableModel.provider,
+        modelId: availableModel.id,
+      };
+      await userModelRoleChoice.createMany({ data: [previous] });
+      Object.assign(prisma, { user: { count: async () => 1 } });
+      vi.mocked(deps.secrets.load).mockResolvedValue(
+        serializeModelSecret({ kind: "cli", profileId: "fixture", enabledModelIds: [modelId] }),
+      );
+      vi.mocked(prisma.routine.findMany).mockResolvedValue([
+        { id: "routine-one", spaceId: owner.spaceId, webhookEnabled: true } as never,
+      ]);
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        const { response } = await call("models/setRole", {
+          role: "main",
+          scope: "account",
+          primary: { provider, modelId, credentialId: "credential-one" },
+        });
+        expect(await response.json()).toMatchObject({
+          json: {
+            message: "Choose a different model for webhook, GitHub, chat or email triggers.",
+          },
+        });
+        expect(response.status).toBe(400);
+        expect(roles()).toEqual([previous]);
+        expect(prisma.routine.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              active: true,
+              userId: owner.userId,
+              modelProvider: null,
+              bot: { modelProvider: null, archivedAt: null },
+              space: {
+                memberships: {
+                  some: expect.objectContaining({
+                    userId: owner.userId,
+                    settingOverrides: { none: { setting: "models" } },
+                  }),
+                },
+              },
+            }),
+          }),
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("replaces a Space's organization model only when a main model is chosen", async () => {
     const { call, prisma } = setup();
     const primary = { provider: availableModel.provider, modelId: availableModel.id };

@@ -2,6 +2,8 @@ import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentModelDefaults, MemberMainModel } from "./model-roles.js";
 import {
+  assertInboundBotModel,
+  assertInheritedInboundModel,
   deploymentModelRole,
   effectiveApprovalModel,
   effectiveModelRole,
@@ -63,6 +65,59 @@ function roleClient(rows: RoleRow[]) {
     },
   } as unknown as PrismaClient;
 }
+
+it.skipIf(process.platform !== "linux")(
+  "checks active inbound followers when setting or clearing a bot pin",
+  async () => {
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+    const personal = "antigravity-cli";
+    const target = { botId: "bot", spaceId: scope.spaceId };
+    const owners = vi.fn().mockResolvedValue([{ userId: "member" }]);
+    const main = vi
+      .fn()
+      .mockResolvedValue([{ role: "main", provider: personal, modelId: "chosen", position: 0 }]);
+    const organization = vi.fn().mockResolvedValue(null);
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      routine: { findMany: owners, findFirst: vi.fn().mockResolvedValue({ id: "active" }) },
+      spaceMember: { findUnique: organization },
+      spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
+      userModelRoleChoice: { findMany: main },
+    } as unknown as PrismaClient;
+    try {
+      await assertInboundBotModel(tx, target, "other");
+      expect(owners).not.toHaveBeenCalled();
+      await expect(assertInboundBotModel(tx, target, personal)).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+      expect(owners).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ ...target, active: true, modelProvider: null }),
+        }),
+      );
+      await expect(assertInboundBotModel(tx, target, null)).rejects.toThrow(
+        "Choose a different model",
+      );
+      expect(main).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: "member", role: "main" } }),
+      );
+      await expect(assertInheritedInboundModel(tx, scope)).rejects.toThrow(
+        "Choose a different model",
+      );
+      organization.mockResolvedValue({
+        organizationModelConnectionId: "shared",
+        organizationModelProvider: "other",
+        organizationModelId: "shared",
+      });
+      await expect(assertInboundBotModel(tx, target, null)).resolves.toBeUndefined();
+      await expect(assertInheritedInboundModel(tx, scope)).resolves.toBeUndefined();
+      owners.mockResolvedValue([]);
+      await expect(assertInboundBotModel(tx, target, personal)).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 describe("configured model selection", () => {
   it.each<{

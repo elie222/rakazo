@@ -25,6 +25,11 @@ export async function commitBotUpdate(
     botId: string;
     data: Omit<Prisma.BotUncheckedUpdateInput, "instructions"> & { instructions?: string };
     emitBotUpdated: boolean;
+    checkInboundModel?: (
+      tx: Prisma.TransactionClient,
+      bot: { spaceId: string; botId: string },
+      provider: string | null,
+    ) => Promise<void>;
     expectedInstructions?: string;
     expectedDisabledBuiltinTools?: string[];
     expectedModel?: Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId" | "thinkingLevel">;
@@ -59,10 +64,12 @@ export async function commitBotUpdate(
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
   const setsModel = options.data.modelProvider != null || options.data.modelId != null;
-  const refuseLockedModel = (tx: Prisma.TransactionClient) =>
-    setsModel
-      ? refuseLockedModelChange(tx, options.spaceId, options.botId, options.data)
-      : undefined;
+  const checkModel = async (tx: Prisma.TransactionClient) => {
+    if (setsModel) await refuseLockedModelChange(tx, options.spaceId, options.botId, options.data);
+    const provider = options.data.modelProvider;
+    if (provider === null || typeof provider === "string")
+      await options.checkInboundModel?.(tx, options, provider);
+  };
   if (options.data.modelProvider !== undefined && options.data.modelCredentialId === undefined) {
     const current = await options.prisma.bot.findUnique({
       where: { id: options.botId },
@@ -104,10 +111,11 @@ export async function commitBotUpdate(
         select: { id: true, name: true, description: true },
       });
     const { actor } = options;
-    if (!actor && !setsModel) return write(options.prisma);
+    if (!actor && !setsModel && options.data.modelProvider === undefined)
+      return write(options.prisma);
     return options.prisma.$transaction(async (tx) => {
       if (actor) await assertCanChangeLockedBot(tx, actor, options.botId);
-      if (setsModel) await refuseLockedModel(tx);
+      await checkModel(tx);
       return write(tx);
     });
   }
@@ -154,7 +162,7 @@ export async function commitBotUpdate(
       await assertBotIdleForModeSwitch(tx, options.botId);
       afterModeSwitch = await options.onModeSwitch?.(tx);
     }
-    await refuseLockedModel(tx);
+    await checkModel(tx);
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {
         botId: options.botId,

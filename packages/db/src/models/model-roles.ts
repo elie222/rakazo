@@ -152,6 +152,11 @@ export async function updateModelRole(
   target: ModelRoleWriteTarget,
   role: StoredRole,
   patch: ModelRoleUpdate,
+  checkMain?: (
+    tx: Prisma.TransactionClient,
+    target: ModelRoleTarget,
+    primary: ModelRoleChoice,
+  ) => Promise<void>,
 ): Promise<ModelRoleSettings> {
   return withTransactionRetry(() =>
     prisma.$transaction(
@@ -179,6 +184,7 @@ export async function updateModelRole(
           `;
           if (users.length !== 1) throw new Error("Model settings owner not found");
         }
+        if (role === "main" && patch.primary) await checkMain?.(tx, resolved, patch.primary);
         const saved = await writeModelRole(tx, resolved, role, patch);
         // A main model chosen for the list this Space runs replaces its organization model.
         if (

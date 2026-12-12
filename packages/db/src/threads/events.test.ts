@@ -431,6 +431,45 @@ describe("finalizeRun", () => {
     });
   });
 
+  it("leaves other inbound models queued for their own turns", async () => {
+    const pending = ["first", "second", null].map((modelId, seq) => ({
+      id: `pending-${seq}`,
+      userId: "user-1",
+      originTrigger: "webhook",
+      modelProvider: modelId ? "provider" : null,
+      modelId,
+      thinkingLevel: null,
+      message: { id: `message-${seq}`, seq, blocks: [{ kind: "text", text: "event" }] },
+    }));
+    const tx = {
+      space: { findUnique: vi.fn(async () => null) },
+      run: { findFirst: vi.fn(async () => null), create: vi.fn(async () => ({ id: "run" })) },
+      task: { create: vi.fn(async () => ({ id: "task" })) },
+      steeringMessage: { findMany: vi.fn(async () => pending), updateMany: vi.fn() },
+    };
+    await createPendingSteeringRun(
+      tx as unknown as Parameters<typeof createPendingSteeringRun>[0],
+      {
+        spaceId: "space-1",
+        threadId: "thread-1",
+        botId: "bot-1",
+      },
+    );
+    expect(tx.run.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        trigger: "webhook",
+        modelId: "first",
+        modelPinned: true,
+        sourceMessageId: "message-0",
+      }),
+    });
+    expect(tx.steeringMessage.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ["pending-0"] }, runId: null },
+      }),
+    );
+  });
+
   it("pins the continuation when every waited message chose the same model", async () => {
     const tx = {
       space: { findUnique: vi.fn(async () => null) },
@@ -4855,7 +4894,7 @@ describe("sendUserMessage", () => {
     expect(analytics.capture).not.toHaveBeenCalled();
   });
 
-  it("pins an agreed inbound model onto the run it creates", async () => {
+  it("commits parallel model groups under one inbound claim", async () => {
     const tx = {
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn() },
@@ -4864,15 +4903,23 @@ describe("sendUserMessage", () => {
         update: vi
           .fn()
           .mockResolvedValueOnce({ nextMessageSeq: 5 })
-          .mockResolvedValueOnce({ nextEventSeq: 9 }),
+          .mockResolvedValueOnce({ nextEventSeq: 9 })
+          .mockResolvedValueOnce({ nextMessageSeq: 6 })
+          .mockResolvedValueOnce({ nextEventSeq: 10 }),
       },
       message: {
-        create: vi.fn().mockResolvedValue({ id: "message-1", seq: 4 }),
+        create: vi
+          .fn()
+          .mockResolvedValueOnce({ id: "message-1", seq: 4 })
+          .mockResolvedValueOnce({ id: "message-2", seq: 5 }),
         update: vi.fn(),
       },
       task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
       run: {
-        create: vi.fn().mockResolvedValue({ id: "run-1" }),
+        create: vi
+          .fn()
+          .mockResolvedValueOnce({ id: "run-1" })
+          .mockResolvedValueOnce({ id: "run-2" }),
         findMany: vi.fn().mockResolvedValue([]),
         findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
       },
@@ -4890,7 +4937,8 @@ describe("sendUserMessage", () => {
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
     } as unknown as PrismaClient;
 
-    await sendUserMessage(prisma, {
+    const claim = vi.fn(async () => true);
+    const result = await sendUserMessage(prisma, {
       spaceId: "workspace-1",
       threadId: "thread-1",
       botId: "bot-1",
@@ -4898,6 +4946,16 @@ describe("sendUserMessage", () => {
       blocks: [{ kind: "text", text: "ping" }],
       prompt: "ping",
       trigger: "webhook",
+      allowParallelRun: true,
+      clientNonce: "delivery",
+      claim,
+      additionalDeliveries: [
+        {
+          blocks: [{ kind: "text", text: "second" }],
+          prompt: "second",
+          modelPin: { modelProvider: "other", modelId: "other-model", thinkingLevel: null },
+        },
+      ],
       modelPin: {
         modelProvider: "openai-compatible",
         modelId: "private-model",
@@ -4905,6 +4963,18 @@ describe("sendUserMessage", () => {
       },
     });
 
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ runId: "run-1", additionalRunIds: ["run-2"] });
+    expect(tx.run.create).toHaveBeenNthCalledWith(2, {
+      data: expect.objectContaining({
+        trigger: "webhook",
+        sourceMessageId: "message-2",
+        modelProvider: "other",
+        modelId: "other-model",
+        modelPinned: true,
+      }),
+    });
     expect(tx.run.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

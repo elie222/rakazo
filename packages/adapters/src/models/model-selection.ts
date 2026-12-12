@@ -1232,24 +1232,6 @@ export function routineRunModelPin(routine: ModelChoice): {
   };
 }
 
-/**
- * One inbound delivery is one turn. Pin a model only when every routine in that
- * delivery chose the same one; mixed choices stay on the bot's model.
- */
-export function inboundRoutineModelPin(routines: readonly ModelChoice[]) {
-  const pins = routines.map((routine) => routineRunModelPin(routine));
-  const first = pins[0];
-  if (!first) return {};
-  const agreed = pins.every(
-    (pin) =>
-      pin.modelPinned === first.modelPinned &&
-      pin.modelProvider === first.modelProvider &&
-      pin.modelId === first.modelId &&
-      (pin.thinkingLevel ?? null) === (first.thinkingLevel ?? null),
-  );
-  return agreed ? first : {};
-}
-
 /** Why a pinned model cannot run on the credential that was found for it. */
 export function pinnedModelCredentialError(
   choice: ModelChoice,

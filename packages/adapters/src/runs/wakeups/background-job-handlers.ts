@@ -218,10 +218,14 @@ export function createBackgroundJobHandlers(deps: {
         );
         // A slow deletion may still be committing. Use the job's bounded retry policy.
         if (user) throw new Error("CLI owner has not been deleted");
-        await removeOwnerCliAccounts(payload.deletedUserId);
-        return;
       }
-      await removeOwnerCliProfile(payload.provider, payload.userId, payload.profileId);
+      try {
+        if ("deletedUserId" in payload) await removeOwnerCliAccounts(payload.deletedUserId);
+        else await removeOwnerCliProfile(payload.provider, payload.userId, payload.profileId);
+      } catch (cause) {
+        // This job may be the only remaining reference to a retired login.
+        throw new RetryJobLaterError(10 * 60_000, { held: true, cause });
+      }
     },
     "page.revise": async ({ requestId }, _execution, attempt) => {
       // The page's Space and the requester's both have to be running.

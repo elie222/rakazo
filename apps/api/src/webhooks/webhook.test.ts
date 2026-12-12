@@ -511,7 +511,7 @@ describe("inbound webhook HTTP route", () => {
     );
   });
 
-  it("keeps the bot model when matching routines chose different models", async () => {
+  it("keeps each configured model when matching routines chose different models", async () => {
     const deps = createDeps({
       routines: [
         {
@@ -542,7 +542,20 @@ describe("inbound webhook HTTP route", () => {
       body: JSON.stringify({ event: "ping" }),
     });
     expect(res.status).toBe(200);
-    expect(deps.sendUserMessage.mock.calls[0]?.[0]).not.toHaveProperty("modelPin");
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
+    const delivery = deps.sendUserMessage.mock.calls[0]![0];
+    expect(delivery).toMatchObject({
+      prompt: expect.stringContaining("Inspect"),
+      modelPin: { modelProvider: "openai", modelId: "gpt", thinkingLevel: null },
+      additionalDeliveries: [
+        {
+          prompt: expect.stringContaining("Sort"),
+          modelPin: { modelProvider: "anthropic", modelId: "claude", thinkingLevel: null },
+        },
+      ],
+    });
+    expect(delivery.prompt).not.toContain("Sort");
+    expect(delivery.additionalDeliveries[0].prompt).not.toContain("Inspect");
   });
 
   it("ignores a delivery when no active webhook routine matches", async () => {
