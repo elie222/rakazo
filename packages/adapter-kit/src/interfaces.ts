@@ -879,6 +879,8 @@ export interface MessagingSurface {
    * no-ops on platforms without a receipt.
    */
   acknowledge(threadId: string, handle: string, context: AdapterContext): Promise<void>;
+  /** Shows or clears the working status; false when the thread has no place to show one. */
+  setWorkingStatus?(threadId: string, working: boolean, context: AdapterContext): Promise<boolean>;
   /**
    * Up to `limit` messages posted in a thread before the `before` handle,
    * oldest first, normalized like inbound events. Absent when no platform can.

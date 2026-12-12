@@ -11,6 +11,7 @@ import {
   TEAM_CHAT_ROUTING_MS,
   TeamChat,
   teamChatAttachmentNonce,
+  teamChatBroadcastKeyPrefix,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import { userTurnMessageForRun } from "@rakazo/core";
@@ -81,12 +82,15 @@ function matches(row: object, where: Where = {}): boolean {
   const record = row as Record<string, unknown>;
   return Object.entries(where).every(([key, condition]) => {
     if (key === "OR") return (condition as Where[]).some((branch) => matches(row, branch));
+    if (key === "AND") return (condition as Where[]).every((branch) => matches(row, branch));
     if (!(key in record) && key.includes("_")) return matches(row, condition as Where);
     const value = record[key];
     if (condition === null || typeof condition !== "object" || condition instanceof Date)
       return equal(value, condition);
     const operator = condition as Where;
     if ("in" in operator) return (operator.in as unknown[]).includes(value);
+    if ("startsWith" in operator)
+      return typeof value === "string" && value.startsWith(operator.startsWith as string);
     if ("not" in operator) return !equal(value, operator.not);
     return value !== null && typeof value === "object" && matches(value, operator);
   });
@@ -880,6 +884,23 @@ describe("TeamChatBridge receipts", () => {
     const handled = acknowledge.mock.calls[0]![2];
 
     await expect(handled()).resolves.toBe(false);
+    // A run waiting on its owner has answered for now; a helper it started waiting does not count.
+    const run = chat.runs.get(chat.row(id)!.runId!)!;
+    run.status = "waiting_input";
+    await expect(handled()).resolves.toBe(true);
+    run.status = "running";
+    await expect(handled()).resolves.toBe(false);
+    // A run may answer by broadcast before it ends.
+    chat.outbound.push({
+      idempotencyKey: `${teamChatBroadcastKeyPrefix(chat.row(id)!.externalConversationId, run.id)}1`,
+      status: "sent",
+      providerHandle: "1700.1",
+    });
+    await expect(handled()).resolves.toBe(true);
+    // The run deleted that post again.
+    chat.outbound[0]!.providerHandle = "";
+    await expect(handled()).resolves.toBe(false);
+    chat.outbound.length = 0;
     chat.change(id, { status: "delivered" });
     // Claimed: marked sent before its handle is known.
     chat.outbound.push({
@@ -892,6 +913,12 @@ describe("TeamChatBridge receipts", () => {
     await expect(handled()).resolves.toBe(true);
     chat.outbound.push({ idempotencyKey: `external-message:${id}:failure`, status: "retry" });
     await expect(handled()).resolves.toBe(false);
+    // A reply that failed for good is never coming, but its other parts may still be.
+    chat.outbound[1]!.status = "failed";
+    await expect(handled()).resolves.toBe(true);
+    chat.outbound.push({ idempotencyKey: `external-message:${id}:failure:2`, status: "retry" });
+    await expect(handled()).resolves.toBe(false);
+    chat.outbound.pop();
     // An ambient run that chose silence records no reply.
     chat.outbound.length = 0;
     await expect(handled()).resolves.toBe(true);

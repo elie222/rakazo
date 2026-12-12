@@ -71,6 +71,9 @@ const SWEEP_BATCH = 100;
 /** Statuses of a message waiting for a send. */
 const WAITING = ["pending", "retry"];
 
+/** Rows still on their way out: waiting, or claimed (sent with no handle yet). A failed row never goes. */
+export const MESSAGING_OUTBOUND_UNSENT = { OR: [{ status: { in: WAITING } }, IN_FLIGHT] };
+
 /**
  * The send order every sender agrees on: rows carry explicit per-part createdAt values, and id
  * breaks the ties that remain so two senders never order one conversation's rows differently.
