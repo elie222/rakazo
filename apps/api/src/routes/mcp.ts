@@ -39,6 +39,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
 import {
   checkMcpSignInCard,
+  lockPersonalApprovalServers,
   queueMcpConnectedRun,
   resolveMcpApprovalCards,
   revertConnectedMcpApprovals,
@@ -843,14 +844,16 @@ export function mcpRoutes(ctx: RouterContext) {
               select: { id: true },
             });
             if (!bot) throw new IsolationError();
+            const serverIds = input.assignments.map(({ serverId }) => serverId);
             const servers = await tx.mcpServer.findMany({
               where: {
-                id: { in: input.assignments.map((assignment) => assignment.serverId) },
+                id: { in: serverIds },
                 ...personalOrOrganizationItemIn(context.actor),
               },
               select: { id: true },
             });
-            if (servers.length !== input.assignments.length) throw new IsolationError();
+            if (servers.length !== serverIds.length) throw new IsolationError();
+            await lockPersonalApprovalServers(tx, context.actor.userId, serverIds);
             const previous = await tx.botMcpServer.findMany({
               where: {
                 botId: bot.id,
@@ -859,7 +862,7 @@ export function mcpRoutes(ctx: RouterContext) {
               },
               select: { serverId: true },
             });
-            const nextIds = new Set(input.assignments.map((assignment) => assignment.serverId));
+            const nextIds = new Set(serverIds);
             const removed = previous
               .map((row) => row.serverId)
               .filter((serverId) => !nextIds.has(serverId));

@@ -329,6 +329,18 @@ export async function checkMcpSignInCard(
   await clickedCard(deps.prisma, actor, threads, input);
 }
 
+// Personal settings edits and deletions take server locks before chat locks. Waiting
+// until the assignment foreign-key check would reverse that order during a rename.
+export async function lockPersonalApprovalServers(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  serverIds: string[],
+) {
+  if (serverIds.length)
+    await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ANY(${serverIds}::text[])
+      AND "userId" = ${userId} ORDER BY id FOR SHARE`;
+}
+
 /** Flip every open mcp_approval card for this server. The read, the writes,
     and `effect` share one serializable transaction. A card decision (one that
     passes threadId) sees `assign: false` when a dismissal already won, so that
@@ -348,10 +360,8 @@ export async function resolveMcpApprovalCards<T>(
     input.status === "connected" && input.threadId === undefined && input.messageId === undefined;
   const threads = await threadsForDecision(deps, actor, input);
   const committed = await withMcpApprovalTransaction(deps.prisma, async (tx) => {
-    // A personal settings edit updates the server before reading assignments. Take the
-    // same row first so approval cannot connect a card between that scan and removal.
     if (input.status === "connected")
-      await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${input.serverId} AND "userId" = ${actor.userId} FOR SHARE`;
+      await lockPersonalApprovalServers(tx, actor.userId, [input.serverId]);
     const selectable = settingsApproval
       ? (block: ApprovalBlock) => block.status !== "connected"
       : isOpen;

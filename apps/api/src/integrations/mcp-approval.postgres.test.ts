@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import { removeMcpServersInTransaction } from "@rakazo/adapters";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
+import { pollUntil } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   createDb,
@@ -121,7 +122,7 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
   function cardFrom(
     chat: { botId: string; serverId: string; threadId: string },
     userId: string,
-    status: "pending" | "dismissed",
+    status: "pending" | "dismissed" | "connected",
   ) {
     return runAsSystem("mcp approval fixture", async () => {
       const { botId, serverId, threadId } = chat;
@@ -384,6 +385,49 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     );
     expect(events).toHaveLength(1);
     expect(await statuses([cardId])).toEqual(["dismissed"]);
+  });
+
+  it("waits for a selected connector rename before locking a shared chat for replacement", async () => {
+    const actor = member(askerId);
+    const old = await reconnectCard("personal");
+    const selected = await reconnectCard("personal");
+    const previous = await cardFrom(old, askerId, "connected");
+    const revoked = await cardFrom({ ...selected, threadId: old.threadId }, askerId, "connected");
+    const rpc = client(actor, { enqueue: vi.fn() });
+    const { replacement } = await runAsTenant(actor, () =>
+      prisma.$transaction(async (tx) => {
+        await tx.mcpServer.update({
+          where: { id: selected.serverId },
+          data: { slug: "renamed-tracker" },
+        });
+        const replacement = rpc.mcp.assignments.replace({
+          botId: old.botId,
+          assignments: [{ serverId: selected.serverId }],
+        });
+        replacement.catch(() => undefined);
+        await pollUntil(
+          async () => {
+            const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
+            SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted
+              AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`;
+            return row?.waiting === true;
+          },
+          {
+            intervalMs: 20,
+            timeoutMs: 3000,
+            waitingFor: "assignment replacement to wait on the rename",
+          },
+        );
+        expect(await unlockedThreads([old.threadId])).toEqual([{ id: old.threadId }]);
+        await revertConnectedMcpApprovals(tx, actor, [selected]);
+        await tx.botMcpServer.deleteMany({
+          where: { botId: selected.botId, serverId: selected.serverId, userId: askerId },
+        });
+        return { replacement };
+      }),
+    );
+    expect(await replacement).toMatchObject([{ serverId: selected.serverId }]);
+    expect(await statuses([previous.id, revoked.id])).toEqual(["pending", "pending"]);
   });
 
   it("reopens a card approved between the removal scan and the assignment delete", async () => {
