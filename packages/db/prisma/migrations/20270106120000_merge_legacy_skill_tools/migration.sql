@@ -4,7 +4,8 @@
 -- skill_manage already, so this rewrite waits one deploy, once nothing running knows only the old
 -- names.
 -- The separate skill create, update and delete tools are now skill_manage and skill_delete.
--- Rewrite saved settings once, so runtime code no longer needs to accept retired tool names.
+-- Rewrite saved settings once. Archives written before the merge still carry the retired names,
+-- so the reader keeps its aliases for them.
 UPDATE "bots"
 SET "disabledBuiltinTools" = (
   SELECT array_agg(tool ORDER BY tool)
