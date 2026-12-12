@@ -19,7 +19,6 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { removeAgentHome } from "../storage/home.js";
-import { isSandboxGoneError } from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { toComputerRef } from "./screens/computer-support.js";
 
@@ -102,12 +101,9 @@ export async function deleteRetiredMemberComputer(
     where: { id: computerId, scope: "member", scopeKey: retiredComputerScopeKey(computerId) },
   });
   if (!computer) return;
+  if (computer.providerRef)
+    await deps.sandbox.destroy(toComputerRef(computer), context, { requireRemoval: true });
   await recordComputerRunEnd(deps.prisma, computer, "deleted");
-  if (computer.providerRef) {
-    await deps.sandbox.destroy(toComputerRef(computer), context).catch((error: unknown) => {
-      if (!isSandboxGoneError(error)) throw error;
-    });
-  }
   await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
   await deps.prisma.computer.deleteMany({ where: { id: computer.id } });
 }

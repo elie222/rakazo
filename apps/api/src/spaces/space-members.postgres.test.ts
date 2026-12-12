@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import { listVaultItems } from "@rakazo/adapters";
+import { FakeSandboxProvider, listVaultItems } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -131,6 +131,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     installAuditEventStore(prisma);
     const deps = {
       prisma,
+      sandbox: new FakeSandboxProvider(),
       billing: { syncSeats },
       jobs: { cancel: cancelJob, enqueue: enqueueJob, enqueueManyIn: vi.fn(async () => undefined) },
       events: { ...createThreadEvents(prisma), notify },

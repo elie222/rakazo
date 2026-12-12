@@ -7,6 +7,7 @@ import type {
   ControlLeaseRef,
   PortableFile,
   ProcessEvent,
+  SandboxDestroyOptions,
   SandboxProvider,
   ScreenRequest,
   SecretStore,
@@ -25,7 +26,7 @@ import {
 } from "../computer-provider-registry.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
 import type { ComputerGrant } from "../sign-in/computer-sign-in.js";
-import { sandboxNotFoundError } from "./sandbox-errors.js";
+import { SandboxConnectionRequiredError, sandboxNotFoundError } from "./sandbox-errors.js";
 import { createSandboxProvider } from "./sandbox-factory.js";
 
 export const COMPUTER_PROVIDER_SECRET_KIND = "computer-provider";
@@ -291,9 +292,11 @@ export class ConfiguredSandbox implements SandboxProvider {
     if (!selection.settings) this.forgetOwner("deployment");
     this.selection = selection;
     this.selectionLoadedAt = Date.now();
+    return selection;
   }
   private async current() {
-    if (Date.now() - this.selectionLoadedAt >= SETTINGS_TTL_MS) await this.reload();
+    if (Date.now() - this.selectionLoadedAt >= SETTINGS_TTL_MS) return this.reload();
+    return this.selection;
   }
   private forgetOwner(owner: string) {
     for (const { id } of computerProviderRegistry) this.providers.delete(`${owner}:${id}`);
@@ -344,7 +347,7 @@ export class ConfiguredSandbox implements SandboxProvider {
   }
   private async route(
     computer: Pick<ComputerRef, "kind" | "botId" | "providerRef">,
-    fresh = false,
+    { fresh = false, requireConnection = false } = {},
   ): Promise<SandboxProvider> {
     // Kinds Settings never selects (Docker, a local host computer) can only belong to the primary.
     const descriptor = computerProviderRegistry.find((entry) => entry.id === computer.kind);
@@ -354,12 +357,16 @@ export class ConfiguredSandbox implements SandboxProvider {
     // While the secret store cannot be read, route on what was last read and never call the
     // computer gone: the store failing is not evidence the connection was removed.
     let unreadable: unknown;
-    const own = perAccount
-      ? await this.ownSettings(computer.botId, fresh).catch((error: unknown) => {
-          unreadable = error;
-          return null;
-        })
-      : null;
+    const onDeployment =
+      requireConnection && perAccount && (await this.onOwnConnection(computer)) === false;
+    const own =
+      perAccount && !onDeployment
+        ? await this.ownSettings(computer.botId, fresh).catch((error: unknown) => {
+            if (requireConnection) throw error;
+            unreadable = error;
+            return null;
+          })
+        : null;
     if (own?.provider === computer.kind) {
       const provider = await this.providerFor(own, computer.botId);
       // The deployment may run this provider too: its sandboxes stay on its own connection.
@@ -373,10 +380,12 @@ export class ConfiguredSandbox implements SandboxProvider {
       provider.ownsReference
         ? provider.ownsReference(computer)
         : !(perAccount && (await this.onOwnConnection(computer)));
-    await (fresh ? this.reload() : this.current()).catch((error: unknown) => {
+    const selection = await (fresh ? this.reload() : this.current()).catch((error: unknown) => {
+      if (requireConnection) throw error;
       unreadable = error;
+      return this.selection;
     });
-    const saved = computerSettingsForProvider(this.selection.settings, computer.kind);
+    const saved = computerSettingsForProvider(selection.settings, computer.kind);
     if (saved) {
       const provider = await this.providerFor(saved, "deployment");
       if (await deploymentOwns(provider)) return provider;
@@ -386,9 +395,9 @@ export class ConfiguredSandbox implements SandboxProvider {
     if (computer.kind === primaryKind && (await deploymentOwns(this.primary))) return this.primary;
     if (unreadable) throw unreadable;
     // Another instance may have saved the connection since these settings were read.
-    if (!fresh) return this.route(computer, true);
-    // No connection reaches it any more, so it is gone: Reset and deletion can clear it and the
-    // next start provisions where Settings now says.
+    if (!fresh) return this.route(computer, { fresh: true, requireConnection });
+    if (requireConnection) throw new SandboxConnectionRequiredError();
+    // Reset can fall back to a new computer when no saved connection reaches this one.
     throw sandboxNotFoundError("The computer's provider connection is no longer configured");
   }
   private async onOwnConnection(
@@ -643,15 +652,19 @@ export class ConfiguredSandbox implements SandboxProvider {
     return (await this.route(computer)).stop(computer, context, options);
   }
 
-  async destroy(
-    computer: ComputerRef,
-    context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
-  ) {
-    const provider = await this.route(computer);
+  async destroy(computer: ComputerRef, context: AdapterContext, options?: SandboxDestroyOptions) {
+    const provider = await this.route(
+      computer,
+      options?.requireRemoval ? { fresh: true, requireConnection: true } : undefined,
+    );
     return options
       ? provider.destroy(computer, context, options)
       : provider.destroy(computer, context);
+  }
+
+  async assertDestroyConnection(computer: ComputerRef, signal: AbortSignal) {
+    const provider = await this.route(computer, { fresh: true, requireConnection: true });
+    await provider.assertDestroyConnection?.(computer, signal);
   }
 
   async deleteMachine(machine: UnreferencedMachine, signal: AbortSignal) {

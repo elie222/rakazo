@@ -1,5 +1,8 @@
 import { SandboxRateLimitError, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
-import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import {
+  SandboxConnectionRequiredError,
+  sandboxNotFoundError,
+} from "../../../computers/sandbox/sandbox-errors.js";
 
 /** Desktop states the ECD API reports; anything else is treated as in transition. */
 export type WuyingDesktopStatus = string;
@@ -144,17 +147,24 @@ export class WuyingOpenApi implements WuyingControlPlane {
       const { code, statusCode } = (error ?? {}) as { code?: unknown; statusCode?: unknown };
       if (statusCode === 429 || (typeof code === "string" && code.startsWith("Throttling")))
         throw new SandboxRateLimitError();
-      if (typeof code === "string" && /^(InvalidDesktop|DesktopNotFound|NotFound)/.test(code)) {
-        throw sandboxNotFoundError(`Wuying ${action}: desktop not found`);
-      }
       // A refused AccessKey stays refused, so it is reported as such rather than as a retry.
-      if (typeof code === "string" && /^(InvalidAccessKey|SignatureDoesNotMatch)/.test(code))
-        throw new Error(`Wuying ${action}: the AccessKey was refused`);
+      if (
+        statusCode === 401 ||
+        (typeof code === "string" && /^(InvalidAccessKey|SignatureDoesNotMatch)/.test(code))
+      )
+        throw new SandboxConnectionRequiredError(`Wuying ${action}: the AccessKey was refused`);
       if (
         statusCode === 403 ||
         (typeof code === "string" && /^(Forbidden|NoPermission)/.test(code))
       )
-        throw new Error(`Wuying ${action}: the AccessKey is not allowed this action`);
+        throw new SandboxConnectionRequiredError(
+          `Wuying ${action}: the AccessKey is not allowed this action`,
+        );
+      if (
+        typeof code === "string" &&
+        /^(InvalidDesktop\.NotFound|DesktopNotFound|NotFound)$/.test(code)
+      )
+        throw sandboxNotFoundError(`Wuying ${action}: desktop not found`);
       throw new SandboxUnresponsiveError(`Wuying ${action} failed`);
     }
   }

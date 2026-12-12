@@ -288,15 +288,12 @@ export async function leaveInvitedSpaces(
   { deactivated = false }: { deactivated?: boolean } = {},
 ): Promise<Array<SpaceDeparture & { spaceId: string }>> {
   const { prisma } = deps;
-  const owned = new Set(await personalOrganizationIds(prisma, userId));
   const memberships = await prisma.spaceMember.findMany({
-    where: { userId },
-    select: { spaceId: true, role: true, space: { select: { organizationId: true } } },
+    where: { userId, organizationId: { notIn: await personalOrganizationIds(prisma, userId) } },
+    select: { spaceId: true, role: true },
   });
   const departures: Array<SpaceDeparture & { spaceId: string }> = [];
   for (const membership of memberships) {
-    // A Space in an organization that goes with the account goes with it.
-    if (owned.has(membership.space.organizationId)) continue;
     const { spaceId } = membership;
     if (deactivated && isOwnerRole(membership.role)) continue;
     // Someone who left or was removed meanwhile has already departed: nothing is left to do. A
@@ -320,6 +317,41 @@ export async function leaveInvitedSpaces(
   return departures;
 }
 
+type DeparturePeer = { id: string; userId: string; role: string; member: { role: string } };
+
+function handoverSuccessor(others: DeparturePeer[], fallbackOwnerId?: string) {
+  const coOwner = others.some(
+    (peer) => isOwnerRole(peer.role) && (!fallbackOwnerId || peer.member.role !== GUEST_ROLE),
+  );
+  return coOwner ? undefined : others.find((peer) => peer.member.role !== GUEST_ROLE);
+}
+
+/** Spaces where an account deletion's departure transfers its shared computers to someone else. */
+export async function accountDepartureTransferSpaces(prisma: PrismaClient, userId: string) {
+  const memberships = await prisma.spaceMember.findMany({
+    where: { userId, organizationId: { notIn: await personalOrganizationIds(prisma, userId) } },
+    select: {
+      spaceId: true,
+      role: true,
+      space: {
+        select: {
+          memberships: {
+            where: { userId: { not: userId } },
+            select: { id: true, userId: true, role: true, member: { select: { role: true } } },
+          },
+        },
+      },
+    },
+  });
+  return memberships
+    .filter(({ role, space: { memberships: others } }) =>
+      isOwnerRole(role)
+        ? Boolean(handoverSuccessor(others))
+        : others.some((peer) => isOwnerRole(peer.role)),
+    )
+    .map(({ spaceId }) => spaceId);
+}
+
 /**
  * Makes the longest-standing full member the departing owner's Space's owner, so the account can
  * leave it like anyone else, and returns who. Null when another owner already keeps it, or when
@@ -329,24 +361,10 @@ export async function leaveInvitedSpaces(
 async function handOwnership(
   tx: Prisma.TransactionClient,
   input: SpaceRef & { organizationId: string; fallbackOwnerId?: string },
+  others: DeparturePeer[],
 ): Promise<string | null> {
   const { spaceId, userId, fallbackOwnerId } = input;
-  const coOwner = await tx.spaceMember.findFirst({
-    where: {
-      spaceId,
-      userId: { not: userId },
-      role: { contains: "owner" },
-      // Taking over for a removal, only a co-owner who stays in the organization keeps it.
-      ...(fallbackOwnerId ? { member: { role: { not: GUEST_ROLE } } } : {}),
-    },
-    select: { id: true },
-  });
-  if (coOwner) return null;
-  const successor = await tx.spaceMember.findFirst({
-    where: { spaceId, userId: { not: userId }, member: { role: { not: GUEST_ROLE } } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, userId: true },
-  });
+  const successor = handoverSuccessor(others, fallbackOwnerId);
   if (successor) {
     await tx.spaceMember.update({ where: { id: successor.id }, data: { role: "owner" } });
     return successor.userId;
@@ -469,7 +487,7 @@ async function departSpace(
             throw new SpaceMemberNotFoundError();
           const others = await tx.spaceMember.findMany({
             where: { spaceId, userId: { not: userId } },
-            select: { userId: true, role: true, member: { select: { role: true } } },
+            select: { id: true, userId: true, role: true, member: { select: { role: true } } },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           });
           // A removal checks the remover again under the lock: ownership may have moved since.
@@ -489,12 +507,11 @@ async function departSpace(
           if (fallbackOwnerId && stayingOwner) ownerId = stayingOwner;
           else if (handOver && isOwnerRole(departing.role)) {
             ownerId =
-              (await handOwnership(tx, {
-                spaceId,
-                userId,
-                organizationId: departing.organizationId,
-                fallbackOwnerId,
-              })) ?? undefined;
+              (await handOwnership(
+                tx,
+                { spaceId, userId, organizationId: departing.organizationId, fallbackOwnerId },
+                others,
+              )) ?? undefined;
             if (!ownerId) throw new SpaceOwnerCannotLeaveError();
           }
           if (!ownerId) throw new CannotRemoveSpaceOwnerError();
