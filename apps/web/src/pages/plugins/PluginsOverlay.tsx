@@ -210,7 +210,10 @@ export function PluginsOverlay({
   /** A managed app whose brand also has a plugin opens one page with its skills. */
   function openApp(item: ConnectionCatalogItem) {
     const entry = pluginForApp.get(catalogItemKey(item));
-    if (entry) openPlugin(pluginSelection(entry));
+    // If the plugin's own connector is installed, PluginDetail hides the managed app's Manage link.
+    const hasPluginConnector =
+      entry && connectorInstalls.some((install) => install.source === entry.installedSource);
+    if (entry && !hasPluginConnector) openPlugin(pluginSelection(entry));
     else openDetail(item);
   }
 

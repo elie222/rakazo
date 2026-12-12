@@ -268,7 +268,7 @@ function ConnectedAppRow({ item, context }: { item: ConnectionCatalogItem; conte
               type="button"
               variant="destructive-ghost"
               size="icon-sm"
-              className="shrink-0 pointer-fine:opacity-0 pointer-fine:group-focus-within/app:opacity-100 pointer-fine:group-hover/app:opacity-100"
+              className="shrink-0 pointer-fine:pointer-events-none pointer-fine:opacity-0 pointer-fine:group-focus-within/app:pointer-events-auto pointer-fine:group-focus-within/app:opacity-100 pointer-fine:group-hover/app:pointer-events-auto pointer-fine:group-hover/app:opacity-100"
               aria-label={t`Remove ${item.name}`}
               disabled={Boolean(connections.pending)}
               onClick={() => void connections.uninstall(item)}
