@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 
+vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => null }));
+
 vi.mock("../native/haptics", () => ({ hapticImpact: vi.fn(), hapticSuccess: vi.fn() }));
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
 // Dictation reads the platform; the rest of react-native stays unloaded.

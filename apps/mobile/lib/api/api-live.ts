@@ -1,9 +1,15 @@
-import type { IncomingBotCall, PageAskEvent, PageSourceTick } from "@rakazo/contracts";
+import type {
+  IncomingBotCall,
+  PageAskEvent,
+  PageSourceTick,
+  VoiceConversationEvent,
+} from "@rakazo/contracts";
 import {
   IncomingBotCallSchema,
   PageAskEventSchema,
   PageSourceTickSchema,
   SpaceChangeKind,
+  VoiceConversationEventSchema,
 } from "@rakazo/contracts";
 import {
   cancelResponseBody,
@@ -173,6 +179,61 @@ export async function* pageSourceTicks(
   }
   if (failure !== undefined) throw failure;
 }
+/** The authenticated server owns Live delegation. Only SDP and normalized events reach this client. */
+export async function* voiceConversationEvents(
+  input: { botId: string; expectedThreadId: string; model: string; offerSdp: string },
+  signal: AbortSignal,
+  context: ApiRequestContext,
+): AsyncGenerator<VoiceConversationEvent> {
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  if (signal.aborted) abort();
+  const queue: VoiceConversationEvent[] = [];
+  let ended = false;
+  let failure: unknown;
+  let wake: (() => void) | undefined;
+  const following = subscribeRpcEvents<VoiceConversationEvent>(
+    "threads/converse",
+    input,
+    (event) => {
+      if (queue.length >= 512) {
+        failure = new Error("The voice connection could not keep up. Please reconnect.");
+        controller.abort();
+        return;
+      }
+      queue.push(event);
+      wake?.();
+    },
+    controller.signal,
+    context,
+    undefined,
+    (json) => VoiceConversationEventSchema.safeParse(json).data ?? null,
+  )
+    .catch((error: unknown) => {
+      failure ??= error;
+    })
+    .finally(() => {
+      ended = true;
+      wake?.();
+    });
+  try {
+    while (!ended || queue.length) {
+      const event = queue.shift();
+      if (event) yield event;
+      else
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+    }
+    if (failure !== undefined) throw failure;
+  } finally {
+    controller.abort();
+    signal.removeEventListener("abort", abort);
+    await following;
+  }
+}
+
 // Heartbeats prove liveness only; forwarding one would advance the caller's cursor.
 const threadEventFrame = (json: ThreadEvent) =>
   json.type && json.type !== "heartbeat" ? json : null;

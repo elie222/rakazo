@@ -1,6 +1,9 @@
 import type { VoiceConversationEvent } from "@rakazo/contracts";
 
-export type VoiceMediaStream = { getTracks(): Array<{ enabled: boolean; stop(): void }> };
+export type VoiceMediaStream = {
+  getTracks(): Array<{ enabled: boolean; stop(): void }>;
+  release?(): void;
+};
 type VoiceMediaPeer = {
   offer(): Promise<string>;
   answer(sdp: string): Promise<void>;
@@ -28,6 +31,7 @@ export function createVoiceMedia<S extends VoiceMediaStream>(deps: {
     stream?.getTracks().forEach((track) => {
       track.stop();
     });
+    stream?.release?.();
     peer?.close();
   };
   const fail = (error: unknown) => {
@@ -60,6 +64,7 @@ export function createVoiceMedia<S extends VoiceMediaStream>(deps: {
           acquired.getTracks().forEach((track) => {
             track.stop();
           });
+          acquired.release?.();
           return;
         }
         stream = acquired;

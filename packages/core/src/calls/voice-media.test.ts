@@ -7,6 +7,7 @@ it("releases late microphone permission results after hang-up", async () => {
   const permission = deferred<VoiceMediaStream>();
   const stop = vi.fn();
   const peerClose = vi.fn();
+  const release = vi.fn();
   const media = createVoiceMedia({
     microphone: () => permission.promise,
     peer: () => ({ offer: async () => "offer", answer: async () => {}, close: peerClose }),
@@ -18,10 +19,11 @@ it("releases late microphone permission results after hang-up", async () => {
   });
   const running = media.start();
   media.close();
-  permission.resolve({ getTracks: () => [{ enabled: true, stop }] });
+  permission.resolve({ getTracks: () => [{ enabled: true, stop }], release });
   await running;
   expect(stop).toHaveBeenCalledOnce();
   expect(peerClose).not.toHaveBeenCalled();
+  expect(release).toHaveBeenCalledOnce();
 });
 
 it("applies the answer, mutes tracks, and cleans up a failed stream", async () => {

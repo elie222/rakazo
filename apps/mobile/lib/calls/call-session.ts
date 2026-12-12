@@ -1,6 +1,6 @@
 import { ph, t } from "@lingui/core/macro";
-import type { BotAvatarSet } from "@rakazo/contracts";
-import type { CallExchange } from "@rakazo/core";
+import type { BotAvatarSet, VoiceConversationEvent } from "@rakazo/contracts";
+import type { createVoiceMedia } from "@rakazo/core";
 import {
   AiConsentBlocked,
   CALL_ECHO_GUARD_MS,
@@ -16,10 +16,12 @@ import {
   newClientId,
   pendingCallSecretAsk,
   spokenMemory,
+  VoiceTranscript,
   WAITING_ON_USER_RUN_STATUSES,
   withBotSpeech,
 } from "@rakazo/core";
 import { useSyncExternalStore } from "react";
+import { Alert } from "react-native";
 import type { ApiRequestContext } from "../api/api";
 import { configureSessionEndHangUp } from "../api/api-server";
 import type { MobileMessage, MobileSnapshot } from "../api/mobile-types";
@@ -27,6 +29,7 @@ import { currentSessionGeneration, subscribeSessionGeneration } from "../api/ses
 import { errorText } from "../api/user-error";
 import { hapticImpact, hapticSuccess } from "../native/haptics";
 import { reportMobileError } from "../platform/monitoring";
+import { subscribeDeviceVoiceChoice } from "../voice/device-voice";
 import type { DictationGiveUp } from "../voice/dictation";
 import type { VoiceClip } from "../voice/voice-clip";
 import { ExpectedTurnFailure } from "../voice/voice-clip";
@@ -37,21 +40,10 @@ import {
   subscribeCallAutoLanguage,
 } from "./call-language-preference";
 import type { CallCue } from "./call-sounds";
+import type { CallState } from "./call-state";
+import { subscribeLiveCallChoice } from "./live-call-preference";
 
-export type CallPhase = "listening" | "thinking" | "speaking";
-
-export type CallState = {
-  botId: string;
-  botName: string;
-  botColor: string;
-  botAvatarSet?: BotAvatarSet;
-  phase: CallPhase;
-  muted: boolean;
-  transcriptOpen: boolean;
-  caption: string;
-  heard: string;
-  exchanges: CallExchange[];
-};
+export type { CallPhase, CallState } from "./call-state";
 
 /** What one microphone session reports back: a running guess, then the finished turn. */
 export type DictationHandlers = {
@@ -62,6 +54,11 @@ export type DictationHandlers = {
 
 /** Everything that touches the device or the server, so the loop stays testable. */
 export type CallDeps = {
+  conversation?: (
+    input: { botId: string; expectedThreadId: string; model: string; callId: string },
+    event: (event: VoiceConversationEvent) => void,
+    error: (error: unknown) => void,
+  ) => ReturnType<typeof createVoiceMedia>;
   /** On-device dictation for one turn. False when the device cannot recognise speech. */
   dictate: (handlers: DictationHandlers, signal: AbortSignal) => Promise<boolean>;
   /**
@@ -107,6 +104,7 @@ export type CallSwitch = { name: string; ring: () => void };
 export type CallEnded = { callId?: string; farewell?: string };
 
 let state: CallState | null = null;
+let live: ReturnType<typeof createVoiceMedia> | undefined;
 /** The session the call started in: a sign-out or an account or server change ends the call. */
 let callSessionGeneration = 0;
 /** Shared by every message this call sends, so the thread can group one call's exchange. */
@@ -184,7 +182,15 @@ subscribeSessionGeneration(() => {
   if (state && currentSessionGeneration() !== callSessionGeneration) endCall();
 });
 
+subscribeLiveCallChoice(() => {
+  if (live) endCall();
+});
+subscribeDeviceVoiceChoice(() => {
+  if (live) endCall();
+});
+
 subscribeCallAutoLanguage((enabled) => {
+  if (live) return;
   chosenAutoLanguage = enabled;
   // A turn the old choice could not open (no transcription for it) opens with the new one.
   if (state?.phase === "listening" && micShut() && !state.muted && enabled !== autoLanguage) {
@@ -238,6 +244,7 @@ export function startCall(
     botColor?: string;
     botAvatarSet?: BotAvatarSet;
     transcribe?: boolean;
+    model?: string;
     autoLanguage?: boolean;
     /** `callAutoLanguageChoices()` before `autoLanguage` was read: a choice saved since wins. */
     autoLanguageChoices?: number;
@@ -284,6 +291,61 @@ export function startCall(
     heard: "",
     exchanges: [],
   };
+  if (call.model && !call.answered) {
+    if (!call.threadId || !deps.conversation) {
+      state = null;
+      emit();
+      return undefined;
+    }
+    const transcript = new VoiceTranscript();
+    const startedCallId = callId;
+    state.live = true;
+    state.phase = "connecting";
+    state.caption = t`Connecting…`;
+    live = deps.conversation(
+      {
+        botId: call.botId,
+        expectedThreadId: call.threadId,
+        model: call.model,
+        callId: startedCallId,
+      },
+      (event) => {
+        if (!state || callId !== startedCallId) return;
+        if (event.type === "ready") {
+          set({ phase: "listening", caption: "" });
+          hapticSuccess();
+        }
+        if (event.type === "transcript" && transcript.append(event))
+          set({
+            exchanges: transcript.entries(),
+            caption: event.role === "bot" ? event.text : "",
+            heard: event.role === "user" ? event.text : "",
+          });
+        if (event.type === "closed") endCall();
+      },
+      (error) => {
+        if (!state || callId !== startedCallId) return;
+        endCall();
+        if (!(error instanceof AiConsentBlocked) && !(error instanceof ExpectedTurnFailure))
+          reportMobileError(error, "voice.microphone", { source: "live-call" });
+        Alert.alert(
+          t`Call ended`,
+          errorText(error, t`The voice connection failed. Call again to reconnect.`),
+        );
+      },
+    );
+    unwatch = deps.watch(
+      call.botId,
+      () => {},
+      () => {},
+      (next) => {
+        if (callId === startedCallId) onThread(next);
+      },
+    );
+    emit();
+    void live.start();
+    return callId;
+  }
   // An ended call's watcher can still deliver a buffered snapshot; it must not reach this call.
   const watchedCallId = callId;
   unwatch = deps.watch(call.botId, onReply, onCallEnded, (next, nextReply) => {
@@ -318,7 +380,7 @@ function endOpeningHold(): void {
 
 /** A background voice/status result can enable provider fallback after the call has started. */
 export function setCallProviderTranscribe(enabled: boolean, forCallId?: string): void {
-  if (!state || (forCallId !== undefined && forCallId !== callId)) return;
+  if (live || !state || (forCallId !== undefined && forCallId !== callId)) return;
   canTranscribe = enabled;
   // Dictation can fail before the probe returns, which leaves the mic closed.
   if (enabled && state.phase === "listening" && micShut() && !state.muted) void listen();
@@ -332,9 +394,12 @@ export function hangUp(): void {
 }
 
 export function endCall(): void {
+  const closingLive = live;
+  live = undefined;
+  closingLive?.close();
   // The bot's own end_call already closed the call server-side; only a caller hang-up
   // has to say so. Fire and forget: the card is going away either way.
-  if (state && ending.current.kind !== "bot_ended") {
+  if (state && !closingLive && ending.current.kind !== "bot_ended") {
     const { botId } = state;
     const closingCallId = callId;
     const closeServerCall = deps.endCall;
@@ -347,7 +412,7 @@ export function endCall(): void {
   }
   closeMic();
   mic = CLOSED;
-  if (state) void deps.audio(false).catch(() => undefined);
+  if (state && !closingLive) void deps.audio(false).catch(() => undefined);
   unwatch?.();
   unwatch = null;
   clearEchoGuard();
@@ -398,6 +463,10 @@ export function toggleMute(): void {
   if (!state) return;
   const muted = !state.muted;
   set({ muted, heard: "" });
+  if (live) {
+    live.mute(muted);
+    return;
+  }
   if (muted) {
     pendingTranscript = "";
     closeMic();
@@ -754,6 +823,10 @@ function botOwnsTurn(): boolean {
 function onThread(next: MobileSnapshot, nextReply?: MobileMessage): void {
   thread = next;
   if (!state) return;
+  if (live) {
+    if (pendingCallSecretAsk(next)) endCall();
+    return;
+  }
   if (pendingCallSecretAsk(next)) {
     pendingTranscript = "";
     // Also when the mic never opened (the thread loaded late): the caller still needs to know.

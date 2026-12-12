@@ -159,9 +159,50 @@ connection may leave a reservation for reconciliation. Start another call to rec
 
 To check a staging installation, speak over a reply, ask for a task using a configured tool,
 and revise it before it finishes. Try a tool that asks for approval, verify its card in chat,
-then say “Stop”. Hang up and reopen the chat to check the saved transcript. Incoming calls
-and native mobile clients use the existing call path. A native Live client needs a WebRTC
-audio peer integrated with the platform's audio routing, interruptions and call lifecycle.
+then say “Stop”. Hang up and reopen the chat to check the saved transcript. Incoming calls and Android clients use the existing call path.
 
 The implementation builds on the [community web prototype](https://github.com/hrudek/rakazo/pull/1)
 and [the earlier GPT-Live integration](https://github.com/elie222/rakazo/pull/3392).
+
+## iOS Live calls
+
+An iOS build containing the native WebRTC dependency offers the same **Live calls on this device**
+switch in Voice settings. It uses the server's effective voice connection, including deployment
+credentials, and asks for microphone access and data-sharing consent before opening audio.
+Choose a provider voice to use Live calls. The **This device** choice uses local speech.
+
+The iOS client exchanges its SDP through the authenticated server stream. Delegated work,
+approvals, transcript persistence and accounting run through the server integration described
+above. Speech-rate controls apply to synthesized replies. Live audio keeps the microphone active
+during model speech and backend work. Mute controls the native microphone track.
+
+The opt-in is saved on this device for the selected server, account, Space and voice connection.
+Turning it off, changing the signed-in session or entering a private code ends the Live call.
+A system audio interruption disables native capture and ends the session. Start another call to
+reconnect. Audio uses voice processing and the system's speaker or connected headset route.
+
+A fresh native build is required to include `react-native-webrtc` and the updated
+`RakazoVoiceChat` module. Expo Go and older native builds hide the switch. Follow
+[Mobile release](mobile-release.md#configure-a-build) to configure your own signing identity.
+On macOS, build locally from this branch with:
+
+```bash
+pnpm install --frozen-lockfile
+EXPO_PUBLIC_API_URL=https://app.example.com pnpm --filter @rakazo/mobile ios
+```
+
+With your own Expo project and Apple signing configured, an internal device build can use:
+
+```bash
+pnpm --filter @rakazo/mobile exec eas build --platform ios --profile preview
+```
+
+Verify on an iPhone with speaker, wired and Bluetooth audio. Speak over replies, revise a task,
+handle an approval in chat, mute and unmute, lock the screen, and interrupt the call with a
+system phone call. Test hang-up while microphone permission is pending and turn Live calls off
+during an active call. Reopen the chat to check the transcript.
+
+The Linux development environment can run TypeScript, component and lifecycle tests. Xcode
+compilation, native settings screenshots, audio routing and device interruption behavior require
+a macOS build and device validation. The iOS transport and routing approach draws on the
+[community iPhone prototype](https://github.com/hrudek/rakazo/pull/2).

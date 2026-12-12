@@ -31,7 +31,7 @@ import {
   subscribeServerReachable,
   subscribeSessionRejected,
 } from "./api.js";
-import { subscribeThread } from "./api-live.js";
+import { subscribeThread, voiceConversationEvents } from "./api-live.js";
 import { loadApiBase, selectSpace } from "./api-server.js";
 import type { MobileModelCredential } from "./mobile-types.js";
 import { saveServerHeaders } from "./server-headers";
@@ -369,6 +369,78 @@ describe("mobile API requests", () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  it("uses pinned application credentials for native Live SDP and validates streamed events", async () => {
+    vi.mocked(SecureStore.getItemAsync).mockResolvedValue("session-token");
+    const context = await captureApiRequestContext();
+    const input = {
+      botId: "bot",
+      expectedThreadId: "thread",
+      model: "fixture-live",
+      offerSdp: "fixture offer",
+    };
+    const frames = [
+      { type: "connected", answerSdp: "fixture answer" },
+      { type: "heartbeat" },
+      { type: "transcript", id: "out", role: "bot", text: "Working", startMs: 1, endMs: 20 },
+      { type: "unrecognized-provider-event", apiKey: "must-not-be-forwarded" },
+      { type: "transcript", id: "in", role: "user", text: "Wait", startMs: 10, endMs: 30 },
+      { type: "closed" },
+    ];
+    const body = frames.map((event) => `data: ${JSON.stringify({ json: event })}\n\n`).join("");
+    const fetchMock = vi.fn(
+      async () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const received = [];
+    for await (const event of voiceConversationEvents(input, new AbortController().signal, context))
+      received.push(event);
+    expect(received).toHaveLength(5);
+    expect(received.map((event) => event.type)).toEqual([
+      "connected",
+      "heartbeat",
+      "transcript",
+      "transcript",
+      "closed",
+    ]);
+    expect(JSON.stringify(received)).not.toContain("must-not-be-forwarded");
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${context.apiBase}/rpc/threads/converse`,
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          authorization: "Bearer session-token",
+          origin: "rakazo://",
+        }),
+        body: JSON.stringify({ json: input }),
+      }),
+    );
+  });
+
+  it("cancels native Live event transport when its consumer closes early", async () => {
+    vi.mocked(SecureStore.getItemAsync).mockResolvedValue("session-token");
+    const context = await captureApiRequestContext();
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode('data: {"json":{"type":"connected","answerSdp":"answer"}}\n\n'),
+        );
+      },
+      cancel,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(body)),
+    );
+    const events = voiceConversationEvents(
+      { botId: "bot", expectedThreadId: "thread", model: "fixture-live", offerSdp: "offer" },
+      new AbortController().signal,
+      context,
+    );
+    expect((await events.next()).value).toMatchObject({ type: "connected" });
+    await events.return(undefined);
+    expect(cancel).toHaveBeenCalledOnce();
   });
 
   it("sends authenticated RPC input and reports structured RPC errors", async () => {

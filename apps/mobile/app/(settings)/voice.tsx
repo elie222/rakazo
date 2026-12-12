@@ -25,6 +25,7 @@ import { Text, TextInput, View } from "react-native";
 import { DisclosureRow } from "../../components/models/model-connection-fields";
 import { VoiceModelConnectionActions } from "../../components/models/voice-model-connection-actions";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { LiveCallSettings } from "../../components/settings/live-call-settings";
 import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { LoadFailure } from "../../components/ui/load-failure";
@@ -915,6 +916,11 @@ export default function VoiceSettings() {
           ) : null}
         </>
       ) : null}
+      <LiveCallSettings
+        status={status}
+        target={target}
+        deviceVoice={deviceSettings && deviceVoiceReady ? deviceVoice : undefined}
+      />
       {deviceSettings && (deviceVoice || status?.ready) ? (
         <NativeActionButton
           disabled={pending !== null}

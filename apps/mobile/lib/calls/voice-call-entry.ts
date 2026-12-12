@@ -1,7 +1,12 @@
+import type { VoiceStatus } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
-export type VoiceCallStatus = { ready: boolean; transcribe: boolean };
+export type VoiceCallStatus = Pick<
+  VoiceStatus,
+  "ready" | "transcribe" | "conversationKey" | "conversationModel"
+>;
 
 export type VoiceCallPlan =
+  | { kind: "conversation"; model: string; transcribe: false }
   | { kind: "device"; transcribe: boolean }
   | { kind: "provider"; transcribe: boolean }
   | { kind: "settings" }
@@ -9,6 +14,7 @@ export type VoiceCallPlan =
 
 export type VoiceCallPlanDeps = {
   autoLanguage?: boolean;
+  loadConversationChoice?: () => Promise<string | null>;
   loadDeviceVoiceEnabled: () => Promise<boolean>;
   dictationAvailable: () => Promise<boolean>;
   loadVoiceStatus: () => Promise<VoiceCallStatus>;
@@ -30,6 +36,15 @@ export async function resolveVoiceCallPlan(
     deviceVoiceEnabled = true;
   }
 
+  if (purpose === "call" && !deviceVoiceEnabled && deps.loadConversationChoice) {
+    const choice = await deps.loadConversationChoice();
+    if (choice) {
+      const status = await deps.loadVoiceStatus();
+      if (status.conversationKey === choice && status.conversationModel) {
+        return { kind: "conversation", model: status.conversationModel, transcribe: false };
+      }
+    }
+  }
   const autoLanguage = purpose === "call" && deps.autoLanguage;
   const deviceDictationAvailable =
     deviceVoiceEnabled && !autoLanguage && (await deps.dictationAvailable());

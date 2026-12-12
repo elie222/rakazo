@@ -17,6 +17,8 @@ const state = vi.hoisted(() => ({
   held: null as Promise<void> | null,
   push: vi.fn(),
 }));
+vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => null }));
+
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),

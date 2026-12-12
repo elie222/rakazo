@@ -12,7 +12,7 @@ import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Alert, AppState } from "react-native";
 import type { ApiRequestContext } from "../api/api";
-import { captureApiRequestContext, rpc, selectedSpaceId } from "../api/api";
+import { captureApiRequestContext, currentApiBase, rpc, selectedSpaceId } from "../api/api";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../api/mobile-types";
 import { currentSessionGeneration } from "../api/session";
 import { errorText } from "../api/user-error";
@@ -27,6 +27,8 @@ import {
   startCall,
 } from "../calls/call-session";
 import { loadCallGreetingEnabled } from "../calls/call-sounds";
+import { liveCallAudio } from "../calls/live-call-audio";
+import { liveCallChoiceRevision, loadLiveCallChoice } from "../calls/live-call-preference";
 import {
   loadCallCallerName,
   probeProviderTranscribe,
@@ -222,11 +224,13 @@ export function useThreadVoiceCall({
     voiceCallStarting.current = true;
     const loadVoiceStatus = () => rpc("voice/status");
     const spaceId = selectedSpaceId();
+    const liveChoiceRevision = liveCallChoiceRevision();
     // A late answer must not act on another chat or a newer sign-in.
     const stillHere = () =>
       activeBotId.current === targetBotId &&
       setupSession === currentSessionGeneration() &&
-      selectedSpaceId() === spaceId;
+      selectedSpaceId() === spaceId &&
+      liveChoiceRevision === liveCallChoiceRevision();
     try {
       const {
         autoLanguage,
@@ -239,6 +243,9 @@ export function useThreadVoiceCall({
             loadDeviceVoiceEnabled,
             dictationAvailable,
             loadVoiceStatus,
+            loadConversationChoice: liveCallAudio()
+              ? () => loadLiveCallChoice(currentApiBase())
+              : undefined,
           }),
           loadCallCallerName(() => rpc("me")),
           loadCallGreetingEnabled().catch(() => true),
@@ -298,6 +305,7 @@ export function useThreadVoiceCall({
         botColor: mentionBots.find((bot) => bot.id === targetBotId)?.color,
         botAvatarSet: mentionBots.find((bot) => bot.id === targetBotId)?.avatarSet,
         transcribe: plan.transcribe,
+        model: plan.kind === "conversation" ? plan.model : undefined,
         autoLanguage,
         autoLanguageChoices,
         greeting: greet ? callGreeting(botName, callerName, switchedHere) : undefined,
