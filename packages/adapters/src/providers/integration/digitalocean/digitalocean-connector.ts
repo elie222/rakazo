@@ -6,7 +6,7 @@ import type {
   ConnectorTool,
   ManagedConnectorProvider,
 } from "@rakazo/adapter-kit";
-import { readResponseWithin } from "@rakazo/core";
+import { readResponseWithin, withAbort } from "@rakazo/core";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import { getLogger } from "@rakazo/logging";
 import { catalogToolPrefix } from "../../../approvals/approval-effect.js";
@@ -362,45 +362,44 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
   }
 
   private endpointFor(actorId: string, signal: AbortSignal): Promise<string> {
-    const cached = this.endpoints.get(actorId);
-    if (cached) return cached;
-    const created = this.findOrCreateEndpoint(actorId, signal);
-    this.endpoints.set(actorId, created);
-    created.catch(() => this.endpoints.delete(actorId));
-    return created;
+    if (signal.aborted) return withAbort(Promise.resolve(""), signal);
+    let promise = this.endpoints.get(actorId);
+    if (!promise) {
+      const created = this.findOrCreateEndpoint(actorId);
+      this.endpoints.set(actorId, created);
+      created.catch(() => {
+        if (this.endpoints.get(actorId) === created) this.endpoints.delete(actorId);
+      });
+      promise = created;
+    }
+    return withAbort(promise, signal);
   }
 
-  private async findOrCreateEndpoint(actorId: string, signal: AbortSignal): Promise<string> {
-    const existing = await this.findEndpoint(actorId, signal);
+  private async findOrCreateEndpoint(actorId: string): Promise<string> {
+    const existing = await this.findEndpoint(actorId);
     if (existing) return existing;
     try {
-      const created = await this.request<{ endpoint: { id: string } }>(
-        `${API_BASE}/endpoints`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            name: actorId,
-            version: { actor_id: actorId, policy: { defaultAction: "allow" } },
-          }),
-        },
-        signal,
-      );
+      const created = await this.request<{ endpoint: { id: string } }>(`${API_BASE}/endpoints`, {
+        method: "POST",
+        body: JSON.stringify({
+          name: actorId,
+          version: { actor_id: actorId, policy: { defaultAction: "allow" } },
+        }),
+      });
       return created.endpoint.id;
     } catch (error) {
       // Another process created it first.
       if (!(error instanceof DigitalOceanHttpError && error.status === 409)) throw error;
-      const raced = await this.findEndpoint(actorId, signal);
+      const raced = await this.findEndpoint(actorId);
       if (!raced) throw error;
       return raced;
     }
   }
 
-  private async findEndpoint(actorId: string, signal: AbortSignal): Promise<string | undefined> {
+  private async findEndpoint(actorId: string): Promise<string | undefined> {
     const query = new URLSearchParams({ name: actorId, actor_id: actorId });
     const response = await this.request<{ endpoints?: Array<{ id: string; name?: string }> }>(
       `${API_BASE}/endpoints?${query}`,
-      {},
-      signal,
     );
     // The list filters are not trusted to match exactly; another actor's endpoint must never be used.
     return response.endpoints?.find((endpoint) => endpoint.name === actorId)?.id;
