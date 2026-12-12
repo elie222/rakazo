@@ -795,6 +795,7 @@ export function MailPage() {
                   archivePending={archiveSave.pending}
                   readPending={readSave.pending}
                   labelsPending={threadLabelsSave.pending}
+                  besideRail={sidebarCollapsed && showDetailFullScreen && rail}
                   replyInputRef={replyInputRef}
                   onBack={() => setSelectedThreadId(null)}
                   onToggleArchive={(archived, throughMessageId) => {
