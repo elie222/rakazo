@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext } from "@rakazo/adapter-kit";
+import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
 import { EmailEmulator, ObjectAgentHomeStore, PrismaAgentHomeRecords } from "@rakazo/adapters";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
@@ -351,6 +352,26 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     await sweep();
     expect(errors).toEqual([]);
     expect(await objects()).toHaveLength(1);
+  });
+
+  it("retries a refused address daily and gives the full warning period after delivery", async () => {
+    const refused = new EmailRecipientRejectedError("Recipient refused");
+    vi.spyOn(email, "send").mockRejectedValueOnce(refused);
+    await sweep();
+    expect(errors).toEqual([refused]);
+    travel(0.5);
+    await sweep();
+    expect(sent()).toHaveLength(0);
+    travel(9);
+    await sweep();
+    expect(sent()).toHaveLength(1);
+    expect(await objects()).toHaveLength(1);
+    travel(6);
+    await sweep();
+    expect(await objects()).toHaveLength(1);
+    travel(3);
+    await sweep();
+    expect(await objects()).toHaveLength(0);
   });
 
   it("never deletes without a delivered warning", async () => {

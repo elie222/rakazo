@@ -1,4 +1,5 @@
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
+import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
 import type { RemoteDiskAgentHomeStore } from "@rakazo/adapters";
 import { sandboxKindsWhere } from "@rakazo/adapters";
 import type { HomeDeletionReason } from "@rakazo/auth";
@@ -130,7 +131,7 @@ export function homeRetentionSweep(
           const warnable = due && due.at.getTime() <= now.getTime() + WARNING_DAYS * DAY_MS;
           if (notice && (notice.warnedAt || !warnable))
             await prisma.homeDeletionNotice.deleteMany({ where: { computerId: id } });
-          if (!warnable) continue;
+          if (!warnable || (notice?.retryAfter && notice.retryAfter > now)) continue;
           const key = `${organizationId}:${due.reason}`;
           const group = warnings.get(key) ?? { organizationId, reason: due.reason, ids: [] };
           group.ids.push(id);
@@ -185,7 +186,7 @@ async function dueDates(db: Db, where: Prisma.ComputerWhereInput, now: Date, cur
           },
         },
       },
-      homeDeletionNotice: { select: { warnedAt: true, deleteAfter: true } },
+      homeDeletionNotice: { select: { warnedAt: true, deleteAfter: true, retryAfter: true } },
     },
     orderBy: { id: "asc" },
     take: BATCH,
@@ -267,10 +268,14 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
       const sentAt = new Date();
       const { shown, deleteAfter } = deletionDates(sentAt);
       const due: string[] = [];
+      const pending = {
+        warnedAt: null,
+        OR: [{ retryAfter: null }, { retryAfter: { lte: sentAt } }],
+      };
       for (let cursor: string | undefined; ; ) {
         const page = await dueDates(
           prisma,
-          { id: { in: group.ids }, homeDeletionNotice: { warnedAt: null } },
+          { id: { in: group.ids }, homeDeletionNotice: pending },
           sentAt,
           cursor,
         );
@@ -282,7 +287,7 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
       }
       await underLease((tx) =>
         tx.homeDeletionNotice.deleteMany({
-          where: { computerId: { in: group.ids, notIn: due }, warnedAt: null },
+          where: { computerId: { in: group.ids, notIn: due }, ...pending },
         }),
       );
       const owner = due.length
@@ -303,13 +308,24 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
         return;
       }
       lease.signal.throwIfAborted();
-      await deps.email.send(
-        await homeDeletionEmail(user, shown, group.reason, deps.appUrl, emailLocale(user.locale)),
-      );
+      const where = { computerId: { in: due }, warnedAt: null };
+      try {
+        await deps.email.send(
+          await homeDeletionEmail(user, shown, group.reason, deps.appUrl, emailLocale(user.locale)),
+        );
+      } catch (error) {
+        // Give the owner time to correct a refused address. Only delivery starts the warning period.
+        if (error instanceof EmailRecipientRejectedError) {
+          await underLease((tx) =>
+            tx.homeDeletionNotice.updateMany({ where, data: { retryAfter: addDays(sentAt, 1) } }),
+          );
+        }
+        throw error;
+      }
       await underLease((tx) =>
         tx.homeDeletionNotice.updateMany({
-          where: { computerId: { in: due }, warnedAt: null },
-          data: { warnedAt: sentAt, deleteAfter },
+          where,
+          data: { warnedAt: sentAt, deleteAfter, retryAfter: null },
         }),
       );
     },
