@@ -626,7 +626,7 @@ it("leaves the key field empty until a key is saved", async () => {
   }
 });
 
-it("shows just the connection action when no model is available", async () => {
+it("keeps other Spaces accessible when this Space needs a first connection", async () => {
   vi.mocked(rpc.me).mockResolvedValue({
     ...account("deepseek", "deepseek-chat"),
     needsModel: true,
@@ -639,6 +639,7 @@ it("shows just the connection action when no model is available", async () => {
     expect(view.container.querySelector('[data-testid="model-role-approval"]')).toBeNull();
     expect(view.container.querySelector('[data-testid="model-role-computer"]')).toBeNull();
     expect(view.container.querySelector('[data-testid="model-providers"]')).toBeNull();
+    expect(view.container.querySelector('[data-testid="models-in-use"]')).not.toBeNull();
   } finally {
     await view.unmount();
   }

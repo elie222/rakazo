@@ -628,10 +628,10 @@ test("model funding connections", async ({ page }, testInfo) => {
   });
 });
 
-test("Models in use shows a bot and the routine that inherits its model", async ({
+test("Configured models shows a bot and the routine that inherits its model", async ({
   page,
 }, testInfo) => {
-  await signup(page, `models-in-use-${Date.now()}@rakazo.test`, "password12", "Models in use");
+  await signup(page, `models-in-use-${Date.now()}@rakazo.test`, "password12", "Configured models");
   await completeOnboarding(page);
   const botId = activeBotId(page);
   await rpc(page, "routines/create", {
@@ -644,7 +644,7 @@ test("Models in use shows a bot and the routine that inherits its model", async 
   });
   await openUserSettings(page, "models");
   const section = page.getByTestId("models-in-use");
-  await section.getByRole("button", { name: "Models in use" }).click();
+  await section.getByRole("button", { name: "Configured models" }).click();
   const group = section.getByTestId(`models-in-use-bot-${botId}`);
   const bot = group.getByRole("button", { name: "Change model for Chief" });
   const routine = group.getByRole("button", { name: "Change model for Morning digest" });

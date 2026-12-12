@@ -463,14 +463,12 @@ export function ModelSettingsOverlay({
               panel={connectionAt === "providers:add" ? panelFor(true) : null}
             />
           )}
-          {firstConnection ? null : (
-            <ModelsInUse
-              userId={me.userId}
-              spaceId={me.spaceId}
-              scope={scope}
-              providerLabel={providerLabel}
-            />
-          )}
+          <ModelsInUse
+            userId={me.userId}
+            spaceId={me.spaceId}
+            scope={scope}
+            providerLabel={providerLabel}
+          />
         </>
       ) : loading ? (
         <div className="grid place-items-center py-10">

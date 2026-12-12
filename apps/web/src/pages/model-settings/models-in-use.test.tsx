@@ -5,27 +5,24 @@ import { deferred, flush } from "@rakazo/core/test-async";
 import { notifyManager, QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { QueryUserProvider } from "../../lib/query/query";
 import { createQueryRoot } from "../../lib/query/query-root.test-support";
-
-const { clients } = vi.hoisted(() => {
-  const client = () => ({
-    me: vi.fn(),
-    spaces: { list: vi.fn() },
-    spacePolicy: { get: vi.fn() },
-    bots: { list: vi.fn(), update: vi.fn() },
-    routines: { listForMentions: vi.fn(), update: vi.fn() },
-    models: { credentials: vi.fn(), list: vi.fn() },
-  });
-  return { clients: { a: client(), b: client() } as Record<string, ReturnType<typeof client>> };
-});
-vi.mock("../../lib/query/rpc", async (original) => ({
-  ...(await original<typeof import("../../lib/query/rpc")>()),
-  rpcForSpace: (spaceId: string) => clients[spaceId],
-  createSpaceRpc: () => clients.a,
-  selectedSpaceId: () => "a",
-}));
-
 import { ModelsInUse } from "./models-in-use";
+
+function spaceFixture() {
+  return {
+    me: vi.fn(),
+    "spaces/list": vi.fn(),
+    "spacePolicy/get": vi.fn(),
+    "bots/list": vi.fn(),
+    "bots/update": vi.fn(),
+    "routines/listForMentions": vi.fn(),
+    "routines/update": vi.fn(),
+    "models/credentials": vi.fn(),
+    "models/list": vi.fn(),
+  };
+}
+const clients = { a: spaceFixture(), b: spaceFixture() };
 
 const catalog: ModelCatalogEntry[] = [
   {
@@ -64,6 +61,17 @@ const routine = (id: string, name: string, extra: Record<string, unknown> = {}) 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createQueryRoot>;
 beforeEach(() => {
+  vi.stubGlobal("fetch", async (request: Request, init: RequestInit) => {
+    const id = new Headers(init.headers).get("x-rakazo-space-id");
+    if (id !== "a" && id !== "b") throw new Error("Missing Space");
+    const path = new URL(request.url).pathname.slice("/rpc/".length);
+    const routes: Record<string, (input?: unknown) => unknown> = clients[id];
+    const handler = routes[path];
+    if (!handler) throw new Error(path);
+    const input = (await request.json()).json;
+    const result = await (input === undefined ? handler() : handler(input));
+    return Response.json({ json: result });
+  });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "ResizeObserver",
@@ -78,15 +86,15 @@ beforeEach(() => {
   notifyManager.setScheduler((callback) => callback());
   for (const client of Object.values(clients)) {
     client.me.mockResolvedValue({ defaultProvider: "openrouter", defaultModel: "mini" });
-    client.spacePolicy.get.mockResolvedValue(null);
-    client.models.credentials.mockResolvedValue(credentials);
-    client.models.list.mockResolvedValue(catalog);
-    client.bots.list.mockResolvedValue([]);
-    client.bots.update.mockResolvedValue({});
-    client.routines.listForMentions.mockResolvedValue([]);
-    client.routines.update.mockResolvedValue({});
+    client["spacePolicy/get"].mockResolvedValue(null);
+    client["models/credentials"].mockResolvedValue(credentials);
+    client["models/list"].mockResolvedValue(catalog);
+    client["bots/list"].mockResolvedValue([]);
+    client["bots/update"].mockResolvedValue({});
+    client["routines/listForMentions"].mockResolvedValue([]);
+    client["routines/update"].mockResolvedValue({});
   }
-  clients.a!.spaces.list.mockResolvedValue({
+  clients.a["spaces/list"].mockResolvedValue({
     spaces: [
       { id: "a", name: "Home" },
       { id: "b", name: "Work" },
@@ -105,7 +113,11 @@ afterEach(async () => {
 
 async function render(scope: "account" | "space" = "account") {
   await act(async () =>
-    root.render(<ModelsInUse userId="u" spaceId="a" scope={scope} providerLabel={(id) => id} />),
+    root.render(
+      <QueryUserProvider value="u">
+        <ModelsInUse userId="u" spaceId="a" scope={scope} providerLabel={(id) => id} />
+      </QueryUserProvider>,
+    ),
   );
 }
 /** The list reads in steps (Spaces, then bots, then their routines), so let each one land. */
@@ -130,11 +142,11 @@ async function pick(label: string, option: string) {
 }
 
 it("reads nothing until opened, then lists each Space's bots and routines with their source", async () => {
-  clients.a!.bots.list.mockResolvedValue([
+  clients.a["bots/list"].mockResolvedValue([
     bot("b1", "Archie"),
     bot("b2", "Scout", { modelProvider: "openrouter", modelId: "chat", modelCredentialId: "key" }),
   ]);
-  clients.a!.routines.listForMentions.mockResolvedValue([
+  clients.a["routines/listForMentions"].mockResolvedValue([
     {
       botId: "b1",
       routines: [
@@ -144,10 +156,10 @@ it("reads nothing until opened, then lists each Space's bots and routines with t
     },
     { botId: "b2", routines: [routine("r3", "Watch")] },
   ]);
-  clients.b!.bots.list.mockResolvedValue([bot("b3", "Helper")]);
+  clients.b["bots/list"].mockResolvedValue([bot("b3", "Helper")]);
   await render();
-  expect(clients.a!.bots.list).not.toHaveBeenCalled();
-  expect(clients.a!.spaces.list).not.toHaveBeenCalled();
+  expect(clients.a["bots/list"]).not.toHaveBeenCalled();
+  expect(clients.a["spaces/list"]).not.toHaveBeenCalled();
 
   await open();
   expect(
@@ -163,17 +175,17 @@ it("reads nothing until opened, then lists each Space's bots and routines with t
     "WatchChatFollows bot",
     "HelperMiniFollows main model",
   ]);
-  expect(clients.a!.routines.listForMentions).toHaveBeenCalledWith({ botIds: ["b1", "b2"] });
+  expect(clients.a["routines/listForMentions"]).toHaveBeenCalledWith({ botIds: ["b1", "b2"] });
 });
 
 it("leaves out bots and routines the member cannot change", async () => {
-  clients.a!.bots.list.mockResolvedValue([
+  clients.a["bots/list"].mockResolvedValue([
     bot("b1", "Archie"),
     bot("b2", "Diary", { conversationMode: "private", canChangeConversationMode: false }),
     bot("b3", "Mine", { conversationMode: "private", canChangeConversationMode: true }),
     bot("b4", "Old", { archivedAt: "2026-01-01T00:00:00.000Z" }),
   ]);
-  clients.a!.routines.listForMentions.mockResolvedValue([
+  clients.a["routines/listForMentions"].mockResolvedValue([
     {
       botId: "b1",
       routines: [routine("r1", "Digest"), routine("r2", "Theirs", { editable: false })],
@@ -181,14 +193,14 @@ it("leaves out bots and routines the member cannot change", async () => {
   ]);
   await render("space");
   await open();
-  expect(clients.a!.spaces.list).not.toHaveBeenCalled();
+  expect(clients.a["spaces/list"]).not.toHaveBeenCalled();
   expect(rowTexts().map((text) => text?.split("Mini")[0])).toEqual(["Archie", "Digest", "Mine"]);
-  expect(clients.a!.routines.listForMentions).toHaveBeenCalledWith({ botIds: ["b1", "b3"] });
+  expect(clients.a["routines/listForMentions"]).toHaveBeenCalledWith({ botIds: ["b1", "b3"] });
 });
 
 it("changes a routine's and a bot's model through their own update calls", async () => {
-  clients.a!.bots.list.mockResolvedValue([bot("b1", "Archie")]);
-  clients.a!.routines.listForMentions.mockResolvedValue([
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie")]);
+  clients.a["routines/listForMentions"].mockResolvedValue([
     {
       botId: "b1",
       routines: [routine("r1", "Digest", { modelProvider: "openrouter", modelId: "chat" })],
@@ -198,7 +210,7 @@ it("changes a routine's and a bot's model through their own update calls", async
   await open();
 
   await pick("Change model for Digest", "Follow bot");
-  expect(clients.a!.routines.update).toHaveBeenCalledWith({
+  expect(clients.a["routines/update"]).toHaveBeenCalledWith({
     routineId: "r1",
     modelProvider: null,
     modelId: null,
@@ -206,7 +218,7 @@ it("changes a routine's and a bot's model through their own update calls", async
   });
 
   await pick("Change model for Archie", "Chat");
-  expect(clients.a!.bots.update).toHaveBeenCalledWith({
+  expect(clients.a["bots/update"]).toHaveBeenCalledWith({
     botId: "b1",
     modelProvider: "openrouter",
     modelId: "chat",
@@ -217,7 +229,7 @@ it("changes a routine's and a bot's model through their own update calls", async
 });
 
 it("offers a thinking level only where the model has levels, and saves it", async () => {
-  clients.a!.bots.list.mockResolvedValue([
+  clients.a["bots/list"].mockResolvedValue([
     bot("b1", "Archie", { modelProvider: "openrouter", modelId: "chat", thinkingLevel: "low" }),
     bot("b2", "Scout"),
   ]);
@@ -234,16 +246,16 @@ it("offers a thinking level only where the model has levels, and saves it", asyn
   await click(
     [...document.querySelectorAll('[role="menuitemradio"]')].find((n) => n.textContent === "High"),
   );
-  expect(clients.a!.bots.update).toHaveBeenCalledWith({ botId: "b1", thinkingLevel: "high" });
+  expect(clients.a["bots/update"]).toHaveBeenCalledWith({ botId: "b1", thinkingLevel: "high" });
 });
 
 it("re-reads current state on Refresh", async () => {
-  clients.a!.bots.list.mockResolvedValue([bot("b1", "Archie")]);
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie")]);
   await render("space");
   await open();
   expect(rowTexts()).toEqual(["ArchieMiniFollows main model"]);
 
-  clients.a!.bots.list.mockResolvedValue([
+  clients.a["bots/list"].mockResolvedValue([
     bot("b1", "Archie", { modelProvider: "openrouter", modelId: "chat" }),
   ]);
   await click([...host.querySelectorAll("button")].find((node) => node.textContent === "Refresh"));
@@ -251,30 +263,30 @@ it("re-reads current state on Refresh", async () => {
 });
 
 it("saves two different bots even if the first update is still pending", async () => {
-  clients.a!.bots.list.mockResolvedValue([bot("b1", "Archie"), bot("b2", "Scout")]);
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie"), bot("b2", "Scout")]);
   const first = deferred();
-  clients.a!.bots.update.mockReturnValueOnce(first.promise);
+  clients.a["bots/update"].mockReturnValueOnce(first.promise);
   await render("space");
   await open();
   await pick("Change model for Archie", "Chat");
   await pick("Change model for Scout", "Chat");
-  const ids = clients.a!.bots.update.mock.calls.map(([patch]) => patch.botId);
+  const ids = clients.a["bots/update"].mock.calls.map(([patch]) => patch.botId);
   await act(async () => first.resolve());
   expect(ids).toEqual(["b1", "b2"]);
 });
 
 it("keeps only the locked Space's bots and routines read-only, even for its owner", async () => {
-  clients.a!.spacePolicy.get.mockResolvedValue({
+  clients.a["spacePolicy/get"].mockResolvedValue({
     canEdit: true,
     model: { provider: "openrouter", modelId: "chat" },
     membersCreateBots: true,
     allowedTools: null,
   });
-  clients.a!.bots.list.mockResolvedValue([bot("b1", "Archie")]);
-  clients.a!.routines.listForMentions.mockResolvedValue([
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie")]);
+  clients.a["routines/listForMentions"].mockResolvedValue([
     { botId: "b1", routines: [routine("r1", "Digest")] },
   ]);
-  clients.b!.bots.list.mockResolvedValue([bot("b2", "Scout")]);
+  clients.b["bots/list"].mockResolvedValue([bot("b2", "Scout")]);
   await render();
   await open();
   const locked = host.querySelector('[data-testid="models-in-use-space-a"]')!;
@@ -285,5 +297,97 @@ it("keeps only the locked Space's bots and routines read-only, even for its owne
   ]);
   expect(locked.querySelector("button")).toBeNull();
   await pick("Change model for Scout", "Chat");
-  expect(clients.b!.bots.update).toHaveBeenCalledWith(expect.objectContaining({ botId: "b2" }));
+  expect(clients.b["bots/update"]).toHaveBeenCalledWith(expect.objectContaining({ botId: "b2" }));
+});
+
+it("keeps a pending edit disabled through Refresh", async () => {
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie")]);
+  const update = deferred();
+  clients.a["bots/update"].mockReturnValueOnce(update.promise);
+  await render("space");
+  await open();
+  await pick("Change model for Archie", "Chat");
+  await click([...host.querySelectorAll("button")].find((node) => node.textContent === "Refresh"));
+  const button = host.querySelector<HTMLButtonElement>(
+    'button[aria-label="Change model for Archie"]',
+  );
+  const disabled = button?.disabled;
+  await act(async () => update.resolve());
+  expect(disabled).toBe(true);
+});
+
+it("waits for Space policy before offering edits", async () => {
+  const policy = deferred<null>();
+  clients.a["spacePolicy/get"].mockReturnValueOnce(policy.promise);
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie")]);
+  await render("space");
+  await open();
+  expect(rowTexts()).toEqual([]);
+  await act(async () => policy.resolve(null));
+  await settle();
+  expect(rowTexts()).toHaveLength(1);
+});
+
+it("changes routine thinking without restoring a stale model", async () => {
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie")]);
+  clients.a["routines/listForMentions"].mockResolvedValue([
+    {
+      botId: "b1",
+      routines: [routine("r1", "Digest", { modelProvider: "openrouter", modelId: "chat" })],
+    },
+  ]);
+  await render("space");
+  await open();
+  await click(host.querySelector('button[aria-label="Digest options"]'));
+  await click(
+    [...document.querySelectorAll('[role="menuitem"]')].find((n) => n.textContent === "Thinking"),
+  );
+  await click(
+    [...document.querySelectorAll('[role="menuitemradio"]')].find((n) => n.textContent === "High"),
+  );
+  expect(clients.a["routines/update"]).toHaveBeenCalledWith({
+    routineId: "r1",
+    thinkingLevel: "high",
+  });
+});
+
+it("keeps disconnected choices editable without displaying private model IDs", async () => {
+  clients.a["models/credentials"].mockResolvedValue([]);
+  clients.a["models/list"].mockResolvedValue([]);
+  const saved = { modelProvider: "openrouter", modelId: "unlisted" };
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie", saved)]);
+  clients.a["routines/listForMentions"].mockResolvedValue([
+    { botId: "b1", routines: [routine("r1", "Digest", saved)] },
+  ]);
+  await render("space");
+  await open();
+  expect(rowTexts().join(" ")).not.toContain(saved.modelId);
+  await pick("Change model for Digest", "Follow bot");
+  await pick("Change model for Archie", "Follow main model");
+  expect(clients.a["routines/update"]).toHaveBeenCalledWith(
+    expect.objectContaining({ modelId: null }),
+  );
+  expect(clients.a["bots/update"]).toHaveBeenCalledWith(expect.objectContaining({ modelId: null }));
+});
+
+it("does not use a personal connection's reasoning settings for an inherited organization model", async () => {
+  clients.a.me.mockResolvedValue({ defaultProvider: "openrouter", defaultModel: "chat" });
+  clients.a["models/list"].mockResolvedValue([
+    {
+      ...catalog[0],
+      thinkingLevels: [],
+      defaultCapabilities: { reasoning: false, thinkingLevels: ["high"] },
+    },
+  ]);
+  clients.a["models/credentials"].mockResolvedValue([
+    { ...credentials[0], modelSettings: { chat: { reasoning: true } } },
+  ]);
+  clients.a["bots/list"].mockResolvedValue([
+    bot("b1", "Archie"),
+    bot("b2", "Scout", { modelProvider: "openrouter", modelId: "chat", modelCredentialId: "key" }),
+  ]);
+  await render("space");
+  await open();
+  expect(host.querySelector('button[aria-label="Archie options"]')).toBeNull();
+  expect(host.querySelector('button[aria-label="Scout options"]')).not.toBeNull();
 });

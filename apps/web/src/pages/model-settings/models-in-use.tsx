@@ -22,7 +22,7 @@ import {
   DropdownMenuTrigger,
   Spinner,
 } from "@rakazo/ui-web";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontal, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { Notice } from "../../components/Notice";
@@ -30,7 +30,6 @@ import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { spaceQueries, useSave, useSpaceQueries } from "../../lib/query/query";
 import { SpaceRpcProvider, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
-import { useMemberLimits } from "../../lib/spaces/space-policy";
 import type { RoleModelOption } from "./role-model-picker";
 import { RoleModelPicker, rolePickerTrigger } from "./role-model-picker";
 
@@ -45,7 +44,7 @@ type Props = {
 };
 
 /**
- * Every bot and routine the member can change, with the model each runs, so a model can be
+ * Show saved model choices, since execution can fall back to another model. A model can be
  * swapped everywhere from one place. It reads nothing until opened.
  */
 export function ModelsInUse(props: Props) {
@@ -58,7 +57,7 @@ export function ModelsInUse(props: Props) {
       onOpenChange={setOpen}
       summary={
         <span className="text-body text-muted-foreground">
-          <Trans>Models in use</Trans>
+          <Trans>Configured models</Trans>
         </span>
       }
       contentClassName="pt-3"
@@ -70,7 +69,7 @@ export function ModelsInUse(props: Props) {
 
 function ModelsInUseList({ userId, spaceId, scope, ...rest }: Props) {
   const { t } = useLingui();
-  const [scan, setScan] = useState(0);
+  const cache = useQueryClient();
   const spacesQuery = useQuery({
     ...spaceQueries(userId, spaceId).spaces.list.queryOptions({ input: {} }),
     enabled: scope === "account",
@@ -88,7 +87,18 @@ function ModelsInUseList({ userId, spaceId, scope, ...rest }: Props) {
           size="xs"
           className="text-muted-foreground"
           onClick={() => {
-            setScan((value) => value + 1);
+            for (const space of spaces ?? []) {
+              const q = spaceQueries(userId, space.id);
+              for (const queryKey of [
+                q.bots.list.key(),
+                q.me.key(),
+                q.models.credentials.key(),
+                q.models.list.key(),
+                q.routines.listForMentions.key(),
+                q.spacePolicy.get.key(),
+              ])
+                void cache.refetchQueries({ queryKey, type: "active" });
+            }
             if (scope === "account") void spacesQuery.refetch();
           }}
         >
@@ -102,7 +112,7 @@ function ModelsInUseList({ userId, spaceId, scope, ...rest }: Props) {
         <Spinner className="mx-auto size-5 text-muted-foreground" aria-label={t`Loading…`} />
       ) : (
         spaces.map((space) => (
-          <SpaceRpcProvider key={`${space.id}:${scan}`} spaceId={space.id}>
+          <SpaceRpcProvider key={space.id} spaceId={space.id}>
             <SpaceModels
               {...rest}
               userId={userId}
@@ -148,7 +158,8 @@ function SpaceModels({
   // A Space can use its own connections, so each Space offers the models its bots can run on.
   const credentialsQuery = useQuery({ ...queries.models.credentials.queryOptions(), ...fresh });
   const catalogQuery = useQuery({ ...queries.models.list.queryOptions(), ...fresh });
-  const locked = useMemberLimits(spaceId).model;
+  const policy = useQuery({ ...queries.spacePolicy.get.queryOptions(), ...fresh });
+  const locked = policy.data?.model;
   const bots = (botsQuery.data ?? []).filter(canChangeBot);
   const botIds = bots.map((bot) => bot.id);
   const routinesQuery = useQuery({
@@ -175,7 +186,7 @@ function SpaceModels({
   const credentials = credentialsQuery.data ?? [];
   const catalog = (catalogQuery.data ?? []).map(localizeModelEntry);
   const label = (model: Model) =>
-    catalogEntryFor(catalog, model.provider, model.modelId)?.label ?? model.modelId;
+    catalogEntryFor(catalog, model.provider, model.modelId)?.label ?? t`Saved model`;
   // Bots can run on one connection of a provider that has several; routines run on the provider's.
   const optionsFor = (byConnection: boolean): RoleModelOption[] =>
     connectedModelChoices(credentials, catalog, { byConnection }).map((choice) => ({
@@ -188,11 +199,13 @@ function SpaceModels({
     }));
   const botOptions = optionsFor(true);
   const routineOptions = optionsFor(false);
-  const levelsFor = (model: Model) =>
+  const levelsFor = (model: Model, inherited = false) =>
     modelThinkingLevels(
       model.credentialId
         ? credentials.find((credential) => credential.id === model.credentialId)
-        : credentialForModel(credentials, model.provider, model.modelId),
+        : inherited
+          ? undefined
+          : credentialForModel(credentials, model.provider, model.modelId),
       catalogEntryFor(catalog, model.provider, model.modelId),
       model.modelId,
     ).filter((level) => level !== "off");
@@ -209,6 +222,7 @@ function SpaceModels({
   const lockedLabel = locked ? label({ provider: locked.provider, modelId: locked.modelId }) : null;
 
   const error =
+    policy.error ??
     botsQuery.error ??
     meQuery.error ??
     credentialsQuery.error ??
@@ -220,7 +234,8 @@ function SpaceModels({
         {errorText(error, t`Could not load bots`)}
       </Notice>
     );
-  if (!botsQuery.data || !me || !credentialsQuery.data || !catalogQuery.data) return null;
+  if (policy.isPending || !botsQuery.data || !me || !credentialsQuery.data || !catalogQuery.data)
+    return null;
   if (!bots.length) return null;
 
   return (
@@ -247,7 +262,7 @@ function SpaceModels({
                 current={own}
                 // A bot's level applies to the model it runs, its own or the main one.
                 thinking={botModel && !locked ? bot.thinkingLevel : null}
-                levels={botModel && !locked ? levelsFor(botModel) : []}
+                levels={botModel && !locked ? levelsFor(botModel, !own) : []}
                 target={{ botId: bot.id }}
               />
               {(routinesByBot.get(bot.id) ?? []).map((routine: Routine) => {
@@ -325,16 +340,10 @@ function UsageRow({
             ...patch,
             modelCredentialId: option?.credentialId ?? null,
           });
-      } else if (!nested) {
+      } else if (nested) {
+        await client.routines.update({ ...target, ...change });
+      } else {
         await client.bots.update({ ...target, ...change });
-      } else if (current) {
-        // A routine's level belongs to its own model, so the model goes with it.
-        await client.routines.update({
-          ...target,
-          modelProvider: current.provider,
-          modelId: current.modelId,
-          ...change,
-        });
       }
     },
   });
