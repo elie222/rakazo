@@ -593,8 +593,13 @@ describe("acpAgentRuntime", () => {
     const start = vi.fn(async () => {
       throw new ClientError("FORBIDDEN", "Revoked");
     });
+    const close = vi.fn(async () => {});
     const runtime = acpAgentRuntime(fallback, descriptor(), {
-      ownerAgent: async () => ({ descriptor: descriptor(), start }),
+      ownerAgent: async () => ({
+        descriptor: descriptor(),
+        start,
+        profile: { [Symbol.asyncDispose]: close },
+      }),
     });
     const resolveFallbackModel = vi.fn();
     const { error } = await collect(
@@ -609,6 +614,7 @@ describe("acpAgentRuntime", () => {
       }),
     );
     expect(start).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
     expect(error).toMatchObject({ code: "FORBIDDEN" });
     expect(requests("initialize")).toHaveLength(0);
     expect(resolveFallbackModel).not.toHaveBeenCalled();

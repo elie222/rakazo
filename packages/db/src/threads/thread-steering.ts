@@ -411,6 +411,14 @@ export async function createPendingSteeringRun(
         : {}),
     },
   });
+  // Completion deletes steering and the run only retains its newest source.
+  // Link every webhook input to the turn that actually handled it.
+  if (origin === "webhook") {
+    await tx.message.updateMany({
+      where: { threadId: input.threadId, id: { in: batch.map(({ message }) => message.id) } },
+      data: { runId: run.id },
+    });
+  }
   await tx.steeringMessage.updateMany({
     where: { id: { in: batch.map((item) => item.id) }, runId: null },
     data: { runId: run.id, claimedAt: null },

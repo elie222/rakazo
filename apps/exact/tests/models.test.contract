@@ -275,6 +275,20 @@ test "a model a compatible server does not list can be typed" on web, macos
   type "connection-model" "unlisted-7"
   expect enabled "connection-save"
 
+test "a subscription lists the models on that login without settings links" on web, macos
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "orbit", "providerName": "Orbit", "id": "choice", "label": "Choice", "auth": "oauth", "cliRuntime": true, "signIn": "auth-url"}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k3", "provider": "orbit", "label": "Orbit", "authKind": "cli", "modelId": "choice", "enabledModelIds": ["choice"], "modelLabels": {"choice": "Account choice"}, "modelSettingsReadOnly": true, "hasKey": false}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/connection/k3"
+  clock data
+  clock settle
+  expect text "connection-offered-0" == "Account choice"
+  expect tree missing "connection-model-0"
+
 test "a model's own settings save, and a limit out of range says why" on web, macos
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "openai-compatible", "providerName": "Custom server", "id": "custom", "label": "Custom", "placeholder": true}]}
   answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k3", "provider": "openai-compatible", "label": "Lab", "modelId": "lab/llama-9", "enabledModelIds": ["lab/llama-9"], "baseUrl": "https://models.example.test/v1", "hasKey": false}]}

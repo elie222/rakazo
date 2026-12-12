@@ -121,6 +121,24 @@ postgres("history retrieval (PostgreSQL)", () => {
     expect.soft(ids(await readHistory(prisma, target, { messageId: "queued-reply" }))).toEqual([]);
     expect(ids(await readHistory(prisma, target, { messageId: "sibling" }))).toEqual([]);
     expect(ids(await readHistory(prisma, target, { messageId: "own" }))).toEqual(visible);
+    // The continuation answered two deliveries. Only the later one is its source
+    // after completion removes the temporary steering rows.
+    await pool.query(`
+      UPDATE messages SET "runId" = 'assigned' WHERE id = 'sibling';
+      INSERT INTO messages VALUES ('new-event','split-chat',8,'user','assigned',NULL,'2026-01-01','[]');
+      UPDATE runs SET "sourceMessageId" = 'new-event' WHERE id = 'assigned';
+      DELETE FROM steering_messages WHERE "runId" = 'assigned';
+    `);
+    expect.soft(ids(await searchHistory(prisma, target, { query: "splitprobe" }))).toEqual(visible);
+    const replay = await loadRunHistory(
+      prisma,
+      { ...scope, id: "mine", threadId: target.threadId },
+      3,
+      undefined,
+      undefined,
+      { includeToolHistory: false, inboundSource: { runId: "mine", messageId: "own" } },
+    );
+    expect(replay.messages.find((m) => m.id === "queued-reply")?.siblingDelivery).toBe(true);
   });
 
   it("hides waiting messages per bot in searches, anchors and neighbors until assigned", async () => {

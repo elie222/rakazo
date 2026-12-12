@@ -78,6 +78,7 @@ let toolHostModels: Models | undefined;
 type Update = Record<string, unknown>;
 
 interface OwnerAgent {
+  profile?: AsyncDisposable;
   descriptor: AcpAgentDescriptor;
   start: (open: () => AcpConnection) => Promise<AcpConnection>;
 }
@@ -208,6 +209,7 @@ async function runAcpTurn(
       : `${descriptor.label} runs only inside the Rakazo API and worker.`;
     if (refusal) throw new Error(refusal);
   }
+  await using _profile = owner?.profile;
   signal.throwIfAborted();
 
   // A helper call (a summary, a check, a page revision, a meeting answer) is not a chat turn: it

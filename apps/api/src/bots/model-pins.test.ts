@@ -16,46 +16,55 @@ afterEach(() => {
   else process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
 });
 
-it("checks a shared bot bound to the member's CLI connection when reconnecting", async () => {
-  const provider = "antigravity-cli";
-  const login = "fixture-connection";
-  const bot = vi.fn(async ({ where }) =>
-    where.OR?.some((choice: { modelCredentialId?: string }) => choice.modelCredentialId === login)
-      ? [{ spaceId: actor.spaceId, name: "Shared", modelId: "old", modelCredentialId: login }]
-      : [],
-  );
-  const empty = { findMany: async () => [] };
-  const deps = {
-    prisma: {
-      bot: { findMany: bot },
-      routine: empty,
-      userModelRoleChoice: empty,
-      spaceModelRoleChoice: empty,
-    },
-  } as unknown as RouterDeps;
-  await expect(
-    assertNoDanglingModelPins(
-      deps,
-      actor,
-      { id: login, provider },
-      { kind: "cli", profileId: "new", enabledModelIds: ["new"] },
-      "new",
-    ),
-  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-  expect(bot).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: {
-        archivedAt: null,
-        modelProvider: provider,
-        modelId: { notIn: ["new"] },
-        OR: [
-          { userId: actor.userId },
-          { modelCredentialId: login, space: { memberships: { some: { userId: actor.userId } } } },
-        ],
+it.each([false, true])(
+  "checks a shared bot bound to the reconnecting login (archived: %s)",
+  async (archived) => {
+    const provider = "antigravity-cli";
+    const login = "fixture-connection";
+    const bot = vi.fn(async ({ where }) =>
+      (!archived || where.archivedAt !== null) &&
+      where.OR?.some(
+        (choice: { modelCredentialId?: string; archivedAt?: null }) =>
+          choice.modelCredentialId === login && (!archived || choice.archivedAt !== null),
+      )
+        ? [{ spaceId: actor.spaceId, name: "Shared", modelId: "old", modelCredentialId: login }]
+        : [],
+    );
+    const empty = { findMany: async () => [] };
+    const deps = {
+      prisma: {
+        bot: { findMany: bot },
+        routine: empty,
+        userModelRoleChoice: empty,
+        spaceModelRoleChoice: empty,
       },
-    }),
-  );
-});
+    } as unknown as RouterDeps;
+    await expect(
+      assertNoDanglingModelPins(
+        deps,
+        actor,
+        { id: login, provider },
+        { kind: "cli", profileId: "new", enabledModelIds: ["new"] },
+        "new",
+      ),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(bot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          modelProvider: provider,
+          modelId: { notIn: ["new"] },
+          OR: [
+            { userId: actor.userId, archivedAt: null },
+            {
+              modelCredentialId: login,
+              space: { memberships: { some: { userId: actor.userId } } },
+            },
+          ],
+        },
+      }),
+    );
+  },
+);
 
 it("allows reconnecting past a stale routine model but protects a working one", async () => {
   const provider = "antigravity-cli";

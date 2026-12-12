@@ -4,7 +4,7 @@ import { lstat, open, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { privateDirectory } from "./cli-process.js";
+import { isPrivateDirectory, privateDirectory } from "./cli-process.js";
 
 /** The operator's private volume is shared by the API and worker. */
 export function ownerCliProfileRoot() {
@@ -51,24 +51,26 @@ export async function checkOwnerSignInVolume(root: string) {
   await requireVolumeMarker(root);
 }
 
-/** An unmount may expose a private, empty directory at the configured path.
- * Keep the same volume open across the check and deletion. Only an existing
- * target can establish the marker that makes a later retry idempotent. */
-export async function removeProfileDirectory(root: string, directory: (volume: string) => string) {
+/** Keep the checked mount open until the CLI exits. A child needs the parent's
+ * descriptor path since its own descriptor table is different. */
+async function openOwnerVolume(root: string) {
   await checkOwnerProfileRoot(root);
   const handle = await open(root, constants.O_DIRECTORY | constants.O_NOFOLLOW);
   try {
-    const volume = `/proc/self/fd/${handle.fd}`;
-    const target = directory(volume);
-    const present = await lstat(target).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-    });
-    if (!(await privateDirectory(join(volume, ".rakazo-cli-volume"), Boolean(present))))
-      throw new ConnectionSetupError("Mount the private CLI volume to retire this profile.");
-    if (present) await rm(target, { recursive: true, force: true });
-  } finally {
+    if (!isPrivateDirectory(await handle.stat()))
+      throw new ConnectionSetupError("The personal CLI volume must be private to the server.");
+    const volume = `/proc/${process.pid}/fd/${handle.fd}`;
+    await requireVolumeMarker(volume);
+    return { volume, [Symbol.asyncDispose]: () => handle.close() };
+  } catch (error) {
     await handle.close();
+    throw error;
   }
+}
+
+export async function removeProfileDirectory(root: string, directory: (volume: string) => string) {
+  await using mounted = await openOwnerVolume(root);
+  await rm(directory(mounted.volume), { recursive: true, force: true });
 }
 
 export async function removeOwnerCliAccounts(ownerId: string) {
@@ -148,28 +150,23 @@ export async function ownerCliHome(
   ownerId: string,
   profileId: string,
   create = true,
-): Promise<string> {
+) {
   if (process.platform !== "linux" || !isAbsolute(root) || !ownerId || !profileId || !provider) {
     throw new ConnectionSetupError("Personal CLI profiles require a private Linux volume.");
   }
-  await checkOwnerProfileRoot(root);
-  // Create only on the same volume whose marker we checked. An existing
-  // profile can still be opened during an upgrade from an unmarked volume.
-  const handle = create
-    ? await open(root, constants.O_DIRECTORY | constants.O_NOFOLLOW)
-    : undefined;
+  const mounted = await openOwnerVolume(root);
   try {
-    const volume = handle ? `/proc/self/fd/${handle.fd}` : root;
-    if (handle) await requireVolumeMarker(volume);
+    const { volume } = mounted;
     const owner = ownerDirectory(volume, ownerId);
     const home = ownerProfileDirectory(volume, provider, ownerId, profileId);
     for (const directory of [owner, home, join(home, "run"), join(home, "tmp")]) {
       if (!(await privateDirectory(directory, create)))
         throw new ConnectionSetupError("The personal CLI volume must be private to the server.");
     }
-    return ownerProfileDirectory(root, provider, ownerId, profileId);
-  } finally {
-    await handle?.close();
+    return { home, [Symbol.asyncDispose]: mounted[Symbol.asyncDispose] };
+  } catch (error) {
+    await mounted[Symbol.asyncDispose]();
+    throw error;
   }
 }
 

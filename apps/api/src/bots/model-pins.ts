@@ -46,20 +46,19 @@ async function dynamicModelPins(
       prisma.bot.findMany({
         where: {
           modelId,
-          archivedAt: null,
           modelProvider: provider,
-          // A member may have pinned their own login to a bot a teammate created.
+          // Explicit pins survive archiving, including a teammate's bot using this login.
           ...(cliCredentialId
             ? {
                 OR: [
-                  { userId: actor.userId },
+                  { userId: actor.userId, archivedAt: null },
                   {
                     modelCredentialId: cliCredentialId,
                     space: { memberships: { some: { userId: actor.userId } } },
                   },
                 ],
               }
-            : { userId: actor.userId }),
+            : { userId: actor.userId, archivedAt: null }),
         },
         select: { ...pin, name: true, modelCredentialId: true },
       }),

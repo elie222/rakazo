@@ -119,10 +119,10 @@ export async function probeOwnerCliModels(
   // Only reopen the profile bound to this connection. A retired profile stays retired.
   const reconnect = () =>
     new ClientError("BAD_REQUEST", "Sign in again to refresh the models on your CLI account.");
-  const home = await existingOwnerCliHome(root, provider, ownerId, profileId);
-  if (!home) throw reconnect();
+  await using profile = await existingOwnerCliHome(root, provider, ownerId, profileId);
+  if (!profile) throw reconnect();
   try {
-    return await (deps.probe ?? probeAcpAgent)(descriptor.forOwnerHome(home), { signal });
+    return await (deps.probe ?? probeAcpAgent)(descriptor.forOwnerHome(profile.home), { signal });
   } catch (error) {
     if (error instanceof AcpSignInRequiredError) throw reconnect();
     throw error;
@@ -155,9 +155,9 @@ export async function signInOwnerCli(
   const discard = () =>
     bestEffort("remove unused personal CLI profile", finishOwnerCliCleanup(deps.jobs, cleanup));
   try {
-    const home = await ownerCliHome(root, provider, ownerId, profileId);
-    await info.descriptor.signInOwner(home, authorize, signal);
-    const models = await probeAcpAgent(info.descriptor.forOwnerHome(home), { signal });
+    await using profile = await ownerCliHome(root, provider, ownerId, profileId);
+    await info.descriptor.signInOwner(profile.home, authorize, signal);
+    const models = await probeAcpAgent(info.descriptor.forOwnerHome(profile.home), { signal });
     signal.throwIfAborted();
     const cancel = () => {
       void discard();

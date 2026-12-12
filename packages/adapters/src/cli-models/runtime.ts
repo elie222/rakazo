@@ -76,18 +76,26 @@ export function cliModelRuntime(
             (await currentCredential()) && ownerCliRun(deps.prisma, request, profile.ownerId),
         );
         if (!allowed) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
-        const home = await existingOwnerCliHome(
+        const mounted = await existingOwnerCliHome(
           root,
           descriptor.id,
           profile.ownerId,
           profile.profileId,
         );
-        if (!home) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
-        await watchOwnerProfile(home, controller, () =>
-          asOwner(async () => Boolean(await currentCredential())),
-        );
+        if (!mounted) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+        let agent: typeof descriptor;
+        try {
+          agent = descriptor.forOwnerHome(mounted.home);
+          await watchOwnerProfile(mounted.home, controller, () =>
+            asOwner(async () => Boolean(await currentCredential())),
+          );
+        } catch (error) {
+          await mounted[Symbol.asyncDispose]();
+          throw error;
+        }
         return {
-          descriptor: descriptor.forOwnerHome(home),
+          descriptor: agent,
+          profile: mounted,
           // Disconnect and replacement take an exclusive lock. Cover just the synchronous
           // spawn, never an exchange with the CLI or a model call.
           start: (open: () => AcpConnection) =>

@@ -432,7 +432,7 @@ describe("finalizeRun", () => {
   });
 
   it("leaves other inbound models queued for their own turns", async () => {
-    const pending = ["first", "second", null].map((modelId, seq) => ({
+    const pending = ["first", "second", null, "first"].map((modelId, seq) => ({
       id: `pending-${seq}`,
       userId: "user-1",
       originTrigger: "webhook",
@@ -445,6 +445,7 @@ describe("finalizeRun", () => {
       space: { findUnique: vi.fn(async () => null) },
       run: { findFirst: vi.fn(async () => null), create: vi.fn(async () => ({ id: "run" })) },
       task: { create: vi.fn(async () => ({ id: "task" })) },
+      message: { updateMany: vi.fn() },
       steeringMessage: { findMany: vi.fn(async () => pending), updateMany: vi.fn() },
     };
     await createPendingSteeringRun(
@@ -460,12 +461,16 @@ describe("finalizeRun", () => {
         trigger: "webhook",
         modelId: "first",
         modelPinned: true,
-        sourceMessageId: "message-0",
+        sourceMessageId: "message-3",
       }),
+    });
+    expect(tx.message.updateMany).toHaveBeenCalledWith({
+      where: { threadId: "thread-1", id: { in: ["message-0", "message-3"] } },
+      data: { runId: "run" },
     });
     expect(tx.steeringMessage.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: { in: ["pending-0"] }, runId: null },
+        where: { id: { in: ["pending-0", "pending-3"] }, runId: null },
       }),
     );
   });
@@ -1408,7 +1413,7 @@ describe("pauseRunForInput", () => {
             .mockResolvedValueOnce({ nextEventSeq: 8 })
             .mockResolvedValueOnce({ nextEventSeq: 9 }),
         },
-        message: { create: vi.fn().mockResolvedValue({ id: "message-1" }) },
+        message: { updateMany: vi.fn(), create: vi.fn().mockResolvedValue({ id: "message-1" }) },
         event: {
           create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
             ...event(data.seq),
@@ -4596,6 +4601,7 @@ describe("queue admission beside pending cards", () => {
       text: "hi all",
     };
     const tx = {
+      message: { updateMany: vi.fn() },
       space: { findUnique: vi.fn(async () => null) },
       run: {
         findFirst: vi.fn().mockResolvedValue(null),

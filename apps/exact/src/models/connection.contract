@@ -452,8 +452,13 @@ component ConnectionBody
         if form.ownModels.length > 0
           SettingsSection(title="Models")
             for m, i in form.ownModels key=m.key
-              LinkRow(title=m.title, detail="", first=(i == 0), press=go(path("modelOptions", form.credentialId, m.key)),
-                testId=`connection-model-${i}`)
+              if m.readOnly
+                if i != 0
+                  box height=1 background-color="border"
+                text m.title padding="8px 16px" line-clamp=1 testId=`connection-offered-${i}`
+              else
+                LinkRow(title=m.title, detail="", first=(i == 0), press=go(path("modelOptions", form.credentialId, m.key)),
+                  testId=`connection-model-${i}`)
 
 fn routingValue(key: string, account: string, gateway: string, project: string, region: string): string = key == "accountId" ? account : key == "gatewayId" ? gateway : key == "projectId" ? project : region
 

@@ -1,4 +1,5 @@
-import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { chmod, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentRunRequest, AgentRuntime, JobPublisher } from "@rakazo/adapter-kit";
@@ -17,6 +18,7 @@ import {
   validateModelAuthAvailability,
 } from "../models/model-selection.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
+import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
 import { AcpSignInRequiredError } from "../runtime/acp/acp-probe.js";
 import { ownerCliHome } from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, PERSONAL_CLI_SHARED_REFUSAL } from "./personal-access.js";
@@ -496,6 +498,49 @@ it.skipIf(process.platform !== "linux")(
 );
 
 it.skipIf(process.platform !== "linux")(
+  "keeps a verified profile across a mount change and refuses the stale underlying copy",
+  async () => {
+    const work = await mkdtemp(join(tmpdir(), "fixture-volume-"));
+    const root = join(work, "profiles");
+    const provider = ANTIGRAVITY_CLI_PROVIDER_ID;
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+    try {
+      await mkdir(root, { mode: 0o700 });
+      await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
+      await using _created = await ownerCliHome(root, provider, "member", "profile");
+      const probe = vi.fn(async (agent: AcpAgentDescriptor) => {
+        await rename(root, join(work, "mounted"));
+        await mkdir(root, { mode: 0o700 });
+        const { env } = await agent.launch({
+          files: work,
+          instructions: "",
+          toolServer: "",
+          env: {},
+        });
+        execFileSync(
+          process.execPath,
+          ["-e", 'require("node:fs").accessSync(process.env.HOME + "/run")'],
+          { env },
+        );
+        return { models: [{ id: "choice", label: "Choice" }] };
+      });
+      const deps = { prisma: fakePrisma(2), probe };
+      await expect
+        .soft(probeOwnerCliModels(provider, "member", "profile", deps))
+        .resolves.toHaveProperty("models");
+      await rename(join(work, "mounted"), root);
+      await rename(join(root, ".rakazo-cli-volume"), join(work, "marker"));
+      await expect(probeOwnerCliModels(provider, "member", "profile", deps)).rejects.toMatchObject({
+        kind: "SERVICE_UNAVAILABLE",
+      });
+      expect(probe).toHaveBeenCalledOnce();
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  },
+);
+
+it.skipIf(process.platform !== "linux")(
   "refreshes only an existing owner's profile without starting another login",
   async () => {
     const root = await mkdtemp(join(tmpdir(), "rakazo-profile-refresh-"));
@@ -510,7 +555,7 @@ it.skipIf(process.platform !== "linux")(
       });
       expect(probe).not.toHaveBeenCalled();
       await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
-      await ownerCliHome(root, provider, "member", "profile");
+      await using _created = await ownerCliHome(root, provider, "member", "profile");
       await expect(probeOwnerCliModels(provider, "member", "profile", deps)).resolves.toEqual(
         models,
       );

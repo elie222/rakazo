@@ -110,7 +110,12 @@ shape ConnectionForm
   retentionOn: bool
   modelId: string
   models: Choice[]
-  ownModels: Choice[]
+  ownModels: ConnectionModelRow[]
+
+shape ConnectionModelRow
+  key: string
+  title: string
+  readOnly: bool
 
 shape ModelEndpointPolicy
   preset: bool

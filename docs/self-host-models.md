@@ -255,11 +255,11 @@ Install the official `agy` binary in the API and worker images or mount it on th
 absolute path in both services and set `RAKAZO_CLI_PROFILE_ROOT` to that directory.
 The directory must belong to the API and worker OS user with mode `0700`. Mount it under a path whose components cannot be replaced by other local users. In Kubernetes
 use a persistent volume accessible to every replica that delivers filesystem rename events across those replicas, so disconnecting also cancels an active turn. Keep the volume mounted while disconnecting members or deleting accounts.
-Before enabling new sign-ins, create a private `.rakazo-cli-volume` directory
-(mode `0700`) inside the mounted profile root, including on existing volumes.
-Never create it under the unmounted path. Existing sign-ins remain readable during
-an upgrade. Without this marker new sign-ins are unavailable and cleanup retries
-a missing profile until the volume returns. Keep the volume out of bot computers
+Before upgrading or enabling sign-ins, create a private `.rakazo-cli-volume`
+directory (mode `0700`) inside the mounted profile root, including on existing
+volumes. Never create it under the unmounted path. Sign-ins, refreshes and turns
+require the marker. Cleanup retries until the verified volume returns. The CLI
+must be able to access its parent’s open volume through Linux `/proc`. Keep the volume out of bot computers
 and restrict access to backups, since the CLI stores Google sign-ins there.
 Leave model credit billing off. If a provider allowlist is configured, include `antigravity-cli`.
 

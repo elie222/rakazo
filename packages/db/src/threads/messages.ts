@@ -121,6 +121,10 @@ export function siblingDeliverySql(delivery: InboundDeliveryScope) {
         WHERE m.role = 'bot' AND r.id = m."runId"
       UNION ALL SELECT s."messageId" FROM steering_messages s
         WHERE m.role = 'bot' AND s."runId" = m."runId"
+      UNION ALL SELECT linked.id FROM messages linked
+        WHERE m.role = 'bot' AND linked."runId" = m."runId" AND linked.role = 'user'
+          AND NOT EXISTS (SELECT 1 FROM steering_messages waiting
+            WHERE waiting."messageId" = linked.id AND waiting."runId" IS DISTINCT FROM m."runId")
     ) inputs JOIN messages source ON source.id = inputs.id
     WHERE source."threadId" = m."threadId" AND source."authorUserId" IS NULL
       AND source.id NOT IN (${Prisma.join(delivery.sources)})
