@@ -13,6 +13,7 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   usableModelId,
 } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { modelCredentialProviderFilter, modelRoleTarget, runAsSystem } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 
@@ -254,9 +255,10 @@ export function assertRoutineTriggers(
       triggers.emailSenders) &&
     connectablePersonalCli(modelProvider)
   ) {
-    throw new ORPCError("BAD_REQUEST", {
-      message: "Choose a different model for webhook, GitHub, chat or email triggers.",
-    });
+    throw new ClientError(
+      "BAD_REQUEST",
+      "Choose a different model for webhook, GitHub, chat or email triggers.",
+    );
   }
 }
 
