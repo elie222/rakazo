@@ -97,7 +97,10 @@ export function PluginsOverlay({
   const spaceCount = useOwnSpaces().length;
   const [sourceError, setSourceError] = useState<string | null>(null);
   const sourceAction = useRef(0);
-  const [oauthError, setOauthError] = useState<string | null>(null);
+  const [oauthError, setOauthError] = useState<{
+    message: string;
+    clientRequiredServerId?: string;
+  } | null>(null);
   const [view, setView] = useState<OverlayView>("browse");
   const [publicTerm, setPublicTerm] = useState("");
   // Where a source form returns: the domain search that prefilled it, or browse.
@@ -311,7 +314,7 @@ export function PluginsOverlay({
     sourceAction.current += 1;
     setPending("install-source");
     const action = sourceAction.current;
-    let savedForOauth = false;
+    let savedForOauth: string | null = null;
     try {
       // OAuth is the MCP server itself signing in, so it is saved first and then authorized.
       if (sourceKind === "mcp" && authType === "oauth") {
@@ -326,7 +329,7 @@ export function PluginsOverlay({
           ...customMcpServerInput(name, sourceUrl),
           ...(oauthClient ? { oauthClient } : {}),
         });
-        savedForOauth = true;
+        savedForOauth = server.id;
         if (action !== sourceAction.current) {
           await refresh().catch(() => undefined);
           return;
@@ -344,11 +347,11 @@ export function PluginsOverlay({
         await refresh().catch(() => undefined);
         if (action !== sourceAction.current) return;
         if (result === "cancelled") {
-          setOauthError(t`Sign-in cancelled. Retry in Manage MCP servers.`);
+          setOauthError({ message: t`Sign-in cancelled. Retry in Manage MCP servers.` });
           return;
         }
         if (result === "authorization_not_requested")
-          setOauthError(t`This server did not request browser authorization.`);
+          setOauthError({ message: t`This server did not request browser authorization.` });
         return;
       }
       const auth =
@@ -378,8 +381,11 @@ export function PluginsOverlay({
         if (action !== sourceAction.current) return;
         setOauthError(
           errorCode(err) === MCP_OAUTH_CLIENT_REQUIRED
-            ? t`This server needs an OAuth client ID. Add one in Manage MCP servers.`
-            : errorText(err, t`Could not complete OAuth`),
+            ? {
+                message: t`This server needs an OAuth client ID. Add one in Manage MCP servers.`,
+                clientRequiredServerId: savedForOauth,
+              }
+            : { message: errorText(err, t`Could not complete OAuth`) },
         );
         return;
       }
@@ -636,7 +642,12 @@ export function PluginsOverlay({
               connectorInstalls={connectorInstalls}
               standaloneServers={standaloneServers}
               appCount={appCount}
-              sourceError={sourceError ?? oauthError}
+              sourceError={sourceError ?? oauthError?.message ?? null}
+              onClientSetup={(serverId) => {
+                setOauthError((error) =>
+                  error?.clientRequiredServerId === serverId ? null : error,
+                );
+              }}
               confirmingSource={confirmingSource}
               onRemoveSource={(install) => void removeSource(install)}
               onOpenMcp={onOpenMcp}

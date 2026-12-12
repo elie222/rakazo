@@ -32,6 +32,7 @@ export function ManageView({
   confirmingSource,
   onRemoveSource,
   onOpenMcp,
+  onClientSetup,
   installedSelection,
   pluginServers,
   onOpenPlugin,
@@ -48,6 +49,7 @@ export function ManageView({
   confirmingSource: string | null;
   onRemoveSource: (install: CapabilityInstall) => void;
   onOpenMcp?: () => void;
+  onClientSetup?: (serverId: string) => void;
   installedSelection: (install: CapabilityInstall) => PluginSelection;
   pluginServers: (install: CapabilityInstall | undefined) => McpServer[];
   onOpenPlugin: (selection: PluginSelection) => void;
@@ -107,7 +109,12 @@ export function ManageView({
             ))}
             <div data-testid="registered-mcp-servers" className="contents">
               {standaloneServers.map((server) => (
-                <McpServerRow key={server.id} server={server} refresh={refresh} />
+                <McpServerRow
+                  key={server.id}
+                  server={server}
+                  refresh={refresh}
+                  onClientSetup={onClientSetup}
+                />
               ))}
             </div>
             <div data-testid="tool-sources" className="contents">
@@ -132,9 +139,11 @@ export function ManageView({
 function McpServerRow({
   server,
   refresh,
+  onClientSetup,
 }: {
   server: McpServer;
   refresh: PluginConnections["refresh"];
+  onClientSetup?: (serverId: string) => void;
 }) {
   // Saving the client ends the "needs a client" state before sign-in finishes, so the form stays
   // open on its own state.
@@ -176,8 +185,10 @@ function McpServerRow({
       {addingClient ? (
         <McpOAuthClientSetup
           server={server}
+          onClientSaved={refresh}
           onSaved={async () => {
             setAddingClient(false);
+            onClientSetup?.(server.id);
             await refresh();
           }}
           onCancel={() => setAddingClient(false)}
