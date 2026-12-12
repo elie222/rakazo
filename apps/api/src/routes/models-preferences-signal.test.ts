@@ -94,7 +94,7 @@ it.skipIf(process.platform !== "linux")(
         userModelRoleChoice: { deleteMany: async () => ({ count: 0 }) },
         spaceModelRoleChoice: { deleteMany: async () => ({ count: 0 }) },
         secret: { findMany: async () => [{ id: "personal", ciphertext: "fixture" }] },
-        bot: { findFirst: async () => ({ name: "Research" }) },
+        bot: { findFirst: vi.fn(async () => ({ name: "Research" })) },
         $queryRaw: async () => [{ bypass: null, key: null, login: "app" }],
         $executeRaw: async () => 0,
       };
@@ -111,6 +111,11 @@ it.skipIf(process.platform !== "linux")(
       );
       await expect(client.models.disconnect({ provider, credentialId: "first" })).rejects.toThrow(
         "Choose another model connection for Research",
+      );
+      expect(tx.bot.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ archivedAt: null }),
+        }),
       );
       expect(remove).not.toHaveBeenCalled();
     } finally {

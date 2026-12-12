@@ -5,7 +5,7 @@ import {
   assertPersonalCliAvailable,
   connectablePersonalCli,
   findConnectedModelCredential,
-  inboundModelRefusal,
+  inboundRoutineModelRefusal,
   validateConnectedModelChoice,
 } from "@rakazo/adapters";
 import type { Actor, ModelDisconnectPreview } from "@rakazo/contracts";
@@ -238,8 +238,9 @@ export async function modelDisconnectPreview(
   };
 }
 
-/** A routine may only name a model the space has connected. */
-export function assertRoutineTriggers(
+export async function assertRoutineTriggers(
+  prisma: RouterDeps["prisma"],
+  actor: Actor,
   modelProvider: string | null | undefined,
   triggers: {
     messageProvider?: string | null;
@@ -255,7 +256,7 @@ export function assertRoutineTriggers(
     !triggers.emailSenders
   )
     return;
-  const refusal = inboundModelRefusal(modelProvider);
+  const refusal = await inboundRoutineModelRefusal(prisma, actor, modelProvider);
   if (refusal) throw new ClientError("BAD_REQUEST", refusal);
 }
 

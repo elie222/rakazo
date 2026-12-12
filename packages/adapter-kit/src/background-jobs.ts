@@ -32,7 +32,7 @@ export interface BackgroundJobPayloads {
    * process, or settle it when the call already ended.
    */
   "phone_call.recover": { callId: string };
-  "history.compact": { threadId: string; userId?: string };
+  "history.compact": { threadId: string; userId?: string; sourceRunId?: string };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": {
     spaceId: string;
@@ -299,6 +299,7 @@ const payloadSchemas = {
   "phone_call.recover": z.object({ callId: z.uuid() }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
+    sourceRunId: z.string().min(1).optional(),
     threadId: z.string().min(1),
     userId: z.string().min(1).optional(),
   }),
@@ -767,10 +768,14 @@ export function teamChatAmbientJob(conversationId: string, availableAt: Date): B
   };
 }
 
-export function historyCompactJob(threadId: string, userId?: string): BackgroundJob {
+export function historyCompactJob(
+  threadId: string,
+  userId?: string,
+  sourceRunId?: string,
+): BackgroundJob {
   return {
     name: "history.compact",
-    payload: userId ? { threadId, userId } : { threadId },
+    payload: userId ? { threadId, userId, ...(sourceRunId ? { sourceRunId } : {}) } : { threadId },
     replaceKey: historyCompactJobKey(threadId),
     maxAttempts: HISTORY_COMPACT_MAX_ATTEMPTS,
   };

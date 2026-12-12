@@ -175,7 +175,8 @@ export const DEFAULT_CONTEXT_STRATEGY: AgentContextStrategy = "retrieval";
 export interface AgentRunRequest {
   /** Server-authorized resource for model work performed outside a persisted chat run. */
   auxiliaryResource?:
-    | { kind: "compaction" | "speechSummary"; requesterId: string; spaceId: string }
+    | { kind: "speechSummary"; requesterId: string; spaceId: string }
+    | { kind: "compaction"; requesterId: string; spaceId: string; sourceRunId?: string }
     | { kind: "pageRevision"; requestId: string };
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;

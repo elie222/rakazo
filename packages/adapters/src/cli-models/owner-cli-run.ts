@@ -1,6 +1,6 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { ONE_SHOT_NONCE_PREFIX } from "../routines/routine-coalescing.js";
+import { scheduledRunNonce } from "../routines/routine-coalescing.js";
 import {
   isDelegatedRun,
   loadRunOrigin,
@@ -21,21 +21,20 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
     );
   }
   if (resource?.kind === "compaction") {
-    if (resource.requesterId !== ownerId) return false;
-    return Boolean(
-      await prisma.thread.findFirst({
-        where: {
-          id: request.threadId,
-          spaceId: resource.spaceId,
-          space,
-          OR: [
-            { botId: request.botId, memberUserId: null },
-            { memberBotId: request.botId, memberUserId: ownerId },
-          ],
-        },
-        select: { id: true },
-      }),
-    );
+    if (resource.requesterId !== ownerId || !resource.sourceRunId) return false;
+    const thread = await prisma.thread.findFirst({
+      where: {
+        id: request.threadId,
+        spaceId: resource.spaceId,
+        space,
+        OR: [
+          { botId: request.botId, memberUserId: null },
+          { memberBotId: request.botId, memberUserId: ownerId },
+        ],
+      },
+      select: { id: true },
+    });
+    if (!thread) return false;
   }
   if (resource?.kind === "pageRevision") {
     return Boolean(
@@ -65,7 +64,13 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
     sourceMessage: { select: { authorUserId: true, role: true } },
   } as const;
   let origin = await prisma.run.findFirst({
-    where: { ...scope, id: request.runId, threadId: request.threadId },
+    where: {
+      ...scope,
+      threadId: request.threadId,
+      ...(resource?.kind === "compaction"
+        ? { id: resource.sourceRunId, spaceId: resource.spaceId, status: "completed" }
+        : { id: request.runId }),
+    },
     select,
   });
   const seen = new Set<string>();
@@ -109,7 +114,7 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
       return (
         origin.id !== request.runId &&
         origin.status === "completed" &&
-        Boolean(origin.clientNonce?.startsWith(ONE_SHOT_NONCE_PREFIX))
+        Boolean(scheduledRunNonce(origin.clientNonce))
       );
     return Boolean(
       await prisma.routine.findFirst({

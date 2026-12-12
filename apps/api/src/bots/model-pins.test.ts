@@ -45,21 +45,42 @@ describe("a routine's model pin", () => {
   });
 });
 
-it("keeps personal routine pins limited to triggers that can act for the owner", () => {
+it("checks the inherited main model only for inbound triggers, respecting Space and bot overrides", async () => {
+  const personal = "antigravity-cli";
+  const trigger = { webhookEnabled: true };
+  const main = (provider: string) => [{ position: 0, role: "main", provider, modelId: "sample" }];
+  const override = vi.fn().mockResolvedValue(null);
+  const organization = vi.fn().mockResolvedValue(null);
+  const prisma = {
+    spaceMember: { findUnique: organization },
+    spaceSettingOverride: { findUnique: override },
+    userModelRoleChoice: { findMany: async () => main(personal) },
+    spaceModelRoleChoice: { findMany: async () => main("other") },
+  } as unknown as RouterDeps["prisma"];
+  const check = (provider: string | null, events: Parameters<typeof assertRoutineTriggers>[3]) =>
+    assertRoutineTriggers(prisma, actor, provider, events);
   vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", undefined);
-  expect(() => assertRoutineTriggers("antigravity-cli", { webhookEnabled: true })).not.toThrow();
+  await expect(check(personal, trigger)).resolves.toBeUndefined();
   vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
   if (process.platform !== "linux") return;
-  for (const triggers of [
-    { webhookEnabled: true },
+  for (const events of [
+    trigger,
     { githubEnabled: true },
     { emailSenders: "*" },
     { messageProvider: "chat" },
   ]) {
-    expect(() => assertRoutineTriggers("antigravity-cli", triggers)).toThrow(
-      "Choose a different model",
-    );
-    expect(() => assertRoutineTriggers(null, triggers)).not.toThrow();
+    await expect(check(null, events)).rejects.toThrow("Choose a different model");
+    await expect(check("other", events)).resolves.toBeUndefined();
   }
-  expect(() => assertRoutineTriggers("antigravity-cli", {})).not.toThrow();
+  await expect(check(null, {})).resolves.toBeUndefined();
+  override.mockResolvedValue({ setting: "models" });
+  await expect(check(null, trigger)).resolves.toBeUndefined();
+  await expect(check(personal, trigger)).rejects.toThrow("Choose a different model");
+  override.mockResolvedValue(null);
+  organization.mockResolvedValue({
+    organizationModelConnectionId: "connection",
+    organizationModelProvider: "other",
+    organizationModelId: "model",
+  });
+  await expect(check(null, trigger)).resolves.toBeUndefined();
 });

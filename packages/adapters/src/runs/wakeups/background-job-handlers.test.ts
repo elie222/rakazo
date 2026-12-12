@@ -184,7 +184,11 @@ describe("createBackgroundJobHandlers", () => {
       deploymentModelConfigured: true,
     });
 
-    await handlers["history.compact"]({ threadId: "thread-1", userId: "user-1" });
+    await handlers["history.compact"]({
+      threadId: "thread-1",
+      userId: "user-1",
+      sourceRunId: "source",
+    });
 
     expect(compactHistory).toHaveBeenCalledWith(
       {
@@ -198,6 +202,7 @@ describe("createBackgroundJobHandlers", () => {
       },
       "thread-1",
       "user-1",
+      "source",
     );
   });
 

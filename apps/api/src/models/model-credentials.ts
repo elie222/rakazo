@@ -421,6 +421,11 @@ export async function persistModelCredential(
     ),
   );
   (deps.providerCatalog ?? providerCatalogCache).invalidate(canonicalPiProviderId(input.provider));
+  releaseHeldModelRoutines(deps, actor);
+  return modelCredentialDto(cred, input.plaintext);
+}
+
+export function releaseHeldModelRoutines(deps: RouterDeps, actor: Actor) {
   // The connection is the account's, so the routines it held are released in every Space.
   // Not awaited: the save is done, and an account with many held routines must not wait on them.
   void bestEffort(
@@ -432,7 +437,6 @@ export async function persistModelCredential(
       ),
     ),
   );
-  return modelCredentialDto(cred, input.plaintext);
 }
 
 /** One model's settings on one of the member's connections. */
@@ -826,6 +830,7 @@ export async function prepareCliDisconnect(
     async () => {
       const pinned = await tx.bot.findFirst({
         where: {
+          archivedAt: null,
           modelCredentialId: { in: personalIds },
           space: { memberships: { some: { userId: actor.userId } } },
         },

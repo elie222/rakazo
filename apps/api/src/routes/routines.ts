@@ -270,7 +270,12 @@ export function routinesRoutes(ctx: RouterContext) {
         if (input.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
-        assertRoutineTriggers(input.modelProvider ?? bot.modelProvider, input);
+        await assertRoutineTriggers(
+          deps.prisma,
+          context.actor,
+          input.modelProvider ?? bot.modelProvider,
+          input,
+        );
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
         const data = routineRowData(
           context.actor,
@@ -394,7 +399,12 @@ export function routinesRoutes(ctx: RouterContext) {
           input.githubEnabled !== undefined ||
           input.emailSenders !== undefined
         )
-          assertRoutineTriggers(modelProvider ?? bot.modelProvider, triggers);
+          await assertRoutineTriggers(
+            deps.prisma,
+            context.actor,
+            modelProvider ?? bot.modelProvider,
+            triggers,
+          );
         if (modelChanged) {
           await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog);
         }

@@ -16,9 +16,9 @@ import {
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { Prisma, runAsSystem, runAsSystemInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { inboundModelRefusal } from "../cli-models/agent-clis.js";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
+import { inboundRoutineModelRefusal } from "../models/model-roles.js";
 import {
   newRoutineEnd,
   routineEndError,
@@ -361,9 +361,14 @@ async function routineEventsFor(
     select: { id: true, userId: true, modelProvider: true },
   });
   if (!bot) return { error: "Bot not found." };
-  const refusal = inboundModelRefusal(input.modelProvider ?? bot.modelProvider);
-  if (refusal) return { error: refusal };
-  return resolveRoutineEvents(deps, bot, input.userId, parsed.on);
+  const resolved = await resolveRoutineEvents(deps, bot, input.userId, parsed.on);
+  if ("error" in resolved) return resolved;
+  const refusal = await inboundRoutineModelRefusal(
+    deps.prisma,
+    input,
+    input.modelProvider ?? bot.modelProvider,
+  );
+  return refusal ? { error: refusal } : resolved;
 }
 
 /**
@@ -1341,6 +1346,19 @@ export async function updateScheduleFromTool(
     events = withStoredWatchFilter(resolved.events, events);
   } else if (isOneShotRoutineCrons(crons) && hasRoutineEvents(events)) {
     return { error: "A one-time schedule takes no events; remove them with on {} first." };
+  }
+  if (input.on === undefined && input.active === true && hasRoutineEvents(events)) {
+    const bot = await deps.prisma.bot.findFirst({
+      where: { id: input.botId, spaceId: input.spaceId, archivedAt: null },
+      select: { modelProvider: true, userId: true },
+    });
+    if (!bot) return { error: "Bot not found." };
+    const refusal = await inboundRoutineModelRefusal(
+      deps.prisma,
+      { spaceId: input.spaceId, userId: bot.userId },
+      existing.modelProvider ?? bot.modelProvider,
+    );
+    if (refusal) return { error: refusal };
   }
   if (edit.filters) {
     const { watch: _previous, ...otherFilters } = events.eventFilters;

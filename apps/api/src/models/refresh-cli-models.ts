@@ -10,7 +10,7 @@ import { ClientError } from "@rakazo/core";
 import { accountPreferencesChangesScope, runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
-import { modelConnectionTarget } from "./model-credentials.js";
+import { modelConnectionTarget, releaseHeldModelRoutines } from "./model-credentials.js";
 
 export function cliCatalog({ models }: Awaited<ReturnType<typeof probeOwnerCliModels>>) {
   if (!models.length) throw new ClientError("BAD_REQUEST", "This CLI account returned no models.");
@@ -187,6 +187,7 @@ export async function refreshCliModels(
   );
   if (!updated) throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
   (deps.providerCatalog ?? providerCatalogCache).invalidate(provider);
+  releaseHeldModelRoutines(deps, actor);
   await bestEffort(
     "signal refreshed CLI models",
     deps.events?.publishSpaceChange?.(accountPreferencesChangesScope(actor.userId), "preferences"),

@@ -82,6 +82,12 @@ it("binds compaction and page revisions to the member who requested them", async
   const thread = vi.fn().mockResolvedValue({ id: request.threadId });
   const revision = vi.fn().mockResolvedValueOnce({ id: "revision" }).mockResolvedValue(null);
   const db = {
+    run: {
+      findFirst: vi
+        .fn()
+        .mockResolvedValueOnce(run)
+        .mockResolvedValueOnce({ ...run, trigger: "webhook" }),
+    },
     thread: { findFirst: thread },
     pageRevisionRequest: { findFirst: revision },
   } as unknown as PrismaClient;
@@ -89,6 +95,7 @@ it("binds compaction and page revisions to the member who requested them", async
     ...request,
     auxiliaryResource: {
       kind: "compaction" as const,
+      sourceRunId: "source",
       requesterId: run.userId,
       spaceId: run.spaceId,
     },
@@ -96,6 +103,14 @@ it("binds compaction and page revisions to the member who requested them", async
   expect(await ownerCliRun(db, compact, "other")).toBe(false);
   expect(thread).not.toHaveBeenCalled();
   expect(await ownerCliRun(db, compact, run.userId)).toBe(true);
+  expect(await ownerCliRun(db, compact, run.userId)).toBe(false);
+  expect(
+    await ownerCliRun(
+      db,
+      { ...compact, auxiliaryResource: { ...compact.auxiliaryResource, sourceRunId: undefined } },
+      run.userId,
+    ),
+  ).toBe(false);
   const page = {
     ...request,
     auxiliaryResource: { kind: "pageRevision" as const, requestId: "revision" },
@@ -141,30 +156,33 @@ it("authorizes a speech summary only for the requesting member and an available 
   expect(await ownerCliRun(db, summary, run.userId)).toBe(false);
 });
 
-it("keeps a completed scheduled one-shot's authority only for its continuation", async () => {
-  const wake = { ...run, trigger: "media", delegatedFromRunId: "launch" };
-  const once = {
-    ...run,
-    id: "launch",
-    trigger: "routine",
-    routineId: null,
-    status: "completed",
-    clientNonce: "routine-once:fixture:2026-01-01T00:00:00Z",
-  };
-  const find = vi.fn();
-  const db = { run: { findFirst: find } } as unknown as PrismaClient;
-  for (const source of [
-    once,
-    { ...once, status: "failed" },
-    { ...once, clientNonce: null },
-    { ...once, userId: "other" },
-  ]) {
-    find.mockResolvedValueOnce(wake).mockResolvedValueOnce(source);
-    expect(await ownerCliRun(db, request, run.userId)).toBe(source === once);
-  }
-  find.mockResolvedValueOnce({ ...once, id: request.runId });
-  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
-});
+it.each(["routine-once", "routine-timer"])(
+  "keeps a completed %s authority only for its continuation",
+  async (prefix) => {
+    const wake = { ...run, trigger: "media", delegatedFromRunId: "launch" };
+    const once = {
+      ...run,
+      id: "launch",
+      trigger: "routine",
+      routineId: null,
+      status: "completed",
+      clientNonce: `${prefix}:fixture:2026-01-01T00:00:00Z`,
+    };
+    const find = vi.fn();
+    const db = { run: { findFirst: find } } as unknown as PrismaClient;
+    for (const source of [
+      once,
+      { ...once, status: "failed" },
+      { ...once, clientNonce: null },
+      { ...once, userId: "other" },
+    ]) {
+      find.mockResolvedValueOnce(wake).mockResolvedValueOnce(source);
+      expect(await ownerCliRun(db, request, run.userId)).toBe(source === once);
+    }
+    find.mockResolvedValueOnce({ ...once, id: request.runId });
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  },
+);
 it.each([true, false])(
   "recognizes a cancelled source only after a typed reply (%s)",
   async (typed) => {

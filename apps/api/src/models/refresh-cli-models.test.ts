@@ -37,6 +37,7 @@ function fixture(profileId = "original", lockedModels = ["retired"]) {
   const bots = vi.fn(async () => [
     { name: "Shared", modelId: "retired", modelCredentialId: "foreign" },
   ]);
+  const held = vi.fn(async () => []);
   const prisma = {
     $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
     secret: { findFirstOrThrow: async () => ({ ciphertext: snapshot("original") }) },
@@ -48,16 +49,23 @@ function fixture(profileId = "original", lockedModels = ["retired"]) {
     userModelPreference: { findMany: async () => [] },
     bot: { findMany: bots },
     routine: {
-      findMany: async () => [
-        { name: "Morning", modelId: "retired" },
-        { name: "Inherited", modelId: null, bot: { modelId: "retired", modelCredentialId: null } },
-        {
-          name: "Pinned",
-          modelId: null,
-          bot: { modelId: "retired", modelCredentialId: credential.id },
-        },
-        { name: "Unrelated", modelId: "never-offered" },
-      ],
+      findMany: async ({ where }: { where: { accountFailures?: unknown } }) =>
+        where.accountFailures
+          ? held()
+          : [
+              { name: "Morning", modelId: "retired" },
+              {
+                name: "Inherited",
+                modelId: null,
+                bot: { modelId: "retired", modelCredentialId: null },
+              },
+              {
+                name: "Pinned",
+                modelId: null,
+                bot: { modelId: "retired", modelCredentialId: credential.id },
+              },
+              { name: "Unrelated", modelId: "never-offered" },
+            ],
     },
     userModelRoleChoice: {
       findMany: async () => [
@@ -73,14 +81,15 @@ function fixture(profileId = "original", lockedModels = ["retired"]) {
       put: async (ciphertext: string) => ({ ciphertext }),
     },
   } as unknown as RouterDeps;
-  return { deps, update, bots };
+  return { deps, update, bots, held };
 }
 
 it("refreshes the same secret without changing preferences or roles and reports shared assignments", async () => {
-  const { deps, update, bots } = fixture();
+  const { deps, update, bots, held } = fixture();
   expect(await refreshCliModels(deps, actor, input, undefined, probe)).toEqual({
     affectedNames: ["Account · main model", "Inherited", "Morning", "Pinned", "Shared"],
   });
+  expect(held).toHaveBeenCalledOnce();
   const { where, data } = update.mock.calls[0]![0];
   expect(where).toEqual({ id: "stable" });
   expect(parseModelSecret(data.ciphertext)).toMatchObject({
@@ -128,13 +137,30 @@ it("keeps the server refusal when a provider is no longer allowed", async () => 
 });
 
 it("preserves repair advice if an assignment lookup fails and the member retries", async () => {
-  const { deps, bots, update } = fixture();
+  const { deps, bots, update, held } = fixture();
   bots.mockRejectedValueOnce(new Error("unavailable"));
   await expect(refreshCliModels(deps, actor, input, undefined, probe)).rejects.toThrow(
     "unavailable",
   );
   expect(update).not.toHaveBeenCalled();
+  expect(held).not.toHaveBeenCalled();
   const result = await refreshCliModels(deps, actor, input, undefined, probe);
   expect(result.affectedNames).toEqual(expect.arrayContaining(["Inherited", "Morning", "Shared"]));
   expect(update).toHaveBeenCalledOnce();
+});
+
+it("returns reconnect advice but keeps unexpected probe output private", async () => {
+  const { deps, update } = fixture();
+  const hint = "Sign in again to refresh the models on your CLI account.";
+  await expect(
+    refreshCliModels(deps, actor, input, undefined, async () => {
+      throw new ClientError("BAD_REQUEST", hint);
+    }),
+  ).rejects.toThrow(hint);
+  await expect(
+    refreshCliModels(deps, actor, input, undefined, async () => {
+      throw new Error("private output");
+    }),
+  ).rejects.toThrow("Could not refresh models from this CLI account.");
+  expect(update).not.toHaveBeenCalled();
 });

@@ -13,12 +13,12 @@ export function agentCli(provider: string): AcpAgentDescriptor | undefined {
 }
 
 /** An operator explicitly mounts private, persistent profiles on every server process. */
+export function ownerCliProfilesEnabled(): boolean {
+  return process.platform === "linux" && Boolean(process.env.RAKAZO_CLI_PROFILE_ROOT);
+}
+
 export function hasOwnerCliProfiles(provider: string): boolean {
-  return (
-    process.platform === "linux" &&
-    Boolean(process.env.RAKAZO_CLI_PROFILE_ROOT) &&
-    Boolean(agentCli(provider)?.forOwnerHome)
-  );
+  return ownerCliProfilesEnabled() && Boolean(agentCli(provider)?.forOwnerHome);
 }
 
 /** Inbound deliveries cannot spend a member's personal plan. */

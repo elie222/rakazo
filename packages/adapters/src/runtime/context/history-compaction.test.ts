@@ -733,7 +733,11 @@ describe("compactHistory", () => {
       nextMessageSeq: 150,
     });
 
-    await compactHistory(harness.deps, "thread-1", "user-2");
+    await compactHistory(harness.deps, "thread-1", "user-2", "source");
+    expect(harness.runtime.run.mock.calls[0]![0].auxiliaryResource).toMatchObject({
+      sourceRunId: "source",
+      requesterId: "user-2",
+    });
 
     expect(resolveModel).toHaveBeenCalledWith({
       userId: "user-2",
@@ -741,7 +745,9 @@ describe("compactHistory", () => {
       botId: "bot-1",
     });
     // The rest of the backlog is summarized at the same member's expense.
-    expect(harness.jobs.enqueue).toHaveBeenCalledWith(historyCompactJob("thread-1", "user-2"));
+    expect(harness.jobs.enqueue).toHaveBeenCalledWith(
+      historyCompactJob("thread-1", "user-2", "source"),
+    );
 
     const departed = compactionHarness({
       deploymentModelKey: "deployment-key",

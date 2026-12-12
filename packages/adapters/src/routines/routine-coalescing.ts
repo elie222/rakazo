@@ -4,9 +4,15 @@ import { appendEventInTransaction } from "@rakazo/db";
 /** The run outlives a spent one-shot routine. Only the scheduler issues this nonce. */
 export const ONE_SHOT_NONCE_PREFIX = "routine-once:";
 
+const TIMER_NONCE_PREFIX = "routine-timer:";
+/** Only the scheduler issues these, in the transaction that verifies the routine owner. */
+export function scheduledRunNonce(nonce: string | null) {
+  return nonce?.startsWith(ONE_SHOT_NONCE_PREFIX) || nonce?.startsWith(TIMER_NONCE_PREFIX);
+}
+
 /** Reserved provenance for recurring timer ticks; manual/event/retry runs never use it. */
 export function routineTimerNonce(routineId: string, scheduledFor: string): string {
-  return `routine-timer:${routineId}:${scheduledFor}`;
+  return `${TIMER_NONCE_PREFIX}${routineId}:${scheduledFor}`;
 }
 
 /** The scheduled occurrence a recurring timer run was created for, if it is one. */
@@ -47,7 +53,7 @@ export async function findPendingRoutineTick(
     routineId: config.routineId,
     // Older firings did not distinguish recurring ticks from one-shot schedules.
     // Preserve all ambiguous legacy work, even when routine.fired was recorded.
-    clientNonce: { startsWith: `routine-timer:${config.routineId}:` },
+    clientNonce: { startsWith: routineTimerNonce(config.routineId, "") },
     spaceId: config.spaceId,
     botId: config.botId,
     userId: config.userId,
