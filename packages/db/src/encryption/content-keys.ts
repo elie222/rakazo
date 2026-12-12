@@ -169,7 +169,9 @@ export type SpaceSource =
   | "routine_items"
   | "page_reader_states"
   | "collection_records"
-  | "tasks";
+  | "tasks"
+  | "external_conversations"
+  | "external_messages";
 
 export interface SpaceKeyStore {
   forSpace(spaceId: string): Promise<SpaceKeyRecord[]>;
@@ -209,6 +211,8 @@ export const ROW_OWNER: Record<SpaceSource, string> = {
   page_reader_states: "userId",
   collection_records: "collectionId",
   tasks: "threadId",
+  external_conversations: "botId",
+  external_messages: "externalConversationId",
 };
 
 export interface Queryable {
@@ -241,6 +245,8 @@ const ROW_CONTEXT: Record<SpaceSource, string> = {
   page_reader_states: `SELECT "spaceId", "userId" AS owner FROM page_reader_states WHERE id = $1`,
   collection_records: `SELECT "spaceId", "collectionId" AS owner FROM collection_records WHERE id = $1`,
   tasks: `SELECT "spaceId", "threadId" AS owner FROM tasks WHERE id = $1`,
+  external_conversations: `SELECT "spaceId", "botId" AS owner FROM external_conversations WHERE id = $1`,
+  external_messages: `SELECT c."spaceId", m."externalConversationId" AS owner FROM external_messages m JOIN external_conversations c ON c.id = m."externalConversationId" WHERE m.id = $1`,
 };
 
 /**
