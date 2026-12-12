@@ -175,3 +175,20 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/Tabl
    }
  
    private fun showContextMenu(anchor: View): Boolean {
+diff --git a/ios/internals/ENRMViewFreeMeasurement.h b/ios/internals/ENRMViewFreeMeasurement.h
+--- a/ios/internals/ENRMViewFreeMeasurement.h
++++ b/ios/internals/ENRMViewFreeMeasurement.h
+@@ -147,7 +147,12 @@ static inline CGSize ENRMMeasureAttributedTextViewFree(NSAttributedString *text,
+     return CGSizeZero;
+   }
+ 
+-  NSTextContainer *textContainer = [[NSTextContainer alloc] initWithSize:CGSizeMake(maxWidth, CGFLOAT_MAX)];
++  // Wrap at the width rounded down to the pixel grid: the frame Yoga rounds can be up to a pixel
++  // narrower than maxWidth, and text drawn narrower than it was measured gains a line that is clipped.
++  CGFloat wrapWidth = isfinite(maxWidth) && pointScaleFactor > 0
++                          ? floor(maxWidth * pointScaleFactor) / pointScaleFactor
++                          : maxWidth;
++  NSTextContainer *textContainer = [[NSTextContainer alloc] initWithSize:CGSizeMake(wrapWidth, CGFLOAT_MAX)];
+   textContainer.lineFragmentPadding = 0;
+   if (numberOfLines > 0) {
+     textContainer.maximumNumberOfLines = numberOfLines;
