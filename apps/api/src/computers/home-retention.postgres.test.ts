@@ -259,9 +259,8 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     },
   );
 
-  it("sends one warning for more computers than one batch", async () => {
-    const extra = Array.from({ length: 501 }, (_, index) => `${id}-${index}`);
-    await system.computer.createMany({
+  const addUnusedComputers = (extra: string[]) =>
+    system.computer.createMany({
       data: extra.map((computerId) => ({
         id: computerId,
         spaceId: id,
@@ -275,6 +274,10 @@ describePostgres("saved home retention (PostgreSQL)", () => {
         homeStorageKey: "unused",
       })),
     });
+
+  it("sends one warning for more computers than one batch", async () => {
+    const extra = Array.from({ length: 501 }, (_, index) => `${id}-${index}`);
+    await addUnusedComputers(extra);
     await sweep();
     await sweep();
     expect(errors).toEqual([]);
@@ -363,6 +366,8 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     });
     await sweep();
     expect(errors).toEqual([refused]);
+    const extra = `${id}-later`;
+    await addUnusedComputers([extra]);
     vi.setSystemTime(rejectedAt + DAY - 1);
     await sweep();
     expect(sent()).toHaveLength(0);
@@ -370,6 +375,11 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     travel(1);
     await sweep();
     expect(sent()).toHaveLength(1);
+    expect(
+      await system.homeDeletionNotice.count({
+        where: { computerId: { in: [id, extra] }, warnedAt: { not: null } },
+      }),
+    ).toBe(2);
     expect(await objects()).toHaveLength(1);
     travel(6);
     await sweep();

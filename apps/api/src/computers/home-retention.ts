@@ -131,7 +131,7 @@ export function homeRetentionSweep(
           const warnable = due && due.at.getTime() <= now.getTime() + WARNING_DAYS * DAY_MS;
           if (notice && (notice.warnedAt || !warnable))
             await prisma.homeDeletionNotice.deleteMany({ where: { computerId: id } });
-          if (!warnable || (notice?.retryAfter && notice.retryAfter > now)) continue;
+          if (!warnable) continue;
           const key = `${organizationId}:${due.reason}`;
           const group = warnings.get(key) ?? { organizationId, reason: due.reason, ids: [] };
           group.ids.push(id);
@@ -186,7 +186,7 @@ async function dueDates(db: Db, where: Prisma.ComputerWhereInput, now: Date, cur
           },
         },
       },
-      homeDeletionNotice: { select: { warnedAt: true, deleteAfter: true, retryAfter: true } },
+      homeDeletionNotice: { select: { warnedAt: true, deleteAfter: true } },
     },
     orderBy: { id: "asc" },
     take: BATCH,
@@ -268,14 +268,10 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
       const sentAt = new Date();
       const { shown, deleteAfter } = deletionDates(sentAt);
       const due: string[] = [];
-      const pending = {
-        warnedAt: null,
-        OR: [{ retryAfter: null }, { retryAfter: { lte: sentAt } }],
-      };
       for (let cursor: string | undefined; ; ) {
         const page = await dueDates(
           prisma,
-          { id: { in: group.ids }, homeDeletionNotice: pending },
+          { id: { in: group.ids }, homeDeletionNotice: { warnedAt: null } },
           sentAt,
           cursor,
         );
@@ -287,14 +283,24 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
       }
       await underLease((tx) =>
         tx.homeDeletionNotice.deleteMany({
-          where: { computerId: { in: group.ids, notIn: due }, ...pending },
+          where: { computerId: { in: group.ids, notIn: due }, warnedAt: null },
         }),
       );
       const owner = due.length
         ? await prisma.member.findFirst({
             where: { organizationId: group.organizationId, role: { contains: "owner" } },
             orderBy: { createdAt: "asc" },
-            select: { user: { select: { email: true, name: true, locale: true } } },
+            select: {
+              user: {
+                select: {
+                  id: true,
+                  email: true,
+                  name: true,
+                  locale: true,
+                  homeNoticeRetryAfter: true,
+                },
+              },
+            },
           })
         : null;
       const user = owner?.user;
@@ -307,19 +313,20 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
           });
         return;
       }
+      // A different computer can become due while the same recipient is in backoff.
+      if (user.homeNoticeRetryAfter && user.homeNoticeRetryAfter > sentAt) return;
       lease.signal.throwIfAborted();
-      const where = { computerId: { in: due }, warnedAt: null };
       try {
         await deps.email.send(
           await homeDeletionEmail(user, shown, group.reason, deps.appUrl, emailLocale(user.locale)),
         );
       } catch (error) {
-        // Give the owner time to correct a refused address. Only delivery starts the warning period.
         if (error instanceof EmailRecipientRejectedError) {
+          const homeNoticeRetryAfter = addDays(new Date(), 1);
           await underLease((tx) =>
-            tx.homeDeletionNotice.updateMany({
-              where,
-              data: { retryAfter: addDays(new Date(), 1) },
+            tx.user.updateMany({
+              where: { id: user.id, email: user.email },
+              data: { homeNoticeRetryAfter },
             }),
           );
         }
@@ -327,8 +334,8 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
       }
       await underLease((tx) =>
         tx.homeDeletionNotice.updateMany({
-          where,
-          data: { warnedAt: sentAt, deleteAfter, retryAfter: null },
+          where: { computerId: { in: due }, warnedAt: null },
+          data: { warnedAt: sentAt, deleteAfter },
         }),
       );
     },

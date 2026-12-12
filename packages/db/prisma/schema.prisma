@@ -82,6 +82,7 @@ model User {
   labs                        String[]                     @default([])
   hiddenBuiltinSkills         String[]                     @default([])
   marketingEmailOptOutAt      DateTime?
+  homeNoticeRetryAfter        DateTime?
   modelConnectStarts          Int                          @default(0)
   pendingCreditsConnect       Int?
   /// When an organization this person owns first subscribed; uses up every trial kind.
@@ -2569,7 +2570,6 @@ model HomeDeletionNotice {
   computer       Computer  @relation(fields: [computerId], references: [id], onDelete: Cascade)
   /// When the owner was emailed; null until then, and nothing is deleted before it.
   warnedAt       DateTime?
-  retryAfter     DateTime?
   deleteAfter    DateTime?
   createdAt      DateTime  @default(now())
 
