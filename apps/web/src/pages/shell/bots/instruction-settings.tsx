@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web/componen
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { History } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { Notice } from "../../../components/Notice";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 
@@ -17,27 +18,43 @@ export function InstructionSettings({ bot }: { bot: ListedBot }) {
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const detailOptions = queries.bots.get.queryOptions({ input: { botId: bot.id } });
-  const { data: detail, refetch } = useQuery(detailOptions);
+  const { data: detail, error: detailError, refetch } = useQuery(detailOptions);
   const history = detail?.instructionHistory;
-  const lastRosterInstructions = useRef(bot.instructions);
+  const detailOwnsInstructions = bot.instructions.length === 0;
+  const lastRosterKey = useRef(`${bot.updatedAt}\0${bot.instructions}`);
   useEffect(() => {
-    if (lastRosterInstructions.current === bot.instructions) return;
-    lastRosterInstructions.current = bot.instructions;
+    const nextKey = `${bot.updatedAt}\0${bot.instructions}`;
+    if (lastRosterKey.current === nextKey) return;
+    lastRosterKey.current = nextKey;
     void refetch();
-  }, [bot.instructions, refetch]);
+  }, [bot.updatedAt, bot.instructions, refetch]);
   const id = useId();
+  const initialSource = detailOwnsInstructions ? (detail ?? bot) : bot;
   const [previousBot, setPreviousBot] = useState(bot);
-  const [current, setCurrent] = useState(bot);
-  const [baseline, setBaseline] = useState(bot.instructions);
-  const [instructions, setInstructions] = useState(bot.instructions);
+  const [previousDetail, setPreviousDetail] = useState(detail);
+  const [current, setCurrent] = useState(initialSource);
+  const [baseline, setBaseline] = useState(initialSource.instructions);
+  const [instructions, setInstructions] = useState(initialSource.instructions);
   const [conflict, setConflict] = useState(false);
+  if (detailOwnsInstructions && detail !== previousDetail) {
+    setPreviousDetail(detail);
+    if (detail) {
+      if (instructions === baseline) {
+        setInstructions(detail.instructions);
+        setBaseline(detail.instructions);
+      }
+      setCurrent(detail);
+    }
+  }
   if (bot !== previousBot) {
     setPreviousBot(bot);
-    if (instructions === baseline) {
-      setInstructions(bot.instructions);
-      setBaseline(bot.instructions);
+    if (!detailOwnsInstructions) {
+      if (instructions === baseline) {
+        setInstructions(bot.instructions);
+        setBaseline(bot.instructions);
+      }
+      setCurrent(bot);
     }
-    setCurrent(bot);
   }
   const change = useSave({
     save: (input: Change, rpc) =>
@@ -64,6 +81,7 @@ export function InstructionSettings({ bot }: { bot: ListedBot }) {
     },
   });
   const pending = change.pending;
+  const ready = detail !== undefined || bot.instructions.length > 0;
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between pe-1">
@@ -124,14 +142,24 @@ export function InstructionSettings({ bot }: { bot: ListedBot }) {
         className="min-h-20 max-h-96 resize-none field-sizing-content"
         value={instructions}
         maxLength={BOT_INSTRUCTIONS_MAX_LENGTH}
-        disabled={pending}
+        disabled={pending || !ready}
         onChange={(event) => setInstructions(event.target.value)}
         onBlur={() => {
-          if (!conflict && instructions !== current.instructions) change.run({ kind: "edit" });
+          if (ready && !conflict && instructions !== current.instructions)
+            change.run({ kind: "edit" });
         }}
       />
       {change.error ? (
         <p className="text-body text-destructive">{errorText(change.error)}</p>
+      ) : detailOwnsInstructions && !detail && detailError ? (
+        <Notice tone="error">
+          <div className="flex items-center justify-between gap-2">
+            <span>{errorText(detailError)}</span>
+            <Button variant="outline" size="xs" onClick={() => void refetch()}>
+              <Trans>Retry</Trans>
+            </Button>
+          </div>
+        </Notice>
       ) : null}
       {conflict ? (
         <Button variant="outline" disabled={pending} onClick={() => change.run({ kind: "reload" })}>

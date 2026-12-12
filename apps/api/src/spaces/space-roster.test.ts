@@ -115,7 +115,7 @@ it("keeps instruction history out of the roster and returns it on the single-bot
     ).length,
   ).toBe(0);
   expect(findMany).toHaveBeenLastCalledWith(
-    expect.objectContaining({ omit: { instructionHistory: true } }),
+    expect.objectContaining({ omit: { instructionHistory: true, instructions: true } }),
   );
 
   const bot = await call<Bot>("bots/get", { botId: bots[0]!.id });

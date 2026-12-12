@@ -22,6 +22,7 @@ const OnboardingChecklistStepSchema = z.object({
   completed: z.boolean(),
   rewardCents: z.number().int().nonnegative(),
 });
+type OnboardingChecklistStep = z.infer<typeof OnboardingChecklistStepSchema>;
 
 export const OnboardingChecklistSchema = z.object({
   eligible: z.boolean(),
@@ -31,3 +32,13 @@ export const OnboardingChecklistSchema = z.object({
   steps: z.array(OnboardingChecklistStepSchema),
 });
 export type OnboardingChecklist = z.infer<typeof OnboardingChecklistSchema>;
+
+export function summarizeOnboardingChecklist(steps: readonly OnboardingChecklistStep[]) {
+  const totalCount = steps.length;
+  const completedCount = steps.filter((step) => step.completed).length;
+  const allDone = totalCount > 0 && completedCount === totalCount;
+  const progress = totalCount > 0 ? completedCount / totalCount : 0;
+  const progressPercent = Math.round(progress * 100);
+  const nextStep = steps.find((step) => !step.completed) ?? null;
+  return { completedCount, totalCount, allDone, progress, progressPercent, nextStep };
+}

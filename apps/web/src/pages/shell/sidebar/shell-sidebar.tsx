@@ -109,6 +109,7 @@ export function ShellSidebar({
   openSettings,
   openIntegrations,
   openSkills,
+  openTemplates,
   openSpaceChat,
 }: {
   scrollRef: Ref<HTMLDivElement>;
@@ -147,6 +148,7 @@ export function ShellSidebar({
   openSettings: (section: SettingsSection) => void;
   openIntegrations: () => void;
   openSkills: () => void;
+  openTemplates: () => void;
   openSpaceChat: (spaceId: string, path: string) => void;
 }) {
   const { t } = useLingui();
@@ -395,6 +397,7 @@ export function ShellSidebar({
             openSettings={openSettings}
             openIntegrations={openIntegrations}
             openSkills={openSkills}
+            openTemplates={openTemplates}
             openSpaceChat={openSpaceChat}
           />
         </Sidebar>
@@ -414,6 +417,7 @@ function ShellSidebarFooter({
   openSettings,
   openIntegrations,
   openSkills,
+  openTemplates,
   openSpaceChat,
 }: {
   mini: boolean;
@@ -426,6 +430,7 @@ function ShellSidebarFooter({
   openSettings: (section: SettingsSection) => void;
   openIntegrations: () => void;
   openSkills: () => void;
+  openTemplates: () => void;
   openSpaceChat: (spaceId: string, path: string) => void;
 }) {
   const { t, i18n } = useLingui();
@@ -508,6 +513,10 @@ function ShellSidebarFooter({
         onSkills={() => {
           setMenuOpen(false);
           openSkills();
+        }}
+        onTemplates={() => {
+          setMenuOpen(false);
+          openTemplates();
         }}
         workspaceApps={workspaceApps}
         onWorkspaceApp={(app) => {

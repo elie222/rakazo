@@ -43,7 +43,7 @@ const download = z.array(
       .object({
         id: z.number().optional(),
         name: z.string().nullish(),
-        is_host: z.boolean().optional(),
+        is_host: z.boolean().nullish(),
       })
       .nullish(),
     words: z.array(
