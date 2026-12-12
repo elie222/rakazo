@@ -1,5 +1,6 @@
 import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
 import {
+  BOT_MESSAGE_MAX_HOPS,
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
@@ -34,6 +35,7 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
+import { isDelegatedRun } from "../runs/lifecycle/run-origin.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { findOpenRequestTo, requestBehindInitialFyi } from "./peer-request-history.js";
 
@@ -101,6 +103,85 @@ export async function loadBotMessageContext(
   };
 }
 
+/** Where a bot-to-bot chain a team-chat message started came from. */
+type TeamChatChainSource = {
+  externalConversationId: string;
+  /** Who linked that conversation, whose bots alone may answer it with their own context. */
+  ownerUserId: string;
+  threadId: string;
+  clientNonce: string | null;
+};
+
+/**
+ * The team-chat message a bot-to-bot chain started from, followed back from each bot message to
+ * the run that sent it, and from a helper's turn to the run it continues. Every turn in the chain
+ * answers the people that message came from. "none" when the chain started anywhere else;
+ * "unknown" when a link is gone, so nothing says where it started.
+ */
+export async function teamChatChainSource(
+  prisma: Pick<PrismaClient, "message" | "run">,
+  sourceMessageId: string | null | undefined,
+): Promise<TeamChatChainSource | "none" | "unknown"> {
+  if (!sourceMessageId) return "none";
+  let messageId: string | null | undefined = sourceMessageId;
+  for (let hop = 0; messageId && hop <= BOT_MESSAGE_MAX_HOPS; hop += 1) {
+    const source = await prisma.message.findUnique({
+      where: { id: messageId },
+      select: { blocks: true },
+    });
+    // Without its own source message the turn carries nothing from a chain; a lost link further
+    // back leaves a chain whose start is unknown.
+    if (!source) return hop === 0 ? "none" : "unknown";
+    const stored = readMessageBlocks({ id: messageId, blocks: source.blocks });
+    const context = botMessageContext(stored.blocks);
+    // A receipt that lost entries, or a sending turn's source that is no bot message, may have
+    // lost its return link.
+    if (!stored.intact || (!context && hop > 0)) return "unknown";
+    // A connected agent in another Space has no return link to follow.
+    if (!context?.returnToMessageId) return "none";
+    const sent = await prisma.message.findUnique({
+      where: { id: context.returnToMessageId },
+      select: { runId: true },
+    });
+    let runId = sent?.runId;
+    let next: string | null | undefined;
+    for (let delegation = 0; runId && delegation <= BOT_MESSAGE_MAX_HOPS; delegation += 1) {
+      const sender = await prisma.run.findUnique({
+        where: { id: runId },
+        select: {
+          trigger: true,
+          sourceMessageId: true,
+          delegatedFromRunId: true,
+          threadId: true,
+          sourceMessage: { select: { clientNonce: true } },
+          thread: { select: { externalConversation: { select: { id: true, userId: true } } } },
+        },
+      });
+      if (!sender) return "unknown";
+      if (isDelegatedRun(sender.trigger) && sender.delegatedFromRunId) {
+        runId = sender.delegatedFromRunId;
+        continue;
+      }
+      if (sender.trigger === "bot_message") {
+        next = sender.sourceMessageId;
+        break;
+      }
+      const conversation = sender.thread.externalConversation;
+      return sender.trigger === "messaging" && conversation
+        ? {
+            externalConversationId: conversation.id,
+            ownerUserId: conversation.userId,
+            threadId: sender.threadId,
+            clientNonce: sender.sourceMessage?.clientNonce ?? null,
+          }
+        : "none";
+    }
+    if (next === undefined) return "unknown";
+    messageId = next;
+  }
+  return "unknown";
+}
+
 const DELIVERY_ACTIVITY_LOOKBACK = 100;
 
 /** Bots named in a resolution error; a large Space must not turn one tool result into a wall. */
@@ -132,11 +213,14 @@ export function unresolvedBotError(
 /**
  * The chat a bot's message lands in. A member's private chat reaches only the same member's
  * private chat with another private bot, so neither side's conversation leaks to the other.
+ * The answer to a request the target sent from a team-chat conversation goes back to that
+ * conversation, where the target's next turn is relayed to the people who asked.
  */
 async function botMessageRoute(
   prisma: Pick<PrismaClient, "thread" | "message">,
   run: { spaceId: string; threadId: string; sourceMessageId?: string | null },
   target: { id: string; name: string; conversationMode: string; thread: { id: string } | null },
+  requestMessageId: string | undefined,
 ): Promise<{ error: string } | { threadId: string; memberUserId: string | null }> {
   const source = await prisma.thread.findUnique({
     where: { id: run.threadId },
@@ -159,6 +243,15 @@ async function botMessageRoute(
       botId: target.id,
     });
     return { threadId, memberUserId: member };
+  }
+  if (requestMessageId) {
+    // The request's own thread, which never changes, so a retried delivery finds its receipt.
+    const request = await prisma.message.findUnique({
+      where: { id: requestMessageId },
+      select: { threadId: true, thread: { select: { externalConversationId: true } } },
+    });
+    if (request?.thread.externalConversationId)
+      return { threadId: request.threadId, memberUserId: null };
   }
   if (!target.thread) return { error: `${target.name} has no chat to deliver to` };
   return { threadId: target.thread.id, memberUserId: null };
@@ -215,7 +308,22 @@ export async function messageBot(
     return { ok: false as const, error: unresolvedBotError(candidates, sender.id) };
   }
   if (target.id === sender.id) return { ok: false as const, error: "a bot cannot message itself" };
-  const route = await botMessageRoute(deps.prisma, run, target);
+  const requestReplyTo =
+    sourceContext?.fromBotId === target.id && intent !== "fyi"
+      ? sourceContext.returnToMessageId
+      : undefined;
+  const answersRequest =
+    requestReplyTo !== undefined &&
+    (sourceContext?.intent === undefined ||
+      sourceContext.intent === "request" ||
+      sourceContext.intent === "question");
+  // New work for the requester starts in its own chat, not the conversation it asked from.
+  const route = await botMessageRoute(
+    deps.prisma,
+    run,
+    target,
+    answersRequest && intent !== "request" ? requestReplyTo : undefined,
+  );
   if ("error" in route) return { ok: false as const, error: route.error };
   const returnFrom = options?.returnFrom;
   const returnsToSender =

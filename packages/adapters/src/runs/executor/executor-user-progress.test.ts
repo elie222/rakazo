@@ -60,6 +60,7 @@ vi.mock("../../messaging/bot-messages.js", () => ({
   reportBotMessageWait: vi.fn(async () => undefined),
   returnDelegatedReplyQuietly: vi.fn(async () => "skipped" as const),
   peerUpdateEndsQuietly: vi.fn(async () => true),
+  teamChatChainSource: vi.fn(async () => undefined),
 }));
 
 async function runTurn(

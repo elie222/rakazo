@@ -2752,6 +2752,26 @@ describe("delegated team-chat replies", () => {
     expect(t.world.outbound.filter((row) => row.kind === "team")).toEqual([]);
   });
 
+  it("answers in that thread when a helper's turn there sent the request", async () => {
+    const t = setup();
+    delegationChain(t.world);
+    // run-a continues run-root after its helper finished; the team-chat message started run-root.
+    addRun(t.world, { id: "run-root", threadId: "thread-slack" });
+    Object.assign(t.world.runs.find((run) => run.id === "run-a")!, {
+      trigger: "helper_result",
+      delegatedFromRunId: "run-root",
+    });
+    t.world.externalMessages[0]!.runId = "run-root";
+    await t.delivery.deliverRun("run-c");
+
+    expect(summary(t)).toContainEqual([
+      "team-chat-run:run-c",
+      "slack:C1:1700.1",
+      "Helper found three flights.",
+      "sent",
+    ]);
+  });
+
   it("never relays another bot's run, which answered with its own context", async () => {
     const t = setup();
     delegationChain(t.world);

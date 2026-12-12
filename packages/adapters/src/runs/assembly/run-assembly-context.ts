@@ -409,7 +409,10 @@ export async function buildTurnPrompt(
       );
   const lateSince = current.lateSince ?? firstLateSince;
   const [replyContextRow, userTimeZone, routine, sharedSpaceNote] = await Promise.all([
-    loadReplyContext(deps.prisma, thread.id, run.sourceMessageId),
+    // A turn that may read only the message that woke it reads nothing that message replied to.
+    parts.records.sourceOnlyMessageId
+      ? undefined
+      : loadReplyContext(deps.prisma, thread.id, run.sourceMessageId),
     deps.prisma.user
       .findUnique({
         where: { id: run.userId },

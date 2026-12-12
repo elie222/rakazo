@@ -190,10 +190,11 @@ export async function loadRunHistoryMessages(
   const recentIds = new Set(recent.map((message) => message.id));
   const messages = [...recent, ...earlier.filter((message) => !recentIds.has(message.id))]
     .sort((left, right) => right.seq - left.seq)
-    // What a message replied to may be anyone's, so a routine reads no reply targets.
+    // What a message replied to may be anyone's, so a routine reads no reply targets, and nor
+    // does a turn that may read only the message that woke it.
     .map((message) => ({
       ...message,
-      ...(routine
+      ...(routine || (groupTurn && "sourceMessageId" in groupTurn)
         ? { replyToMessageId: null, replyQuote: null, replyQuotes: null, replyTo: null }
         : {}),
       // A result already in the recent window uses that window's replay budget.
