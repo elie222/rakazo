@@ -1,4 +1,13 @@
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -701,10 +710,26 @@ describe("LocalStackController", () => {
     },
   );
 
+  async function seedRunningStack() {
+    expect((await controller().start()).phase).toBe("ready");
+    calls.length = 0;
+    phases.length = 0;
+    return readStackToken(path.join(root, "stack"));
+  }
+
+  it("rejects same-image reuse after the desktop call setting changes", async () => {
+    await seedRunningStack();
+    const stack = controller();
+    expect(await stack.matchesDesiredStack()).toBe(true);
+    const file = path.join(root, "stack", STACK_ENV_FILE);
+    await appendFile(file, "\nPHONE_CALLS_ENABLED=false\n");
+    expect(await stack.matchesDesiredStack()).toBe(false);
+    expect((await stack.start()).phase).toBe("ready");
+    expect(await stack.matchesDesiredStack()).toBe(true);
+  });
+
   it("counts a reused managed stack as running until it is stopped", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     const stack = controller({
       probe: async (_url, _signal, supplied) => (supplied === token ? "v1.2.3" : null),
     });
@@ -749,9 +774,7 @@ describe("LocalStackController", () => {
   });
 
   it("rejects a reuse response while a later stop is still pending", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    await ensureStackToken(stackPath, fakeHex);
+    await seedRunningStack();
     const probed = deferred<string>();
     const probe = vi.fn(() => probed.promise);
     const stopGate = deferred();
@@ -771,9 +794,7 @@ describe("LocalStackController", () => {
   });
 
   it("does not resurrect a stopped stack from a probe that resolves after the stop", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     const probeStarted = deferred();
     let probed!: Deferred<string | null>;
     const stack = controller({
@@ -794,9 +815,7 @@ describe("LocalStackController", () => {
   });
 
   it("does not record reuse from a probe that starts while a stop is pending", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     const stopGate = deferred();
     let stopping: Promise<unknown> = Promise.resolve();
     let probes = 0;
@@ -895,9 +914,7 @@ describe("LocalStackController", () => {
   });
 
   it("does not restore the running flag when a stop begins during the token read", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     let stopping: Promise<unknown> = Promise.resolve();
     let probes = 0;
     const stack = controller({
@@ -921,9 +938,7 @@ describe("LocalStackController", () => {
   });
 
   it("records reuse from a probe that outlives a failed stop", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     const stopGate = deferred();
     let stopping: Promise<unknown> = Promise.resolve();
     let probes = 0;
@@ -954,9 +969,7 @@ describe("LocalStackController", () => {
   });
 
   it("tells dependent UI when a reuse probe first records a running stack", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     const notifiedRunning: boolean[] = [];
     const stack = controller({
       onReuseConfirmed: () => notifiedRunning.push(stack.managedStackRunning()),
@@ -983,9 +996,7 @@ describe("LocalStackController", () => {
   });
 
   it("reuses only the privately identified stack on the desired image", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     const probedUrls: string[] = [];
     const stack = controller({
       probe: async (url, _signal, supplied) => {
@@ -1002,9 +1013,7 @@ describe("LocalStackController", () => {
   });
 
   it("rejects another listener and a managed stack from an older release", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    await ensureStackToken(stackPath, fakeHex);
+    await seedRunningStack();
 
     await expect(controller({ probe: async () => null }).matchesDesiredStack()).resolves.toBe(
       false,

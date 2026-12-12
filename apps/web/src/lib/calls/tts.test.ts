@@ -111,6 +111,23 @@ describe("Speaker", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("releases stalled device playback when the engine never reports completion", async () => {
+    vi.useFakeTimers();
+    const cancel = vi.fn();
+    const speak = vi.fn();
+    vi.stubGlobal("window", { speechSynthesis: { speak, cancel } });
+    vi.stubGlobal("SpeechSynthesisUtterance", class {});
+    const speaker = new Speaker();
+    const result = speaker.speak("Hello there.", {
+      deviceVoice: { lang: "en-US" } as SpeechSynthesisVoice,
+    });
+    await vi.advanceTimersByTimeAsync(VOICE_RESPONSE_TIMEOUT_MS);
+    await result;
+    expect(speak).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(speaker.state.status).toBe("idle");
+  });
+
   it("says queued text after what is playing, rendering it meanwhile, without a gap", async () => {
     let finish: () => void = () => undefined;
     stubAudio((audio) => {

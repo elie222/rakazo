@@ -29,7 +29,7 @@ export function useHoldToTalk({
   transcribe?: boolean;
   hasDraft?: boolean;
   disabled?: boolean;
-  onText: (text: string) => void;
+  onText: (text: string, startedWithDraft: boolean) => void;
 }) {
   const { t } = useLingui();
   const hint = hasDraft ? t`Hold to add to your draft` : t`Hold to talk, release to send`;
@@ -90,10 +90,10 @@ export function useHoldToTalk({
       void dictation.listen({
         mode: "hold",
         transcribe,
-        onFinal: (text) => onTextRef.current(text),
+        onFinal: (text) => onTextRef.current(text, hasDraft),
       });
     },
-    [transcribe],
+    [transcribe, hasDraft],
   );
 
   const submit = useCallback(() => {

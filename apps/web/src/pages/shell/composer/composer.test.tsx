@@ -1816,7 +1816,7 @@ it.each([
   }
 });
 
-it.each(["a typed draft", "a chosen skill", "a pending attachment"])(
+it.each(["a typed draft", "a cleared draft", "a chosen skill", "a pending attachment"])(
   "leaves a dictation over %s in the field to review",
   async (content) => {
     const onSend = vi.fn().mockResolvedValue(true);
@@ -1840,9 +1840,10 @@ it.each(["a typed draft", "a chosen skill", "a pending attachment"])(
             ?.click(),
         );
       }
+      if (content === "a cleared draft") type(textarea, "original draft");
       const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
       act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
-      // The draft is already there when the words arrive.
+      if (content === "a cleared draft") type(textarea, "");
       if (content === "a typed draft") type(textarea, "half typed");
       act(() => onFinal("dictated words"));
       await act(async () => {});

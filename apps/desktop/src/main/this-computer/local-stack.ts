@@ -604,10 +604,11 @@ export class LocalStackController extends StackLifecycle {
     // A successful stop during either file read invalidates the probe result.
     const stopGeneration = this.stopGeneration;
     if (this.stopInFlight()) return false;
+    const env = await readPrivateFile(path.join(this.deps.stackDir, STACK_ENV_FILE), 1024 * 1024);
     if (
-      this.deps.hostComputer &&
+      env === null ||
       (await readPrivateFile(path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE), 256)) !==
-        this.hostConfigIdentity()
+        this.hostConfigIdentity(parseStackEnv(env))
     )
       return false;
     const phoneAccess = await readPhoneAccessConfig(this.deps.stackDir);
@@ -813,11 +814,10 @@ export class LocalStackController extends StackLifecycle {
     const deadline = Date.now() + (this.deps.healthTimeoutMs ?? STACK_HEALTH_TIMEOUT_MS);
     while (!signal.aborted) {
       if ((await this.deps.probe(this.currentWebUrl, signal, stackToken)) === this.deps.imageTag) {
-        if (this.deps.hostComputer)
-          await writePrivateFile(
-            path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE),
-            this.hostConfigIdentity(),
-          );
+        await writePrivateFile(
+          path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE),
+          this.hostConfigIdentity(this.currentStackEnv),
+        );
         recordAppliedLanBind(
           this.deps.stackDir,
           phoneAccessStackEnv(this.currentPhoneAccess, this.currentWebUrl, this.currentLanIp)
@@ -863,8 +863,10 @@ export class LocalStackController extends StackLifecycle {
     return !interrupted(signal, inspected) && inspected.code === 0;
   }
 
-  private hostConfigIdentity() {
-    return createHash("sha256").update(JSON.stringify(this.deps.hostComputer)).digest("hex");
+  private hostConfigIdentity(env: ReadonlyMap<string, string>) {
+    return createHash("sha256")
+      .update(JSON.stringify({ host: this.deps.hostComputer, server: desktopServerEnv(env) }))
+      .digest("hex");
   }
 
   private docker(binary: string, args: string[], timeoutMs: number, signal?: AbortSignal) {

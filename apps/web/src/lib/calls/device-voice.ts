@@ -1,5 +1,5 @@
 import type { VoiceStatus } from "@rakazo/contracts";
-import { supportedSpeechTag } from "@rakazo/core";
+import { requestDeadline, supportedSpeechTag, VOICE_RESPONSE_TIMEOUT_MS } from "@rakazo/core";
 import { isNoveltyVoice } from "@rakazo/core/voice-assignment";
 import { useEffect, useState } from "react";
 import { useEventListener } from "../use-event-listener";
@@ -51,18 +51,24 @@ export function speakOnDevice(text: string, voice: SpeechSynthesisVoice, signal:
     speech.voice = voice;
     speech.lang = voice.lang;
     speech.rate = speechRate.get();
+    const deadline = requestDeadline(VOICE_RESPONSE_TIMEOUT_MS, "Device speech timed out", signal);
     const finish = (end: "ended" | "failed" | "stopped") => {
-      signal.removeEventListener("abort", stop);
+      deadline.signal.removeEventListener("abort", stop);
+      deadline.dispose();
       speech.onend = speech.onerror = null;
       resolve(end);
     };
     const stop = () => {
-      finish("stopped");
+      finish(signal.aborted ? "stopped" : "failed");
       window.speechSynthesis.cancel();
     };
     speech.onend = () => finish("ended");
     speech.onerror = () => finish("failed");
-    signal.addEventListener("abort", stop);
-    window.speechSynthesis.speak(speech);
+    deadline.signal.addEventListener("abort", stop);
+    try {
+      window.speechSynthesis.speak(speech);
+    } catch {
+      finish("failed");
+    }
   });
 }

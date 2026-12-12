@@ -31,11 +31,12 @@ export function useBotCall({
     });
   }
   function voiceCallFor(bot: Bot | undefined) {
-    if (!phoneCallsEnabled || !bot || (call && call.botId !== bot.id)) return undefined;
+    if (!phoneCallsEnabled || !bot) return undefined;
+    const active = call?.botId === bot.id;
     return {
       ready: voice.ready,
-      active: Boolean(call),
-      open: () => (call ? setCallMinimized(false) : callBot(bot)),
+      active,
+      open: () => (active ? setCallMinimized(false) : callBot(bot)),
     };
   }
   return { call, callBot, voiceCallFor, voice };

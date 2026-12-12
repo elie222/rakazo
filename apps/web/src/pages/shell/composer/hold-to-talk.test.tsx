@@ -108,7 +108,7 @@ describe("hold to talk", () => {
     pointer(mic, "pointerup");
 
     expect(dictation.submitHold).toHaveBeenCalledOnce();
-    expect(onText).toHaveBeenCalledWith("buy milk tomorrow");
+    expect(onText).toHaveBeenCalledWith("buy milk tomorrow", false);
     expect(container?.querySelector('[data-testid="hold-to-talk-strip"]')).toBeNull();
   });
 
@@ -135,7 +135,7 @@ describe("hold to talk", () => {
     expect(container?.textContent).toContain("call the plumber");
 
     act(() => button("Send recording").click());
-    expect(onText).toHaveBeenCalledWith("call the plumber");
+    expect(onText).toHaveBeenCalledWith("call the plumber", false);
   });
 
   it("discards a locked recording", () => {
