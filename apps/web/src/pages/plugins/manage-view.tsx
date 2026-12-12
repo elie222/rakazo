@@ -1,9 +1,10 @@
 import { Plural, Trans } from "@lingui/react/macro";
 import type { CapabilityInstall, ConnectionCatalogItem, McpServer } from "@rakazo/contracts";
-import { mcpServerNeedsSignIn } from "@rakazo/contracts";
+import { mcpServerConnection, mcpServerNeedsSignIn } from "@rakazo/contracts";
 import { catalogItemKey } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import { useId } from "react";
+import { useId, useState } from "react";
+import { McpOAuthClientSetup } from "../../components/integrations/McpOAuthClientSetup";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
 import {
   PluginLogo,
@@ -31,6 +32,7 @@ export function ManageView({
   confirmingSource,
   onRemoveSource,
   onOpenMcp,
+  onClientSetup,
   installedSelection,
   pluginServers,
   onOpenPlugin,
@@ -47,6 +49,7 @@ export function ManageView({
   confirmingSource: string | null;
   onRemoveSource: (install: CapabilityInstall) => void;
   onOpenMcp?: () => void;
+  onClientSetup?: (serverId: string) => void;
   installedSelection: (install: CapabilityInstall) => PluginSelection;
   pluginServers: (install: CapabilityInstall | undefined) => McpServer[];
   onOpenPlugin: (selection: PluginSelection) => void;
@@ -106,24 +109,12 @@ export function ManageView({
             ))}
             <div data-testid="registered-mcp-servers" className="contents">
               {standaloneServers.map((server) => (
-                <div
+                <McpServerRow
                   key={server.id}
-                  data-testid="registered-mcp-server"
-                  className="flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2"
-                >
-                  <ConnectorIcon name={server.name} logo={server.logo} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body-lg font-medium">{server.name}</span>
-                    <ConnectionStatus server={server} />
-                  </span>
-                  {server.organization ? (
-                    <span className="shrink-0 text-body-sm text-muted-foreground">
-                      <Trans>Organization</Trans>
-                    </span>
-                  ) : (
-                    <AvailabilityLabel availability={server.availability} />
-                  )}
-                </div>
+                  server={server}
+                  refresh={refresh}
+                  onClientSetup={onClientSetup}
+                />
               ))}
             </div>
             <div data-testid="tool-sources" className="contents">
@@ -140,6 +131,68 @@ export function ManageView({
             </div>
           </div>
         </section>
+      ) : null}
+    </div>
+  );
+}
+
+function McpServerRow({
+  server,
+  refresh,
+  onClientSetup,
+}: {
+  server: McpServer;
+  refresh: PluginConnections["refresh"];
+  onClientSetup?: (serverId: string) => void;
+}) {
+  // Saving the client ends the "needs a client" state before sign-in finishes, so the form stays
+  // open on its own state.
+  const [addingClient, setAddingClient] = useState(false);
+  const nameId = useId();
+  const needsClient = server.manageable !== false && mcpServerConnection(server) === "needs_client";
+  return (
+    <div
+      data-testid="registered-mcp-server"
+      className={`min-w-0 rounded-xl px-2.5 py-2 ${addingClient ? "sm:col-span-2" : ""}`}
+    >
+      <div className="flex items-center gap-3">
+        <ConnectorIcon name={server.name} logo={server.logo} />
+        <span className="min-w-0 flex-1">
+          <span id={nameId} className="block truncate text-body-lg font-medium">
+            {server.name}
+          </span>
+          <ConnectionStatus server={server} />
+        </span>
+        {server.organization ? (
+          <span className="shrink-0 text-body-sm text-muted-foreground">
+            <Trans>Organization</Trans>
+          </span>
+        ) : (
+          <AvailabilityLabel availability={server.availability} />
+        )}
+        {needsClient && !addingClient ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            aria-describedby={nameId}
+            onClick={() => setAddingClient(true)}
+          >
+            <Trans>Add client</Trans>
+          </Button>
+        ) : null}
+      </div>
+      {addingClient ? (
+        <McpOAuthClientSetup
+          server={server}
+          onClientSaved={refresh}
+          onSaved={async () => {
+            setAddingClient(false);
+            onClientSetup?.(server.id);
+            await refresh();
+          }}
+          onCancel={() => setAddingClient(false)}
+        />
       ) : null}
     </div>
   );

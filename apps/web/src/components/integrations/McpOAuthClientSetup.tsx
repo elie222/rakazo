@@ -24,11 +24,13 @@ export function McpOAuthClientSetup({
   server,
   authorizationServer,
   onSaved,
+  onClientSaved,
   onCancel,
 }: {
   server: McpServer;
   authorizationServer?: string | null;
   onSaved: () => Promise<unknown>;
+  onClientSaved?: () => Promise<unknown>;
   onCancel?: () => void;
 }) {
   const { t } = useLingui();
@@ -56,6 +58,7 @@ export function McpOAuthClientSetup({
       });
       if (config && config.oauthClient !== undefined) {
         await client.mcp.servers.update({ id: server.id, config });
+        await onClientSaved?.();
       }
       // Sign in for the Space the client was saved in, whatever is selected by then.
       return connectMcpOauth(server.id, input.spaceId);
