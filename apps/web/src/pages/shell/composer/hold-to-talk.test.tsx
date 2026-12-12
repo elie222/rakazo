@@ -47,8 +47,8 @@ vi.mock("../../../lib/calls/dictation", () => ({
   },
 }));
 
-function Harness({ onText }: { onText: (text: string) => void }) {
-  const talk = useHoldToTalk({ transcribe: false, onText });
+function Harness({ onText, hasDraft }: { hasDraft?: boolean; onText: (text: string) => void }) {
+  const talk = useHoldToTalk({ transcribe: false, hasDraft, onText });
   return (
     <div>
       <HoldToTalkStrip talk={talk} />
@@ -136,6 +136,17 @@ describe("hold to talk", () => {
 
     act(() => button("Send recording").click());
     expect(onText).toHaveBeenCalledWith("call the plumber", false);
+  });
+
+  it("still offers draft review after the initial attachment is removed", () => {
+    act(() => root?.render(<Harness onText={onText} hasDraft />));
+    const mic = button("Hold to talk");
+    pointer(mic, "pointerdown");
+    pointer(mic, "pointermove", 400 - LOCK_DISTANCE_PX - 1);
+    heard("review this");
+    act(() => root?.render(<Harness onText={onText} />));
+    act(() => button("Add to draft").click());
+    expect(onText).toHaveBeenCalledWith("review this", true);
   });
 
   it("discards a locked recording", () => {

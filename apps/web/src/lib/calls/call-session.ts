@@ -57,6 +57,7 @@ export interface CallState {
   connectedAt: number | null;
   phase: CallPhase;
   muted: boolean;
+  microphoneError?: string;
   /** The call window is tucked away; the call keeps running. */
   minimized: boolean;
   transcriptOpen: boolean;
@@ -260,7 +261,8 @@ export function startCall(call: {
     } else interim.clear();
     if (heard.error) {
       if (heard.status === "idle") micOpen = false;
-      set({ caption: heard.error, muted: state.muted || Boolean(heard.permissionDenied) });
+      if (heard.permissionDenied) set({ microphoneError: heard.error, muted: true });
+      else set({ caption: heard.error });
     }
   });
   watchThread(call.botId);
@@ -442,7 +444,7 @@ function publishSignedInUser(userId: string | null): void {
 export function toggleMute(): void {
   if (!state) return;
   const muted = !state.muted;
-  set({ muted });
+  set({ muted, microphoneError: undefined });
   if (muted) {
     pendingTranscript = undefined;
     dictation.stop("cancel");

@@ -158,11 +158,15 @@ describe("call session", () => {
       error: "Permission required",
       permissionDenied: true,
     });
-    expect(getSnapshot()).toMatchObject({ muted: true, caption: "Permission required" });
+    const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
+    speech?.({ status: "speaking", caption: "Hello" });
+    speech?.({ status: "idle" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(getSnapshot()).toMatchObject({ muted: true, microphoneError: "Permission required" });
     expect(listen).toHaveBeenCalledOnce();
     toggleMute();
     expect(listen).toHaveBeenCalledTimes(2);
-    expect(getSnapshot()).toMatchObject({ muted: false, caption: "" });
+    expect(getSnapshot()).toMatchObject({ muted: false, microphoneError: undefined });
   });
 
   it("releases the microphone after an empty give-up without retrying automatically", async () => {

@@ -13,7 +13,7 @@ export const LOCK_DISTANCE_PX = 64;
 export const TAP_MS = 350;
 const HINT_MS = 2_500;
 
-type Recording = { locked: boolean; startedAt: number } | null;
+type Recording = { locked: boolean; startedAt: number; startedWithDraft: boolean } | null;
 
 /**
  * Telegram-style dictation: hold to talk and release to send the text; slide up
@@ -84,13 +84,13 @@ export function useHoldToTalk({
       started.current = false;
       setNotice(null);
       setTranscript("");
-      const next = { locked, startedAt: Date.now() };
+      const next = { locked, startedAt: Date.now(), startedWithDraft: hasDraft };
       recordingRef.current = next;
       setRecording(next);
       void dictation.listen({
         mode: "hold",
         transcribe,
-        onFinal: (text) => onTextRef.current(text, hasDraft),
+        onFinal: (text) => onTextRef.current(text, next.startedWithDraft),
       });
     },
     [transcribe, hasDraft],
@@ -127,7 +127,7 @@ export function useHoldToTalk({
   }, [disabled, start]);
 
   return {
-    hasDraft,
+    hasDraft: hasDraft || Boolean(recording?.startedWithDraft),
     hint,
     recording,
     transcribing,
