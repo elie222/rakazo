@@ -9,7 +9,9 @@ function ownsTouch(target: EventTarget, frame: HTMLElement) {
   if (
     !(target instanceof Element) ||
     !frame.contains(target) ||
-    target.closest("button, a, input, textarea, select, [contenteditable]")
+    target.closest(
+      "button:not([data-message-attachment]), a, input, textarea, select, [contenteditable]",
+    )
   )
     return true;
   for (let node: Element | null = target; node && node !== frame; node = node.parentElement) {
@@ -77,7 +79,10 @@ export function useReplySwipe(
           event.touches.length === 0 &&
           window.getSelection()?.isCollapsed !== false;
         reset();
-        if (reply) onReply(message);
+        if (reply) {
+          event.preventDefault();
+          onReply(message);
+        }
       },
     };
   };

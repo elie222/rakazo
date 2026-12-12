@@ -249,8 +249,9 @@ it("replies to the swiped message on release and leaves controls alone", () => {
   bubble.append(button);
   function touch(node: Element, type: string, pageX: number) {
     const points = [{ pageX, pageY: 100 } as Touch];
-    node.dispatchEvent(
+    return node.dispatchEvent(
       new TouchEvent(type, {
+        cancelable: true,
         bubbles: true,
         touches: type === "touchend" ? [] : points,
         changedTouches: points,
@@ -275,5 +276,16 @@ it("replies to the swiped message on release and leaves controls alone", () => {
   touch(bubble, "touchmove", 170);
   expect(reply).not.toHaveBeenCalled();
   touch(bubble, "touchend", 170);
+  expect(reply).toHaveBeenCalledExactlyOnceWith(target);
+  reply.mockClear();
+  button.dataset.messageAttachment = "";
+  const photo = document.createElement("img");
+  button.append(photo);
+  touch(photo, "touchstart", 100);
+  expect(touch(photo, "touchend", 100)).toBe(true);
+  expect(reply).not.toHaveBeenCalled();
+  touch(photo, "touchstart", 100);
+  touch(photo, "touchmove", 170);
+  expect(touch(photo, "touchend", 170)).toBe(false);
   expect(reply).toHaveBeenCalledExactlyOnceWith(target);
 });

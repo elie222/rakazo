@@ -105,6 +105,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
         <BuiCard className="overflow-hidden">
           <button
             type="button"
+            data-message-attachment
             onClick={() => void startDownload()}
             className="w-full px-4 py-3 text-start text-body text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
           >
@@ -125,6 +126,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
       <div>
         <BuiCard className="flex min-w-[280px] overflow-hidden text-start text-foreground">
           <button
+            data-message-attachment
             ref={previewButton}
             type="button"
             aria-label={t`Preview ${props.name}`}

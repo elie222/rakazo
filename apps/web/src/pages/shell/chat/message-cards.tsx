@@ -722,6 +722,7 @@ export function ArtifactImage({
       {src ? (
         <button
           type="button"
+          data-message-attachment
           onClick={() => {
             if (openImage) openImage({ artifactId, name, target, threadId, messageId });
             else setOpen(true);

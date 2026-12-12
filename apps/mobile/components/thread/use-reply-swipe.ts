@@ -26,12 +26,19 @@ export function useReplySwipe(enabled: boolean, onReply: () => void) {
     setArmed(false);
     offset.value = withTiming(0, { duration: 150 });
   }
+  const start = ({ nativeEvent }: GestureResponderEvent) => {
+    swipe.start(nativeEvent, nativeEvent.touches.length, Dimensions.get("window").width);
+  };
   return {
     style,
     armed: enabled && armed,
-    onSwipeStart: enabled
-      ? ({ nativeEvent }: GestureResponderEvent) => {
-          swipe.start(nativeEvent, nativeEvent.touches.length, Dimensions.get("window").width);
+    onSwipeStart: enabled ? start : undefined,
+    attachmentSwipe: enabled
+      ? {
+          onPressIn: start,
+          // Take over a horizontal drag before the attachment can open on release.
+          onMoveShouldSetResponderCapture: ({ nativeEvent }: GestureResponderEvent) =>
+            nativeEvent.touches.length === 1 && swipe.move(nativeEvent) > 0,
         }
       : undefined,
     handlers: enabled
