@@ -29,3 +29,13 @@ it.each([point(70), point(105, 130)])(
     expect(swipe.end(point(180))).toBe(false);
   },
 );
+
+it("ignores press re-entry until the finger lifts", () => {
+  const swipe = createReplySwipe();
+  swipe.start(point(160), 1);
+  swipe.move(point(50));
+  swipe.start(point(100), 1);
+  expect(swipe.end(point(190))).toBe(false);
+  swipe.start(point(100), 1);
+  expect(swipe.end(point(190))).toBe(true);
+});

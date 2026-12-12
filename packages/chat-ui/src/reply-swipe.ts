@@ -13,17 +13,19 @@ export function canSwipeToReply(message: Parameters<typeof canPinMessage>[0]) {
 }
 
 export function createReplySwipe() {
-  let start: Point | undefined;
+  // Android Pressable can fire onPressIn again when the same finger slides back inside.
+  // A rejected touch stays rejected until release or cancellation.
+  let start: Point | "rejected" | undefined;
   function cancel() {
     start = undefined;
   }
   function move(point: Point) {
-    if (!start) return 0;
+    if (!start || start === "rejected") return 0;
     const dx = point.pageX - start.pageX;
     const dy = Math.abs(point.pageY - start.pageY);
     // Once a scroll or a left swipe wins, changing direction cannot turn it into a reply.
     if (dx < -8 || (dy > 8 && dy * 1.5 > dx)) {
-      cancel();
+      start = "rejected";
       return 0;
     }
     return dx > 10 ? Math.min(dx / REPLY_DISTANCE, 1) * REPLY_OFFSET : 0;
@@ -31,8 +33,8 @@ export function createReplySwipe() {
   return {
     start(point: Point, count: number) {
       // Leave the screen edge to back navigation and the chat drawer.
-      start =
-        count === 1 && point.pageX > 32 ? { pageX: point.pageX, pageY: point.pageY } : undefined;
+      if (count !== 1) start = "rejected";
+      else start ??= point.pageX > 32 ? { pageX: point.pageX, pageY: point.pageY } : "rejected";
     },
     move,
     cancel,

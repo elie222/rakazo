@@ -37,15 +37,8 @@ export function useReplySwipe(
     if (active.current) showDistance(active.current.frame, 0);
     active.current = null;
   }
-  // A second finger may land outside the bubble, even outside the transcript.
-  useEventListener(
-    document,
-    "touchstart",
-    (event) => {
-      if (event.touches.length > 1) reset();
-    },
-    true,
-  );
+  // Clear a removed row or a second contact outside the bubble before starting a new swipe.
+  useEventListener(document, "touchstart", reset, true);
   return (message: ThreadMessage) => {
     if (isPendingSendMessage(message) || !canSwipeToReply(message)) return;
     return {
