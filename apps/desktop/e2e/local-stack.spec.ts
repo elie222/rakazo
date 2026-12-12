@@ -406,7 +406,7 @@ async function seedSavedStack() {
   await writeFile(path.join(stackDir, ".env"), "", { mode: 0o600 });
   await writeFile(
     path.join(stackDir, STACK_HOST_CONFIG_FILE),
-    hostConfigIdentity(host.connection, new Map()),
+    hostConfigIdentity(host.connection, new Map(), ""),
   );
   await host.close();
   await writeFile(path.join(stackDir, ".desktop-stack-token"), `${"ab".repeat(32)}\n`, {

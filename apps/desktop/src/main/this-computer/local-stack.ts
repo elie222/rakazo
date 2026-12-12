@@ -185,7 +185,7 @@ export async function ensureStackEnv(
   dir: string,
   template: string,
   randomHex: (bytes: number) => string,
-): Promise<Map<string, string>> {
+) {
   const destination = path.join(dir, STACK_ENV_FILE);
   const info = await lstat(destination).catch(() => undefined);
   let contents: string;
@@ -194,7 +194,7 @@ export async function ensureStackEnv(
     if (current === null) throw new Error("Cannot read the local stack environment.");
     const values = parseStackEnv(current);
     const missing = missingStackSecrets(values, randomHex);
-    if (!missing) return values;
+    if (!missing) return { values, source: current };
     const separator = current === "" || current.endsWith("\n") ? "" : "\n";
     contents = current + separator + missing;
   } else {
@@ -203,7 +203,7 @@ export async function ensureStackEnv(
   if (Buffer.byteLength(contents) > MAX_STACK_ENV_BYTES)
     throw new Error("Local stack environment is too large.");
   await writePrivateFile(destination, contents);
-  return parseStackEnv(contents);
+  return { values: parseStackEnv(contents), source: contents };
 }
 
 const STACK_TOKEN = /^[a-f0-9]{64}$/;
@@ -615,7 +615,7 @@ export class LocalStackController extends StackLifecycle {
         MAX_STACK_ENV_BYTES,
       );
       if (env === null) return false;
-      expected = hostConfigIdentity(this.deps.hostComputer, parseStackEnv(env));
+      expected = hostConfigIdentity(this.deps.hostComputer, parseStackEnv(env), env);
     }
     if (
       (await readPrivateFile(path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE), 256)) !==
@@ -767,7 +767,13 @@ export class LocalStackController extends StackLifecycle {
       path.join(this.deps.stackDir, STACK_COMPOSE_FILE),
     );
     const template = await readFile(path.join(this.deps.resourceDir, STACK_ENV_TEMPLATE), "utf8");
-    this.currentStackEnv = await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
+    const { values, source } = await ensureStackEnv(
+      this.deps.stackDir,
+      template,
+      this.deps.randomHex,
+    );
+    this.currentStackEnv = values;
+    const identity = hostConfigIdentity(this.deps.hostComputer, values, source);
     const stackToken = await ensureStackToken(this.deps.stackDir, this.deps.randomHex);
     this.currentStackToken = stackToken;
     this.currentPhoneAccess = await readPhoneAccessConfig(this.deps.stackDir);
@@ -825,7 +831,6 @@ export class LocalStackController extends StackLifecycle {
     const deadline = Date.now() + (this.deps.healthTimeoutMs ?? STACK_HEALTH_TIMEOUT_MS);
     while (!signal.aborted) {
       if ((await this.deps.probe(this.currentWebUrl, signal, stackToken)) === this.deps.imageTag) {
-        const identity = hostConfigIdentity(this.deps.hostComputer, this.currentStackEnv);
         await writePrivateFile(path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE), identity);
         this.appliedHostConfig = identity;
         recordAppliedLanBind(
@@ -899,7 +904,7 @@ export class LocalStackController extends StackLifecycle {
         // install root firewall rules on Linux either, so the stack would refuse
         // every computer. This computer is the person's own machine.
         SANDBOX_COMPUTER_EGRESS: "open",
-        ...desktopServerEnv(this.currentStackEnv),
+        ...desktopServerEnv(this.currentStackEnv, "docker"),
         ...(this.currentStackToken === null
           ? {}
           : { RAKAZO_DESKTOP_STACK_TOKEN: this.currentStackToken }),

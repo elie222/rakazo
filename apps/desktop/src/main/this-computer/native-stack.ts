@@ -367,7 +367,11 @@ export class NativeStackController extends StackLifecycle {
     }
     this.push({ type: "prepare" });
     const template = await readFile(path.join(this.deps.resourceDir, STACK_ENV_TEMPLATE), "utf8");
-    const stackEnv = await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
+    const { values: stackEnv } = await ensureStackEnv(
+      this.deps.stackDir,
+      template,
+      this.deps.randomHex,
+    );
     const stackToken = await ensureStackToken(this.deps.stackDir, this.deps.randomHex);
     await this.stopOrphans(signal);
     this.reclaimed = false;
@@ -979,7 +983,7 @@ export class NativeStackController extends StackLifecycle {
       SANDBOX_PROVIDER: "local-vm",
       SANDBOX_HOST_URL: this.deps.hostComputer?.url ?? "",
       SANDBOX_HOST_TOKEN: this.deps.hostComputer?.token ?? "",
-      ...desktopServerEnv(stackEnv),
+      ...desktopServerEnv(stackEnv, "native"),
       BETTER_AUTH_URL: this.currentWebUrl,
       WEB_ORIGIN: this.currentWebUrl,
       API_URL: this.currentWebUrl,

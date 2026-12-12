@@ -630,6 +630,24 @@ describe("LocalStackController", () => {
     expect(calls.find((call) => call.args[7] === "up")?.env.PHONE_CALLS_ENABLED).toBe("false");
   });
 
+  it("lets Compose expand a call flag and reconciles changes to its source", async () => {
+    const dir = path.join(root, "stack");
+    await mkdir(dir, { recursive: true });
+    const file = path.join(dir, STACK_ENV_FILE);
+    await writeFile(file, "CALLS_SWITCH=true\nPHONE_CALLS_ENABLED=$CALLS_SWITCH\n");
+    const stack = controller();
+    expect((await stack.start()).phase).toBe("ready");
+    const up = calls.find((call) => call.args[7] === "up");
+    expect(up?.args.slice(1, 3)).toEqual(["--env-file", STACK_ENV_FILE]);
+    expect(up?.env).not.toHaveProperty("PHONE_CALLS_ENABLED");
+    expect(await stack.matchesDesiredStack()).toBe(true);
+    await writeFile(
+      file,
+      (await readFile(file, "utf8")).replace("CALLS_SWITCH=true", "CALLS_SWITCH=false"),
+    );
+    expect(await stack.matchesDesiredStack()).toBe(false);
+  });
+
   it("keeps lifecycle commands off the standalone project despite environment overrides", async () => {
     const dir = path.join(root, "stack");
     await mkdir(dir, { recursive: true });
