@@ -1472,7 +1472,7 @@ const realAge = ["age", "age-keygen"].every(
 );
 
 describe.skipIf(!realAge)("encrypted production backups with real age", { timeout: 20_000 }, () => {
-  it("round-trips through a real age identity", () => {
+  backupIt("round-trips through a real age identity", () => {
     const f = fixture();
     const tools = path.join(f.root, "real-age");
     mkdirSync(tools);
