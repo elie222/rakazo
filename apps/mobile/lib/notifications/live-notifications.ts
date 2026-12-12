@@ -205,17 +205,34 @@ export async function setOpenNotificationThread(
   }
 }
 
-export async function dismissThreadNotifications(target: NotificationThreadTarget): Promise<void> {
+export async function dismissThreadNotifications(
+  target: NotificationThreadTarget,
+  /** A question, takeover or failure still reaches its owner through a mute. */
+  options: { keepAttention?: boolean } = {},
+): Promise<void> {
   if (!target.botId && !target.threadId && !target.groupId) return;
   const presented = await Notifications.getPresentedNotificationsAsync();
   await Promise.all(
     presented
       .filter(({ request }) => {
         const data = request.content.data ?? {};
-        return notificationTargetsThread(data, target);
+        if (!notificationTargetsThread(data, target)) return false;
+        // An alert posted before this release carries no kind; keeping it is safer than
+        // removing a question, takeover or failure that cannot be told apart.
+        // compat-shim(after v0.26.0)
+        return !(
+          options.keepAttention &&
+          (data.kind === undefined || data.kind === null || notificationAsksOwner(data))
+        );
       })
       .map(({ request }) => Notifications.dismissNotificationAsync(request.identifier)),
   );
+}
+
+function notificationAsksOwner(data: Record<string, unknown>): boolean {
+  // A queued reminder is also `help`, but muting the chat hides it.
+  if (data.attention === false) return false;
+  return data.kind === "help" || data.kind === "takeover" || data.kind === "failure";
 }
 
 /** Brings this device in line after a chat's notifications were turned on or off. */
@@ -232,8 +249,11 @@ export async function afterChatNotifyChange(
     spaceId,
     change.notify ? undefined : change.botId,
   ).catch(() => undefined);
-  if (!change.notify && change.threadId) {
-    await dismissThreadNotifications({ threadId: change.threadId }).catch(() => undefined);
+  if (!change.notify && change.botId) {
+    // The bot's connected conversations inherit its mute, so their replies leave the tray too.
+    await dismissThreadNotifications({ botId: change.botId }, { keepAttention: true }).catch(
+      () => undefined,
+    );
   }
 }
 

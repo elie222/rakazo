@@ -31,7 +31,18 @@ export const ROSTER_PROCEDURES: Record<string, RosterScope> = {
   "bots.createFromTemplate": actorSpace,
   "bots.duplicate": actorSpace,
   "bots.reorder": actorSpace,
-  "bots.update": actorSpace,
+  // A bot's notify switch is each member's own mute, so a save of only that tells only them; a
+  // mixed save tells the Space about the shared fields and the member about their own mute.
+  "bots.update": (actor, input) => {
+    if (!input || typeof input !== "object") return actorSpace(actor, input, undefined);
+    const changed = Object.entries(input).filter(([, value]) => value !== undefined);
+    const mutes = changed.some(([key]) => key === "notifyOnFinish");
+    const shares = changed.some(([key]) => key !== "botId" && key !== "notifyOnFinish");
+    if (!mutes) return actorSpace(actor, input, undefined);
+    return shares
+      ? { spaceIds: [actor.spaceId], userIds: [actor.userId] }
+      : actorOnly(actor, input, undefined);
+  },
   "bots.restoreInstructions": actorSpace,
   "bots.setComputer": actorSpace,
   "bots.archive": actorSpace,
@@ -55,6 +66,7 @@ export const ROSTER_PROCEDURES: Record<string, RosterScope> = {
   "threads.markRead": actorOnly,
   "threads.markUnread": actorOnly,
   "threads.snooze": actorOnly,
+  "threads.mute": actorOnly,
   "spaces.create": actorOnly,
   "spaces.rename": namedSpace,
   "spaces.remove": namedSpace,

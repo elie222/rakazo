@@ -3,6 +3,7 @@ import { chatAlertNeedsAttention } from "@rakazo/contracts";
 import { chatSnoozed, followStream } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
+import { memberMuted } from "../../lib/bots/member-mute";
 import { computerUpdates } from "../../lib/computers/computer-updates";
 import {
   browserNotificationTag,
@@ -22,6 +23,9 @@ import {
   organizationUnreadMayHaveChanged,
 } from "../../lib/spaces/organizations";
 
+/** How many held alerts survive a long session without a permission answer. */
+const PENDING_ALERT_LIMIT = 10;
+
 type PendingBrowserNotification = {
   event: Pick<ProductEvent, "id" | "type" | "threadId" | "botId" | "payload">;
   botId: string;
@@ -29,7 +33,7 @@ type PendingBrowserNotification = {
   groupId: string | undefined;
 };
 
-type SnoozableChat = { id: string; snoozedUntil?: string | null };
+type SnoozableChat = { id: string; snoozedUntil?: string | null; muted?: boolean };
 
 type ChatAlertOptions = {
   rpc: Pick<RpcClient, "notifications">;
@@ -48,7 +52,7 @@ type ChatAlertOptions = {
   roster?: RosterSignals;
 };
 
-export type RosterSignals = { changed: () => void };
+export type RosterSignals = { changed: (own?: boolean) => void };
 
 /** A question still arrives while a chat is snoozed; an ordinary reply waits. */
 function messageAsks(event: { type: string; payload: { blocks?: unknown } }): boolean {
@@ -117,25 +121,61 @@ export function useBrowserNotifications(
   const rosterRef = useRef(roster);
   rosterRef.current = roster;
   const shown = useRef(new Set<Notification>());
+  // An alert that arrives before the permission answer is held like a thread event, one per
+  // chat and kind, newest first, so a long session cannot burst on a later grant.
+  const pendingAlerts = useRef(new Map<string, ChatAlert>());
+  const showAlertRef = useRef<((alert: ChatAlert, replay?: boolean) => void) | null>(null);
   useEffect(() => {
-    const show = (alert: ChatAlert) => {
-      if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-      // A team-chat conversation's thread is never the chat on screen.
-      const isOpen =
-        !alert.externalConversationId &&
-        (alert.groupId
-          ? alert.groupId === activeGroupId.current
-          : !activeGroupId.current && alert.botId === activeBotId.current);
+    const show = (alert: ChatAlert, replay = false) => {
+      if (typeof Notification === "undefined") return;
+      if (Notification.permission === "denied") return;
+      const asksOwner = chatAlertNeedsAttention(alert.kind) && alert.attention !== false;
+      // A muted chat stays silent unless the alert asks its owner to act.
+      const alertChat = alert.groupId
+        ? groupsRef?.current?.find((group) => group.id === alert.groupId)
+        : botsRef.current.find((bot) => bot.id === alert.botId);
+      const chatMuted =
+        alert.groupId !== undefined
+          ? Boolean(alertChat?.muted)
+          : alertChat !== undefined && memberMuted(alertChat);
+      if (chatMuted && !asksOwner) return;
+      // The chat on screen is the one whose thread the page follows; a connected conversation's
+      // alert has its own thread and still shows.
+      const openBot = botsRef.current.find((bot) => bot.id === activeBotId.current);
+      const openThreadId = openBot?.threadId;
+      const isOpen = alert.groupId
+        ? alert.groupId === activeGroupId.current
+        : !activeGroupId.current &&
+          alert.botId === activeBotId.current &&
+          alert.threadId === openThreadId;
       const desktop = Boolean(desktopBridge());
-      const playSound = desktop && soundEnabled.current && chatAlertNeedsAttention(alert.kind);
-      // Leave the open chat to its thread stream, except for takeovers and opted-in sounds
-      // while the window is in the background. Only the server alert can request a sound.
-      if (
-        isOpen &&
-        (!(alert.kind === "takeover" || playSound) ||
-          (document.visibilityState === "visible" && document.hasFocus()))
-      )
+      const playSound = desktop && soundEnabled.current && asksOwner;
+      const hidden = document.visibilityState !== "visible" || !document.hasFocus();
+      // Takeovers and queued-run reminders have no thread-stream notification.
+      const serverOnly = alert.kind === "takeover" || (alert.kind === "help" && !asksOwner);
+      // Leave the open chat to its thread stream, except for server-only alerts and opted-in
+      // sounds while the window is in the background. Only the server alert can request a sound.
+      // A muted chat has no thread-stream notification, so its owner-only alert stands in.
+      const threadHandles =
+        isOpen && !(chatMuted && asksOwner && hidden) && (!(serverOnly || playSound) || !hidden);
+      if (Notification.permission !== "granted") {
+        // The open thread will show it, so holding it only replays a duplicate after a grant.
+        if (threadHandles) return;
+        // A queued-run reminder and an actionable question share the help kind; they must not
+        // replace each other while permission is pending.
+        const key = `${alert.threadId}:${alert.kind}:${alert.attention === false ? "news" : "ask"}`;
+        // Refreshing a held alert moves it to the back, so eviction keeps the newest.
+        pendingAlerts.current.delete(key);
+        pendingAlerts.current.set(key, alert);
+        if (pendingAlerts.current.size > PENDING_ALERT_LIMIT) {
+          const oldest = pendingAlerts.current.keys().next().value;
+          if (oldest !== undefined) pendingAlerts.current.delete(oldest);
+        }
         return;
+      }
+      // A held alert was the only copy while muted; a replay still yields to the thread stream
+      // when that stream now shows it.
+      if (threadHandles) return;
       // Reuse the thread stream's tag where both paths show this alert.
       const tag =
         isOpen && playSound && alert.kind === "failure"
@@ -156,11 +196,12 @@ export function useBrowserNotifications(
         // Some browsers only allow notifications from a service worker.
       }
     };
+    showAlertRef.current = show;
     const stop = followStream(
       (signal) => rpc.notifications.subscribe(undefined, { signal }),
       (frame) => {
         if (frame.type === "roster") {
-          rosterRef.current?.changed();
+          rosterRef.current?.changed(frame.own === true);
           void spaceChanged("browserRouting");
           void refreshOnboardingChecklist();
           void organizationUnreadMayHaveChanged();
@@ -175,6 +216,8 @@ export function useBrowserNotifications(
     );
     return () => {
       stop();
+      showAlertRef.current = null;
+      pendingAlerts.current.clear();
       for (const notification of shown.current) notification.close();
     };
   }, [rpc]);
@@ -196,8 +239,11 @@ export function useBrowserNotifications(
   const deliverBrowserNotification = useCallback((pending: PendingBrowserNotification): boolean => {
     const currentBot = botsRef.current.find((bot) => bot.id === pending.botId);
     if (!currentBot || typeof Notification === "undefined") return true;
+    const chat = chatFor(pending);
     // A reply queued while permission was pending can be snoozed before it is shown.
-    if (snoozedOrdinaryReply(pending.event, chatFor(pending))) return true;
+    if (snoozedOrdinaryReply(pending.event, chat)) return true;
+    // A group muted after its alert was queued stays silent too.
+    if (pending.groupId && chat?.muted) return true;
     const result = deliverNativeBrowserNotification(
       pending.event,
       currentBot.name || pending.botName,
@@ -230,6 +276,32 @@ export function useBrowserNotifications(
         pendingBrowserNotifications.current.delete(threadId);
       }
     }
+    // A dismissed prompt keeps them for the next grant.
+    if (typeof Notification !== "undefined" && Notification.permission === "granted")
+      for (const alert of pendingAlerts.current.values()) {
+        // A chat snoozed after the alert was held keeps it silent, as a queued event; `show`
+        // drops one whose chat was muted since.
+        const chat = alert.groupId
+          ? groupsRef?.current?.find((group) => group.id === alert.groupId)
+          : botsRef.current.find((bot) => bot.id === alert.botId);
+        // A bot's snooze belongs to its own chat; a connected conversation inherits only its
+        // mute.
+        const primaryChat =
+          alert.groupId === undefined &&
+          chat !== undefined &&
+          "threadId" in chat &&
+          chat.threadId === alert.threadId;
+        if (
+          alert.kind === "completion" &&
+          (alert.groupId !== undefined || primaryChat) &&
+          chat &&
+          chatSnoozed(chat, Date.now())
+        )
+          continue;
+        showAlertRef.current?.(alert, true);
+      }
+    if (typeof Notification === "undefined" || Notification.permission === "granted")
+      pendingAlerts.current.clear();
   }, [deliverBrowserNotification]);
   const notifyBrowserForEvent = useCallback(
     (

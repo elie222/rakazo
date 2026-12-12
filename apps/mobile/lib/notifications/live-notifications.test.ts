@@ -133,8 +133,47 @@ describe("notification thread targeting", () => {
 describe("after a chat's notifications change", () => {
   it("clears that chat's delivered notifications only when they are turned off", async () => {
     vi.mocked(Notifications.getPresentedNotificationsAsync).mockResolvedValue([
-      { request: { identifier: "a", content: { data: { threadId: "thread-1" } } } },
-      { request: { identifier: "b", content: { data: { threadId: "thread-2" } } } },
+      {
+        request: {
+          identifier: "a",
+          content: { data: { threadId: "thread-1", botId: "bot-1", kind: "completion" } },
+        },
+      },
+      // Delivered before the kind was stored: it could be urgent, so muting keeps it.
+      {
+        request: { identifier: "old", content: { data: { threadId: "thread-1", botId: "bot-1" } } },
+      },
+      // A question still reaches its owner through a mute, so muting must not take it away.
+      {
+        request: {
+          identifier: "ask",
+          content: { data: { threadId: "thread-1", botId: "bot-1", kind: "help" } },
+        },
+      },
+      // A queued reminder is also `help`, but it is ordinary news and leaves on a mute.
+      {
+        request: {
+          identifier: "reminder",
+          content: {
+            data: { threadId: "thread-1", botId: "bot-1", kind: "help", attention: false },
+          },
+        },
+      },
+      // A connected conversation inherits the bot's mute, so its reply leaves too.
+      {
+        request: {
+          identifier: "connected",
+          content: { data: { threadId: "thread-9", botId: "bot-1", kind: "completion" } },
+        },
+      },
+      // Another bot and a group the muted bot posted in are not this chat.
+      { request: { identifier: "b", content: { data: { threadId: "thread-2", botId: "bot-2" } } } },
+      {
+        request: {
+          identifier: "group",
+          content: { data: { threadId: "thread-3", botId: "bot-1", groupId: "group-1" } },
+        },
+      },
     ] as never);
 
     await afterChatNotifyChange("", "", "", { botId: "bot-1", threadId: "thread-1", notify: true });
@@ -145,7 +184,11 @@ describe("after a chat's notifications change", () => {
       threadId: "thread-1",
       notify: false,
     });
-    expect(vi.mocked(Notifications.dismissNotificationAsync).mock.calls).toEqual([["a"]]);
+    expect(vi.mocked(Notifications.dismissNotificationAsync).mock.calls).toEqual([
+      ["a"],
+      ["reminder"],
+      ["connected"],
+    ]);
   });
 });
 

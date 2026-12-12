@@ -36,7 +36,8 @@ describe("followRosterChanges", () => {
       undefined,
       0,
     );
-    expect((await iterator.next()).done).toBe(false);
+    // Opening catches the client up, including a mute it missed while away.
+    expect((await iterator.next()).value).toEqual({ own: true });
     expect(fanout.topics()).toEqual([
       "roster-space:space-1",
       "roster-user:user-1",
@@ -47,18 +48,20 @@ describe("followRosterChanges", () => {
     await flush();
     scope = { spaceIds: ["space-1"], threadIds: ["thread-1", "thread-2"] };
     await fanout.publish("thread:thread-1", JSON.stringify({ cursor: 4 }));
-    expect((await next).done).toBe(false);
+    // Activity in a chat is shared news; a hidden tab can leave the roster alone.
+    expect((await next).value).toEqual({ own: false });
     expect(fanout.topics()).toContain("thread:thread-2");
 
     next = iterator.next();
     await flush();
     await publishRosterChange(fanout as never, { spaceIds: ["space-1"] });
-    expect((await next).done).toBe(false);
+    expect((await next).value).toEqual({ own: false });
 
     next = iterator.next();
     await flush();
     await publishRosterChange(fanout as never, { userIds: ["user-1"] });
-    expect((await next).done).toBe(false);
+    // The member's own mute or snooze: a hidden tab must read this one.
+    expect((await next).value).toEqual({ own: true });
     await iterator.return(undefined);
     expect(fanout.topics()).toEqual([]);
   });

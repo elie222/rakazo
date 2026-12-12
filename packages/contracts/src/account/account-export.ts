@@ -74,6 +74,12 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     color: z.string(),
     avatarSet: z.string(),
     notifyOnFinish: z.boolean(),
+    /**
+     * The exporter's own mute of the bot's chat; absent in archives written before mutes were
+     * personal.
+     * compat-shim(after v0.26.0)
+     */
+    muted: z.boolean().nullable().optional(),
     pinned: z.boolean(),
     position: z.number().int(),
     sectionId: Id.nullable(),
@@ -104,6 +110,11 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     sectionId: Id.nullable(),
     archivedAt: IsoDate.nullable(),
     botIds: z.array(Id),
+    /**
+     * The exporter's own mute of the group's chat; absent in older archives.
+     * compat-shim(after v0.26.0)
+     */
+    muted: z.boolean().nullable().optional(),
     createdAt: IsoDate,
   }),
   /** A bot's or a group's conversation, or the thread a bot's background helper worked in. */

@@ -1,19 +1,73 @@
 import type { NotificationMessage } from "@rakazo/adapter-kit";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { notifyMemberMessage, notifyRun } from "./run-notifications.js";
+import { notifyMemberMessage, notifyMemorySuggestion, notifyRun } from "./run-notifications.js";
 
 vi.mock("../../notifications/notification-identity.js", () => ({
   notificationIdentity: async () => undefined,
 }));
+afterEach(() => {
+  snoozing.clear();
+  muted.clear();
+});
 // Each person's own unread count: Ada has 2 unread chats, Bea 5.
 const snoozing = vi.hoisted(() => new Set<string>());
-vi.mock("@rakazo/db", () => ({
+const muted = vi.hoisted(() => new Map<string, boolean>());
+vi.mock("@rakazo/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/db")>()),
   countUnreadInboxChats: async (_: unknown, { userId }: { userId: string }) =>
     userId === "user-1" ? 2 : 5,
-  membersSnoozing: async (_: unknown, _threadId: string, userIds: string[]) =>
-    new Set(userIds.filter((userId) => snoozing.has(userId))),
+  ensureMemberThread: async () => "member-thread",
+  botChatThreadId: async () => "bot-thread",
+  memorySuggestionReviewerIds: async () => ["user-1"],
+  chatHoldsFor: async (_: unknown, _threadId: string, userIds: string[]) =>
+    new Map(
+      userIds.flatMap((userId) => {
+        const hold = { snoozed: snoozing.has(userId), muted: muted.get(userId) ?? null };
+        return hold.snoozed || hold.muted !== null ? [[userId, hold]] : [];
+      }),
+    ),
 }));
+
+async function suggest(notifyOnFinish = true) {
+  const { value, send } = deps();
+  (value.prisma as unknown as { bot: unknown }).bot = {
+    findFirst: async () => ({
+      id: "bot-1",
+      name: "Scout",
+      color: "#000000",
+      avatarSet: "",
+      userId: "user-2",
+      conversationMode: "private",
+      notifyOnFinish,
+    }),
+  };
+  await notifyMemorySuggestion(value, {
+    spaceId: "space-1",
+    botId: "bot-1",
+    proposerUserId: "user-2",
+    content: "A reusable procedure.",
+  });
+  return send;
+}
+
+it("tells a reviewer about a memory suggestion as news", async () => {
+  expect(await suggest()).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "completion", threadId: "member-thread" }),
+    expect.anything(),
+  );
+});
+
+it("holds a memory suggestion from a bot that is silent by default until the reviewer unmutes it", async () => {
+  expect(await suggest(false)).not.toHaveBeenCalled();
+  muted.set("user-1", false);
+  expect(await suggest(false)).toHaveBeenCalled();
+});
+
+it("holds a memory suggestion for a reviewer who muted the bot", async () => {
+  muted.set("user-1", true);
+  expect(await suggest()).not.toHaveBeenCalled();
+});
 
 const run = {
   spaceId: "space-1",
@@ -190,6 +244,43 @@ describe("notifications in a shared Space", () => {
     } finally {
       snoozing.clear();
     }
+  });
+
+  it("holds a reply for whoever muted the chat, and still asks its owner to answer", async () => {
+    muted.set("user-2", true);
+    const { value, publish, send } = deps({ members: shared });
+    await notifyRun(value, run, message);
+    expect(recipients(send)).toEqual(["user-1"]);
+    expect(publish.mock.calls.map((call) => (call as unknown[])[0])).toEqual(["user-1"]);
+
+    muted.set("user-1", true);
+    const help = deps({ members: shared });
+    await notifyRun(help.value, run, { ...message, kind: "help" });
+    expect(recipients(help.send)).toEqual(["user-1"]);
+  });
+
+  it("keeps a bot's own switch for whoever never chose, and lets each member choose", async () => {
+    muted.set("user-2", false);
+    const { value, send } = deps({ members: shared, notifyOnFinish: false });
+    await notifyRun(value, run, message);
+    expect(recipients(send)).toEqual(["user-2"]);
+
+    // Its owner never chose, so the switch still silences their questions too.
+    const help = deps({ members: shared, notifyOnFinish: false });
+    await notifyRun(help.value, run, { ...message, kind: "help" });
+    expect(help.send).not.toHaveBeenCalled();
+  });
+
+  it("skips whoever muted the chat when another member writes in it", async () => {
+    muted.set("user-2", true);
+    const { value, send } = deps({ members: [...shared, "user-3"], groupId: "group-1" });
+    await notifyMemberMessage(value, {
+      spaceId: "space-1",
+      threadId: "thread-1",
+      authorUserId: "user-1",
+      text: "hello",
+    });
+    expect(recipients(send)).toEqual(["user-3"]);
   });
 
   it("asks only the person whose run it is to answer, take over, or fix a failure", async () => {

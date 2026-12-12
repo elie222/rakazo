@@ -502,12 +502,13 @@ export function accountRoutes(ctx: RouterContext) {
         const { spaceId, userId } = context.actor;
         const rosterChanges = async function* (
           signal: AbortSignal,
-        ): AsyncGenerator<typeof ROSTER_CHANGED> {
+        ): AsyncGenerator<{ roster: { own: boolean } }> {
           if (!followRosterChanges) return;
           // The app re-reads the roster only on these signals, so a failure ends the stream the
           // same way Space changes do below.
           try {
-            for await (const _ of followRosterChanges(userId, signal)) yield ROSTER_CHANGED;
+            for await (const change of followRosterChanges(userId, signal))
+              yield { roster: change };
           } catch (error) {
             await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
             throw error;
@@ -600,7 +601,8 @@ export function accountRoutes(ctx: RouterContext) {
         );
         for await (const next of frames) {
           if (next === HEARTBEAT) yield { type: "heartbeat" as const };
-          else if (next === ROSTER_CHANGED) yield { type: "roster" as const };
+          else if (typeof next === "object" && "roster" in next)
+            yield { type: "roster" as const, own: next.roster.own };
           else if (next === ORGANIZATIONS_CHANGED) yield { type: "organizations" as const };
           else if ("spaceChange" in next) yield { type: next.spaceChange };
           else if (next.spaceId === spaceId) yield { type: "alert" as const, alert: next };

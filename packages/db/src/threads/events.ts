@@ -134,12 +134,12 @@ export interface ThreadEvents {
     signal?: AbortSignal,
   ): AsyncGenerator<ChatAlert>;
   publishRosterChange?(change: RosterChange): Promise<void>;
-  followRosterChanges?(userId: string, signal?: AbortSignal): AsyncGenerator<void>;
+  followRosterChanges?(userId: string, signal?: AbortSignal): AsyncGenerator<{ own: boolean }>;
   followSpaceRosterChanges?(
     spaceId: string,
     userId: string,
     signal?: AbortSignal,
-  ): AsyncGenerator<void>;
+  ): AsyncGenerator<{ own: boolean }>;
   publishSpaceChange?(spaceId: string, kind: SpaceChangeKind): Promise<void>;
   followSpaceChanges?(spaceId: string, signal?: AbortSignal): AsyncGenerator<SpaceChangeKind>;
   publishOrganizationChange?(
@@ -351,7 +351,7 @@ export async function clearThread(
       data: { nextMessageSeq: { increment: 0 } },
       select: { nextMessageSeq: true, historyCompactionGeneration: true, userId: true },
     });
-    await clearThreadReads(tx, input.threadId);
+    await clearThreadReads(tx, input.threadId, thread.nextMessageSeq);
     const activeRuns = await tx.run.findMany({
       where: {
         spaceId: input.spaceId,

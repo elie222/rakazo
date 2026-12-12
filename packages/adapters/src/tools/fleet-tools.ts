@@ -24,6 +24,7 @@ import {
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeBot,
+  botChatMutedFor,
   commitBotUpdate,
   createGroupRepos,
   createRepos,
@@ -31,11 +32,14 @@ import {
   IsolationError,
   isRecordNotFound,
   ModelLockedError,
+  ownNotifyChangeFor,
   readSpacePolicy,
   SpaceDeletionInProgressError,
+  setBotNotifyFor,
   storedMessageBlocks,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "../bots/bot-avatar.js";
@@ -581,7 +585,11 @@ export async function listFleet(
       description: row.description,
       model,
       thinkingLevel: row.thinkingLevel ?? "default",
-      notifyOnFinish: row.notifyOnFinish,
+      notifyOnFinish: !(await botChatMutedFor(
+        prisma,
+        { botId: child.id, userId: run.userId },
+        row,
+      )),
       dailyCheckIns: row.dailyCheckIns,
       readAloud: row.autoSpeak,
       replyMode: row.replyMode,
@@ -1139,6 +1147,18 @@ export function actorOf(run: FleetRun): Actor {
 }
 
 /** The private-bot manager rule as a tool refusal: only its creator or a Space owner changes it. */
+/** A tool call that only changes the caller's own mute of the bot, which every member may set. */
+export function isMuteOnlyToolChange(args: Record<string, unknown>): boolean {
+  if (!argumentGiven(args.notifyOnFinish) && !argumentGiven(args.notify_on_finish)) return false;
+  return Object.entries(args).every(
+    ([key, value]) =>
+      key === "notifyOnFinish" ||
+      key === "notify_on_finish" ||
+      key === "bot_id" ||
+      !argumentGiven(value),
+  );
+}
+
 export async function unmanagedBotRefusal(
   prisma: Pick<PrismaClient, "spaceMember">,
   run: FleetRun,
@@ -1457,41 +1477,103 @@ export async function updateOwnBotFromTool(
         "Provide at least one of name, description, notifyOnFinish, color, artifact_id, or use_attached_image.",
     };
   }
-  const updated = await deps.prisma.bot.update({
-    where: { id: bot.id },
-    data: patch,
-    select: {
-      id: true,
-      name: true,
-      description: true,
-      color: true,
-      notifyOnFinish: true,
-      dailyCheckIns: true,
-    },
-  });
-  try {
-    await deps.events.append({
+  const { notifyOnFinish, ...profile } = patch;
+  const select = {
+    id: true,
+    name: true,
+    description: true,
+    color: true,
+    notifyOnFinish: true,
+    dailyCheckIns: true,
+  } as const;
+  // A mute alone is the asker's own: the shared bot and its updatedAt stay as they are.
+  const profileChanged = Object.values(profile).some((value) => value !== undefined);
+  let committed: Awaited<ReturnType<typeof commitBotUpdate>> = null;
+  if (profileChanged) {
+    // The profile and the member's mute land together, so a failed mute cannot leave a shared
+    // edit behind. They land on the bot's own chat, not the thread this run happens in.
+    // A private bot's chat for this member is theirs alone; the shared one is the fallback.
+    const botThread =
+      (await deps.prisma.thread.findUnique({
+        where: {
+          memberBotId_memberUserId: { memberBotId: bot.id, memberUserId: run.userId },
+        },
+        select: { id: true },
+      })) ??
+      (await deps.prisma.thread.findUnique({ where: { botId: bot.id }, select: { id: true } }));
+    if (!botThread) return { error: "That bot is no longer available." };
+    committed = await commitBotUpdate({
+      actor: { spaceId: run.spaceId, userId: run.userId },
+      prisma: deps.prisma,
+      notify: (changedThreadId, seq) => deps.events.notify(changedThreadId, seq),
       spaceId: run.spaceId,
-      threadId: threadId,
+      threadId: botThread.id,
       botId: bot.id,
-      runId: run.id,
-      type: "bot.updated",
-      payload: {
-        botId: updated.id,
-        name: updated.name,
-        description: updated.description,
-      },
+      emitBotUpdated: true,
+      ownNotify:
+        notifyOnFinish === undefined
+          ? undefined
+          : await ownNotifyChangeFor(
+              deps.prisma,
+              { botId: bot.id, userId: run.userId },
+              await deps.prisma.bot.findUniqueOrThrow({
+                where: { id: bot.id },
+                select: { notifyOnFinish: true },
+              }),
+              notifyOnFinish,
+            ),
+      data: profile,
     });
-  } catch (error) {
-    getLogger().error("bot.updated notification", error);
+    if (!committed) return { error: "That bot is no longer available." };
+    // The bot's own chats heard the change above; the group this run came from is listening too.
+    if (threadId !== botThread.id)
+      try {
+        await deps.events.append({
+          spaceId: run.spaceId,
+          threadId,
+          botId: bot.id,
+          runId: run.id,
+          type: "bot.updated",
+          payload: {
+            botId: committed.id,
+            name: committed.name,
+            description: committed.description,
+          },
+        });
+      } catch (error) {
+        getLogger().error("bot.updated notification", error);
+      }
+  } else if (notifyOnFinish !== undefined) {
+    const saved = await setBotNotifyFor(
+      deps.prisma,
+      { botId: bot.id, spaceId: run.spaceId, userId: run.userId },
+      notifyOnFinish,
+    );
+    if (!saved) return { error: "That bot is no longer available." };
   }
+  if (notifyOnFinish !== undefined)
+    // The member's apps re-read their own mute even alongside a shared edit, which other
+    // members see through the thread event and the Space signal.
+    await bestEffort(
+      "announce a member's own mute",
+      deps.events.publishRosterChange?.({
+        userIds: [run.userId],
+        ...(profileChanged ? { spaceIds: [run.spaceId] } : {}),
+      }),
+    );
+  const updated =
+    committed ?? (await deps.prisma.bot.findUniqueOrThrow({ where: { id: bot.id }, select }));
   return {
     ok: true,
     botId: updated.id,
     name: updated.name,
     description: updated.description,
     avatar: updated.color.startsWith("data:image/") ? "image" : updated.color,
-    notifyOnFinish: updated.notifyOnFinish,
+    notifyOnFinish: !(await botChatMutedFor(
+      deps.prisma,
+      { botId: bot.id, userId: run.userId },
+      updated,
+    )),
     dailyCheckIns: updated.dailyCheckIns,
   };
 }

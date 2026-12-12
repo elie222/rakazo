@@ -17,6 +17,7 @@ import type { FleetDeps, FleetPrepareDeps, FleetRun } from "./fleet-tools.js";
 import {
   createChildRoutine,
   instructionsVersionOf,
+  isMuteOnlyToolChange,
   listFleet,
   organizeBot,
   prepareFleetRequest,
@@ -135,6 +136,8 @@ function fakeFleet(input: {
       update: vi.fn(),
     },
     user: { findUnique: vi.fn(async () => ({ timezone: input.timezone ?? null })) },
+    thread: { findUnique: vi.fn(async (): Promise<unknown> => null) },
+    threadRead: { findFirst: vi.fn(async () => null) },
     $transaction: vi.fn(),
     externalEffect: { findMany: vi.fn(async () => input.effects ?? []) },
     routine: {
@@ -196,15 +199,21 @@ function fakeFleet(input: {
 
 function writeDeps(prisma: ReturnType<typeof fakeFleet>["prisma"], runSecrets: string[] = []) {
   const append = vi.fn(async () => ({ seq: 1 }));
+  const publishRosterChange = vi.fn(async () => undefined);
   const enqueue = vi.fn(async () => undefined);
   return {
     prisma: prisma as unknown as PrismaClient,
-    events: { append, notify: vi.fn(async () => undefined) } as unknown as ThreadEvents,
+    events: {
+      append,
+      notify: vi.fn(async () => undefined),
+      publishRosterChange,
+    } as unknown as ThreadEvents,
     jobs: { cancel: vi.fn(), enqueue } as unknown as JobPublisher,
     home: {} as AgentHomeStore,
     sandbox: {} as SandboxProvider,
     runSecrets,
     append,
+    publishRosterChange,
     enqueue,
   };
 }
@@ -1439,6 +1448,41 @@ describe("updateChildBot", () => {
     expect(prisma.bot.update).not.toHaveBeenCalled();
   });
 
+  it("tells only the member's apps when only a mute changed", async () => {
+    const { prisma } = fakeFleet({ bots });
+    prisma.thread.findUnique = vi.fn(async () => ({ id: "thread-bot-child" }));
+    prisma.$transaction.mockImplementation(async (write) =>
+      write({
+        $queryRaw: vi.fn(async () => [{ nextMessageSeq: 5 }]),
+        bot: { findUnique: vi.fn(async () => ({ conversationMode: "shared" })) },
+        thread: {
+          findUnique: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+            "botId" in where
+              ? { id: "thread-bot-child" }
+              : { groupId: null, bot: { notifyOnFinish: true }, reads: [] },
+          ),
+        },
+        threadRead: { upsert: vi.fn(async () => ({})) },
+      }),
+    );
+    const deps = writeDeps(prisma);
+    expect(await updateChild(deps, run, { bot_id: "bot-child", notify_on_finish: false })).toEqual({
+      ok: true,
+    });
+    expect(deps.publishRosterChange).toHaveBeenCalledWith({ userIds: ["user-1"] });
+    expect(deps.append).not.toHaveBeenCalled();
+  });
+
+  it("reports a bot deleted before its mute was written", async () => {
+    const { prisma } = fakeFleet({ bots });
+    prisma.thread.findUnique = vi.fn(async () => null);
+    expect(
+      await updateChild(writeDeps(prisma), run, { bot_id: "bot-child", notify_on_finish: false }),
+    ).toEqual({
+      error: "That bot or group is no longer available. Call list_fleet and try again.",
+    });
+  });
+
   it("never writes instructions, which only set_child_instructions changes behind a card", async () => {
     const { prisma } = fakeFleet({ bots });
     expect(
@@ -1484,16 +1528,15 @@ describe("updateChildBot", () => {
       prisma.$transaction.mockImplementation(async (write) => write(tx));
       // Stop after the write to inspect the normalized patch without needing the event fixture.
       tx.bot.update.mockRejectedValueOnce(new Error("write reached"));
+      const real = field === "description" ? { name: "Helper" } : { description: "Helps." };
       await expect(
         updateChild(writeDeps(prisma), run, {
           bot_id: "bot-child",
           [field]: "  ",
-          notify_on_finish: false,
+          ...real,
         }),
       ).rejects.toThrow("write reached");
-      expect(tx.bot.update).toHaveBeenCalledWith(
-        expect.objectContaining({ data: { notifyOnFinish: false } }),
-      );
+      expect(tx.bot.update).toHaveBeenCalledWith(expect.objectContaining({ data: real }));
     },
   );
 
@@ -2258,5 +2301,14 @@ describe("a private bot's instructions and model", () => {
       updateChild(writeDeps(prisma), run, { bot_id: "bot-private", name: "Renamed" }),
     ).rejects.toThrow("write reached");
     expect(update).toHaveBeenCalled();
+  });
+});
+
+describe("isMuteOnlyToolChange", () => {
+  it("counts a notification field alone as the caller's own mute", () => {
+    expect(isMuteOnlyToolChange({ notifyOnFinish: false })).toBe(true);
+    expect(isMuteOnlyToolChange({ notify_on_finish: true, bot_id: "bot-1" })).toBe(true);
+    expect(isMuteOnlyToolChange({ notifyOnFinish: false, name: "Ada" })).toBe(false);
+    expect(isMuteOnlyToolChange({ name: "Ada" })).toBe(false);
   });
 });

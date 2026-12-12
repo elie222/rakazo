@@ -14,12 +14,17 @@ import {
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  botChatThreadId,
+  chatHoldsFor,
+  chatMutedByDefault,
   expireStuckRun,
+  runAttentionHears,
   runHoldsOwnSecrets,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { wakeRun } from "../wakeups/wake-run.js";
@@ -36,7 +41,17 @@ const STUCK_CANDIDATE_SELECT = {
   botId: true,
   userId: true,
   taskId: true,
-  bot: { select: { name: true, color: true, avatarSet: true, notifyOnFinish: true } },
+  bot: {
+    select: {
+      name: true,
+      color: true,
+      avatarSet: true,
+      notifyOnFinish: true,
+      conversationMode: true,
+      // A member's mute of the bot covers its connected conversations too.
+      thread: { select: { id: true } },
+    },
+  },
   thread: { select: { groupId: true, externalConversationId: true } },
 } as const;
 
@@ -49,7 +64,14 @@ type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
   botId: string;
   userId: string;
   taskId: string;
-  bot: { name: string; color: string; avatarSet: string; notifyOnFinish: boolean };
+  bot: {
+    name: string;
+    color: string;
+    avatarSet: string;
+    notifyOnFinish: boolean;
+    conversationMode?: string;
+    thread?: { id: string } | null;
+  };
   thread: { groupId: string | null; externalConversationId: string | null };
 };
 
@@ -160,8 +182,36 @@ function readyStuckRun(
   };
 }
 
-function noticesEnabled(run: StuckCandidate<ExpirableWaitStatus>): boolean {
-  return Boolean(run.thread.groupId || run.bot.notifyOnFinish);
+/** Reminders are for the person whose run it is, as its questions are. */
+async function noticesEnabled(
+  prisma: PrismaClient,
+  run: StuckCandidate<ExpirableWaitStatus>,
+  /** The notice asks the owner to act, so a mute they chose does not hide it. */
+  ownerAttention = false,
+): Promise<boolean> {
+  // A connected conversation reads the bot chat's mute, as its push does. A private bot's mute
+  // lives on the member's own chat, so the shared thread is not a safe stand-in for it.
+  const privateChat =
+    Boolean(run.thread.externalConversationId) && run.bot.conversationMode === "private";
+  const botThreadId = run.thread.externalConversationId
+    ? privateChat
+      ? await bestEffort("private bot chat lookup", botChatThreadId(prisma, run.botId, run.userId))
+      : run.bot.thread?.id
+    : undefined;
+  // An unreadable private chat keeps an ordinary reminder quiet; an attention notice still asks.
+  if (privateChat && !botThreadId && !ownerAttention) return false;
+  const holds = await chatHoldsFor(prisma, run.threadId, [run.userId], botThreadId).catch(
+    (error) => {
+      getLogger().error("chat hold lookup", error);
+      return undefined;
+    },
+  );
+  const mutedByDefault = chatMutedByDefault(run.bot, run.thread.groupId);
+  // Unread: an expiry must not wait on a retry, while a reminder can afford to stay quiet. A
+  // bot silent by its own switch stays silent, as it does for the push.
+  if (!holds) return ownerAttention && !mutedByDefault;
+  const muted = holds.get(run.userId)?.muted;
+  return ownerAttention ? runAttentionHears({ muted, mutedByDefault }) : !(muted ?? mutedByDefault);
 }
 
 type StuckNoticePayload = {
@@ -215,7 +265,9 @@ async function remindStuckRun(
 ) {
   // A skipped push (notices off, no provider, or no push token yet) stays unmarked
   // so a later sweep can still remind during this same wait.
-  if (!deps.notifications || !noticesEnabled(run)) return;
+  // A takeover reminder asks the owner to act, so their own mute does not hide it.
+  const ownerAttention = run.status === "waiting_takeover";
+  if (!deps.notifications || !(await noticesEnabled(deps.prisma, run, ownerAttention))) return;
   if (!(await pushCanDeliver(deps.notifications, run.userId))) return;
   const claimId = await withTransactionRetry(() =>
     deps.prisma.$transaction(
@@ -231,6 +283,8 @@ async function remindStuckRun(
     body: reminder.body,
     botId: run.botId,
     threadId: run.threadId,
+    // A queued reminder is ordinary news; muting the chat hides it, unlike a question.
+    ...(ownerAttention ? {} : { attention: false }),
   };
   const delivery = await sendStuckNotice(deps.notifications, run, message);
   if (delivery === "delivered") {
@@ -435,7 +489,11 @@ async function expireOne(
   await deps.events?.notify(run.threadId, expired.seq);
   await deps.events?.publishSpaceChange?.(run.spaceId, "runs");
   if (expired.continuationRunId) await wakeRun(deps.jobs, expired.continuationRunId);
-  if (!noticesEnabled(run)) return;
+  // Expiring the run comes first: a slow mute lookup must not hold a secret-holding wait open.
+  // Only a run that asked the member to act bypasses their mute; a queued run is ordinary news.
+  const ownerAttention = run.status !== "queued";
+  const hears = await noticesEnabled(deps.prisma, run, ownerAttention);
+  if (!hears) return;
   const stopped = stuckWorkStoppedNotification(run.status, run.bot.name);
   const message = {
     kind: stopped.kind,
@@ -443,6 +501,7 @@ async function expireOne(
     body: stopped.body,
     botId: run.botId,
     threadId: run.threadId,
+    ...(ownerAttention ? {} : { attention: false }),
   };
   publishChatAlert(
     deps.events,

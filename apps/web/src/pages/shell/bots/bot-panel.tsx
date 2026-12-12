@@ -51,6 +51,7 @@ import {
 import { BrowserRoutingSetting } from "./browser-routing-setting";
 import { InstructionSettings } from "./instruction-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
+import { useMemberNotify } from "./use-member-notify";
 
 const ScratchpadSection = lazyComponent(() =>
   import("../../space/ScratchpadSection").then((module) => module.ScratchpadSection),
@@ -121,7 +122,7 @@ export function BotSettings({
     modelId?: string | null;
     thinkingLevel?: ThinkingLevel | null;
     disabledBuiltinTools?: string[];
-  }) => Promise<void>;
+  }) => Promise<Bot | void>;
   onExport: () => Promise<void>;
   onClear: () => void;
 }) {
@@ -299,6 +300,14 @@ export function BotSettings({
     if (voiceId === saved[4]) setVoiceId(next[4]);
     setSavedAdvanced(JSON.stringify(next));
   }, [bot]);
+  const { applyPending: applyPendingMemberNotify, reconcileRef: reconcileMemberNotifyRef } =
+    useMemberNotify({
+      bot,
+      accepted: acceptedAutomatic,
+      pendingSaves: pendingSavesRef,
+      revisions: automaticRevision,
+      setNotifyOnFinish,
+    });
 
   const {
     selectedModel,
@@ -340,6 +349,10 @@ export function BotSettings({
     },
     revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
   ) {
+    // A newer toggle already queued owns the switch, so an older answer leaves it alone.
+    const notifyIsLatest = () =>
+      revisions === undefined ||
+      revisions.notifyOnFinish === automaticRevision.current.notifyOnFinish;
     try {
       setSaving(true);
       setError(null);
@@ -377,6 +390,24 @@ export function BotSettings({
 
       if (nextName) setName(nextName);
       setDescription(nextDescription);
+      // A mute is the member's own, so the request carries nothing else: a full update would
+      // rewrite the shared bot and refresh every client's roster for a private switch.
+      if (
+        patchOverrides?.notifyOnFinish !== undefined &&
+        Object.keys(patchOverrides).length === 1 &&
+        advancedSnapshot === savedAdvanced &&
+        nextDescription === savedDescriptionRef.current &&
+        nextColor === acceptedAutomatic.current.color &&
+        nextAvatarSet === acceptedAutomatic.current.avatarSet &&
+        (!nextName || nextName === savedNameRef.current.trim())
+      ) {
+        // The server answers with what it holds, which a concurrent change can differ from.
+        const saved = await onSave({ notifyOnFinish: nextNotify });
+        const effective = saved ? saved.notifyOnFinish : nextNotify;
+        acceptedAutomatic.current = { ...acceptedAutomatic.current, notifyOnFinish: effective };
+        if (notifyIsLatest()) setNotifyOnFinish(effective);
+        return;
+      }
       const patch = {
         ...(nextName && nextName !== savedNameRef.current.trim() ? { name: nextName } : {}),
         // Keep untouched profile fields off the wire.
@@ -387,7 +418,12 @@ export function BotSettings({
         nextAvatarSet !== acceptedAutomatic.current.avatarSet
           ? { avatarSet: nextAvatarSet }
           : {}),
-        notifyOnFinish: nextNotify,
+        // The member's own mute, which the chat menu also sets: only this save's own toggle is
+        // sent, never a value another queued action left on screen.
+        ...(patchOverrides?.notifyOnFinish !== undefined &&
+        nextNotify !== acceptedAutomatic.current.notifyOnFinish
+          ? { notifyOnFinish: nextNotify }
+          : {}),
         computerMode,
         autoSpeak,
         voiceId: voiceId || null,
@@ -413,6 +449,7 @@ export function BotSettings({
       };
       const requestedTools = patchOverrides?.disabledBuiltinTools;
       const baseTools = patchOverrides?.baseDisabledBuiltinTools ?? [];
+      let saved: Awaited<ReturnType<typeof onSave>>;
       // Preserve this edit's additions/removals against any refreshed server list.
       // Retry if a refresh arrives while the request is in flight.
       for (;;) {
@@ -430,7 +467,7 @@ export function BotSettings({
                 ),
               ];
         // Unrelated saves omit the list, preserving changes from other sessions.
-        await onSave({
+        saved = await onSave({
           ...patch,
           ...(nextTools !== undefined ? { disabledBuiltinTools: nextTools } : {}),
         });
@@ -443,11 +480,15 @@ export function BotSettings({
         persistedDisabledToolsRef.current = nextTools;
         break;
       }
+      const sentNotify = patchOverrides?.notifyOnFinish !== undefined;
+      const effectiveNotify = saved ? saved.notifyOnFinish : nextNotify;
       acceptedAutomatic.current = {
         color: nextColor,
         avatarSet: nextAvatarSet,
-        notifyOnFinish: nextNotify,
+        // Only a save that sent the switch makes the shown value the server's.
+        notifyOnFinish: sentNotify ? effectiveNotify : acceptedAutomatic.current.notifyOnFinish,
       };
+      if (sentNotify && notifyIsLatest()) setNotifyOnFinish(effectiveNotify);
       if (nextName) savedNameRef.current = nextName;
       savedDescriptionRef.current = nextDescription;
       setSavedAdvanced(JSON.stringify([modelKey, thinkingLevel, computerMode, autoSpeak, voiceId]));
@@ -491,6 +532,10 @@ export function BotSettings({
       pendingSavesRef.current -= 1;
       if (pendingSavesRef.current === 0) {
         setDisabledBuiltinTools([...persistedDisabledToolsRef.current]);
+        // A mute that arrived while this save ran is newer than what it wrote.
+        applyPendingMemberNotify();
+        // The queue is empty now, so a mute the chat menu or another device made lands too.
+        if (patchOverrides?.notifyOnFinish === undefined) reconcileMemberNotifyRef.current();
       }
       setSaving(pendingSavesRef.current > 0);
     }

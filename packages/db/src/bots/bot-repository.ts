@@ -46,7 +46,8 @@ import {
   threadRunStatus,
   withLatestBotRuns,
 } from "../threads/thread-listing.js";
-import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
+import type { ThreadReadState } from "../threads/thread-reads.js";
+import { mutedFor, readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
 import { botThreadPreviews } from "./bot-previews.js";
 import {
@@ -108,7 +109,7 @@ function mapBot(
     memoryScope: string | null;
     createdAt: Date;
     updatedAt: Date;
-    thread: { id: string; reads: Array<{ unread: boolean; snoozedUntil: Date | null }> } | null;
+    thread: { id: string; reads: ThreadReadState[] } | null;
     computer: { scope: string } | null;
     voiceId?: string | null;
     autoSpeak?: boolean;
@@ -146,7 +147,8 @@ function mapBot(
     instructions: bot.instructions ?? "",
     color: bot.color,
     avatarSet: resolveBotAvatarSet(bot.avatarSet),
-    notifyOnFinish: bot.notifyOnFinish,
+    notifyOnFinish: !mutedFor(bot.thread, bot),
+    muted: mutedFor(bot.thread, bot),
     pinned: bot.pinned,
     sectionId: bot.sectionId,
     archivedAt: bot.archivedAt?.toISOString() ?? null,
@@ -312,7 +314,8 @@ export function createRepos(
         title: "",
         color: bot.color,
         avatarSet: resolveBotAvatarSet(bot.avatarSet),
-        notifyOnFinish: bot.notifyOnFinish,
+        notifyOnFinish: !mutedFor(bot.thread, bot),
+        muted: mutedFor(bot.thread, bot),
         pinned: bot.pinned,
         sectionId: bot.sectionId,
         unread: unreadFor(bot.thread),

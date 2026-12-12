@@ -280,6 +280,17 @@ class RakazoNotificationService : Service() {
         putString("rakazo.spaceId", run.spaceId)
         putString("rakazo.botId", run.botId)
         putString("rakazo.threadId", run.threadId)
+        // Muting keeps what asks the owner to act; the app reads this to tell them apart.
+        putString(
+          "kind",
+          when (run.status) {
+            "failed" -> "failure"
+            "waiting_input" -> "help"
+            "waiting_takeover" -> "takeover"
+            else -> "completion"
+          },
+        )
+        run.groupId?.takeIf(String::isNotBlank)?.let { putString("rakazo.groupId", it) }
       })
       .setAutoCancel(true)
       .setCategory(Notification.CATEGORY_MESSAGE)

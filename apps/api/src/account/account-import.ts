@@ -41,6 +41,8 @@ import {
   runAsSystem,
   runAsTenant,
   SpaceLimitError,
+  setBotNotifyFor,
+  setThreadMuteFor,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
@@ -324,6 +326,10 @@ class SpaceImport {
     { id: string; threadId: string; homeKey: string; directory: string }
   >();
   readonly groupThreads = new Map<string, string>();
+  /** Mutes to write once the messages are in, so their read row starts caught up. */
+  readonly mutes = new Map<string, boolean>();
+  /** A private bot's mute, by bot: it goes on the importer's own chat once the bot is private. */
+  readonly privateBotMutes = new Map<string, boolean>();
   readonly threadSeqs = new Map<string, number>();
   /** Each page's newest version so far, which it opens on; 0 until one arrives. */
   readonly pageVersions = new Map<string, number>();
@@ -583,6 +589,15 @@ class AccountImporter implements ArchiveSink {
     await this.tenant(async () => {
       await this.writeMessages(space);
       const { prisma } = this.deps;
+      // A mute's read row must start caught up, so it is written once the messages are in.
+      for (const [threadId, muted] of space.mutes) {
+        await setThreadMuteFor(
+          prisma,
+          { threadId, spaceId: space.spaceId, userId: this.actor.userId },
+          muted,
+          { record: true },
+        );
+      }
       // The page opens on, and its next save follows, the newest version the archive holds.
       for (const [sourceId, currentVersion] of space.pageVersions)
         await prisma.page.update({
@@ -600,6 +615,13 @@ class AccountImporter implements ArchiveSink {
           where: { id: { in: space.privateBots } },
           data: { conversationMode: "private" },
         });
+      for (const [botId, muted] of space.privateBotMutes)
+        await setBotNotifyFor(
+          prisma,
+          { botId, spaceId: space.spaceId, userId: this.actor.userId },
+          !muted,
+          { record: true },
+        );
       if (space.boardId)
         await prisma.board.update({
           where: { id: space.boardId },
@@ -656,6 +678,9 @@ class AccountImporter implements ArchiveSink {
           });
         const thread = await prisma.thread.create({ data: { spaceId, groupId: id, userId } });
         space.groupThreads.set(record.id, thread.id);
+        if (record.muted !== null && record.muted !== undefined) {
+          space.mutes.set(thread.id, record.muted);
+        }
         return;
       }
       case "thread": {
@@ -1044,6 +1069,11 @@ class AccountImporter implements ArchiveSink {
       },
     });
     if (!computer || !thread) throw new Error("Imported bot is missing its computer or thread");
+    // The exporter's own mute, which lives on their read state rather than the shared bot.
+    if (record.muted !== null && record.muted !== undefined) {
+      if (record.conversationMode === "private") space.privateBotMutes.set(bot.id, record.muted);
+      else space.mutes.set(thread.id, record.muted);
+    }
     space.ids.set(record.id, bot.id);
     space.bots.set(record.id, {
       id: bot.id,

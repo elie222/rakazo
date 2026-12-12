@@ -12,6 +12,7 @@ import {
   reportJsonColumnOnce,
 } from "../database/json-column.js";
 import { runAsTenant } from "../database/row-security.js";
+import { readStateFor } from "../threads/thread-reads.js";
 
 const PAGE = 200;
 
@@ -160,6 +161,12 @@ async function* spaceRecords(
   const bots = await prisma.bot.findMany({
     where: tenant,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    // The exporter's own mute, which lives on their read state rather than the shared bot: on
+    // the bot's chat, or for a private bot on the exporter's own chat with it.
+    include: {
+      thread: { select: { reads: readStateFor(userId) } },
+      memberThreads: { where: { memberUserId: userId }, select: { reads: readStateFor(userId) } },
+    },
   });
   const botIds = new Set(bots.map((bot) => bot.id));
   written.botIds.push(...botIds);
@@ -174,6 +181,9 @@ async function* spaceRecords(
       color: bot.color,
       avatarSet: bot.avatarSet,
       notifyOnFinish: bot.notifyOnFinish,
+      muted:
+        (conversationModeOf(bot) === "private" ? bot.memberThreads[0] : bot.thread)?.reads[0]
+          ?.muted ?? null,
       pinned: bot.pinned,
       position: bot.position,
       sectionId: bot.sectionId,
@@ -199,7 +209,10 @@ async function* spaceRecords(
   const groups = await prisma.chatGroup.findMany({
     where: tenant,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    include: { members: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
+    include: {
+      members: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+      thread: { select: { reads: readStateFor(userId) } },
+    },
   });
   const groupIds = new Set(groups.map((group) => group.id));
   const ownGroup = (id: string | null) => (id && groupIds.has(id) ? id : null);
@@ -212,6 +225,7 @@ async function* spaceRecords(
       sectionId: group.sectionId,
       archivedAt: isoOrNull(group.archivedAt),
       botIds: group.members.flatMap((member) => (botIds.has(member.botId) ? [member.botId] : [])),
+      muted: group.thread?.reads[0]?.muted ?? null,
       createdAt: iso(group.createdAt),
     };
 

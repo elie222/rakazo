@@ -16,6 +16,7 @@ const budget = { timeout: 20_000 };
 
 afterEach(async () => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 function age(hours: number) {
@@ -32,8 +33,14 @@ function candidate(status: "queued" | "waiting_takeover", hours: number) {
     botId: "bot-1",
     userId: "user-1",
     taskId: "task-1",
-    bot: { name: "Ada", color: "blue", avatarSet: "organic", notifyOnFinish: true },
-    thread: { groupId: null as string | null },
+    bot: {
+      name: "Ada",
+      color: "blue",
+      avatarSet: "organic",
+      notifyOnFinish: true,
+      thread: { id: "bot-thread" },
+    },
+    thread: { groupId: null as string | null, externalConversationId: null as string | null },
   };
 }
 
@@ -109,6 +116,7 @@ describe("reconcileStuckWork", () => {
       spaceId: "space-1",
       botId: "bot-1",
       threadId: "thread-1",
+      attention: false,
     });
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(
@@ -118,6 +126,7 @@ describe("reconcileStuckWork", () => {
         body: "It has been waiting to start.",
         botId: "bot-1",
         threadId: "thread-1",
+        attention: false,
         sender: expect.objectContaining({ botId: "bot-1", name: "Ada" }),
       },
       expect.objectContaining({ spaceId: "space-1", userId: "user-1" }),
@@ -391,6 +400,81 @@ describe("reconcileStuckWork", () => {
     );
   });
 
+  it("keeps a reminder quiet for a muted chat but still reminds a takeover", async () => {
+    // Reminding before the half-hour takeover expiry is what makes this reachable.
+    vi.stubEnv("STUCK_WORK_NOTIFY_AFTER_MS", String(10 * 60 * 1000));
+    const muted = [{ threadId: "thread-1", snoozedUntil: null, muted: true }];
+    const { jobs } = publisher();
+    const { provider, send } = notifications();
+
+    await reconcileStuckWork({
+      prisma: noticePrisma(candidate("queued", 5), [], muted),
+      jobs,
+      notifications: provider,
+      now,
+      batchSize: 100,
+    });
+    expect(send).not.toHaveBeenCalled();
+
+    await reconcileStuckWork({
+      prisma: noticePrisma(candidate("waiting_takeover", 0.4), [], muted),
+      jobs,
+      notifications: provider,
+      now,
+      batchSize: 100,
+    });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "takeover", title: "Ada still needs you" }),
+      expect.anything(),
+    );
+  });
+
+  it("reads the bot chat's mute for a connected conversation", async () => {
+    vi.stubEnv("STUCK_WORK_NOTIFY_AFTER_MS", String(10 * 60 * 1000));
+    const run = candidate("queued", 5);
+    run.thread.externalConversationId = "conversation-1";
+    const mutedBot = [{ threadId: "bot-thread", snoozedUntil: null, muted: true }];
+    const { jobs } = publisher();
+    const { provider, send } = notifications();
+
+    await reconcileStuckWork({
+      prisma: noticePrisma(run, [], mutedBot),
+      jobs,
+      notifications: provider,
+      now,
+      batchSize: 100,
+    });
+    expect(send).not.toHaveBeenCalled();
+
+    const takeover = candidate("waiting_takeover", 0.4);
+    takeover.thread.externalConversationId = "conversation-1";
+    await reconcileStuckWork({
+      prisma: noticePrisma(takeover, [], mutedBot),
+      jobs,
+      notifications: provider,
+      now,
+      batchSize: 100,
+    });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "takeover" }),
+      expect.anything(),
+    );
+  });
+
+  it("stays silent on a failed mute lookup when the bot is off by its own switch", async () => {
+    vi.stubEnv("STUCK_WORK_NOTIFY_AFTER_MS", String(10 * 60 * 1000));
+    const run = candidate("waiting_takeover", 0.4);
+    run.bot.notifyOnFinish = false;
+    const prisma = noticePrisma(run, []);
+    vi.mocked(prisma.threadRead.findMany).mockRejectedValueOnce(new Error("down"));
+    const { jobs } = publisher();
+    const { provider, send } = notifications();
+
+    await reconcileStuckWork({ prisma, jobs, notifications: provider, now, batchSize: 100 });
+
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("does not record a reminder when nothing can deliver it", async () => {
     const run = candidate("queued", 5);
     const prisma = noticePrisma(run, []);
@@ -443,7 +527,10 @@ describe("reconcileStuckWork", () => {
   });
 
   it("alerts open apps when work is cancelled, even without a push provider", async () => {
-    const run = { ...candidate("queued", 25), thread: { groupId: "group-1" } };
+    const run = {
+      ...candidate("queued", 25),
+      thread: { groupId: "group-1", externalConversationId: null },
+    };
     const publishChatAlert = vi.fn(async () => undefined);
     const { jobs } = publisher();
 
@@ -463,6 +550,7 @@ describe("reconcileStuckWork", () => {
       botId: "bot-1",
       threadId: "thread-1",
       groupId: "group-1",
+      attention: false,
     });
   });
 
@@ -655,7 +743,11 @@ function stampMatchesDelete(stamp: NoticeStamp, where: NoticeDeleteWhere | undef
   });
 }
 
-function noticePrisma(run: ReturnType<typeof candidate>, stamps: NoticeStamp[]) {
+function noticePrisma(
+  run: ReturnType<typeof candidate>,
+  stamps: NoticeStamp[],
+  reads: Array<{ threadId: string; snoozedUntil: Date | null; muted: boolean | null }> = [],
+) {
   let nextId = 0;
   const prisma = {
     run: {
@@ -701,6 +793,9 @@ function noticePrisma(run: ReturnType<typeof candidate>, stamps: NoticeStamp[]) 
       }),
     },
     thread: { update: vi.fn(async () => ({ nextEventSeq: stamps.length + 1 })) },
+    threadRead: {
+      findMany: vi.fn(async () => reads.map((read) => ({ ...read, userId: run.userId }))),
+    },
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async () => []),
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
@@ -734,6 +829,7 @@ function expireClient(run: ReturnType<typeof candidate>, options?: { cancelled?:
       create: vi.fn(async () => ({ id: "task-next" })),
     },
     thread: { update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 9 })) },
+    threadRead: { findMany: vi.fn(async () => []) },
     message: {
       create: vi.fn(async () => ({ id: "message-expired", seq: 1 })),
       findFirst: vi.fn(async () => null),
@@ -775,6 +871,7 @@ describe("expireWaitHoldingSecrets", () => {
         findUnique: vi.fn(async () => ({ ...candidate("queued", hours), status: "waiting_input" })),
       },
       secret: { findFirst: vi.fn(async () => (holdsSecret ? { id: "secret-1" } : null)) },
+      threadRead: { findMany: vi.fn(async () => []) },
       $transaction: vi.fn(async () => null),
     };
   }
@@ -794,6 +891,15 @@ describe("expireWaitHoldingSecrets", () => {
     const prisma = waitingPrisma(30, false);
     await expect(expire(prisma)).resolves.toBeUndefined();
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("ends an old question holding a secret even when the mute lookup fails", async () => {
+    const prisma = waitingPrisma(30, true);
+    prisma.threadRead.findMany = vi.fn(async () => {
+      throw new Error("database is down");
+    });
+    await expect(expire(prisma)).resolves.toBeUndefined();
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
   });
 
   it("ends an old question whose run still holds a login or code of its own", async () => {

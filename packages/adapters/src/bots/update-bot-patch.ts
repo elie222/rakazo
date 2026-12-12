@@ -6,6 +6,8 @@ import {
   UpdateBotInput,
 } from "@rakazo/contracts";
 import { argumentGiven } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import { botAsSeenBy } from "@rakazo/db";
 import * as z from "zod";
 
 export type UpdateBotPatch = {
@@ -175,6 +177,31 @@ export type OwnBotCurrentValues = {
  * switches they mean to leave alone. A value the bot already has is not a change, so drop it:
  * otherwise a plain read looks like a write and is refused or held.
  */
+/**
+ * The arguments of an `update_bot` call with the no-ops dropped. Notifications are each member's
+ * own, so a switch is compared with what this run's owner has, not the shared default.
+ */
+export async function effectiveOwnBotUpdateArgs(
+  prisma: PrismaClient,
+  run: { botId: string; userId: string; thinkingLevel?: string | null },
+  given: Record<string, unknown>,
+  current: OwnBotCurrentValues | null,
+  currentModelNames: string[] = [],
+): Promise<Record<string, unknown>> {
+  const effective =
+    current && (argumentGiven(given.notifyOnFinish) || argumentGiven(given.notify_on_finish))
+      ? await botAsSeenBy(prisma, { botId: run.botId, userId: run.userId }, current)
+      : current;
+  return effective
+    ? dropUnchangedOwnBotArgs(
+        given,
+        effective,
+        currentModelNames,
+        effective.thinkingLevel ? undefined : run.thinkingLevel,
+      )
+    : given;
+}
+
 export function dropUnchangedOwnBotArgs(
   args: Record<string, unknown>,
   current: OwnBotCurrentValues,

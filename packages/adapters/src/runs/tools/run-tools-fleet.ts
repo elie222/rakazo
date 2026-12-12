@@ -1,6 +1,7 @@
 import { BotSettingsValuesSchema } from "@rakazo/contracts";
 import {
   appendEventInTransaction,
+  botChatMutedFor,
   canManageBotConversationMode,
   commitBotUpdate,
   createSpaceForMember,
@@ -32,6 +33,7 @@ import {
 import {
   createChildRoutine,
   createFleetGroup,
+  isMuteOnlyToolChange,
   listFleet,
   modelLabel,
   organizeBot,
@@ -286,7 +288,9 @@ export const fleetTools: ToolHandlers = {
     // A private bot's instructions and settings reach every member: only its creator or a Space
     // owner changes them, from a private chat or a group chat alike.
     const member = ctx.privateMemberUserId;
+    // A member's own mute is theirs to change, as the API treats it.
     if (
+      !isMuteOnlyToolChange(args) &&
       (member || isPrivateBot(bot)) &&
       !(await canManageBotConversationMode(
         deps.prisma,
@@ -340,7 +344,7 @@ export const fleetTools: ToolHandlers = {
       ...profile
     } = args;
     const modelDeps = await fleetPrepareDeps(deps, run);
-    const live = await deps.prisma.bot.findUniqueOrThrow({
+    const stored = await deps.prisma.bot.findUniqueOrThrow({
       where: { id: bot.id },
       select: {
         name: true,
@@ -361,6 +365,15 @@ export const fleetTools: ToolHandlers = {
         disabledBuiltinTools: true,
       },
     });
+    // Notifications are each member's own: these are the ones of the person whose run this is.
+    const live = {
+      ...stored,
+      notifyOnFinish: !(await botChatMutedFor(
+        deps.prisma,
+        { botId: bot.id, userId: run.userId },
+        stored,
+      )),
+    };
     // `instructions_offset` pages through long instructions on a read; it is not a write field.
     const instructionsOffsetArg = args.instructions_offset ?? args.instructionsOffset;
     const writeArgs = { ...args, instructions_offset: undefined, instructionsOffset: undefined };

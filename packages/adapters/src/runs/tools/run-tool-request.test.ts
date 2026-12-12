@@ -26,6 +26,7 @@ function ownBotUpdateCall() {
           }),
           findUniqueOrThrow: async () => ({ instructions: "" }),
         },
+        threadRead: { findFirst: async (): Promise<{ muted: boolean | null } | null> => null },
       },
     },
     run: { trigger: "user", threadId: "thread-1" },
@@ -79,6 +80,22 @@ describe("prepareToolRequest: update_bot owner settings after outside content", 
     for (let index = 0; index < 3; index += 1) {
       await expect(prepareToolRequest(ctx as never, request())).resolves.toBeUndefined();
     }
+  });
+});
+
+describe("prepareToolRequest: a mute sent again", () => {
+  it("keeps a mute that already matches, so the member's handler acknowledges it", async () => {
+    const { ctx, request } = ownBotUpdateCall();
+    Object.assign(ctx.deps.prisma, {
+      bot: {
+        findUnique: async () => ({ notifyOnFinish: true, conversationMode: "private" }),
+      },
+      thread: { findUnique: async () => null },
+    });
+    Object.assign(ctx.run, { botId: "bot-1", userId: "member-1" });
+    const prepared = { ...request(), args: { notifyOnFinish: true } };
+    await expect(prepareToolRequest(ctx as never, prepared)).resolves.toBeUndefined();
+    expect(prepared.args).toEqual({ notifyOnFinish: true });
   });
 });
 

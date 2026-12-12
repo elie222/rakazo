@@ -13,10 +13,11 @@ import {
   botMessageContext,
   displayName,
   HELPER_RESULT_TRIGGER,
+  isRunWaitingOnUser,
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { memberVisibleWhere, Prisma } from "@rakazo/db";
+import { chatMutedByDefault, memberVisibleWhere, Prisma, runAttentionHears } from "@rakazo/db";
 
 const RECENT_LIMIT = 20;
 // Background ticket work belongs on the board, not in the activity list. A background helper and
@@ -71,11 +72,52 @@ export function activityPreview(
   };
 }
 
-export function activityNotificationsEnabled(
-  groupId: string | null,
-  notifyOnFinish: boolean,
+/** The run states the server alerts only the owner about. */
+function needsAttention(status: string): boolean {
+  return isRunWaitingOnUser(status) || status === "failed";
+}
+
+/**
+ * Whether open apps should alert for this run, as the server pushes: only the owner hears a
+ * question, takeover or failure, a routine that opted out stays quiet about its failures, and a
+ * mute of the bot covers its connected conversations while a snooze does not.
+ */
+export function activityAlertsEnabled(
+  row: {
+    userId: string;
+    status: string;
+    thread: {
+      groupId: string | null;
+      externalConversationId: string | null;
+      reads: Array<{ muted: boolean | null }>;
+    };
+    bot: {
+      notifyOnFinish: boolean;
+      conversationMode: string;
+      thread: { reads: Array<{ muted: boolean | null }> } | null;
+      memberThreads: Array<{ reads: Array<{ muted: boolean | null }> }>;
+    };
+    routine: { notify: boolean } | null;
+  },
+  viewerId: string,
 ): boolean {
-  return groupId !== null || notifyOnFinish;
+  // Only a connected conversation inherits the bot chat's mute; a group keeps its own.
+  // A private bot keeps each member's mute on their own chat.
+  const botChatChoice = row.thread.externalConversationId
+    ? row.bot.conversationMode === "private"
+      ? row.bot.memberThreads[0]?.reads[0]?.muted
+      : row.bot.thread?.reads[0]?.muted
+    : undefined;
+  const mutedChoice = row.thread.reads[0]?.muted ?? botChatChoice ?? null;
+  const mutedByDefault = chatMutedByDefault(row.bot, row.thread.groupId);
+  if (!needsAttention(row.status)) return !(mutedChoice ?? mutedByDefault);
+  if (row.userId !== viewerId) return false;
+  // A routine's own switch decides its failures alone, as it does for the push.
+  return runAttentionHears({
+    muted: mutedChoice,
+    mutedByDefault,
+    routineNotify: row.status === "failed" ? (row.routine?.notify ?? null) : null,
+  });
 }
 
 export async function listSpaceRuns(
@@ -119,13 +161,34 @@ export async function listSpaceRuns(
           : {}),
     },
     include: {
-      bot: { select: { name: true, archivedAt: true, notifyOnFinish: true } },
+      bot: {
+        select: {
+          name: true,
+          archivedAt: true,
+          notifyOnFinish: true,
+          conversationMode: true,
+          // A member's mute of the bot covers its connected conversations too.
+          thread: {
+            select: { reads: { where: { userId: actor.userId }, select: { muted: true } } },
+          },
+          memberThreads: {
+            where: { memberUserId: actor.userId },
+            select: {
+              reads: { where: { userId: actor.userId }, select: { muted: true } },
+            },
+          },
+        },
+      },
       task: { select: { prompt: true } },
+      // Scalars come back with an include; only relations go here.
+      routine: { select: { notify: true } },
       sourceMessage: { select: { blocks: true } },
       thread: {
         select: {
           groupId: true,
+          externalConversationId: true,
           group: { select: { name: true } },
+          reads: { where: { userId: actor.userId }, select: { muted: true } },
         },
       },
     },
@@ -149,7 +212,7 @@ export async function listSpaceRuns(
       (row.browserEgressRoute === "desktop" || row.browserEgressRoute === "cloud")
         ? row.browserEgressRoute
         : undefined,
-    notificationsEnabled: activityNotificationsEnabled(row.thread.groupId, row.bot.notifyOnFinish),
+    notificationsEnabled: activityAlertsEnabled(row, actor.userId),
     ...activityPreview({
       trigger: row.trigger,
       prompt: row.task.prompt,

@@ -24,6 +24,7 @@ import {
   argumentGiven,
   BOT_SETTING_ARGS,
   dropUnchangedOwnBotArgs,
+  effectiveOwnBotUpdateArgs,
 } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
 import { externalLoginUseRefusal } from "../../credential-providers/external-login-use.js";
@@ -55,7 +56,12 @@ import {
   vaultLoginUseOf,
 } from "../../secrets/vault/vault-card-use.js";
 import { attachFileWithScreenshot } from "../../tools/builtin-computer.tool-definition.js";
-import { isFleetApprovalTool, prepareFleetRequest, resolveBot } from "../../tools/fleet-tools.js";
+import {
+  isFleetApprovalTool,
+  isMuteOnlyToolChange,
+  prepareFleetRequest,
+  resolveBot,
+} from "../../tools/fleet-tools.js";
 import { assertConnectorToolArgs, CATALOG_EXECUTE } from "../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
 import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
@@ -892,14 +898,13 @@ async function prepareOwnBotUpdate(
       disabledBuiltinTools: true,
     },
   });
-  const args = current
-    ? dropUnchangedOwnBotArgs(
-        given,
-        current,
-        argumentGiven(given.model) ? await currentModelNames(ctx, current) : [],
-        current.thinkingLevel ? undefined : run.thinkingLevel,
-      )
-    : given;
+  const modelNames =
+    current && argumentGiven(given.model) ? await currentModelNames(ctx, current) : [];
+  // A mute sent again as is still reaches the handler, which lets a member mute a bot they do not
+  // manage; dropped, the call would read as a settings read they may not make.
+  const args = isMuteOnlyToolChange(given)
+    ? given
+    : await effectiveOwnBotUpdateArgs(ctx.deps.prisma, run, given, current, modelNames);
   request.args = args;
   // A paged read never writes: the handler answers with the settings and names every other field
   // it left out, so the write checks below do not apply to those fields.

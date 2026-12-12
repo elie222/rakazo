@@ -199,6 +199,20 @@ export function useSpaceRoster({
         (replaceBotOrder || (!preserveBotOrder && !savingBotOrderRef.current))
       ) {
         setBots((previous) => replaceEqualDeep(previous, list));
+      } else {
+        // An optimistic reorder keeps the local order, but a member's own mute still arrives
+        // here and must not wait for the reorder to settle.
+        setBots((previous) =>
+          replaceEqualDeep(
+            previous,
+            previous.map((bot) => {
+              const fresh = list.find((candidate) => candidate.id === bot.id);
+              return fresh
+                ? { ...bot, muted: fresh.muted, notifyOnFinish: fresh.notifyOnFinish }
+                : bot;
+            }),
+          ),
+        );
       }
       setBotSections((previous) => replaceEqualDeep(previous, sections));
       setGroups((previous) => replaceEqualDeep(previous, groupList));
@@ -434,8 +448,10 @@ export function useSpaceBootstrap({
   const { snapshotRef, commitSnapshot, setRoutines, setRoutinesBotId, bootstrappedThread } = thread;
   // Until the route names the chat reopened from cache, that chat stands in for it.
   const routeChat = botId || groupId ? undefined : startChat;
-  const refreshRosterRef = useRef<() => void>(() => {});
-  const [rosterSignals] = useState(() => createRosterSignals(() => refreshRosterRef.current()));
+  const refreshRosterRef = useRef<(own?: boolean) => void>(() => {});
+  const [rosterSignals] = useState(() =>
+    createRosterSignals((own) => refreshRosterRef.current(own)),
+  );
 
   function saveSeed(bootstrap: AppBootstrap, chat?: ChatTarget) {
     // With no space chosen the server picks one, so a shell reopened that way looks there too.
@@ -561,8 +577,10 @@ export function useSpaceBootstrap({
         if (!cancelled) rosterSignals.firstLoadSettled();
       });
     let refreshTimer: number | undefined;
-    refreshRosterRef.current = () => {
-      if (document.visibilityState !== "visible" && !callsEnabledRef.current) return;
+    refreshRosterRef.current = (own = false) => {
+      // A hidden tab still shows notifications, and only the member's own changes (a mute or a
+      // snooze) decide whether it may; shared roster changes wait for the tab to return.
+      if (document.visibilityState !== "visible" && !callsEnabledRef.current && !own) return;
       window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => void refreshBots().catch(() => undefined), 50);
     };

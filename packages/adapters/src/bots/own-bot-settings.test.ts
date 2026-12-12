@@ -473,12 +473,42 @@ describe("prepareOwnBotSettings voice", () => {
 });
 
 it("update_bot persists a daily check-in opt-out and returns the saved value", async () => {
-  const update = vi.fn(async ({ data }) => ({ id: "bot-1", ...bot, ...data }));
-  const append = vi.fn();
+  const findUniqueOrThrow = vi.fn(async () => ({
+    id: "bot-1",
+    ...bot,
+    color: "#000000",
+    notifyOnFinish: true,
+    dailyCheckIns: false,
+  }));
+  const update = vi.fn(async () => ({
+    id: "bot-1",
+    name: "Scout",
+    description: "",
+    color: "#000000",
+    notifyOnFinish: true,
+    dailyCheckIns: false,
+  }));
+  const tx = {
+    $queryRaw: vi.fn(async () => [{ nextMessageSeq: 1 }]),
+    bot: { update },
+    thread: { update: vi.fn(async () => ({ nextEventSeq: 2 })) },
+    event: { create: vi.fn(async () => ({ id: "event-1", createdAt: new Date(0) })) },
+    run: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    threadRead: { upsert: vi.fn() },
+  };
   const result = await updateOwnBotFromTool(
     {
-      prisma: { spacePolicy: { findUnique: async () => null }, bot: { update } },
-      events: { append },
+      prisma: {
+        spacePolicy: { findUnique: async () => null },
+        $transaction: vi.fn(async (write: (client: typeof tx) => Promise<unknown>) => write(tx)),
+        thread: { findUnique: vi.fn(async () => ({ id: "thread-1" })) },
+        bot: {
+          findUniqueOrThrow,
+          findUnique: vi.fn(async () => ({ conversationMode: "shared", notifyOnFinish: true })),
+        },
+        threadRead: { findFirst: vi.fn(async () => null) },
+      },
+      events: { append: vi.fn(), notify: vi.fn(async () => undefined) },
     } as never,
     { id: "run-1", userId: "user-1", spaceId: "space-1", sourceMessageId: null },
     "thread-1",

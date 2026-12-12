@@ -3,7 +3,8 @@ import type { VoiceInfo } from "@rakazo/contracts";
 import { ComputerModeSchema } from "@rakazo/contracts";
 import { ClientError, redactSecrets } from "@rakazo/core";
 import type { ThreadEvents } from "@rakazo/db";
-import { commitBotUpdate, createRepos } from "@rakazo/db";
+import { commitBotUpdate, createRepos, ownNotifyChangeFor, setBotNotifyFor } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
 import type { BotComputerSwitchDeps } from "../computers/bot-computer-switch.js";
@@ -15,6 +16,7 @@ import {
   cardName,
   credentialField,
   invisibleField,
+  isMuteOnlyToolChange,
   NOT_FOUND,
   resolveBot,
   spaceImageLoader,
@@ -217,7 +219,10 @@ export async function updateChildBot(
   deps: Pick<FleetDeps, "prisma"> &
     Pick<ExecutorDeps, "artifacts"> &
     Pick<BotComputerSwitchDeps, "home" | "sandbox"> & {
-      events: Pick<ThreadEvents, "append" | "notify" | "draftRecordingsOfLease">;
+      events: Pick<
+        ThreadEvents,
+        "append" | "notify" | "draftRecordingsOfLease" | "publishRosterChange"
+      >;
       runSecrets: readonly string[];
     },
   run: FleetRun,
@@ -247,7 +252,10 @@ export async function updateChildBot(
     return { error: child.error };
   }
   if (!child.thread) return { error: NOT_FOUND };
-  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  // A mute-only change is the caller's own and needs no shared-settings permission.
+  const unmanaged = isMuteOnlyToolChange(args)
+    ? undefined
+    : await unmanagedBotRefusal(deps.prisma, run, child);
   if (unmanaged) return unmanaged;
 
   let patch: UpdateBotPatch = {};
@@ -288,23 +296,59 @@ export async function updateChildBot(
       throw error;
     }
   }
-  const data = { ...patch, ...botSettingsData(settings) };
-  if (Object.keys(data).length) {
+  const { notifyOnFinish, ...profilePatch } = patch;
+  const data = { ...profilePatch, ...botSettingsData(settings) };
+  // A mute alone is the asker's own: the shared bot, its updatedAt and everyone's clients stay as
+  // they are.
+  const shared = Object.values(data).some((value) => value !== undefined);
+  // A profile edit and the member's mute land together, so a failed mute cannot leave the
+  // shared edit behind.
+  if (shared) {
     try {
       await commitBotUpdate({
+        actor: actorOf(run),
         prisma: deps.prisma,
         notify: (threadId, seq) => deps.events.notify(threadId, seq),
-        actor: actorOf(run),
         spaceId: run.spaceId,
         threadId: child.thread.id,
         botId: child.id,
         emitBotUpdated: true,
+        ownNotify:
+          notifyOnFinish === undefined
+            ? undefined
+            : await ownNotifyChangeFor(
+                deps.prisma,
+                { botId: child.id, userId: run.userId },
+                await deps.prisma.bot.findUniqueOrThrow({
+                  where: { id: child.id },
+                  select: { notifyOnFinish: true },
+                }),
+                notifyOnFinish,
+              ),
         data,
       });
     } catch (error) {
       if (error instanceof ClientError) return { error: error.message };
       throw error;
     }
+  } else if (notifyOnFinish !== undefined) {
+    const saved = await setBotNotifyFor(
+      deps.prisma,
+      { botId: child.id, spaceId: run.spaceId, userId: run.userId },
+      notifyOnFinish,
+    );
+    // The bot was deleted between the lookup and the write: nothing was saved to announce.
+    if (!saved) return { error: NOT_FOUND };
   }
+  if (notifyOnFinish !== undefined)
+    // The member's apps re-read their own mute even alongside a shared edit, which other
+    // members see through the thread event and the Space signal.
+    await bestEffort(
+      "announce a member's own mute",
+      deps.events.publishRosterChange?.({
+        userIds: [run.userId],
+        ...(shared ? { spaceIds: [run.spaceId] } : {}),
+      }),
+    );
   return { ok: true };
 }

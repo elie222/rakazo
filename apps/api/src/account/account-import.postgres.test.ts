@@ -12,7 +12,7 @@ import { LocalAgentHomeStore } from "@rakazo/adapters";
 import type { AccountExportRecord, Actor } from "@rakazo/contracts";
 import { PAGE_SOURCE_MAX_BYTES } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, createDb, createOrganizationForUser } from "@rakazo/db";
+import { asSystem, botChatMutedFor, createDb, createOrganizationForUser } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AccountImportError, importAccount } from "./account-import.js";
 import {
@@ -70,6 +70,8 @@ function sourceRecords(): AccountExportRecord[] {
       color: "#F5A03C",
       avatarSet: "rakazo",
       notifyOnFinish: true,
+      // The exporter muted this bot, which must survive as caught-up read state.
+      muted: true,
       pinned: false,
       position: 0,
       sectionId: null,
@@ -477,6 +479,18 @@ describePostgres("account import (PostgreSQL)", () => {
     });
     // Imported history reads as caught up: nobody has an unread mark on it.
     await expect(system.threadRead.count({ where: { threadId: thread.id } })).resolves.toBe(0);
+    // A mute the exporter chose is kept, and its read row starts caught up rather than before
+    // the first message.
+    const parentThread = parent.thread!;
+    await expect(
+      system.threadRead.findFirstOrThrow({
+        where: { threadId: parentThread.id, userId },
+      }),
+    ).resolves.toMatchObject({
+      muted: true,
+      unread: false,
+      lastReadSeq: parentThread.nextMessageSeq - 1,
+    });
     const messages = await system.message.findMany({
       where: { threadId: thread.id },
       orderBy: { seq: "asc" },
@@ -621,6 +635,9 @@ describePostgres("account import (PostgreSQL)", () => {
     };
     expect(mode("Scout")).toEqual(["private", false]);
     expect(mode("Chief")).toEqual(["private", true]);
+    // The exporter's mute of a private bot lands on their own chat, which a private bot reads.
+    const chief = bots.find((row) => row.name === "Chief")!;
+    await expect(botChatMutedFor(system, { botId: chief.id, userId }, chief)).resolves.toBe(true);
 
     // The fixture's records carry no mode, as an archive from before private chats.
     const older = await runImport(archive());
