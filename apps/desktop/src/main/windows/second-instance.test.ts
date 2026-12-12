@@ -180,7 +180,7 @@ describe("desktop deep-link events", () => {
     expect(win.webContents.loadURL).not.toHaveBeenCalled();
   });
 
-  it("hands a sign-in return to the browser sign-in, from macOS or a second launch, and raises the window", () => {
+  it("hands a sign-in return to the browser sign-in, from macOS or a second launch, without raising an unrelated window", () => {
     const app = new EventEmitter() as EventEmitter & Pick<App, "on">;
     const onSsoLink = vi.fn();
     registerDeepLinkHandlers(app, {
@@ -202,8 +202,8 @@ describe("desktop deep-link events", () => {
       error: null,
       code: null,
     });
-    expect(win.restore).toHaveBeenCalledTimes(2);
-    expect(win.focus).toHaveBeenCalledTimes(2);
+    expect(win.restore).not.toHaveBeenCalled();
+    expect(win.focus).not.toHaveBeenCalled();
     expect(win.webContents.loadURL).not.toHaveBeenCalled();
 
     onSsoLink.mockClear();

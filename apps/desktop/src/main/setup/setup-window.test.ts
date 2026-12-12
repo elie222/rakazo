@@ -28,6 +28,7 @@ vi.mock("electron", () => ({
 }));
 vi.mock("../system/monitoring.js", () => ({ reportDesktopError: vi.fn() }));
 vi.mock("./setup-store.js", () => ({
+  clearSetup: vi.fn(async () => undefined),
   readSavedSetup: vi.fn(async () => ({ setup: null, servers: [] })),
   writeSetup: vi.fn(async () => []),
 }));
@@ -301,6 +302,23 @@ describe("app readiness after setup", () => {
     opening.resolve(false);
     await expect(result).resolves.toMatchObject({ ok: false });
     expect(onAppReady).toHaveBeenCalledOnce();
+  });
+
+  it("restores the disk selection when the pending window closes during the write", async () => {
+    const { save } = openSetup();
+    const startup = { mode: "existing", serverUrl: "https://startup.example" } as const;
+    const focused = { mode: "existing", serverUrl: "https://focused.example" } as const;
+    desktop.currentSetup = focused;
+    vi.mocked(readSavedSetup).mockResolvedValueOnce({ setup: startup, servers: [focused] });
+    vi.mocked(writeSetup).mockImplementationOnce(async () => {
+      desktop.mainWindow!.isDestroyed = () => true;
+      desktop.mainWindow = null;
+      return [focused];
+    });
+    const result = save();
+    opening.resolve(true);
+    await expect(result).resolves.toMatchObject({ ok: false });
+    expect(writeSetup).toHaveBeenLastCalledWith("unused", startup, [focused]);
   });
 
   it("does not notify when a renderer crash after setup closes reopens setup", async () => {

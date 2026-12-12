@@ -128,6 +128,7 @@ const invalidRequest = () => new ClientError("BAD_REQUEST", "Invalid sign-in req
 export function createSsoHandlers(
   openExternal: (url: string) => Promise<unknown>,
   exchange: SessionExchange,
+  reveal?: (sender: WebContents) => void,
 ) {
   const attempts = new Map<string, Attempt>();
 
@@ -223,6 +224,7 @@ export function createSsoHandlers(
       return;
     }
     if (page.origin !== attempt.origin) return;
+    reveal?.(attempt.webContents);
     // The server names the provider's refusal beside the page to return to, and sets no session then.
     if (link.error !== null) page.searchParams.set("error", link.error);
     else if (link.code !== null && !(await settleSession(attempt, link.code))) {

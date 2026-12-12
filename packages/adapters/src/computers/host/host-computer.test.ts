@@ -426,6 +426,17 @@ describe("native host computer transport", () => {
     },
   );
 
+  it("allows cleanup while paused but refuses new provisioning and revoked cleanup", async () => {
+    server.pause();
+    await client.stop(computer, context);
+    await client.destroy(computer, context);
+    await expect(
+      client.provision({ botId: "another", homePath: "/unused" }, context),
+    ).rejects.toThrow("unavailable");
+    server.setEnabled(false);
+    await expect(client.destroy(computer, context)).rejects.toThrow("unavailable");
+  });
+
   it("pausing keeps a running command alive until revocation and refuses new operations", async () => {
     const events: ProcessEvent[] = [];
     let pid = 0;

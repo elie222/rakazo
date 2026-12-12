@@ -62,6 +62,7 @@ import { installRendererRecovery } from "./renderer-recovery.js";
 import {
   hasOtherServerWindow,
   managedWindowOpen,
+  openServerUrls,
   warmWindows,
   windowForServer,
 } from "./server-windows.js";
@@ -215,11 +216,26 @@ export async function resolveSessionForTarget(targetUrl: string) {
   if (partition === null) {
     return { partition: null, value: session.defaultSession };
   }
-  if (existsSync(legacyDefaultSessionFlag(partition))) {
-    return { partition: null, value: session.defaultSession };
-  }
   if (existsSync(isolatedPartitionFlag(partition))) {
     return { partition, value: session.fromPartition(partition) };
+  }
+  // Cookies ignore ports. Keep the running legacy profile on its original server
+  // and remember the other server's own partition even after either window closes.
+  const target = new URL(targetUrl);
+  const sharesCookies = openServerUrls().some((url) => {
+    const other = new URL(url);
+    return (
+      other.origin !== target.origin &&
+      other.hostname === target.hostname &&
+      windowForServer(url)?.webContents.session === session.defaultSession
+    );
+  });
+  if (sharesCookies) {
+    await writeFile(isolatedPartitionFlag(partition), new Date().toISOString(), "utf8");
+    return { partition, value: session.fromPartition(partition) };
+  }
+  if (existsSync(legacyDefaultSessionFlag(partition))) {
+    return { partition: null, value: session.defaultSession };
   }
   const origin = safeOrigin(targetUrl);
   if (origin !== null) {

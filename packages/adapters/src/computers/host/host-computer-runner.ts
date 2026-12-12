@@ -220,16 +220,12 @@ export function createHostComputerRunner(options: {
         async run(input, sink) {
           const parsed = hostComputerRequest.safeParse(input);
           if (!parsed.success || pool !== hostComputerRequestPool(parsed.data)) return "invalid";
-          if (
-            signal.aborted ||
-            admission === "disabled" ||
-            (admission === "paused" && parsed.data.method !== "cancelRunWork")
-          )
-            return "disabled";
           const lifecycle =
             parsed.data.method === "cancelRunWork" ||
             parsed.data.method === "stop" ||
             parsed.data.method === "destroy";
+          if (signal.aborted || admission === "disabled" || (admission === "paused" && !lifecycle))
+            return "disabled";
           if (!browser) {
             if (!lifecycle && active.size > 16) return "busy";
             active.set(controller, {

@@ -43,11 +43,9 @@ import {
   readProbeJson,
 } from "./setup/setup-config.js";
 import {
-  clearSetup,
   readSavedSetup,
   readUiLocale,
   savedStartupTarget,
-  writeSetup,
   writeUiLocale,
 } from "./setup/setup-store.js";
 import {
@@ -373,13 +371,12 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
   const switching = mode !== "launch";
   const managedLocal =
     desktop.currentSetup?.mode === "new" && targetUrl === desktop.localStack.webUrl();
-  // Only commitPendingAppSwitch transfers computer access after a successful open.
-  const target = await resolveSessionForTarget(targetUrl);
-  // A failed switch must leave telemetry with the window that remains selected.
-  if (desktop.mainWindow === null) activateDesktopMonitoring(targetUrl, target.value);
   const previous = desktop.mainWindow;
   let win: BrowserWindow | null = null;
   try {
+    const target = await resolveSessionForTarget(targetUrl);
+    // A failed switch must leave telemetry with the window that remains selected.
+    if (previous === null) activateDesktopMonitoring(targetUrl, target.value);
     const signup = await prepareLocalSignup(
       target.value,
       desktop.localStack.webUrl(),
@@ -502,26 +499,15 @@ function abandonPendingAppSwitch(
   }
   return "kept";
 }
-/** Best-effort restore of setup.json after a failed save that already wrote disk. */
-async function rollbackSetupFile(userDataDir: string, previousSetup: DesktopSetup | null) {
-  try {
-    if (previousSetup !== null) await writeSetup(userDataDir, previousSetup, desktop.savedServers);
-    else await clearSetup(userDataDir);
-  } catch {
-    // Disk rollback is best-effort; callers already restored in-memory state when possible.
-  }
-}
 /**
  * After a renderer crash around save: restore prior setup when possible, otherwise
  * drop the crashed first-run window so setup remains the only recovery surface.
  */
 async function recoverFromCrashedSave(
-  userDataDir: string,
   previousSetup: DesktopSetup | null,
   previousUrl: string | null,
 ): Promise<string> {
   const outcome = abandonPendingAppSwitch(previousSetup, previousUrl);
-  await rollbackSetupFile(userDataDir, previousSetup);
   if (outcome === "kept") {
     if (desktop.mainWindow !== null && !desktop.mainWindow.isDestroyed())
       desktop.mainWindow.destroy();
@@ -563,10 +549,11 @@ const hasSingleInstanceLock = app.requestSingleInstanceLock();
 const browserSignIns = registerBrowserSignIns(
   app,
   (target) => shell.openExternal(target),
-  () => {
-    if (!desktop.mainWindow || desktop.mainWindow.isDestroyed()) return;
-    clearTimeout(desktop.warmWindowTimer);
-    revealSecondInstanceWindow(desktop.mainWindow);
+  (sender) => {
+    const win = BrowserWindow.fromWebContents(sender);
+    if (!win || win.isDestroyed()) return;
+    if (win === desktop.mainWindow) clearTimeout(desktop.warmWindowTimer);
+    revealSecondInstanceWindow(win);
   },
 );
 const deepLinks = hasSingleInstanceLock

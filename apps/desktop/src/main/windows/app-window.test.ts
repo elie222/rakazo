@@ -23,6 +23,7 @@ import {
   refreshAppWindowBackground,
   resolveSessionForTarget,
 } from "./app-window.js";
+import { commitServerWindow } from "./server-windows.js";
 import { systemWindowBackground } from "./window-options.js";
 
 /** A hidden probe window whose navigation never finishes. */
@@ -175,6 +176,40 @@ describe("legacy session probe", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("isolates a second port even if both origins used the legacy cookie jar", async () => {
+    const events = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      webContents: { session: state.defaultSession },
+    });
+    const win = events as unknown as BrowserWindow;
+    const exists = state.existsSync;
+    let isolated = false;
+    state.existsSync = (file) =>
+      String(file) === legacyFlagPath() ||
+      (isolated && String(file).includes("isolated-partition-"));
+    desktop.mainWindow = win;
+    appWindowTargets.set(win, "https://app.example.com:8443");
+    commitServerWindow(
+      false,
+      () => {},
+      () => {},
+    );
+    try {
+      await expect(resolveSessionForTarget(TARGET)).resolves.toEqual(isolatedChoice());
+      expect(state.writeFile).toHaveBeenCalledWith(
+        expect.stringContaining("isolated-partition-"),
+        expect.any(String),
+        "utf8",
+      );
+      events.emit("closed");
+      isolated = true;
+      await expect(resolveSessionForTarget(TARGET)).resolves.toEqual(isolatedChoice());
+    } finally {
+      events.emit("closed");
+      state.existsSync = exists;
+    }
   });
 
   it("finishes a hung load within the limit and does not treat that as no legacy data", async () => {

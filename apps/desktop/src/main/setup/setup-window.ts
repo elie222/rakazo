@@ -190,7 +190,7 @@ function watchRendererUntilCommitted(win: BrowserWindow) {
   };
   win.webContents.once("render-process-gone", onGone);
   return {
-    crashed: () => crashed || (!win.isDestroyed() && win.webContents.isCrashed()),
+    failed: () => crashed || win.isDestroyed() || win.webContents.isCrashed(),
     dispose: () => {
       if (!win.isDestroyed()) win.webContents.removeListener("render-process-gone", onGone);
     },
@@ -219,7 +219,6 @@ type SetupIpcDeps = {
     previousUrl: string | null,
   ) => "restored" | "kept";
   recoverFromCrashedSave: (
-    userDataDir: string,
     previousSetup: DesktopSetup | null,
     previousUrl: string | null,
   ) => Promise<string>;
@@ -321,21 +320,22 @@ export function registerSetupIpc({
         openSetup = { mode: "new", serverUrl: managedUrl };
       }
 
+      // Focus changes do not change the startup server. Roll back the exact disk selection.
+      const saved = await readSavedSetup(userDataDir);
+      const restoreStartup = async () => {
+        if (saved.setup) await writeSetup(userDataDir, saved.setup, saved.servers);
+        else await clearSetup(userDataDir);
+      };
       const existing = windowForServer(openSetup.serverUrl);
       const background = existing && existing !== desktop.mainWindow;
       if (background && matchingServerWindow(openSetup)) {
         try {
-          // Focus changes do not change the startup server. Preserve the actual disk selection.
-          const saved = await readSavedSetup(userDataDir);
           await writeSetup(
             userDataDir,
             openSetup,
             serversAfterSwitch(previousSetup, desktop.savedServers, openSetup),
           );
-          if (existing.isDestroyed()) {
-            if (saved.setup) await writeSetup(userDataDir, saved.setup, saved.servers);
-            else await clearSetup(userDataDir);
-          }
+          if (existing.isDestroyed()) await restoreStartup();
         } catch {
           return {
             ok: false,
@@ -375,7 +375,8 @@ export function registerSetupIpc({
       const previousServers = desktop.savedServers;
       const rollBack = async () => {
         desktop.savedServers = previousServers;
-        const message = await recoverFromCrashedSave(userDataDir, previousSetup, previousUrl);
+        await bestEffort("restore the startup server", restoreStartup());
+        const message = await recoverFromCrashedSave(previousSetup, previousUrl);
         return { ok: false, error: message };
       };
       try {
@@ -384,13 +385,13 @@ export function registerSetupIpc({
           openSetup,
           serversAfterSwitch(previousSetup, previousServers, openSetup),
         );
-        if (rendererWatch?.crashed()) return await rollBack();
+        if (!rendererWatch || rendererWatch.failed()) return await rollBack();
         // Commit while the crash listener is still armed.
         commitPendingAppSwitch(alongside || Boolean(background));
-        if (rendererWatch?.crashed()) return await rollBack();
+        if (rendererWatch.failed()) return await rollBack();
         destroySetupWindow();
         // Final check after setup closes — a crash in this gap still rolls back.
-        if (rendererWatch?.crashed()) return await rollBack();
+        if (rendererWatch.failed()) return await rollBack();
         // Only now is the switch final; a crash rollback above may restore the local server.
         const left = pendingClose === "new" ? "new" : previousSetup?.mode;
         pendingClose = undefined;

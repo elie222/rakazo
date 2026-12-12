@@ -383,15 +383,17 @@ export function createUserDeviceAccess(deps: {
     if (!isActive()) return false;
     if (isAllowed(origin)) return true;
     const seen = changes.get(origin);
+    const selection = generation;
     const answer = await ask(origin);
-    if (!isActive()) return false;
+    // Focus gates execution, but the answer belongs to this pairing until it ends.
+    if (selection !== generation || current !== origin) return false;
     // Turned off, revoked, or already answered while the prompt was open.
     if (changes.get(origin) !== seen) {
       await consentSaves.get(origin);
       return isAllowed(origin);
     }
     await decide(origin, answer ? "allowed" : "declined");
-    if (answer && current === origin && isAllowed(origin) && deps.prepareAccess)
+    if (answer && isActive() && current === origin && isAllowed(origin) && deps.prepareAccess)
       void bestEffort(
         "prepare computer app control",
         deps.prepareAccess(() => isActive() && current === origin && isAllowed(origin)),

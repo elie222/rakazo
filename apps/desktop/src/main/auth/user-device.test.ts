@@ -175,6 +175,28 @@ describe("remote computer access", () => {
     return { access, requests, clients };
   }
 
+  it.each([true, false])(
+    "records consent %s across a focus change without admitting work",
+    async (answer) => {
+      let active = true;
+      const confirm = vi.fn(async () => {
+        active = false;
+        return answer;
+      });
+      const { access, clients } = setup({ isActive: () => active, confirm });
+      await access.select(origin);
+      await access.pair();
+      const client = clients[0]!;
+      expect(await client.authorize()).toBe(false);
+      expect(await readDeviceConsent(userData, origin)).toMatchObject({
+        consent: answer ? "allowed" : "declined",
+      });
+      active = true;
+      expect(await client.authorize()).toBe(answer);
+      expect(confirm).toHaveBeenCalledOnce();
+    },
+  );
+
   it("keeps accepted work connected while another window is active and still honors revocation", async () => {
     let active = true;
     const { access, clients } = setup({ isActive: () => active });

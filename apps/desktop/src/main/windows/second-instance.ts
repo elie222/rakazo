@@ -51,13 +51,11 @@ export function registerDeepLinkHandlers(
   // The browser was in front; nothing of the link waits for a window, so the handover is immediate.
   function returnSso(link: ParsedSsoLink) {
     if (desktop.quitting) return;
-    revealWindow();
     onSsoLink(link);
   }
 
   function returnMcpOAuth(link: ParsedMcpOAuthLink) {
     if (desktop.quitting) return;
-    revealWindow();
     onMcpOAuthLink?.(link);
   }
 
