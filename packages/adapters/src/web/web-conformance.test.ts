@@ -1,5 +1,7 @@
 import type { AdapterContext, WebProvider } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CleverSeeWebProvider } from "../providers/web/cleversee/cleversee-web.js";
+import { cleverSeeHttpFixture } from "../providers/web/cleversee/cleversee-web.test-support.js";
 import { FakeWebProvider } from "../providers/web/fake/fake-web.js";
 import { KeenableWebProvider } from "../providers/web/keenable/keenable-web.js";
 import { keenableMcpFixture } from "../providers/web/keenable/keenable-web.test-support.js";
@@ -50,6 +52,15 @@ describe("web provider conformance", () => {
   });
   it("holds for Keenable through the real MCP transport (offline)", async () => {
     await assertWebConformance(new KeenableWebProvider(keenableMcpFixture().network));
+  });
+  it("holds for CleverSee over HTTP (offline)", async () => {
+    await assertWebConformance(
+      new CleverSeeWebProvider({
+        ...cleverSeeHttpFixture().network,
+        engineType: "CNLiteBasic",
+        readpageMode: "basic",
+      }),
+    );
   });
 
   it("tries configured search providers in order when they return temporary errors", async () => {

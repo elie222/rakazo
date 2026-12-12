@@ -1,4 +1,5 @@
 import type { WebProvider } from "@rakazo/adapter-kit";
+import { CleverSeeWebProvider } from "../providers/web/cleversee/cleversee-web.js";
 import { FakeWebProvider } from "../providers/web/fake/fake-web.js";
 import { KeenableWebProvider } from "../providers/web/keenable/keenable-web.js";
 import { KeylessHttpWebProvider } from "../providers/web/keyless-http/keyless-http-web.js";
@@ -37,7 +38,7 @@ export function createWebProvider(
       .split(",")
       .map((name) => name.trim().toLowerCase())
       .filter(Boolean)
-      .map((name) => (name === "keyless" ? "keyless-http" : name)),
+      .map((name) => (name === "keyless" ? "keyless-http" : name === "iqs" ? "cleversee" : name)),
   );
   const [primaryKind = "keyless-http", ...fallbackKinds] = kinds;
   const direct = new KeylessHttpWebProvider(options);
@@ -84,6 +85,9 @@ function singleWebProvider(
       return ownReader(new ParallelWebProvider(options), true);
     case "keenable":
       return ownReader(new KeenableWebProvider(options), true);
+    case "cleversee":
+    case "iqs":
+      return ownReader(new CleverSeeWebProvider(options), true);
     case "brave":
       return jsonSearch(
         async () => (await import("../providers/web/brave/brave-web.js")).braveSearch,
