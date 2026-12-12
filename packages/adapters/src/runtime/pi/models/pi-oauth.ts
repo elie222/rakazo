@@ -773,6 +773,8 @@ export class PiOAuthLogins<T = unknown> {
         getLogger().error("model sign-in not saved", error, { "model.sign_in.id": session.id });
       session.state = "failed";
       session.error = refusal ? refusal.message : SIGN_IN_SAVE_FAILED;
+      // A failed save claim never reaches the callback that takes ownership of a CLI login.
+      if (typeof credential === "function") session.abort.abort();
       if (await this.writeOutcome(session, { status: "failed", error: session.error })) {
         this.report(this.pendingOf(session), { reason: "save_failed" }, session.id);
       }
@@ -794,6 +796,7 @@ export class PiOAuthLogins<T = unknown> {
     const end = signInFailure(message);
     session.state = "failed";
     session.error = signInFailureText(end);
+    if (agentCli(session.provider)?.signInOwner) session.abort.abort();
     this.releaseLease(session);
     await session.setup.promise;
     if (

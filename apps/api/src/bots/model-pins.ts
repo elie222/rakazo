@@ -5,7 +5,6 @@ import {
   assertPersonalCliAvailable,
   connectablePersonalCli,
   findConnectedModelCredential,
-  inboundRoutineModelRefusal,
   validateConnectedModelChoice,
 } from "@rakazo/adapters";
 import type { Actor, ModelDisconnectPreview } from "@rakazo/contracts";
@@ -14,7 +13,6 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   usableModelId,
 } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   modelCredentialProviderFilter,
@@ -282,28 +280,6 @@ export async function modelDisconnectPreview(
     usedBy: names.slice(0, MAX_MODEL_DISCONNECT_NAMES),
     usedByTotal: botCount + routineCount,
   };
-}
-
-export async function assertRoutineTriggers(
-  prisma: RouterDeps["prisma"],
-  owner: Pick<Actor, "spaceId" | "userId">,
-  modelProvider: string | null | undefined,
-  triggers: {
-    messageProvider?: string | null;
-    webhookEnabled?: boolean;
-    githubEnabled?: boolean;
-    emailSenders?: string | null;
-  },
-) {
-  if (
-    !triggers.messageProvider &&
-    !triggers.webhookEnabled &&
-    !triggers.githubEnabled &&
-    !triggers.emailSenders
-  )
-    return;
-  const refusal = await inboundRoutineModelRefusal(prisma, owner, modelProvider);
-  if (refusal) throw new ClientError("BAD_REQUEST", refusal);
 }
 
 export async function assertRoutineModel(

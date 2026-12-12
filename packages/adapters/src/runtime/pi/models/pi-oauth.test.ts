@@ -2527,6 +2527,39 @@ describe("PiOAuthLogins across API processes", () => {
     }
   });
 
+  it.each(["catalog", "handoff"])(
+    "discards an authorized CLI profile on %s failure before save",
+    async (stage) => {
+      const { rows, store } = handoffStore();
+      const logins = apiProcess(store).logins;
+      const discard = vi.fn();
+      const save = vi.fn();
+      try {
+        const { loginId } = await logins.begin({
+          ...member,
+          provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+          persist: vi.fn(),
+          cliLogin: async (authorize, signal) => {
+            await authorize("https://example.test/sign-in");
+            signal.addEventListener("abort", discard, { once: true });
+            if (stage === "catalog") throw new Error("No models");
+            vi.mocked(store!.prisma.modelOAuthSession.updateMany).mockRejectedValueOnce(
+              new Error("Save claim failed"),
+            );
+            return save;
+          },
+        });
+        await logins.submit(loginId, member, "fixture-code", vi.fn());
+        await vi.waitFor(() => expect(rows.get(loginId)?.status).toBe("failed"));
+        expect(save).not.toHaveBeenCalled();
+        expect(discard).toHaveBeenCalledOnce();
+      } finally {
+        await logins.abortAll();
+      }
+      expect(discard).toHaveBeenCalledOnce();
+    },
+  );
+
   it("delivers a CLI login code to its owner on another API process", async () => {
     const fixture = handoffStore();
     const realtime = new InMemoryRealtimeFanout();

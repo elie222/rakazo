@@ -127,18 +127,20 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
     if (origin.userId !== ownerId || seen.has(origin.id)) return false;
     seen.add(origin.id);
     if (origin.trigger === "follow_up" && origin.sourceMessage?.role === "bot") {
-      // Only in-group transfers record the sending run. The message alone
-      // cannot authorize the receiving bot to spend a member's plan.
+      // Direct handoffs record their sender on the receiving run, never on the public message.
       if (!origin.sourceMessageId) return false;
       const message = await prisma.message.findFirst({
         where: { id: origin.sourceMessageId, threadId: origin.threadId, role: "bot" },
         select: { botId: true, runId: true, clientNonce: true, blocks: true },
       });
+      const senderRunId = message?.runId ?? origin.delegatedFromRunId;
       if (
-        !message?.runId ||
-        !message.botId ||
+        !senderRunId ||
+        !message?.botId ||
         message.botId === origin.botId ||
-        message.clientNonce !== `group-handoff:${message.runId}` ||
+        !(message.runId
+          ? message.clientNonce === `group-handoff:${message.runId}`
+          : message.clientNonce?.startsWith("group-handoff:")) ||
         !Array.isArray(message.blocks)
       )
         return false;
@@ -149,23 +151,31 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
         block.toBotId !== origin.botId
       )
         return false;
+      const group = {
+        archivedAt: null,
+        AND: [message.botId, origin.botId].map((botId) => ({
+          members: { some: { botId, bot: { archivedAt: null } } },
+        })),
+      };
+      if (
+        !message.runId &&
+        !(await prisma.thread.findFirst({
+          where: { id: origin.threadId, spaceId: origin.spaceId, group },
+          select: { id: true },
+        }))
+      )
+        return false;
       origin = await prisma.run.findFirst({
         where: {
-          id: message.runId,
+          id: senderRunId,
           userId: ownerId,
           spaceId: origin.spaceId,
           space,
           botId: message.botId,
-          threadId: origin.threadId,
           status: { in: ["running", "completed"] },
-          thread: {
-            group: {
-              archivedAt: null,
-              AND: [message.botId, origin.botId].map((botId) => ({
-                members: { some: { botId, bot: { archivedAt: null } } },
-              })),
-            },
-          },
+          ...(message.runId
+            ? { threadId: origin.threadId, thread: { group } }
+            : { thread: { groupId: null } }),
         },
         select,
       });

@@ -5,6 +5,7 @@ import type { OwnerComputerRefusal } from "@rakazo/adapters";
 import {
   botsWithEventRoutines,
   firstWatchCheck,
+  inboundRoutineModelRefusal,
   listAgentSkillRecords,
   ownerComputerRefusal,
   parseRoutineWatch,
@@ -38,6 +39,28 @@ import {
 } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
+
+export async function assertRoutineTriggers(
+  prisma: RouterDeps["prisma"],
+  owner: Pick<Actor, "spaceId" | "userId">,
+  modelProvider: string | null | undefined,
+  triggers: {
+    messageProvider?: string | null;
+    webhookEnabled?: boolean;
+    githubEnabled?: boolean;
+    emailSenders?: string | null;
+  },
+) {
+  if (
+    !triggers.messageProvider &&
+    !triggers.webhookEnabled &&
+    !triggers.githubEnabled &&
+    !triggers.emailSenders
+  )
+    return;
+  const refusal = await inboundRoutineModelRefusal(prisma, owner, modelProvider);
+  if (refusal) throw new ClientError("BAD_REQUEST", refusal);
+}
 
 export function assertRoutineSchedule(input: CreateRoutineInput): void {
   if (hasMixedOneShotSchedule(input.crons)) {

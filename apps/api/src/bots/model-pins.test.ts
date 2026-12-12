@@ -1,11 +1,8 @@
 import type { Actor } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
-import {
-  assertNoDanglingModelPins,
-  assertRoutineModel,
-  assertRoutineTriggers,
-} from "./model-pins.js";
+import { assertRoutineTriggers } from "../routines/routines.js";
+import { assertNoDanglingModelPins, assertRoutineModel } from "./model-pins.js";
 
 const actor = { userId: "user-fixture", spaceId: "space-fixture" } as Actor;
 const savedAllowlist = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;

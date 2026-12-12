@@ -973,6 +973,7 @@ describe("creator-only inbound event triggers", () => {
     const deps = {
       prisma: {
         spaceMember: { findMany: vi.fn(async () => []) },
+        spacePolicy: { findUnique: async () => null },
         bot: {
           findFirst: vi.fn(async () => ({
             id: "bot-1",
@@ -1004,8 +1005,33 @@ describe("creator-only inbound event triggers", () => {
       isDeploymentOwner: false,
     } satisfies Actor;
     const client = createRouterClient(createRouter(deps), { context: { actor } as never });
-    return { client, create, update };
+    return { client, create, update, existing };
   }
+
+  it.skipIf(process.platform !== "linux")(
+    "can edit a paused webhook on a personal model but cannot resume it",
+    async () => {
+      const { client, update, existing } = fixture("owner", "owner");
+      Object.assign(existing, {
+        active: false,
+        webhookEnabled: true,
+        modelProvider: "antigravity-cli",
+        modelId: "personal",
+      });
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        const edit = { routineId: existing.id, name: "Renamed", webhookEnabled: true };
+        await client.routines.update(edit);
+        expect(update).toHaveBeenCalledOnce();
+        await expect(client.routines.update({ ...edit, active: true })).rejects.toThrow(
+          "Choose a different model",
+        );
+        expect(update).toHaveBeenCalledOnce();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it.each([
     ["webhook", { webhookEnabled: true }],

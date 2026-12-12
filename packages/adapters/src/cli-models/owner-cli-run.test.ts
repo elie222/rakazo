@@ -139,6 +139,51 @@ it("follows an in-group handoff back to the member who authorized its source", a
   }
 });
 
+it("requires a private source and a live destination for direct-to-group handoffs", async () => {
+  const source = {
+    ...run,
+    id: "direct",
+    botId: "sender",
+    threadId: "private",
+    status: "completed",
+  };
+  const next = {
+    ...run,
+    threadId: request.threadId,
+    trigger: "follow_up",
+    delegatedFromRunId: source.id,
+    sourceMessageId: "handoff",
+    sourceMessage: { role: "bot", authorUserId: null },
+  };
+  const message = {
+    botId: source.botId,
+    runId: null,
+    clientNonce: "group-handoff:delivery",
+    blocks: [
+      { kind: "handoff", fromBotId: source.botId, toBotId: next.botId, text: "Continue", hop: 1 },
+    ],
+  };
+  const destination = vi.fn().mockResolvedValue({ id: next.threadId });
+  const find = vi.fn();
+  const db = {
+    run: { findFirst: find },
+    message: { findFirst: async () => message },
+    thread: { findFirst: destination },
+  } as unknown as PrismaClient;
+  for (const [sender, allowed] of [
+    [source, true],
+    [{ ...source, trigger: "webhook" }, false],
+    [{ ...source, userId: "other" }, false],
+    [null, false],
+  ] as const) {
+    find.mockResolvedValueOnce(next).mockResolvedValueOnce(sender);
+    expect(await ownerCliRun(db, request, run.userId)).toBe(allowed);
+  }
+  destination.mockResolvedValueOnce(null);
+  find.mockResolvedValueOnce(next).mockResolvedValueOnce(source);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+});
+
 it("authorizes unread schedule handovers only through the matching completed run", async () => {
   const requeued = {
     ...run,

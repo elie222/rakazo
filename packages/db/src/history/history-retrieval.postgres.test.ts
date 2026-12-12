@@ -97,14 +97,16 @@ postgres("history retrieval (PostgreSQL)", () => {
     };
     const ids = (response: Awaited<ReturnType<typeof searchHistory | typeof readHistory>>) =>
       response.messages.map((m) => m.messageId).sort();
-    const { messages } = await loadRunHistory(
-      prisma,
-      { ...scope, id: "mine", threadId: target.threadId },
-      10,
-      undefined,
-      undefined,
-      { includeToolHistory: false, inboundSource: { runId: "mine", messageId: "own" } },
-    );
+    const history = () =>
+      loadRunHistory(
+        prisma,
+        { ...scope, id: "mine", threadId: target.threadId },
+        10,
+        undefined,
+        undefined,
+        { includeToolHistory: false, inboundSource: { runId: "mine", messageId: "own" } },
+      );
+    const { messages } = await history();
     const visible = ["member", "my-reply", "own"];
     expect
       .soft(
@@ -121,6 +123,15 @@ postgres("history retrieval (PostgreSQL)", () => {
     expect.soft(ids(await readHistory(prisma, target, { messageId: "queued-reply" }))).toEqual([]);
     expect(ids(await readHistory(prisma, target, { messageId: "sibling" }))).toEqual([]);
     expect(ids(await readHistory(prisma, target, { messageId: "own" }))).toEqual(visible);
+    // The first quote is allowed, but a later passage comes from another delivery.
+    await pool.query(`
+      UPDATE messages SET "replyToMessageId" = 'own', "replyQuote" = 'allowed',
+        "replyQuotes" = '[{"messageId":"own","quote":"allowed"},{"messageId":"queued-reply","quote":"hidden"}]'
+      WHERE id = 'member';
+    `);
+    const mixed = (await history()).messages.find((m) => m.id === "member");
+    expect(mixed?.replyQuotes).toBeNull();
+    expect(mixed?.siblingDelivery).toBeFalsy();
     // The continuation answered two deliveries. Only the later one is its source
     // after completion removes the temporary steering rows.
     await pool.query(`

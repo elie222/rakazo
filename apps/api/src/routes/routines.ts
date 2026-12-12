@@ -50,11 +50,12 @@ import {
   Prisma,
   routineActorVisibleWhere,
 } from "@rakazo/db";
-import { assertRoutineModel, assertRoutineTriggers } from "../bots/model-pins.js";
+import { assertRoutineModel } from "../bots/model-pins.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
 import { listRoutineRuns } from "../routines/routine-runs.js";
 import {
   assertRoutineSchedule,
+  assertRoutineTriggers,
   createRoutineTestRun,
   findRoutineTestRun,
   listRoutinesDto,
@@ -399,12 +400,13 @@ export function routinesRoutes(ctx: RouterContext) {
               : existing.thinkingLevel
             : input.thinkingLevel;
         if (
-          modelChanged ||
-          input.active === true ||
-          input.messageProvider !== undefined ||
-          input.webhookEnabled !== undefined ||
-          input.githubEnabled !== undefined ||
-          input.emailSenders !== undefined
+          active &&
+          (modelChanged ||
+            input.active === true ||
+            input.messageProvider !== undefined ||
+            input.webhookEnabled !== undefined ||
+            input.githubEnabled !== undefined ||
+            input.emailSenders !== undefined)
         )
           await assertRoutineTriggers(
             deps.prisma,

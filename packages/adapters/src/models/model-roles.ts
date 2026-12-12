@@ -335,12 +335,12 @@ export const withoutModelLock = {
   OR: [{ policy: null }, { policy: { modelProvider: null } }, { policy: { modelId: null } }],
 } satisfies Prisma.SpaceWhereInput;
 
-/** A reconnect can change the account behind a fixed bot connection even when
- * both logins offer the same model. A Space lock takes precedence over the bot. */
+/** A new personal login can take over unpinned choices. A reconnect can also
+ * change the account behind a bot pinned to the connection being replaced. */
 export async function assertInboundCliReplacement(
   tx: Prisma.TransactionClient,
   userId: string,
-  credentialId: string,
+  credentialId: string | undefined,
   provider: string,
 ) {
   const refusal = inboundModelRefusal(provider);
@@ -354,13 +354,23 @@ export async function assertInboundCliReplacement(
           ...activeInbound,
           userId,
           bot: { archivedAt: null },
-          // A routine's own provider takes precedence over a bot connection.
-          // It carries no connection ID, so a personal replacement offering the
-          // model could take over the delivery even with another login present.
           AND: {
             OR: [
-              { modelProvider: null, bot: { modelCredentialId: credentialId } },
               { modelProvider: provider },
+              ...(credentialId
+                ? [{ modelProvider: null, bot: { modelCredentialId: credentialId } }]
+                : []),
+              {
+                modelProvider: null,
+                bot: {
+                  modelProvider: provider,
+                  // A teammate's preferred connection cannot pin this member's account.
+                  OR: [
+                    { modelCredentialId: null },
+                    { modelCredential: { userId: { not: userId } } },
+                  ],
+                },
+              },
             ],
           },
           space: {

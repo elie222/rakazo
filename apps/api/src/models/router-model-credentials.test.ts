@@ -291,16 +291,18 @@ describe("model credential persistence", () => {
         create: async () => ({ id: "new" }),
         deleteMany: vi.fn(),
       });
-      const save = () =>
+      const save = (credentialId: string | null = host.id) =>
         credentials.persistModelCredential(
           deps,
           actor,
           {
             provider: profileProvider,
-            credentialId: host.id,
+            credentialId,
             modelId: "one",
             makeDefault: false,
-            expectedSecret: { id: host.secretId, ciphertext: "snapshot" },
+            expectedSecret: credentialId
+              ? { id: host.secretId, ciphertext: "snapshot" }
+              : undefined,
             plaintext: JSON.stringify({
               kind: "cli",
               profileId: retiredProfile,
@@ -313,6 +315,9 @@ describe("model credential persistence", () => {
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       try {
         await expect(save()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+        // Adding a separate login can also take over an unpinned routine on the same provider.
+        await expect(save(null)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+        expect(tx.userModelCredential.create).not.toHaveBeenCalled();
         expect(update).not.toHaveBeenCalled();
         expect(findFirst).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -467,7 +472,7 @@ describe("model credential persistence", () => {
     "discards only an uncommitted personal sign-in (%s)",
     async (outcome) => {
       const provider = profileProvider;
-      const { deps, handler, publishSpaceChange } = persistDeps();
+      const { deps, tx, handler, publishSpaceChange } = persistDeps();
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       const discard = vi.fn(async () => undefined);
       const login = vi.spyOn(adapters, "signInOwnerCli").mockResolvedValue({
@@ -481,6 +486,7 @@ describe("model credential persistence", () => {
       if (outcome === "refused") persist.mockRejectedValue(new ClientError("BAD_REQUEST", message));
       else {
         Object.assign(deps, { jobs: { cancelIn: vi.fn() } });
+        Object.assign(tx, { $queryRaw: async () => [], routine: { findFirst: async () => null } });
         publishSpaceChange.mockImplementationOnce(() => {
           throw new Error("offline");
         });

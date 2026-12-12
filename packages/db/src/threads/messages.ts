@@ -261,6 +261,7 @@ export async function loadRunHistory(
     const candidates = recent.flatMap((m) => [
       ...(m.role === "bot" && m.runId ? [m.id] : []),
       ...(m.replyToMessageId ? [m.replyToMessageId] : []),
+      ...storedReplyQuotes(m).map((quote) => quote.messageId),
     ]);
     if (candidates.length) {
       const hidden = await prisma.$queryRaw<{ id: string }[]>`
@@ -289,7 +290,8 @@ export async function loadRunHistory(
         : {}),
       ...(routine ||
       siblingIds.has(message.id) ||
-      (message.replyToMessageId && siblingIds.has(message.replyToMessageId))
+      (message.replyToMessageId && siblingIds.has(message.replyToMessageId)) ||
+      (inbound && storedReplyQuotes(message).some((quote) => siblingIds.has(quote.messageId)))
         ? { replyToMessageId: null, replyQuote: null, replyQuotes: null, replyTo: null }
         : {}),
       // A result already in the recent window uses that window's replay budget.
