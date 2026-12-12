@@ -672,7 +672,7 @@ export function ChartBlockView({
       <Dialog open={expanded} onOpenChange={setExpanded}>
         <DialogContent
           showCloseButton={false}
-          className="max-h-[92vh] w-[min(1320px,94vw)] max-w-none overflow-auto p-8 sm:max-w-none"
+          className="max-h-[92vh] w-[min(1320px,94vw)] max-w-none overflow-auto p-8 pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-none"
         >
           <div className="flex items-center justify-between">
             <DialogTitle className="text-body-sm font-normal text-muted-foreground">
