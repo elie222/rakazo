@@ -5,6 +5,38 @@ import { modelsForRequest } from "../pi-runtime-models.js";
 import { listPiCatalog } from "./pi-models.js";
 
 describe("current model compatibility", () => {
+  it.each([
+    ["openai", "openai-responses", 1_050_000],
+    ["openai-codex", "openai-codex-responses", 272_000],
+  ] as const)("offers GPT-6.3 Astra through %s", (provider, api, contextWindow) => {
+    const id = "gpt-6.3-astra";
+    const entries = listPiCatalog().filter(
+      (entry) => entry.provider === provider && entry.id === id,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      images: true,
+      thinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+      recommended: false,
+    });
+    const models = modelsForRequest({ model: { provider, id } }, provider);
+    expect(models.getModel(provider, id)).toMatchObject({
+      id,
+      api,
+      contextWindow,
+      maxTokens: 128_000,
+      cost: {
+        input: 8,
+        output: 40,
+        cacheRead: 0.4,
+        cacheWrite: 10,
+        tiers: [
+          { inputTokensAbove: 272_000, input: 16, output: 60, cacheRead: 0.8, cacheWrite: 20 },
+        ],
+      },
+    });
+  });
+
   it("disables strict tools for Bedrock Haiku in India", () => {
     const provider = "amazon-bedrock";
     const id = "in.anthropic.claude-haiku-4-5-20251001-v1:0";

@@ -603,10 +603,13 @@ describe("native markdown block direction", () => {
       "`npm install` installs packages.\n\nمرحبا `api` بالعالم.",
       "`npm install`",
       "```sh\nnpm install لتثبيت\n```",
-      "| أمر | شرح |\n| - | - |\n| `ls` | يعرض |",
     ]) {
       expect(rendered(markdown)).toBe(markdown);
     }
+    // RTL tables are column-reversed for native display, but never get bidi direction marks.
+    expect(rendered("| أمر | شرح |\n| - | - |\n| `ls` | يعرض |")).toBe(
+      "| شرح | أمر |\n| -: | -: |\n| يعرض | `ls` |",
+    );
   });
 
   it("marks by the block's words in a right-to-left app too", () => {

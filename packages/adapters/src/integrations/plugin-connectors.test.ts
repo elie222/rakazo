@@ -13,6 +13,7 @@ import {
   parsePluginDirectory,
   parsePluginSource,
   pluginPreviewDto,
+  pluginSourceErrorMessage,
   pluginSourceHeaders,
   previewPluginInstall,
 } from "./plugin-connectors.js";
@@ -995,6 +996,7 @@ describe("GitHub acquisition", () => {
     );
     expect(isTransientFetchError(new Error("Plugin directory has too many files"))).toBe(false);
     expect(isTransientFetchError(new Error("Request failed: HTTP 404"))).toBe(false);
+    expect(isTransientFetchError(new Error("Request failed: HTTP 403"))).toBe(true);
   });
   it("tells a fault in the loader from a source that could not be reached or read", () => {
     expect(isPluginLoadFault(new TypeError("Cannot read properties of undefined"))).toBe(true);
@@ -1006,6 +1008,36 @@ describe("GitHub acquisition", () => {
     );
     expect(isPluginLoadFault(new SyntaxError("Unexpected token in JSON"))).toBe(false);
     expect(isPluginLoadFault(new Error("No plugin manifest found"))).toBe(false);
+  });
+  it("maps known plugin source errors to user-facing messages and hides internal ones", () => {
+    const fallback = "Could not preview";
+    expect(
+      pluginSourceErrorMessage(new Error("Plugin directory has too many files"), fallback),
+    ).toContain("too many files");
+    expect(
+      pluginSourceErrorMessage(new Error('Plugin subdirectory "missing" not found'), fallback),
+    ).toContain("subfolder was not found");
+    expect(pluginSourceErrorMessage(new Error("Request failed: HTTP 404"), fallback)).toContain(
+      "public GitHub repository",
+    );
+    expect(pluginSourceErrorMessage(new Error("Request failed: HTTP 429"), fallback)).toContain(
+      "rate-limited",
+    );
+    expect(pluginSourceErrorMessage(new SyntaxError("Unexpected token"), fallback)).toContain(
+      "valid JSON",
+    );
+    expect(pluginSourceErrorMessage(new Error("Response is too large"), fallback)).toContain(
+      "smaller repository",
+    );
+    expect(
+      pluginSourceErrorMessage(
+        new DOMException("The operation timed out", "TimeoutError"),
+        fallback,
+      ),
+    ).toContain("Timed out");
+    expect(pluginSourceErrorMessage(new Error("connect ECONNREFUSED 10.0.0.1:443"), fallback)).toBe(
+      fallback,
+    );
   });
   it.each([
     { path: "../plugin.json", mode: "100644", type: "blob" },

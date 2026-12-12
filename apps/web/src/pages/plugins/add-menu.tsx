@@ -38,10 +38,6 @@ export function AddMenu({
         <Plus />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuItem onClick={onGithub}>
-          <Trans>From GitHub</Trans>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => onSource("mcp")}>
           <Trans>MCP server</Trans>
         </DropdownMenuItem>
@@ -52,6 +48,10 @@ export function AddMenu({
             {preset.name}
           </DropdownMenuItem>
         ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={onGithub}>
+          <Trans>From GitHub</Trans>
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onBrowseMcp}>
           <Trans>Browse MCP servers</Trans>

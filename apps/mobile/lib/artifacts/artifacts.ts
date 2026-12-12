@@ -3,10 +3,9 @@ import { rpc } from "../api/api";
 import type { MobileArtifactTarget } from "./artifact-open";
 
 /**
- * An artifact travels as base64 inside the RPC body: up to the attachment limit (10 MiB) plus
- * a third of encoding overhead. The default RPC timeout is sized for small JSON replies and
- * gives up on a multi-megabyte photo over a relayed cellular link, so downloads get a budget
- * of their own.
+ * The default RPC timeout is sized for small JSON replies and gives up on a multi-megabyte photo
+ * over a relayed cellular link, so downloads get a budget of their own: the longest silence while
+ * streaming bytes, or the whole reply from an older server that sends base64 inside an RPC body.
  */
 export const ARTIFACT_DOWNLOAD_TIMEOUT_MS = 120_000;
 
