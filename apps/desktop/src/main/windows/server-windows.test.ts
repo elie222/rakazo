@@ -95,6 +95,19 @@ it("replaces only the background window whose connection settings changed", () =
   expect(windowForServer(serverUrl)).toBe(replacement);
 });
 
+it("targets the original setup window after another server takes focus", () => {
+  const { open } = fixture();
+  const owner = open("https://one.example", false);
+  const other = open("https://two.example", true);
+  expect(permissionTarget()?.webContents).toBe(other.webContents);
+  selectServerWindow(owner);
+  expect(permissionTarget()?.webContents).toBe(owner.webContents);
+  const replacement = open("https://three.example", false);
+  expect(owner.isDestroyed()).toBe(true);
+  expect(other.isDestroyed()).toBe(false);
+  expect(desktop.mainWindow).toBe(replacement);
+});
+
 it("keeps servers independent across focus, replacement and close", () => {
   const { open } = fixture();
   const first = open("https://one.example", false);

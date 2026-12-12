@@ -50,7 +50,7 @@ export function createHostComputerRunner(options: {
     request: Extract<HostComputerRequest, { method: "browserEgressStatus" }>,
   ) => Promise<readonly string[] | null>;
 }) {
-  let enabled = false;
+  let admission: "enabled" | "paused" | "disabled" = "disabled";
   const active = new Map<
     AbortController,
     { botId: string; runId?: string; method: string } | undefined
@@ -186,17 +186,18 @@ export function createHostComputerRunner(options: {
   }
 
   return {
-    isEnabled: () => enabled,
+    isEnabled: () => admission === "enabled",
+    isDisabled: () => admission === "disabled",
     /** Decline new requests without revoking work already admitted. */
     pause() {
-      enabled = false;
+      if (admission === "enabled") admission = "paused";
     },
     setEnabled(value: boolean) {
-      enabled = value;
+      admission = value ? "enabled" : "disabled";
       if (!value) abortAll();
     },
     close() {
-      enabled = false;
+      admission = "disabled";
       abortAll();
     },
     /** Reserves a slot before the request body arrives, or null when execution capacity is full. */
@@ -219,7 +220,12 @@ export function createHostComputerRunner(options: {
         async run(input, sink) {
           const parsed = hostComputerRequest.safeParse(input);
           if (!parsed.success || pool !== hostComputerRequestPool(parsed.data)) return "invalid";
-          if (!enabled || signal.aborted) return "disabled";
+          if (
+            signal.aborted ||
+            admission === "disabled" ||
+            (admission === "paused" && parsed.data.method !== "cancelRunWork")
+          )
+            return "disabled";
           const lifecycle =
             parsed.data.method === "cancelRunWork" ||
             parsed.data.method === "stop" ||

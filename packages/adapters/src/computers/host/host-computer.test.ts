@@ -265,8 +265,10 @@ describe("native host computer transport", () => {
     await started.promise;
     await client.cancelRunWork(computer, "computer-id", "another-run", context);
     expect(await client.isRunning(computer, context)).toBe(true);
+    server.pause();
     await client.cancelRunWork(computer, "computer-id", "target-run", context);
     await rejected;
+    server.setEnabled(true);
     expect(await client.isRunning(computer, context)).toBe(true);
   });
 

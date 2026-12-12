@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appWindowTargets, desktop } from "../desktop-state.js";
 import type { IpcCaller } from "../ipc/ipc.js";
 import { commitServerWindow } from "../windows/server-windows.js";
-import { writeSetup } from "./setup-store.js";
+import { readSavedSetup, writeSetup } from "./setup-store.js";
 import {
   isSetupSaveInProgress,
   leftBehindStopSettled,
@@ -27,7 +27,10 @@ vi.mock("electron", () => ({
   shell: { openExternal: vi.fn() },
 }));
 vi.mock("../system/monitoring.js", () => ({ reportDesktopError: vi.fn() }));
-vi.mock("./setup-store.js", () => ({ writeSetup: vi.fn(async () => []) }));
+vi.mock("./setup-store.js", () => ({
+  readSavedSetup: vi.fn(async () => ({ setup: null, servers: [] })),
+  writeSetup: vi.fn(async () => []),
+}));
 
 const SERVER = "https://rakazo.example";
 const FAILURE = "Could not open that server. The server page did not become ready.";
@@ -69,6 +72,7 @@ beforeEach(() => {
     userDataDir: "unused",
     appOpener: { busy: () => false, open: () => opening.promise },
     probeServer: async () => ({ ok: true }),
+    selectSetupOwner: vi.fn(),
     syncHostComputerAccess: vi.fn(),
     commitPendingAppSwitch: vi.fn(),
     abandonPendingAppSwitch: vi.fn(),
@@ -110,6 +114,17 @@ it("persists a regular switch to a running server but only focuses it for a new 
     expect(await switchToSavedServer(target)).toEqual({ ok: true });
     expect(writeSetup).toHaveBeenCalledExactlyOnceWith("unused", target, [other]);
     expect(events.focus).toHaveBeenCalledTimes(2);
+
+    const startup = { mode: "existing", serverUrl: "https://startup.example" } as const;
+    vi.mocked(readSavedSetup).mockResolvedValueOnce({ setup: startup, servers: [other, target] });
+    vi.mocked(writeSetup).mockImplementationOnce(async () => {
+      events.isDestroyed = () => true;
+      events.emit("closed");
+      return [other];
+    });
+    opening.resolve(false);
+    expect(await switchToSavedServer(target)).toMatchObject({ ok: false });
+    expect(writeSetup).toHaveBeenLastCalledWith("unused", startup, [other, target]);
   } finally {
     events.emit("closed");
     desktop.savedServers = [];

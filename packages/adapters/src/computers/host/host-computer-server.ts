@@ -28,7 +28,7 @@ export async function startHostComputerServer(options: {
       response.writeHead(401).end();
       return;
     }
-    if (!runner.isEnabled()) {
+    if (runner.isDisabled()) {
       response.writeHead(403).end();
       return;
     }

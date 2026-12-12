@@ -57,7 +57,7 @@ export function commitServerWindow(
   const setup = desktop.currentSetup;
   const duplicate = setup && windowForServer(setup.serverUrl);
   windows.set(win, setup);
-  win.on("focus", reconcile);
+  win.on("focus", () => reconcile());
   win.once("closed", () => {
     windows.delete(win);
     if (desktop.mainWindow === win) desktop.mainWindow = null;
@@ -79,9 +79,9 @@ export function commitServerWindow(
 }
 
 /** Keep global actions bound to the focused server, falling back to the last one used. */
-export function selectServerWindow() {
+export function selectServerWindow(owner?: BrowserWindow) {
   const live = [...windows.keys()].filter((win) => !win.isDestroyed());
-  const next = live.find((win) => win.isFocused()) ?? desktop.mainWindow ?? live.at(-1);
+  const next = owner ?? live.find((win) => win.isFocused()) ?? desktop.mainWindow ?? live.at(-1);
   if (!next || next === desktop.mainWindow || !windows.has(next)) return null;
   const url = appWindowTargets.get(next);
   if (!url) return null;

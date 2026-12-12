@@ -373,8 +373,7 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
   const switching = mode !== "launch";
   const managedLocal =
     desktop.currentSetup?.mode === "new" && targetUrl === desktop.localStack.webUrl();
-  if (!managedLocal && managedWindowOpen()) desktop.hostComputer?.pause();
-  else desktop.hostComputer?.activate(managedLocal);
+  // Only commitPendingAppSwitch transfers computer access after a successful open.
   const target = await resolveSessionForTarget(targetUrl);
   // A failed switch must leave telemetry with the window that remains selected.
   if (desktop.mainWindow === null) activateDesktopMonitoring(targetUrl, target.value);
@@ -459,10 +458,9 @@ function syncHostComputerAccess() {
   installApplicationMenu();
   refreshTray?.();
 }
-function reconcileServerWindows() {
-  if (desktop.quitting || isSetupSaveInProgress() || appOpener.busy() || desktop.setupWindow)
-    return;
-  const target = selectServerWindow();
+function reconcileServerWindows(owner?: BrowserWindow) {
+  if (desktop.quitting || isSetupSaveInProgress() || appOpener.busy()) return;
+  const target = selectServerWindow(owner);
   if (!target) return;
   void commitAppAppearance(target);
   activateDesktopMonitoring(target.url, target.webContents.session);
@@ -894,6 +892,7 @@ app.whenReady().then(async () => {
     userDataDir,
     appOpener,
     probeServer,
+    selectSetupOwner: reconcileServerWindows,
     syncHostComputerAccess,
     commitPendingAppSwitch,
     abandonPendingAppSwitch,

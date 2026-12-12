@@ -15,7 +15,11 @@ export function createWindowDevices(
       const win = desktop.mainWindow;
       if (!win || win.isDestroyed() || !origin) return undefined;
       const existing = connections.get(win);
-      if (existing) return existing;
+      if (existing) {
+        // Sign-in may have finished while another server was selected.
+        void bestEffort("pair this window after sign-in", existing.pair());
+        return existing;
+      }
       const setup = desktop.currentSetup;
       const session = win.webContents.session;
       const access = createUserDeviceAccess({

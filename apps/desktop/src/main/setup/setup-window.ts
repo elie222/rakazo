@@ -12,7 +12,11 @@ import type { LeftBehindStop } from "../this-computer/stop-local-stack.js";
 import type { createAppOpener } from "../windows/app-opener.js";
 import { markOnce, refreshAppWindowBackground, windowIcon } from "../windows/app-window.js";
 import { revealSecondInstanceWindow } from "../windows/second-instance.js";
-import { matchingServerWindow, windowForServer } from "../windows/server-windows.js";
+import {
+  hasOtherServerWindow,
+  matchingServerWindow,
+  windowForServer,
+} from "../windows/server-windows.js";
 import { setupWindowOptions } from "../windows/window-options.js";
 import {
   managedLocalOpenUrl,
@@ -20,7 +24,7 @@ import {
   RAKAZO_CLOUD_URL,
   serversAfterSwitch,
 } from "./setup-config.js";
-import { writeSetup } from "./setup-store.js";
+import { clearSetup, readSavedSetup, writeSetup } from "./setup-store.js";
 
 let setupSaveInProgress = false;
 let switchServer:
@@ -108,6 +112,8 @@ async function drainAll(stops: Set<Promise<unknown>>): Promise<void> {
   while (stops.size > 0) await Promise.all([...stops]);
 }
 
+const setupOwners = new WeakMap<BrowserWindow, BrowserWindow>();
+
 function createSetupWindow() {
   setSetupAppearance(true);
   const icon = windowIcon();
@@ -124,6 +130,7 @@ function createSetupWindow() {
     },
   });
   desktop.setupWindow = win;
+  if (desktop.mainWindow) setupOwners.set(win, desktop.mainWindow);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.once("closed", () => {
     if (desktop.setupWindow === win) {
@@ -138,7 +145,7 @@ function createSetupWindow() {
   markOnce("rk:main:setup-window-created");
   return win;
 }
-/** Hide the app while setup is open; do not clear the saved target until a new one opens. */
+/** Keep other server windows usable while setup is open. */
 export function showSetupWindow(error: string | null = null) {
   desktop.setupError = error;
   setSetupAppearance(true);
@@ -151,7 +158,12 @@ export function showSetupWindow(error: string | null = null) {
   } else {
     win = createSetupWindow();
   }
-  if (desktop.mainWindow !== null && !desktop.mainWindow.isDestroyed()) desktop.mainWindow.hide();
+  if (
+    desktop.mainWindow !== null &&
+    !desktop.mainWindow.isDestroyed() &&
+    !hasOtherServerWindow(desktop.mainWindow)
+  )
+    desktop.mainWindow.hide();
   win.show();
   win.focus();
   return win;
@@ -199,6 +211,7 @@ type SetupIpcDeps = {
     signal?: AbortSignal,
     headers?: Record<string, string>,
   ) => Promise<DesktopReachability>;
+  selectSetupOwner: (owner: BrowserWindow) => void;
   syncHostComputerAccess: () => void;
   commitPendingAppSwitch: (alongside: boolean) => void;
   abandonPendingAppSwitch: (
@@ -222,6 +235,7 @@ export function registerSetupIpc({
   userDataDir,
   appOpener,
   probeServer,
+  selectSetupOwner,
   syncHostComputerAccess,
   commitPendingAppSwitch,
   abandonPendingAppSwitch,
@@ -252,7 +266,7 @@ export function registerSetupIpc({
     return probeServer(url, undefined, parsedHeaders);
   });
 
-  const saveFromSetup = (payload: unknown, alongside = false) => {
+  const saveFromSetup = (payload: unknown, alongside = false, owner?: BrowserWindow | null) => {
     if (desktop.quitting || setupSaveInProgress || appOpener.busy())
       return Promise.resolve({ ok: false, error: t("A connection attempt is already running.") });
     const setup = parseSetupInput(payload);
@@ -270,14 +284,18 @@ export function registerSetupIpc({
       revealSecondInstanceWindow(existing);
       return Promise.resolve({ ok: true });
     }
-    const saving = saveSetup(setup, alongside);
+    // Editing setup belongs to the original window even after using another server.
+    if (owner && !owner.isDestroyed()) selectSetupOwner(owner);
+    const saving = saveSetup(setup, alongside || owner?.isDestroyed() === true);
     if (setup.mode === "existing") {
       trackLeftBehindWork(bestEffort("complete the server switch before quitting", saving));
     }
     return saving;
   };
   switchServer = saveFromSetup;
-  handleIpc("desktop.setup.save", (_event, payload) => saveFromSetup(payload));
+  handleIpc("desktop.setup.save", (_event, payload) =>
+    saveFromSetup(payload, false, desktop.setupWindow && setupOwners.get(desktop.setupWindow)),
+  );
 
   async function saveSetup(setup: DesktopSetup, alongside: boolean) {
     setupSaveInProgress = true;
@@ -307,11 +325,17 @@ export function registerSetupIpc({
       const background = existing && existing !== desktop.mainWindow;
       if (background && matchingServerWindow(openSetup)) {
         try {
+          // Focus changes do not change the startup server. Preserve the actual disk selection.
+          const saved = await readSavedSetup(userDataDir);
           await writeSetup(
             userDataDir,
             openSetup,
             serversAfterSwitch(previousSetup, desktop.savedServers, openSetup),
           );
+          if (existing.isDestroyed()) {
+            if (saved.setup) await writeSetup(userDataDir, saved.setup, saved.servers);
+            else await clearSetup(userDataDir);
+          }
         } catch {
           return {
             ok: false,

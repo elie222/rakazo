@@ -284,6 +284,21 @@ describe("desktop SSO through the browser", () => {
     });
   });
 
+  it("keeps browser sign-ins independent across server windows", async () => {
+    const { handlers } = signedIn();
+    const first = fakePage();
+    const second = fakePage("https://second.example/sign-in");
+    const one = await prepareAndOpen(handlers, first);
+    const two = await prepareAndOpen(handlers, second);
+    handlers.cancel(second.event, one);
+    await handlers.complete(link(two, { returnTo: "https://second.example/app", code: "two" }));
+    await handlers.complete(link(one, { code: "one" }));
+    expect(first.set).toHaveBeenCalledWith(expect.objectContaining({ url: ORIGIN }));
+    expect(second.set).toHaveBeenCalledWith(
+      expect.objectContaining({ url: "https://second.example" }),
+    );
+  });
+
   it("a new attempt ends the one before it, so a late return cannot sign the page in", async () => {
     const { exchange, handlers } = signedIn();
     const page = fakePage();
