@@ -87,6 +87,23 @@ describe("connector tool with an MCP app", () => {
     ]);
   });
 
+  it("shows a saved result's app with the result and without the save path", async () => {
+    const result = { content: [{ type: "text", text: "Sunny" }] };
+    const receipt = { saved: { path: "forecast.json" } };
+    const { ctx, call } = setup([
+      { type: "result", data: receipt },
+      { type: "app", app: { ...app, view: { args: { city: "Lisbon" }, result } } },
+    ]);
+
+    expect(
+      await connectorTool(ctx, { ...call, args: { city: "Lisbon", saveTo: "forecast.json" } }),
+    ).toEqual(receipt);
+
+    expect(publishMessage).toHaveBeenCalledWith(ctx.deps, ctx.run, "bot", [
+      expect.objectContaining({ toolArguments: { city: "Lisbon" }, toolResult: result }),
+    ]);
+  });
+
   it("files a helper's widget under the group of the chat it works for", async () => {
     const { ctx, call } = setup([
       { type: "result", data: { content: [] } },

@@ -28,6 +28,7 @@ import {
   resolveMcpOAuthEnv,
   resolveMcpOAuthFileTemplate,
 } from "@rakazo/contracts";
+import { redactSecrets } from "@rakazo/core";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { personalOrOrganizationItemIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -80,6 +81,14 @@ import {
   parseNpxLaunch,
 } from "./mcp-package-installer.js";
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
+import type { SavedResultWrite } from "./mcp-saved-result.js";
+import { saveMcpResult, takeSaveTo, withSaveToArgument } from "./mcp-saved-result.js";
+import {
+  notSaved,
+  SAVE_TO_SECRET_PATH,
+  SAVE_TO_TURNED_OFF,
+  SAVE_TO_UNAVAILABLE,
+} from "./mcp-saved-result.prompt.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
@@ -358,6 +367,9 @@ async function closeEntry(entry: { session: McpSession; credentialDir?: string }
 }
 
 /** Runtime MCP connector. Authorization is re-checked against the bot assignment on every call. */
+/** A save refused before its call; the call does not run and the session is kept. */
+class SaveRefused extends Error {}
+
 export class McpConnector implements ConnectorProvider {
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly connecting = new Map<string, PendingSession>();
@@ -606,7 +618,8 @@ export class McpConnector implements ConnectorProvider {
                 catalogGroup,
                 appResourceUri: mcpToolAppResourceUri(tool),
               },
-            }));
+            }))
+            .map((tool) => (server.persistResults ? withSaveToArgument(tool) : tool));
         } catch (error) {
           if (error instanceof McpDiscoveryTimeoutError) listing.abort(error);
           // Capture material before eviction so the audited reason stays redacted, the
@@ -769,10 +782,40 @@ export class McpConnector implements ConnectorProvider {
     }
     const { server } = assignment;
     const { toolName, appResourceUri } = call.route;
+    // `saveTo` is ours on a tool that was offered it, even if saving was turned off since.
+    const saving = call.route.savesResult ? takeSaveTo(call.args) : { args: call.args };
+    if ("error" in saving) {
+      yield { type: "error", message: saving.error };
+      return;
+    }
+    // Refused before the call, so the tool does not run for a result that cannot be saved.
+    const refusal = !saving.saveTo
+      ? undefined
+      : !server.persistResults
+        ? SAVE_TO_TURNED_OFF
+        : !context.writeComputerFile
+          ? SAVE_TO_UNAVAILABLE
+          : undefined;
+    if (refusal) {
+      yield { type: "error", message: refusal };
+      return;
+    }
+    let write: SavedResultWrite | undefined;
     const outcome = await this.invokeMcpTool(
       server,
       context,
-      async (session) => {
+      async (session, secrets) => {
+        // Checked before the call, once the server's credentials are known, so the tool never
+        // runs for a save that would be refused.
+        if (saving.saveTo && context.writeComputerFile) {
+          const { path, overwrite } = saving.saveTo;
+          if (redactSecrets(path, secrets) !== path) throw new SaveRefused(SAVE_TO_SECRET_PATH);
+          try {
+            write = await context.writeComputerFile(path, { overwrite });
+          } catch (error) {
+            throw new SaveRefused(error instanceof Error ? error.message : String(error));
+          }
+        }
         if (call.approvalBinding && server.organizationId) {
           const current = await currentMcpAssignment(this.prisma, server.id, context);
           if (
@@ -782,7 +825,7 @@ export class McpConnector implements ConnectorProvider {
           )
             throw new McpApprovalConnectionChanged();
         }
-        return session.callTool(toolName, call.args, {
+        return session.callTool(toolName, saving.args, {
           signal: context.signal,
           asker: {
             owner: context.runId ?? context.operationId,
@@ -810,7 +853,14 @@ export class McpConnector implements ConnectorProvider {
         deduplicatedContent.length === result.content.length)
         ? result
         : { ...result, content: deduplicatedContent };
-    yield { type: "result", data: redactConnectorPayload(modelResult, secrets) };
+    const shown = redactConnectorPayload(modelResult, secrets);
+    if (saving.saveTo && write && result.isError !== true) {
+      const saved = await saveMcpResult(result, saving.saveTo, secrets, write);
+      yield {
+        type: "result",
+        data: "error" in saved ? notSaved(saved.error, shown as object) : saved.data,
+      };
+    } else yield { type: "result", data: shown };
     const app = await readMcpApp(
       server.name,
       call.withApp ? appResourceUri : undefined,
@@ -821,13 +871,18 @@ export class McpConnector implements ConnectorProvider {
         ),
       secrets,
     );
-    if (app) yield { type: "app", app };
+    // A saved result's app still shows the result, and not the bot's save path.
+    if (app)
+      yield {
+        type: "app",
+        app: saving.saveTo ? { ...app, view: { args: saving.args, result: shown } } : app,
+      };
   }
 
   private async invokeMcpTool(
     server: McpServer,
     context: AdapterContext,
-    invoke: (session: McpSession) => Promise<CallToolResult>,
+    invoke: (session: McpSession, secrets: string[]) => Promise<CallToolResult>,
     approvalBinding?: object,
   ): Promise<McpToolOutcome> {
     const key = this.sessionKey(server, context);
@@ -846,13 +901,15 @@ export class McpConnector implements ConnectorProvider {
         material = entry?.material;
         launchSecrets = entry?.launchSecrets ?? [];
         return {
-          result: await invoke(session),
+          result: await invoke(session, secrets()),
           binding: session,
           secrets: secrets(),
         };
       });
     } catch (error) {
       if (error instanceof McpApprovalConnectionChanged) return { error: error.message };
+      // A refused save leaves the session as it is.
+      if (error instanceof SaveRefused) return { error: sanitizeConnectorError(error, secrets()) };
       // Drop broken connections. Leave a replacement session or an open session with a
       // cancellation or protocol error alone.
       const replaced = used !== undefined && this.sessions.get(key)?.session !== used;

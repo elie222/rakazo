@@ -58,6 +58,7 @@ export type McpServerDraft = {
   command: string;
   args: string;
   verbatimResults: boolean;
+  persistResults: boolean;
   envRows: EnvRow[];
 };
 
@@ -99,6 +100,7 @@ export function emptyMcpServerDraft(transport: McpTransport): McpServerDraft {
     command: "",
     args: "",
     verbatimResults: false,
+    persistResults: false,
     envRows: [emptyEnvRow()],
   };
 }
@@ -121,6 +123,7 @@ export function mcpServerDraftFor(
     endpoint: server.endpoint ?? "",
     command: server.command ?? "",
     verbatimResults: server.verbatimResults,
+    persistResults: server.persistResults,
     headerName: server.headerKeys[0] ?? "Authorization",
     oauthClientId: server.oauthClientId ?? "",
     oauthAuthorizationServer: server.oauthAuthorizationServer ?? "",
@@ -182,6 +185,7 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         }),
         enabled: true,
         verbatimResults: draft.verbatimResults,
+        persistResults: draft.persistResults,
       }
     : {
         slug,
@@ -193,6 +197,7 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         oauthClient: mcpOAuthClientInput(oauthEdit),
         enabled: true,
         verbatimResults: draft.verbatimResults,
+        persistResults: draft.persistResults,
       };
 }
 
@@ -505,6 +510,16 @@ export function McpServerForm({
               />
               <FieldLabel htmlFor="mcp-verbatim-results">
                 <Trans>Keep tool results whole</Trans>
+              </FieldLabel>
+            </Field>
+            <Field orientation="horizontal">
+              <Checkbox
+                id="mcp-persist-results"
+                checked={draft.persistResults}
+                onCheckedChange={(checked) => update({ persistResults: checked === true })}
+              />
+              <FieldLabel htmlFor="mcp-persist-results">
+                <Trans>Let bots save results to files</Trans>
               </FieldLabel>
             </Field>
           </div>

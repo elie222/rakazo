@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,6 +8,7 @@ import {
   ServerError,
   TooManyRequestsError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import type { AdapterContext, ConnectorEvent, ConnectorTool } from "@rakazo/adapter-kit";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
@@ -5258,4 +5260,241 @@ it("redacts a default client secret that is not part of the stored credential", 
   expect(reason).not.toContain("default-secret");
   expect(reason).toContain("[redacted]");
   await connector.close();
+});
+
+describe("MCP connector saved results", () => {
+  const SAVING_SERVER = { ...SERVER, persistResults: true };
+  const tools = [
+    {
+      name: "list_products",
+      inputSchema: { type: "object", properties: { cursor: { type: "string" } } },
+    },
+  ];
+
+  function connector(server: object, state: Parameters<typeof mcpFetch>[0]) {
+    vi.stubGlobal("fetch", mcpFetch(state));
+    const assignment = { ...ASSIGNMENT, server };
+    const prisma = {
+      mcpServer: NO_SHARED_SERVERS,
+      spacePolicy: { findUnique: async () => null },
+      botMcpServer: {
+        findMany: vi.fn(async () => [assignment]),
+        findFirst: vi.fn(async () => assignment),
+      },
+    };
+    return new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+  }
+
+  function context(writeComputerFile?: AdapterContext["writeComputerFile"]) {
+    return {
+      spaceId: "w1",
+      userId: "u1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+      writeComputerFile,
+    } as AdapterContext;
+  }
+
+  function writer(
+    writes: Array<{ path: string; text: string; overwrite?: boolean }>,
+  ): NonNullable<AdapterContext["writeComputerFile"]> {
+    return async (path, options) => async (text) => {
+      writes.push({ path, text, overwrite: options?.overwrite });
+      return {
+        path,
+        bytes: Buffer.byteLength(text),
+        sha256: createHash("sha256").update(text).digest("hex"),
+        text,
+      };
+    };
+  }
+
+  async function run(
+    mcp: McpConnector,
+    args: Record<string, unknown>,
+    ctx: AdapterContext,
+    tool?: ConnectorTool,
+  ) {
+    tool ??= (await mcp.discoverTools(ctx))[0];
+    const events: ConnectorEvent[] = [];
+    for await (const event of mcp.execute(
+      { tool: tool!.name, args, route: tool!.route, executionId: "exec-1" },
+      ctx,
+    ))
+      events.push(event);
+    return { tool: tool!, events };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("writes the whole result to a file and returns only a receipt", async () => {
+    const products = Array.from({ length: 6000 }, (_, id) => ({ id, title: "x".repeat(200) }));
+    const sent: unknown[] = [];
+    const mcp = connector(SAVING_SERVER, {
+      failNext: false,
+      initializations: 0,
+      tools,
+      toolResult: (_name, args) => {
+        sent.push(args);
+        return {
+          content: [{ type: "text", text: JSON.stringify({ products }) }],
+          structuredContent: { products },
+        };
+      },
+    });
+    const writes: Array<{ path: string; text: string; overwrite?: boolean }> = [];
+    const { tool, events } = await run(
+      mcp,
+      { cursor: "page-2", saveTo: "connector-results/demo/products-0002.json" },
+      context(writer(writes)),
+    );
+    expect((tool.inputSchema.properties as Record<string, unknown>).saveTo).toBeDefined();
+    expect(sent).toEqual([{ cursor: "page-2" }]);
+    const written = writes[0]!.text;
+    expect(Buffer.byteLength(written)).toBeGreaterThan(1_000_000);
+    expect(JSON.parse(written)).toEqual({ products });
+    expect(writes[0]!.overwrite).toBe(false);
+    expect(events).toHaveLength(1);
+    const receipt = (events[0] as { data: { saved: Record<string, unknown>; preview: string } })
+      .data;
+    expect(receipt.saved).toEqual({
+      path: "connector-results/demo/products-0002.json",
+      bytes: Buffer.byteLength(written),
+      sha256: createHash("sha256").update(written).digest("hex"),
+      format: "json",
+    });
+    expect(receipt.preview).toBe(written.slice(0, 2048));
+  });
+
+  it("returns a failed call as usual and saves nothing", async () => {
+    const write = vi.fn();
+    const mcp = connector(SAVING_SERVER, {
+      failNext: false,
+      initializations: 0,
+      tools,
+      callResult: { content: [{ type: "text", text: "rate limited" }], isError: true },
+    });
+    const { events } = await run(
+      mcp,
+      { saveTo: { path: "out.json" } },
+      context(async () => write),
+    );
+    expect(write).not.toHaveBeenCalled();
+    expect(events[0]).toMatchObject({ type: "result", data: { isError: true } });
+  });
+
+  it("refuses a save the server stopped allowing after its tools were listed", async () => {
+    const sent: unknown[] = [];
+    const state = {
+      failNext: false,
+      initializations: 0,
+      tools,
+      toolResult: (_name: string | undefined, args: unknown) => {
+        sent.push(args);
+        return { content: [{ type: "text", text: "ok" }] };
+      },
+    };
+    const ctx = context(vi.fn());
+    const { tool } = await run(connector(SAVING_SERVER, state), {}, ctx);
+    sent.length = 0;
+    const { events } = await run(
+      connector(SERVER, state),
+      { saveTo: "connector-results/demo/x.json" },
+      ctx,
+      tool,
+    );
+    expect(sent).toEqual([]);
+    expect(events).toEqual([
+      { type: "error", message: expect.stringContaining("turned off for this server") },
+    ]);
+  });
+
+  it("refuses a save it cannot make before the tool runs", async () => {
+    const sent: unknown[] = [];
+    const mcp = connector(SAVING_SERVER, {
+      failNext: false,
+      initializations: 0,
+      tools,
+      toolResult: (_name, args) => {
+        sent.push(args);
+        return { content: [{ type: "text", text: "ok" }] };
+      },
+    });
+    const ctx = context(async () => {
+      throw new Error("out.json already exists, or could not be checked.");
+    });
+    const { tool } = await run(mcp, {}, ctx);
+    sent.length = 0;
+    const { events } = await run(mcp, { saveTo: "out.json" }, ctx, tool);
+    expect(sent).toEqual([]);
+    expect(events).toEqual([
+      { type: "error", message: expect.stringContaining("out.json already exists") },
+    ]);
+  });
+
+  it("refuses a path that holds the server's credential before the tool runs", async () => {
+    const sent: unknown[] = [];
+    const server = { ...SAVING_SERVER, args: ["--api-key=fake-key-0123456789"] };
+    const mcp = connector(server, {
+      failNext: false,
+      initializations: 0,
+      tools,
+      toolResult: (_name, args) => {
+        sent.push(args);
+        return { content: [{ type: "text", text: "ok" }] };
+      },
+    });
+    const writes: Array<{ path: string; text: string }> = [];
+    const ctx = context(writer(writes));
+    const { tool } = await run(mcp, {}, ctx);
+    sent.length = 0;
+    const { events } = await run(mcp, { saveTo: "fake-key-0123456789.json" }, ctx, tool);
+    expect(sent).toEqual([]);
+    expect(events).toEqual([
+      { type: "error", message: expect.stringContaining("contains a secret") },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("fake-key-0123456789");
+  });
+
+  it("returns the result and says why when the call worked but the file was not saved", async () => {
+    const mcp = connector(SAVING_SERVER, { failNext: false, initializations: 0, tools });
+    const { events } = await run(
+      mcp,
+      { saveTo: "out.json" },
+      context(async () => async () => {
+        throw new Error("The computer stopped while writing out.json.");
+      }),
+    );
+    expect(events).toEqual([
+      {
+        type: "result",
+        data: {
+          content: [{ type: "text", text: "ok" }],
+          notSaved: expect.stringContaining("The call succeeded"),
+        },
+      },
+    ]);
+  });
+
+  it("leaves saveTo to the server when the server does not allow saving", async () => {
+    const sent: unknown[] = [];
+    const write = vi.fn();
+    const mcp = connector(SERVER, {
+      failNext: false,
+      initializations: 0,
+      tools,
+      toolResult: (_name, args) => {
+        sent.push(args);
+        return { content: [{ type: "text", text: "ok" }] };
+      },
+    });
+    const { tool } = await run(mcp, { saveTo: "out.json" }, context(write));
+    expect(tool.inputSchema.properties).not.toHaveProperty("saveTo");
+    expect(tool.route?.savesResult).toBeUndefined();
+    expect(sent).toEqual([{ saveTo: "out.json" }]);
+    expect(write).not.toHaveBeenCalled();
+  });
 });

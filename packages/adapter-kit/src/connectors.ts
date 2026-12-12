@@ -73,6 +73,8 @@ export interface ConnectorRoute {
   catalogGroup?: string;
   /** The `ui://` resource that shows this tool's result; see ConnectorApp. */
   appResourceUri?: string;
+  /** The call takes the reserved `saveTo` argument, which writes its result to a file. */
+  savesResult?: boolean;
 }
 
 export interface ConnectorCall {
@@ -98,6 +100,8 @@ export interface ConnectorApp {
   html: string;
   csp: { connectDomains?: string[]; resourceDomains?: string[] };
   prefersBorder?: boolean;
+  /** The arguments and result the app shows when the bot got something else: a saved result. */
+  view?: { args: Record<string, unknown>; result: unknown };
 }
 
 export type ConnectorEvent =

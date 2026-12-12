@@ -167,6 +167,7 @@ export type RemoteMcpServerEdit = {
   oauthScope: string;
   oauthParams: string;
   verbatimResults: boolean;
+  persistResults: boolean;
 };
 
 export function remoteMcpServerEdit(server: McpServer): RemoteMcpServerEdit {
@@ -182,6 +183,7 @@ export function remoteMcpServerEdit(server: McpServer): RemoteMcpServerEdit {
     oauthScope: "",
     oauthParams: "",
     verbatimResults: server.verbatimResults,
+    persistResults: server.persistResults,
   };
 }
 
@@ -191,7 +193,8 @@ export function mcpAdvancedInUse(server: McpServer): boolean {
     server.transport === "sse" ||
     server.headerKeys.length > 0 ||
     server.oauthClientId !== null ||
-    server.verbatimResults
+    server.verbatimResults ||
+    server.persistResults
   );
 }
 
@@ -205,7 +208,8 @@ export function remoteMcpServerChanged(server: McpServer, edit: RemoteMcpServerE
     Boolean(edit.headerValue.trim()) ||
     (stored !== undefined && mcpEditedHeaderName(edit.headerName, edit.headerValue) !== stored) ||
     remoteMcpOAuthClient(server, edit) !== undefined ||
-    edit.verbatimResults !== server.verbatimResults
+    edit.verbatimResults !== server.verbatimResults ||
+    edit.persistResults !== server.persistResults
   );
 }
 
@@ -221,6 +225,7 @@ export function remoteMcpServerUpdate(
     description: server.description,
     enabled: server.enabled,
     verbatimResults: edit.verbatimResults,
+    persistResults: edit.persistResults,
     transport: edit.transport,
     endpoint: edit.endpoint.trim(),
     headers: mcpServerHeaders({

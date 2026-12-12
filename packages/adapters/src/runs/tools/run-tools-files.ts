@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 import type { ComputerFile, MediaSourceImage } from "@rakazo/adapter-kit";
 import {
@@ -15,6 +16,7 @@ import {
 } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
+  ClientError,
   cloudAgentHttpsUrl,
   containsSecret,
   flatProductText,
@@ -40,6 +42,9 @@ import {
   resolveBotWorkspacePath,
   teamBotWorkspaceDirectory,
 } from "../../computers/screens/computer-support.js";
+import { redactJsonText } from "../../integrations/connector-safety.js";
+import { MAX_MCP_SAVED_RESULT_BYTES } from "../../mcp/mcp-saved-result.js";
+import { SAVE_TO_SECRET_PATH, saveToTooLarge } from "../../mcp/mcp-saved-result.prompt.js";
 import { MAX_INPUT_PIXELS } from "../../media/image-markup.js";
 import { GENERATED_IMAGE_MIME_TYPES } from "../../media/media-generation-provider.js";
 import {
@@ -75,7 +80,15 @@ import { textContentArg } from "../turn/tool-text.js";
 import { listStoppedRunFiles, readStoppedRunFile } from "./run-stopped-file.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { captureBotScreen, recordComputerAction } from "./run-tools-computer.js";
-import { attachFileNotFoundError, attachFileOutsideHomeError } from "./run-tools-files.prompt.js";
+import {
+  attachFileNotFoundError,
+  attachFileOutsideHomeError,
+  SAVE_FILE_NO_COMPUTER,
+  SAVE_FILE_WRITE_OFF,
+  saveFileMayExist,
+  saveFileNoExtension,
+  saveFileOutsideHome,
+} from "./run-tools-files.prompt.js";
 
 export type AttachmentBlock = Extract<MessageBlock, { kind: "image" | "file" }>;
 
@@ -652,6 +665,105 @@ export function connectorFileReader(ctx: RunContext, call: ToolCall) {
     const name = path.posix.basename(filePath.replace(/\\/g, "/")) || filePath;
     return { name, mimeType: inferAttachmentMimeType(name) ?? "application/octet-stream", content };
   };
+}
+
+/** A save the bot asked for that cannot be done as asked, so it can change the call. */
+export class ComputerFileRefusedError extends ClientError {
+  constructor(message: string) {
+    super("BAD_REQUEST", message);
+    this.name = "ComputerFileRefusedError";
+  }
+}
+
+/**
+ * Checks that a connector tool's text output may go to a new file on this bot's computer, as
+ * `write_file` would allow, and returns the write, which redacts the run's secrets as they are
+ * redacted from what the bot reads.
+ */
+export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
+  return async (filePath: string, options?: { overwrite?: boolean }) => {
+    const { deps, bot, context } = ctx;
+    if (ctx.computer.available === false) throw new ComputerFileRefusedError(SAVE_FILE_NO_COMPUTER);
+    // Saving is a file write, so a bot that may not write files may not save results either.
+    if (!ctx.tools.builtins.some((tool) => tool.name === "write_file")) {
+      throw new ComputerFileRefusedError(SAVE_FILE_WRITE_OFF);
+    }
+    const portable = filePath.trim().replace(/\\/g, "/");
+    // The path is shown in the run's activity and in the refusals below, so one that holds a
+    // secret is refused first.
+    if (redactSecrets(portable, ctx.secrets) !== portable) {
+      throw new ComputerFileRefusedError(SAVE_TO_SECRET_PATH);
+    }
+    if (!portable || outsideWorkspaceHome(portable) || portable.split("/").includes("..")) {
+      throw new ComputerFileRefusedError(saveFileOutsideHome(filePath));
+    }
+    if (!path.posix.extname(portable)) {
+      throw new ComputerFileRefusedError(saveFileNoExtension(filePath));
+    }
+    const resolved = resolveBotWorkspacePath(ctx.computer.mode, bot.id, portable);
+    const computer = await ctx.computer.get("tool", call.name);
+    if (!options?.overwrite && (await mayExist(ctx, computer, resolved))) {
+      throw new ComputerFileRefusedError(saveFileMayExist(filePath));
+    }
+    return async (text: string, secrets: string[] = []) => {
+      // In one pass, so a credential that overlaps a run secret cannot cut it and leave part of it.
+      const written = redactJsonText(text, [...ctx.secrets, ...secrets]);
+      const content = new TextEncoder().encode(written);
+      // Redaction can lengthen the text, so the limit holds for what is written.
+      if (content.byteLength > MAX_MCP_SAVED_RESULT_BYTES) {
+        throw new ComputerFileRefusedError(
+          saveToTooLarge(content.byteLength, MAX_MCP_SAVED_RESULT_BYTES),
+        );
+      }
+      // Checked again, since the call may have taken long enough for a file to appear there.
+      if (!options?.overwrite && (await mayExist(ctx, computer, resolved))) {
+        throw new ComputerFileRefusedError(saveFileMayExist(filePath));
+      }
+      ctx.computer.checkpoint.markDirty();
+      try {
+        await deps.sandbox.writeFile(computer, { path: resolved, content }, context);
+      } catch (error) {
+        await recordComputerAction(ctx, call, "write_file", portable, {
+          error: error instanceof Error ? error.message : "could not write file",
+        });
+        throw error;
+      }
+      await recordComputerAction(ctx, call, "write_file", portable, { bytes: content.byteLength });
+      return {
+        path: portable,
+        bytes: content.byteLength,
+        sha256: createHash("sha256").update(content).digest("hex"),
+        text: written,
+      };
+    };
+  };
+}
+
+/**
+ * Whether a file may be at `resolved`. Listing a folder that does not exist yet fails, so a failed
+ * listing moves up to the nearest folder that lists: the file is absent only when that folder
+ * lacks the next step of the path. A computer that cannot list anything counts as "may exist".
+ */
+async function mayExist(
+  ctx: RunContext,
+  computer: Awaited<ReturnType<RunContext["computer"]["get"]>>,
+  resolved: string,
+): Promise<boolean> {
+  let child = resolved;
+  while (true) {
+    const parent = path.posix.dirname(child);
+    const directory = parent === "." || parent === "/" ? "" : parent;
+    try {
+      const entries = await ctx.deps.sandbox.listFiles(computer, directory, ctx.context);
+      // Case is ignored, as a Windows computer's files ignore it.
+      const name = path.posix.basename(child).toLowerCase();
+      return entries.some((entry) => path.posix.basename(entry.path).toLowerCase() === name);
+    } catch {
+      // This folder may not exist yet; its parent's listing says whether it does.
+      if (!directory) return true;
+      child = parent;
+    }
+  }
 }
 
 /**

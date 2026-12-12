@@ -192,6 +192,7 @@ const remote = {
   health: { status: "ok", message: null, toolCount: 3, checkedAt: null },
   enabled: true,
   verbatimResults: false,
+  persistResults: false,
   revision: 1,
   allBots: true,
   createdAt: "2026-11-01T00:00:00.000Z",
@@ -304,6 +305,7 @@ it("saves a new name and token while keeping the stored header", async () => {
           description: "",
           enabled: true,
           verbatimResults: false,
+          persistResults: false,
           transport: "streamable_http",
           endpoint: "https://tracker.example.test/mcp",
           headers: { "x-api-key": "" },
@@ -480,6 +482,7 @@ it("saves the transport, an OAuth client and whole tool results", async () => {
       transport: "sse",
       headers: { "x-api-key": "" },
       verbatimResults: true,
+      persistResults: false,
       oauthClient: { clientId: "client-placeholder", scope: "openid email" },
     }),
   ]);

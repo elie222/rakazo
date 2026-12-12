@@ -26,34 +26,6 @@ export function staleAccountIds(error: unknown): Set<string> {
   return new Set(typeof message === "string" ? (message.match(/\bca_[A-Za-z0-9_-]+/g) ?? []) : []);
 }
 
-export function collectLogIds(value: unknown): string[] {
-  const ids: string[] = [];
-  const seen = new Set<string>();
-  const walk = (node: unknown) => {
-    if (!node || typeof node !== "object") return;
-    if (Array.isArray(node)) {
-      for (const item of node) walk(item);
-      return;
-    }
-    const record = node as Record<string, unknown>;
-    for (const [key, nested] of Object.entries(record)) {
-      if (
-        (key === "logId" || key === "log_id") &&
-        typeof nested === "string" &&
-        nested &&
-        !seen.has(nested)
-      ) {
-        seen.add(nested);
-        ids.push(nested);
-      } else {
-        walk(nested);
-      }
-    }
-  };
-  walk(value);
-  return ids;
-}
-
 export function isNoAuthToolkitError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return (
@@ -210,3 +182,5 @@ function redactSecretLiterals(value: string): string {
     .replace(/sk-or-v1-[A-Za-z0-9]+/g, "[redacted]")
     .replace(/Bearer\s+\S+/gi, "Bearer [redacted]");
 }
+
+export { collectLogIds } from "../../../integrations/connector-log-ids.js";

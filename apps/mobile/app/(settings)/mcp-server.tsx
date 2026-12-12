@@ -103,6 +103,7 @@ function McpServerScreen({ id }: { id: string }) {
     oauthScope: "",
     oauthParams: "",
     verbatimResults: false,
+    persistResults: false,
     ...saved,
     access: savedAccess,
     ...edits,
@@ -410,6 +411,13 @@ function McpServerScreen({ id }: { id: string }) {
                   disabled={busy}
                   value={draft.verbatimResults}
                   onChange={(verbatimResults) => edit({ verbatimResults })}
+                />
+                <SettingsSwitch
+                  key="persist"
+                  label={t`Let bots save results to files`}
+                  disabled={busy}
+                  value={draft.persistResults}
+                  onChange={(persistResults) => edit({ persistResults })}
                 />
               </SettingsGroup>
             </>

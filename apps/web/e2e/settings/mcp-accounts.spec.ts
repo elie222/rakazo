@@ -32,6 +32,7 @@ function gmail(
     accountOfId,
     enabled: true,
     verbatimResults: false,
+    persistResults: false,
     revision: 1,
     health: { status: "ok", message: null, toolCount: 12, checkedAt: "2026-11-01T00:00:00.000Z" },
     createdAt: "2026-11-01T00:00:00.000Z",
