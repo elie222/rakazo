@@ -46,6 +46,26 @@ describe("bindSkillManageRequest", () => {
     });
   });
 
+  it("lets a later operation name a new skill in an equivalent spelling", async () => {
+    const empty = { agentSkill: { findFirst: async () => null, findMany: async () => [] } };
+    const request = {
+      name: "skill_manage",
+      args: {
+        operations: [
+          { action: "create", name: "Caf\u00e9", content: "x" },
+          {
+            action: "write_file",
+            name: "Cafe\u0301",
+            file_path: "references/a.md",
+            file_content: "y",
+          },
+        ],
+      } as Record<string, unknown>,
+    };
+
+    expect(await bindSkillManageRequest(empty as never, owner, request)).toBeUndefined();
+  });
+
   it("refuses a skill name its stored row would not match", async () => {
     const request = {
       name: "skill_manage",

@@ -2,7 +2,12 @@ import type { Prisma } from "@rakazo/db";
 import { skillBatchFitsOnCard } from "../approvals/approval-ask.js";
 import { refusal } from "../runs/turn/tool-refusal.js";
 import type { SkillOwner } from "./skill-tools.js";
-import { findOwnedSkillRow, MAX_SKILL_OPERATIONS, parseSkillOperation } from "./skill-tools.js";
+import {
+  findOwnedSkillRow,
+  MAX_SKILL_OPERATIONS,
+  parseSkillOperation,
+  skillNameInNfc,
+} from "./skill-tools.js";
 
 /**
  * Binds each operation to the skill it names now, so an approval answered after a rename or a
@@ -22,7 +27,8 @@ async function bindSkillManageOperations(
   if (!skillBatchFitsOnCard(operations, secrets))
     return { error: "These operations name more than one approval can show; split them." };
   const bound: unknown[] = [];
-  // A later operation may add files to a skill this batch creates, which has no id yet.
+  // A later operation may add files to a skill this batch creates, which has no id yet. Names
+  // compare as the save's lookup does, so an equivalent spelling finds the new skill too.
   const created = new Set<string>();
   for (const [index, raw] of operations.entries()) {
     // An operation the save would refuse never reaches an approval card.
@@ -31,11 +37,11 @@ async function bindSkillManageOperations(
     const record = raw as Record<string, unknown>;
     const name = typeof record.name === "string" ? record.name.trim() : "";
     if (record.action === "create") {
-      if (name) created.add(name.toLowerCase());
+      if (name) created.add(skillNameInNfc(name));
       bound.push(raw);
       continue;
     }
-    if (!name || created.has(name.toLowerCase())) {
+    if (!name || created.has(skillNameInNfc(name))) {
       bound.push(raw);
       continue;
     }

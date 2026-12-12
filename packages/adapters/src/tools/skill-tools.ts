@@ -235,7 +235,7 @@ function matchSkill<T extends SkillKey>(skills: readonly T[], input: SkillLookup
   return normalizedMatch;
 }
 
-function skillNameInNfc(name: string): string {
+export function skillNameInNfc(name: string): string {
   return name.trim().normalize("NFC").toLowerCase().normalize("NFC");
 }
 

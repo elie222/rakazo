@@ -621,7 +621,8 @@ function redactWritten(value: unknown, secrets: string[]): string {
 /** A skill batch whose action lines all fit on one card, so the owner sees every target. */
 export function skillBatchFitsOnCard(operations: unknown[], secrets: string[]): boolean {
   return (
-    skillManageCardLines(operations, secrets).actions.join("\n").length <= SKILL_ACTIONS_CARD_CHARS
+    skillManageCardLines(operations, secrets, false).actions.join("\n").length <=
+    SKILL_ACTIONS_CARD_CHARS
   );
 }
 
@@ -638,6 +639,7 @@ function spellOut(text: string, pattern: RegExp): string {
 function skillManageCardLines(
   operations: unknown[],
   secrets: string[],
+  withPreviews = true,
 ): { actions: string[]; previews: string[] } {
   const actions: string[] = [];
   const previews: string[] = [];
@@ -696,6 +698,7 @@ function skillManageCardLines(
               ? " (blank content)"
               : renames;
     actions.push(`${readableToolName(action)} ${target}${scope}`.replace(/[\r\n]+/g, " "));
+    if (!withPreviews) continue;
     // Only the fields this action saves; the save ignores the rest.
     const content =
       action === "write_file" ? op.file_content : action !== "remove_file" ? op.content : undefined;
