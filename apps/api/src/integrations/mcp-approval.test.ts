@@ -18,6 +18,7 @@ type MessageQuery = {
 
 function fixture(blocks: unknown[]) {
   const tx = {
+    $queryRaw: vi.fn(),
     run: { findMany: vi.fn(async (): Promise<{ id: string; threadId: string }[]> => []) },
     message: {
       findMany: vi.fn(
@@ -25,7 +26,7 @@ function fixture(blocks: unknown[]) {
           { id: "card-message", threadId: "group-thread", botId: "bot", blocks },
         ],
       ),
-      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      update: vi.fn(),
     },
   };
   const deps = {
@@ -62,7 +63,7 @@ describe("resolveMcpApprovalCards", () => {
       status: "connected",
       threadId: "group-thread",
     });
-    expect(tx.message.updateMany).toHaveBeenCalledWith({
+    expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: {
         blocks: [
@@ -106,7 +107,7 @@ describe("resolveMcpApprovalCards", () => {
         },
       }),
     );
-    expect(tx.message.updateMany).toHaveBeenCalledWith({
+    expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: { blocks: [{ ...blocks[0], status: "dismissed" }] },
     });
@@ -135,7 +136,7 @@ describe("resolveMcpApprovalCards", () => {
       select: { id: true, botId: true },
     });
     expect(deps.prisma.bot.findFirst).toHaveBeenCalled();
-    expect(tx.message.updateMany).toHaveBeenCalledWith({
+    expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: { blocks: [{ ...blocks[0], status: "connected" }] },
     });
@@ -149,7 +150,7 @@ describe("resolveMcpApprovalCards", () => {
       serverId: "srv-a",
       status: "connected",
     });
-    expect(tx.message.updateMany).not.toHaveBeenCalled();
+    expect(tx.message.update).not.toHaveBeenCalled();
   });
 
   it("writes the assignment in the same transaction when a card connects", async () => {
@@ -165,7 +166,7 @@ describe("resolveMcpApprovalCards", () => {
       ),
     ).resolves.toBe("saved");
     expect(effect).toHaveBeenCalledWith(tx, { assign: true, resolved: true });
-    expect(tx.message.updateMany).toHaveBeenCalledWith({
+    expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: { blocks: [{ ...blocks[0], status: "connected" }] },
     });
@@ -182,7 +183,7 @@ describe("resolveMcpApprovalCards", () => {
       effect,
     );
     expect(effect).toHaveBeenCalledWith(tx, { assign: false, resolved: false });
-    expect(tx.message.updateMany).not.toHaveBeenCalled();
+    expect(tx.message.update).not.toHaveBeenCalled();
   });
 
   it("refuses a dismissal without a thread when only another member has an open card", async () => {
@@ -199,7 +200,7 @@ describe("resolveMcpApprovalCards", () => {
         status: "dismissed",
       }),
     ).rejects.toThrow("Only the person who asked can answer this card.");
-    expect(tx.message.updateMany).not.toHaveBeenCalled();
+    expect(tx.message.update).not.toHaveBeenCalled();
   });
 
   it("refuses a legacy approval when a teammate's card message lost a block", async () => {
@@ -239,7 +240,7 @@ describe("resolveMcpApprovalCards", () => {
       ),
     ).resolves.toBe("saved");
     expect(effect).toHaveBeenCalledWith(tx, { assign: true, resolved: true });
-    expect(tx.message.updateMany).toHaveBeenCalledWith({
+    expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: { blocks: [{ ...blocks[0], status: "connected" }] },
     });
@@ -269,7 +270,7 @@ describe("resolveMcpApprovalCards", () => {
       select: { id: true, botId: true },
       orderBy: { id: "asc" },
     });
-    expect(tx.message.updateMany).toHaveBeenCalledWith({
+    expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: {
         blocks: [{ ...blocks[0], status: "pending" }, blocks[1], blocks[2]],
@@ -305,9 +306,9 @@ describe("resolveMcpApprovalCards", () => {
       serverId: "srv-a",
       status: "pending",
     });
-    expect(tx.message.findMany).toHaveBeenCalledTimes(2);
+    expect(tx.message.findMany).toHaveBeenCalledTimes(4);
     expect(tx.run.findMany).toHaveBeenCalledTimes(2);
-    expect(tx.message.updateMany.mock.calls.map(([query]) => query.where.id)).toEqual([
+    expect(tx.message.update.mock.calls.map(([query]) => query.where.id)).toEqual([
       "new",
       "old",
       "second",
@@ -337,7 +338,7 @@ describe("resolveMcpApprovalCards", () => {
     });
     expect(tx.message.findMany).toHaveBeenCalledTimes(2);
     expect(tx.run.findMany).not.toHaveBeenCalled();
-    expect(tx.message.updateMany).not.toHaveBeenCalled();
+    expect(tx.message.update).not.toHaveBeenCalled();
   });
 
   it("does not reset another bot's card in a shared group", async () => {
@@ -351,7 +352,7 @@ describe("resolveMcpApprovalCards", () => {
       serverId: "srv-a",
       status: "pending",
     });
-    expect(tx.message.updateMany).not.toHaveBeenCalled();
+    expect(tx.message.update).not.toHaveBeenCalled();
   });
 
   it("does not repaint another bot's direct chat when the bot has left", async () => {
@@ -365,7 +366,7 @@ describe("resolveMcpApprovalCards", () => {
       status: "dismissed",
       threadId: "other-thread",
     });
-    expect(tx.message.updateMany).not.toHaveBeenCalled();
+    expect(tx.message.update).not.toHaveBeenCalled();
   });
 
   it("leaves a card for another member's server to that member", async () => {
@@ -383,7 +384,7 @@ describe("resolveMcpApprovalCards", () => {
       select: { id: true },
     });
     expect(deps.prisma.thread.findMany).not.toHaveBeenCalled();
-    expect(tx.message.updateMany).not.toHaveBeenCalled();
+    expect(tx.message.update).not.toHaveBeenCalled();
   });
 });
 

@@ -45,7 +45,7 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
 
   beforeAll(() =>
     runAsSystem("mcp approval fixture", async () => {
-      db = createDb(process.env.DATABASE_URL!);
+      db = createDb(process.env.DATABASE_URL!, { encryptContent: true });
       prisma = db.prisma;
       await prisma.organization.create({
         data: { id: organizationId, name: "Team", slug: organizationId, createdAt: new Date() },
@@ -177,22 +177,13 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     const first = `0-${botId}`;
     await runAsSystem("mcp approval fixture", async () => {
       await prisma.thread.create({ data: { id: first, botId, spaceId, userId: askerId } });
-      await prisma.message.createMany({
-        data: Array.from({ length: 100 }, (_, seq) => ({
-          threadId: first,
-          seq,
-          role: "bot",
-          runId: seq === 0 ? null : cardRunId,
-          blocks: [
-            {
-              kind: "mcp_approval",
-              name: "Tracker",
-              serverId: seq === 0 ? serverId : "other",
-              status: "pending",
-            },
-          ],
-        })),
-      });
+      // Legacy plaintext with no cached encryption context.
+      await prisma.$executeRaw`INSERT INTO messages (id, "threadId", seq, role, blocks, "runId")
+        SELECT ${first} || i::text, ${first}, i, 'bot',
+          jsonb_build_array(jsonb_build_object('kind', 'mcp_approval', 'name', 'Tracker',
+            'serverId', CASE WHEN i = 0 THEN ${serverId}::text ELSE 'other' END, 'status', 'pending')),
+          CASE WHEN i = 0 THEN NULL ELSE ${cardRunId}::text END
+        FROM generate_series(0, 99) AS i`;
     });
     let pages = 0;
     let ownerReads = 0;
@@ -201,7 +192,7 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
         message: {
           async findMany({ args, query }) {
             const rows = await query(args);
-            if (++pages === 1) {
+            if (args.take && ++pages === 1) {
               await runAsSystem("history retention", () =>
                 prisma.message.deleteMany({ where: { threadId: first } }),
               );
@@ -238,6 +229,49 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     expect(await statuses([cardId])).toEqual(["dismissed"]);
     expect(pages).toBe(2);
     expect(ownerReads).toBe(1);
+  });
+
+  it("preserves a dismissal committed after assignment removal read the card", async () => {
+    const { botId, serverId, cardId } = await reconnectCard();
+    const connected = { kind: "mcp_approval", name: "Tracker", serverId, status: "connected" };
+    const other = { kind: "mcp_approval", name: "Other", serverId: "other" };
+    const setCards = (status: string) =>
+      runAsSystem("mcp approval fixture", () =>
+        prisma.message.update({
+          where: { id: cardId },
+          data: { blocks: [connected, { ...other, status }] },
+        }),
+      );
+    await setCards("pending");
+    const concurrent = prisma.$extends({
+      query: {
+        message: {
+          async findMany({ args, query }) {
+            const rows = await query(args);
+            if (args.take) await setCards("dismissed");
+            return rows;
+          },
+        },
+      },
+    }) as PrismaClient;
+    const actor = member(askerId);
+    await runAsTenant(actor, () =>
+      concurrent.$transaction((tx) =>
+        revertConnectedMcpApprovals(
+          { prisma, events: createThreadEvents(prisma) },
+          actor,
+          { botId, serverId, status: "pending" },
+          tx,
+        ),
+      ),
+    );
+    const stored = await runAsSystem("mcp approval fixture", () =>
+      prisma.message.findUniqueOrThrow({ where: { id: cardId }, select: { blocks: true } }),
+    );
+    expect(stored.blocks).toEqual([
+      { ...connected, status: "pending" },
+      { ...other, status: "dismissed" },
+    ]);
   });
 
   it("refuses a legacy decision on another member's card after a full page of newer approval cards", async () => {

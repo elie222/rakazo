@@ -129,6 +129,18 @@ async function threadsForBot(
 const APPROVAL_THREAD_BATCH_SIZE = 100;
 const APPROVAL_MESSAGE_PAGE_SIZE = 100;
 
+const approvalRead = {
+  select: {
+    id: true,
+    threadId: true,
+    createdAt: true,
+    botId: true,
+    runId: true,
+    blocks: true,
+  },
+  orderBy: [{ threadId: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+} satisfies Prisma.MessageFindManyArgs;
+
 async function* approvalMessages(
   tx: Prisma.TransactionClient,
   threads: ApprovalThread[],
@@ -147,15 +159,7 @@ async function* approvalMessages(
           blocks: { array_contains: [{ kind: "mcp_approval" }] },
           ...after,
         },
-        select: {
-          id: true,
-          threadId: true,
-          createdAt: true,
-          botId: true,
-          runId: true,
-          blocks: true,
-        },
-        orderBy: [{ threadId: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+        ...approvalRead,
         take: APPROVAL_MESSAGE_PAGE_SIZE + 1,
       });
       after = undefined;
@@ -171,25 +175,35 @@ async function* approvalMessages(
           ],
         };
       }
-      const candidates = messages.flatMap((message) => {
-        if (message.botId && message.botId !== input.botId) return [];
+      const candidates = messages.filter((message) => {
+        if (message.botId && message.botId !== input.botId) return false;
+        const { blocks, intact } = readMessageBlocks(message);
+        return !intact || blocks.some((block) => isApproval(block, input.serverId));
+      });
+      if (!candidates.length) continue;
+
+      // Retention locks threads first. Reread under lock so a concurrent decision on
+      // another card in the same message survives, and a pruned row never reaches encryption.
+      const chats = [...new Set(candidates.map((message) => message.threadId))];
+      const ids = candidates.map((message) => message.id);
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ANY(${chats}::text[]) ORDER BY id FOR NO KEY UPDATE`;
+      await tx.$queryRaw`SELECT id FROM messages WHERE id = ANY(${ids}::text[])
+        AND "threadId" = ANY(${chats}::text[]) ORDER BY id FOR UPDATE`;
+      const current = await tx.message.findMany({
+        where: { threadId: { in: chats }, id: { in: ids } },
+        ...approvalRead,
+      });
+      const runs = await otherMembersRunsInThreads(tx, chats, userId, current);
+      const otherRunThreads = new Map(runs.map((run) => [run.id, run.threadId]));
+      for (const message of current) {
+        if (message.botId && message.botId !== input.botId) continue;
         const { blocks, intact } = readMessageBlocks(message);
         const matching = blocks.filter((block): block is ApprovalBlock =>
           isApproval(block, input.serverId),
         );
-        return intact && !matching.length ? [] : [{ message, matching, intact }];
-      });
-      const runs = await otherMembersRunsInThreads(
-        tx,
-        threadIds,
-        userId,
-        candidates.map(({ message }) => message),
-      );
-      const otherRunThreads = new Map(runs.map((run) => [run.id, run.threadId]));
-      for (const candidate of candidates) {
-        const { threadId, runId } = candidate.message;
+        const { threadId, runId } = message;
         const otherMember = runId && otherRunThreads.get(runId) === threadId;
-        yield { ...candidate, thread: byId.get(threadId)!, otherMember };
+        yield { message, matching, intact, thread: byId.get(threadId)!, otherMember };
       }
     } while (after);
   }
@@ -234,12 +248,10 @@ async function rewriteCards(
         : block,
     );
     if (!next) continue;
-    // Retention can remove a selected card before the assignment transaction reaches it.
-    const { count } = await tx.message.updateMany({
+    await tx.message.update({
       where: { id: message.id },
       data: { blocks: next.stored },
     });
-    if (!count) continue;
     flipped += 1;
     const eventBotId = message.botId ?? thread.botId ?? input.botId;
     if (!eventBotId) continue;
