@@ -24,13 +24,13 @@ import {
   ownerCliHome,
   ownerCliProfileRoot,
   ownerProfileDirectory,
+  removeOwnerCliAccounts,
   removeProfileDirectory,
 } from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, personalCliAccessCheck } from "./personal-access.js";
 
 export { inboundModelRefusal } from "./agent-clis.js";
-export { ownerCliProfileRoot, removeOwnerCliAccounts } from "./owner-cli-profile.js";
-export { hasOwnerCliProfiles };
+export { hasOwnerCliProfiles, ownerCliProfileRoot, removeOwnerCliAccounts };
 
 type PersonalCliConnectionInfo = {
   descriptor: AcpAgentDescriptor;
@@ -73,13 +73,23 @@ export function ownerCliCleanupJob(provider: string, userId: string, profileId: 
   };
 }
 
+export function ownerCliAccountCleanupJob(userId: string) {
+  return {
+    name: "cli.profile.cleanup" as const,
+    payload: { deletedUserId: userId },
+    replaceKey: `cli.owner.cleanup:${userId}`,
+    availableAt: new Date(Date.now() + 60_000),
+  };
+}
+
 export async function finishOwnerCliCleanup(
   jobs: JobPublisher,
-  job: ReturnType<typeof ownerCliCleanupJob>,
+  job: ReturnType<typeof ownerCliCleanupJob | typeof ownerCliAccountCleanupJob>,
 ) {
-  const { provider, userId, profileId } = job.payload;
+  const { payload } = job;
   try {
-    await removeOwnerCliProfile(provider, userId, profileId);
+    if ("deletedUserId" in payload) await removeOwnerCliAccounts(payload.deletedUserId);
+    else await removeOwnerCliProfile(payload.provider, payload.userId, payload.profileId);
     await jobs.cancel(job.replaceKey);
   } catch {
     // Keep the durable backup if either the volume or the queue is unavailable.

@@ -2,6 +2,7 @@ import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { currentDbContext, routineActorVisibleWhere, runAsSystem } from "@rakazo/db";
+import { USER_CLOUD_AGENT_KEY_PREFIX } from "../cloud-agents/cloud-agent-factory.js";
 import { routineTestRunNonce, scheduledRunNonce } from "../routines/routine-coalescing.js";
 import {
   isDelegatedRun,
@@ -9,6 +10,42 @@ import {
   retiredByTypedAnswer,
 } from "../runs/lifecycle/run-origin.js";
 import { ownerAssignedTicket } from "../tasks/ticket-wake.js";
+
+/** Only a deployment connection accepts replies from another bot. The poller
+ * records the exact reply run on each wake, even if a newer reply follows. */
+async function crossBotCloudReply(
+  prisma: PrismaClient,
+  wake: {
+    clientNonce: string | null;
+    userId: string;
+    spaceId: string;
+    botId: string;
+    threadId: string;
+  },
+) {
+  const match = /^cloud-agent-wake-run:([^:]+):([1-9]\d*)$/.exec(wake.clientNonce ?? "");
+  if (!match) return false;
+  const agent = await prisma.cloudAgent.findUnique({
+    where: { id: match[1]! },
+    select: {
+      providerKey: true,
+      userId: true,
+      spaceId: true,
+      botId: true,
+      threadId: true,
+      wakeGeneration: true,
+    },
+  });
+  return (
+    agent &&
+    agent.userId === wake.userId &&
+    agent.spaceId === wake.spaceId &&
+    agent.botId === wake.botId &&
+    agent.threadId === wake.threadId &&
+    agent.wakeGeneration >= Number(match[2]) &&
+    !agent.providerKey.startsWith(USER_CLOUD_AGENT_KEY_PREFIX)
+  );
+}
 
 /** A shared bot's model preference alone never authorizes spending someone's personal plan. */
 export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest, ownerId: string) {
@@ -147,19 +184,26 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
         : null;
       const botId = spawn ? parent?.parentBotId : origin.botId;
       if (!botId) return false;
+      const wake = origin;
+      const cloud = wake.trigger === "cloud_agent";
       origin = await prisma.run.findFirst({
         where: {
           userId: ownerId,
           space,
-          botId,
+          ...(!cloud ? { botId } : {}),
           id: origin.delegatedFromRunId,
           spaceId: origin.spaceId,
-          // The cloud agent poller binds each follow-up to its exact reply run.
-          // That member can reply from a different chat with the same bot.
-          ...(spawn || origin.trigger === "cloud_agent" ? {} : { threadId: origin.threadId }),
+          ...(spawn || cloud ? {} : { threadId: origin.threadId }),
         },
         select,
       });
+      if (
+        cloud &&
+        origin &&
+        origin.botId !== wake.botId &&
+        !(await crossBotCloudReply(prisma, wake))
+      )
+        return false;
       if (origin?.status === "cancelled" && !(await retiredByTypedAnswer(prisma, origin)))
         return false;
     } else break;

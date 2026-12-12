@@ -166,7 +166,7 @@ test "disconnecting a provider asks first and says what it takes with it" on web
   expect tree missing "connection-k1"
 
 test "a subscription signs in with the code its page shows" on web, macos
-  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "providerName": "Acme", "id": "acme-swift", "label": "Swift"}, {"provider": "orbit", "providerName": "Orbit", "id": "orbit-one", "label": "One", "auth": "oauth", "signIn": "auth-url", "oauthLabel": "Sign in with Orbit"}]}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "providerName": "Acme", "id": "acme-swift", "label": "Swift"}, {"provider": "orbit", "providerName": "Orbit", "id": "orbit-one", "label": "One", "auth": "oauth", "cliRuntime": true, "signIn": "auth-url", "oauthLabel": "Sign in with Orbit"}]}
   answer fetch "https://rakazo.test/rpc/models/forRole" with 200 {"json": [{"provider": "acme", "providerName": "Acme", "id": "acme-swift", "label": "Swift"}]}
   answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": "acme-swift", "hasKey": true}]}
   answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json": {"primary": {"provider": "acme", "modelId": "acme-swift", "credentialId": "k1"}, "backups": []}}

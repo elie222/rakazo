@@ -263,6 +263,62 @@ it("rechecks the routine and its owner, and rejects delegation without an origin
   expect(await ownerCliRun(db, request, run.userId)).toBe(false);
 });
 
+it("allows a cross-bot cloud reply only on the member's recorded operator connection", async () => {
+  const wake = {
+    ...run,
+    threadId: request.threadId,
+    trigger: "cloud_agent",
+    delegatedFromRunId: "reply",
+    clientNonce: "cloud-agent-wake-run:agent:1",
+  };
+  const reply = { ...run, id: "reply", botId: "another", threadId: "other" };
+  const agent = {
+    id: "agent",
+    providerKey: "deployment",
+    botId: run.botId,
+    threadId: request.threadId,
+    userId: run.userId,
+    spaceId: run.spaceId,
+    wakeGeneration: 1,
+  };
+  const db = {
+    run: {
+      findFirst: async ({
+        where,
+      }: {
+        where: { id: string; botId?: string; threadId?: string; userId: string; spaceId?: string };
+      }) =>
+        [wake, reply].find(
+          (row) =>
+            row.id === where.id &&
+            row.userId === where.userId &&
+            (!where.spaceId || row.spaceId === where.spaceId) &&
+            (!where.botId || row.botId === where.botId) &&
+            (!where.threadId || row.threadId === where.threadId),
+        ) ?? null,
+    },
+    cloudAgent: { findUnique: async () => agent },
+  } as unknown as PrismaClient;
+  expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  agent.providerKey = "mcp:fixture";
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  agent.providerKey = "deployment";
+  for (const field of ["spaceId", "botId", "userId", "threadId"] as const) {
+    const value = agent[field];
+    agent[field] = "different";
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+    agent[field] = value;
+  }
+  agent.wakeGeneration = 0;
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  agent.wakeGeneration = 1;
+  reply.userId = "different";
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  reply.userId = run.userId;
+  reply.spaceId = "different";
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+});
+
 it("checks a cloud agent reply against its recorded parent even across chats", async () => {
   const wake = {
     ...run,
@@ -279,16 +335,6 @@ it("checks a cloud agent reply against its recorded parent even across chats", a
   });
   const db = { run: { findFirst: find } } as unknown as PrismaClient;
   expect(await ownerCliRun(db, request, run.userId)).toBe(true);
-  expect(find).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      where: expect.objectContaining({
-        id: reply.id,
-        botId: run.botId,
-        userId: run.userId,
-        spaceId: run.spaceId,
-      }),
-    }),
-  );
   expect(await ownerCliRun(db, request, "other")).toBe(false);
   for (const trigger of ["media", "phone_call", "purchase"]) {
     find.mockResolvedValueOnce({ ...wake, trigger });

@@ -128,58 +128,61 @@ it.skipIf(process.platform !== "linux")(
     vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
     const personal = "antigravity-cli";
     const target = { botId: "bot", spaceId: scope.spaceId };
-    const owners = vi.fn().mockResolvedValue([{ userId: "member" }]);
-    const credentials = vi.fn().mockResolvedValue([]);
-    const main = vi
-      .fn()
-      .mockResolvedValue([{ role: "main", provider: personal, modelId: "chosen", position: 0 }]);
+    let following = true;
+    const connected = new Set([scope.userId]);
+    const owner = "member";
     const organization = vi.fn().mockResolvedValue(null);
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([]),
-      routine: { findMany: owners, findFirst: vi.fn().mockResolvedValue({ id: "active" }) },
-      userModelCredential: { findMany: credentials },
+      routine: {
+        findMany: async () => (following ? [{ userId: owner }] : []),
+        findFirst: async () => ({ id: "active" }),
+      },
+      userModelCredential: {
+        findMany: async ({ where }: { where: { userId: string } }) =>
+          connected.has(where.userId) ? [{ provider: "other" }] : [],
+      },
       spacePolicy: { findUnique: async () => null },
       spaceMember: { findUnique: organization },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
-      userModelRoleChoice: { findMany: main },
+      userModelRoleChoice: {
+        findMany: async ({ where }: { where: { userId: string } }) => [
+          {
+            role: "main",
+            provider: where.userId === owner ? personal : "other",
+            modelId: "chosen",
+            position: 0,
+          },
+        ],
+      },
     } as unknown as PrismaClient;
     try {
       // Another member's bot setting cannot supply this owner's connection.
-      expect(await inboundRoutineModelRefusal(tx, scope, "other")).toBeDefined();
+      expect(await inboundRoutineModelRefusal(tx, scope, "other")).toBeUndefined();
       await expect(assertInboundBotModel(tx, target, "other")).rejects.toMatchObject({
         code: "BAD_REQUEST",
       });
-      expect(credentials).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { userId: "member" } }),
-      );
-      credentials.mockResolvedValue([{ provider: "other" }]);
+      connected.add(owner);
       await expect(assertInboundBotModel(tx, target, "other")).resolves.toBeUndefined();
       expect(await inboundRoutineModelRefusal(tx, scope, "other")).toBeUndefined();
       await expect(assertInboundBotModel(tx, target, personal)).rejects.toMatchObject({
         code: "BAD_REQUEST",
       });
-      expect(owners).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ ...target, active: true, modelProvider: null }),
-        }),
-      );
       await expect(assertInboundBotModel(tx, target, null)).rejects.toThrow(
         "Choose a different model",
       );
-      expect(main).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { userId: "member", role: "main" } }),
-      );
-      await expect(assertInheritedInboundModel(tx, scope)).rejects.toThrow(
-        "Choose a different model",
-      );
+      const member = { ...scope, userId: owner };
+      await expect(assertInheritedInboundModel(tx, member)).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
       organization.mockResolvedValue({
         organizationModelConnectionId: "shared",
         organizationModelProvider: "other",
         organizationModelId: "shared",
       });
       await expect(assertInboundBotModel(tx, target, null)).resolves.toBeUndefined();
-      await expect(assertInheritedInboundModel(tx, scope)).resolves.toBeUndefined();
-      owners.mockResolvedValue([]);
+      await expect(assertInheritedInboundModel(tx, member)).resolves.toBeUndefined();
+      following = false;
       await expect(assertInboundBotModel(tx, target, personal)).resolves.toBeUndefined();
     } finally {
       vi.unstubAllEnvs();

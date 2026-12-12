@@ -149,6 +149,18 @@ export async function assertNoDanglingModelPins(
       row.modelId,
       { replacement: { credentialId: connection.id, secret, defaultModel } },
     );
+    // A stale unbound CLI choice may already be unavailable on every account.
+    // Reconnecting an unrelated login must not require repairing it first.
+    if (!selected && secret.kind === "cli" && secret.profileId) {
+      const current = await findConnectedModelCredential(
+        deps.prisma,
+        deps.secrets,
+        actor,
+        provider,
+        row.modelId,
+      );
+      if (!current) continue;
+    }
     if (selected?.id === connection.id || !selected) dangling.add(row);
   }
   refuseModelPins(pins, (row) => dangling.has(row));

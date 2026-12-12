@@ -57,6 +57,53 @@ it("checks a shared bot bound to the member's CLI connection when reconnecting",
   );
 });
 
+it("allows reconnecting past a stale routine model but protects a working one", async () => {
+  const provider = "antigravity-cli";
+  const login = {
+    id: "login",
+    provider,
+    userId: actor.userId,
+    secretId: "login",
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+  const empty = { findMany: async () => [] };
+  let offered = ["old"];
+  const deps = {
+    prisma: {
+      bot: empty,
+      userModelRoleChoice: empty,
+      spaceModelRoleChoice: empty,
+      routine: {
+        findMany: async () => [{ spaceId: actor.spaceId, name: "Report", modelId: "absent" }],
+      },
+      userModelPreference: empty,
+      userModelCredential: { findMany: async () => [login] },
+      secret: {
+        findFirst: async () => ({
+          ciphertext: JSON.stringify({
+            kind: "cli",
+            profileId: "profile",
+            enabledModelIds: offered,
+          }),
+        }),
+      },
+    },
+    secrets: { load: async (value: string) => value },
+  } as unknown as RouterDeps;
+  const reconnect = () =>
+    assertNoDanglingModelPins(
+      deps,
+      actor,
+      login,
+      { kind: "cli", profileId: "replacement", enabledModelIds: ["new"] },
+      "new",
+    );
+  await expect(reconnect()).resolves.toBeUndefined();
+  offered = ["absent"];
+  await expect(reconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+});
+
 describe("a routine's model pin", () => {
   it("refuses a provider the deployment allowlist leaves out, before reading credentials", async () => {
     process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = "openrouter";

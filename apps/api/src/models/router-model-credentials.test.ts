@@ -1269,6 +1269,29 @@ describe("model credential persistence", () => {
 });
 
 describe("model disconnect", () => {
+  it("advances the same account cleanup job when removal fails after deletion", async () => {
+    const enqueue = vi.fn().mockResolvedValue(undefined);
+    const cancel = vi.fn();
+    const hooks = accountDeletionHooks({
+      spaceDeletion: { jobs: { enqueue, cancel } },
+    } as unknown as Parameters<typeof accountDeletionHooks>[0]);
+    // The root must be absolute. This exercises the failure without accessing a real profile.
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "unmounted-fixture");
+    try {
+      await hooks.afterDeleteUser("member");
+      expect(cancel).not.toHaveBeenCalled();
+      expect(enqueue).toHaveBeenCalledExactlyOnceWith({
+        name: "cli.profile.cleanup",
+        replaceKey: "cli.owner.cleanup:member",
+        payload: { deletedUserId: "member" },
+        availableAt: expect.any(Date),
+      });
+      expect(enqueue.mock.calls[0]![0].availableAt.getTime()).toBeLessThanOrEqual(Date.now());
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("requires the account cleanup job before deleting an owner with a disabled mount", async () => {
     const enqueue = vi.fn().mockRejectedValue(new Error("queue unavailable"));
     const hooks = accountDeletionHooks({
