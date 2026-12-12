@@ -268,6 +268,18 @@ export function blocksToAgentHistorySegments(blocks: MessageBlock[]): AgentHisto
 }
 
 function blockHistoryText(block: MessageBlock): string {
+  if (block.kind === "voice_call" && block.transcript?.length) {
+    // Keep the most recent speech and its speaker even for a long conversation.
+    const recent: string[] = [];
+    let remaining = 12000;
+    for (let i = block.transcript.length - 1; i >= 0 && remaining > 0; i--) {
+      const row = block.transcript[i]!;
+      const line = JSON.stringify({ speaker: row.role, speech: row.text.slice(-remaining) });
+      recent.push(line);
+      remaining -= line.length;
+    }
+    return recent.reverse().join("\n");
+  }
   if (block.kind === "text") return block.text;
   if (block.kind === "feedback_receipt") return JSON.stringify({ ...block, status: "submitted" });
   // The tools a reply used, and what the bot wrote before each, are kept out of its text;

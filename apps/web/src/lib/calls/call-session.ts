@@ -28,8 +28,10 @@ import {
   runThreadSubscription,
   speechFromBlocks,
   spokenMemory,
+  VoiceTranscript,
   withBotSpeech,
 } from "@rakazo/core";
+import { toast } from "@rakazo/ui-web";
 import { getGlobalBroadcastChannel } from "better-auth/client";
 import { useSyncExternalStore } from "react";
 import {
@@ -40,8 +42,9 @@ import {
 import { reportClientError } from "../platform/monitoring";
 import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
 import { errorText } from "../query/user-error";
-import { callAutoLanguage } from "./call-language-preference.js";
+import { callAutoLanguage, conversationModel } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
+import { conversationalCall } from "./conversational-call.js";
 import { dictation, usesServerDictation } from "./dictation.js";
 import { speaker } from "./tts.js";
 
@@ -80,6 +83,7 @@ let leaving = false;
 /** Shared by every message this call sends, so the thread can group one call's exchange. */
 let callId = "";
 /** Cancels the ringing of a call that is hung up before it picks up. */
+let live: ReturnType<typeof conversationalCall> | undefined;
 let pickup: AbortController | null = null;
 /** The bot's opening is playing: nothing else is spoken and the mic waits for it. */
 let openingPending = false;
@@ -136,7 +140,12 @@ const interim = createInterimBargeIn(() => {
 });
 const watchers = new Set<() => void>();
 
+conversationModel.subscribe(() => {
+  if (live) endCall();
+});
+
 callAutoLanguage.subscribe(() => {
+  if (live) return;
   chosenAutoLanguage = callAutoLanguage.get();
   // A turn the old choice could not open (no transcription for it) opens with the new one.
   if (state?.phase === "listening" && !micOpen && chosenAutoLanguage !== autoLanguage) {
@@ -171,6 +180,7 @@ function set(patch: Partial<CallState>) {
 }
 
 export function startCall(call: {
+  model?: string;
   botId: string;
   botName: string;
   botColor?: string;
@@ -222,6 +232,38 @@ export function startCall(call: {
     heard: "",
     exchanges: [],
   };
+  if (call.model && !call.answered) {
+    if (!call.threadId) {
+      dropCall();
+      toast.error(t`Reopen this chat before calling.`);
+      return;
+    }
+    const transcript = new VoiceTranscript();
+    live = conversationalCall(
+      { botId: call.botId, expectedThreadId: call.threadId, model: call.model },
+      (event) => {
+        if (!state || callId !== startedCallId) return;
+        if (event.type === "ready")
+          set({ connectedAt: state.connectedAt ?? Date.now(), phase: "listening" });
+        if (event.type === "transcript" && transcript.append(event))
+          set({
+            exchanges: transcript.entries(),
+            caption: event.role === "bot" ? event.text : "",
+            heard: event.role === "user" ? event.text : "",
+          });
+        if (event.type === "closed") dropCall();
+      },
+      (error) => {
+        if (callId !== startedCallId) return;
+        dropCall();
+        toast.error(error instanceof Error ? error.message : t`The voice connection failed.`);
+      },
+    );
+    emit();
+    watchThread(call.botId);
+    void live.start();
+    return;
+  }
   unsubSpeech = speaker.subscribe((speech) => {
     if (!state || state.phase === "ringing") return;
     if (openingPending && speech.status === "idle") openingPending = false;
@@ -296,7 +338,7 @@ export function prepareCallAudio(): void {
 export function endCall(): void {
   // A caller hang-up closes the call server-side, which files the marker and the wrap-up
   // run. The bot's own end_call already did that, so only tell the server when it did not.
-  if (state && ending.current.kind !== "bot_ended") {
+  if (state && !live && ending.current.kind !== "bot_ended") {
     const { botId, connectedAt } = state;
     const closingCallId = callId;
     const epoch = sessionEpoch;
@@ -317,6 +359,8 @@ export function endCall(): void {
 
 /** Stops the call on this device only. */
 function dropCall(): void {
+  live?.close();
+  live = undefined;
   pickup?.abort();
   pickup = null;
   openingPending = false;
@@ -438,6 +482,10 @@ export function toggleMute(): void {
   if (!state) return;
   const muted = !state.muted;
   set({ muted });
+  if (live) {
+    live.mute(muted);
+    return;
+  }
   if (muted) {
     pendingTranscript = undefined;
     dictation.stop("cancel");
@@ -568,7 +616,12 @@ function commit(next: ThreadSnapshot | null) {
     else finishedRunIds.add(run.id);
   }
   thread = next;
-  reactToThread();
+  if (live) {
+    if (pendingCallSecretAsk(next)) {
+      dropCall();
+      toast.info(t`Call ended for private entry. Enter the requested secret in chat.`);
+    }
+  } else reactToThread();
   return next;
 }
 

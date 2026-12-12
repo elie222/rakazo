@@ -24,6 +24,7 @@ import {
   instructionUpdateDiff,
   isApprovalAskBlock,
   isConversationalRun,
+  isRealtimeHandoffClientNonce,
   isSecretAskBlock,
   messageReaction,
   resolveAskChoice,
@@ -286,6 +287,9 @@ async function commitAnswerRunInput(
   const { entry: pendingAskEntry, ask: pendingAsk } = found;
   const approvalAsk = isApprovalAskBlock(pendingAsk);
   const secretAsk = isSecretAskBlock(pendingAsk);
+  // A realtime call's model may answer the bot's questions, never approve an action or give a
+  // secret: an outgoing draft card would take any text but "deny" as an edited approval.
+  if ((approvalAsk || secretAsk) && isRealtimeHandoffClientNonce(input.clientNonce)) return null;
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const selectedChoice = choiceAsk ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
   const dismissed = Boolean(input.dismiss);

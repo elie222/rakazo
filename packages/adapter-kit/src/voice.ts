@@ -1,4 +1,5 @@
-import type { VoiceAccountErrorCode } from "@rakazo/contracts";
+import type { VoiceAccountErrorCode, VoiceConversationEvent } from "@rakazo/contracts";
+import type { AdapterContext } from "./types.js";
 
 export interface VoiceInfo {
   id: string;
@@ -117,3 +118,26 @@ export interface VoiceTranscribeRequest {
   language?: string;
   signal?: AbortSignal;
 }
+
+export interface VoiceConversationRequest {
+  apiKey: string;
+  voiceId: string;
+  offerSdp: string;
+  instructions: string;
+  /** An opening line to communicate once the provider session is attached. */
+  greeting?: string;
+}
+
+export interface VoiceConversation {
+  answerSdp: string;
+  sessionId: string;
+  finalSeconds(): number | undefined;
+  events: AsyncIterable<VoiceConversationEvent>;
+  respond(delegationId: string, content: string, silent?: boolean): void;
+  close(): Promise<void>;
+}
+
+export type OpenVoiceConversation = (
+  request: VoiceConversationRequest,
+  context: AdapterContext,
+) => Promise<VoiceConversation>;

@@ -1,4 +1,5 @@
 import type { Bot, VoiceStatus } from "@rakazo/contracts";
+import { conversationModel } from "../../lib/calls/call-language-preference";
 import { setCallMinimized, startCall, useCallSession } from "../../lib/calls/call-session";
 
 /** The call in progress, and calling a bot from the chat. */
@@ -15,11 +16,16 @@ export function useBotCall({
   /** Calls a bot, or opens voice settings first when no voice is connected. */
   function callBot(bot: Bot) {
     if (!phoneCallsEnabled) return;
-    if (!voiceStatus?.ready) {
+    const model =
+      voiceStatus?.conversationKey && voiceStatus.conversationKey === conversationModel.get()
+        ? voiceStatus?.conversationModel
+        : undefined;
+    if (!voiceStatus?.ready && !model) {
       openVoiceSettings();
       return;
     }
     startCall({
+      model,
       botId: bot.id,
       botName: bot.name,
       botColor: bot.color,
