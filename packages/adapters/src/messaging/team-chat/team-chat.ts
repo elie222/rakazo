@@ -13,8 +13,11 @@ import {
   teamChatAmbientPrompt,
   teamChatPrompt,
 } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { HeldLease, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  assertLeaseHeld,
+  heldLeases,
+  readJsonColumn,
   runAsSystem,
   SendClaimLostError,
   SpaceDeletionInProgressError,
@@ -22,11 +25,13 @@ import {
   teamChatRunClientNonce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import {
   inboundDeliveryClientNonce,
   messagingWakeIdempotencyKey,
 } from "../../webhooks/inbound-delivery.js";
+import { unavailableFileLine } from "../intake/settle-inbound.js";
 import type { TeamChatEngagementJudge } from "./team-chat-judge.js";
 
 /** A received message's run starts at once; its backup job takes over after this. */
@@ -65,6 +70,7 @@ type Conversation = {
   spaceId: string;
   botId: string;
   userId: string;
+  teamChatRules?: string | null;
   thread: { id: string } | null;
 };
 
@@ -75,15 +81,62 @@ type TeamChatMessage = {
   senderId: string;
   senderName: string;
   content: string;
+  voiceTranscripts: Prisma.JsonValue | null;
   status: string;
   batchContext: string | null;
+  engagementReason?: string | null;
   threadMessageId: string | null;
   externalConversation: Conversation;
 };
 
+const VoiceTranscriptsSchema = z.array(
+  z.object({
+    artifactId: z.string(),
+    name: z.string(),
+    mimeType: z.string(),
+    size: z.number(),
+    transcript: z.string(),
+  }),
+);
+type VoiceTranscripts = z.infer<typeof VoiceTranscriptsSchema>;
+
+type WithVoiceTranscripts = { id: string; voiceTranscripts: Prisma.JsonValue | null };
+
+function voiceTranscriptsOf(message: WithVoiceTranscripts): VoiceTranscripts {
+  if (message.voiceTranscripts === null) return [];
+  return readJsonColumn(
+    VoiceTranscriptsSchema,
+    message.voiceTranscripts,
+    { table: "external_messages", column: "voiceTranscripts", id: message.id },
+    { fallback: [] },
+  );
+}
+
+/** What a message said, for the bot to read: its voice notes' words too, when it had any. */
+function said(message: WithVoiceTranscripts & { content: string }): string {
+  const transcripts = voiceTranscriptsOf(message);
+  return transcripts.length
+    ? promptTextForAttachments(message.content, transcripts)
+    : message.content;
+}
+
+/** The voice note words kept for a message, from the files it was mirrored with. */
+export function voiceTranscriptsFor(files: TranscriptFiles): VoiceTranscripts {
+  return files.artifacts.flatMap(({ id, name, mimeType, size, transcript }) =>
+    transcript ? [{ artifactId: id, name, mimeType, size, transcript }] : [],
+  );
+}
+
 /** Files kept from a message, and the names of the ones that could not be. */
 export interface TranscriptFiles {
-  artifacts: Array<{ id: string; name: string; mimeType: string; size: number }>;
+  artifacts: Array<{
+    id: string;
+    name: string;
+    mimeType: string;
+    size: number;
+    /** Words transcribed from a voice note. */
+    transcript?: string;
+  }>;
   unavailable: string[];
 }
 
@@ -95,6 +148,7 @@ const CONVERSATION = {
   spaceId: true,
   botId: true,
   userId: true,
+  teamChatRules: true,
   thread: { select: { id: true } },
 } as const;
 
@@ -147,6 +201,40 @@ async function lockAmbientSchedule(
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`team_chat.ambient:${conversationId}`}, 0))`;
 }
 
+/**
+ * Held by the process storing, transcribing and mirroring a live message, so a redelivery to
+ * another process and the conversation's ambient decision wait for its voice note words.
+ */
+export function teamChatMirrorLeaseKey(externalMessageId: string): string {
+  return `teamchat-mirror:${externalMessageId}`;
+}
+
+/** A send claim that commits only while `lease` is still held. */
+function claimUnderLease(lease: HeldLease) {
+  return async (tx: Prisma.TransactionClient) => {
+    await assertLeaseHeld(tx, lease);
+    return true;
+  };
+}
+
+/** Updates a message, only while `lease` is still held when one is given. */
+export async function updateUnderLease(
+  prisma: PrismaClient,
+  lease: HeldLease | undefined,
+  externalMessageId: string,
+  data: Prisma.ExternalMessageUncheckedUpdateInput,
+): Promise<void> {
+  if (!lease) {
+    await prisma.externalMessage.update({ where: { id: externalMessageId }, data });
+    return;
+  }
+  lease.signal.throwIfAborted();
+  await prisma.$transaction(async (tx) => {
+    await assertLeaseHeld(tx, lease);
+    await tx.externalMessage.update({ where: { id: externalMessageId }, data });
+  });
+}
+
 /** The transcript-file nonce for one of a team-chat message's attachments. */
 export function teamChatAttachmentNonce(externalMessageId: string, index: number): string {
   return `teamchat-attachment:${externalMessageId}:${index}`;
@@ -166,31 +254,25 @@ export class TeamChat {
    * receiving process stored its attachments; without, uploads an earlier attempt finished are
    * reused, since attachment fetchers do not survive a restart.
    */
-  async mirrorTranscript(message: TeamChatMessage, files?: TranscriptFiles): Promise<void> {
+  async mirrorTranscript(
+    message: TeamChatMessage,
+    files?: TranscriptFiles,
+    options: {
+      /** Keep the words found, none included, so later deliveries know it was transcribed. */
+      recordVoiceTranscripts?: boolean;
+      /** The mirror lease the caller holds; a holder that lost it writes nothing. */
+      lease?: HeldLease;
+    } = {},
+  ): Promise<void> {
     if (message.threadMessageId) return;
     const conversation = message.externalConversation;
     if (!conversation.thread) throw new Error("Team chat conversation has no Rakazo thread");
-    const stored = files ?? {
-      artifacts: await this.deps.prisma.artifact.findMany({
-        where: {
-          spaceId: conversation.spaceId,
-          userId: conversation.userId,
-          botId: conversation.botId,
-          groupId: null,
-          clientNonce: {
-            in: Array.from({ length: ATTACHMENT_MAX_COUNT }, (_, index) =>
-              teamChatAttachmentNonce(message.id, index),
-            ),
-          },
-        },
-        select: { id: true, name: true, mimeType: true, size: true },
-        orderBy: { clientNonce: "asc" },
-      }),
-      unavailable: [],
-    };
+    const stored = files ?? (await this.storedFiles(message));
     const text =
       [message.content.trim(), ...stored.unavailable].filter(Boolean).join("\n") ||
       (stored.artifacts.length ? "" : "[file (unavailable)]");
+    const prompt = promptTextForAttachments(text, stored.artifacts);
+    options.lease?.signal.throwIfAborted();
     const visible = await this.deps.events.sendUserMessage({
       spaceId: conversation.spaceId,
       threadId: conversation.thread.id,
@@ -200,18 +282,65 @@ export class TeamChat {
         ...(text ? [{ kind: "text" as const, text }] : []),
         ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
       ],
-      prompt: promptTextForAttachments(text, stored.artifacts),
+      prompt,
       trigger: "messaging",
       clientNonce: `teamchat-transcript:${conversation.provider}:${message.providerEventId}`,
       createRun: false,
+      // A holder that lost the lease commits no transcript.
+      ...(options.lease ? { claim: claimUnderLease(options.lease) } : {}),
     });
     // Its transcript was mirrored once and has since aged out of the chat; there is nothing to link.
     if (visible.pruned) return;
-    await this.deps.prisma.externalMessage.update({
-      where: { id: message.id },
-      data: { threadMessageId: visible.messageId },
+    // Only the process that transcribed a voice note has its words; the thread copy keeps none,
+    // so they are kept here for the run, the ambient decision and routines that read it later.
+    const transcripts = voiceTranscriptsFor(stored);
+    const record = options.recordVoiceTranscripts || transcripts.length > 0;
+    await updateUnderLease(this.deps.prisma, options.lease, message.id, {
+      threadMessageId: visible.messageId,
+      ...(record ? { voiceTranscripts: transcripts } : {}),
     });
     message.threadMessageId = visible.messageId;
+    if (record) message.voiceTranscripts = transcripts;
+  }
+
+  /**
+   * The files an earlier delivery stored for a message, with their kept voice note words, and
+   * which of `attachments` it could not keep.
+   */
+  async storedFiles(
+    message: WithVoiceTranscripts & {
+      externalConversation: Pick<Conversation, "spaceId" | "userId" | "botId">;
+    },
+    attachments: ReadonlyArray<{ name: string }> = [],
+  ): Promise<TranscriptFiles> {
+    const conversation = message.externalConversation;
+    const nonces = Array.from({ length: ATTACHMENT_MAX_COUNT }, (_, index) =>
+      teamChatAttachmentNonce(message.id, index),
+    );
+    const rows = await this.deps.prisma.artifact.findMany({
+      where: {
+        spaceId: conversation.spaceId,
+        userId: conversation.userId,
+        botId: conversation.botId,
+        groupId: null,
+        clientNonce: { in: nonces },
+      },
+      select: { id: true, name: true, mimeType: true, size: true, clientNonce: true },
+      orderBy: { clientNonce: "asc" },
+    });
+    const transcripts = new Map(
+      voiceTranscriptsOf(message).map(({ artifactId, transcript }) => [artifactId, transcript]),
+    );
+    const kept = new Set(rows.map(({ clientNonce }) => clientNonce));
+    return {
+      artifacts: rows.map(({ id, name, mimeType, size }) => {
+        const transcript = transcripts.get(id);
+        return { id, name, mimeType, size, ...(transcript ? { transcript } : {}) };
+      }),
+      unavailable: attachments.flatMap(({ name }, index) =>
+        kept.has(teamChatAttachmentNonce(message.id, index)) ? [] : [unavailableFileLine(name)],
+      ),
+    };
   }
 
   /**
@@ -219,7 +348,11 @@ export class TeamChat {
    * transaction, so a routine wake that claims it first rolls this back and the other way round.
    * A Space being deleted takes no run: the message is dropped and its transcript stays.
    */
-  async startAgentRun(externalMessageId: string, from: string[]): Promise<void> {
+  async startAgentRun(
+    externalMessageId: string,
+    from: string[],
+    options?: { prompt?: string },
+  ): Promise<void> {
     const message = await this.load(externalMessageId);
     if (!message || !from.includes(message.status)) return;
     const conversation = message.externalConversation;
@@ -236,8 +369,7 @@ export class TeamChat {
     }
     await this.mirrorTranscript(message);
     const batch = readBatchContext(message.batchContext);
-    const prompt =
-      batch?.prompt ?? teamChatPrompt(conversation.provider, message.senderName, message.content);
+    const prompt = options?.prompt ?? (await this.promptFor(message, batch));
     const transcripts = await this.deps.prisma.message.findMany({
       where: {
         threadId: thread.id,
@@ -330,12 +462,19 @@ export class TeamChat {
     await this.settle(externalMessageId, from, { status: "ignored" });
   }
 
-  /** Schedules the conversation's ambient decision once it has been quiet, as part of `tx`. */
-  async scheduleAmbientIn(tx: Prisma.TransactionClient, conversationId: string): Promise<void> {
+  /**
+   * Schedules the conversation's ambient decision once it has been quiet, as part of `tx`; a
+   * message whose voice notes may still be transcribed adds that time with `extraMs`.
+   */
+  async scheduleAmbientIn(
+    tx: Prisma.TransactionClient,
+    conversationId: string,
+    extraMs = 0,
+  ): Promise<void> {
     await lockAmbientSchedule(tx, conversationId);
     await this.deps.jobs.enqueueIn(
       tx,
-      teamChatAmbientJob(conversationId, new Date(Date.now() + this.debounceMs)),
+      teamChatAmbientJob(conversationId, new Date(Date.now() + this.debounceMs + extraMs)),
     );
   }
 
@@ -350,6 +489,14 @@ export class TeamChat {
       // A workspace that removed the bot gets no answer.
       if (!(await this.available(message.externalConversation))) {
         await this.drop(message.id, ["received", "queueing", "deferred"]);
+        return;
+      }
+      // The process mirroring it answers it; this job is back for when that process stops.
+      const mirroredBy = await this.mirroredBy([message.id]);
+      if (mirroredBy) {
+        await this.deps.prisma.$transaction((tx) =>
+          this.deps.jobs.enqueueIn(tx, teamChatEngageJob(message.id, mirroredBy)),
+        );
         return;
       }
       await this.mirrorTranscript(message);
@@ -408,6 +555,18 @@ export class TeamChat {
         take: AMBIENT_BATCH_SIZE,
       });
       if (observed.length > 0) {
+        // A message still being stored and transcribed elsewhere would be judged without its
+        // voice notes' words. Its mirror schedules the decision when it finishes; this one runs
+        // only if that process stops and its lease lapses.
+        const mirroredBy = await this.mirroredBy(observed.map(({ id }) => id));
+        if (mirroredBy) {
+          await this.deps.prisma.$transaction(async (tx) => {
+            await lockAmbientSchedule(tx, conversation.id);
+            await this.deps.jobs.enqueueIn(tx, teamChatAmbientJob(conversation.id, mirroredBy));
+          });
+          return;
+        }
+        await this.refreshMirrorState(observed);
         if (available) for (const message of observed) await this.mirrorTranscript(message);
         if (policy) await this.decideAmbient(conversation, policy, senderPolicies, observed, now);
         else await this.markIgnored(observed, now);
@@ -440,6 +599,43 @@ export class TeamChat {
       if (Number.isFinite(nextAt))
         await this.deps.jobs.enqueueIn(tx, teamChatAmbientJob(conversationId, new Date(nextAt)));
     });
+  }
+
+  /**
+   * When the last mirror lease held on any of these messages lapses unless renewed, or nothing
+   * when no process is mirroring them.
+   */
+  private async mirroredBy(externalMessageIds: string[]): Promise<Date | undefined> {
+    const held = await heldLeases(this.deps.prisma, externalMessageIds.map(teamChatMirrorLeaseKey));
+    if (held.size === 0) return undefined;
+    return new Date(
+      Math.max(...[...held.values()].map((expiresAt) => expiresAt.getTime()), Date.now() + 1_000),
+    );
+  }
+
+  /**
+   * Brings in what mirrors committed since the batch was read. Called once no mirror lease is held,
+   * so every mirror that finished before is seen, its voice note words included.
+   */
+  private async refreshMirrorState(observed: AmbientMessage[]): Promise<void> {
+    const stale = observed.filter(
+      (message) => !message.threadMessageId || message.voiceTranscripts === null,
+    );
+    if (stale.length === 0) return;
+    const current = new Map(
+      (
+        await this.deps.prisma.externalMessage.findMany({
+          where: { id: { in: stale.map(({ id }) => id) } },
+          select: { id: true, threadMessageId: true, voiceTranscripts: true },
+        })
+      ).map((row) => [row.id, row]),
+    );
+    for (const message of stale) {
+      const row = current.get(message.id);
+      if (!row) continue;
+      message.threadMessageId = row.threadMessageId;
+      message.voiceTranscripts = row.voiceTranscripts;
+    }
   }
 
   /**
@@ -485,7 +681,7 @@ export class TeamChat {
               eventId: message.providerEventId,
               senderId: message.senderId,
               senderName: message.senderName,
-              content: message.content,
+              content: said(message),
             })),
           })
         : { act: false, reason: "Ambient engagement judge is unavailable." };
@@ -495,27 +691,34 @@ export class TeamChat {
     }
     const trigger =
       judged.find((message) => message.providerEventId === decision.askedByEventId) ?? latest;
+    const batchPrompt = (read: (message: AmbientMessage) => string, reason?: string) =>
+      teamChatAmbientPrompt({
+        provider: conversation.provider,
+        channelId: conversation.conversationId,
+        channelName: conversation.displayName,
+        rules,
+        reason,
+        messages: judged.map((message) => ({
+          senderId: message.senderId,
+          senderName: message.senderName,
+          content: read(message),
+        })),
+      });
+    // Voice note words stay out of the plaintext batch and reason columns; the live run gets the
+    // spoken prompt in memory, and recovery rebuilds it from `batchContext.messageIds` + encrypted
+    // `voiceTranscripts`. A configured sender's reason never quotes message words.
+    const heard = judged.some((message) => voiceTranscriptsOf(message).length > 0);
+    const plainReason = heard && !actionable ? undefined : decision.reason;
     const promoted = await this.deps.prisma.$transaction(async (tx) => {
       const claimed = await tx.externalMessage.updateMany({
         where: { id: trigger.id, status: "observed" },
         data: {
           status: "received",
           judgedAt: now,
-          engagementReason: decision.reason ?? null,
+          engagementReason: plainReason ?? null,
           batchContext: JSON.stringify({
             messageIds: judged.map(({ id }) => id),
-            prompt: teamChatAmbientPrompt({
-              provider: conversation.provider,
-              channelId: conversation.conversationId,
-              channelName: conversation.displayName,
-              rules,
-              reason: decision.reason,
-              messages: judged.map((message) => ({
-                senderId: message.senderId,
-                senderName: message.senderName,
-                content: message.content,
-              })),
-            }),
+            prompt: batchPrompt((message) => message.content, plainReason),
           }),
         },
       });
@@ -533,7 +736,10 @@ export class TeamChat {
       });
       return true;
     });
-    if (promoted) await this.startAgentRun(trigger.id, ["received"]);
+    if (promoted)
+      await this.startAgentRun(trigger.id, ["received"], {
+        prompt: heard ? batchPrompt(said, decision.reason) : undefined,
+      });
   }
 
   /**
@@ -600,6 +806,50 @@ export class TeamChat {
     return this.deps.ambientDebounceMs ?? DEFAULT_AMBIENT_DEBOUNCE_MS;
   }
 
+  /**
+   * Builds the prompt for a run: direct messages from `said(message)`, and ambient batches from
+   * `batchContext`, rebuilding with encrypted `voiceTranscripts` when a recovered batch held audio.
+   */
+  private async promptFor(
+    message: TeamChatMessage,
+    batch: { prompt: string; messageIds: string[] } | undefined,
+  ): Promise<string> {
+    const conversation = message.externalConversation;
+    if (!batch) return teamChatPrompt(conversation.provider, message.senderName, said(message));
+    if (batch.messageIds.length === 0) return batch.prompt;
+    const rows = await this.deps.prisma.externalMessage.findMany({
+      where: { id: { in: batch.messageIds } },
+      select: { id: true, senderId: true, senderName: true, content: true, voiceTranscripts: true },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const ordered = batch.messageIds.flatMap((id) => {
+      const row = byId.get(id);
+      return row ? [row] : [];
+    });
+    if (!ordered.some((row) => voiceTranscriptsOf(row).length > 0)) return batch.prompt;
+    const rules =
+      conversation.teamChatRules ||
+      (
+        await this.deps.prisma.bot.findFirst({
+          where: { id: conversation.botId },
+          select: { teamChatRules: true },
+        })
+      )?.teamChatRules ||
+      "";
+    return teamChatAmbientPrompt({
+      provider: conversation.provider,
+      channelId: conversation.conversationId,
+      channelName: conversation.displayName,
+      rules,
+      reason: message.engagementReason ?? undefined,
+      messages: ordered.map((row) => ({
+        senderId: row.senderId,
+        senderName: row.senderName,
+        content: said(row),
+      })),
+    });
+  }
+
   private load(externalMessageId: string): Promise<TeamChatMessage | null> {
     return this.deps.prisma.externalMessage.findUnique({
       where: { id: externalMessageId },
@@ -610,8 +860,10 @@ export class TeamChat {
         senderId: true,
         senderName: true,
         content: true,
+        voiceTranscripts: true,
         status: true,
         batchContext: true,
+        engagementReason: true,
         threadMessageId: true,
         externalConversation: { select: CONVERSATION },
       },
