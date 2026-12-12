@@ -7,7 +7,14 @@ import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
 import { EmailEmulator, ObjectAgentHomeStore, PrismaAgentHomeRecords } from "@rakazo/adapters";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
-import { asSystem, ContentKeyRing, createDb, LocalKeyProvider, withLease } from "@rakazo/db";
+import {
+  asSystem,
+  ContentKeyRing,
+  createDb,
+  LeaseLostError,
+  LocalKeyProvider,
+  withLease,
+} from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryObjectStorage } from "../../../../packages/adapters/src/storage/object-storage.test-support.js";
 import { deletionDates, homeRetentionSweep } from "./home-retention.js";
@@ -437,6 +444,22 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     } finally {
       await system.organization.delete({ where: { id: other } });
     }
+  });
+
+  it("leaves a warning pending if the recipient lease expires during delivery", async () => {
+    vi.spyOn(email, "send").mockImplementationOnce(async () => {
+      await system.lease.update({
+        where: { key: `home-deletion-recipient:${id}` },
+        data: { expiresAt: new Date(0) },
+      });
+    });
+    await sweep();
+    expect(
+      await system.homeDeletionNotice.findUniqueOrThrow({ where: { computerId: id } }),
+    ).toMatchObject({ warnedAt: null, deleteAfter: null });
+    expect(errors).toEqual([expect.any(LeaseLostError)]);
+    await sweep();
+    expect(sent()).toHaveLength(1);
   });
 
   it("never deletes without a delivered warning", async () => {

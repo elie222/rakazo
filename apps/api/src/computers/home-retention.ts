@@ -338,12 +338,14 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
             }
             throw error;
           }
-          await underLease((tx) =>
-            tx.homeDeletionNotice.updateMany({
+          await underLease(async (tx) => {
+            await assertLeaseHeld(tx, recipient);
+            recipient.signal.throwIfAborted();
+            await tx.homeDeletionNotice.updateMany({
               where: { computerId: { in: due }, warnedAt: null },
               data: { warnedAt: sentAt, deleteAfter },
-            }),
-          );
+            });
+          });
         },
       );
     },
