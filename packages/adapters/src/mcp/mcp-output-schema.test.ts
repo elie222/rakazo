@@ -60,7 +60,7 @@ function recordWarnings() {
   return sink;
 }
 
-function fixtureFetch() {
+function fixtureFetch(tools: unknown[] = FIXTURE_TOOLS) {
   return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     if (request.method !== "POST") return new Response(null, { status: 405 });
@@ -84,7 +84,7 @@ function fixtureFetch() {
       return Response.json({
         jsonrpc: "2.0",
         id: message.id,
-        result: { tools: FIXTURE_TOOLS },
+        result: { tools },
       });
     }
     if (message.method === "tools/call") {
@@ -426,6 +426,85 @@ describe("MCP tool discovery with an invalid output pattern", () => {
     try {
       await client.connect(transport);
       await expect(client.listTools()).rejects.toThrow(/Invalid escape/);
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+const NON_OBJECT_OUTPUT_TOOLS = [
+  {
+    name: "search",
+    inputSchema: { type: "object" },
+    outputSchema: { type: "array", items: { type: "string" } },
+  },
+  { name: "status", inputSchema: { type: "object" }, outputSchema: { type: "string" } },
+  { name: "untyped", inputSchema: { type: "object" }, outputSchema: { properties: {} } },
+  {
+    name: "issue",
+    inputSchema: { type: "object" },
+    outputSchema: {
+      type: "object",
+      properties: { id: { type: "string" } },
+      required: ["id"],
+    },
+  },
+];
+
+describe("MCP tool discovery with a non-object output schema", () => {
+  it("keeps every tool and drops only the output schemas the SDK rejects", async () => {
+    const sink = recordWarnings();
+    const session = new McpSession();
+    try {
+      await session.connectRemote({
+        url: "https://mcp.example.test/mcp",
+        network: { ...TEST_NETWORK, fetch: fixtureFetch(NON_OBJECT_OUTPUT_TOOLS) },
+      });
+
+      const listed = await session.listTools();
+
+      expect(listed.tools.map((tool) => tool.name)).toEqual([
+        "search",
+        "status",
+        "untyped",
+        "issue",
+      ]);
+      expect(listed.tools.slice(0, 3).map((tool) => tool.outputSchema)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      expect(listed.tools[3]?.outputSchema).toMatchObject({ type: "object", required: ["id"] });
+      await expect(session.callTool("search", { q: "text" })).resolves.toMatchObject({
+        structuredContent: { q: "text" },
+      });
+      await expect(session.callTool("issue", { id: "1" })).resolves.toMatchObject({
+        structuredContent: { id: "1" },
+      });
+      await expect(session.callTool("issue", { id: 1 })).rejects.toThrow(
+        /does not match the tool's output schema/,
+      );
+      expect(sink.events).toEqual([
+        expect.objectContaining({
+          level: "warn",
+          message: "mcp tool output schema is not an object schema; listing the tool without it",
+          tools: ["search", "status", "untyped"],
+          toolCount: 3,
+        }),
+      ]);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("is the SDK default that fails the whole list", async () => {
+    const transport = new StreamableHTTPClientTransport(new URL("https://mcp.example.test/mcp"), {
+      fetch: fixtureFetch(NON_OBJECT_OUTPUT_TOOLS),
+    });
+    const client = new Client({ name: "bare", version: "0.1.0" });
+    try {
+      await client.connect(transport);
+      await expect(client.listTools()).rejects.toThrow(/expected \\"object\\"/);
     } finally {
       await client.close();
     }
