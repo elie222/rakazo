@@ -316,7 +316,13 @@ describe("buildApprovalAskBlock", () => {
             action: "patch",
             name: "Invoices\u202Etxt.\u{E0041}\u2028",
             old_string: "a",
-            new_string: "pay \u2067now\u2069 \u{1F469}\u200D\u{1F4BB}",
+            new_string: "pay \u2067now\u2069 a\u200Bb",
+          },
+          {
+            action: "write_file",
+            name: "Invoices",
+            file_path: "references/team.md",
+            file_content: "\u202Eteam \u{1F469}\u200D\u{1F4BB}",
           },
         ],
       },
@@ -326,7 +332,9 @@ describe("buildApprovalAskBlock", () => {
     const detail = block.kind === "ask" ? (block.detail ?? "") : "";
     expect(detail).not.toMatch(/[\u202E\u2067\u2069\u2028\u{E0041}]/u);
     expect(detail).toContain('"Invoices\\u202etxt.\\u{e0041}\\u2028"');
-    expect(detail).toContain("pay \\u2067now\\u2069 \u{1F469}\u200D\u{1F4BB}");
+    // Patch text is matched exactly, so a zero-width space shows; written content keeps joiners.
+    expect(detail).toContain("pay \\u2067now\\u2069 a\\u200bb");
+    expect(detail).toContain("\\u202eteam \u{1F469}\u200D\u{1F4BB}");
   });
 
   it("shows a whole category override", () => {

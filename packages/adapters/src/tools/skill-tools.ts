@@ -731,6 +731,8 @@ export function parseSkillOperation(raw: unknown): SkillManageOperation | { erro
       }
       const content = optionalText(record.content) ?? "";
       if (!content.trim()) return { error: "create needs full SKILL.md content." };
+      const oversized = rejectOversizedContent(content);
+      if (oversized) return { error: oversized };
       const category = optionalText(record.category)?.trim();
       return {
         action,
@@ -755,6 +757,9 @@ export function parseSkillOperation(raw: unknown): SkillManageOperation | { erro
       if (content !== undefined && !content.trim()) {
         return { error: "patch content cannot be blank." };
       }
+      // Refused before an approval card, which would otherwise show text the save rejects.
+      const oversized = content === undefined ? undefined : rejectOversizedContent(content);
+      if (oversized) return { error: oversized };
       if (content === undefined && (oldString === undefined || newString === undefined)) {
         return { error: "patch needs content, or old_string and new_string." };
       }

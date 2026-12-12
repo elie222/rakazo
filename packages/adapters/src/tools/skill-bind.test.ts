@@ -46,6 +46,19 @@ describe("bindSkillManageRequest", () => {
     });
   });
 
+  it("refuses an oversized document patch before it reaches approval", async () => {
+    const request = {
+      name: "skill_manage",
+      args: {
+        operations: [{ action: "patch", name: "Invoices", content: "x".repeat(100_001) }],
+      } as Record<string, unknown>,
+    };
+
+    expect(await bindSkillManageRequest(prisma as never, owner, request)).toMatchObject({
+      error: expect.stringContaining("at most"),
+    });
+  });
+
   it("refuses an edit to a plugin skill before it reaches approval", async () => {
     const plugin = { ...row, source: "plugin" };
     const request = {

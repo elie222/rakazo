@@ -647,6 +647,8 @@ function skillManageCardLines(
     spellOut(JSON.stringify(redactSecrets(text, secrets)), /[\p{Cf}\p{Zl}\p{Zp}]/gu);
   // Content keeps emoji joiners; only direction controls, which can reorder what the card shows.
   const preview = (text: string) => spellOut(redactWritten(text, secrets), BIDI_CONTROLS);
+  // Patch text is matched exactly, so every invisible character it adds or removes shows.
+  const exact = (text: string) => spellOut(redactWritten(text, secrets), /\p{Cf}/gu);
   for (const operation of operations) {
     if (!operation || typeof operation !== "object") continue;
     const op = operation as Record<string, unknown>;
@@ -695,10 +697,10 @@ function skillManageCardLines(
     }
     if (action !== "patch") continue;
     if (typeof op.old_string === "string") {
-      previews.push(`Old text for ${target}:\n${preview(op.old_string)}`);
+      previews.push(`Old text for ${target}:\n${exact(op.old_string)}`);
     }
     if (typeof op.new_string === "string") {
-      previews.push(`New text for ${target}:\n${preview(op.new_string)}`);
+      previews.push(`New text for ${target}:\n${exact(op.new_string)}`);
     }
   }
   return { actions, previews };
