@@ -201,7 +201,10 @@ describe("model credential persistence", () => {
   it("claims a recoverable profile and records the outcome inside the credential transaction", async () => {
     const { deps, tx } = persistDeps();
     const cancelIn = vi.fn();
-    Object.assign(deps, { jobs: { cancelIn } });
+    const invalidate = vi.fn(() => {
+      throw new Error("cache unavailable");
+    });
+    Object.assign(deps, { jobs: { cancelIn }, providerCatalog: { invalidate } });
     const complete = vi.fn();
     const saved = await credentials.persistModelCredential(
       deps,
@@ -221,6 +224,7 @@ describe("model credential persistence", () => {
       },
       {} as never,
     );
+    expect(invalidate).toHaveBeenCalledOnce();
     expect(complete).toHaveBeenCalledWith(tx, saved);
     expect(cancelIn).toHaveBeenCalledWith(tx, expect.any(String));
     expect(deps.secrets.put).toHaveBeenCalledWith(expect.any(String), expect.anything(), {
@@ -438,11 +442,11 @@ describe("model credential persistence", () => {
     expect(deps.secrets.put).toHaveBeenCalledOnce();
   });
 
-  it.skipIf(process.platform !== "linux")(
-    "preserves the reason a personal sign-in cannot become the main model",
-    async () => {
+  it.skipIf(process.platform !== "linux").each(["refused", "saved"])(
+    "discards only an uncommitted personal sign-in (%s)",
+    async (outcome) => {
       const provider = profileProvider;
-      const { deps, handler } = persistDeps();
+      const { deps, handler, publishSpaceChange } = persistDeps();
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       const discard = vi.fn(async () => undefined);
       const login = vi.spyOn(adapters, "signInOwnerCli").mockResolvedValue({
@@ -452,9 +456,14 @@ describe("model credential persistence", () => {
         discard,
       });
       const message = "Pick a model that the active trigger can use.";
-      const persist = vi
-        .spyOn(credentials, "persistModelCredential")
-        .mockRejectedValue(new ClientError("BAD_REQUEST", message));
+      const persist = vi.spyOn(credentials, "persistModelCredential");
+      if (outcome === "refused") persist.mockRejectedValue(new ClientError("BAD_REQUEST", message));
+      else {
+        Object.assign(deps, { jobs: { cancelIn: vi.fn() } });
+        publishSpaceChange.mockImplementationOnce(() => {
+          throw new Error("offline");
+        });
+      }
       try {
         const begin = vi.fn().mockResolvedValue({
           loginId: "login",
@@ -467,11 +476,19 @@ describe("model credential persistence", () => {
         await call(handler, "models/beginOAuth", {
           provider,
           credentialId: null,
-          makeDefault: true,
+          makeDefault: outcome === "refused",
         });
         const save = await begin.mock.calls[0]![0].cliLogin(vi.fn(), new AbortController().signal);
-        await expect(save()).rejects.toEqual(new ModelSignInError(message));
-        expect(discard).toHaveBeenCalledOnce();
+        if (outcome === "refused") {
+          await expect(save()).rejects.toEqual(new ModelSignInError(message));
+          expect(discard).toHaveBeenCalledOnce();
+        } else {
+          const complete = vi.fn();
+          const saved = await save(complete);
+          expect(complete).toHaveBeenCalledWith(expect.anything(), saved);
+          expect(publishSpaceChange).toHaveBeenCalledOnce();
+          expect(discard).not.toHaveBeenCalled();
+        }
       } finally {
         persist.mockRestore();
         login.mockRestore();

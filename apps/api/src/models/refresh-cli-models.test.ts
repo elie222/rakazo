@@ -101,7 +101,7 @@ it("refreshes the same secret without changing preferences or roles and reports 
   expect(bots).toHaveBeenCalledWith(
     expect.objectContaining({
       where: {
-        space: { memberships: { some: { userId: actor.userId } } },
+        space: expect.objectContaining({ memberships: { some: { userId: actor.userId } } }),
         modelProvider: input.provider,
         modelId: { notIn: ["new"] },
         archivedAt: null,
@@ -109,6 +109,42 @@ it("refreshes the same secret without changing preferences or roles and reports 
     }),
   );
 });
+it("does not report bot or routine pins masked by a Space model lock", async () => {
+  const { deps } = fixture();
+  const lock = { modelProvider: "another", modelId: "available" };
+  // Apply the Space policy filter to both collections, leaving the account choice independent.
+  for (const table of [deps.prisma.bot, deps.prisma.routine]) {
+    Object.assign(table, {
+      findMany: async ({
+        where,
+      }: {
+        where: { space?: { OR?: { policy: Partial<typeof lock> | null }[] } };
+      }) => {
+        if (!where.space) return [];
+        const allowed =
+          where.space.OR?.some(
+            ({ policy }) =>
+              policy &&
+              Object.entries(policy).every(
+                ([field, value]) => lock[field as keyof typeof lock] === value,
+              ),
+          ) ?? true;
+        return allowed
+          ? [
+              {
+                name: table === deps.prisma.bot ? "Hidden bot" : "Hidden routine",
+                modelId: "retired",
+              },
+            ]
+          : [];
+      },
+    });
+  }
+  expect(await refreshCliModels(deps, actor, input, undefined, probe)).toEqual({
+    affectedNames: ["Account · main model"],
+  });
+});
+
 it("cannot overwrite a replacement profile during refresh", async () => {
   const { deps, update } = fixture("replacement");
   await expect(refreshCliModels(deps, actor, input, undefined, probe)).rejects.toMatchObject({

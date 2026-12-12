@@ -507,6 +507,8 @@ export function modelsRoutes(ctx: RouterContext) {
                     const ids = catalog.enabledModelIds;
                     return async (completeCliSignIn) => {
                       login.claim();
+                      let saved: ModelCredential;
+                      let oldProfileId: string | undefined;
                       try {
                         assertModelProviderAllowed(input.provider);
                         const current = await modelConnectionTarget(
@@ -537,14 +539,15 @@ export function modelsRoutes(ctx: RouterContext) {
                           ...catalog,
                           ...retained.settings,
                         };
-                        const saved = await persistModelCredential(
+                        oldProfileId = retained.oldProfileId;
+                        saved = await persistModelCredential(
                           deps,
                           actor,
                           {
                             provider: input.provider,
                             credentialId: target?.id ?? null,
                             expectedSecret: retained.expectedSecret,
-                            retireCliProfileId: retained.oldProfileId,
+                            retireCliProfileId: oldProfileId,
                             plaintext: serializeModelSecret(secret),
                             claimCliProfileId: login.profileId,
                             completeCliSignIn,
@@ -560,31 +563,6 @@ export function modelsRoutes(ctx: RouterContext) {
                           },
                           codexCatalog,
                         );
-                        record(input.provider, {
-                          name: "model_connected",
-                          flow: signInFlow("auth-url"),
-                          durationMs: signInDurationMs(startedAt),
-                        });
-                        if (retained.oldProfileId)
-                          await bestEffort(
-                            "remove replaced CLI profile",
-                            finishOwnerCliCleanup(
-                              deps.jobs,
-                              ownerCliCleanupJob(
-                                input.provider,
-                                actor.userId,
-                                retained.oldProfileId,
-                              ),
-                            ),
-                          );
-                        await bestEffort(
-                          "signal a saved CLI connection",
-                          deps.events?.publishSpaceChange?.(
-                            accountPreferencesChangesScope(actor.userId),
-                            "preferences",
-                          ),
-                        );
-                        return saved;
                       } catch (error) {
                         await login.discard();
                         if (
@@ -594,6 +572,36 @@ export function modelsRoutes(ctx: RouterContext) {
                           throw new ModelSignInError(error.message);
                         throw error;
                       }
+                      // Only a failed save can discard the new profile. Notifications and
+                      // retiring the previous generation cannot undo a connected outcome.
+                      if (oldProfileId)
+                        await bestEffort(
+                          "remove replaced CLI profile",
+                          finishOwnerCliCleanup(
+                            deps.jobs,
+                            ownerCliCleanupJob(input.provider, actor.userId, oldProfileId),
+                          ),
+                        );
+                      await bestEffort(
+                        "record a saved CLI connection",
+                        Promise.resolve().then(() =>
+                          record(input.provider, {
+                            name: "model_connected",
+                            flow: signInFlow("auth-url"),
+                            durationMs: signInDurationMs(startedAt),
+                          }),
+                        ),
+                      );
+                      await bestEffort(
+                        "signal a saved CLI connection",
+                        Promise.resolve().then(() =>
+                          deps.events?.publishSpaceChange?.(
+                            accountPreferencesChangesScope(actor.userId),
+                            "preferences",
+                          ),
+                        ),
+                      );
+                      return saved;
                     };
                   },
                 }

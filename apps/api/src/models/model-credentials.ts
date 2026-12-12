@@ -480,7 +480,15 @@ export async function persistModelCredential(
       },
     ),
   );
-  (deps.providerCatalog ?? providerCatalogCache).invalidate(canonicalPiProviderId(input.provider));
+  // The transaction may already have claimed a personal sign-in and cancelled its cleanup.
+  await bestEffort(
+    "invalidate the saved model catalog",
+    Promise.resolve().then(() =>
+      (deps.providerCatalog ?? providerCatalogCache).invalidate(
+        canonicalPiProviderId(input.provider),
+      ),
+    ),
+  );
   releaseHeldModelRoutines(deps, actor);
   return result;
 }

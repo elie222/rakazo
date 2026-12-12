@@ -330,7 +330,7 @@ const activeInbound = {
 } satisfies Prisma.RoutineWhereInput;
 
 const inboundFollowers = { ...activeInbound, modelProvider: null };
-const withoutModelLock = {
+export const withoutModelLock = {
   OR: [{ policy: null }, { policy: { modelProvider: null } }, { policy: { modelId: null } }],
 } satisfies Prisma.SpaceWhereInput;
 

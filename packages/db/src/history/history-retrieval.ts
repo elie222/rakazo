@@ -22,7 +22,7 @@ import {
   UNINDEXED_MESSAGE,
 } from "../encryption/content-encryption.js";
 import type { InboundDeliveryScope } from "../threads/messages.js";
-import { deliveryGroupPrefix, routineReadableSql } from "../threads/messages.js";
+import { routineReadableSql, siblingDeliverySql } from "../threads/messages.js";
 import {
   historyAttachmentBlocks,
   historyMessageText,
@@ -183,20 +183,7 @@ function visible(scope: HistoryScope, myChats = false, targetThreadId?: string):
     SELECT 1 FROM steering_messages pending
     WHERE pending."messageId" = m.id AND pending."botId" = ${historyBot}
       AND pending."runId" IS NULL
-  ) ${
-    delivery
-      ? Prisma.sql`AND (
-    m."authorUserId" IS NOT NULL OR m.id IN (${Prisma.join(delivery.sources)})
-    OR NOT (${Prisma.join(
-      delivery.roots.map(
-        (root) =>
-          Prisma.sql`m.id = ${root} OR starts_with(COALESCE(m."clientNonce", ''), ${deliveryGroupPrefix(root)})`,
-      ),
-      " OR ",
-    )})
-  )`
-      : Prisma.empty
-  }`;
+  ) ${delivery ? Prisma.sql`AND NOT ${siblingDeliverySql(delivery)}` : Prisma.empty}`;
   if (myChats)
     return Prisma.sql`
     t."spaceId" = ${scope.spaceId}

@@ -4,6 +4,7 @@ import {
   probeOwnerCliModels,
   providerCatalogCache,
   updateStoredModelSecret,
+  withoutModelLock,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
@@ -72,7 +73,7 @@ export async function refreshCliModels(
   const replacement = { credentialId, secret: { ...secret, ...catalog } };
   // Explicit pins remain broken until repaired. Unbound choices must have lost service here.
   const where = {
-    space: { memberships: { some: { userId: actor.userId } } },
+    space: { ...withoutModelLock, memberships: { some: { userId: actor.userId } } },
     modelProvider: provider,
     modelId: { notIn: ids },
   };

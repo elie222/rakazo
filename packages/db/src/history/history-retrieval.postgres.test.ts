@@ -6,6 +6,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "../database/client.js";
 import { PrismaClient } from "../database/client.js";
+import { loadRunHistory } from "../threads/messages.js";
 import { readHistory, searchHistory } from "./history-retrieval.js";
 
 // Temporary synthetic tables shadow product tables. Never inspect existing chat content.
@@ -69,12 +70,24 @@ postgres("history retrieval (PostgreSQL)", () => {
   });
   it("hides sibling deliveries from search, direct reads and adjacent messages after assignment", async () => {
     await pool.query(`
+      ALTER TABLE messages ADD COLUMN "botId" text, ADD COLUMN "replyQuote" text,
+        ADD COLUMN "replyQuotes" jsonb, ADD COLUMN "toolHistory" text;
+      ALTER TABLE steering_messages ADD COLUMN id text, ADD COLUMN "userId" text, ADD COLUMN "originTrigger" text;
       INSERT INTO threads VALUES ('split-chat','synthetic-space','synthetic-user','synthetic-bot');
+      INSERT INTO runs VALUES
+        ('direct','synthetic-space','synthetic-user','split-chat','synthetic-bot','root','done',now(),now()),
+        ('assigned','synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now()),
+        ('mine','synthetic-space','synthetic-user','split-chat','synthetic-bot','own','running',now(),NULL);
       INSERT INTO messages VALUES
         ('root','split-chat',1,'user',NULL,NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]',NULL,NULL),
         ('own','split-chat',2,'user',NULL,NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]',NULL,'delivery-group:root:0'),
         ('sibling','split-chat',3,'user',NULL,NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]',NULL,'delivery-group:root:1'),
         ('member','split-chat',4,'user',NULL,NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]','synthetic-user','delivery-group:root:2');
+      INSERT INTO messages VALUES
+        ('first-reply','split-chat',5,'bot','direct',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]'),
+        ('queued-reply','split-chat',6,'bot','assigned',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]'),
+        ('my-reply','split-chat',7,'bot','mine',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
+      UPDATE messages SET "replyToMessageId" = 'first-reply', "replyQuote" = 'splitprobe' WHERE id = 'member';
       INSERT INTO steering_messages VALUES ('sibling','synthetic-bot','assigned');
     `);
     const target = {
@@ -84,12 +97,30 @@ postgres("history retrieval (PostgreSQL)", () => {
     };
     const ids = (response: Awaited<ReturnType<typeof searchHistory | typeof readHistory>>) =>
       response.messages.map((m) => m.messageId).sort();
-    expect(ids(await searchHistory(prisma, target, { query: "splitprobe" }))).toEqual([
-      "member",
-      "own",
-    ]);
+    const { messages } = await loadRunHistory(
+      prisma,
+      { ...scope, id: "mine", threadId: target.threadId },
+      10,
+      undefined,
+      undefined,
+      { includeToolHistory: false, inboundSource: { runId: "mine", messageId: "own" } },
+    );
+    const visible = ["member", "my-reply", "own"];
+    expect
+      .soft(
+        messages
+          .filter((m) => !m.siblingDelivery)
+          .map((m) => m.id)
+          .sort(),
+      )
+      .toEqual(visible);
+    expect
+      .soft(messages.find((m) => m.id === "member"))
+      .toMatchObject({ replyTo: null, replyQuote: null });
+    expect.soft(ids(await searchHistory(prisma, target, { query: "splitprobe" }))).toEqual(visible);
+    expect.soft(ids(await readHistory(prisma, target, { messageId: "queued-reply" }))).toEqual([]);
     expect(ids(await readHistory(prisma, target, { messageId: "sibling" }))).toEqual([]);
-    expect(ids(await readHistory(prisma, target, { messageId: "own" }))).toEqual(["member", "own"]);
+    expect(ids(await readHistory(prisma, target, { messageId: "own" }))).toEqual(visible);
   });
 
   it("hides waiting messages per bot in searches, anchors and neighbors until assigned", async () => {
