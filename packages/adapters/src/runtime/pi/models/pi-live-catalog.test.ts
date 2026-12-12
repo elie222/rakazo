@@ -144,6 +144,10 @@ describe("live catalog merge and execution", () => {
       maxTokens: REASONING_MODEL_MAX_TOKENS,
     });
   });
+  it("does not price a live-only model at another model's rates", () => {
+    const live = resolveRuntimeModel({ provider, id: added });
+    expect(live.model?.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+  });
   it("gives a live-only model the default window and bounded output cap instead of an unrelated sibling's", () => {
     const unrelated = resolveRuntimeModel({ provider: "openrouter", id: "vendor/new-chat:free" });
     expect(unrelated.hasCardCeiling).toBe(false);
