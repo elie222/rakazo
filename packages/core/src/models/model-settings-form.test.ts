@@ -301,6 +301,18 @@ describe("modelSettingsRequest", () => {
 });
 
 describe("connectionModels", () => {
+  it("lists models without offering limits managed by the runtime", () => {
+    const account = credential({
+      authKind: "cli",
+      enabledModelIds: ["a"],
+      modelLabels: { a: "Model A" },
+      modelSettingsReadOnly: true,
+      maxTokens: 4096,
+    });
+    expect(connectionModels(account, [])).toEqual([{ id: "a", label: "Model A", readOnly: true }]);
+    expect(modelSettingsEditable(account, { live: true }, "a")).toBe(false);
+    expect(connectionServesModel(account, [], "a")).toBe(true);
+  });
   const catalog = [
     { provider: "zai", id: "a", label: "A" },
     { provider: "zai", id: "b", label: "B", credentialIds: ["other"] },

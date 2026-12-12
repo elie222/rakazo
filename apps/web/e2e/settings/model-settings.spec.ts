@@ -898,6 +898,7 @@ test("refresh a personal connection and show the affected assignments", async ({
             label: "Personal CLI",
             authKind: "cli",
             canRefreshModels: true,
+            modelSettingsReadOnly: true,
             modelLabels: { "updated-model": "Updated model", "previous-model": "Previous model" },
             enabledModelIds: [refreshed ? "updated-model" : "previous-model"],
             isDefault: false,
@@ -919,6 +920,7 @@ test("refresh a personal connection and show the affected assignments", async ({
   await panel.getByRole("button", { name: "Refresh models" }).click();
   await expect(panel.getByRole("status")).toContainText("Research bot, Morning report");
   await expect(panel.getByText("Updated model", { exact: true }).first()).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Updated model" })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "personal-connection-refresh");
   await panel.getByRole("button", { name: "Refresh models" }).click();
   await expect(panel.getByRole("status")).toHaveText("Saved.");

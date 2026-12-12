@@ -133,6 +133,7 @@ export type ModelApiProtocol = z.infer<typeof ModelApiProtocolSchema>;
 export const ModelCredentialSchema = z.object({
   modelLabels: z.record(z.string(), z.string()).optional(),
   canRefreshModels: z.boolean().optional(),
+  modelSettingsReadOnly: z.boolean().optional(),
   preserveModelOrder: z.boolean().optional(),
   /** Computed space preference order; credentials themselves remain newest first. */
   preferenceRank: z.number().int().nonnegative().optional(),

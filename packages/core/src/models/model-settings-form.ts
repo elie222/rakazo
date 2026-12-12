@@ -85,7 +85,12 @@ export function modelHasOwnSettings(
 }
 
 /** One model a connection runs, with the settings saved for it. */
-export type ConnectionModel = { id: string; label: string; settings?: ModelSettings };
+export type ConnectionModel = {
+  id: string;
+  label: string;
+  readOnly?: boolean;
+  settings?: ModelSettings;
+};
 
 type ListedCredential = Pick<
   ModelCredential,
@@ -93,6 +98,7 @@ type ListedCredential = Pick<
   | "provider"
   | "authKind"
   | "modelLabels"
+  | "modelSettingsReadOnly"
   | "modelId"
   | "enabledModelIds"
   | "modelSettings"
@@ -137,14 +143,14 @@ export function connectionServesModel(
 export function modelSettingsEditable(
   credential: Pick<
     ModelCredential,
-    "provider" | "modelSettings" | "maxTokens" | "contextWindow" | "modelLabels"
+    "provider" | "modelSettings" | "maxTokens" | "contextWindow" | "modelSettingsReadOnly"
   >,
   entry: Pick<ModelCatalogEntry, "live"> | undefined,
   modelId: string,
 ): boolean {
+  if (credential.modelSettingsReadOnly) return false;
   return (
     credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID ||
-    Boolean(credential.modelLabels?.[modelId]) ||
     entry?.live === true ||
     modelHasOwnSettings(credential, modelId) ||
     credential.maxTokens !== undefined ||
@@ -160,6 +166,12 @@ export function connectionModels(
   credential: ListedCredential,
   catalog: readonly ListedEntry[],
 ): ConnectionModel[] {
+  if (credential.modelSettingsReadOnly)
+    return servedModels(credential, catalog).map(({ id, label }) => ({
+      id,
+      label,
+      readOnly: true,
+    }));
   const models = servedModels(credential, catalog)
     .filter((model) => modelSettingsEditable(credential, model.entry, model.id))
     .map(({ id, label }) => ({

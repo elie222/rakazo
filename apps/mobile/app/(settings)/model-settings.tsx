@@ -57,7 +57,8 @@ function modelRead(
     ]);
     const credential = credentials.find((item) => item.id === credentialId);
     if (!credential) throw new Error(notFound);
-    if (!connectionServesModel(credential, catalog, modelId)) return null;
+    if (credential.modelSettingsReadOnly || !connectionServesModel(credential, catalog, modelId))
+      return null;
     return { credential, entry: catalogEntryFor(catalog, credential.provider, modelId) };
   };
   return {

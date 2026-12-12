@@ -47,6 +47,7 @@ import {
   usableModelId,
 } from "@rakazo/contracts";
 import {
+  ClientError,
   catalogEntryFor,
   clampCatalogThinkingLevel,
   isAbortError,
@@ -450,6 +451,8 @@ export async function saveConnectionModelSettings(
     actor,
     credential.secretId,
     (secret) => {
+      if (secret.kind === "cli" && secret.profileId && Object.keys(input.settings).length)
+        throw new ClientError("BAD_REQUEST", "This connection manages its own model settings.");
       // Clearing a model's settings always works, even after the model left the connection.
       if (
         Object.keys(input.settings).length > 0 &&
