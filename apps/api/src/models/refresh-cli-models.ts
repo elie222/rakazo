@@ -50,6 +50,7 @@ export async function refreshCliModels(
     signal,
   ).catch((error: unknown) => {
     signal?.throwIfAborted();
+    if (error instanceof ClientError) throw error;
     // CLI output and filesystem paths can contain private account data.
     const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
     getLogger().warn("Personal CLI model probe failed", {

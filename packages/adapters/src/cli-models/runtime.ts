@@ -60,7 +60,7 @@ export function cliModelRuntime(
         };
         const resource = request.auxiliaryResource;
         const allowed =
-          resource?.kind === "compaction"
+          resource?.kind === "compaction" || resource?.kind === "speechSummary"
             ? resource.requesterId === profile.ownerId &&
               (await runAsTenant(
                 { userId: resource.requesterId, spaceId: resource.spaceId },

@@ -6,6 +6,15 @@ import { isDelegatedRun, loadRunOrigin } from "../runs/lifecycle/run-origin.js";
 export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest, ownerId: string) {
   const resource = request.auxiliaryResource;
   const space = { memberships: { some: { userId: ownerId } } };
+  if (resource?.kind === "speechSummary") {
+    if (resource.requesterId !== ownerId) return false;
+    return Boolean(
+      await prisma.bot.findFirst({
+        where: { id: request.botId, spaceId: resource.spaceId, space, archivedAt: null },
+        select: { id: true },
+      }),
+    );
+  }
   if (resource?.kind === "compaction") {
     if (resource.requesterId !== ownerId) return false;
     return Boolean(

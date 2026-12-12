@@ -1,4 +1,5 @@
 import { parseModelSecret, serializeModelSecret } from "@rakazo/adapters";
+import { ClientError } from "@rakazo/core";
 import { expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { refreshCliModels } from "./refresh-cli-models.js";
@@ -106,5 +107,16 @@ it("rejects an older probe after another refresh of the same profile commits", a
   await expect(refreshCliModels(deps, actor, input, undefined, probe)).rejects.toMatchObject({
     kind: "CONFLICT",
   });
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("keeps the server refusal when a provider is no longer allowed", async () => {
+  const { deps, update } = fixture();
+  const refusal = new ClientError("BAD_REQUEST", "Provider disabled", "model_provider_not_allowed");
+  await expect(
+    refreshCliModels(deps, actor, input, undefined, async () => {
+      throw refusal;
+    }),
+  ).rejects.toBe(refusal);
   expect(update).not.toHaveBeenCalled();
 });
