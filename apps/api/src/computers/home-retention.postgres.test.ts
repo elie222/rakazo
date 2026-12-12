@@ -356,13 +356,18 @@ describePostgres("saved home retention (PostgreSQL)", () => {
 
   it("retries a refused address daily and gives the full warning period after delivery", async () => {
     const refused = new EmailRecipientRejectedError("Recipient refused");
-    vi.spyOn(email, "send").mockRejectedValueOnce(refused);
+    const rejectedAt = now + 1_000;
+    vi.spyOn(email, "send").mockImplementationOnce(async () => {
+      vi.setSystemTime(rejectedAt);
+      throw refused;
+    });
     await sweep();
     expect(errors).toEqual([refused]);
-    travel(0.5);
+    vi.setSystemTime(rejectedAt + DAY - 1);
     await sweep();
     expect(sent()).toHaveLength(0);
-    travel(9);
+    now = rejectedAt;
+    travel(1);
     await sweep();
     expect(sent()).toHaveLength(1);
     expect(await objects()).toHaveLength(1);

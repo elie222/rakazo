@@ -317,7 +317,10 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
         // Give the owner time to correct a refused address. Only delivery starts the warning period.
         if (error instanceof EmailRecipientRejectedError) {
           await underLease((tx) =>
-            tx.homeDeletionNotice.updateMany({ where, data: { retryAfter: addDays(sentAt, 1) } }),
+            tx.homeDeletionNotice.updateMany({
+              where,
+              data: { retryAfter: addDays(new Date(), 1) },
+            }),
           );
         }
         throw error;
