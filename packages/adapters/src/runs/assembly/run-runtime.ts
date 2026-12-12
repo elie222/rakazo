@@ -60,6 +60,7 @@ import {
 } from "../../models/deployment-model.js";
 import { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { createPageRevisions } from "../../pages/page-revision.js";
+import { paidServicesProviderId } from "../../payments/paid-services-factory.js";
 import { reconcilePurchases } from "../../payments/purchase-poll.js";
 import { pruneExpiredNativeCalendarRequests } from "../../personal-calendar/native-calendar.js";
 import { T3CodeConnections } from "../../providers/cloud-agent/t3code/t3code-connections.js";
@@ -371,8 +372,14 @@ export function createRunRuntime(
     maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
     connector: connectors.stack.connector,
     connectors: connectors.stack.connector,
-    mcpSourcePresets: async () =>
-      mcpSourcePresetsFor(env.webOrigin, await connectors.integrationSettings.configuredIds()),
+    mcpSourcePresets: async () => {
+      const configured = await connectors.integrationSettings.configuredIds();
+      const paidProvider = paidServicesProviderId();
+      return mcpSourcePresetsFor(
+        env.webOrigin,
+        paidProvider ? [...configured, paidProvider] : configured,
+      );
+    },
     mcpEvents: connectors.mcpEvents,
     userCloudAgents: connectors.userCloudAgents,
     listConnectedPlugins: (userId) => connectors.integrationSettings.listConnectedPlugins(userId),

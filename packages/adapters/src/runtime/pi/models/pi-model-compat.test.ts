@@ -44,9 +44,9 @@ it.each([
 describe("provider compatibility boundaries", () => {
   it("keeps other providers unchanged", () => {
     const original = builtinModels();
-    const openai = original.getProvider("openai");
-    expect(openai).toBeDefined();
-    expect(applyPiModelCompatibility(original).getProvider("openai")).toBe(openai);
+    const anthropic = original.getProvider("anthropic");
+    expect(anthropic).toBeDefined();
+    expect(applyPiModelCompatibility(original).getProvider("anthropic")).toBe(anthropic);
   });
 });
 

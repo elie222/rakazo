@@ -1,6 +1,7 @@
 import type { IntegrationCatalogResult, IntegrationCatalogSurface } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  addMenuPresets,
   browseMcpPresets,
   mcpSourcePresetsFor,
   presetsOutsideCatalog,
@@ -97,6 +98,10 @@ describe("mcpSourcePresetsFor", () => {
     expect(
       mcpSourcePresetsFor("https://rakazo.self-hosted.example", ["composio"]).map(({ id }) => id),
     ).not.toContain("composio");
+    expect(ids("https://rakazo.self-hosted.example")).toContain("treg");
+    expect(
+      mcpSourcePresetsFor("https://rakazo.self-hosted.example", ["treg"]).map(({ id }) => id),
+    ).not.toContain("treg");
   });
 });
 
@@ -127,5 +132,16 @@ describe("browseMcpPresets", () => {
     expect(browseMcpPresets(presets, " ").map(({ id }) => id)).toEqual(["a"]);
     expect(browseMcpPresets(presets, "sched").map(({ id }) => id)).toEqual(["b"]);
     expect(browseMcpPresets(presets, "", { catalogEmpty: true })).toHaveLength(2);
+  });
+});
+
+describe("addMenuPresets", () => {
+  it("keeps only editable-URL presets so fixed-URL apps are not duplicated from the main list", () => {
+    const presets = [
+      { id: "gmail", featured: true, url: "https://gmailmcp.googleapis.com/mcp/v1" },
+      { id: "stripe", url: "https://mcp.stripe.com" },
+      { id: "executor", defaultUrl: "https://mcp.executor.sh/mcp" },
+    ];
+    expect(addMenuPresets(presets).map(({ id }) => id)).toEqual(["executor"]);
   });
 });

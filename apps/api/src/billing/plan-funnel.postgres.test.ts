@@ -96,7 +96,7 @@ dbTests("plan choice funnel", () => {
   });
 
   it("reports the chosen tier from checkout through the end of its trial, once each", async () => {
-    await service.purchaseCredits(actor, { amountCents: 3000, monthly: true });
+    await service.purchaseCredits(actor, { amountCents: 2000, monthly: true });
     await service.selectFunding(actor, "byok", undefined, "year", "pro");
     const customer = (await billingAccountForOrganization(prisma, organizationId))!.customerId;
     expect(provider.byokCheckouts.get(customer)).toMatchObject({
@@ -124,7 +124,7 @@ dbTests("plan choice funnel", () => {
     await service.sync(customer);
     await service.sync(customer);
     expect(events).toEqual([
-      { name: "checkout_opened", plan: "credits", interval: "month", amountCents: 3000 },
+      { name: "checkout_opened", plan: "credits", interval: "month", amountCents: 2000 },
       { name: "checkout_opened", ...terms },
       { name: "subscription_started", ...terms, billingCustomerId: customer, trial: true },
       { name: "subscription_first_paid", ...terms, billingCustomerId: customer },

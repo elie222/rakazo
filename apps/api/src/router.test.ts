@@ -14,6 +14,7 @@ import * as adapters from "@rakazo/adapters";
 import { LocalAgentHomeStore, serializeModelSecret } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { accountPreferencesChangesScope } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "./router.js";
 import { createRouter as createRouterWith } from "./router.js";
@@ -1374,20 +1375,32 @@ describe("memory documents", () => {
   function memoryClient(
     doc: { id: string; path: string; scope: string; botId: string | null } | null,
     session: typeof actor | null = actor,
+    memberDoc: { id: string; path: string; botId: string } | null = null,
   ) {
     const memoryDocument = { findFirst: vi.fn(async () => doc) };
-    const memory = { remove: vi.fn(async () => ({ removed: true })) };
+    const memberMemoryDocument = { findFirst: vi.fn(async () => memberDoc) };
+    const memory = {
+      commit: vi.fn(async (input: { path: string; content: string }) => ({
+        id: doc?.id ?? memberDoc?.id ?? "doc-1",
+        path: input.path,
+        content: input.content,
+        revision: 2,
+      })),
+      remove: vi.fn(async () => ({ removed: true })),
+    };
+    const publishSpaceChange = vi.fn(async () => undefined);
     const deps = {
-      prisma: { memoryDocument },
+      prisma: { memoryDocument, memberMemoryDocument },
       memory,
+      events: { publishSpaceChange },
       env: { webOrigin: "https://example.test" },
     } as unknown as RouterDeps;
     const client = createRouterClient(createRouter(deps), { context: { actor: session } as never });
-    return { client, memoryDocument, memory };
+    return { client, memoryDocument, memory, publishSpaceChange };
   }
 
   it("deletes a memory document owned by the caller through the memory store", async () => {
-    const { client, memoryDocument, memory } = memoryClient({
+    const { client, memoryDocument, memory, publishSpaceChange } = memoryClient({
       id: "doc-1",
       path: "projects/retired.md",
       scope: "bot",
@@ -1401,6 +1414,29 @@ describe("memory documents", () => {
     expect(memory.remove).toHaveBeenCalledWith(
       { id: "doc-1", scope: "bot", botId: "bot-1", path: "projects/retired.md" },
       expect.objectContaining({ spaceId: "space-1", userId: "user-1" }),
+    );
+    expect(publishSpaceChange).toHaveBeenCalledWith("space-1", "memory");
+  });
+
+  it("signals memory subscribers on update for shared and private member documents", async () => {
+    const shared = memoryClient({
+      id: "doc-1",
+      path: "MEMORY.md",
+      scope: "user",
+      botId: null,
+    });
+    await shared.client.memory.update({ documentId: "doc-1", content: "updated" });
+    expect(shared.publishSpaceChange).toHaveBeenCalledWith("space-1", "memory");
+
+    const privateMem = memoryClient(null, actor, {
+      id: "doc-member",
+      path: "MEMORY.md",
+      botId: "bot-1",
+    });
+    await privateMem.client.memory.update({ documentId: "doc-member", content: "private" });
+    expect(privateMem.publishSpaceChange).toHaveBeenCalledWith(
+      accountPreferencesChangesScope("user-1"),
+      "memory",
     );
   });
 

@@ -522,6 +522,37 @@ describe("web external link confirmation", () => {
     await view.cleanup();
   });
 
+  it("refuses a link drawn inside an SVG that is not a web address", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    // Assembled so the literal is not written as JSX, which the lint rules reject.
+    const script = `${"java"}${"script"}:alert(1)`;
+    function Drawing() {
+      const ref = useRef<HTMLDivElement>(null);
+      const dialog = useLinkPrompt(ref);
+      return (
+        <div ref={ref}>
+          <svg>
+            <a href={script}>
+              <circle r={4} />
+            </a>
+          </svg>
+          {dialog}
+        </div>
+      );
+    }
+    const view = await render(<Drawing />);
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    await act(async () => {
+      view.container.querySelector("circle")?.dispatchEvent(click);
+    });
+    // The click never reaches the browser, and the reader sees no prompt for it.
+    expect(click.defaultPrevented).toBe(true);
+    expect(document.querySelector("[role='alertdialog']")).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+    await view.cleanup();
+  });
+
   it("asks before an external bot link and opens it only after confirmation", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const view = await render(

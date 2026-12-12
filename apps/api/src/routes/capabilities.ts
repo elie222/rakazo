@@ -5,7 +5,9 @@ import {
   createPluginMarketplace,
   installsInPart,
   isTransientFetchError,
+  paidServicesProviderId,
   pluginPreviewDto,
+  pluginSourceErrorMessage,
   prepareApiInstall,
   prepareGraphqlInstall,
   previewPluginInstall,
@@ -52,7 +54,10 @@ import {
   reviewPluginSubmission,
 } from "../integrations/plugin-submissions.js";
 import { searchSkillDirectory } from "../integrations/skill-directory.js";
-import { signalOrganizationCapabilities } from "../spaces/organization-capabilities.js";
+import {
+  signalOrganizationCapabilities,
+  signalSpaceCapabilities,
+} from "../spaces/organization-capabilities.js";
 import type { RouterContext } from "./context.js";
 
 export function capabilitiesRoutes(ctx: RouterContext) {
@@ -105,11 +110,14 @@ export function capabilitiesRoutes(ctx: RouterContext) {
     if (organizationId) await onOrganizationChange(organizationId);
     for (const event of notify) await deps.events.notify(event.threadId, event.seq);
   };
-  const availableSourcePresets = async () =>
-    mcpSourcePresetsFor(
+  const availableSourcePresets = async () => {
+    const configured = (await deps.integrationSettings?.configuredIds()) ?? [];
+    const paidProvider = paidServicesProviderId();
+    return mcpSourcePresetsFor(
       deps.env.webOrigin,
-      (await deps.integrationSettings?.configuredIds()) ?? [],
+      paidProvider ? [...configured, paidProvider] : configured,
     );
+  };
 
   const persistCapabilityInstall = async (
     actor: Actor,
@@ -166,6 +174,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         await allowConnectedTool(tx, actor, [spaceToolKey("capability", install.id)]);
       return install;
     });
+    signalSpaceCapabilities(deps.events, actor.spaceId);
     return {
       id: row.id,
       kind: row.kind as "skill" | "plugin" | "mcp" | "api" | "connection",
@@ -321,7 +330,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
       }),
       install: authed.capabilities.install.handler(async ({ context, input }) => {
         if (input.kind === "plugin") {
-          return installPlugin(
+          const installed = await installPlugin(
             {
               prisma: deps.prisma,
               secrets: deps.secrets,
@@ -334,6 +343,8 @@ export function capabilitiesRoutes(ctx: RouterContext) {
             input,
             context.signal,
           );
+          if (!input.organization) signalSpaceCapabilities(deps.events, context.actor.spaceId);
+          return installed;
         }
         if (input.organization)
           throw new ClientError("BAD_REQUEST", "Only plugins can be shared here.");
@@ -450,7 +461,12 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           if (!isTransientFetchError(error)) pluginMarketplace.markUnreadable(input.source);
           throw new ClientError(
             "BAD_REQUEST",
-            "Could not preview a supported plugin from this repository",
+            error instanceof ConnectionSetupError
+              ? error.message
+              : pluginSourceErrorMessage(
+                  error,
+                  "Could not preview a supported plugin from this repository",
+                ),
           );
         }
       }),
