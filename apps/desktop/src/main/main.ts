@@ -31,7 +31,6 @@ import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-devi
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import { handleIpc } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
-import { installServerHeaders } from "./setup/server-request-headers.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
   desktopStackImageTag,
@@ -125,6 +124,7 @@ import { DesktopUpdateController } from "./updates/auto-update.js";
 import { installedBundleVersion } from "./updates/installed-version.js";
 import { verifyDownloadedLinuxUpdate } from "./updates/linux-update-signature.js";
 import { applicationMenuInstaller, followUpdateState, installUpdate } from "./windows/app-menu.js";
+import type { OpenMode } from "./windows/app-opener.js";
 import { createAppOpener } from "./windows/app-opener.js";
 import {
   abandonAppAppearance,
@@ -145,6 +145,11 @@ import {
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
 import { registerMenuIpc } from "./windows/menu-ipc.js";
 import { registerDeepLinkHandlers, revealSecondInstanceWindow } from "./windows/second-instance.js";
+import {
+  commitServerWindow,
+  notificationTarget,
+  selectServerWindow,
+} from "./windows/server-windows.js";
 import { registerWindowControls } from "./windows/window-controls.js";
 import { isMcpOAuthServerId, mcpOAuthPartition } from "./windows/window-open.js";
 
@@ -177,7 +182,9 @@ if (PERFORMANCE_USER_DATA) {
 app.once("will-finish-launching", () => markOnce("rk:main:will-finish-launching"));
 app.once("ready", () => markOnce("rk:main:ready"));
 // Includes fresh partitions and popup-created sessions, before they load remote content.
-app.on("session-created", (value) => installSessionPermissions(value, permissionTarget));
+app.on("session-created", (value) =>
+  installSessionPermissions(value, permissionTarget, notificationTarget),
+);
 const passkeyRpIds = associatedPasskeyRpIds({
   platform: process.platform,
   packaged: app.isPackaged,
@@ -358,23 +365,6 @@ function activateDesktopMonitoring(url: string | undefined, targetSession?: Sess
     reportsErrors,
   });
 }
-let headerSession: Session | undefined;
-function configureHeaderSession(value: Session | undefined) {
-  if (headerSession) headerSession.webRequest.onBeforeSendHeaders(null);
-  headerSession = undefined;
-  if (
-    !value ||
-    !desktop.currentSetup?.headers ||
-    Object.keys(desktop.currentSetup.headers).length === 0
-  )
-    return;
-  headerSession = value;
-  installServerHeaders(
-    value,
-    () => desktop.currentSetup,
-    () => desktop.mainWindow?.webContents.id,
-  );
-}
 async function allowLocalSignupIn(value: Session, managedLocal: boolean) {
   const token = managedLocal ? await readStackToken(stackDir(app.getPath("userData"))) : null;
   await syncLocalSignup(value, desktop.localStack.webUrl(), token);
@@ -387,12 +377,12 @@ function restoreLocalSignup(window: BrowserWindow) {
     allowLocalSignupIn(window.webContents.session, true),
   );
 }
-async function openAppOnce(targetUrl: string, switching: boolean) {
+async function openAppOnce(targetUrl: string, mode: OpenMode) {
+  const switching = mode !== "launch";
   const managedLocal =
     desktop.currentSetup?.mode === "new" && targetUrl === desktop.localStack.webUrl();
   desktop.hostComputer?.activate(managedLocal);
   const target = await resolveSessionForTarget(targetUrl);
-  configureHeaderSession(target.value);
   // A failed switch must leave telemetry with the window that remains selected.
   if (desktop.mainWindow === null) activateDesktopMonitoring(targetUrl, target.value);
   const previous = desktop.mainWindow;
@@ -407,7 +397,10 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
       target.partition,
       desktop.currentSetup?.mode === "new",
     );
-    const created = createWindow(targetUrl, target.partition, { waitForMount: switching });
+    const created = createWindow(targetUrl, target.partition, {
+      waitForMount: switching,
+      alongside: mode === "alongside",
+    });
     win = created.win;
     // Kept until the caller commits (after setup.json is written) or the switch is abandoned.
     desktop.replacedAppWindow =
@@ -425,8 +418,6 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
     desktop.currentTargetUrl = targetUrl;
     activateDesktopMonitoring(targetUrl, target.value);
     desktop.setupError = null;
-    if (desktop.replacedAppWindow !== null && !desktop.replacedAppWindow.isDestroyed())
-      desktop.replacedAppWindow.hide();
     return true;
   } catch (error) {
     const closed = win?.isDestroyed() === true;
@@ -456,6 +447,7 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
     return false;
   }
 }
+let refreshTray: (() => void) | undefined;
 function syncHostComputerAccess() {
   desktop.hostComputer?.activate(
     desktop.currentSetup?.mode === "new" &&
@@ -465,15 +457,22 @@ function syncHostComputerAccess() {
   );
   void desktop.userDevices?.select(remoteServerOrigin()).catch(() => undefined);
   installApplicationMenu();
+  refreshTray?.();
 }
-/** Drop the previous app window after the new server is opened and persisted. */
-function commitPendingAppSwitch() {
+function reconcileServerWindows() {
+  if (desktop.quitting || isSetupSaveInProgress() || appOpener.busy() || desktop.setupWindow)
+    return;
+  const target = selectServerWindow();
+  if (!target) return;
+  void commitAppAppearance(target);
+  activateDesktopMonitoring(target.url, target.webContents.session);
+  syncHostComputerAccess();
+}
+
+function commitPendingAppSwitch(alongside = false) {
+  commitServerWindow(alongside, reconcileServerWindows);
   syncHostComputerAccess();
   void commitAppAppearance();
-  const previous = desktop.replacedAppWindow;
-  desktop.replacedAppWindow = null;
-  if (previous !== null && !previous.isDestroyed() && previous !== desktop.mainWindow)
-    previous.destroy();
 }
 /**
  * Undo an open that could not be persisted. When a prior session exists, restore
@@ -490,7 +489,6 @@ function abandonPendingAppSwitch(
     if (failed !== null && !failed.isDestroyed() && failed !== previous) failed.destroy();
     desktop.mainWindow = previous;
     desktop.currentSetup = previousSetup;
-    configureHeaderSession(desktop.mainWindow?.webContents.session);
     restoreLocalSignup(previous);
     desktop.currentTargetUrl = previousUrl;
     activateDesktopMonitoring(previousUrl ?? undefined, previous.webContents.session);
@@ -533,7 +531,6 @@ async function recoverFromCrashedSave(
     desktop.mainWindow = null;
     abandonAppAppearance(null);
     desktop.currentSetup = previousSetup;
-    configureHeaderSession(undefined);
     desktop.currentTargetUrl = previousUrl;
     if (previousUrl) {
       const restored = await resolveSessionForTarget(previousUrl);
@@ -588,7 +585,7 @@ if (!hasSingleInstanceLock) app.quit();
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return;
   if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
-  installSessionPermissions(session.defaultSession, permissionTarget);
+  installSessionPermissions(session.defaultSession, permissionTarget, notificationTarget);
   const userDataDir = app.getPath("userData");
   startDesktopLocale(
     await readUiLocale(userDataDir),
@@ -870,7 +867,8 @@ app.whenReady().then(async () => {
     "desktop.locale.set",
     createLocaleHandler((locale) => writeUiLocale(userDataDir, locale), installApplicationMenu),
   );
-  const startTray = registerDesktopTrayQuickAsk(reopenAppWindow);
+  const tray = registerDesktopTrayQuickAsk(reopenAppWindow);
+  refreshTray = tray.refreshMenu;
   if (process.platform === "darwin") {
     // Installed builds ship the helper as an extra resource; `pnpm build` compiles it for development.
     const helper = app.isPackaged
@@ -904,7 +902,6 @@ app.whenReady().then(async () => {
     userDataDir,
     appOpener,
     probeServer,
-    configureHeaderSession,
     syncHostComputerAccess,
     commitPendingAppSwitch,
     abandonPendingAppSwitch,
@@ -918,7 +915,10 @@ app.whenReady().then(async () => {
         rebuildMenu: () => installApplicationMenu(),
       }),
     settleLocalStack,
-    onAppReady: () => deepLinks?.applyPending(),
+    onAppReady: () => {
+      reconcileServerWindows();
+      deepLinks?.applyPending();
+    },
   });
   const openInitialServer = async (url: string) => {
     if (!(await appOpener.open(url))) return;
@@ -961,7 +961,7 @@ app.whenReady().then(async () => {
     await openInitialServer(target.url);
   }
   deepLinks?.finishStartup();
-  startTray();
+  tray.startTray();
 });
 app.on("window-all-closed", () => {
   // A hidden session probe (defaultSessionHasOriginData) can be the only window

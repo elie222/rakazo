@@ -13,8 +13,8 @@ function hook(config: DesktopSetup | null = setup) {
   const register = vi.fn();
   installServerHeaders(
     { webRequest: { onBeforeSendHeaders: register } } as unknown as Session,
-    () => config,
-    () => 7,
+    config,
+    7,
   );
   return register;
 }
@@ -24,6 +24,34 @@ describe("server header hook", () => {
     expect(hook(null)).not.toHaveBeenCalled();
     expect(hook({ ...setup, headers: {} })).not.toHaveBeenCalled();
     expect(hook({ mode: "existing", serverUrl: setup.serverUrl })).not.toHaveBeenCalled();
+  });
+
+  it("keeps credentials bound to the window and origin in a shared legacy session", () => {
+    const register = vi.fn();
+    const session = { webRequest: { onBeforeSendHeaders: register } } as unknown as Session;
+    const other = {
+      ...setup,
+      serverUrl: "https://other.example",
+      headers: { "X-Access-Token": "other" },
+    };
+    const closeFirst = installServerHeaders(session, setup, 7);
+    const closeSecond = installServerHeaders(session, other, 8);
+    function send(webContentsId: number, url: string) {
+      const callback = vi.fn();
+      const handler = register.mock.calls.at(-1)?.[0];
+      if (typeof handler !== "function") throw new Error("Missing header hook");
+      handler({ webContentsId, url, requestHeaders: { "X-Access-Token": "inherited" } }, callback);
+      return callback.mock.calls[0]![0].requestHeaders;
+    }
+    expect(send(7, setup.serverUrl)).toEqual(setup.headers);
+    expect(send(8, other.serverUrl)).toEqual(other.headers);
+    expect(send(8, setup.serverUrl)).toEqual({});
+    expect(send(7, other.serverUrl)).toEqual({});
+    closeFirst?.();
+    expect(send(7, setup.serverUrl)).toEqual({});
+    expect(send(8, other.serverUrl)).toEqual(other.headers);
+    closeSecond?.();
+    expect(register).toHaveBeenLastCalledWith(null);
   });
 
   it("scopes each request and redirected request to the exact origin and app", () => {

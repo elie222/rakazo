@@ -2,26 +2,31 @@ import type { WebContents } from "electron";
 import type { IpcCaller } from "../ipc/ipc.js";
 
 export function createBadgeHandler(setBadgeCount: (count: number) => boolean) {
-  // The window that set the count. A destroyed window runs no React cleanup, so
-  // clear its count here unless a replacement window has taken over.
-  let owner: WebContents | null = null;
-  return (event: Pick<IpcCaller, "sender">, count: unknown): boolean => {
+  const counts = new Map<WebContents, number>();
+  const update = () =>
+    setBadgeCount(
+      Math.min(
+        9999,
+        [...counts.values()].reduce((sum, count) => sum + count, 0),
+      ),
+    );
+  return ({ sender }: Pick<IpcCaller, "sender">, count: unknown): boolean => {
     try {
-      const valid = typeof count === "number" && Number.isInteger(count) && count >= 0;
-      const sender = event.sender;
-      if (owner !== sender) {
-        owner = sender;
+      if (!counts.has(sender)) {
         sender.once("destroyed", () => {
-          if (owner !== sender) return;
-          owner = null;
+          counts.delete(sender);
           try {
-            setBadgeCount(0);
+            update();
           } catch {
             // Platforms without badges have nothing to clear.
           }
         });
       }
-      return setBadgeCount(valid ? Math.min(count, 9999) : 0);
+      counts.set(
+        sender,
+        typeof count === "number" && Number.isInteger(count) && count >= 0 ? count : 0,
+      );
+      return update();
     } catch {
       return false;
     }

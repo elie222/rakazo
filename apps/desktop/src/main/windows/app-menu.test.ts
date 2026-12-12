@@ -89,11 +89,28 @@ describe("the server menu", () => {
     })();
     expect(item("cloud.example.test")?.checked).toBe(true);
     item("rakazo.example.test")!.click!(undefined as never, undefined, {} as never);
-    expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(selfHosted);
+    expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(selfHosted, false);
     await vi.waitFor(() => expect(item("rakazo.example.test")?.checked).toBe(true));
     expect(item("cloud.example.test")?.checked).toBe(false);
   });
 
+  it("offers opening a saved server alongside the selected one", async () => {
+    desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
+    desktop.currentSetup = cloud;
+    desktop.savedServers = [selfHosted];
+    mocks.switchToSavedServer.mockResolvedValue({ ok: true });
+    applicationMenuInstaller({
+      revokeLocalComputerAccess: async () => {},
+      updaterEnvironment: {} as never,
+    })();
+    const submenu = item("Open Server in New Window")?.submenu;
+    if (!Array.isArray(submenu)) throw new Error("Missing window menu");
+    item("rakazo.example.test", submenu)!.click!(undefined as never, undefined, {} as never);
+    expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(selfHosted, true);
+    await expect(
+      switchToListedServer("https://unknown.example.test", vi.fn(), true),
+    ).rejects.toThrow();
+  });
   it("reports a failed switch against the server picked, leaving the current one open", async () => {
     desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
     desktop.currentSetup = cloud;

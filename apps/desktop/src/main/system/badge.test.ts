@@ -37,7 +37,7 @@ describe("desktop badge handler", () => {
     ).toBe(false);
   });
 
-  it("clears the count when the window that set it is destroyed, but not after a replacement", () => {
+  it("combines open windows and removes only the closed window’s count", () => {
     const { event, handle, setBadgeCount } = setup();
     expect(handle(event, 5)).toBe(true);
     (event.sender as unknown as EventEmitter).emit("destroyed");
@@ -47,6 +47,6 @@ describe("desktop badge handler", () => {
     const next = new EventEmitter() as unknown as WebContents;
     expect(handle({ sender: next }, 4)).toBe(true);
     (event.sender as unknown as EventEmitter).emit("destroyed");
-    expect(setBadgeCount.mock.calls).toEqual([[5], [0], [2], [4]]);
+    expect(setBadgeCount.mock.calls).toEqual([[5], [0], [2], [6], [4]]);
   });
 });

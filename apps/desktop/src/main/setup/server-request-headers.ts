@@ -2,31 +2,57 @@ import type { DesktopSetup } from "@rakazo/contracts";
 import type { Session } from "electron";
 import { serverHeadersFor } from "./setup-config.js";
 
-/** Call only for the selected app session with nonempty, validated headers. */
+// Legacy installations may have several origins in Electron's default session.
+// Electron only retains one listener per session.
+const owners = new WeakMap<Session, Map<number, DesktopSetup>>();
 export function installServerHeaders(
   value: Session,
-  setup: () => DesktopSetup | null,
-  appContentsId: () => number | undefined,
+  setup: DesktopSetup | null,
+  appContentsId: number,
 ) {
-  const names = Object.keys(setup()?.headers ?? {}).map((name) => name.toLowerCase());
-  if (names.length === 0) return;
+  if (!setup?.headers || !Object.keys(setup.headers).length) return;
+  const windows = owners.get(value) ?? new Map<number, DesktopSetup>();
+  owners.set(value, windows);
+  windows.set(appContentsId, setup);
+  refreshHeaders(value, windows);
+  return () => {
+    windows.delete(appContentsId);
+    refreshHeaders(value, windows);
+  };
+}
+
+function refreshHeaders(value: Session, windows: Map<number, DesktopSetup>) {
+  if (windows.size === 0) {
+    value.webRequest.onBeforeSendHeaders(null);
+    return;
+  }
+  const configs = [...windows.values()];
+  const names = new Set(
+    configs.flatMap((config) =>
+      Object.keys(config.headers ?? {}).map((name) => name.toLowerCase()),
+    ),
+  );
   value.webRequest.onBeforeSendHeaders((details, callback) => {
     const requestHeaders = { ...details.requestHeaders };
-    const extra = serverHeadersFor(details.url, setup());
+    const owner = windows.get(details.webContentsId ?? -1);
     const nativeRequest =
       (details.webContentsId === -1 || details.webContentsId === undefined) && !details.frame;
-    // Redirects can inherit custom headers. Strip them before checking the new destination.
+    // Redirects can inherit custom headers. Keep native headers only for their own origin.
+    const allowed = nativeRequest
+      ? configs.flatMap((config) =>
+          Object.keys(serverHeadersFor(details.url, config)).map((name) => name.toLowerCase()),
+        )
+      : [];
     for (const name of Object.keys(requestHeaders)) {
-      if (names.includes(name.toLowerCase()) && !(nativeRequest && Object.keys(extra).length > 0))
-        delete requestHeaders[name];
+      const key = name.toLowerCase();
+      if (names.has(key) && !allowed.includes(key)) delete requestHeaders[name];
     }
-    const appRequest = details.webContentsId === appContentsId() && appContentsId() !== undefined;
     const initiator = details.frame?.url;
     const trustedInitiator = !initiator || !/^(devtools|chrome-extension):/i.test(initiator);
     callback({
       requestHeaders: {
         ...requestHeaders,
-        ...(appRequest && trustedInitiator ? extra : {}),
+        ...(owner && trustedInitiator ? serverHeadersFor(details.url, owner) : {}),
       },
     });
   });

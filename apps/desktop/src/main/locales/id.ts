@@ -6,6 +6,7 @@ export const ID_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Cabut Akses Komputer Lokal",
   "Change Rakazo Server…": "Ubah Server Rakazo…",
   "Switch Server": "Ganti Server",
+  "Open Server in New Window": "Buka server di jendela baru",
   "Add Server…": "Tambah Server…",
   "Hide {name}": "Sembunyikan {name}",
   "Hide Others": "Sembunyikan Lainnya",

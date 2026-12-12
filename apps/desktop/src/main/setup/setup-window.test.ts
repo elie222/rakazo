@@ -65,7 +65,6 @@ beforeEach(() => {
     userDataDir: "unused",
     appOpener: { busy: () => false, open: () => opening.promise },
     probeServer: async () => ({ ok: true }),
-    configureHeaderSession: vi.fn(),
     syncHostComputerAccess: vi.fn(),
     commitPendingAppSwitch: vi.fn(),
     abandonPendingAppSwitch: vi.fn(),

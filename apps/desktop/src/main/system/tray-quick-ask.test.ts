@@ -93,7 +93,7 @@ function handler<Name extends "desktop.badge.set" | "desktop.tray.setRecentBots"
 const bot = { id: "bot-1", name: "Design", unread: true };
 
 function registerTray(reopen = vi.fn(), systemRelease = "25.0.0") {
-  return registerDesktopTrayQuickAsk(reopen, { platform: "darwin", systemRelease });
+  return registerDesktopTrayQuickAsk(reopen, { platform: "darwin", systemRelease }).startTray;
 }
 
 describe("desktop tray quick ask", () => {
@@ -141,13 +141,31 @@ describe("desktop tray quick ask", () => {
   });
 
   it("marks unread bots in the label on macOS versions without native menu badges", () => {
+    const win = testWindow();
+    desktop.mainWindow = win.browserWindow;
     registerTray(vi.fn(), "22.0.0")();
-    handler("desktop.tray.setRecentBots")({ sender: testWindow().webContents } as never, [bot]);
+    handler("desktop.tray.setRecentBots")({ sender: win.webContents } as never, [bot]);
     expect(menuItems()[1]).toMatchObject({
       label: "● Design",
       accessibilityLabel: "Design, unread",
       badge: undefined,
     });
+  });
+
+  it("shows the focused window's recent bots even after a background update", () => {
+    const tray = registerDesktopTrayQuickAsk(vi.fn(), { platform: "darwin" });
+    tray.startTray();
+    const first = testWindow();
+    const second = testWindow();
+    desktop.mainWindow = first.browserWindow;
+    const publish = handler("desktop.tray.setRecentBots");
+    publish({ sender: first.webContents } as never, [bot]);
+    publish({ sender: second.webContents } as never, [{ ...bot, name: "Writing" }]);
+    expect(menuItems()[1]?.label).toBe("Design");
+    desktop.mainWindow = second.browserWindow;
+    tray.refreshMenu();
+    choose("Writing");
+    expect(second.webContents.send).toHaveBeenCalledWith("desktop.tray.openBot", bot.id);
   });
 
   it("ignores stale menu actions from a replaced window and keeps its replacement's rows", () => {
@@ -217,7 +235,7 @@ describe("desktop tray quick ask", () => {
   });
 
   it("does not show the macOS section or Settings in the Windows tray", () => {
-    registerDesktopTrayQuickAsk(vi.fn(), { platform: "win32" })();
+    registerDesktopTrayQuickAsk(vi.fn(), { platform: "win32" }).startTray();
     handler("desktop.tray.setRecentBots")({ sender: testWindow().webContents } as never, [bot]);
     expect(menuItems().map(({ label }) => label)).toEqual([
       "Quick Ask",

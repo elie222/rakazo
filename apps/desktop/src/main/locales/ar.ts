@@ -6,6 +6,7 @@ export const AR_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "إبطال الوصول إلى الحاسوب المحلي",
   "Change Rakazo Server…": "تغيير خادم Rakazo…",
   "Switch Server": "تبديل الخادم",
+  "Open Server in New Window": "فتح الخادم في نافذة جديدة",
   "Add Server…": "إضافة خادم…",
   "Hide {name}": "إخفاء {name}",
   "Hide Others": "إخفاء الآخرين",

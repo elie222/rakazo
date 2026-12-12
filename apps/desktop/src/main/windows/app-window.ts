@@ -16,6 +16,7 @@ import { appWindowTargets, desktop } from "../desktop-state.js";
 import { t, withDetail } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { PAGE_APPS_ARGUMENT, pageAppsSupported } from "../page-apps/page-apps-support.js";
+import { installServerHeaders } from "../setup/server-request-headers.js";
 import {
   probeFailureMessage,
   safeExternalUrl,
@@ -46,6 +47,7 @@ import { reportDesktopError } from "../system/monitoring.js";
 import { LAUNCH_CHECK_DELAY_MS } from "../updates/auto-update.js";
 import type { AppDocumentState } from "./app-document-state.js";
 import { waitForMountedAppDocument } from "./app-document-state.js";
+import type { AppTarget } from "./app-frame.js";
 import { contextMenuTemplate } from "./context-menu.js";
 import { historyTarget } from "./history-navigation.js";
 import {
@@ -56,6 +58,7 @@ import {
   isRendererAssetMiss,
 } from "./renderer-assets.js";
 import { installRendererRecovery } from "./renderer-recovery.js";
+import { hasOtherServerWindow, managedWindowOpen, windowForServer } from "./server-windows.js";
 import { SSO_BROWSER_ARGUMENT, ssoBrowserSupported } from "./sso-browser-support.js";
 import {
   mcpOAuthPartition,
@@ -158,7 +161,11 @@ export async function startAppAppearance(userDataDir: string) {
 }
 
 /** Promote the active pending window's appearance once an open or server switch commits. */
-export function commitAppAppearance() {
+export function commitAppAppearance(focused?: AppTarget) {
+  if (focused) {
+    preparePendingAppearance(focused.url, nativeTheme);
+    bindPendingAppearanceSender(focused.webContents);
+  }
   return commitPendingAppearance(nativeTheme);
 }
 
@@ -282,7 +289,7 @@ export async function resolveSessionForTarget(targetUrl: string) {
 }
 /** Gets the showing window's session when available, without opening a profile probe window. */
 export function sessionLoading(url: string): Session {
-  const showing = desktop.mainWindow;
+  const showing = windowForServer(url) ?? desktop.mainWindow;
   if (showing !== null && !showing.isDestroyed() && appWindowTargets.get(showing) === url)
     return showing.webContents.session;
   const partition = sessionPartitionForServerUrl(url);
@@ -466,13 +473,21 @@ function rememberWindowBounds(win: BrowserWindow) {
 export function createWindow(
   url: string,
   partition: string | null,
-  options?: { waitForMount?: boolean },
+  options?: { waitForMount?: boolean; alongside?: boolean },
 ) {
   markOnce("rk:main:window-create-start");
   const icon = windowIcon();
   // A window being replaced may have moved within the save delay; record it so this one opens there.
   if (desktop.mainWindow && !desktop.mainWindow.isDestroyed()) saveWindowBounds(desktop.mainWindow);
   const saved = savedWindowBounds();
+  if (options?.alongside && saved) {
+    // Leave the first window visible and keep the new title bar on the same display.
+    const area = screen.getDisplayMatching(saved).workArea;
+    saved.x = Math.max(area.x, Math.min(saved.x + 28, area.x + area.width - saved.width));
+    saved.y = Math.max(area.y, Math.min(saved.y + 28, area.y + area.height - saved.height));
+    saved.fullScreen = false;
+    saved.maximized = false;
+  }
   const targetOrigin = safeOrigin(url);
   preparePendingAppearance(url, nativeTheme);
   // What the preload offers depends on where the app runs, so main says so when it starts the window.
@@ -511,6 +526,8 @@ export function createWindow(
   });
   if (saved?.maximized === true && !saved.fullScreen) win.maximize();
   const contents = win.webContents;
+  const removeHeaders = installServerHeaders(contents.session, desktop.currentSetup, contents.id);
+  if (removeHeaders) win.once("closed", removeHeaders);
   bindPendingAppearanceSender(contents);
   // The page names its background in its theme-color meta tag, including an appearance picked
   // in settings; the window keeps it for resizes and opens in it next time.
@@ -631,6 +648,7 @@ export function createWindow(
     if (
       process.platform === "darwin" &&
       !desktop.quitting &&
+      !hasOtherServerWindow(win) &&
       process.env.RAKAZO_DISABLE_WARM_WINDOW !== "1"
     ) {
       event.preventDefault();
@@ -877,7 +895,7 @@ export async function installBundledRenderer(
       return targetSession.fetch(request, forwardedRendererRequestInit(request, webUrl.origin));
     };
     // Mode can change on the same origin/session; only managed "new" keeps the overlay.
-    if (desktop.currentSetup?.mode !== "new") {
+    if (desktop.currentSetup?.mode !== "new" && !managedWindowOpen()) {
       return forward();
     }
     if (request.method !== "GET" && request.method !== "HEAD") {

@@ -10,9 +10,11 @@ type AppPermissionTarget = {
 export function installSessionPermissions(
   targetSession: Session,
   getApp: () => AppPermissionTarget | null,
+  notificationTarget?: (origin: string) => AppPermissionTarget | null,
 ) {
-  function currentApp() {
-    const app = getApp();
+  function currentApp(permission: string, requestUrl: string) {
+    const app =
+      (permission === "notifications" ? notificationTarget?.(requestUrl) : null) ?? getApp();
     if (!app || app.webContents.isDestroyed() || app.webContents.session !== targetSession) {
       return null;
     }
@@ -22,7 +24,7 @@ export function installSessionPermissions(
   }
 
   targetSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-    const app = currentApp();
+    const app = currentApp(permission, details.requestingUrl);
     if (
       !app ||
       contents !== app.webContents ||
@@ -48,7 +50,7 @@ export function installSessionPermissions(
   });
 
   targetSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
-    const app = currentApp();
+    const app = currentApp(permission, requestingOrigin);
     if (!app || httpOrigin(requestingOrigin) !== app.origin) return false;
     if (
       (details.embeddingOrigin !== undefined &&

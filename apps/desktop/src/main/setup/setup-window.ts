@@ -2,7 +2,7 @@ import path from "node:path";
 import type { DesktopReachability, DesktopSetup } from "@rakazo/contracts";
 import { parseServerHeaders } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
-import type { Session } from "electron";
+
 import { app, BrowserWindow, screen, shell } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopDirection, desktopLocale, desktopMessages, t } from "../i18n.js";
@@ -12,6 +12,8 @@ import { dockerDownloadUrl, isDesktopSetupLink } from "../this-computer/docker-c
 import type { LeftBehindStop } from "../this-computer/stop-local-stack.js";
 import type { createAppOpener } from "../windows/app-opener.js";
 import { markOnce, refreshAppWindowBackground, windowIcon } from "../windows/app-window.js";
+import { revealSecondInstanceWindow } from "../windows/second-instance.js";
+import { managedWindowOpen, windowForServer } from "../windows/server-windows.js";
 import { setupWindowOptions } from "../windows/window-options.js";
 import {
   managedLocalOpenUrl,
@@ -22,11 +24,16 @@ import {
 import { writeSetup } from "./setup-store.js";
 
 let setupSaveInProgress = false;
-let switchServer: ((payload: unknown) => Promise<{ ok: boolean; error?: string }>) | undefined;
+let switchServer:
+  | ((payload: unknown, alongside: boolean) => Promise<{ ok: boolean; error?: string }>)
+  | undefined;
 
 /** Opens a saved server the way setup's Continue does, without the setup window. */
-export function switchToSavedServer(setup: DesktopSetup): Promise<{ ok: boolean; error?: string }> {
-  return switchServer?.(setup) ?? Promise.resolve({ ok: false });
+export function switchToSavedServer(
+  setup: DesktopSetup,
+  alongside = false,
+): Promise<{ ok: boolean; error?: string }> {
+  return switchServer?.(setup, alongside) ?? Promise.resolve({ ok: false });
 }
 let onAppReadyCallback: (() => void) | undefined;
 
@@ -176,9 +183,8 @@ type SetupIpcDeps = {
     signal?: AbortSignal,
     headers?: Record<string, string>,
   ) => Promise<DesktopReachability>;
-  configureHeaderSession: (value: Session | undefined) => void;
   syncHostComputerAccess: () => void;
-  commitPendingAppSwitch: () => void;
+  commitPendingAppSwitch: (alongside: boolean) => void;
   abandonPendingAppSwitch: (
     previousSetup: DesktopSetup | null,
     previousUrl: string | null,
@@ -200,7 +206,6 @@ export function registerSetupIpc({
   userDataDir,
   appOpener,
   probeServer,
-  configureHeaderSession,
   syncHostComputerAccess,
   commitPendingAppSwitch,
   abandonPendingAppSwitch,
@@ -230,7 +235,7 @@ export function registerSetupIpc({
     return probeServer(url, undefined, parsedHeaders);
   });
 
-  const saveFromSetup = (payload: unknown) => {
+  const saveFromSetup = (payload: unknown, alongside = false) => {
     if (desktop.quitting || setupSaveInProgress || appOpener.busy())
       return Promise.resolve({ ok: false, error: t("A connection attempt is already running.") });
     const setup = parseSetupInput(payload);
@@ -242,7 +247,13 @@ export function registerSetupIpc({
         ),
       });
     }
-    const saving = saveSetup(setup);
+    const existing = windowForServer(setup.serverUrl);
+    if (existing && existing !== desktop.mainWindow) {
+      destroySetupWindow();
+      revealSecondInstanceWindow(existing);
+      return Promise.resolve({ ok: true });
+    }
+    const saving = saveSetup(setup, alongside);
     if (setup.mode === "existing") {
       trackLeftBehindWork(bestEffort("complete the server switch before quitting", saving));
     }
@@ -251,7 +262,7 @@ export function registerSetupIpc({
   switchServer = saveFromSetup;
   handleIpc("desktop.setup.save", (_event, payload) => saveFromSetup(payload));
 
-  async function saveSetup(setup: DesktopSetup) {
+  async function saveSetup(setup: DesktopSetup, alongside: boolean) {
     setupSaveInProgress = true;
     desktop.setupError = null;
     const previousSetup = desktop.currentSetup;
@@ -280,10 +291,9 @@ export function registerSetupIpc({
 
       // Open before persisting so a failed renderer load keeps the last working setup.
       desktop.currentSetup = openSetup;
-      const opened = await appOpener.open(openSetup.serverUrl, { switching: true });
+      const opened = await appOpener.open(openSetup.serverUrl, alongside ? "alongside" : "switch");
       if (!opened) {
         desktop.currentSetup = previousSetup;
-        configureHeaderSession(desktop.mainWindow?.webContents.session);
         syncHostComputerAccess();
         // The opener reports why through showSetupWindow; hand it to the page as this answer.
         const detail = desktop.setupError;
@@ -314,13 +324,13 @@ export function registerSetupIpc({
         );
         if (rendererWatch?.crashed()) return await rollBack();
         // Commit while the crash listener is still armed.
-        commitPendingAppSwitch();
+        commitPendingAppSwitch(alongside);
         if (rendererWatch?.crashed()) return await rollBack();
         destroySetupWindow();
         // Final check after setup closes — a crash in this gap still rolls back.
         if (rendererWatch?.crashed()) return await rollBack();
         // Only now is the switch final; a crash rollback above may restore the local server.
-        trackLeftBehindStop(stopStackLeftBehind(previousSetup?.mode));
+        if (!managedWindowOpen()) trackLeftBehindStop(stopStackLeftBehind(previousSetup?.mode));
         return { ok: true };
       } catch {
         desktop.savedServers = previousServers;

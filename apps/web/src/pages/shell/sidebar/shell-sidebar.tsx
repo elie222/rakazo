@@ -594,6 +594,14 @@ function ShellSidebarFooter({
             : undefined
         }
         servers={servers}
+        onOpenServerWindow={
+          desktopBridge()?.server?.openWindow
+            ? (serverUrl) => {
+                setMenuOpen(false);
+                void desktopBridge()?.server?.openWindow?.(serverUrl);
+              }
+            : undefined
+        }
         onSwitchServer={(serverUrl) => {
           setMenuOpen(false);
           void desktopBridge()?.server?.switch?.(serverUrl);
