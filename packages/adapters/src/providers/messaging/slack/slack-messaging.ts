@@ -26,7 +26,11 @@ export const SLACK_MESSAGING_CAPABILITIES: MessagingCapabilities = {
   broadcastReply: true,
   messageLinks: true,
   deleteOwnMessage: true,
+  workingStatus: true,
 };
+
+/** Slack shows it after the app's name, under the message the bot is answering. */
+const SLACK_WORKING_STATUS = "is taking a look…";
 
 /**
  * A Slack message timestamp. Anything else is refused before the adapter sees it: its
@@ -127,6 +131,15 @@ export const slackMessaging = defineMessagingPlatform({
             throw error;
           });
         return httpsUrl(result?.permalink);
+      },
+      setWorkingStatus: async (threadId, working) => {
+        const slack = slackClient();
+        const { channel, threadTs } = slack.decodeThreadId(threadId);
+        // A top-level DM reply has no thread for the status to sit in.
+        if (!threadTs) return false;
+        // Slack clears the status itself when the bot replies in the thread; an empty one clears it now.
+        await slack.setAssistantStatus(channel, threadTs, working ? SLACK_WORKING_STATUS : "");
+        return true;
       },
     };
   },

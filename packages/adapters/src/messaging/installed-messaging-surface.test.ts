@@ -71,6 +71,7 @@ function fixture(fallback?: MessagingSurface) {
       `https://example.test/${threadId}/${handle}`,
   );
   const deletes = vi.fn(async (_credential: string, _threadId: string, _handle: string) => true);
+  const statuses = vi.fn(async (_credential: string, _threadId: string, _working: boolean) => true);
   const surfaces = vi.fn((credential: string) => {
     let sink: ((event: MessagingInboundEvent) => Promise<void>) | undefined;
     return {
@@ -94,6 +95,7 @@ function fixture(fallback?: MessagingSurface) {
       acknowledge: (threadId, handle) => receipts(credential, threadId, handle),
       getMessageLink: (threadId, handle) => links(credential, threadId, handle),
       deleteMessage: (threadId, handle) => deletes(credential, threadId, handle),
+      setWorkingStatus: (threadId, working) => statuses(credential, threadId, working),
       openDirectThread: async (_provider, address) => `slack:D-${address}`,
       fetchThreadHistory: async () => [inbound],
       shutdown: vi.fn(async () => undefined),
@@ -120,6 +122,7 @@ function fixture(fallback?: MessagingSurface) {
     receipts,
     links,
     deletes,
+    statuses,
   };
 }
 const webhook = (team = "Ta") =>
@@ -194,6 +197,8 @@ describe("installed messaging isolation", () => {
     expect(f.sends).toHaveBeenCalledWith("token-a", { threadId: "slack:C1:1.001", body: "reply" });
     await f.messaging.acknowledge("slack~a:C1:1.001", "Ta:1.001", context);
     expect(f.receipts).toHaveBeenCalledWith("token-a", "slack:C1:1.001", "1.001");
+    await f.messaging.setWorkingStatus("slack~a:C1:1.001", true, context);
+    expect(f.statuses).toHaveBeenCalledWith("token-a", "slack:C1:1.001", true);
     expect(f.surfaces).toHaveBeenCalledTimes(1);
     await expect(f.messaging.acknowledge("slack~a:C1", "Tb:1.001", context)).rejects.toThrow(
       "another workspace",

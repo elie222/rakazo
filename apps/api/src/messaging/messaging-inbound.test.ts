@@ -329,13 +329,23 @@ function createDeps(
       ),
     },
     messagingOutbound: {
-      // Rows not out yet: anything but sent, or sent with no handle yet (claimed).
       count: vi.fn(
-        async ({ where }: { where: { sourceMessageId: { in: string[] } } }) =>
+        async ({
+          where,
+        }: {
+          where: { sourceMessageId: { in: string[] }; OR: Record<string, unknown>[] };
+        }) =>
           outboundRows.filter(
             (row) =>
               where.sourceMessageId.in.includes(row.sourceMessageId as string) &&
-              ((row.status ?? "pending") !== "sent" || row.providerHandle == null),
+              where.OR.some((branch) =>
+                Object.entries(branch).every(([key, condition]) => {
+                  const value = key === "status" ? (row.status ?? "pending") : (row[key] ?? null);
+                  return condition !== null && typeof condition === "object"
+                    ? (condition as { in: unknown[] }).in.includes(value)
+                    : value === condition;
+                }),
+              ),
           ).length,
       ),
       findFirst: vi.fn(
@@ -2337,6 +2347,10 @@ describe("inbound receipt", () => {
     deps.outboundRows[0]!.status = "sent";
     await expect(handled()).resolves.toBe(false);
     deps.outboundRows[0]!.providerHandle = "handle-1";
+    await expect(handled()).resolves.toBe(true);
+    // A reply that failed for good is never coming.
+    deps.outboundRows[0]!.status = "failed";
+    deps.outboundRows[0]!.providerHandle = null;
     await expect(handled()).resolves.toBe(true);
   });
 

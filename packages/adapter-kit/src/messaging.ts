@@ -17,6 +17,8 @@ export interface MessagingCapabilities {
   messageLinks?: boolean;
   /** Deletes a message this bot posted. */
   deleteOwnMessage?: boolean;
+  /** Shows that the bot is working on a reply, under the message, until the reply is posted. */
+  workingStatus?: boolean;
 }
 
 /**

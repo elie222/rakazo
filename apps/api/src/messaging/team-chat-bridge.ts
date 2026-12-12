@@ -6,9 +6,11 @@ import type {
 import { teamChatEngageJob } from "@rakazo/adapter-kit";
 import type { TeamChat } from "@rakazo/adapters";
 import {
+  MESSAGING_OUTBOUND_UNSENT,
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
   teamChatAttachmentNonce,
+  teamChatBroadcastKeyPrefix,
 } from "@rakazo/adapters";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -178,23 +180,34 @@ export class TeamChatBridge {
   private async handled(externalMessageId: string): Promise<boolean> {
     const row = await this.deps.prisma.externalMessage.findUnique({
       where: { id: externalMessageId },
-      select: { status: true },
-    });
-    if (row?.status === "ignored" || row?.status === "cancelled") return true;
-    if (row?.status !== "delivered") return false;
-    const unsent = await this.deps.prisma.messagingOutbound.count({
-      where: {
-        idempotencyKey: {
-          in: [
-            `external-message:${externalMessageId}`,
-            `external-message:${externalMessageId}:failure`,
-          ],
-        },
-        // Not out yet: waiting, or claimed (sent with no handle yet).
-        OR: [{ status: { not: "sent" } }, { providerHandle: null }],
+      select: {
+        status: true,
+        runId: true,
+        externalConversationId: true,
+        run: { select: { status: true } },
       },
     });
-    return unsent === 0;
+    if (row?.status === "ignored" || row?.status === "cancelled") return true;
+    const count = (where: Prisma.MessagingOutboundWhereInput) =>
+      this.deps.prisma.messagingOutbound.count({ where });
+    if (row?.status === "delivered") {
+      // Every part of the reply or failure notice, and any question still on its way.
+      const key = `external-message:${externalMessageId}`;
+      const keys = { OR: [{ idempotencyKey: key }, { idempotencyKey: { startsWith: `${key}:` } }] };
+      return (await count({ AND: [keys, MESSAGING_OUTBOUND_UNSENT] })) === 0;
+    }
+    if (!row?.runId) return false;
+    // A run waiting on its owner is not working on a reply; its question goes to the thread.
+    if (row.run?.status === "waiting_input" || row.run?.status === "waiting_takeover") return true;
+    // A run may answer by broadcast before it ends; a deleted post is left with an empty handle.
+    const broadcast = await count({
+      idempotencyKey: {
+        startsWith: teamChatBroadcastKeyPrefix(row.externalConversationId, row.runId),
+      },
+      status: "sent",
+      AND: [{ providerHandle: { not: null } }, { providerHandle: { not: "" } }],
+    });
+    return broadcast > 0;
   }
 
   private async storeFiles(
