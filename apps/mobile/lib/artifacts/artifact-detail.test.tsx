@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { i18n } from "@lingui/core";
+import type { Artifact } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
@@ -8,6 +9,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ArtifactDetail from "../../app/artifact";
 import { clearQueries } from "../query/query";
+import { readArtifactDetail } from "./artifact-detail-file";
+import { artifactContentRead } from "./artifact-detail-read";
 
 i18n.loadAndActivate({ locale: "en", messages: {} });
 
@@ -26,6 +29,7 @@ const state = vi.hoisted(() => ({
   getArtifact: vi.fn(),
   listVersions: vi.fn(),
   downloadBytes: vi.fn(),
+  spaceId: "test-space",
   mimeType: "text/plain",
   fileUri: "file:///test",
   fileExists: true,
@@ -50,7 +54,7 @@ vi.mock("../api/roster-signals", () => ({
 }));
 vi.mock("../api/api", () => ({
   currentApiBase: () => "https://fixture.example",
-  selectedSpaceId: () => "test-space",
+  selectedSpaceId: () => state.spaceId,
   captureApiRequestContext: async () => ({
     apiBase: "https://fixture.example",
     sessionGeneration: 0,
@@ -170,6 +174,7 @@ beforeEach(() => {
     mimeType: state.mimeType,
     contentBase64: "",
   }));
+  state.spaceId = "test-space";
   state.mimeType = "text/plain";
   state.fileUri = "file:///test";
   state.fileExists = true;
@@ -417,4 +422,20 @@ it("reads a listed file through the RPC when the server cannot stream it", async
   await render();
   expect(state.downloadBytes).toHaveBeenCalledOnce();
   expect(state.getArtifact).toHaveBeenCalledOnce();
+});
+
+it("does not stream a file for a Space that is no longer selected", async () => {
+  const read = artifactContentRead("a");
+  const request = { signal: new AbortController().signal } as Parameters<typeof read.queryFn>[0];
+  const listed = { id: "a", mimeType: "application/pdf" } as Artifact;
+  state.downloadBytes.mockImplementation(async (_context, _id, _file, { assertCurrent }) => {
+    assertCurrent();
+    state.spaceId = "other-space";
+    assertCurrent();
+    return true;
+  });
+  await expect(readArtifactDetail(read, request, listed)).rejects.toThrow("Something went wrong");
+  expect(state.downloadBytes).toHaveBeenCalledOnce();
+  await expect(readArtifactDetail(read, request, listed)).rejects.toThrow("Something went wrong");
+  expect(state.downloadBytes).toHaveBeenCalledOnce();
 });

@@ -9,7 +9,8 @@ import { ARTIFACT_DOWNLOAD_TIMEOUT_MS } from "./artifacts";
 
 /**
  * Streams an artifact's bytes to `file`, so the server's upload limit bounds its size rather than
- * the RPC response limit. `file` is only replaced once every byte has arrived.
+ * the RPC response limit. `file` is only replaced once every byte has arrived, and only while
+ * `assertCurrent` still accepts the session and Space the download started in.
  *
  * False when the server answers 404: an older one has no such route, and the RPC read the caller
  * falls back to reports a file that is really gone.
@@ -18,7 +19,11 @@ export async function downloadArtifactBytes(
   context: ApiRequestContext,
   artifactId: string,
   file: File,
-  { target, signal }: { target?: MobileArtifactTarget; signal?: AbortSignal } = {},
+  {
+    assertCurrent,
+    target,
+    signal,
+  }: { assertCurrent: () => void; target?: MobileArtifactTarget; signal?: AbortSignal },
 ): Promise<boolean> {
   const request = new AbortController();
   // Each wait has its own budget, so a large file may take as long as its bytes keep arriving.
@@ -62,11 +67,22 @@ export async function downloadArtifactBytes(
     const handle = partial.open(FileMode.WriteOnly);
     try {
       const reader = response.body?.getReader();
+      let received = 0;
       while (reader) {
         const { done, value } = await wait(reader.read());
+        assertCurrent();
         if (done) break;
         await handle.writeBytes(value);
+        received += value.byteLength;
       }
+      const declared = response.headers.get("content-length");
+      // A compressed reply declares its compressed size, and an older server declares none.
+      if (
+        declared !== null &&
+        !response.headers.has("content-encoding") &&
+        received !== Number(declared)
+      )
+        throw new Error(errorText(""));
     } finally {
       handle.close();
     }

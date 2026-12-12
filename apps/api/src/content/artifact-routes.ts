@@ -184,6 +184,8 @@ export function mountArtifactHttpRoutes(
         headers: {
           ...cacheHeaders,
           "content-type": artifact.mimeType,
+          // Lets a client tell a complete file from a connection that closed early.
+          "content-length": String(artifact.size),
           "content-disposition": "attachment",
           "content-security-policy": "default-src 'none'; sandbox",
         },

@@ -53,10 +53,14 @@ const context = {
   headers: { authorization: "Bearer fake-token", "x-rakazo-space-id": "space-1" },
 };
 const MIB = 1024 * 1024;
+const assertCurrent = () => {};
 let file: ExpoFile;
 
 /** Replies with `chunks`, waiting `delayMs` before each; then stays open when `stalls`. */
-function serve(chunks: Uint8Array[], { delayMs = 0, stalls = false } = {}) {
+function serve(
+  chunks: Uint8Array[],
+  { delayMs = 0, stalls = false, headers = {} as Record<string, string> } = {},
+) {
   const fetched = vi.fn(async (_url: string, init: RequestInit) => {
     const pending = [...chunks];
     return new Response(
@@ -70,6 +74,7 @@ function serve(chunks: Uint8Array[], { delayMs = 0, stalls = false } = {}) {
           else controller.close();
         },
       }),
+      { headers },
     );
   });
   vi.stubGlobal("fetch", fetched);
@@ -88,9 +93,12 @@ afterEach(() => {
 it("saves a file larger than an RPC response may be", async () => {
   const chunks = Array.from({ length: 20 }, (_, index) => new Uint8Array(MIB).fill(index));
   const fetched = serve(chunks);
-  expect(await downloadArtifactBytes(context, "art/1", file, { target: { botId: "bot-1" } })).toBe(
-    true,
-  );
+  expect(
+    await downloadArtifactBytes(context, "art/1", file, {
+      assertCurrent,
+      target: { botId: "bot-1" },
+    }),
+  ).toBe(true);
   const saved = files.get("cache/report.pdf")!;
   expect(saved.byteLength).toBeGreaterThan(MAX_RPC_RESPONSE_BYTES);
   expect(Buffer.compare(saved, Buffer.concat(chunks))).toBe(0);
@@ -105,15 +113,15 @@ it("keeps going past the timeout while bytes arrive, and stops once they do not"
   vi.useFakeTimers();
   const chunk = new Uint8Array([1]);
   serve([chunk, chunk, chunk], { delayMs: 100_000 });
-  const slow = downloadArtifactBytes(context, "art-1", file);
+  const slow = downloadArtifactBytes(context, "art-1", file, { assertCurrent });
   await vi.advanceTimersByTimeAsync(300_000);
   expect(await slow).toBe(true);
 
   files.set("cache/report.pdf", new Uint8Array([9]));
   serve([chunk], { stalls: true });
-  const stalled = expect(downloadArtifactBytes(context, "art-1", file)).rejects.toThrow(
-    "Request timed out",
-  );
+  const stalled = expect(
+    downloadArtifactBytes(context, "art-1", file, { assertCurrent }),
+  ).rejects.toThrow("Request timed out");
   await vi.advanceTimersByTimeAsync(120_000);
   await stalled;
   expect([...files]).toEqual([["cache/report.pdf", new Uint8Array([9])]]);
@@ -122,7 +130,10 @@ it("keeps going past the timeout while bytes arrive, and stops once they do not"
 it("leaves no partial file when the screen closes", async () => {
   const fetched = serve([new Uint8Array([1])], { stalls: true });
   const screen = new AbortController();
-  const pending = downloadArtifactBytes(context, "art-1", file, { signal: screen.signal });
+  const pending = downloadArtifactBytes(context, "art-1", file, {
+    assertCurrent,
+    signal: screen.signal,
+  });
   await vi.waitFor(() => expect(files.size).toBe(1));
   screen.abort(new Error("closed"));
   await expect(pending).rejects.toThrow("closed");
@@ -132,10 +143,42 @@ it("leaves no partial file when the screen closes", async () => {
 
 it("reports a missing route to the caller and any other failure as an error", async () => {
   vi.stubGlobal("fetch", async () => new Response("Not found", { status: 404 }));
-  expect(await downloadArtifactBytes(context, "art-1", file)).toBe(false);
+  expect(await downloadArtifactBytes(context, "art-1", file, { assertCurrent })).toBe(false);
   vi.stubGlobal("fetch", async () => Response.json({ error: "Unauthorized" }, { status: 401 }));
-  await expect(downloadArtifactBytes(context, "art-1", file)).rejects.toMatchObject({
+  await expect(
+    downloadArtifactBytes(context, "art-1", file, { assertCurrent }),
+  ).rejects.toMatchObject({
     status: 401,
   });
   expect(files.size).toBe(0);
+});
+
+it("keeps the saved file when a download ends short of its declared size", async () => {
+  const saved = new Uint8Array([9]);
+  files.set("cache/report.pdf", saved);
+  serve([new Uint8Array(2)], { headers: { "content-length": "3" } });
+  await expect(downloadArtifactBytes(context, "art-1", file, { assertCurrent })).rejects.toThrow();
+  vi.stubGlobal("fetch", async () => new Response(null, { headers: { "content-length": "3" } }));
+  await expect(downloadArtifactBytes(context, "art-1", file, { assertCurrent })).rejects.toThrow();
+  expect([...files]).toEqual([["cache/report.pdf", saved]]);
+});
+
+it("accepts a compressed reply, whose declared size is not the file's", async () => {
+  serve([new Uint8Array(5)], { headers: { "content-length": "3", "content-encoding": "gzip" } });
+  expect(await downloadArtifactBytes(context, "art-1", file, { assertCurrent })).toBe(true);
+});
+
+it("stops and saves nothing once the session it started in has changed", async () => {
+  const fetched = serve([new Uint8Array([1]), new Uint8Array([2])], { stalls: true });
+  const changedAfterFirstChunk = vi
+    .fn()
+    .mockImplementationOnce(() => {})
+    .mockImplementation(() => {
+      throw new Error("Session changed");
+    });
+  await expect(
+    downloadArtifactBytes(context, "art-1", file, { assertCurrent: changedAfterFirstChunk }),
+  ).rejects.toThrow("Session changed");
+  expect(files.size).toBe(0);
+  expect(fetched.mock.calls[0]![1].signal?.aborted).toBe(true);
 });

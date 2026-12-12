@@ -141,7 +141,11 @@ async function cacheMobileArtifact(
   const download = (async () => {
     // Invalidate first so an interrupted overwrite cannot leave valid metadata for wrong bytes.
     if (metadata.exists) metadata.delete();
-    if (!(await downloadArtifactBytes(scope.context, artifactId, file, { target }))) {
+    const streamed = await downloadArtifactBytes(scope.context, artifactId, file, {
+      target,
+      assertCurrent: () => assertCurrent(scope),
+    });
+    if (!streamed) {
       const artifact = await rpc(
         "artifacts/get",
         { ...target, artifactId },

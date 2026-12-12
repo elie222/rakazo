@@ -1,6 +1,7 @@
 import type { Artifact } from "@rakazo/contracts";
 import type { File } from "expo-file-system";
 import { captureApiRequestContext } from "../api/api";
+import { assertSpaceScope } from "../query/query";
 import { downloadArtifactBytes } from "./artifact-bytes";
 import type { artifactContentRead } from "./artifact-detail-read";
 import { artifactDetailFile } from "./artifact-open";
@@ -14,9 +15,12 @@ export async function readArtifactDetail(
   const scope = read.queryKey.slice(0, 3).map(String);
   // Older servers list versions without a file type, and need a bot or group to stream bytes.
   if (listed?.mimeType) {
-    const file = artifactDetailFile(listed.id, listed.mimeType, scope);
+    const assertCurrent = () => assertSpaceScope(read.queryKey);
+    assertCurrent();
     const context = await captureApiRequestContext();
-    if (await downloadArtifactBytes(context, listed.id, file, { signal: request.signal }))
+    const file = artifactDetailFile(listed.id, listed.mimeType, scope);
+    const options = { assertCurrent, signal: request.signal };
+    if (await downloadArtifactBytes(context, listed.id, file, options))
       return { artifact: listed, file };
   }
   const { contentBase64, ...artifact } = await read.queryFn(request);

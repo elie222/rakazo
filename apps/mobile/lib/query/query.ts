@@ -51,6 +51,12 @@ function spaceScope(spaceId?: string): string[] {
   return [...sessionScope(), `space:${spaceId ?? selectedSpaceId() ?? ""}`];
 }
 
+/** Refuses to continue a read once its server, session or Space is no longer the current one. */
+export function assertSpaceScope(queryKey: QueryKey): void {
+  if (spaceScope().some((part, index) => queryKey[index] !== part))
+    throw new Error(t`Something went wrong. Try again.`);
+}
+
 /**
  * The scope of a pinned request, read from what the request itself carries: the server it goes
  * to, the session it presents and the Space it names.
