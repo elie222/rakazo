@@ -65,6 +65,8 @@ import {
   useChatPreferences,
 } from "../../lib/preferences/chat-preferences";
 import { remoteImagesPreference } from "../../lib/preferences/remote-images-preference";
+import type { UserBubbleColor } from "../../lib/preferences/user-bubble-color-pref";
+import { userBubbleColorPreference } from "../../lib/preferences/user-bubble-color-pref";
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
@@ -145,6 +147,8 @@ export function GeneralSettingsPanels({
   const sidebarDensity = botsSidebarDensityPreference.use();
   const sidebarDensityLabelId = useId();
   const botStyleLabelId = useId();
+  const userBubbleColor = userBubbleColorPreference.use();
+  const userBubbleColorLabelId = useId();
   const showToolActivity = toolActivityPreference.use();
   const enterToSend = composerEnterToSendPreference.use();
   const loadRemoteImages = remoteImagesPreference.use();
@@ -366,6 +370,33 @@ export function GeneralSettingsPanels({
               </ToggleGroupItem>
               <ToggleGroupItem value="compact" data-testid="bots-sidebar-density-compact">
                 <Trans>Compact</Trans>
+              </ToggleGroupItem>
+            </ToggleGroup>
+          }
+        />
+        <SettingsRow
+          label={
+            <span id={userBubbleColorLabelId}>
+              <Trans>My message color</Trans>
+            </span>
+          }
+          control={
+            <ToggleGroup
+              aria-labelledby={userBubbleColorLabelId}
+              data-testid="user-bubble-color-select"
+              value={[userBubbleColor]}
+              onValueChange={([next]) => {
+                if (next) userBubbleColorPreference.set(next as UserBubbleColor);
+              }}
+              spacing={1}
+              variant="segmented"
+              className="grid min-w-0 grid-cols-2"
+            >
+              <ToggleGroupItem value="bot" data-testid="user-bubble-color-bot">
+                <Trans>Match bot color</Trans>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="neutral" data-testid="user-bubble-color-neutral">
+                <Trans>Neutral</Trans>
               </ToggleGroupItem>
             </ToggleGroup>
           }
