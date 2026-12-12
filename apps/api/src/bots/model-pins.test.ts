@@ -49,10 +49,12 @@ it("checks the inherited main model only for inbound triggers, respecting Space 
   const personal = "antigravity-cli";
   const trigger = { webhookEnabled: true };
   const main = (provider: string) => [{ position: 0, role: "main", provider, modelId: "sample" }];
+  const policy = vi.fn().mockResolvedValue(null);
   const override = vi.fn().mockResolvedValue(null);
   const organization = vi.fn().mockResolvedValue(null);
   const credentials = vi.fn().mockResolvedValue([{ provider: "other" }]);
   const prisma = {
+    spacePolicy: { findUnique: policy },
     spaceMember: { findUnique: organization },
     userModelCredential: { findMany: credentials },
     spaceSettingOverride: { findUnique: override },
@@ -65,6 +67,12 @@ it("checks the inherited main model only for inbound triggers, respecting Space 
   await expect(check(personal, trigger)).resolves.toBeUndefined();
   vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
   if (process.platform !== "linux") return;
+  policy.mockResolvedValue({ modelProvider: "locked", modelId: "model" });
+  await expect(check(null, trigger)).resolves.toBeUndefined();
+  await expect(check(personal, trigger)).resolves.toBeUndefined();
+  policy.mockResolvedValue({ modelProvider: personal, modelId: "model" });
+  await expect(check("other", trigger)).rejects.toThrow("Choose a different model");
+  policy.mockResolvedValue(null);
   for (const events of [
     trigger,
     { githubEnabled: true },

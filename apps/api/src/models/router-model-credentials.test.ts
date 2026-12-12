@@ -1,4 +1,3 @@
-import { RPCHandler } from "@orpc/server/fetch";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { PiOAuthConnected, PiOAuthPersist } from "@rakazo/adapters";
 import * as adapters from "@rakazo/adapters";
@@ -11,13 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { accountDeletionHooks } from "../auth/session-hooks.js";
 import type { RouterDeps } from "../router.js";
 import type { RouterHandler } from "../router-test-support.js";
-import {
-  appHandler,
-  createRouter,
-  handle,
-  mainRole,
-  withModelRoles,
-} from "../router-test-support.js";
+import { appHandler, handle, mainRole, withModelRoles } from "../router-test-support.js";
 
 import * as credentials from "./model-credentials.js";
 
@@ -1120,10 +1113,12 @@ describe("model disconnect", () => {
     },
   );
 
-  function disconnectDeps() {
+  function disconnectDeps(personalMain = false) {
     const connections = [connection("personal"), connection("work")];
     const tx = {
       $queryRaw: vi.fn(async () => [{ bypass: null }]),
+      routine: { findMany: vi.fn().mockResolvedValue([{ spaceId: actor.spaceId }]) },
+      spacePolicy: { findUnique: vi.fn().mockResolvedValue(null) },
       userModelRoleChoice: { deleteMany: vi.fn(async () => ({ count: 1 })) },
       spaceModelRoleChoice: { deleteMany: vi.fn(async () => ({ count: 1 })) },
       userModelCredential: {
@@ -1136,7 +1131,10 @@ describe("model disconnect", () => {
     };
     const cancelProvider = vi.fn(async () => undefined);
     const deps = {
-      prisma: { $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)) },
+      prisma: withModelRoles(
+        { $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)) },
+        personalMain ? [mainRole(actor, profileProvider, "fixture")] : [],
+      ),
       oauthLogins: { cancelProvider },
       env: {
         defaultProvider: "fake",
@@ -1147,7 +1145,7 @@ describe("model disconnect", () => {
         agentRuntime: "pi",
       },
     } as unknown as RouterDeps;
-    const handler = new RPCHandler(createRouter(deps));
+    const handler = appHandler(deps);
     const call = async (body: unknown) =>
       handle(
         handler,
@@ -1160,6 +1158,34 @@ describe("model disconnect", () => {
       );
     return { tx, cancelProvider, call };
   }
+
+  it.skipIf(process.platform !== "linux")(
+    "protects an inbound bot override only when disconnecting its last usable connection",
+    async () => {
+      const { tx, call } = disconnectDeps(true);
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        const provider = connection("work").provider;
+        expect((await call({ provider })).status).toBe(400);
+        expect(tx.userModelCredential.deleteMany).not.toHaveBeenCalled();
+        expect(tx.routine.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              active: true,
+              modelProvider: null,
+              userId: actor.userId,
+              bot: { archivedAt: null, modelProvider: { in: [provider] } },
+            }),
+          }),
+        );
+        expect((await call({ provider, credentialId: "work" })).status).toBe(200);
+        expect(tx.routine.findMany).toHaveBeenCalledOnce();
+        expect((await disconnectDeps().call({ provider })).status).toBe(200);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it("removes one connection and its rows, keeping the other account's", async () => {
     const { tx, cancelProvider, call } = disconnectDeps();

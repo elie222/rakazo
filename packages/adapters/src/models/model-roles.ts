@@ -20,6 +20,7 @@ import {
   organizationForMember,
   organizationModelConnectionIn,
   Prisma,
+  readSpacePolicy,
   runAsSystem,
   runAsSystemInTransaction,
   runAsTenant,
@@ -263,10 +264,12 @@ export async function inboundRoutineModelRefusal(
   provider?: string | null,
 ) {
   if (!ownerCliProfilesEnabled()) return;
-  const direct = inboundModelRefusal(provider);
-  if (direct) return direct;
   // Another member can resume a shared routine. Its owner's settings are private to that tenant.
   return runAsTenant(scope, async () => {
+    const locked = (await readSpacePolicy(prisma, scope.spaceId)).model;
+    if (locked) return inboundModelRefusal(locked.provider);
+    const direct = inboundModelRefusal(provider);
+    if (direct) return direct;
     if (await memberOrganizationMainModel(prisma, scope)) return;
     const { primary } = await appliedModelRole(prisma, scope, "main");
     if (primary?.creditOfferingId) return;
@@ -377,6 +380,11 @@ export async function assertInboundMainModel(
           ...(scope === "space" ? { spaceId } : {}),
           bot,
           space: {
+            OR: [
+              { policy: null },
+              { policy: { modelProvider: null } },
+              { policy: { modelId: null } },
+            ],
             memberships: {
               some: {
                 userId,
@@ -394,6 +402,35 @@ export async function assertInboundMainModel(
       }),
   );
   if (routines.length) throw new ClientError("BAD_REQUEST", refusal);
+}
+
+/** Losing the last connection for a shared bot's override exposes the member's main model. */
+export async function assertInboundDisconnect(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  provider: string,
+) {
+  if (!ownerCliProfilesEnabled() || inboundModelRefusal(provider)) return;
+  await runAsSystemInTransaction(
+    tx,
+    "check the member's inbound overrides across Spaces",
+    async () => {
+      const spaces = await tx.routine.findMany({
+        where: {
+          ...inboundFollowers,
+          userId,
+          bot: { archivedAt: null, modelProvider: { in: storedPiProviderIds(provider) } },
+          space: { memberships: { some: { userId } } },
+        },
+        distinct: ["spaceId"],
+        select: { spaceId: true },
+      });
+      for (const { spaceId } of spaces) {
+        const refusal = await inboundRoutineModelRefusal(tx, { spaceId, userId });
+        if (refusal) throw new ClientError("BAD_REQUEST", refusal);
+      }
+    },
+  );
 }
 
 /** Dropping a Space or organization choice can expose an existing personal default. */

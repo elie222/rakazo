@@ -328,7 +328,7 @@ export async function updateTicket(
     ticketId: result.row.id,
     assigneeBotId: result.row.assigneeBotId,
     wakeAssignee,
-    ...(input.botId === undefined && result.reassigned ? { assignedByUserId: input.userId } : {}),
+    ...(input.botId === undefined && wakeAssignee ? { assignedByUserId: input.userId } : {}),
   });
   return { ticket: toTicketDto(result.row, board.ticketPrefix) };
 }

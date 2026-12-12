@@ -63,14 +63,22 @@ export class ProfileWatchError extends Error {
   }
 }
 
-/** Fail closed on watcher errors, but only a missing profile is a revocation. */
-export function watchOwnerProfile(home: string, controller: AbortController, subscribe = watch) {
+/** The directory can survive revocation when storage is down. Recheck the exact login
+ * while this turn is active, with at most one outstanding query per turn. */
+export function watchOwnerProfile(
+  home: string,
+  controller: AbortController,
+  current: () => Promise<boolean>,
+  subscribe = watch,
+) {
+  const revoke = () =>
+    controller.abort(new ClientError("FORBIDDEN", "Your CLI connection was disconnected."));
   const check = (failed: boolean) => {
     try {
       lstatSync(home);
     } catch (error) {
       if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
-        controller.abort(new ClientError("FORBIDDEN", "Your CLI connection was disconnected."));
+        revoke();
         return;
       }
       failed = true;
@@ -87,6 +95,17 @@ export function watchOwnerProfile(home: string, controller: AbortController, sub
     return;
   }
   check(false);
+  if (controller.signal.aborted) return;
+  const recheck = async () => {
+    try {
+      if (!(await current())) revoke();
+    } catch {
+      controller.abort(new ProfileWatchError());
+    }
+    if (!controller.signal.aborted) timer = setTimeout(recheck, 5_000);
+  };
+  let timer = setTimeout(recheck, 5_000);
+  controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
 }
 
 /** The configured volume is provisioned by the operator, shared by API and workers. */

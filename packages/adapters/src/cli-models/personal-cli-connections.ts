@@ -201,7 +201,16 @@ export async function personalCliCatalogEntries(deps: {
     if (!info) continue;
     if (!modelProviderAllowed(allowlist, descriptor.id)) continue;
     const personal = hasOwnerCliProfiles(descriptor.id);
-    if (personal && (await modelCreditBillingEnabled(deps))) continue;
+    if (personal) {
+      const root = ownerCliProfileRoot();
+      if (!root || (await modelCreditBillingEnabled(deps))) continue;
+      try {
+        await checkOwnerProfileRoot(root);
+      } catch {
+        // Do not fall back to the machine's own login for a broken owner volume.
+        continue;
+      }
+    }
     if (!personal && (refusal || !hostEligible())) continue;
     entries.push({
       provider: descriptor.id,

@@ -99,6 +99,11 @@ describe("model backup settings API", () => {
                 OR: [{ modelProvider: null }, { modelProvider: { notIn: [] } }],
               },
               space: {
+                OR: [
+                  { policy: null },
+                  { policy: { modelProvider: null } },
+                  { policy: { modelId: null } },
+                ],
                 memberships: {
                   some: expect.objectContaining({
                     userId: owner.userId,

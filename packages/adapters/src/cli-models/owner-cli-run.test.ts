@@ -70,6 +70,44 @@ it("does not treat a shared bot's daily check-in flag as owner authorization", a
   expect(await ownerCliRun(db, request, run.userId)).toBe(false);
 });
 
+it("authorizes unread schedule handovers only through the matching completed run", async () => {
+  const requeued = {
+    ...run,
+    trigger: "routine",
+    routineId: null,
+    sourceMessageId: "handover",
+    threadId: request.threadId,
+    status: "running",
+    clientNonce: null,
+  };
+  const original = {
+    ...requeued,
+    id: "scheduled",
+    status: "completed",
+    clientNonce: "routine-once:fixture",
+  };
+  const find = vi.fn().mockResolvedValueOnce(requeued).mockResolvedValueOnce(original);
+  const db = { run: { findFirst: find } } as unknown as PrismaClient;
+  expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  expect(find).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        sourceMessageId: "handover",
+        userId: run.userId,
+        botId: run.botId,
+        spaceId: run.spaceId,
+        threadId: request.threadId,
+        trigger: "routine",
+        status: "completed",
+      }),
+    }),
+  );
+  for (const source of [null, { ...original, clientNonce: "strategic-initiative:bot:123" }]) {
+    find.mockResolvedValueOnce(requeued).mockResolvedValueOnce(source);
+    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+  }
+});
+
 it("rechecks the routine and its owner, and rejects delegation without an origin", async () => {
   const findRun = vi.fn().mockResolvedValue({ ...run, trigger: "routine" });
   const findRoutine = vi.fn().mockResolvedValueOnce({ id: run.routineId }).mockResolvedValue(null);

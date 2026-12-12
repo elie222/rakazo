@@ -46,8 +46,8 @@ export function cliModelRuntime(
         ) {
           throw new ClientError("FORBIDDEN", "Your personal CLI connection is unavailable.");
         }
-        const checkOwner = async () => {
-          const credential = await deps.prisma.userModelCredential.findFirst({
+        const currentCredential = () =>
+          deps.prisma.userModelCredential.findFirst({
             where: {
               id: model.connectionId,
               userId: profile.ownerId,
@@ -57,8 +57,7 @@ export function cliModelRuntime(
             },
             select: { id: true },
           });
-          return credential && (await ownerCliRun(deps.prisma, request, profile.ownerId));
-        };
+
         const resource = request.auxiliaryResource;
         const auxiliary =
           resource?.kind === "compaction" || resource?.kind === "speechSummary" ? resource : null;
@@ -68,7 +67,10 @@ export function cliModelRuntime(
           auxiliary
             ? runAsTenant({ userId: profile.ownerId, spaceId: auxiliary.spaceId }, fn)
             : fn();
-        const allowed = await asOwner(checkOwner);
+        const allowed = await asOwner(
+          async () =>
+            (await currentCredential()) && ownerCliRun(deps.prisma, request, profile.ownerId),
+        );
         if (!allowed) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
         const home = await ownerCliHome(
           root,
@@ -77,7 +79,9 @@ export function cliModelRuntime(
           profile.profileId,
           false,
         );
-        watchOwnerProfile(home, controller);
+        watchOwnerProfile(home, controller, () =>
+          asOwner(async () => Boolean(await currentCredential())),
+        );
         return {
           descriptor: descriptor.forOwnerHome(home),
           // Disconnect and replacement take an exclusive lock. Cover just the synchronous

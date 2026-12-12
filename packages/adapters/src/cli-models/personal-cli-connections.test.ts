@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentRunRequest, AgentRuntime } from "@rakazo/adapter-kit";
@@ -66,23 +66,33 @@ describe("personalCliCatalogEntries", () => {
   it.skipIf(process.platform !== "linux")(
     "offers browser sign-in on an opted-in shared host while refusing a host-profile probe",
     async () => {
-      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/profiles");
+      const root = await mkdtemp(join(tmpdir(), "profile-catalog-"));
       const deps = { prisma: fakePrisma(2), hostEligible: () => false };
-      const entries = await personalCliCatalogEntries(deps);
-      expect(entries).toEqual([
-        expect.objectContaining({
-          provider: ANTIGRAVITY_CLI_PROVIDER_ID,
-          signIn: "auth-url",
-          auth: "oauth",
-        }),
-      ]);
-      expect(entries[0]?.cliSetup).toBeUndefined();
-      await expect(probePersonalCliModels(ANTIGRAVITY_CLI_PROVIDER_ID, deps)).rejects.toThrow(
-        PERSONAL_CLI_SHARED_REFUSAL,
-      );
-      await expect(
-        personalCliCatalogEntries({ ...deps, prisma: fakePrisma(2, true) }),
-      ).resolves.toEqual([]);
+      try {
+        vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", join(root, "missing"));
+        await expect(personalCliCatalogEntries(deps)).resolves.toEqual([]);
+        vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+        await chmod(root, 0o755);
+        await expect(personalCliCatalogEntries(deps)).resolves.toEqual([]);
+        await chmod(root, 0o700);
+        const entries = await personalCliCatalogEntries(deps);
+        expect(entries).toEqual([
+          expect.objectContaining({
+            provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+            signIn: "auth-url",
+            auth: "oauth",
+          }),
+        ]);
+        expect(entries[0]?.cliSetup).toBeUndefined();
+        await expect(probePersonalCliModels(ANTIGRAVITY_CLI_PROVIDER_ID, deps)).rejects.toThrow(
+          PERSONAL_CLI_SHARED_REFUSAL,
+        );
+        await expect(
+          personalCliCatalogEntries({ ...deps, prisma: fakePrisma(2, true) }),
+        ).resolves.toEqual([]);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
     },
   );
 

@@ -2528,6 +2528,7 @@ describe("schedule tools with events", () => {
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       try {
         Object.assign(deps.prisma, {
+          spacePolicy: { findUnique: async () => null },
           spaceMember: { findUnique: async () => null },
           spaceSettingOverride: { findUnique: async () => null },
           userModelRoleChoice: {

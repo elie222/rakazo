@@ -6,6 +6,7 @@ import {
 } from "@rakazo/adapter-kit";
 import type { CatalogReads, PiOAuthPersist } from "@rakazo/adapters";
 import {
+  assertInboundDisconnect,
   assertInboundMainModel,
   assertModelProviderAllowed,
   assertPersonalCliAvailable,
@@ -933,6 +934,8 @@ export function modelsRoutes(ctx: RouterContext) {
                 },
               );
               if (existing.length === 0) return;
+              if (lastConnection)
+                await assertInboundDisconnect(tx, context.actor.userId, input.provider);
               const jobs = await prepareCliDisconnect(
                 deps,
                 tx,

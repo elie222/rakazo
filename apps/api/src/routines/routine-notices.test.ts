@@ -56,6 +56,7 @@ function client(
         $transaction: (work: (tx: unknown) => Promise<unknown>) =>
           work({
             $queryRaw: async () => [{ modelProvider: lockedProvider }],
+            spacePolicy: { findUnique: async () => null },
             routine: { create: write, update: write },
           }),
         bot: {
@@ -72,6 +73,7 @@ function client(
           delete: vi.fn(async () => saved),
           count: vi.fn(async () => 0),
         },
+        spacePolicy: { findUnique: async () => null },
         spaceMember: {
           findMany: vi.fn(async () => [
             { userId: "user-1", member: { user: { name: "Riley", email: "riley@example.test" } } },

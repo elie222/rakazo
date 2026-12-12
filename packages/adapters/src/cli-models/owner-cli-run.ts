@@ -63,6 +63,7 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
     clientNonce: true,
     routineId: true,
     delegatedFromRunId: true,
+    sourceMessageId: true,
     sourceMessage: { select: { authorUserId: true, role: true } },
   } as const;
   let origin = await prisma.run.findFirst({
@@ -112,6 +113,25 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
   if (!origin) return false;
   if (origin.trigger === "tickets") return ownerAssignedTicket(prisma, origin);
   if (origin.trigger === "routine") {
+    // An unread handover is requeued with its original message. The scheduler's
+    // completed run, not the steering row alone, proves who authorized the work.
+    if (!origin.routineId && !origin.clientNonce && origin.sourceMessageId) {
+      origin = await prisma.run.findFirst({
+        where: {
+          id: { not: origin.id },
+          userId: ownerId,
+          spaceId: origin.spaceId,
+          threadId: origin.threadId,
+          botId: origin.botId,
+          sourceMessageId: origin.sourceMessageId,
+          trigger: "routine",
+          status: "completed",
+        },
+        orderBy: { createdAt: "asc" },
+        select,
+      });
+      if (!origin) return false;
+    }
     // Daily check-ins default on and any member can enable them on a shared bot.
     // Only a continuation can use the scheduler's durable proof after automatic deletion.
     if (!origin.routineId)

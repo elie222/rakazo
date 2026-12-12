@@ -594,6 +594,25 @@ describe("acpAgentRuntime", () => {
     expect(resolveFallbackModel).not.toHaveBeenCalled();
   });
 
+  it("revokes an active credential even when its profile never leaves disk", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const current = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+    const subscribe = () => new EventEmitter();
+    try {
+      watchOwnerProfile(dir, controller, current, subscribe as unknown as typeof watch);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(controller.signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(controller.signal.reason).toBeInstanceOf(ClientError);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(current).toHaveBeenCalledTimes(2);
+    } finally {
+      controller.abort();
+      vi.useRealTimers();
+    }
+  });
+
   it("starts the chat over after its profile monitor fails during a prompt", async () => {
     let monitor: AbortController | undefined;
     const runtime = acpAgentRuntime(fallback, descriptor(), {
@@ -631,6 +650,7 @@ describe("acpAgentRuntime", () => {
           watchOwnerProfile(
             mode === "removed" ? join(tmpdir(), randomUUID()) : tmpdir(),
             controller,
+            async () => true,
             subscribe as unknown as typeof watch,
           );
           if (mode === "event") emitter.emit("error", new Error("monitor unavailable"));

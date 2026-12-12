@@ -83,6 +83,7 @@ it.skipIf(process.platform !== "linux")(
       $queryRaw: vi.fn().mockResolvedValue([]),
       routine: { findMany: owners, findFirst: vi.fn().mockResolvedValue({ id: "active" }) },
       userModelCredential: { findMany: credentials },
+      spacePolicy: { findUnique: async () => null },
       spaceMember: { findUnique: organization },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userModelRoleChoice: { findMany: main },
