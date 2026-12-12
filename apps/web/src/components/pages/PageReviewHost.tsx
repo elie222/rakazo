@@ -4,19 +4,8 @@ import { pageReviewPath } from "@rakazo/contracts";
 import type { PageReviewSections } from "@rakazo/core";
 import { followStream, pageReviewContent } from "@rakazo/core";
 import { unavailablePageReviewText } from "@rakazo/i18n/page-review";
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-  Spinner,
-} from "@rakazo/ui-web";
+import { Button, Dialog, DialogContent, DialogTitle, Spinner } from "@rakazo/ui-web";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { MessageSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { usePageStateSaver } from "../../lib/pages/page-state";
@@ -24,9 +13,8 @@ import { useMedia, usePageDocument, useReviewedPageContent } from "../../lib/pag
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorCode, errorText } from "../../lib/query/user-error";
-import { IconTooltip } from "../IconTooltip";
 import { PageNotice } from "./PageNotice";
-import { PageReviewComments } from "./PageReviewComments";
+import { PageCommentsPopover } from "./PageReviewComments";
 import { PageView } from "./PageView";
 
 export default function PageReviewHost() {
@@ -225,7 +213,6 @@ function ReviewControls({
   onVersion: (next?: number, anchor?: PageSectionAnchor) => void;
   onDraft: (id: string) => void;
 }) {
-  const { t } = useLingui();
   return (
     <>
       {page.version !== page.currentVersion ? (
@@ -233,38 +220,20 @@ function ReviewControls({
           <Trans>Back to latest</Trans>
         </Button>
       ) : null}
-      <Popover open={open} onOpenChange={setOpen}>
-        <IconTooltip label={t`Comments`}>
-          <PopoverTrigger
-            aria-label={t`Comments`}
-            render={<Button variant="floating" size="icon-lg" />}
-          >
-            <MessageSquare className="size-4" strokeWidth={1.75} />
-          </PopoverTrigger>
-        </IconTooltip>
-        <PopoverContent
-          align="end"
-          className="max-h-[75dvh] w-[390px] max-w-[calc(100vw-24px)] overflow-y-auto"
-        >
-          <PopoverTitle>
-            <Trans>Comments</Trans>
-          </PopoverTitle>
-          {open ? (
-            <PageReviewComments
-              page={page}
-              sections={sections}
-              onRevision={(version, section) => {
-                setOpen(false);
-                onVersion(version, section);
-              }}
-              onDraft={(id) => {
-                setOpen(false);
-                onDraft(id);
-              }}
-            />
-          ) : null}
-        </PopoverContent>
-      </Popover>
+      <PageCommentsPopover
+        open={open}
+        onOpenChange={setOpen}
+        page={page}
+        sections={sections}
+        onRevision={(version, section) => {
+          setOpen(false);
+          onVersion(version, section);
+        }}
+        onDraft={(id) => {
+          setOpen(false);
+          onDraft(id);
+        }}
+      />
     </>
   );
 }

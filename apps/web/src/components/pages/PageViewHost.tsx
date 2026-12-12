@@ -1,18 +1,10 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { PageVisibility } from "@rakazo/contracts";
+import { useLingui } from "@lingui/react/macro";
+import type { PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
 import { pageReviewPath } from "@rakazo/contracts";
-import type { PageReviewSections } from "@rakazo/core";
 import { pageReviewContent } from "@rakazo/core";
-import {
-  Button,
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-  Spinner,
-} from "@rakazo/ui-web";
+import { Button } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageSquare, Pin } from "lucide-react";
+import { Pin } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { usePageStateSaver } from "../../lib/pages/page-state";
@@ -31,11 +23,10 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode } from "../../lib/query/user-error";
 import { IconTooltip } from "../IconTooltip";
-import { Notice } from "../Notice";
 import { PageAppButton } from "./PageAppButton";
 import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
-import { PageReviewComments } from "./PageReviewComments";
+import { PageCommentsPopover } from "./PageReviewComments";
 import { PageView } from "./PageView";
 import { SharePopover } from "./SharePopover";
 
@@ -99,20 +90,25 @@ function OpenPage({
     page.data?.abilities.includes("ask") === true &&
     pageAskChat(page.data) !== null;
   const readSource = usePageSourceReader(rpc, pageId === null ? undefined : page.data);
+  const [reviewAnchor, setReviewAnchor] = useState<PageSectionAnchor>();
   const viewer = usePageDocument(
     content,
     sheet ? "background" : "card",
     true,
     DOCK_CLEARANCE,
     true,
-    undefined,
+    reviewAnchor,
     savedState,
     askChat,
     true,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
-  const [anchors, setAnchors] = useState<PageReviewSections>();
+  const [anchors, setAnchors] = useState<{
+    document: string | null;
+    version: number;
+    sections: PageSectionAnchor[];
+  }>();
   const link = useQuery({
     ...queries.pages.get.queryOptions({ input: { pageId: shownId, link: true } }),
     enabled: pageId !== null && shareOpen,
@@ -120,6 +116,9 @@ function OpenPage({
   const review = useQuery({
     ...queries.pageReviews.get.queryOptions({ input: { pageId: shownId } }),
     enabled: pageId !== null && commentsOpen,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
   });
 
   function close() {
@@ -192,7 +191,7 @@ function OpenPage({
   const { sections } = pageReviewContent({
     page: reviewPage,
     showingDraft: false,
-    reported: anchors,
+    reported: anchors && anchors.document === viewer.document ? anchors : undefined,
   });
   const pinLabel = data?.pinned ? t`Unpin from sidebar` : t`Pin to sidebar`;
   return (
@@ -245,7 +244,10 @@ function OpenPage({
       }
       onSource={readSource}
       onSections={
-        data ? (next) => setAnchors({ version: data.version, sections: next }) : undefined
+        data
+          ? (next) =>
+              setAnchors({ document: viewer.document, version: data.version, sections: next })
+          : undefined
       }
       onSaveState={savedState ? readerState.save : undefined}
       share={
@@ -303,52 +305,29 @@ function OpenPage({
                 }
               }}
             />
-            <Popover open={commentsOpen} onOpenChange={setCommentsOpen}>
-              <IconTooltip label={t`Comments`}>
-                <PopoverTrigger
-                  aria-label={t`Comments`}
-                  render={<Button variant="floating" size="icon-lg" />}
-                >
-                  <MessageSquare className="size-4" strokeWidth={1.75} />
-                </PopoverTrigger>
-              </IconTooltip>
-              <PopoverContent
-                align="end"
-                className="max-h-[75dvh] w-[390px] max-w-[calc(100vw-24px)] overflow-y-auto"
-              >
-                <PopoverTitle>
-                  <Trans>Comments</Trans>
-                </PopoverTitle>
-                {commentsOpen ? (
-                  reviewPage ? (
-                    <PageReviewComments
-                      page={reviewPage}
-                      sections={sections}
-                      onRevision={(version, anchor) => {
-                        setCommentsOpen(false);
-                        void navigate(pageReviewPath(shownId), {
-                          state: { returnToPrevious: true, revision: { version, anchor } },
-                        });
-                      }}
-                      onDraft={(draftId) => {
-                        setCommentsOpen(false);
-                        void navigate(pageReviewPath(shownId), {
-                          state: { returnToPrevious: true, draftId },
-                        });
-                      }}
-                    />
-                  ) : review.isError ? (
-                    <Notice tone="error">
-                      <Trans>Could not load comments. Try again.</Trans>
-                    </Notice>
-                  ) : (
-                    <div className="flex justify-center py-6">
-                      <Spinner />
-                    </div>
-                  )
-                ) : null}
-              </PopoverContent>
-            </Popover>
+            <PageCommentsPopover
+              open={commentsOpen}
+              onOpenChange={setCommentsOpen}
+              page={reviewPage}
+              error={review.isError}
+              sections={sections}
+              onRevision={(version, anchor) => {
+                setCommentsOpen(false);
+                if (version === data.version) {
+                  setReviewAnchor({ ...anchor });
+                  return;
+                }
+                void navigate(pageReviewPath(shownId), {
+                  state: { returnToPrevious: true, revision: { version, anchor } },
+                });
+              }}
+              onDraft={(draftId) => {
+                setCommentsOpen(false);
+                void navigate(pageReviewPath(shownId), {
+                  state: { returnToPrevious: true, draftId },
+                });
+              }}
+            />
           </>
         ) : null
       }
