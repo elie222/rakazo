@@ -30,6 +30,7 @@ export function accountDeletionHooks(
   const { spaceDeletion, billing, pushTokens, workActivities } = deps;
   const { prisma, dataDir } = spaceDeletion;
   // Keep the account's full memberships until it is gone so surviving organizations recount seats.
+  const cleanupKey = (userId: string) => `cli.owner.cleanup:${userId}`;
   const seatsAfterDeletion = new Map<string, string[]>();
   return {
     beforeDeleteUser: async (userId) => {
@@ -41,19 +42,22 @@ export function accountDeletionHooks(
       await logged("live status card removal failed", workActivities?.endUser(userId));
       if (billing)
         seatsAfterDeletion.set(userId, await fullMembershipOrganizationIds(prisma, userId));
+      // Both deletion entry points run this hook before they may delete the user.
+      // A crash after commit must leave a cleanup job even if afterDeleteUser never runs.
+      if (process.env.RAKAZO_CLI_PROFILE_ROOT)
+        await spaceDeletion.jobs.enqueue({
+          name: "cli.profile.cleanup",
+          payload: { deletedUserId: userId },
+          replaceKey: cleanupKey(userId),
+          availableAt: new Date(Date.now() + 60_000),
+        });
     },
     // Its memberships went with it, including its seat in an organization it co-owned.
     afterDeleteUser: async (userId) => {
       if (process.env.RAKAZO_CLI_PROFILE_ROOT) {
         await logged(
-          "queue personal CLI cleanup",
-          removeOwnerCliAccounts(userId).catch((error) => {
-            getLogger().error("personal CLI profile removal failed", error);
-            return spaceDeletion.jobs.enqueue({
-              name: "cli.profile.cleanup",
-              payload: { deletedUserId: userId },
-            });
-          }),
+          "personal CLI cleanup deferred to worker",
+          removeOwnerCliAccounts(userId).then(() => spaceDeletion.jobs.cancel(cleanupKey(userId))),
         );
       }
       const organizationIds = seatsAfterDeletion.get(userId) ?? [];

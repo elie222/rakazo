@@ -216,7 +216,9 @@ export function createBackgroundJobHandlers(deps: {
             select: { id: true },
           }),
         );
-        if (!user) await removeOwnerCliAccounts(payload.deletedUserId);
+        // A slow deletion may still be committing. Use the job's bounded retry policy.
+        if (user) throw new Error("CLI owner has not been deleted");
+        await removeOwnerCliAccounts(payload.deletedUserId);
         return;
       }
       await removeOwnerCliProfile(payload.provider, payload.userId, payload.profileId);
