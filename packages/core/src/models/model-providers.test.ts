@@ -879,6 +879,8 @@ it("shows a Space's policies to its owner once shared or limited, and saves whol
   const limited = settings({ allowedTools: ["app:github"] }, 2)!;
   expect(limited.toolAllowed("app:github")).toBe(true);
   expect(limited.allowTool("mcp:notes", true).allowedTools).toEqual(["app:github", "mcp:notes"]);
+  // Turning an already-allowed tool back on keeps one entry, not two.
+  expect(limited.allowTool("app:github", true).allowedTools).toEqual(["app:github"]);
   expect(limited.allowTool("app:github", false).allowedTools).toEqual([]);
   expect(limited.limitTools(false).allowedTools).toBeNull();
 });

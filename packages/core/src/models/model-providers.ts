@@ -548,7 +548,11 @@ export function spacePolicySettings(
     }),
     allowTool: (key: string, on: boolean): SpacePolicy => ({
       ...policy,
-      allowedTools: on ? [...allowed, key] : allowed.filter((other) => other !== key),
+      allowedTools: on
+        ? allowed.includes(key)
+          ? allowed
+          : [...allowed, key]
+        : allowed.filter((other) => other !== key),
     }),
   };
 }
