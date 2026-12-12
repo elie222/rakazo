@@ -37,6 +37,8 @@ export function readPageAppView(value: unknown): PageAppView {
   );
   page.abilities = knownPageAbilities(strings(sent.abilities));
   if (!PageIconColorSchema.safeParse(page.iconColor).success) page.iconColor = null;
+  // compat-shim(after v0.23.0): a server from before chat updates sends none; its pages post.
+  if (typeof page.chatUpdates !== "boolean") page.chatUpdates = true;
   return PageAppViewSchema.parse({
     appId: raw.appId,
     approved: knownPageAbilities(strings(raw.approved)),

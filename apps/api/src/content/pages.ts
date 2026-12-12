@@ -62,6 +62,7 @@ const summarySelect = {
   visibility: true,
   currentVersion: true,
   pinnedAt: true,
+  chatUpdates: true,
   icon: true,
   iconColor: true,
   createdAt: true,
@@ -80,6 +81,7 @@ function pageSummary(row: SummaryRow): PageSummary {
       row.visibility === "link" || row.visibility === "people" ? row.visibility : "private",
     currentVersion: row.currentVersion,
     pinned: row.pinnedAt !== null,
+    chatUpdates: row.chatUpdates,
     icon: row.icon,
     iconColor: PageIconColorSchema.safeParse(row.iconColor).data ?? null,
     createdAt: row.createdAt.toISOString(),
@@ -349,6 +351,25 @@ export async function pinPage(
     if (pinsChanged) await events.publishSpaceChange?.(actor.spaceId, "pins");
   }
   return pageSummary(nextPage);
+}
+
+export async function setPageChatUpdates(
+  prisma: PrismaClient,
+  actor: Actor,
+  pageId: string,
+  chatUpdates: boolean,
+  events?: ThreadEvents,
+) {
+  const row = await requirePage(prisma, actor, pageId);
+  if (row.chatUpdates === chatUpdates) return pageSummary(row);
+  const updated = pageSummary(
+    await stillThere(
+      prisma.page.update({ where: { id: pageId }, data: { chatUpdates }, select: summarySelect }),
+    ),
+  );
+  // Other tabs and devices label the menu item from their list row, so they read it again.
+  if (events) await signalPage(prisma, events, pageId);
+  return updated;
 }
 
 export class PageShareConflictError extends ClientError {

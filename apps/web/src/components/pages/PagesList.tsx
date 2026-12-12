@@ -13,6 +13,7 @@ import {
   ListSearchInput,
   SectionHeading,
   Spinner,
+  toast,
 } from "@rakazo/ui-web";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Globe, MoreHorizontal, Users } from "lucide-react";
@@ -21,6 +22,7 @@ import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { pageMutationOptions } from "../../lib/pages/page-actions";
 import { useOpenPage } from "../../lib/pages/pages";
 import { useSpaceQueries } from "../../lib/query/query";
+import { errorText } from "../../lib/query/user-error";
 import { DeleteItemDialog } from "../../pages/shell/create-delete-dialogs";
 
 function PageAudience({ visibility }: { visibility: PageVisibility }) {
@@ -95,6 +97,7 @@ function OwnerPages({
   );
   const actions = pageMutationOptions(queries, queryClient);
   const pin = useMutation(actions.pin);
+  const chatUpdates = useMutation(actions.setChatUpdates);
   const remove = useMutation(actions.remove);
   const rename = useMutation(actions.rename);
   const [deleting, setDeleting] = useState<PageSummary | null>(null);
@@ -210,7 +213,7 @@ function OwnerPages({
         >
           <MoreHorizontal className="size-4" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-44">
+        <DropdownMenuContent align="end" className="w-56">
           <DropdownMenuItem onClick={() => openPage(page.id)}>
             <Trans>Open</Trans>
           </DropdownMenuItem>
@@ -229,6 +232,29 @@ function OwnerPages({
           >
             {page.pinned ? <Trans>Unpin</Trans> : <Trans>Pin</Trans>}
           </DropdownMenuItem>
+          {/* compat-shim(after v0.23.0): a server from before chat updates sends none and can't mute. */}
+          {typeof page.chatUpdates === "boolean" ? (
+            <DropdownMenuItem
+              disabled={chatUpdates.isPending}
+              onClick={() =>
+                chatUpdates.mutate(
+                  { pageId: page.id, chatUpdates: !page.chatUpdates },
+                  {
+                    onError: (error) =>
+                      toast.error(
+                        errorText(error, t`Could not change this page's chat updates. Try again.`),
+                      ),
+                  },
+                )
+              }
+            >
+              {page.chatUpdates ? (
+                <Trans>Mute updates in chat</Trans>
+              ) : (
+                <Trans>Show updates in chat</Trans>
+              )}
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem variant="destructive" onClick={() => setDeleting(page)}>
             <Trans>Delete</Trans>
           </DropdownMenuItem>

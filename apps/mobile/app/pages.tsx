@@ -16,7 +16,7 @@ import { formatActivityRelativeTime } from "../lib/inbox/activity";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
-import { getLatestPage, removePage, renamePage } from "../lib/pages/pages";
+import { getLatestPage, removePage, renamePage, setPageChatUpdates } from "../lib/pages/pages";
 import { usePagedPages } from "../lib/pages/use-paged-pages";
 
 /** The bot's pages, pinned first and then most recently updated. */
@@ -88,6 +88,11 @@ export default function PagesScreen() {
         refresh,
         failed(t`Could not pin the page.`),
       );
+    } else if (action === "chatUpdates") {
+      void setPageChatUpdates(page.id, !page.chatUpdates).then(
+        refresh,
+        failed(t`Could not change this page's chat updates.`),
+      );
     } else if (action === "delete") {
       Alert.alert(
         t`Delete ${ph({ name: page.title })}?`,
@@ -124,6 +129,16 @@ export default function PagesScreen() {
             title: page.pinned ? t`Unpin` : t`Pin`,
             image: page.pinned ? "pin.slash" : "pin",
           },
+          // compat-shim(after v0.23.0): a server from before chat updates sends none and can't mute.
+          ...(typeof page.chatUpdates === "boolean"
+            ? [
+                {
+                  id: "chatUpdates",
+                  title: page.chatUpdates ? t`Mute updates in chat` : t`Show updates in chat`,
+                  image: page.chatUpdates ? ("bell.slash" as const) : ("bell" as const),
+                },
+              ]
+            : []),
           { id: "delete", title: t`Delete`, image: "trash", attributes: { destructive: true } },
         ]}
         onPressAction={(event) => act(page, event.nativeEvent.event)}
