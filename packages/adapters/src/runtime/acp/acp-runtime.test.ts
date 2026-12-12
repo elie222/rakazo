@@ -439,6 +439,42 @@ describe("acpAgentRuntime", () => {
     expect(promptText()).toContain("x end");
   });
 
+  it("starts a new session from the chat once its steps read a large context", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const history: AgentRunRequest["history"] = [
+      { id: "m1", role: "user", content: "Earlier question" },
+    ];
+
+    const first = await collect(runtime, request({ threadId, history, prompt: "bigcontext" }));
+    expect(first.error).toBeUndefined();
+    expect(first.text).toBe("ok");
+    expect(requests("session/delete")).toHaveLength(1);
+    const second = await collect(runtime, request({ threadId, history, prompt: "again" }));
+
+    expect(second.error).toBeUndefined();
+    expect(second.text).toBe("ok");
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/resume")).toHaveLength(0);
+    expect(promptText()).toContain("[User]: Earlier question");
+  });
+
+  it("keeps a large session while its turn waits for approval", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+
+    const executeTool = vi.fn().mockResolvedValueOnce(approvalPausedToolResult());
+
+    const { error } = await collect(
+      runtime,
+      request({ threadId, executeTool, prompt: "Send a note bigcontext" }),
+    );
+
+    expect(error).toBeUndefined();
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(requests("session/delete")).toHaveLength(0);
+  });
+
   it("starts over from the chat when the agent no longer has the session", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;
