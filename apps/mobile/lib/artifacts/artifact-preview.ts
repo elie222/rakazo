@@ -1,0 +1,54 @@
+import { ATTACHMENT_MAX_BYTES, artifactPreviewKind } from "@rakazo/contracts";
+import type { File } from "expo-file-system";
+import { FileMode } from "expo-file-system";
+
+export type PreviewContent =
+  | { kind: "html"; html: string }
+  | { kind: "markdown"; text: string }
+  | { kind: "text"; text: string }
+  | { kind: "pdf"; uri: string }
+  | { kind: "image"; uri: string }
+  | { kind: "video"; uri: string }
+  | { kind: "too-large" }
+  | { kind: "unsupported" };
+
+/** Past this many characters text gets slow to lay out; share the file to read the rest. */
+const TEXT_PREVIEW_LIMIT = 100_000;
+/** More than the limit can take: a character is at most three bytes of UTF-8. */
+const TEXT_PREVIEW_MAX_BYTES = 4 * TEXT_PREVIEW_LIMIT;
+
+async function readTextPreview(file: File): Promise<string> {
+  const text = file.size > TEXT_PREVIEW_MAX_BYTES ? await readStart(file) : await file.text();
+  return text.length > TEXT_PREVIEW_LIMIT ? `${text.slice(0, TEXT_PREVIEW_LIMIT)}\n…` : text;
+}
+
+async function readStart(file: File): Promise<string> {
+  const handle = file.open(FileMode.ReadOnly);
+  try {
+    return new TextDecoder().decode(await handle.readBytes(TEXT_PREVIEW_MAX_BYTES));
+  } finally {
+    handle.close();
+  }
+}
+
+export async function computePreview(mimeType: string, file: File): Promise<PreviewContent> {
+  switch (artifactPreviewKind(mimeType)) {
+    case "html":
+      // A page cut short would be broken, so it is shown whole or not at all.
+      return file.size > ATTACHMENT_MAX_BYTES
+        ? { kind: "too-large" }
+        : { kind: "html", html: await file.text() };
+    case "markdown":
+      return { kind: "markdown", text: await readTextPreview(file) };
+    case "text":
+      return { kind: "text", text: await readTextPreview(file) };
+    case "pdf":
+      return { kind: "pdf", uri: file.uri };
+    case "image":
+      return { kind: "image", uri: file.uri };
+    case "video":
+      return { kind: "video", uri: file.uri };
+    case "none":
+      return { kind: "unsupported" };
+  }
+}

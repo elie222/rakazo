@@ -33,9 +33,11 @@ const state = vi.hoisted(() => ({
   mimeType: "text/plain",
   fileUri: "file:///test",
   fileExists: true,
+  fileSize: 4,
   options: {} as { headerRight?: () => ReactNode; title?: string },
 }));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
+vi.mock("expo-file-system", () => ({ FileMode: {} }));
 vi.mock("../inbox/activity", () => ({ formatActivityRelativeTime: () => "now" }));
 vi.mock("../notifications/live-notifications", () => ({}));
 vi.mock("expo-router", () => ({
@@ -125,6 +127,7 @@ vi.mock("./artifact-open", () => ({
     text: async () => "text",
     uri: state.fileUri,
     exists: state.fileExists,
+    size: state.fileSize,
   }),
   shareLocalFile: vi.fn(),
 }));
@@ -178,6 +181,7 @@ beforeEach(() => {
   state.mimeType = "text/plain";
   state.fileUri = "file:///test";
   state.fileExists = true;
+  state.fileSize = 4;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -438,4 +442,11 @@ it("does not stream a file for a Space that is no longer selected", async () => 
   expect(state.downloadBytes).toHaveBeenCalledOnce();
   await expect(readArtifactDetail(read, request, listed)).rejects.toThrow("Something went wrong");
   expect(state.downloadBytes).toHaveBeenCalledOnce();
+});
+
+it("says a page too large to preview can be shared instead", async () => {
+  state.mimeType = "text/html";
+  state.fileSize = 10 * 1024 * 1024 + 1;
+  await render();
+  expect(container.textContent).toContain("too large to preview");
 });

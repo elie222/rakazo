@@ -1,10 +1,8 @@
 import { ph, t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/native";
-import { artifactPreviewKind } from "@rakazo/contracts";
 import { errorCode, errorStatus } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type { File } from "expo-file-system";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -33,6 +31,8 @@ import { artifactContentRead } from "../lib/artifacts/artifact-detail-read";
 import { downloadArtifactToDevice } from "../lib/artifacts/artifact-download";
 import { isMediaArtifact, parseArtifactGallery } from "../lib/artifacts/artifact-gallery";
 import { shareLocalFile } from "../lib/artifacts/artifact-open";
+import type { PreviewContent } from "../lib/artifacts/artifact-preview";
+import { computePreview } from "../lib/artifacts/artifact-preview";
 import { artifactThreadTarget } from "../lib/artifacts/artifacts";
 import { formatActivityRelativeTime } from "../lib/inbox/activity";
 import { useFloatingHeaderInset } from "../lib/layout/floating-header";
@@ -42,42 +42,6 @@ import { native, useResolvedAppearance, useThemedStyles } from "../lib/native/na
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
-
-type PreviewContent =
-  | { kind: "html"; html: string }
-  | { kind: "markdown"; text: string }
-  | { kind: "text"; text: string }
-  | { kind: "pdf"; uri: string }
-  | { kind: "image"; uri: string }
-  | { kind: "video"; uri: string }
-  | { kind: "unsupported" };
-
-/** Past this a plain-text view gets slow to lay out; share the file to read the rest. */
-const TEXT_PREVIEW_LIMIT = 100_000;
-
-async function computePreview(mimeType: string, file: File): Promise<PreviewContent> {
-  switch (artifactPreviewKind(mimeType)) {
-    case "html":
-      return { kind: "html", html: await file.text() };
-    case "markdown":
-      return { kind: "markdown", text: await file.text() };
-    case "text": {
-      const text = await file.text();
-      return {
-        kind: "text",
-        text: text.length > TEXT_PREVIEW_LIMIT ? `${text.slice(0, TEXT_PREVIEW_LIMIT)}\n…` : text,
-      };
-    }
-    case "pdf":
-      return { kind: "pdf", uri: file.uri };
-    case "image":
-      return { kind: "image", uri: file.uri };
-    case "video":
-      return { kind: "video", uri: file.uri };
-    case "none":
-      return { kind: "unsupported" };
-  }
-}
 
 function artifactUnavailable(error: unknown): boolean {
   const status = errorStatus(error);
@@ -452,7 +416,11 @@ function ArtifactPreview({
   }
   return (
     <View style={styles.centered}>
-      <Text style={styles.errorText}>{t`No preview for this file type.`}</Text>
+      <Text style={styles.errorText}>
+        {preview.kind === "too-large"
+          ? t`This file is too large to preview. Share it to open it in another app.`
+          : t`No preview for this file type.`}
+      </Text>
     </View>
   );
 }
