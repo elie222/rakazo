@@ -33,6 +33,28 @@ describe("model catalog offered to pickers", () => {
     expect(roles()).toEqual([]);
   });
 
+  it("checks ChatGPT image support without opening an unrelated provider key", async () => {
+    const { call, prisma, deps } = setup({ credentialProvider: "anthropic" });
+    const primary = { provider: "openai-codex", modelId: "gpt-6-luna" };
+    vi.mocked(prisma.userModelRoleChoice.findMany).mockResolvedValue([
+      { position: 0, ...primary, credentialId: null },
+    ] as never);
+    const ciphertext = "v2:fixture";
+    vi.mocked(prisma.secret.findMany).mockResolvedValue([
+      {
+        id: "secret-one",
+        ciphertext,
+        modelDisplay: adapters.modelDisplay({ kind: "api_key", key: "fixture-key" }, ciphertext),
+      },
+    ] as never);
+    const { response } = await call("models/role", { role: "main" });
+    expect((await response.json()).json).toMatchObject({
+      primary,
+      seesImages: expect.any(Boolean),
+    });
+    expect(deps.secrets.load).not.toHaveBeenCalled();
+  });
+
   it("shows an unpinned main model from saved endpoint settings without opening the key", async () => {
     const compatible = { enabledModelIds: ["own", "main"], defaultModel: "own" };
     const { prisma, deps, call } = setup({ compatible });

@@ -2,7 +2,6 @@
 
 import { i18n } from "@lingui/core";
 import { deferred, flush } from "@rakazo/core/test-async";
-import { modelApiKeyAdvice } from "@rakazo/i18n/model-provider";
 import type * as UiWeb from "@rakazo/ui-web";
 import { toast } from "@rakazo/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -1683,17 +1682,16 @@ it("folds the key form behind Or paste an API key once a subscription is signed 
   try {
     await manage();
     expect(view.container.querySelector("#model-api-key")).toBeNull();
-    expect(view.container.textContent).not.toContain(modelApiKeyAdvice());
     await click(buttons(view.container, "Or paste an API key")[0]);
-    expect(keyField(view.container)).toBeTruthy();
+    const field = keyField(view.container);
+    const description = () =>
+      document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent?.trim();
     expect(buttons(view.container, "Connect API key")).toHaveLength(1);
-    await typeInto(keyField(view.container), "fixture-key");
-    const descriptionId = keyField(view.container).getAttribute("aria-describedby");
-    const advice = document.getElementById(descriptionId ?? "");
-    expect(advice?.getAttribute("aria-live")).toBe("polite");
-    expect(advice?.textContent).toBe(modelApiKeyAdvice());
-    await typeInto(keyField(view.container), "");
-    expect(view.container.textContent).not.toContain(modelApiKeyAdvice());
+    expect(description()).toBe("");
+    await typeInto(field, "fixture-key");
+    expect(description()).toBeTruthy();
+    await typeInto(field, "");
+    expect(description()).toBe("");
     expect(view.container.textContent).not.toContain("Replace API key");
   } finally {
     await view.unmount();

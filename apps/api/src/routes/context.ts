@@ -196,7 +196,7 @@ export function createRouterContext(deps: RouterDeps) {
   type CatalogMode = "display" | "runnable";
   const chatCatalog = async (
     actor: Actor,
-    mode: CatalogMode = "runnable",
+    mode: CatalogMode,
     role: ModelRole = "main",
     reads?: CatalogReads,
   ) => {
@@ -484,7 +484,9 @@ export function createRouterContext(deps: RouterDeps) {
             )
           : null,
         // Only an account-listed model needs the live catalog; the rest are known offline.
-        canonicalPiProviderId(choice.provider) === CHATGPT_OAUTH_PROVIDER ? chatCatalog(actor) : [],
+        canonicalPiProviderId(choice.provider) === CHATGPT_OAUTH_PROVIDER
+          ? chatCatalog(actor, "display", role, reads)
+          : [],
       ]);
       const entry = catalog.find(
         (entry) =>
