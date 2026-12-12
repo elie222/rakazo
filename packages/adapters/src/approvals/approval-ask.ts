@@ -640,10 +640,10 @@ function skillManageCardLines(
   const actions: string[] = [];
   const previews: string[] = [];
   // Quoted, so a name or path with spaces, quotes or line breaks cannot read as another target.
-  // Invisible format characters (bidi overrides and the like) are spelled out, so they cannot
-  // make one target look like another.
+  // Invisible format characters (bidi overrides and the like) and line separators are spelled
+  // out, so they cannot make one target look like another.
   const quoted = (text: string) =>
-    spellOut(JSON.stringify(redactSecrets(text, secrets)), /\p{Cf}/gu);
+    spellOut(JSON.stringify(redactSecrets(text, secrets)), /[\p{Cf}\p{Zl}\p{Zp}]/gu);
   // Content keeps emoji joiners; only direction controls, which can reorder what the card shows.
   const preview = (text: string) => spellOut(redactWritten(text, secrets), BIDI_CONTROLS);
   for (const operation of operations) {
