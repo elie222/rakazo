@@ -217,7 +217,9 @@ describe("page links", () => {
 function fakeList() {
   const pins = vi.fn().mockResolvedValue([]);
   const pages = vi.fn().mockResolvedValue([]);
-  return { prisma: { page: { findMany: pages }, sidebarPin: { findMany: pins } } as never, pins };
+  const tx = { page: { findMany: pages }, sidebarPin: { findMany: pins } };
+  const prisma = { $transaction: (fn: (client: typeof tx) => unknown) => fn(tx) };
+  return { prisma: prisma as never, pins };
 }
 
 describe("page title search", () => {
