@@ -88,7 +88,7 @@ it("names each Remove button after the source it removes", () => {
   expect(described).toEqual(["Billing API", "Docs GraphQL"]);
 });
 
-it("lets connected apps open, manage, and remove from Your apps without an Added button", async () => {
+it("lets connected apps open and remove from Your apps without an Added button", async () => {
   const item = {
     connectorId: "composio",
     slug: "postiz",
@@ -98,7 +98,6 @@ it("lets connected apps open, manage, and remove from Your apps without an Added
     noAuth: false,
   } as ConnectionCatalogItem;
   const onOpenApp = vi.fn();
-  const onOpenDetail = vi.fn();
   const uninstall = vi.fn();
   const state = {
     mcpError: null,
@@ -113,7 +112,7 @@ it("lets connected apps open, manage, and remove from Your apps without an Added
     connections: state,
     pluginForApp: new Map(),
     onOpenApp,
-    onOpenDetail,
+    onOpenDetail: vi.fn(),
   } as unknown as TileContext;
 
   await act(async () => {
@@ -143,29 +142,10 @@ it("lets connected apps open, manage, and remove from Your apps without an Added
   });
   expect(onOpenApp).toHaveBeenCalledWith(item);
 
-  const actionsTrigger = host.querySelector<HTMLButtonElement>(
-    'button[aria-label="Actions for Postiz"]',
-  );
-  expect(actionsTrigger).not.toBeNull();
+  const removeButton = host.querySelector<HTMLButtonElement>('button[aria-label="Remove Postiz"]');
+  expect(removeButton).not.toBeNull();
   await act(async () => {
-    actionsTrigger?.click();
-  });
-  const menuItems = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-  expect(menuItems().map((el) => el.textContent)).toEqual(["Manage", "Remove"]);
-  await act(async () => {
-    menuItems()
-      .find((el) => el.textContent === "Manage")
-      ?.click();
-  });
-  expect(onOpenDetail).toHaveBeenCalledWith(item);
-
-  await act(async () => {
-    actionsTrigger?.click();
-  });
-  const removeItem = menuItems().find((el) => el.textContent === "Remove");
-  expect(removeItem?.dataset.variant).toBe("destructive");
-  await act(async () => {
-    removeItem?.click();
+    removeButton?.click();
   });
   expect(uninstall).toHaveBeenCalledWith(item);
 });
@@ -224,12 +204,6 @@ it("disables Remove for other connected apps while another uninstall is pending"
   });
 
   expect(host.textContent).toContain("Removing…");
-  const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Actions for Postiz"]');
-  await act(async () => {
-    trigger?.click();
-  });
-  const removeItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-    (el) => el.textContent === "Remove",
-  );
-  expect(removeItem?.getAttribute("aria-disabled")).toBe("true");
+  const removeButton = host.querySelector<HTMLButtonElement>('button[aria-label="Remove Postiz"]');
+  expect(removeButton?.disabled).toBe(true);
 });

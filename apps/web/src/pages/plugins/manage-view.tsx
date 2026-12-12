@@ -2,15 +2,8 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, ConnectionCatalogItem, McpServer } from "@rakazo/contracts";
 import { mcpServerNeedsSignIn } from "@rakazo/contracts";
 import { catalogItemAccounts, catalogItemKey } from "@rakazo/core";
-import {
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@rakazo/ui-web";
-import { Ellipsis } from "lucide-react";
+import { Button } from "@rakazo/ui-web";
+import { Trash2 } from "lucide-react";
 import { useId } from "react";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
 import {
@@ -245,12 +238,12 @@ function InstalledPluginRow({
 
 function ConnectedAppRow({ item, context }: { item: ConnectionCatalogItem; context: TileContext }) {
   const { t } = useLingui();
-  const { connections, onOpenApp, onOpenDetail } = context;
+  const { connections, onOpenApp } = context;
   const key = catalogItemKey(item);
   const shared = catalogItemAccounts(connections.connections, item).some((row) => row.organization);
   const uninstalling = connections.pending === `uninstall:${key}`;
   return (
-    <div className={`${ROW_SHELL} ${ROW_HOVER} self-start`}>
+    <div className={`group/app ${ROW_SHELL} ${ROW_HOVER} self-start`}>
       <button type="button" className={ROW_BUTTON} onClick={() => onOpenApp(item)}>
         <ConnectorIcon name={item.name} logo={item.logo} />
         <span className="min-w-0 flex-1 text-start">
@@ -268,40 +261,19 @@ function ConnectedAppRow({ item, context }: { item: ConnectionCatalogItem; conte
         <span className="shrink-0 text-body-sm text-muted-foreground">
           <Trans>Removing…</Trans>
         </span>
-      ) : (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="shrink-0 text-muted-foreground"
-                aria-label={t`Actions for ${item.name}`}
-              />
-            }
-          >
-            <Ellipsis />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-40">
-            <DropdownMenuItem onClick={() => onOpenDetail(item)}>
-              <Trans>Manage</Trans>
-            </DropdownMenuItem>
-            {!shared ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={Boolean(connections.pending)}
-                  onClick={() => void connections.uninstall(item)}
-                >
-                  <Trans>Remove</Trans>
-                </DropdownMenuItem>
-              </>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+      ) : !shared ? (
+        <Button
+          type="button"
+          variant="destructive-ghost"
+          size="icon-sm"
+          className="shrink-0 pointer-fine:opacity-0 pointer-fine:group-focus-within/app:opacity-100 pointer-fine:group-hover/app:opacity-100"
+          aria-label={t`Remove ${item.name}`}
+          disabled={Boolean(connections.pending)}
+          onClick={() => void connections.uninstall(item)}
+        >
+          <Trash2 />
+        </Button>
+      ) : null}
     </div>
   );
 }
