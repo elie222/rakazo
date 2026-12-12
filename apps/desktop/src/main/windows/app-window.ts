@@ -569,9 +569,6 @@ export function createWindow(
       targetOrigin,
     );
   });
-  win.on("unresponsive", () =>
-    reportDesktopError(new Error("Renderer unresponsive"), "desktop.unresponsive"),
-  );
   desktop.mainWindow = win;
   appWindowTargets.set(win, url);
   rememberWindowBounds(win);

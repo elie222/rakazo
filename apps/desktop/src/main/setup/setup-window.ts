@@ -28,6 +28,11 @@ import {
 import { clearSetup, readSavedSetup, writeSetup } from "./setup-store.js";
 
 let setupSaveInProgress = false;
+let pendingOpen: () => Promise<unknown> | null = () => null;
+
+export function pendingServerOpen() {
+  return pendingOpen();
+}
 let switchServer:
   | ((payload: unknown, alongside: boolean) => Promise<{ ok: boolean; error?: string }>)
   | undefined;
@@ -258,6 +263,9 @@ export function registerSetupIpc({
     reconcileServerWindows();
     applyPendingLinks();
   };
+  let activeSave: Promise<unknown> | null = null;
+  pendingOpen = () => activeSave ?? appOpener.pending();
+  const localStarts = new WeakSet<BrowserWindow>();
   checkAfterClose = stopStackLeftBehind;
   // Synchronous so the setup page has its language before it first paints.
   handleIpc("desktop.setup.locale", () => ({
@@ -265,12 +273,16 @@ export function registerSetupIpc({
     dir: desktopDirection(),
     messages: desktopMessages(),
   }));
-  handleIpc("desktop.setup.state", () => ({
-    defaultLocalUrl: desktop.localStack.webUrl(),
-    cloudUrl: RAKAZO_CLOUD_URL,
-    saved: desktop.setupWindow ? (setupContexts.get(desktop.setupWindow)?.saved ?? null) : null,
-    error: desktop.setupError ?? undefined,
-  }));
+  handleIpc("desktop.setup.state", () => {
+    const context = desktop.setupWindow && setupContexts.get(desktop.setupWindow);
+    const resuming = context?.owner && localStarts.has(context.owner);
+    return {
+      defaultLocalUrl: desktop.localStack.webUrl(),
+      cloudUrl: RAKAZO_CLOUD_URL,
+      saved: resuming ? null : (context?.saved ?? null),
+      error: desktop.setupError ?? undefined,
+    };
+  });
 
   handleIpc("desktop.setup.test", async (_event, url, headers) => {
     if (typeof url !== "string") return { ok: false, error: t("Enter a server address.") };
@@ -305,6 +317,7 @@ export function registerSetupIpc({
     const owner = submitted && setupContexts.get(submitted)?.owner;
     if (owner && !owner.isDestroyed()) reconcileServerWindows(owner);
     const saving = saveSetup(setup, alongside || owner?.isDestroyed() === true, submitted);
+    activeSave = saving;
     if (setup.mode === "existing") {
       trackLeftBehindWork(bestEffort("complete the server switch before quitting", saving));
     }
@@ -444,6 +457,7 @@ export function registerSetupIpc({
         rendererWatch?.dispose();
       }
     } finally {
+      activeSave = null;
       setupSaveInProgress = false;
       if (pendingClose) {
         serverWindowClosed(pendingClose);
@@ -468,11 +482,16 @@ export function registerSetupIpc({
   });
   handleIpc("desktop.setup.stack.state", () => desktop.localStack.state());
   handleIpc("desktop.setup.stack.start", async () => {
+    const owner = desktop.setupWindow && setupContexts.get(desktop.setupWindow)?.owner;
     const deciding = leftBehindChecksDecided();
     if (deciding !== null) await deciding;
     await settleLocalStack();
     // Respond right away; the setup window polls `stack.state` until a terminal phase.
-    void desktop.localStack.start();
+    const start = desktop.localStack.start();
+    if (owner) {
+      localStarts.add(owner);
+      void bestEffort("start the local stack", start).finally(() => localStarts.delete(owner));
+    }
     return desktop.localStack.state();
   });
 }

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   showMessageBox: vi.fn(),
   leftBehindStopSettled: vi.fn<() => Promise<unknown> | null>(),
   switchToSavedServer: vi.fn(),
+  pendingServerOpen: vi.fn<() => Promise<void> | null>(() => null),
 }));
 vi.mock("electron", () => ({
   app: { name: "Rakazo" },
@@ -31,6 +32,7 @@ vi.mock("../setup/setup-window.js", () => ({
   isSetupSaveInProgress: () => false,
   showSetupWindow: vi.fn(),
   switchToSavedServer: mocks.switchToSavedServer,
+  pendingServerOpen: mocks.pendingServerOpen,
 }));
 vi.mock("../this-computer/stop-local-stack.js", () => ({
   quitAndStopBotsItem: () => ({ visible: false }),
@@ -136,7 +138,13 @@ describe("the server menu", () => {
     desktop.savedServers = [selfHosted];
     mocks.showMessageBox.mockResolvedValueOnce({ response: 1 });
     mocks.switchToSavedServer.mockResolvedValueOnce({ ok: true });
-    await openClosedPageServer(link, vi.fn());
+    const switching = deferred<void>();
+    mocks.pendingServerOpen.mockReturnValueOnce(switching.promise);
+    const opening = openClosedPageServer(link, vi.fn());
+    await flush();
+    expect(mocks.switchToSavedServer).not.toHaveBeenCalled();
+    switching.resolve();
+    await opening;
     expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(selfHosted, true);
   });
 

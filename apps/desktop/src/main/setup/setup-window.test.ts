@@ -78,7 +78,7 @@ beforeEach(() => {
   desktop.currentTargetUrl = null;
   registerSetupIpc({
     userDataDir: "unused",
-    appOpener: { busy: () => false, open: () => opening.promise },
+    appOpener: { busy: () => false, pending: () => null, open: () => opening.promise },
     probeServer: async () => ({ ok: true }),
     reconcileServerWindows: selectServerWindow,
     syncHostComputerAccess: vi.fn(),
@@ -255,13 +255,15 @@ describe("showSetupWindow", () => {
 });
 
 describe("app readiness after setup", () => {
-  function openSetup({ crashOnClose = false } = {}) {
+  function openSetup({ crashOnClose = false, owner = null as BrowserWindow | null } = {}) {
     let closed: (() => void) | undefined;
     let crashed = false;
-    desktop.mainWindow = {
-      ...fakeWindow(),
-      webContents: { once: vi.fn(), removeListener: vi.fn(), isCrashed: () => crashed },
-    } as unknown as BrowserWindow;
+    desktop.mainWindow =
+      owner ??
+      ({
+        ...fakeWindow(),
+        webContents: { once: vi.fn(), removeListener: vi.fn(), isCrashed: () => crashed },
+      } as unknown as BrowserWindow);
     desktop.currentTargetUrl = SERVER;
     desktop.setupWindow = null;
     const setup = Object.assign(fakeWindow(), {
@@ -290,6 +292,37 @@ describe("app readiness after setup", () => {
         }),
     };
   }
+
+  it("resumes a local start only when setup reopens from the window that started it", async () => {
+    const previous = desktop.localStack;
+    const running = deferred<ReturnType<typeof previous.state>>();
+    desktop.localStack = {
+      ...previous,
+      start: () => running.promise,
+      state: vi.fn(),
+      webUrl: () => "http://localhost:5173",
+    };
+    const saved = { mode: "existing", serverUrl: SERVER } as const;
+    desktop.currentSetup = saved;
+    try {
+      const first = openSetup();
+      const owner = desktop.mainWindow;
+      await mocks.invoke.get("desktop.setup.stack.start")?.(first.setup.event);
+      first.close();
+      const other = openSetup();
+      expect(await mocks.invoke.get("desktop.setup.state")?.(other.setup.event)).toMatchObject({
+        saved,
+      });
+      other.close();
+      const reopened = openSetup({ owner });
+      expect(await mocks.invoke.get("desktop.setup.state")?.(reopened.setup.event)).toMatchObject({
+        saved: null,
+      });
+    } finally {
+      running.resolve(desktop.localStack.state());
+      desktop.localStack = previous;
+    }
+  });
 
   it("loads the opening server's settings even if focus changes before setup reads them", async () => {
     const previous = desktop.localStack;

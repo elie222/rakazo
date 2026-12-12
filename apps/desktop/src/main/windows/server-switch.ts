@@ -4,7 +4,7 @@ import { desktop } from "../desktop-state.js";
 import { t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
-import { showSetupWindow, switchToSavedServer } from "../setup/setup-window.js";
+import { pendingServerOpen, showSetupWindow, switchToSavedServer } from "../setup/setup-window.js";
 import type { ParsedDeepLink } from "./deep-link.js";
 import { navigateWindowToDeepLink } from "./deep-link.js";
 import { revealSecondInstanceWindow } from "./second-instance.js";
@@ -32,7 +32,10 @@ export async function openClosedPageServer(link: ParsedDeepLink, rebuildMenu: ()
     defaultId: 0,
     cancelId: 0,
   });
-  if (response !== 1 || desktop.quitting) return;
+  if (response !== 1) return;
+  // A different window may have started a switch while the prompt was open.
+  for (let pending = pendingServerOpen(); pending; pending = pendingServerOpen()) await pending;
+  if (desktop.quitting) return;
   const target = saved();
   if (!target) return;
   if (!windowForServer(target.serverUrl)) await switchServer(target, rebuildMenu, true);

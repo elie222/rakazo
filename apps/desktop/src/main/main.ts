@@ -406,6 +406,10 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
       alongside: mode === "alongside",
     });
     win = created.win;
+    win.on("unresponsive", () => {
+      if (monitoringTargetUrl === targetUrl && monitoringSession === target.value)
+        reportDesktopError(new Error("Renderer unresponsive"), "desktop.unresponsive");
+    });
     // Kept until the caller commits (after setup.json is written) or the switch is abandoned.
     desktop.replacedAppWindow =
       previous !== null && !previous.isDestroyed() && previous !== win ? previous : null;

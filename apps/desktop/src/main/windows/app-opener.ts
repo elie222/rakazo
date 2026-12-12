@@ -10,6 +10,7 @@ export function createAppOpener(openOnce: OpenOnce) {
   let inFlight: Promise<boolean> | null = null;
   return {
     busy: () => inFlight !== null,
+    pending: () => inFlight,
     open(targetUrl: string, mode: OpenMode = "launch"): Promise<boolean> {
       if (inFlight !== null) return mode === "launch" ? inFlight : Promise.resolve(false);
       inFlight = openOnce(targetUrl, mode).finally(() => {
