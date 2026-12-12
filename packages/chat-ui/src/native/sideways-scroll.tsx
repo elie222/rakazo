@@ -58,6 +58,8 @@ export function SidewaysScrollView({
       <ScrollView
         horizontal
         scrollEnabled={overflows}
+        // A horizontal scroll inside the message must not start a reply swipe.
+        onTouchStart={overflows ? (event) => event.stopPropagation() : undefined}
         showsHorizontalScrollIndicator={overflows}
         showsVerticalScrollIndicator={false}
         nestedScrollEnabled

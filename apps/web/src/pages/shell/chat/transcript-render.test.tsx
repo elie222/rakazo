@@ -61,7 +61,13 @@ function message(id: string, text: string): ThreadMessage {
   };
 }
 
-function Host({ messages }: { messages: ThreadMessage[] }) {
+function Host({
+  messages,
+  onReply,
+}: {
+  messages: ThreadMessage[];
+  onReply?: (message: ThreadMessage) => void;
+}) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const artifactTarget = useMemo(() => ({ botId: "bot" }), []);
   const none = useMemo(() => new Set<string>(), []);
@@ -97,7 +103,7 @@ function Host({ messages }: { messages: ThreadMessage[] }) {
       onLoadOlder={reply}
       onOpenBot={reply}
       onAnswer={answer}
-      onReply={reply}
+      onReply={onReply ?? reply}
       onMarkUnread={reply}
       onQuote={quote}
       onReact={react}
@@ -227,4 +233,30 @@ it("animates a reaction that lands while the chat is open, not the ones already 
   expect(motions()).toEqual(["still", "enter"]);
   act(() => root.render(<Host messages={[target]} />));
   expect(motions()).toEqual(["exit", "exit"]);
+});
+
+it("replies to the swiped message on release and leaves controls alone", () => {
+  const target = message("second", "Reply here");
+  const reply = vi.fn();
+  act(() => root.render(<Host messages={[message("first", "Earlier"), target]} onReply={reply} />));
+  const bubble = container.querySelector('[data-testid="message-second"]')!;
+  const button = document.createElement("button");
+  bubble.append(button);
+  function touch(node: Element, type: string, pageX: number) {
+    const points = [{ pageX, pageY: 100 } as Touch];
+    node.dispatchEvent(
+      new TouchEvent(type, {
+        bubbles: true,
+        touches: type === "touchend" ? [] : points,
+        changedTouches: points,
+      }),
+    );
+  }
+  touch(button, "touchstart", 100);
+  touch(button, "touchend", 170);
+  touch(bubble, "touchstart", 100);
+  touch(bubble, "touchmove", 170);
+  expect(reply).not.toHaveBeenCalled();
+  touch(bubble, "touchend", 170);
+  expect(reply).toHaveBeenCalledExactlyOnceWith(target);
 });
