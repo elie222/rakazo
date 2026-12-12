@@ -118,7 +118,7 @@ describe("web provider conformance", () => {
     },
     {
       provider: "searchapi",
-      url: "https://www.searchapi.io/api/v1/search?engine=google&q=q&num=3",
+      url: "https://www.searchapi.io/api/v1/search?engine=google&q=q",
       keyHeader: "Authorization",
       keyValue: "Bearer synthetic-key",
       body: undefined,
@@ -167,13 +167,32 @@ describe("web provider conformance", () => {
     ]);
   });
 
-  it("returns no hits when SearchApi answers 200 without organic_results", async () => {
+  const searchapiHits = (body: unknown) => {
     vi.stubEnv("WEB_SEARCH_API_KEY", "synthetic-key");
-    const provider = createWebProvider("searchapi", {
-      fetch: async () => Response.json({ error: "Google didn't return any results." }),
+    return createWebProvider("searchapi", {
+      fetch: async () => Response.json(body),
       resolveHostname: publicResolver,
-    });
-    expect(await provider.search({ query: "q", maxResults: 3 }, ctx)).toEqual([]);
+    }).search({ query: "q", maxResults: 3 }, ctx);
+  };
+
+  const succeeded = { search_metadata: { status: "Success" } };
+  it.each([
+    { answer: "its no-hits message", body: { error: "Google didn't return any results." } },
+    { answer: "an empty result list", body: { organic_results: [] } },
+    {
+      answer: "a successful page without organic results",
+      body: { ...succeeded, ai_overview: { page_token: "t" } },
+    },
+  ])("returns no hits when SearchApi answers 200 with $answer", async ({ body }) => {
+    expect(await searchapiHits(body)).toEqual([]);
+  });
+
+  it.each([
+    { answer: "another error", body: { ...succeeded, error: "Search failed." } },
+    { answer: "an empty object", body: {} },
+    { answer: "a result without a link", body: { ...succeeded, organic_results: [{}] } },
+  ])("fails when SearchApi answers 200 with $answer", async ({ body }) => {
+    await expect(searchapiHits(body)).rejects.toThrow("Invalid SearchApi search response");
   });
 
   it("holds for fake (offline)", async () => {
