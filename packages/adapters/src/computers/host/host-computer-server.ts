@@ -103,6 +103,7 @@ export async function startHostComputerServer(options: {
     port: address.port,
     isEnabled: runner.isEnabled,
     setEnabled: runner.setEnabled,
+    pause: runner.pause,
     async close() {
       runner.close();
       server.closeAllConnections();

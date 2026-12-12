@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { DesktopSetup } from "@rakazo/contracts";
 import type { BrowserWindow, WebContents } from "electron";
 import { appWindowTargets, desktop } from "../desktop-state.js";
@@ -5,16 +6,28 @@ import { normalizeServerUrl, serversAfterSwitch } from "../setup/setup-config.js
 
 /** Only committed windows participate. A pending switch owns the desktop until it settles. */
 const windows = new Map<BrowserWindow, DesktopSetup | null>();
+export const warmWindows = new WeakSet<BrowserWindow>();
 
 export function windowForServer(url: string) {
   return [...windows.keys()].find((win) => !win.isDestroyed() && appWindowTargets.get(win) === url);
+}
+
+export function openServerUrls() {
+  return [...windows.keys()].flatMap((win) =>
+    win.isDestroyed() ? [] : (appWindowTargets.get(win) ?? []),
+  );
+}
+
+export function matchingServerWindow(setup: DesktopSetup) {
+  const win = windowForServer(setup.serverUrl);
+  return win && isDeepStrictEqual(windows.get(win), setup) ? win : undefined;
 }
 
 export function serverWindowTarget(sender: WebContents) {
   for (const win of windows.keys()) {
     if (win.isDestroyed() || win.webContents !== sender) continue;
     const url = appWindowTargets.get(win);
-    if (url) return { webContents: sender, url };
+    if (url) return { webContents: sender, url, setup: windows.get(win) };
   }
   return null;
 }
@@ -33,23 +46,34 @@ export function managedWindowOpen() {
   return [...windows].some(([win, setup]) => !win.isDestroyed() && setup?.mode === "new");
 }
 
-export function commitServerWindow(alongside: boolean, reconcile: () => void) {
+export function commitServerWindow(
+  alongside: boolean,
+  reconcile: () => void,
+  onClosed: (mode: DesktopSetup["mode"] | undefined) => void,
+) {
   const win = desktop.mainWindow;
   if (!win || win.isDestroyed()) return;
 
-  windows.set(win, desktop.currentSetup);
+  const setup = desktop.currentSetup;
+  const duplicate = setup && windowForServer(setup.serverUrl);
+  windows.set(win, setup);
   win.on("focus", reconcile);
   win.once("closed", () => {
     windows.delete(win);
     if (desktop.mainWindow === win) desktop.mainWindow = null;
     reconcile();
+    if (!desktop.quitting && windows.size > 0) onClosed(setup?.mode);
   });
   const previous = desktop.replacedAppWindow;
   desktop.replacedAppWindow = null;
+  // A changed configuration replaces its own window only once the new one is saved.
+  if (duplicate && duplicate !== win && duplicate !== previous) duplicate.destroy();
   if (previous !== null && !previous.isDestroyed() && previous !== win) {
     if (alongside) {
       clearTimeout(desktop.warmWindowTimer);
-      if (!previous.isVisible()) previous.showInactive();
+      if (warmWindows.has(previous)) previous.destroy();
+      else if (desktop.setupWindow && !previous.isVisible() && !previous.isMinimized())
+        previous.showInactive();
     } else previous.destroy();
   }
 }

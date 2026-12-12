@@ -19,6 +19,7 @@ import {
   applyWindowThemeColor,
   loadAppUrl,
   PROBE_TIMEOUT_MS,
+  probeDocument,
   refreshAppWindowBackground,
   resolveSessionForTarget,
 } from "./app-window.js";
@@ -42,6 +43,7 @@ const ORIGIN = "https://app.example.com";
 const state = vi.hoisted(() => {
   const partitioned = {
     kind: "partition" as const,
+    fetch: vi.fn(async () => new Response(null, { status: 200 })),
     cookies: { get: vi.fn(async () => [] as { name: string }[]) },
   };
   return {
@@ -142,6 +144,21 @@ function legacyFlagPath() {
 }
 
 const defaultChoice = { partition: null, value: state.defaultSession };
+
+it("probes a protected destination outside existing window header hooks and refuses automatic redirects", async () => {
+  const headers = { "X-Proxy": "example" };
+  const previous = desktop.currentSetup;
+  desktop.currentSetup = { mode: "existing", serverUrl: ORIGIN, headers };
+  try {
+    expect(await probeDocument(TARGET)).toBeNull();
+    expect(state.partitioned.fetch).toHaveBeenCalledWith(
+      TARGET,
+      expect.objectContaining({ headers, redirect: "manual", credentials: "omit" }),
+    );
+  } finally {
+    desktop.currentSetup = previous;
+  }
+});
 
 describe("legacy session probe", () => {
   beforeEach(() => {

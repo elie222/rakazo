@@ -1,24 +1,41 @@
 import { EventEmitter } from "node:events";
 import type { BrowserWindow } from "electron";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { appWindowTargets, desktop, permissionTarget } from "../desktop-state.js";
 import {
   commitServerWindow,
   hasOtherServerWindow,
+  managedWindowOpen,
+  matchingServerWindow,
   notificationTarget,
+  openServerUrls,
   selectServerWindow,
+  warmWindows,
   windowForServer,
 } from "./server-windows.js";
 
-it("keeps servers independent across focus, replacement and close", () => {
+afterEach(() => {
+  for (const url of openServerUrls()) windowForServer(url)?.destroy();
+  desktop.currentSetup = null;
+  desktop.currentTargetUrl = null;
+  desktop.savedServers = [];
+});
+
+function fixture() {
+  const closed = vi.fn();
   let focused: BrowserWindow | null = null;
-  function open(serverUrl: string, alongside: boolean) {
+  function open(serverUrl: string, alongside: boolean, mode: "new" | "existing" = "existing") {
+    let visible = true;
     let destroyed = false;
     const events = new EventEmitter();
     const win = Object.assign(events, {
       webContents: {},
       isFocused: () => focused === win,
-      isVisible: () => true,
+      isVisible: () => visible,
+      isMinimized: () => false,
+      hide: () => {
+        visible = false;
+      },
       isDestroyed: () => destroyed,
       destroy: () => {
         destroyed = true;
@@ -32,38 +49,71 @@ it("keeps servers independent across focus, replacement and close", () => {
     }) as unknown as BrowserWindow;
     desktop.replacedAppWindow = desktop.mainWindow;
     desktop.mainWindow = win;
-    desktop.currentSetup = { mode: "existing", serverUrl };
+    desktop.currentSetup = { mode, serverUrl };
     desktop.currentTargetUrl = serverUrl;
     appWindowTargets.set(win, serverUrl);
     focused = win;
-    commitServerWindow(alongside, selectServerWindow);
+    commitServerWindow(alongside, selectServerWindow, closed);
     return win;
   }
 
+  return { open, closed };
+}
+
+it("disposes a warm hidden window instead of reopening it alongside another server", () => {
+  const { open } = fixture();
+  const first = open("https://one.example", false);
+  warmWindows.add(first);
+  first.hide();
+  open("https://two.example", true);
+  expect(first.isDestroyed()).toBe(true);
+});
+
+it("rechecks the local stack only when the retained managed window closes", () => {
+  const { open, closed } = fixture();
+  const managed = open("http://localhost:45173", false, "new");
+  open("https://two.example", true);
+  expect(managedWindowOpen()).toBe(true);
+  expect(closed).not.toHaveBeenCalled();
+  managed.destroy();
+  expect(closed).toHaveBeenCalledExactlyOnceWith("new");
+  expect(openServerUrls()).toEqual(["https://two.example"]);
+});
+
+it("replaces only the background window whose connection settings changed", () => {
+  const { open } = fixture();
+  const serverUrl = "https://one.example";
+  const first = open(serverUrl, false);
+  const other = open("https://two.example", true);
+  expect(matchingServerWindow({ mode: "existing", serverUrl })).toBe(first);
+  expect(
+    matchingServerWindow({ mode: "existing", serverUrl, headers: { "X-Proxy": "changed" } }),
+  ).toBeUndefined();
+  const replacement = open(serverUrl, true);
+  expect(first.isDestroyed()).toBe(true);
+  expect(other.isDestroyed()).toBe(false);
+  expect(windowForServer(serverUrl)).toBe(replacement);
+});
+
+it("keeps servers independent across focus, replacement and close", () => {
+  const { open } = fixture();
   const first = open("https://one.example", false);
   const second = open("https://two.example", true);
-  try {
-    expect(windowForServer("https://one.example")).toBe(first);
-    expect(hasOtherServerWindow(second)).toBe(true);
-    expect(notificationTarget("https://one.example/chat")?.webContents).toBe(first.webContents);
-    expect(permissionTarget()?.webContents).toBe(second.webContents);
-    first.focus();
-    expect(permissionTarget()?.webContents).toBe(first.webContents);
-    expect(desktop.currentSetup?.serverUrl).toBe("https://one.example");
-    expect(desktop.savedServers.map((server) => server.serverUrl)).toEqual(["https://two.example"]);
+  expect(windowForServer("https://one.example")).toBe(first);
+  expect(hasOtherServerWindow(second)).toBe(true);
+  expect(notificationTarget("https://one.example/chat")?.webContents).toBe(first.webContents);
+  expect(permissionTarget()?.webContents).toBe(second.webContents);
+  first.focus();
+  expect(permissionTarget()?.webContents).toBe(first.webContents);
+  expect(desktop.currentSetup?.serverUrl).toBe("https://one.example");
+  expect(desktop.savedServers.map((server) => server.serverUrl)).toEqual(["https://two.example"]);
 
-    const third = open("https://three.example", false);
-    expect(first.isDestroyed()).toBe(true);
-    expect(second.isDestroyed()).toBe(false);
-    expect(notificationTarget("https://one.example")).toBeNull();
-    third.destroy();
-    expect(desktop.mainWindow).toBe(second);
-    expect(desktop.currentTargetUrl).toBe("https://two.example");
-    expect(hasOtherServerWindow(second)).toBe(false);
-  } finally {
-    second.destroy();
-    desktop.currentSetup = null;
-    desktop.currentTargetUrl = null;
-    desktop.savedServers = [];
-  }
+  const third = open("https://three.example", false);
+  expect(first.isDestroyed()).toBe(true);
+  expect(second.isDestroyed()).toBe(false);
+  expect(notificationTarget("https://one.example")).toBeNull();
+  third.destroy();
+  expect(desktop.mainWindow).toBe(second);
+  expect(desktop.currentTargetUrl).toBe("https://two.example");
+  expect(hasOtherServerWindow(second)).toBe(false);
 });

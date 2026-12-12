@@ -187,6 +187,10 @@ export function createHostComputerRunner(options: {
 
   return {
     isEnabled: () => enabled,
+    /** Decline new requests without revoking work already admitted. */
+    pause() {
+      enabled = false;
+    },
     setEnabled(value: boolean) {
       enabled = value;
       if (!value) abortAll();

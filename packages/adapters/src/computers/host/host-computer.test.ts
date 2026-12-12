@@ -424,7 +424,7 @@ describe("native host computer transport", () => {
     },
   );
 
-  it("revocation terminates running commands and refuses subsequent operations", async () => {
+  it("pausing keeps a running command alive until revocation and refuses new operations", async () => {
     const events: ProcessEvent[] = [];
     let pid = 0;
     const started = deferred();
@@ -446,6 +446,9 @@ describe("native host computer transport", () => {
     })();
     const rejected = expect(running).rejects.toThrow();
     await started.promise;
+    server.pause();
+    await expect(client.readFile(computer, "file", context)).rejects.toThrow("unavailable");
+    expect(processExists(pid)).toBe(true);
     server.setEnabled(false);
     await rejected;
     await expect.poll(() => processExists(pid)).toBe(false);

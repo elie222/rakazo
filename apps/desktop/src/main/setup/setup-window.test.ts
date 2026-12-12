@@ -1,13 +1,17 @@
+import { EventEmitter } from "node:events";
 import { deferred } from "@rakazo/core/test-async";
 import { BrowserWindow } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { desktop } from "../desktop-state.js";
+import { appWindowTargets, desktop } from "../desktop-state.js";
 import type { IpcCaller } from "../ipc/ipc.js";
+import { commitServerWindow } from "../windows/server-windows.js";
+import { writeSetup } from "./setup-store.js";
 import {
   isSetupSaveInProgress,
   leftBehindStopSettled,
   registerSetupIpc,
   showSetupWindow,
+  switchToSavedServer,
 } from "./setup-window.js";
 
 type Listener = (event: IpcCaller, ...args: unknown[]) => unknown;
@@ -79,6 +83,37 @@ afterEach(() => {
   desktop.setupError = null;
   desktop.mainWindow = null;
   desktop.currentTargetUrl = null;
+});
+
+it("persists a regular switch to a running server but only focuses it for a new window", async () => {
+  const target = { mode: "existing", serverUrl: SERVER } as const;
+  const other = { mode: "existing", serverUrl: "https://other.example" } as const;
+  const events = Object.assign(new EventEmitter(), fakeWindow(), { isMinimized: () => false });
+  const win = events as unknown as BrowserWindow;
+  desktop.setupWindow = null;
+  desktop.currentSetup = target;
+  desktop.mainWindow = win;
+  appWindowTargets.set(win, SERVER);
+  commitServerWindow(
+    false,
+    () => {},
+    () => {},
+  );
+  desktop.mainWindow = fakeWindow() as unknown as BrowserWindow;
+  desktop.currentSetup = other;
+  desktop.savedServers = [target];
+  vi.mocked(writeSetup).mockClear();
+  try {
+    expect(await switchToSavedServer(target, true)).toEqual({ ok: true });
+    expect(writeSetup).not.toHaveBeenCalled();
+    expect(events.focus).toHaveBeenCalledOnce();
+    expect(await switchToSavedServer(target)).toEqual({ ok: true });
+    expect(writeSetup).toHaveBeenCalledExactlyOnceWith("unused", target, [other]);
+    expect(events.focus).toHaveBeenCalledTimes(2);
+  } finally {
+    events.emit("closed");
+    desktop.savedServers = [];
+  }
 });
 
 it("checks the selected stack before saving a local connection", async () => {

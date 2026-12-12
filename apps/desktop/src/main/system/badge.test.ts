@@ -37,6 +37,17 @@ describe("desktop badge handler", () => {
     ).toBe(false);
   });
 
+  it("clears a crashed renderer until it reports again without duplicating listeners", () => {
+    const { event, handle, setBadgeCount } = setup();
+    const contents = event.sender as unknown as EventEmitter;
+    handle(event, 4);
+    handle({ sender: new EventEmitter() as unknown as WebContents }, 2);
+    contents.emit("render-process-gone");
+    handle(event, 3);
+    contents.emit("render-process-gone");
+    expect(setBadgeCount.mock.calls).toEqual([[4], [6], [2], [5], [2]]);
+  });
+
   it("combines open windows and removes only the closed window’s count", () => {
     const { event, handle, setBadgeCount } = setup();
     expect(handle(event, 5)).toBe(true);

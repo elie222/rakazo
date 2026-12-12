@@ -2,7 +2,6 @@ import path from "node:path";
 import type { DesktopReachability, DesktopSetup } from "@rakazo/contracts";
 import { parseServerHeaders } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
-
 import { app, BrowserWindow, screen, shell } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopDirection, desktopLocale, desktopMessages, t } from "../i18n.js";
@@ -13,7 +12,7 @@ import type { LeftBehindStop } from "../this-computer/stop-local-stack.js";
 import type { createAppOpener } from "../windows/app-opener.js";
 import { markOnce, refreshAppWindowBackground, windowIcon } from "../windows/app-window.js";
 import { revealSecondInstanceWindow } from "../windows/second-instance.js";
-import { managedWindowOpen, windowForServer } from "../windows/server-windows.js";
+import { matchingServerWindow, windowForServer } from "../windows/server-windows.js";
 import { setupWindowOptions } from "../windows/window-options.js";
 import {
   managedLocalOpenUrl,
@@ -56,6 +55,23 @@ const leftBehindDecided = new Set<Promise<unknown>>();
  * installation wait for these together so a switch can finish registering its stop.
  */
 const leftBehindSettled = new Set<Promise<unknown>>();
+
+let checkAfterClose: StopLeftBehind | undefined;
+let pendingClose: DesktopSetup["mode"] | undefined;
+
+export function serverWindowClosed(mode: DesktopSetup["mode"] | undefined) {
+  if (setupSaveInProgress) {
+    pendingClose = pendingClose === "new" ? "new" : (mode ?? "existing");
+    return;
+  }
+  const prior = [...leftBehindDecided];
+  if (!prior.length) return trackLeftBehindStop(checkAfterClose?.(mode));
+  const next = Promise.all(prior).then(() => checkAfterClose?.(mode));
+  trackLeftBehindStop({
+    decided: next.then((stop) => stop?.decided),
+    settled: next.then((stop) => stop?.settled),
+  });
+}
 
 function trackLeftBehindStop(stop: LeftBehindStop | undefined) {
   if (stop === undefined) return;
@@ -215,6 +231,7 @@ export function registerSetupIpc({
   onAppReady,
 }: SetupIpcDeps) {
   onAppReadyCallback = onAppReady;
+  checkAfterClose = stopStackLeftBehind;
   // Synchronous so the setup page has its language before it first paints.
   handleIpc("desktop.setup.locale", () => ({
     lang: desktopLocale(),
@@ -248,7 +265,7 @@ export function registerSetupIpc({
       });
     }
     const existing = windowForServer(setup.serverUrl);
-    if (existing && existing !== desktop.mainWindow) {
+    if (alongside && existing && existing !== desktop.mainWindow) {
       destroySetupWindow();
       revealSecondInstanceWindow(existing);
       return Promise.resolve({ ok: true });
@@ -286,6 +303,27 @@ export function registerSetupIpc({
         openSetup = { mode: "new", serverUrl: managedUrl };
       }
 
+      const existing = windowForServer(openSetup.serverUrl);
+      const background = existing && existing !== desktop.mainWindow;
+      if (background && matchingServerWindow(openSetup)) {
+        try {
+          await writeSetup(
+            userDataDir,
+            openSetup,
+            serversAfterSwitch(previousSetup, desktop.savedServers, openSetup),
+          );
+        } catch {
+          return {
+            ok: false,
+            error: t("Could not save setup. The previous instance was restored."),
+          };
+        }
+        if (!existing.isDestroyed()) {
+          destroySetupWindow();
+          revealSecondInstanceWindow(existing);
+          return { ok: true };
+        }
+      }
       const reachability = await probeServer(openSetup.serverUrl, undefined, openSetup.headers);
       if (!reachability.ok) return { ok: false, error: reachability.error };
 
@@ -324,13 +362,15 @@ export function registerSetupIpc({
         );
         if (rendererWatch?.crashed()) return await rollBack();
         // Commit while the crash listener is still armed.
-        commitPendingAppSwitch(alongside);
+        commitPendingAppSwitch(alongside || Boolean(background));
         if (rendererWatch?.crashed()) return await rollBack();
         destroySetupWindow();
         // Final check after setup closes — a crash in this gap still rolls back.
         if (rendererWatch?.crashed()) return await rollBack();
         // Only now is the switch final; a crash rollback above may restore the local server.
-        if (!managedWindowOpen()) trackLeftBehindStop(stopStackLeftBehind(previousSetup?.mode));
+        const left = pendingClose === "new" ? "new" : previousSetup?.mode;
+        pendingClose = undefined;
+        trackLeftBehindStop(stopStackLeftBehind(left));
         return { ok: true };
       } catch {
         desktop.savedServers = previousServers;
@@ -347,6 +387,10 @@ export function registerSetupIpc({
       }
     } finally {
       setupSaveInProgress = false;
+      if (pendingClose) {
+        serverWindowClosed(pendingClose);
+        pendingClose = undefined;
+      }
       if (desktop.setupWindow === null) onAppReadyCallback?.();
     }
   }

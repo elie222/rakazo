@@ -156,6 +156,7 @@ export async function deviceName(platform = process.platform): Promise<string> {
 export function createUserDeviceAccess(deps: {
   userDataDir: string;
   cipher: DeviceTokenCipher;
+  isActive?: () => boolean;
   device: () => Promise<UserDevicePairRequest>;
   /** The native consent prompt. Resolves true only when the person clicks Allow. */
   confirm: (host: string) => Promise<boolean>;
@@ -177,6 +178,7 @@ export function createUserDeviceAccess(deps: {
     >,
   ) => { close(): void; cancelAll(): void };
 }) {
+  const isActive = deps.isActive ?? (() => true);
   let current: string | null = null;
   let generation = 0;
   let client:
@@ -277,10 +279,20 @@ export function createUserDeviceAccess(deps: {
         // Whoever signed in next may have loaded the page before this arrived.
         if (current === origin) void pair();
       },
-      authorize: () => authorize(origin),
+      authorize: async () =>
+        client === active &&
+        isActive() &&
+        (await authorize(origin)) &&
+        client === active &&
+        isActive(),
       browserEgress: async (botId, approvedHosts, proof) => {
         const device = paired.get(origin);
-        if (!device?.deviceId || origin !== current || consent.get(origin)?.consent === "declined")
+        if (
+          !isActive() ||
+          !device?.deviceId ||
+          origin !== current ||
+          consent.get(origin)?.consent === "declined"
+        )
           return undefined;
         const file = egressFile(origin, device.userId, device.deviceId, botId);
         const consentChange = changes.get(origin);
@@ -292,6 +304,7 @@ export function createUserDeviceAccess(deps: {
         );
         if (
           raw === null ||
+          !isActive() ||
           client !== active ||
           egressActivations.get(key)?.signal.aborted ||
           consentChange !== changes.get(origin) ||
@@ -367,9 +380,11 @@ export function createUserDeviceAccess(deps: {
     if (consent.get(origin)?.consent === "declined") return false;
     await consentSaves.get(origin);
     if (consent.get(origin)?.consent === "declined") return false;
+    if (!isActive()) return false;
     if (isAllowed(origin)) return true;
     const seen = changes.get(origin);
     const answer = await ask(origin);
+    if (!isActive()) return false;
     // Turned off, revoked, or already answered while the prompt was open.
     if (changes.get(origin) !== seen) {
       await consentSaves.get(origin);
@@ -379,7 +394,7 @@ export function createUserDeviceAccess(deps: {
     if (answer && current === origin && isAllowed(origin) && deps.prepareAccess)
       void bestEffort(
         "prepare computer app control",
-        deps.prepareAccess(() => current === origin && isAllowed(origin)),
+        deps.prepareAccess(() => isActive() && current === origin && isAllowed(origin)),
       );
     return answer && current === origin && isAllowed(origin);
   }
@@ -765,7 +780,7 @@ export function createUserDeviceAccess(deps: {
       if (current === origin && isAllowed(origin) && deps.prepareAccess)
         void bestEffort(
           "prepare computer app control",
-          deps.prepareAccess(() => current === origin && isAllowed(origin)),
+          deps.prepareAccess(() => isActive() && current === origin && isAllowed(origin)),
         );
     },
     close() {

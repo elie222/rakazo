@@ -6,7 +6,7 @@ import { DEFAULT_APP_ICON } from "@rakazo/contracts";
 import { requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
-import { app, BrowserWindow, Menu, nativeTheme, net, screen, session, shell } from "electron";
+import { app, BrowserWindow, Menu, nativeTheme, screen, session, shell } from "electron";
 import {
   mcpLoopbackRefusalFrom,
   mcpOAuthCallbackFrom,
@@ -44,6 +44,7 @@ import {
   systemUsesDarkColors,
 } from "../system/appearance.js";
 import { reportDesktopError } from "../system/monitoring.js";
+import type { LocalSignup } from "../this-computer/local-signup.js";
 import { LAUNCH_CHECK_DELAY_MS } from "../updates/auto-update.js";
 import type { AppDocumentState } from "./app-document-state.js";
 import { waitForMountedAppDocument } from "./app-document-state.js";
@@ -58,7 +59,12 @@ import {
   isRendererAssetMiss,
 } from "./renderer-assets.js";
 import { installRendererRecovery } from "./renderer-recovery.js";
-import { hasOtherServerWindow, managedWindowOpen, windowForServer } from "./server-windows.js";
+import {
+  hasOtherServerWindow,
+  managedWindowOpen,
+  warmWindows,
+  windowForServer,
+} from "./server-windows.js";
 import { SSO_BROWSER_ARGUMENT, ssoBrowserSupported } from "./sso-browser-support.js";
 import {
   mcpOAuthPartition,
@@ -473,7 +479,7 @@ function rememberWindowBounds(win: BrowserWindow) {
 export function createWindow(
   url: string,
   partition: string | null,
-  options?: { waitForMount?: boolean; alongside?: boolean },
+  options?: { waitForMount?: boolean; alongside?: boolean; signup?: LocalSignup },
 ) {
   markOnce("rk:main:window-create-start");
   const icon = windowIcon();
@@ -526,7 +532,12 @@ export function createWindow(
   });
   if (saved?.maximized === true && !saved.fullScreen) win.maximize();
   const contents = win.webContents;
-  const removeHeaders = installServerHeaders(contents.session, desktop.currentSetup, contents.id);
+  const removeHeaders = installServerHeaders(
+    contents.session,
+    desktop.currentSetup,
+    contents.id,
+    options?.signup,
+  );
   if (removeHeaders) win.once("closed", removeHeaders);
   bindPendingAppearanceSender(contents);
   // The page names its background in its theme-color meta tag, including an appearance picked
@@ -644,6 +655,7 @@ export function createWindow(
     popup.webContents.on("will-redirect", (details) => capture(details));
     popup.webContents.on("will-navigate", (details) => capture(details));
   });
+  win.on("show", () => warmWindows.delete(win));
   win.on("close", (event) => {
     if (
       process.platform === "darwin" &&
@@ -652,6 +664,7 @@ export function createWindow(
       process.env.RAKAZO_DISABLE_WARM_WINDOW !== "1"
     ) {
       event.preventDefault();
+      warmWindows.add(win);
       win.hide();
       clearTimeout(desktop.warmWindowTimer);
       desktop.warmWindowTimer = setTimeout(() => {
@@ -691,11 +704,15 @@ export function createWindow(
   }
   return { loaded, win };
 }
+/** Connection checks precede window registration and must bypass all window header hooks. */
+export function serverProbeSession() {
+  return session.fromPartition("rakazo-server-probes");
+}
 export async function probeDocument(url: string): Promise<ServerUnavailable | null> {
   // Test/dev harnesses may load data: or file: documents; only probe real servers.
   if (!url.startsWith("http://") && !url.startsWith("https://")) return null;
   try {
-    const response = await net.fetch(url, {
+    const response = await serverProbeSession().fetch(url, {
       method: "GET",
       ...(desktop.currentSetup?.headers
         ? { headers: serverHeadersFor(url, desktop.currentSetup) }

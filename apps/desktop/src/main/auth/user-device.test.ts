@@ -175,6 +175,24 @@ describe("remote computer access", () => {
     return { access, requests, clients };
   }
 
+  it("keeps accepted work connected while another window is active and still honors revocation", async () => {
+    let active = true;
+    const { access, clients } = setup({ isActive: () => active });
+    await access.select(origin);
+    await access.pair();
+    const client = clients[0]!;
+    expect(await client.authorize()).toBe(true);
+    active = false;
+    expect(await client.authorize()).toBe(false);
+    expect(client.closed).toBe(false);
+    expect(client.cancelled).toBe(0);
+    active = true;
+    expect(await client.authorize()).toBe(true);
+    await access.setAllowed(origin, false);
+    expect(client.cancelled).toBe(1);
+    expect(await client.authorize()).toBe(false);
+  });
+
   it("does not pair or grant computer access to a cleartext remote server", async () => {
     const fetch = vi.fn();
     const confirm = vi.fn(async () => true);

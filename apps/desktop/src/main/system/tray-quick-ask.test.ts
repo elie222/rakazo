@@ -100,7 +100,7 @@ describe("desktop tray quick ask", () => {
   it("preserves an early unread count and caps the macOS menu bar title", () => {
     const start = registerTray();
     const reportBadge = handler("desktop.badge.set");
-    const event = { sender: { once: vi.fn() } } as never;
+    const event = { sender: new EventEmitter() } as never;
     reportBadge(event, 4);
     expect(native.tray.setTitle).not.toHaveBeenCalled();
 

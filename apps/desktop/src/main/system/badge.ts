@@ -13,14 +13,17 @@ export function createBadgeHandler(setBadgeCount: (count: number) => boolean) {
   return ({ sender }: Pick<IpcCaller, "sender">, count: unknown): boolean => {
     try {
       if (!counts.has(sender)) {
-        sender.once("destroyed", () => {
-          counts.delete(sender);
+        const clear = (destroyed: boolean) => {
+          if (destroyed) counts.delete(sender);
+          else counts.set(sender, 0);
           try {
             update();
           } catch {
             // Platforms without badges have nothing to clear.
           }
-        });
+        };
+        sender.on("render-process-gone", () => clear(false));
+        sender.once("destroyed", () => clear(true));
       }
       counts.set(
         sender,
