@@ -127,7 +127,7 @@ describe("sentFrom", () => {
     expect(sentFrom("setup", app.event)).toBe(false);
   });
 
-  it("allows a committed background page to continue only its prepared sign-in", () => {
+  it("lets a committed background page finish sign-in and end dictation without starting either", () => {
     const { app } = open();
     const events = Object.assign(new EventEmitter(), app.win);
     desktop.mainWindow = events as unknown as BrowserWindow;
@@ -139,6 +139,9 @@ describe("sentFrom", () => {
     );
     desktop.mainWindow = fakeWindow("https://next.example.com").win;
     try {
+      expect(sentFrom(ipcChannels["desktop.speech.start"].from, app.event)).toBe(false);
+      expect(sentFrom(ipcChannels["desktop.speech.stop"].from, app.event)).toBe(true);
+      expect(sentFrom(ipcChannels["desktop.speech.abort"].from, app.event)).toBe(true);
       expect(sentFrom(ipcChannels["desktop.sso.prepare"].from, app.event)).toBe(false);
       expect(sentFrom(ipcChannels["desktop.sso.open"].from, app.event)).toBe(true);
       expect(sentFrom(ipcChannels["desktop.sso.cancel"].from, app.event)).toBe(true);
