@@ -19,6 +19,7 @@ import {
 } from "../windows/server-windows.js";
 import { setupWindowOptions } from "../windows/window-options.js";
 import {
+  isLoopbackAliasOfManagedStack,
   managedLocalOpenUrl,
   parseSetupInput,
   RAKAZO_CLOUD_URL,
@@ -63,7 +64,13 @@ const leftBehindSettled = new Set<Promise<unknown>>();
 let checkAfterClose: StopLeftBehind | undefined;
 let pendingClose: DesktopSetup["mode"] | undefined;
 
-export function serverWindowClosed(mode: DesktopSetup["mode"] | undefined) {
+export function serverWindowClosed(mode: DesktopSetup["mode"] | undefined, url?: string) {
+  // A remote window closing cannot leave the local stack behind. In particular
+  // it must not cancel a start in setup before the managed window exists.
+  if (mode !== "new" && url) {
+    const local = desktop.localStack.webUrl();
+    if (!managedLocalOpenUrl(url, local) && !isLoopbackAliasOfManagedStack(url, local)) return;
+  }
   if (setupSaveInProgress) {
     pendingClose = pendingClose === "new" ? "new" : (mode ?? "existing");
     return;
@@ -265,7 +272,7 @@ export function registerSetupIpc({
     return probeServer(url, undefined, parsedHeaders);
   });
 
-  const saveFromSetup = (payload: unknown, alongside = false, owner?: BrowserWindow | null) => {
+  const saveFromSetup = (payload: unknown, alongside = false, submitted?: BrowserWindow | null) => {
     if (desktop.quitting || setupSaveInProgress || appOpener.busy())
       return Promise.resolve({ ok: false, error: t("A connection attempt is already running.") });
     const setup = parseSetupInput(payload);
@@ -278,14 +285,19 @@ export function registerSetupIpc({
       });
     }
     const existing = windowForServer(setup.serverUrl);
-    if (alongside && existing && existing !== desktop.mainWindow) {
-      destroySetupWindow();
+    if (
+      alongside &&
+      existing &&
+      existing !== desktop.mainWindow &&
+      !existing.webContents.isCrashed()
+    ) {
       revealSecondInstanceWindow(existing);
       return Promise.resolve({ ok: true });
     }
     // Editing setup belongs to the original window even after using another server.
+    const owner = submitted && setupOwners.get(submitted);
     if (owner && !owner.isDestroyed()) reconcileServerWindows(owner);
-    const saving = saveSetup(setup, alongside || owner?.isDestroyed() === true);
+    const saving = saveSetup(setup, alongside || owner?.isDestroyed() === true, submitted);
     if (setup.mode === "existing") {
       trackLeftBehindWork(bestEffort("complete the server switch before quitting", saving));
     }
@@ -293,10 +305,17 @@ export function registerSetupIpc({
   };
   switchServer = saveFromSetup;
   handleIpc("desktop.setup.save", (_event, payload) =>
-    saveFromSetup(payload, false, desktop.setupWindow && setupOwners.get(desktop.setupWindow)),
+    saveFromSetup(payload, false, desktop.setupWindow),
   );
 
-  async function saveSetup(setup: DesktopSetup, alongside: boolean) {
+  async function saveSetup(
+    setup: DesktopSetup,
+    alongside: boolean,
+    submitted?: BrowserWindow | null,
+  ) {
+    const finishSetup = () => {
+      if (submitted && desktop.setupWindow === submitted) destroySetupWindow();
+    };
     setupSaveInProgress = true;
     desktop.setupError = null;
     const previousSetup = desktop.currentSetup;
@@ -328,24 +347,27 @@ export function registerSetupIpc({
       };
       const existing = windowForServer(openSetup.serverUrl);
       const background = existing && existing !== desktop.mainWindow;
-      if (background && matchingServerWindow(openSetup)) {
+      if (background && matchingServerWindow(openSetup) && !existing.webContents.isCrashed()) {
+        const watch = watchRendererUntilCommitted(existing);
         try {
           await writeSetup(
             userDataDir,
             openSetup,
             serversAfterSwitch(previousSetup, desktop.savedServers, openSetup),
           );
-          if (existing.isDestroyed()) await restoreStartup();
+          if (!watch.failed()) {
+            finishSetup();
+            revealSecondInstanceWindow(existing);
+            return { ok: true };
+          }
+          await restoreStartup();
         } catch {
           return {
             ok: false,
             error: t("Could not save setup. The previous instance was restored."),
           };
-        }
-        if (!existing.isDestroyed()) {
-          destroySetupWindow();
-          revealSecondInstanceWindow(existing);
-          return { ok: true };
+        } finally {
+          watch.dispose();
         }
       }
       const reachability = await probeServer(openSetup.serverUrl, undefined, openSetup.headers);
@@ -389,13 +411,14 @@ export function registerSetupIpc({
         // Commit while the crash listener is still armed.
         commitPendingAppSwitch(alongside || Boolean(background));
         if (rendererWatch.failed()) return await rollBack();
-        destroySetupWindow();
+        finishSetup();
         // Final check after setup closes — a crash in this gap still rolls back.
         if (rendererWatch.failed()) return await rollBack();
         // Only now is the switch final; a crash rollback above may restore the local server.
         const left = pendingClose === "new" ? "new" : previousSetup?.mode;
         pendingClose = undefined;
-        trackLeftBehindStop(stopStackLeftBehind(left));
+        if (submitted || !desktop.setupWindow || left === "new" || !alongside)
+          trackLeftBehindStop(stopStackLeftBehind(left));
         return { ok: true };
       } catch {
         desktop.savedServers = previousServers;

@@ -76,7 +76,7 @@ it("rechecks the local stack only when the retained managed window closes", () =
   expect(managedWindowOpen()).toBe(true);
   expect(closed).not.toHaveBeenCalled();
   managed.destroy();
-  expect(closed).toHaveBeenCalledExactlyOnceWith("new");
+  expect(closed).toHaveBeenCalledExactlyOnceWith("new", "http://localhost:45173");
   expect(openServerUrls()).toEqual(["https://two.example"]);
 });
 

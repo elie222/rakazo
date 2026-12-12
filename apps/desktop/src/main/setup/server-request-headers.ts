@@ -6,7 +6,7 @@ import { serverHeadersFor } from "./setup-config.js";
 
 // Legacy installations may have several origins in Electron's default session.
 // Electron only retains one listener per session.
-type Owner = { setup: DesktopSetup; signup: LocalSignup };
+type Owner = { setup: DesktopSetup; signup: LocalSignup; names: Set<string> };
 const owners = new WeakMap<Session, Map<number, Owner>>();
 export function installServerHeaders(
   value: Session,
@@ -14,29 +14,26 @@ export function installServerHeaders(
   appContentsId: number,
   signup?: LocalSignup,
 ) {
-  if (!setup || (!signup && !Object.keys(setup.headers ?? {}).length)) return;
+  if (!setup) return;
+  const names = new Set(Object.keys(setup.headers ?? {}).map((name) => name.toLowerCase()));
   const windows = owners.get(value) ?? new Map<number, Owner>();
   owners.set(value, windows);
-  windows.set(appContentsId, { setup, signup });
-  refreshHeaders(value, windows);
+  windows.set(appContentsId, { setup, signup, names });
+  if (signup || names.size) refreshHeaders(value, windows);
   return () => {
     windows.delete(appContentsId);
-    refreshHeaders(value, windows);
+    if (signup || names.size) refreshHeaders(value, windows);
   };
 }
 
 function refreshHeaders(value: Session, windows: Map<number, Owner>) {
-  if (windows.size === 0) {
+  const active = [...windows.values()].filter(({ signup, names }) => signup || names.size);
+  if (active.length === 0) {
     value.webRequest.onBeforeSendHeaders(null);
     return;
   }
-  const active = [...windows.values()];
   const configs = active.map((owner) => owner.setup);
-  const names = new Set(
-    configs.flatMap((config) =>
-      Object.keys(config.headers ?? {}).map((name) => name.toLowerCase()),
-    ),
-  );
+  const allNames = new Set(active.flatMap(({ names }) => [...names]));
   value.webRequest.onBeforeSendHeaders((details, callback) => {
     const requestHeaders = { ...details.requestHeaders };
     const owner = windows.get(details.webContentsId ?? -1);
@@ -47,6 +44,9 @@ function refreshHeaders(value: Session, windows: Map<number, Owner>) {
     const allowed = nativeRequest
       ? configs.flatMap((config) => Object.entries(serverHeadersFor(details.url, config)))
       : [];
+    // Redirects keep their originating window. Only its overrides can be
+    // inherited, so another window's overrides cannot erase browser defaults.
+    const names = owner?.names ?? allNames;
     for (const [name, value] of Object.entries(requestHeaders)) {
       const key = name.toLowerCase();
       if (!names.has(key)) continue;

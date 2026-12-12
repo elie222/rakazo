@@ -49,7 +49,7 @@ export function managedWindowOpen() {
 export function commitServerWindow(
   alongside: boolean,
   reconcile: () => void,
-  onClosed: (mode: DesktopSetup["mode"] | undefined) => void,
+  onClosed: (mode: DesktopSetup["mode"] | undefined, url?: string) => void,
 ) {
   const win = desktop.mainWindow;
   if (!win || win.isDestroyed()) return;
@@ -62,7 +62,7 @@ export function commitServerWindow(
     windows.delete(win);
     if (desktop.mainWindow === win) desktop.mainWindow = null;
     reconcile();
-    if (!desktop.quitting && windows.size > 0) onClosed(setup?.mode);
+    if (!desktop.quitting && windows.size > 0) onClosed(setup?.mode, appWindowTargets.get(win));
   });
   const previous = desktop.replacedAppWindow;
   desktop.replacedAppWindow = null;

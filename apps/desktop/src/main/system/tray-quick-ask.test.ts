@@ -166,8 +166,12 @@ describe("desktop tray quick ask", () => {
     publish({ sender: second.webContents } as never, [{ ...bot, name: "Writing" }]);
     expect(menuItems()[1]?.label).toBe("Design");
     desktop.mainWindow = second.browserWindow;
+    const setup = testWindow();
+    desktop.setupWindow = setup.browserWindow;
     tray.refreshMenu();
     choose("Writing");
+    expect(setup.focus).not.toHaveBeenCalled();
+    expect(second.focus).toHaveBeenCalledOnce();
     expect(second.webContents.send).toHaveBeenCalledWith("desktop.tray.openBot", bot.id);
   });
 

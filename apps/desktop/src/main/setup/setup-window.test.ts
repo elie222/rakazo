@@ -10,6 +10,7 @@ import {
   isSetupSaveInProgress,
   leftBehindStopSettled,
   registerSetupIpc,
+  serverWindowClosed,
   showSetupWindow,
   switchToSavedServer,
 } from "./setup-window.js";
@@ -38,7 +39,10 @@ const FAILURE = "Could not open that server. The server page did not become read
 
 function fakeWindow() {
   const frame = {};
-  const webContents = { mainFrame: frame };
+  const webContents = Object.assign(new EventEmitter(), {
+    mainFrame: frame,
+    isCrashed: () => false,
+  });
   return {
     isDestroyed: () => false,
     isFocused: () => false,
@@ -91,47 +95,53 @@ afterEach(() => {
   desktop.currentTargetUrl = null;
 });
 
-it("persists a regular switch to a running server but only focuses it for a new window", async () => {
-  const target = { mode: "existing", serverUrl: SERVER } as const;
-  const other = { mode: "existing", serverUrl: "https://other.example" } as const;
-  const events = Object.assign(new EventEmitter(), fakeWindow(), { isMinimized: () => false });
-  const win = events as unknown as BrowserWindow;
-  desktop.setupWindow = null;
-  desktop.currentSetup = target;
-  desktop.mainWindow = win;
-  appWindowTargets.set(win, SERVER);
-  commitServerWindow(
-    false,
-    () => {},
-    () => {},
-  );
-  desktop.mainWindow = fakeWindow() as unknown as BrowserWindow;
-  desktop.currentSetup = other;
-  desktop.savedServers = [target];
-  vi.mocked(writeSetup).mockClear();
-  try {
-    expect(await switchToSavedServer(target, true)).toEqual({ ok: true });
-    expect(writeSetup).not.toHaveBeenCalled();
-    expect(events.focus).toHaveBeenCalledOnce();
-    expect(await switchToSavedServer(target)).toEqual({ ok: true });
-    expect(writeSetup).toHaveBeenCalledExactlyOnceWith("unused", target, [other]);
-    expect(events.focus).toHaveBeenCalledTimes(2);
+it.each(["closed", "crashed"])(
+  "restores startup when the running destination is %s during a switch",
+  async (failure) => {
+    const target = { mode: "existing", serverUrl: SERVER } as const;
+    const other = { mode: "existing", serverUrl: "https://other.example" } as const;
+    const events = Object.assign(new EventEmitter(), fakeWindow(), { isMinimized: () => false });
+    const win = events as unknown as BrowserWindow;
+    desktop.currentSetup = target;
+    desktop.mainWindow = win;
+    appWindowTargets.set(win, SERVER);
+    commitServerWindow(
+      false,
+      () => {},
+      () => {},
+    );
+    desktop.mainWindow = fakeWindow() as unknown as BrowserWindow;
+    desktop.currentSetup = other;
+    desktop.savedServers = [target];
+    vi.mocked(writeSetup).mockClear();
+    try {
+      expect(await switchToSavedServer(target, true)).toEqual({ ok: true });
+      expect(writeSetup).not.toHaveBeenCalled();
+      expect(events.focus).toHaveBeenCalledOnce();
+      expect(desktop.setupWindow).toBe(page);
+      expect(await switchToSavedServer(target)).toEqual({ ok: true });
+      expect(writeSetup).toHaveBeenCalledExactlyOnceWith("unused", target, [other]);
+      expect(events.focus).toHaveBeenCalledTimes(2);
+      expect(desktop.setupWindow).toBe(page);
 
-    const startup = { mode: "existing", serverUrl: "https://startup.example" } as const;
-    vi.mocked(readSavedSetup).mockResolvedValueOnce({ setup: startup, servers: [other, target] });
-    vi.mocked(writeSetup).mockImplementationOnce(async () => {
-      events.isDestroyed = () => true;
+      const startup = { mode: "existing", serverUrl: "https://startup.example" } as const;
+      vi.mocked(readSavedSetup).mockResolvedValueOnce({ setup: startup, servers: [other, target] });
+      vi.mocked(writeSetup).mockImplementationOnce(async () => {
+        if (failure === "closed") {
+          events.isDestroyed = () => true;
+          events.emit("closed");
+        } else events.webContents.emit("render-process-gone");
+        return [other];
+      });
+      opening.resolve(false);
+      expect(await switchToSavedServer(target)).toMatchObject({ ok: false });
+      expect(writeSetup).toHaveBeenLastCalledWith("unused", startup, [other, target]);
+    } finally {
       events.emit("closed");
-      return [other];
-    });
-    opening.resolve(false);
-    expect(await switchToSavedServer(target)).toMatchObject({ ok: false });
-    expect(writeSetup).toHaveBeenLastCalledWith("unused", startup, [other, target]);
-  } finally {
-    events.emit("closed");
-    desktop.savedServers = [];
-  }
-});
+      desktop.savedServers = [];
+    }
+  },
+);
 
 it("restores desktop actions to the focused server after a failed save with setup still open", async () => {
   const focused = Object.assign(new EventEmitter(), fakeWindow());
@@ -158,6 +168,19 @@ it("restores desktop actions to the focused server after a failed save with setu
   } finally {
     focused.emit("closed");
     desktop.savedServers = [];
+  }
+});
+
+it("leaves a local start alone when an unrelated remote window closes", () => {
+  const previous = desktop.localStack;
+  desktop.localStack = { ...previous, webUrl: () => "http://localhost:5173" };
+  try {
+    serverWindowClosed("existing", "https://remote.example");
+    expect(stopStackLeftBehind).not.toHaveBeenCalled();
+    serverWindowClosed("existing", "http://127.0.0.1:5173");
+    expect(stopStackLeftBehind).toHaveBeenCalledOnce();
+  } finally {
+    desktop.localStack = previous;
   }
 });
 
@@ -264,6 +287,18 @@ describe("app readiness after setup", () => {
         }),
     };
   }
+
+  it("keeps an unrelated setup draft when opening a saved server alongside", async () => {
+    const { setup } = openSetup();
+    const result = switchToSavedServer(
+      { mode: "existing", serverUrl: "https://other.example" },
+      true,
+    );
+    opening.resolve(true);
+    await expect(result).resolves.toEqual({ ok: true });
+    expect(desktop.setupWindow).toBe(setup);
+    expect(stopStackLeftBehind).not.toHaveBeenCalled();
+  });
 
   it("notifies after saving the server and closing setup", async () => {
     const { save } = openSetup();

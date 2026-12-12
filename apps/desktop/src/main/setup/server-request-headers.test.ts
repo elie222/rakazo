@@ -26,6 +26,22 @@ describe("server header hook", () => {
     expect(hook({ mode: "existing", serverUrl: setup.serverUrl })).not.toHaveBeenCalled();
   });
 
+  it("preserves browser language in a window without the other server's override", () => {
+    const register = vi.fn();
+    const session = { webRequest: { onBeforeSendHeaders: register } } as unknown as Session;
+    const url = "https://other.example";
+    installServerHeaders(session, { mode: "existing", serverUrl: url }, 8);
+    installServerHeaders(session, { ...setup, headers: { "Accept-Language": "en" } }, 7);
+    const handler = register.mock.calls.at(-1)![0];
+    const send = (language: string) => {
+      const callback = vi.fn();
+      handler({ webContentsId: 8, url, requestHeaders: { "accept-language": language } }, callback);
+      return callback.mock.calls[0]![0].requestHeaders;
+    };
+    expect(send("fr")).toEqual({ "accept-language": "fr" });
+    expect(send("en")).toEqual({ "accept-language": "en" });
+  });
+
   it("keeps credentials bound to the window and origin in a shared legacy session", () => {
     const register = vi.fn();
     const session = { webRequest: { onBeforeSendHeaders: register } } as unknown as Session;

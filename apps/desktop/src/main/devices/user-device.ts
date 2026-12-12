@@ -655,6 +655,7 @@ export function createUserDeviceAccess(deps: {
           "BAD_REQUEST",
           "This computer could not verify the bot for browser routing.",
         );
+      if (!isActive()) return null;
       if (!(await deps.confirmBrowserEgress?.(new URL(origin).host, approval.name, hosts)))
         return null;
       if (consent.get(origin)?.consent === "declined")

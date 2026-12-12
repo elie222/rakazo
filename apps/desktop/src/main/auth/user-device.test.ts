@@ -229,6 +229,27 @@ describe("remote computer access", () => {
     expect(clients).toHaveLength(0);
   });
 
+  it("does not prompt another server when focus changes during browser verification", async () => {
+    let active = true;
+    const confirmBrowserEgress = vi.fn(async () => true);
+    const { access } = setup({
+      isActive: () => active,
+      confirmBrowserEgress,
+      fetch: async (url) => {
+        if (url.endsWith("/api/devices/pair"))
+          return Response.json({ deviceId: "device-1", token: "device-token" });
+        active = false;
+        return Response.json({ name: "Test bot", revision: null });
+      },
+    });
+    await access.select(origin);
+    await access.pair();
+    await expect(
+      access.setBrowserEgress(origin, "bot-example", ["www.example.com"]),
+    ).resolves.toBeNull();
+    expect(confirmBrowserEgress).not.toHaveBeenCalled();
+  });
+
   it("requires native approval per bot and revokes its live browser connections", async () => {
     await savePairedDevice(
       userData,

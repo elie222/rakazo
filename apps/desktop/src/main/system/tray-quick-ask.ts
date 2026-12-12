@@ -61,9 +61,11 @@ export function registerDesktopTrayQuickAsk(
   let tray: Tray | undefined;
   const recentByWindow = new WeakMap<WebContents, DesktopRecentBot[]>();
 
-  function reveal(focusComposer: boolean) {
+  function reveal(
+    focusComposer: boolean,
+    win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow),
+  ) {
     if (desktop.quitting) return null;
-    const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
     if (win) {
       if (win === desktop.mainWindow) clearTimeout(desktop.warmWindowTimer);
       revealSecondInstanceWindow(win);
@@ -153,15 +155,14 @@ export function registerDesktopTrayQuickAsk(
           badge: bot.unread && hasMenuBadges ? { content: "●" } : undefined,
           icon: menuAvatar(bot.icon),
           click: () => {
-            const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
+            const win = secondInstanceWindow(null, desktop.mainWindow);
             if (
               !win ||
-              win !== desktop.mainWindow ||
               win.webContents !== menuOwner ||
               !recentByWindow.get(menuOwner)?.some((current) => current.id === bot.id)
             )
               return;
-            if (reveal(false)) win.webContents.send("desktop.tray.openBot", bot.id);
+            if (reveal(false, win)) win.webContents.send("desktop.tray.openBot", bot.id);
           },
         })),
         { type: "separator" },
