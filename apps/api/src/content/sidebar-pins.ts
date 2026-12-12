@@ -278,11 +278,11 @@ export async function unpinSidebarPage(
       where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
     });
     // compat-shim(after v0.27.0): v0.27.0 reads pinned pages from Page.pinnedAt.
-    await tx.page.updateMany({
+    const cleared = await tx.page.updateMany({
       where: { id: pageId, spaceId: actor.spaceId, userId: actor.userId, pinnedAt: { not: null } },
       data: { pinnedAt: null },
     });
-    return deleted.count > 0;
+    return deleted.count > 0 || cleared.count > 0;
   });
   if (removed) await publishPinsChanged(prisma, events, actor, pageId);
   return { ok: true };

@@ -197,45 +197,40 @@ export async function listPages(
       ? { title: { contains: escapeSearchWildcards(input.query), mode: "insensitive" } }
       : {}),
   };
-  // One snapshot, so a page pinned or unpinned between the two reads is in exactly one section.
-  const rows = await prisma.$transaction(
-    async (tx) => {
-      const rows: Array<{ page: SummaryRow; pin?: PinCursor }> = [];
-      if (!cursor || cursor.pin) {
-        const pins = await tx.sidebarPin.findMany({
-          where: {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            page: where,
-            ...(cursor?.pin ? { OR: afterPin(cursor.pin) } : {}),
-          },
-          select: { id: true, position: true, createdAt: true, page: { select } },
-          orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-          take: limit + 1,
-        });
-        for (const { id, position, createdAt, page } of pins)
-          if (page) rows.push({ page, pin: { position, createdAt: createdAt.toISOString(), id } });
-      }
-      if (rows.length <= limit) {
-        const after = cursor && !cursor.pin ? new Date(cursor.updatedAt) : undefined;
-        const unpinned = await tx.page.findMany({
-          where: {
-            ...where,
-            sidebarPins: { none: { userId: actor.userId } },
-            ...(cursor && after
-              ? { OR: [{ updatedAt: { lt: after } }, { updatedAt: after, id: { lt: cursor.id } }] }
-              : {}),
-          },
-          select,
-          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          take: limit + 1 - rows.length,
-        });
-        for (const page of unpinned) rows.push({ page });
-      }
-      return rows;
-    },
-    { isolationLevel: "RepeatableRead" },
-  );
+  const rows: Array<{ page: SummaryRow; pin?: PinCursor }> = [];
+  if (!cursor || cursor.pin) {
+    const pins = await prisma.sidebarPin.findMany({
+      where: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        page: where,
+        ...(cursor?.pin ? { OR: afterPin(cursor.pin) } : {}),
+      },
+      select: { id: true, position: true, createdAt: true, page: { select } },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+      take: limit + 1,
+    });
+    for (const { id, position, createdAt, page } of pins)
+      if (page) rows.push({ page, pin: { position, createdAt: createdAt.toISOString(), id } });
+  }
+  if (rows.length <= limit) {
+    const after = cursor && !cursor.pin ? new Date(cursor.updatedAt) : undefined;
+    const unpinned = await prisma.page.findMany({
+      where: {
+        ...where,
+        sidebarPins: { none: { userId: actor.userId } },
+        // A page unpinned since the pinned read is already listed above.
+        ...(rows.length ? { id: { notIn: rows.map((row) => row.page.id) } } : {}),
+        ...(cursor && after
+          ? { OR: [{ updatedAt: { lt: after } }, { updatedAt: after, id: { lt: cursor.id } }] }
+          : {}),
+      },
+      select,
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: limit + 1 - rows.length,
+    });
+    for (const page of unpinned) rows.push({ page });
+  }
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
@@ -373,11 +368,11 @@ export async function pinPage(
         changed = deleted.count > 0;
       }
       // compat-shim(after v0.27.0): v0.27.0 reads pinned pages from Page.pinnedAt.
-      await tx.page.updateMany({
+      const repaired = await tx.page.updateMany({
         where: { id: pageId, pinnedAt: pinned ? null : { not: null } },
         data: { pinnedAt: pinned ? new Date() : null },
       });
-      return { page: current, pinsChanged: changed };
+      return { page: current, pinsChanged: changed || repaired.count > 0 };
     }),
   );
   if (events && pinsChanged) {
