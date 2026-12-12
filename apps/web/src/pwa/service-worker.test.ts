@@ -142,6 +142,16 @@ describe("service worker", () => {
     expect(await (await sw.fetch("/instance-theme.css"))!.text()).toBe("theme from last build");
   });
 
+  it("falls back to the previous version's shell for an offline navigation after an update", async () => {
+    network = async () => {
+      throw new TypeError("offline");
+    };
+    const sw = setup();
+    const previous = await sw.scope.caches.open("rakazo-shell-20261022100000");
+    await previous.put("/", new Response("shell from last build"));
+    expect(await (await sw.fetch("/t/123", "navigate"))!.text()).toBe("shell from last build");
+  });
+
   it("caches lazy assets as they load, but not an HTML fallback", async () => {
     network = async (request) =>
       request.url.endsWith("missing.js")

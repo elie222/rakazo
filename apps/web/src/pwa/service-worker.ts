@@ -114,7 +114,7 @@ export function installServiceWorker(
   }
 
   /** The current shell cache first, then the previous one activation keeps for open tabs. */
-  async function cachedAnywhere(request: Request): Promise<Response | undefined> {
+  async function cachedAnywhere(request: RequestInfo | URL): Promise<Response | undefined> {
     const cached = await (await scope.caches.open(cacheName)).match(request);
     if (cached) return cached;
     for (const name of await scope.caches.keys()) {
@@ -132,7 +132,7 @@ export function installServiceWorker(
     try {
       return await scope.fetch(request);
     } catch (error) {
-      const shell = await (await scope.caches.open(cacheName)).match("/");
+      const shell = await cachedAnywhere("/");
       if (shell) return shell;
       throw error;
     }
