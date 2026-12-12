@@ -240,6 +240,7 @@ describe("ensureStackEnv", () => {
 
 describe("parseStackEnv", () => {
   it.each([
+    ["KEY: false # disabled", "false"],
     ["KEY= # c", ""],
     ["KEY=\t# c", ""],
     ["KEY=v # c", "v"],

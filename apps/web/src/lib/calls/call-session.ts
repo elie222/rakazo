@@ -45,6 +45,7 @@ import { pickUp } from "./call-pickup.js";
 import {
   dictation as composerDictation,
   callDictation as dictation,
+  recognitionLanguage,
   usesServerDictation,
 } from "./dictation.js";
 import { speaker } from "./tts.js";
@@ -94,6 +95,7 @@ const callSends = createCallSendTracker();
 let sessionEpoch = 0;
 let transcribe: boolean | undefined;
 let deviceVoice: SpeechSynthesisVoice | undefined;
+let deviceLanguage: string | undefined;
 /** How the microphone that is open, or last was, transcribes. */
 let autoLanguage = false;
 /** The caller's latest choice, taken up the next time the microphone opens. */
@@ -206,6 +208,8 @@ export function startCall(call: {
   });
   transcribe = call.transcribe;
   deviceVoice = call.deviceVoice;
+  // A fallback playback voice can have a different region or script from the caller.
+  deviceLanguage = deviceVoice ? recognitionLanguage() : undefined;
   autoLanguage = transcribe !== false && (call.autoLanguage ?? callAutoLanguage.get());
   chosenAutoLanguage = autoLanguage;
   spokenMemory.clear();
@@ -329,6 +333,7 @@ export function endCall(): void {
 /** Stops the call on this device only. */
 function dropCall(): void {
   deviceVoice = undefined;
+  deviceLanguage = undefined;
   pickup?.abort();
   pickup = null;
   openingPending = false;
@@ -642,7 +647,7 @@ async function openMic() {
   try {
     await dictation.listen({
       mode: "endpoint",
-      deviceLanguage: deviceVoice?.lang,
+      deviceLanguage,
       callId,
       transcribe,
       ...(autoLanguage ? { autoLanguage } : {}),

@@ -157,7 +157,7 @@ export function parseStackEnv(env: string): Map<string, string> {
   const assignments = env
     .replace(/^\uFEFF/, "")
     .matchAll(
-      /^[\t ]*(?:export[\t ]+)?([^\s=#]+)[\t ]*=([\t ]*)(?:"((?:\\[\s\S]|[^"\\])*)"(?=[\t ]*(?:#.*)?\r?$)|'((?:\\[\s\S]|[^'\\])*)'(?=[\t ]*(?:#.*)?\r?$)|([^\r\n]*))/gm,
+      /^[\t ]*(?:export[\t ]+)?([^\s=:#]+)[\t ]*[:=]([\t ]*)(?:"((?:\\[\s\S]|[^"\\])*)"(?=[\t ]*(?:#.*)?\r?$)|'((?:\\[\s\S]|[^'\\])*)'(?=[\t ]*(?:#.*)?\r?$)|([^\r\n]*))/gm,
     );
   for (const [, name, gap = "", double, single, bare = ""] of assignments) {
     // An unquoted ` #…` is a comment, but a `#` with no whitespace before it is part of the value.

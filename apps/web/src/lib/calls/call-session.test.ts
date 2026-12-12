@@ -35,6 +35,7 @@ vi.mock("./call-pickup.js", () => ({
 }));
 
 vi.mock("./dictation.js", () => ({
+  recognitionLanguage: () => "zh-TW",
   usesServerDictation: vi.fn(() => false),
   dictation: {
     get state() {
@@ -146,7 +147,7 @@ describe("call session", () => {
     expect(getSnapshot()).toBeNull();
   });
 
-  it("keeps submitted composer audio while a call uses its installed voice language", async () => {
+  it("keeps submitted composer audio and the caller’s script with a regional fallback voice", async () => {
     vi.spyOn(composerDictation, "state", "get").mockReturnValue({
       status: "transcribing",
       transcript: "",
@@ -155,9 +156,9 @@ describe("call session", () => {
       botId: "call-bot",
       botName: "Ada",
       transcribe: true,
-      deviceVoice: { lang: "fr-FR" } as SpeechSynthesisVoice,
+      deviceVoice: { lang: "zh-CN" } as SpeechSynthesisVoice,
     });
-    expect(listen).toHaveBeenCalledWith(expect.objectContaining({ deviceLanguage: "fr-FR" }));
+    expect(listen).toHaveBeenCalledWith(expect.objectContaining({ deviceLanguage: "zh-TW" }));
     endCall();
     expect(composerDictation.stop).not.toHaveBeenCalled();
   });
