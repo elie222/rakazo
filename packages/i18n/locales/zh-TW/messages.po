@@ -1180,7 +1180,7 @@ msgstr "其中一個選取的工作空間檔案無法匯入。取消勾選該檔
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "A shared task list and kanban board your bots can work on"
-msgstr ""
+msgstr "讓你的機器人協作處理的共用任務清單和看板"
 
 #: apps/mobile/app/paywall.tsx
 msgid "A subscription is required to use Rakazo."
@@ -1550,7 +1550,7 @@ msgstr "新增供應商"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Add records to the \"{0}\" CRM list: "
-msgstr ""
+msgstr "將記錄新增到 CRM 清單「{0}」："
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 msgid "Add reminder?"
@@ -1775,7 +1775,7 @@ msgstr "所有狀態"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "All tasks"
-msgstr ""
+msgstr "所有任務"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
@@ -2218,7 +2218,7 @@ msgstr "封存 (e)"
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Archive task"
-msgstr ""
+msgstr "封存任務"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
@@ -2263,7 +2263,7 @@ msgstr "詢問"
 #: apps/mobile/components/bots/ask-bot-button.tsx
 #: apps/web/src/components/spaces/AskBotButton.tsx
 msgid "Ask a bot"
-msgstr ""
+msgstr "詢問機器人"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
@@ -2665,7 +2665,7 @@ msgstr "機器人的電子郵件地址"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Bot email addresses aren't enabled on this server."
-msgstr ""
+msgstr "此伺服器未啟用機器人電子郵件地址。"
 
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
@@ -3346,7 +3346,7 @@ msgstr "選擇 .zip 檔或匯出檔"
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/bots/ask-bot-button.tsx
 msgid "Choose a bot"
-msgstr ""
+msgstr "選擇機器人"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Choose a bot shape, color, or upload an image"
@@ -3483,7 +3483,7 @@ msgstr "認領 {address}"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Claimed {address}"
-msgstr ""
+msgstr "已認領 {address}"
 
 #: packages/adapters/src/models/model-provider-registry.ts
 msgid "Claude subscription"
@@ -3532,7 +3532,7 @@ msgstr "清除篩選"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Clear search"
-msgstr ""
+msgstr "清除搜尋"
 
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clearing…"
@@ -4408,7 +4408,7 @@ msgstr "無法封存機器人"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not archive the task"
-msgstr ""
+msgstr "無法封存任務"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Could not attach files"
@@ -4643,7 +4643,7 @@ msgstr "無法建立空間"
 
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 msgid "Could not create task"
-msgstr ""
+msgstr "無法建立任務"
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
@@ -4685,7 +4685,7 @@ msgstr "無法刪除群組"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not delete list"
-msgstr ""
+msgstr "無法刪除清單"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
@@ -4703,7 +4703,7 @@ msgstr "無法刪除頁面"
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "Could not delete record"
-msgstr ""
+msgstr "無法刪除記錄"
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -5162,7 +5162,7 @@ msgstr "無法登出，請再試一次。"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not move the task"
-msgstr ""
+msgstr "無法移動任務"
 
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
@@ -5291,7 +5291,7 @@ msgstr "無法重新整理額度。"
 
 #: apps/mobile/lib/board/board.ts
 msgid "Could not refresh tasks. {detail}"
-msgstr ""
+msgstr "無法重新整理任務。{detail}"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Could not reject plugin"
@@ -5404,7 +5404,7 @@ msgstr "無法還原檔案"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not restore the task"
-msgstr ""
+msgstr "無法還原任務"
 
 #: apps/mobile/components/integrations/use-connection-actions.ts
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
@@ -6056,16 +6056,16 @@ msgstr "建立 {name} OAuth 客戶端"
 #: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Create a bot"
-msgstr ""
+msgstr "建立機器人"
 
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 msgid "Create a bot first to assign tasks."
-msgstr ""
+msgstr "請先建立機器人再指派任務。"
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Create a CRM list for "
-msgstr ""
+msgstr "建立一個 CRM 清單，用於 "
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -6092,7 +6092,7 @@ msgstr "建立分組並把 {0} 移入。"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Create a task on the Tasks board for "
-msgstr ""
+msgstr "在任務看板上建立一個任務，用於 "
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Create account"
@@ -6209,7 +6209,7 @@ msgstr "CRM"
 #. placeholder {0}: activeCollection.name
 #: apps/web/src/pages/space/Collections.tsx
 msgid "CRM list: {0}"
-msgstr ""
+msgstr "CRM 清單：{0}"
 
 #: packages/i18n/src/cron.ts
 msgid "Cron"
@@ -6520,12 +6520,12 @@ msgstr "要刪除這個標籤嗎？"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Delete list"
-msgstr ""
+msgstr "刪除清單"
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Delete list?"
-msgstr ""
+msgstr "要刪除這個清單嗎？"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Delete login"
@@ -6546,12 +6546,12 @@ msgstr "刪除組織"
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "Delete record"
-msgstr ""
+msgstr "刪除記錄"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "Delete record?"
-msgstr ""
+msgstr "要刪除這筆記錄嗎？"
 
 #: apps/mobile/app/routine.tsx
 msgid "Delete routine"
@@ -7406,7 +7406,7 @@ msgstr "這裡的每個人都能看到這個空間的聊天、機器人和記憶
 #: apps/web/src/components/integrations/connection-owner-picker.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Everyone in {organizationName} Organization"
-msgstr ""
+msgstr "{organizationName} 組織中的所有人"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -7635,7 +7635,7 @@ msgstr "依建立者篩選"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tasks"
-msgstr ""
+msgstr "篩選任務"
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
@@ -7869,7 +7869,7 @@ msgstr "GitHub APK"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Give a bot an email address"
-msgstr ""
+msgstr "為機器人指派電子郵件地址"
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -8926,7 +8926,7 @@ msgstr "清單"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "List options"
-msgstr ""
+msgstr "清單選項"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/Mail.tsx
@@ -8948,7 +8948,7 @@ msgstr "聆聽中…"
 
 #: apps/web/src/pages/space/Board.tsx
 msgid "Live task updates are unavailable."
-msgstr ""
+msgstr "無法使用任務即時更新。"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Live update settings"
@@ -10161,7 +10161,7 @@ msgstr "新增空間"
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "New task"
-msgstr ""
+msgstr "新增任務"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New variable"
@@ -10364,12 +10364,12 @@ msgstr "沒有符合的模型"
 #: apps/web/src/components/views/list-view.tsx
 #: apps/web/src/components/views/table-view.tsx
 msgid "No matching records"
-msgstr ""
+msgstr "沒有符合的記錄"
 
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "No matching tasks"
-msgstr ""
+msgstr "沒有符合的任務"
 
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -10495,11 +10495,11 @@ msgstr "沒有提交記錄"
 
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
-msgstr ""
+msgstr "尚無任務"
 
 #: apps/mobile/app/board.tsx
 msgid "No tasks yet."
-msgstr ""
+msgstr "尚無任務。"
 
 #: apps/web/src/pages/routines/RoutineList.tsx
 msgid "No trigger"
@@ -11027,7 +11027,7 @@ msgstr "開啟設定"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Open tasks"
-msgstr ""
+msgstr "未完成任務"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -11652,7 +11652,7 @@ msgstr "外掛程式"
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Plugin format"
-msgstr ""
+msgstr "外掛格式"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -11668,7 +11668,7 @@ msgstr "外掛提交"
 
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Plugins"
-msgstr ""
+msgstr "外掛"
 
 #: packages/i18n/src/import-need.ts
 msgid "Point its source at the new webhook"
@@ -11890,12 +11890,12 @@ msgstr "供應商"
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Public GitHub repository or subfolder with a plugin.json (Agent Plugins, Claude, or Cursor) or SKILL.md files."
-msgstr ""
+msgstr "包含 plugin.json（Agent Plugins、Claude 或 Cursor）或 SKILL.md 檔案的公開 GitHub 存放庫或子資料夾。"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/pages/plugins/github-import.tsx
 msgid "Public GitHub repository or subfolder with a plugin.json (Agent Plugins, Claude, or Cursor) or SKILL.md files. <0>Plugin format</0>"
-msgstr ""
+msgstr "包含 plugin.json（Agent Plugins、Claude 或 Cursor）或 SKILL.md 檔案的公開 GitHub 存放庫或子資料夾。<0>外掛格式</0>"
 
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "Public MCP directory"
@@ -12809,7 +12809,7 @@ msgstr "要還原上次儲存嗎？"
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Restore task"
-msgstr ""
+msgstr "還原任務"
 
 #: apps/mobile/components/cards/change-undo.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -13316,7 +13316,7 @@ msgstr "排程"
 #: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Schedule an event on my calendar for "
-msgstr ""
+msgstr "在我的行事曆上排定一個行程，用於 "
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -13946,7 +13946,7 @@ msgstr "顯示全部"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Show all tasks"
-msgstr ""
+msgstr "顯示所有任務"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-header.tsx
 msgid "Show bots"
@@ -14012,7 +14012,7 @@ msgstr "顯示側邊欄 ([)"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Show tool activity and thinking"
-msgstr ""
+msgstr "顯示工具活動和思考過程"
 
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
@@ -14158,7 +14158,7 @@ msgstr "登入未返回工作階段"
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Sign-in expired. Try again."
-msgstr ""
+msgstr "登入已過期，請再試一次。"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Sign-in page"
@@ -14859,11 +14859,11 @@ msgstr "目標"
 
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Task"
-msgstr ""
+msgstr "任務"
 
 #: apps/mobile/lib/board/board-list.tsx
 msgid "Task actions"
-msgstr ""
+msgstr "任務操作"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
@@ -14872,11 +14872,11 @@ msgstr ""
 #: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Tasks"
-msgstr ""
+msgstr "任務"
 
 #: apps/web/src/pages/space/Board.tsx
 msgid "Tasks view"
-msgstr ""
+msgstr "任務檢視"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -15183,7 +15183,7 @@ msgstr "思考：{level}"
 
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Thinking: {thinkingLabel} ({name})"
-msgstr ""
+msgstr "思考：{thinkingLabel}（{name}）"
 
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
@@ -15491,12 +15491,12 @@ msgstr "這會移除所有對話中的這個標籤，並保留郵件。"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "This removes the list and its records from CRM."
-msgstr ""
+msgstr "這會從 CRM 中移除此清單及其記錄。"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "This removes the record from this list."
-msgstr ""
+msgstr "這會從此清單中移除這筆記錄。"
 
 #: apps/mobile/app/index.tsx
 msgid "This removes the space for everyone."
@@ -15581,7 +15581,7 @@ msgstr "本週"
 
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 msgid "Thought"
-msgstr ""
+msgstr "已思考"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/components/thread/header/chat-header-title.tsx

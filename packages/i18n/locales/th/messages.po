@@ -1173,7 +1173,7 @@ msgstr "นำเข้าไฟล์เวิร์กสเปซที่เ
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "A shared task list and kanban board your bots can work on"
-msgstr ""
+msgstr "รายการงานและบอร์ด Kanban ที่แชร์ร่วมกันให้บอทของคุณทำงานได้"
 
 #: apps/mobile/app/paywall.tsx
 msgid "A subscription is required to use Rakazo."
@@ -1543,7 +1543,7 @@ msgstr "เพิ่มผู้ให้บริการ"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Add records to the \"{0}\" CRM list: "
-msgstr ""
+msgstr "เพิ่มระเบียนลงในรายการ CRM \"{0}\": "
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 msgid "Add reminder?"
@@ -1768,7 +1768,7 @@ msgstr "สถานะทั้งหมด"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "All tasks"
-msgstr ""
+msgstr "งานทั้งหมด"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
@@ -2211,7 +2211,7 @@ msgstr "เก็บถาวร (e)"
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Archive task"
-msgstr ""
+msgstr "เก็บงานถาวร"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
@@ -2256,7 +2256,7 @@ msgstr "ถามก่อน"
 #: apps/mobile/components/bots/ask-bot-button.tsx
 #: apps/web/src/components/spaces/AskBotButton.tsx
 msgid "Ask a bot"
-msgstr ""
+msgstr "ถามบอท"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
@@ -2658,7 +2658,7 @@ msgstr "ที่อยู่อีเมลของบอท"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Bot email addresses aren't enabled on this server."
-msgstr ""
+msgstr "เซิร์ฟเวอร์นี้ไม่ได้เปิดใช้ที่อยู่อีเมลของบอท"
 
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
@@ -3339,7 +3339,7 @@ msgstr "เลือกไฟล์ .zip หรือไฟล์ส่งออ
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/bots/ask-bot-button.tsx
 msgid "Choose a bot"
-msgstr ""
+msgstr "เลือกบอท"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Choose a bot shape, color, or upload an image"
@@ -3476,7 +3476,7 @@ msgstr "อ้างสิทธิ์ {address}"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Claimed {address}"
-msgstr ""
+msgstr "รับ {address} แล้ว"
 
 #: packages/adapters/src/models/model-provider-registry.ts
 msgid "Claude subscription"
@@ -3525,7 +3525,7 @@ msgstr "ล้างตัวกรอง"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Clear search"
-msgstr ""
+msgstr "ล้างการค้นหา"
 
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clearing…"
@@ -4401,7 +4401,7 @@ msgstr "เก็บถาวรบอทไม่สำเร็จ"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not archive the task"
-msgstr ""
+msgstr "เก็บงานถาวรไม่สำเร็จ"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Could not attach files"
@@ -4636,7 +4636,7 @@ msgstr "สร้างสเปซไม่สำเร็จ"
 
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 msgid "Could not create task"
-msgstr ""
+msgstr "สร้างงานไม่สำเร็จ"
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
@@ -4678,7 +4678,7 @@ msgstr "ลบกลุ่มไม่สำเร็จ"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not delete list"
-msgstr ""
+msgstr "ลบรายการไม่สำเร็จ"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
@@ -4696,7 +4696,7 @@ msgstr "ลบหน้าไม่สำเร็จ"
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "Could not delete record"
-msgstr ""
+msgstr "ลบระเบียนไม่สำเร็จ"
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -5155,7 +5155,7 @@ msgstr "ออกจากระบบไม่สำเร็จ ลองอ�
 
 #: apps/mobile/app/board.tsx
 msgid "Could not move the task"
-msgstr ""
+msgstr "ย้ายงานไม่สำเร็จ"
 
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
@@ -5284,7 +5284,7 @@ msgstr "รีเฟรชข้อมูลโควตาไม่ได้"
 
 #: apps/mobile/lib/board/board.ts
 msgid "Could not refresh tasks. {detail}"
-msgstr ""
+msgstr "รีเฟรชงานไม่สำเร็จ {detail}"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Could not reject plugin"
@@ -5397,7 +5397,7 @@ msgstr "คืนค่าไฟล์ไม่สำเร็จ"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not restore the task"
-msgstr ""
+msgstr "กู้คืนงานไม่สำเร็จ"
 
 #: apps/mobile/components/integrations/use-connection-actions.ts
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
@@ -6049,16 +6049,16 @@ msgstr "สร้างไคลเอนต์ OAuth ของ {name}"
 #: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Create a bot"
-msgstr ""
+msgstr "สร้างบอท"
 
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 msgid "Create a bot first to assign tasks."
-msgstr ""
+msgstr "สร้างบอทก่อนเพื่อมอบหมายงาน"
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Create a CRM list for "
-msgstr ""
+msgstr "สร้างรายการ CRM สำหรับ "
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -6085,7 +6085,7 @@ msgstr "สร้างส่วนแล้วย้าย {0} ไปไว้�
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Create a task on the Tasks board for "
-msgstr ""
+msgstr "สร้างงานบนบอร์ดงานสำหรับ "
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Create account"
@@ -6202,7 +6202,7 @@ msgstr "CRM"
 #. placeholder {0}: activeCollection.name
 #: apps/web/src/pages/space/Collections.tsx
 msgid "CRM list: {0}"
-msgstr ""
+msgstr "รายการ CRM: {0}"
 
 #: packages/i18n/src/cron.ts
 msgid "Cron"
@@ -6513,12 +6513,12 @@ msgstr "ลบป้ายกำกับหรือไม่"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Delete list"
-msgstr ""
+msgstr "ลบรายการ"
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Delete list?"
-msgstr ""
+msgstr "ลบรายการไหม?"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Delete login"
@@ -6539,12 +6539,12 @@ msgstr "ลบองค์กร"
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "Delete record"
-msgstr ""
+msgstr "ลบระเบียน"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "Delete record?"
-msgstr ""
+msgstr "ลบระเบียนไหม?"
 
 #: apps/mobile/app/routine.tsx
 msgid "Delete routine"
@@ -7399,7 +7399,7 @@ msgstr "ทุกคนที่นี่เห็นแชท บอท แล�
 #: apps/web/src/components/integrations/connection-owner-picker.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Everyone in {organizationName} Organization"
-msgstr ""
+msgstr "ทุกคนในองค์กร {organizationName}"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -7628,7 +7628,7 @@ msgstr "กรองตามผู้สร้าง"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tasks"
-msgstr ""
+msgstr "กรองงาน"
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
@@ -7862,7 +7862,7 @@ msgstr "GitHub APK"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Give a bot an email address"
-msgstr ""
+msgstr "ให้ที่อยู่อีเมลแก่บอท"
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -8919,7 +8919,7 @@ msgstr "รายการ"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "List options"
-msgstr ""
+msgstr "ตัวเลือกรายการ"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/Mail.tsx
@@ -8941,7 +8941,7 @@ msgstr "กำลังฟัง…"
 
 #: apps/web/src/pages/space/Board.tsx
 msgid "Live task updates are unavailable."
-msgstr ""
+msgstr "ไม่สามารถอัปเดตงานแบบสดได้"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Live update settings"
@@ -10154,7 +10154,7 @@ msgstr "สเปซใหม่"
 #: apps/mobile/lib/board/new-ticket-sheet.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "New task"
-msgstr ""
+msgstr "งานใหม่"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New variable"
@@ -10357,12 +10357,12 @@ msgstr "ไม่มีโมเดลที่ตรงกัน"
 #: apps/web/src/components/views/list-view.tsx
 #: apps/web/src/components/views/table-view.tsx
 msgid "No matching records"
-msgstr ""
+msgstr "ไม่มีระเบียนที่ตรงกัน"
 
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "No matching tasks"
-msgstr ""
+msgstr "ไม่มีงานที่ตรงกัน"
 
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -10488,11 +10488,11 @@ msgstr "ไม่มีรายการที่ส่งมา"
 
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
-msgstr ""
+msgstr "ยังไม่มีงาน"
 
 #: apps/mobile/app/board.tsx
 msgid "No tasks yet."
-msgstr ""
+msgstr "ยังไม่มีงาน"
 
 #: apps/web/src/pages/routines/RoutineList.tsx
 msgid "No trigger"
@@ -11020,7 +11020,7 @@ msgstr "เปิดการตั้งค่า"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Open tasks"
-msgstr ""
+msgstr "งานที่ยังเปิดอยู่"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -11645,7 +11645,7 @@ msgstr "ปลั๊กอิน"
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Plugin format"
-msgstr ""
+msgstr "รูปแบบปลั๊กอิน"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -11661,7 +11661,7 @@ msgstr "คำขอปลั๊กอิน"
 
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Plugins"
-msgstr ""
+msgstr "ปลั๊กอิน"
 
 #: packages/i18n/src/import-need.ts
 msgid "Point its source at the new webhook"
@@ -11883,12 +11883,12 @@ msgstr "ผู้ให้บริการ"
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Public GitHub repository or subfolder with a plugin.json (Agent Plugins, Claude, or Cursor) or SKILL.md files."
-msgstr ""
+msgstr "รีโพซิทอรี GitHub สาธารณะหรือโฟลเดอร์ย่อยที่มี plugin.json (Agent Plugins, Claude หรือ Cursor) หรือไฟล์ SKILL.md"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/pages/plugins/github-import.tsx
 msgid "Public GitHub repository or subfolder with a plugin.json (Agent Plugins, Claude, or Cursor) or SKILL.md files. <0>Plugin format</0>"
-msgstr ""
+msgstr "รีโพซิทอรี GitHub สาธารณะหรือโฟลเดอร์ย่อยที่มี plugin.json (Agent Plugins, Claude หรือ Cursor) หรือไฟล์ SKILL.md <0>รูปแบบปลั๊กอิน</0>"
 
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "Public MCP directory"
@@ -12802,7 +12802,7 @@ msgstr "คืนค่าที่บันทึกล่าสุดไหม
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Restore task"
-msgstr ""
+msgstr "กู้คืนงาน"
 
 #: apps/mobile/components/cards/change-undo.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -13309,7 +13309,7 @@ msgstr "ตารางเวลา"
 #: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Schedule an event on my calendar for "
-msgstr ""
+msgstr "นัดหมายกิจกรรมในปฏิทินของฉันสำหรับ "
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -13939,7 +13939,7 @@ msgstr "แสดงทั้งหมด"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Show all tasks"
-msgstr ""
+msgstr "แสดงงานทั้งหมด"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-header.tsx
 msgid "Show bots"
@@ -14005,7 +14005,7 @@ msgstr "แสดงแถบด้านข้าง ([)"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Show tool activity and thinking"
-msgstr ""
+msgstr "แสดงการใช้เครื่องมือและการคิด"
 
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
@@ -14151,7 +14151,7 @@ msgstr "การเข้าสู่ระบบไม่ได้รับเ
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Sign-in expired. Try again."
-msgstr ""
+msgstr "การเข้าสู่ระบบหมดอายุแล้ว ลองอีกครั้ง"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Sign-in page"
@@ -14852,11 +14852,11 @@ msgstr "เป้าหมาย"
 
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Task"
-msgstr ""
+msgstr "งาน"
 
 #: apps/mobile/lib/board/board-list.tsx
 msgid "Task actions"
-msgstr ""
+msgstr "การดำเนินการกับงาน"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
@@ -14865,11 +14865,11 @@ msgstr ""
 #: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Tasks"
-msgstr ""
+msgstr "งาน"
 
 #: apps/web/src/pages/space/Board.tsx
 msgid "Tasks view"
-msgstr ""
+msgstr "มุมมองงาน"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -15176,7 +15176,7 @@ msgstr "การคิด: {level}"
 
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Thinking: {thinkingLabel} ({name})"
-msgstr ""
+msgstr "การคิด: {thinkingLabel} ({name})"
 
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
@@ -15484,12 +15484,12 @@ msgstr "ป้ายกำกับนี้จะถูกนำออกจา
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "This removes the list and its records from CRM."
-msgstr ""
+msgstr "การดำเนินการนี้จะลบรายการและระเบียนในรายการออกจาก CRM"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "This removes the record from this list."
-msgstr ""
+msgstr "การดำเนินการนี้จะนำระเบียนออกจากรายการนี้"
 
 #: apps/mobile/app/index.tsx
 msgid "This removes the space for everyone."
@@ -15574,7 +15574,7 @@ msgstr "สัปดาห์นี้"
 
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 msgid "Thought"
-msgstr ""
+msgstr "คิดแล้ว"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/components/thread/header/chat-header-title.tsx
