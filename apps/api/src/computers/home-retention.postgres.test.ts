@@ -259,11 +259,11 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     },
   );
 
-  const addUnusedComputers = (extra: string[]) =>
+  const addUnusedComputers = (extra: string[], spaceId = id) =>
     system.computer.createMany({
       data: extra.map((computerId) => ({
         id: computerId,
-        spaceId: id,
+        spaceId,
         userId: id,
         scopeKey: computerId,
         homeKey: computerId,
@@ -387,6 +387,42 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     travel(3);
     await sweep();
     expect(await objects()).toHaveLength(0);
+  });
+
+  it("serializes warnings across organizations with the same owner", async () => {
+    const other = `${id}-other`;
+    const refused = new EmailRecipientRejectedError("Recipient refused");
+    await system.organization.create({
+      data: { id: other, name: other, slug: other, createdAt: new Date() },
+    });
+    try {
+      await system.member.create({
+        data: {
+          id: other,
+          organizationId: other,
+          userId: id,
+          role: "owner",
+          createdAt: new Date(),
+        },
+      });
+      await system.space.create({
+        data: { id: other, organizationId: other, name: "Other", isDefault: true },
+      });
+      const send = vi.spyOn(email, "send").mockImplementationOnce(async () => {
+        await addUnusedComputers([other], other);
+        await sweep();
+        throw refused;
+      });
+      await sweep();
+      await sweep();
+      expect(errors).toEqual([refused]);
+      expect(send).toHaveBeenCalledTimes(1);
+      travel(1);
+      await sweep();
+      expect(sent()).toHaveLength(2);
+    } finally {
+      await system.organization.delete({ where: { id: other } });
+    }
   });
 
   it("never deletes without a delivered warning", async () => {

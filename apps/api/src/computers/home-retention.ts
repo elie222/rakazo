@@ -286,61 +286,67 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
           where: { computerId: { in: group.ids, notIn: due }, warnedAt: null },
         }),
       );
-      const owner = due.length
-        ? await prisma.member.findFirst({
-            where: { organizationId: group.organizationId, role: { contains: "owner" } },
-            orderBy: { createdAt: "asc" },
-            select: {
-              user: {
-                select: {
-                  id: true,
-                  email: true,
-                  name: true,
-                  locale: true,
-                  homeNoticeRetryAfter: true,
-                },
-              },
-            },
-          })
-        : null;
-      const user = owner?.user;
-      if (!user) {
-        if (due.length)
-          getLogger().warn("home.retention.no_recipient", {
-            "organization.id": group.organizationId,
-            "home.retention.reason": group.reason,
-            "home.retention.computers": due.length,
-          });
+      if (!due.length) return;
+      const ownerRole = { organizationId: group.organizationId, role: { contains: "owner" } };
+      const owner = await prisma.member.findFirst({
+        where: ownerRole,
+        orderBy: { createdAt: "asc" },
+        select: { userId: true },
+      });
+      if (!owner) {
+        getLogger().warn("home.retention.no_recipient", {
+          "organization.id": group.organizationId,
+          "home.retention.reason": group.reason,
+          "home.retention.computers": due.length,
+        });
         return;
       }
-      // A different computer can become due while the same recipient is in backoff.
-      if (user.homeNoticeRetryAfter && user.homeNoticeRetryAfter > sentAt) return;
-      lease.signal.throwIfAborted();
-      try {
-        await deps.email.send(
-          await homeDeletionEmail(user, shown, group.reason, deps.appUrl, emailLocale(user.locale)),
-        );
-      } catch (error) {
-        if (error instanceof EmailRecipientRejectedError) {
-          const homeNoticeRetryAfter = addDays(new Date(), 1);
+      // One owner can receive warnings from several organizations on different API processes.
+      await withLease(
+        prisma,
+        `home-deletion-recipient:${owner.userId}`,
+        { ttlMs: LEASE_MS, signal: lease.signal },
+        async (recipient) => {
+          const user = await prisma.user.findUnique({
+            where: { id: owner.userId, members: { some: ownerRole } },
+            select: { email: true, name: true, locale: true, homeNoticeRetryAfter: true },
+          });
+          if (!user || (user.homeNoticeRetryAfter && user.homeNoticeRetryAfter > new Date()))
+            return;
+          const message = await homeDeletionEmail(
+            user,
+            shown,
+            group.reason,
+            deps.appUrl,
+            emailLocale(user.locale),
+          );
+          recipient.signal.throwIfAborted();
+          try {
+            await deps.email.send(message);
+          } catch (error) {
+            if (error instanceof EmailRecipientRejectedError) {
+              const homeNoticeRetryAfter = addDays(new Date(), 1);
+              await underLease(async (tx) => {
+                await assertLeaseHeld(tx, recipient);
+                await tx.user.updateMany({
+                  where: { id: owner.userId, email: user.email },
+                  data: { homeNoticeRetryAfter },
+                });
+              });
+            }
+            throw error;
+          }
           await underLease((tx) =>
-            tx.user.updateMany({
-              where: { id: user.id, email: user.email },
-              data: { homeNoticeRetryAfter },
+            tx.homeDeletionNotice.updateMany({
+              where: { computerId: { in: due }, warnedAt: null },
+              data: { warnedAt: sentAt, deleteAfter },
             }),
           );
-        }
-        throw error;
-      }
-      await underLease((tx) =>
-        tx.homeDeletionNotice.updateMany({
-          where: { computerId: { in: due }, warnedAt: null },
-          data: { warnedAt: sentAt, deleteAfter },
-        }),
+        },
       );
     },
   ).catch((error: unknown) => {
-    // Another process is emailing this organization; the next sweep finds what it leaves.
+    // Another process is emailing this organization or owner; the next sweep finds what it leaves.
     if (!(error instanceof LeaseHeldError)) throw error;
   });
 }
