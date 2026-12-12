@@ -2,6 +2,7 @@ import { MAX_TRANSCRIPTION_RESPONSE_BYTES, VOICE_RESPONSE_TIMEOUT_MS } from "@ra
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  callInputAvailable,
   Dictation,
   MAX_ENDPOINT_RECORDING_MS,
   transcriptionLanguage,
@@ -19,6 +20,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+it("requires microphone capture for automatic language even with a transcription provider", () => {
+  stubRecorderFallback(vi.fn());
+  vi.stubGlobal("AudioContext", class {});
+  expect(callInputAvailable(true, true)).toBe(true);
+  vi.stubGlobal("navigator", { language: "en-US" });
+  expect(callInputAvailable(true, true)).toBe(false);
 });
 
 function stubRecorderFallback(fetchMock: ReturnType<typeof vi.fn>) {

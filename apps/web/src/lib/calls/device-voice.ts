@@ -4,7 +4,7 @@ import { isNoveltyVoice } from "@rakazo/core/voice-assignment";
 import { useEffect, useState } from "react";
 import { useEventListener } from "../use-event-listener";
 import { callAutoLanguage } from "./call-language-preference";
-import { recognitionLanguage, webSpeechAvailable } from "./dictation";
+import { callInputAvailable, recognitionLanguage } from "./dictation";
 import { speechRate } from "./speech-rate-preference";
 
 export function localVoice(voices: SpeechSynthesisVoice[], language: string) {
@@ -23,7 +23,7 @@ export function localVoice(voices: SpeechSynthesisVoice[], language: string) {
 /** Some browsers populate the voice list only after the first getVoices call. */
 export function useCallVoice(status: VoiceStatus | null | undefined) {
   const automatic = callAutoLanguage.use();
-  const canListen = Boolean(status?.transcribe || (!automatic && webSpeechAvailable()));
+  const canListen = callInputAvailable(Boolean(status?.transcribe), automatic);
   const language =
     status?.configured === false &&
     !status.ready &&

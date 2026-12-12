@@ -99,6 +99,17 @@ export function usesServerDictation(transcribe: boolean | undefined): boolean {
   );
 }
 
+export function callInputAvailable(transcribe: boolean, automatic: boolean): boolean {
+  if (!automatic && !usesServerDictation(transcribe)) return webSpeechAvailable();
+  return (
+    transcribe &&
+    typeof navigator !== "undefined" &&
+    typeof navigator.mediaDevices?.getUserMedia === "function" &&
+    typeof MediaRecorder === "function" &&
+    Boolean(audioContextCtor())
+  );
+}
+
 /** Connected server transcription should take over after Web Speech cannot run. */
 export function webSpeechNeedsServerFallback(
   error: string | undefined,
