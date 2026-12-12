@@ -432,13 +432,16 @@ export async function callMcpToolAsking(
   args: Record<string, unknown>,
   options: { signal?: AbortSignal; idleMs: number; totalMs: number; asker?: McpCallAsker },
 ) {
-  const timedOut = new AbortController();
+  // The SDK leaves its abort listener attached after a response. Node keeps composite
+  // signals with listeners alive, so give the SDK a plain signal and unlink it on return.
+  const controller = new AbortController();
+  const { signal } = controller;
+  const cancel = () => controller.abort(options.signal?.reason);
+  if (options.signal?.aborted) cancel();
+  else options.signal?.addEventListener("abort", cancel, { once: true });
   const clock = new McpCallClock(options.idleMs, options.totalMs, (limit) =>
-    timedOut.abort(mcpCallTimeoutError(limit)),
+    controller.abort(mcpCallTimeoutError(limit)),
   );
-  const signal = options.signal
-    ? AbortSignal.any([options.signal, timedOut.signal])
-    : timedOut.signal;
   // Ends however the call does (a result, an error, a timeout), closing any question it left open.
   const ended = new AbortController();
   const owner = options.asker?.owner ?? "";
@@ -491,6 +494,7 @@ export async function callMcpToolAsking(
       }
     });
   } finally {
+    options.signal?.removeEventListener("abort", cancel);
     clock.end();
     ended.abort();
     untrack();
