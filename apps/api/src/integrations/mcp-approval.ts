@@ -13,7 +13,7 @@ import {
   personalOrOrganizationItemIn,
   readMessageBlocks,
   storedMessageBlocks,
-  withTransactionRetry,
+  withMcpApprovalTransaction,
 } from "@rakazo/db";
 import { requireBotThread } from "../bots/bot-thread.js";
 import { mcpConnectedPrompt } from "../bots/hidden-turns.prompt.js";
@@ -328,48 +328,43 @@ export async function resolveMcpApprovalCards<T>(
   const settingsApproval =
     input.status === "connected" && input.threadId === undefined && input.messageId === undefined;
   const threads = await threadsForDecision(deps, actor, input);
-  const committed = await withTransactionRetry(() =>
-    deps.prisma.$transaction(
-      async (tx) => {
-        const selectable = settingsApproval
-          ? (block: ApprovalBlock) => block.status !== "connected"
-          : isOpen;
-        const clicked =
-          input.messageId !== undefined
-            ? await clickedCard(tx, actor, threads, { ...input, messageId: input.messageId })
-            : undefined;
-        // A repeat on an answered card changes nothing, even if other copies are still open.
-        const painted =
-          clicked && !clicked.open
-            ? {
-                seqs: [],
-                flipped: 0,
-                dismissed: clicked.status === "dismissed",
-                connected: clicked.status === "connected",
-                othersOpenCards: false,
-              }
-            : await rewriteCards(tx, actor, threads, input, selectable);
-        const dismissalWon =
-          !settingsApproval && painted.flipped === 0 && !painted.connected && painted.dismissed;
-        // The open card here is another member's: answering it is theirs, so nothing is saved
-        // and the card stays open rather than looking answered to this member. An answered
-        // card of their own makes this a repeat, which still succeeds.
-        if (
-          !settingsApproval &&
-          painted.othersOpenCards &&
-          painted.flipped === 0 &&
-          !painted.dismissed &&
-          !painted.connected
-        )
-          throw new McpCardOfAnotherMemberError();
-        const assign = !dismissalWon;
-        const resolved = painted.flipped > 0;
-        const value = effect ? await effect(tx, { assign, resolved }) : undefined;
-        return { seqs: painted.seqs, value };
-      },
-      { isolationLevel: "Serializable" },
-    ),
-  );
+  const committed = await withMcpApprovalTransaction(deps.prisma, async (tx) => {
+    const selectable = settingsApproval
+      ? (block: ApprovalBlock) => block.status !== "connected"
+      : isOpen;
+    const clicked =
+      input.messageId !== undefined
+        ? await clickedCard(tx, actor, threads, { ...input, messageId: input.messageId })
+        : undefined;
+    // A repeat on an answered card changes nothing, even if other copies are still open.
+    const painted =
+      clicked && !clicked.open
+        ? {
+            seqs: [],
+            flipped: 0,
+            dismissed: clicked.status === "dismissed",
+            connected: clicked.status === "connected",
+            othersOpenCards: false,
+          }
+        : await rewriteCards(tx, actor, threads, input, selectable);
+    const dismissalWon =
+      !settingsApproval && painted.flipped === 0 && !painted.connected && painted.dismissed;
+    // The open card here is another member's: answering it is theirs, so nothing is saved
+    // and the card stays open rather than looking answered to this member. An answered
+    // card of their own makes this a repeat, which still succeeds.
+    if (
+      !settingsApproval &&
+      painted.othersOpenCards &&
+      painted.flipped === 0 &&
+      !painted.dismissed &&
+      !painted.connected
+    )
+      throw new McpCardOfAnotherMemberError();
+    const assign = !dismissalWon;
+    const resolved = painted.flipped > 0;
+    const value = effect ? await effect(tx, { assign, resolved }) : undefined;
+    return { seqs: painted.seqs, value };
+  });
   for (const event of committed.seqs) await deps.events.notify(event.threadId, event.seq);
   return committed.value;
 }

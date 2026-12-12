@@ -32,6 +32,7 @@ import {
   requireManagedOrganizationId,
   runAsSystemInTransaction,
   spaceAvailability,
+  withMcpApprovalTransaction,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { assertNotInOrganization } from "./mcp-servers.js";
@@ -497,9 +498,9 @@ function pinnedSource(install: { source: string; version: string | null }): stri
  */
 export async function setPluginParts(
   deps: PluginInstallDeps & {
-    removeServer: (
+    removeServers: (
       tx: Prisma.TransactionClient,
-      server: { id: string; secretId: string | null; organizationId: string | null },
+      servers: { id: string; secretId: string | null; organizationId: string | null }[],
     ) => Promise<unknown>;
   },
   actor: Actor,
@@ -533,7 +534,8 @@ export async function setPluginParts(
   const servers = plugin && added.includes("connector") ? plugin.mcpServers : [];
   return withPreparedServers(deps, actor, servers, signal, async (prepared) => {
     try {
-      const row = await deps.prisma.$transaction(
+      const row = await withMcpApprovalTransaction(
+        deps.prisma,
         async (tx) => {
           await lockPluginInstalls(tx, actor, existing.organizationId);
           await lockOrganizationEndpoints(tx, existing.organizationId, servers);
@@ -563,7 +565,7 @@ export async function setPluginParts(
               where: owned,
               select: { id: true, secretId: true, organizationId: true },
             });
-            for (const server of rows) await deps.removeServer(tx, server);
+            await deps.removeServers(tx, rows);
           }
           if (removing.includes("skills")) await tx.agentSkill.deleteMany({ where: owned });
           if (plugin && added.includes("skills")) {

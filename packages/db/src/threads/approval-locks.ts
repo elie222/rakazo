@@ -1,4 +1,23 @@
-import type { Prisma } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
+import {
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
+} from "../database/transaction-retry.js";
+
+// Settings can connect a pending or dismissed card after an assignment or server removal scans it.
+// Retry the whole decision, including the scan, against the new snapshot.
+export function withMcpApprovalTransaction<T>(
+  prisma: PrismaClient,
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+  options = THREAD_LOCK_TRANSACTION_OPTIONS,
+) {
+  return withTransactionRetry(() =>
+    prisma.$transaction(work, {
+      ...options,
+      isolationLevel: "Serializable",
+    }),
+  );
+}
 
 export async function lockApprovalThreads(tx: Prisma.TransactionClient, ids: string[]) {
   if (ids.length)

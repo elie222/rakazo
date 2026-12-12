@@ -311,7 +311,6 @@
   "packages/adapters/src/mcp/mcp-package-installer.ts:EnsureMcpPackageOptions",
   "packages/adapters/src/mcp/mcp-package-installer.ts:NpxLaunch",
   "packages/adapters/src/mcp/mcp-package-installer.ts:npmSettings",
-  "packages/adapters/src/mcp/mcp-server-removal.ts:dismissMcpServerApprovals",
   "packages/adapters/src/mcp/mcp-server-tool.ts:ParsedMcpServerArgs",
   "packages/adapters/src/mcp/mcp-transport.ts:McpClientOptions",
   "packages/adapters/src/mcp/mcp-transport.ts:McpHeaderPolicy",
